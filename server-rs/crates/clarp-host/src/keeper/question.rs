@@ -22,11 +22,11 @@ const LABEL_SIGNS: usize = 80;
 const DESCRIPTION_SIGNS: usize = 300;
 
 /// Whether the user hears from the agent itself. A helper is its maker's to answer for, and what
-/// an agent bound to a model provider of its own does is read by no model of the Host's.
+/// an agent does whose words are kept apart is read by no model of the Host's.
 pub(super) fn eligible(record: &AgentRecord) -> bool {
     record.archived_at_ms.is_none()
         && record.deleted_at_ms.is_none()
-        && !record.bound()
+        && !record.kept_apart()
         && !record.is_janitor
         && !record.is_oracle_internal
         && !record.is_test

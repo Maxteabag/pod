@@ -231,10 +231,14 @@ pub(crate) fn own_state(status: &Status) -> (String, Option<&String>) {
     (state_name(&state_kind(status)), said)
 }
 
-/// What an agent's row says of a provider of its own and of cloud speech: only where it has
-/// either, so that the row of every other agent is the Python Host's, field for field.
+/// What an agent's row says of a provider of its own, of cloud speech and of the organization it
+/// works for: only where it has either, so that the row of every other agent is the Python Host's,
+/// field for field.
 pub(crate) fn own_provider_fields(row: &mut Value, record: &AgentRecord) {
     let bound = record.bound();
+    if let Some(org_id) = &record.org_id {
+        row["org_id"] = json!(org_id);
+    }
     if record.codex_bound() {
         row["codex_home"] = json!(record.codex_home);
         row["codex_provider"] = json!(record.codex_provider);

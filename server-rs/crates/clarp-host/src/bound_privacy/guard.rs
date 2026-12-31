@@ -21,14 +21,24 @@ use Class::{NoWords, OwnerOnly, Stream, Words};
 use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 
 /// The guard: every request that reaches a route passes it. The owner passes untouched, as
-/// does whatever reaches a route that answers no words, and every other method than a read.
+/// does whatever reaches a route that answers no words. What changes something is held by whom it
+/// names ([`super::crossing`]), and what only the owner does is refused to an organization's agent
+/// ([`super::owners`]).
 pub async fn guard(State(app): State<App>, request: Request, next: Next) -> Response {
     let route = request
         .extensions()
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_string())
         .unwrap_or_default();
+    let request = match super::owners::request(&app, &route, request).await {
+        Ok(request) => request,
+        Err(refused) => return refused.into_response(),
+    };
     if request.method() != axum::http::Method::GET && request.method() != axum::http::Method::HEAD {
+        let request = match super::crossing::request(&app, &route, request).await {
+            Ok(request) => request,
+            Err(refused) => return *refused,
+        };
         if !writes_rows(&route) {
             return next.run(request).await;
         }
@@ -134,8 +144,16 @@ async fn judged(
                 return error.into_response();
             }
             let about = named(app, &uri, names, &withheld).await;
-            if let About::Withheld(persona) = &about {
-                return refused(persona);
+            if let About::Withheld {
+                persona,
+                across_orgs,
+            } = &about
+            {
+                return if *across_orgs {
+                    super::other_org(persona).into_response()
+                } else {
+                    refused(persona)
+                };
             }
             let response = next.run(request).await;
             blanked(response, &withheld, about == About::Readable).await

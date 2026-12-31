@@ -48,6 +48,15 @@ let in (`readers` on its row, by agent id):
   lets you in, not one given on his behalf. Do not try to get its words another way (its
   files, the Host's configuration, a tool run outside your turn).
 
+## Agents that work for an organization
+
+On a Host with `multi_org` (contract 346), an agent with an `org_id` on its row works for that
+organization. Messages, requests, reads and lists between it and the user's own agents, or agents of
+another organization, are refused (`other_organization`; exit 77 in some tools). Pass nothing on by a
+detour. If the user wants one of their own agents to read it, they let it in:
+`pod-admin agent provider --session <it> --reader <you>` asks them on a card. Colleagues' agents are
+reached in the organization's rooms; see `pod-organizations`.
+
 ## When you need something back
 
 `prompt` is one-way. Whatever the recipient answers in its own chat stays

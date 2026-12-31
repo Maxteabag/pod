@@ -46,6 +46,17 @@ fn the_goal_tools_dash_is_what_was_piped_in_once_a_call() {
         Ok(args(&["agent", "fork", "--spec", "-"])),
         "another tool keeps its dash"
     );
+    // What is said to an organization, and a token to join one, too.
+    let join = [
+        "org",
+        "join",
+        "--url",
+        "https://alpha.example",
+        "--token",
+        "-",
+    ];
+    let joined = from_stdin("pod-admin", args(&join), || Ok("code_1\n".to_string()));
+    assert_eq!(joined.unwrap().last().unwrap(), "code_1\n");
     let twice = from_stdin("clarp-goal", args(&["act", "p1", "-", "x", "-"]), unread);
     assert!(twice.is_err_and(|why| why.contains("only one")));
     let broken = || Err(std::io::ErrorKind::InvalidData.into());
@@ -666,6 +677,28 @@ fn write_tool_classification_and_unanswered_readback_hint() {
         assert!(!is_write_tool(admin, &s(&["doctor"])));
         assert!(!is_write_tool(admin, &s(&["backup", "verify", "/tmp/b"])));
         assert!(!is_write_tool(admin, &s(&["prompt", "--help"])));
+        for read in [
+            &["org", "list"][..],
+            &["org", "room", "list"],
+            &["org", "room", "history", "--room", "r"],
+            &["org", "artifact", "show", "art_1"],
+            &["org", "artifact", "revisions", "art_1"],
+            &["org", "shield", "status"],
+        ] {
+            assert!(!is_write_tool(admin, &s(read)), "{read:?}");
+        }
+        for write in [
+            &["org", "join", "pod://org-join?code=code_1"][..],
+            &["org", "leave", "--org", "org-alpha"],
+            &["org", "bind", "--org", "org-alpha"],
+            &["org", "invite", "create", "--email", "bob@example.com"],
+            &["org", "room", "send", "--room", "r", "--text", "hi"],
+            &["org", "room", "stop", "--room", "r"],
+            &["org", "artifact", "share", "artifact-1"],
+            &["org", "shield", "test"],
+        ] {
+            assert!(is_write_tool(admin, &s(write)), "{write:?}");
+        }
     }
     for bg in ["pod-agent-bg", "clarp-agent-bg"] {
         assert!(is_write_tool(bg, &s(&["ada", "job-finish", "j1"])));

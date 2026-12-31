@@ -229,6 +229,9 @@ pub(crate) struct WireAgentRow {
     pub cloud_speech: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readers: Option<Vec<String>>,
+    /// The organization it works for; left out for the owner's own agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub helper_chat: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

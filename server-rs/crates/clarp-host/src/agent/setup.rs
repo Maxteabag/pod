@@ -206,6 +206,14 @@ pub(super) struct ToldArtifact {
     by_user: [Option<i64>; 3],
     request: Option<(i64, bool)>,
     latest_html_answer: Option<(usize, bool)>,
+    org_sync: Option<serde_json::Value>,
+}
+
+impl ToldArtifact {
+    /// Whether what the artifact says may be something else than what it was told as.
+    pub(super) fn edited_since(&self, before: Option<&Self>) -> bool {
+        before.is_none_or(|before| before.updated_at != self.updated_at)
+    }
 }
 
 pub(super) fn told_artifact(artifact: &Artifact) -> ToldArtifact {
@@ -228,6 +236,7 @@ pub(super) fn told_artifact(artifact: &Artifact) -> ToldArtifact {
         by_user,
         request,
         latest_html_answer,
+        org_sync: artifact.org_sync.clone(),
     }
 }
 

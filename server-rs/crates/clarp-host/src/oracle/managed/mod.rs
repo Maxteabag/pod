@@ -125,7 +125,7 @@ fn policy(bundle: Option<&PolicyBundle>) -> Result<Option<EffectivePolicy>, ()> 
 
 impl Access {
     pub(super) fn resolve(app: &App, directory: &Directory) -> Self {
-        let bundle = app.org.bundle();
+        let bundle = app.org.host().bundle();
         // An enrolled Host must not race its initial signed policy fetch.
         if app.config.org_url.is_some() && bundle.is_none() {
             return Self::Denied;
@@ -237,7 +237,8 @@ impl Lease {
                 return false;
             }
         }
-        if !app.org.still_verified(self.signature.as_deref()) || settings(app) != Some(true) {
+        if !app.org.host().still_verified(self.signature.as_deref()) || settings(app) != Some(true)
+        {
             return false;
         }
         match &self.account {

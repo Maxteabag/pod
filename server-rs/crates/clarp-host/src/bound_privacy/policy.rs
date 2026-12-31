@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 pub use clarp_privacy::policy::{ASKED, Asked, Binding, Change, ReadersChange};
 use serde_json::{Value, json};
 
-use super::Reader;
+use super::{AsAgentPrivacy as _, Reader};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
 
@@ -40,6 +40,19 @@ pub async fn change_readers(
     agents: &[AgentRecord],
     add: bool,
 ) -> Result<ReadersChange, (StatusCode, Value)> {
+    let never = |agent: &&AgentRecord| {
+        !clarp_privacy::may_be_let_in(&agent.as_agent_privacy(), &bound.as_agent_privacy())
+    };
+    if let Some(agent) = agents.iter().find(never).filter(|_| add) {
+        let why = format!(
+            "{} works for an organization that {} does not work for: nobody lets it in there.",
+            agent.persona, bound.persona
+        );
+        return Err((
+            StatusCode::CONFLICT,
+            json!({"error": super::OTHER_ORG, "message": why}),
+        ));
+    }
     if *reader == Reader::Owner {
         let ids: Vec<&str> = agents.iter().map(|a| a.agent_id.as_str()).collect();
         let readers = clarp_privacy::apply_reader_list(&bound.readers, &ids, add);
@@ -65,9 +78,8 @@ pub async fn change_readers(
         let card = clarp_privacy::reader_card(
             &asker.record.session,
             &asker.record.persona,
-            &bound.persona,
-            &agent.persona,
-            agent.bound_provider_name(),
+            &bound.as_agent_privacy(),
+            &agent.as_agent_privacy(),
         );
         let made = ask_owner(app, &asker, bound, change, card).await?;
         asked.push(json!({
@@ -199,6 +211,30 @@ pub async fn ask_binding(
     }))
 }
 
+/// Asks the owner, on a card in the asking agent's chat, to have `agent` work for `to`.
+pub async fn ask_org(
+    app: &App,
+    reader: &Reader,
+    agent: &AgentRecord,
+    to: Option<String>,
+) -> Result<Value, (StatusCode, Value)> {
+    let why = "An agent asks for a move between organizations from its own turn.";
+    let asker = asker_of(app, reader, why)?;
+    let card = clarp_privacy::policy::org_card(
+        &asker.record.session,
+        &asker.record.persona,
+        &agent.persona,
+        agent.org_id.as_deref(),
+        to.as_deref(),
+    );
+    let made = ask_owner(app, &asker, agent, Change::Org { org_id: to.clone() }, card).await?;
+    Ok(json!({
+        "org_id": to,
+        "artifact_id": made["artifact_id"],
+        "decision_id": made["decision"]["decision_id"],
+    }))
+}
+
 async fn set_readers(
     app: &App,
     bound: &AgentRecord,
@@ -280,6 +316,12 @@ async fn apply(app: &App, asked: &Asked) {
         return;
     };
     match &asked.change {
+        Change::Org { org_id } => {
+            let moved = crate::org::binding::moved(app, &bound.record, org_id.clone()).await;
+            if let Err((_, why)) = moved {
+                eprintln!("clarp-host: a move the owner approved was not made: {why}");
+            }
+        }
         Change::Reader { reader_id } => {
             if find(reader_id).is_none() || bound.record.readers.contains(reader_id) {
                 return;

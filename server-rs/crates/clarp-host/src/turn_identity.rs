@@ -46,6 +46,8 @@ pub const KEY: &str = "key";
 pub const HEADER: &str = "x-clarp-turn";
 /// What a caller is answered when this Host cannot say whose turn a token is.
 pub const UNAVAILABLE: &str = "turn identity unavailable";
+/// And when a token it presents proves nothing.
+pub const UNVERIFIED: &str = "verified turn identity required";
 
 type Key = [u8; KEY_BYTES];
 
@@ -246,7 +248,7 @@ fn key_of(kept: &[u8]) -> Option<Key> {
 }
 
 /// The agent whose turn a request is, by the token it presents (`None`: it presents none, and is
-/// no turn's). A token that names nobody is refused (`verified turn identity required`, 403); one
+/// no turn's). A token that names nobody is refused ([`UNVERIFIED`], 403); one
 /// whose agent cannot be said is answered so, and that it may be asked again (503).
 pub async fn presented(app: &App, token: Option<&str>) -> Result<Option<Arc<Member>>, ApiError> {
     let Some(token) = token else {
@@ -255,9 +257,6 @@ pub async fn presented(app: &App, token: Option<&str>) -> Result<Option<Arc<Memb
     let found = caller(app, token).await;
     match found.map_err(|why| ApiError::retryable(StatusCode::SERVICE_UNAVAILABLE, why.0))? {
         Some(member) => Ok(Some(member)),
-        None => {
-            let why = "verified turn identity required";
-            Err(ApiError::new(StatusCode::FORBIDDEN, why))
-        }
+        None => Err(ApiError::new(StatusCode::FORBIDDEN, UNVERIFIED)),
     }
 }

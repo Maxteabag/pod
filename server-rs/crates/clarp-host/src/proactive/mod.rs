@@ -453,7 +453,8 @@ pub(crate) fn quiet(hour: u8, start: u8, end: u8) -> bool {
 /// Whether the user's chat with this agent may be read by proactive thinking at all. Never a
 /// helper's chat or a janitor (thousands of them would each start checks and their turns are
 /// work between agents), never an internal or archived agent, and never an agent bound to a
-/// model provider of its own: what it says must not reach another provider.
+/// model provider of its own or one that works for an organization: what it says must not reach
+/// another provider, or models its organization does not know of.
 pub(crate) fn eligible(record: &AgentRecord) -> bool {
     !record.is_helper_chat()
         && !record.is_janitor
@@ -461,6 +462,7 @@ pub(crate) fn eligible(record: &AgentRecord) -> bool {
         && record.archived_at_ms.is_none()
         && record.codex_provider.is_empty()
         && record.agy_provider.is_empty()
+        && record.org_id.is_none()
 }
 
 /// An agent's own choice for a track, as the directory keeps it.

@@ -162,8 +162,9 @@ pub struct Parts {
     pub tool_calls: Arc<crate::tools::CallLedger>,
     pub server_updates: Arc<crate::server_update::Updates>,
     pub toolchain_updates: Arc<crate::toolchain_update::ToolchainUpdates>,
-    /// Active verified `clarp_org` policy bundle (empty in default self-hosted mode).
-    pub org: crate::org::OrgState,
+    /// The organizations this computer belongs to: the one it was started for, and those the
+    /// owner joined. None by default.
+    pub org: crate::org::Orgs,
 }
 
 // ---- the caches of the read routes: `edge/caches/` ----
@@ -185,16 +186,25 @@ impl App {
         self.fleet.directory().oracle_internal_named(key).cloned()
     }
 
-    /// True when an Org MCP policy bundle or managed Host mode is active.
+    /// True when an Org MCP policy bundle or managed Host mode is active for the Host itself: for
+    /// every agent that is bound to no organization of its own.
     pub(crate) fn org_mcp_active(&self) -> bool {
-        let bundle = self.org.bundle();
-        self.config.org_url.is_some()
-            || bundle.is_some()
-            || self
-                .org
-                .gateway_for_bundle(&self.config.gateway, bundle.as_ref())
-                .host_mode
-                == crate::config::HostMode::Managed
+        self.governing(None).mcp_active()
+    }
+
+    /// What governs an agent that is bound to this organization, or to none.
+    pub(crate) fn governing(&self, org_id: Option<&str>) -> crate::org::Governing {
+        self.org
+            .governing(org_id, crate::org::HostsOwn::of(&self.config))
+    }
+
+    /// The models, profiles and gateway of whatever governs an agent that is bound to this
+    /// organization, or to none.
+    pub(crate) fn routing_of(&self, org_id: Option<&str>) -> crate::config::EffectiveGateway {
+        match org_id {
+            None => crate::config::EffectiveGateway::for_app(self),
+            Some(_) => self.governing(org_id).routing(),
+        }
     }
 }
 
@@ -212,6 +222,7 @@ pub(super) fn served(app: &App) -> Router<App> {
             "/v1/front-desk/{desk_id}/ask",
             post(crate::org::front_desk::ask),
         )
+        .merge(crate::org::routes::routes())
         .route("/message-tool-details", get(tool_details))
         .route("/agents/snapshot", get(snapshot))
         .route("/agents", post(create_agent))

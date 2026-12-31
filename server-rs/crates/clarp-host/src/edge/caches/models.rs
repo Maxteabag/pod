@@ -37,7 +37,7 @@ pub(in crate::edge) fn model_options_disk_path(app: &App) -> Option<std::path::P
     if std::env::var_os("CLARP_SEALED").is_some_and(|v| !v.is_empty()) {
         return None;
     }
-    if app.config.gateway.enabled || app.config.gateway.managed_mode || app.org.generation() > 0 {
+    if app.config.gateway.enabled || app.config.gateway.managed_mode || app.org.host().enrolled() {
         return None;
     }
     let dir = &app.config.data_dir;

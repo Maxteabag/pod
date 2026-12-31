@@ -56,7 +56,8 @@ impl Fleet {
                 .into());
             }
         }
-        let routing = self.routing();
+        let org_id = self.org_of_new(&request, branch.map(|branch| &branch.original))?;
+        let routing = self.routing(org_id.as_deref());
         if routing.profiles_only()
             && request
                 .backend
@@ -325,6 +326,7 @@ impl Fleet {
             agy_home,
             agy_provider,
             cloud_speech,
+            org_id,
             is_test: request.test.unwrap_or_default(),
             conversation_id,
             branched_by,
@@ -379,4 +381,35 @@ impl Fleet {
         hub.publish(wire::activity(&record, &new), now);
         Ok(record)
     }
+
+    /// Which organization a new agent works for: the one asked for, or the one the agent it comes
+    /// from works for. The two never differ: a helper reports to its parent, and a branch holds
+    /// what its source was told.
+    fn org_of_new(
+        &self,
+        request: &CreateAgentRequest,
+        source: Option<&AgentRecord>,
+    ) -> Result<Option<String>, NotMade> {
+        let named = |said: &Option<String>| said.as_deref().map(str::trim).and_then(non_empty);
+        let asked = named(&request.org_id);
+        let parent = named(&request.parent)
+            .and_then(|parent| self.place_of(&parent))
+            .map(|at| &self.members[at].record);
+        let Some(from) = source.or(parent) else {
+            return Ok(asked);
+        };
+        if asked.is_some() && asked != from.org_id {
+            return Err(another_org(&from.persona));
+        }
+        Ok(from.org_id.clone())
+    }
+}
+
+/// The refusal of an agent that would come from one of another organization, or of none.
+pub(super) fn another_org(persona: &str) -> NotMade {
+    let why = format!(
+        "{persona} does not work for that organization. An agent works for the same one as the \
+         agent it comes from."
+    );
+    Told::new(409, crate::bound_privacy::OTHER_ORG, why).into()
 }

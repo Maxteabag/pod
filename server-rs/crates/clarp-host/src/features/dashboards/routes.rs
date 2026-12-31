@@ -18,7 +18,7 @@ use clarp_kernel::media::{self, Part};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::bound_privacy::LeftOut;
+use crate::bound_privacy::{LeftOut, others_thing};
 use crate::edge::{ApiError, App, Presented};
 
 /// The refusal of a bad id on the routes that change or read beside a dashboard.
@@ -35,7 +35,7 @@ pub(crate) trait DashboardsPort: Clone + Send + Sync + 'static {
         req: UpsertRequest,
         out: LeftOut,
     ) -> BoxFuture<'_, Result<Value, ApiError>>;
-    fn delete_dashboard(&self, id: String) -> BoxFuture<'_, Result<(), ApiError>>;
+    fn delete_dashboard(&self, id: String, out: LeftOut) -> BoxFuture<'_, Result<(), ApiError>>;
     fn run_action(
         &self,
         id: String,
@@ -70,6 +70,17 @@ pub(super) fn routes() -> Router<App> {
 /// Whether the answer has what this dashboard says: its maker is one this reader reads.
 fn reads(out: &LeftOut, found: &Dashboard) -> bool {
     out.reads_made_by(found.manifest.maker.as_deref())
+}
+
+/// Refuses a change of a dashboard made across the line between organizations, and a run of its
+/// command.
+fn may_change(root: &Path, id: &str, out: &LeftOut) -> Result<(), ApiError> {
+    match clarp_dashboards::find_one(root, id) {
+        Some(found) if !out.changes_made_by(found.manifest.maker.as_deref()) => {
+            Err(others_thing("dashboard"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The refusal of a dashboard whose maker this reader may not read, or cannot be told.
@@ -192,6 +203,7 @@ impl DashboardsPort for App {
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
+            may_change(&root, &id, &out)?;
             store::upsert(&root, &id, req, out.writer())?;
             // Written, and something of a maker the writer may not read is still in it.
             if !reads(&out, &found(&root, &id)?) {
@@ -201,9 +213,11 @@ impl DashboardsPort for App {
         })
     }
 
-    fn delete_dashboard(&self, id: String) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn delete_dashboard(&self, id: String, out: LeftOut) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            store::delete(&dashboards_root(self), &id)?;
+            let root = dashboards_root(self);
+            may_change(&root, &id, &out)?;
+            store::delete(&root, &id)?;
             Ok(())
         })
     }
@@ -216,6 +230,7 @@ impl DashboardsPort for App {
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
+            may_change(&root, &id, &out)?;
             let found = found(&root, &id)?;
             let Some(cmd) = found.manifest.action_command() else {
                 return Ok(payload::acknowledged(&req));
@@ -306,10 +321,11 @@ async fn put_dashboard<P: DashboardsPort>(
 /// `DELETE /dashboards/{id}` — delete a custom dashboard.
 async fn delete_dashboard<P: DashboardsPort>(
     State(port): State<P>,
+    Extension(out): Extension<LeftOut>,
     AxumPath(id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let id = requested_id(&id, INVALID_ID_SHORT)?;
-    port.delete_dashboard(id.clone()).await?;
+    port.delete_dashboard(id.clone(), out).await?;
     Ok(Json(json!({ "ok": true, "id": id })))
 }
 

@@ -308,8 +308,8 @@ async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Ve
     let mut roster = Vec::with_capacity(candidates.len());
     for (at, (_, _, fellow)) in candidates.into_iter().enumerate() {
         let r = &fellow.record;
-        // Bound agents keep their transcripts private from the Host's shared delegator.
-        let recent = if at >= AGENTS_WITH_MESSAGES || r.bound() {
+        // What is said with some agents is kept apart from the Host's shared delegator.
+        let recent = if at >= AGENTS_WITH_MESSAGES || r.kept_apart() {
             Vec::new()
         } else {
             context::recent(fellow).await

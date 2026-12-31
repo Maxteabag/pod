@@ -140,7 +140,7 @@ pub fn configure(
 }
 
 pub(super) fn policy(app: &App, id: &str) -> Result<ModulePolicy, ApiError> {
-    let bundle = app.org.bundle();
+    let bundle = app.org.host().bundle();
     if app.config.org_url.is_some() && bundle.is_none() {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -344,7 +344,7 @@ fn manifest(
 pub(crate) fn managed(app: &App) -> bool {
     app.config.org_url.is_some()
         || std::env::var("POD_HOST_MODE").as_deref() == Ok("managed")
-        || app.org.gateway(&app.config.gateway).host_mode == HostMode::Managed
+        || app.org.host().gateway(&app.config.gateway).host_mode == HostMode::Managed
         || std::env::var_os("POD_ORG_GATEWAY_URL").is_some()
         || std::env::var_os("POD_ORG_GATEWAY_TOKEN").is_some()
 }

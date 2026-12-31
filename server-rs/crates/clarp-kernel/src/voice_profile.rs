@@ -20,9 +20,11 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{Map, Value, json};
 
 mod hearing;
+mod organization;
 use crate::said::{self, CARTESIA, ELEVENLABS, GEMINI, Route, Voices, Who};
 use crate::voices;
 pub use hearing::{engine_label, hearing, local_input};
+pub use organization::{Organization, Spares};
 
 pub const CENTRAL: &str = "audio-central";
 pub const GOOGLE: &str = "google";
@@ -63,25 +65,6 @@ impl Choice {
     }
 }
 
-/// Effective managed speech for a roster, without endpoint or credentials.
-/// Session overrides identify the actual agent even when personas are shared.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Organization {
-    pub default_allowed: bool,
-    pub allowed: BTreeMap<String, bool>,
-    pub local_input: Option<String>,
-}
-
-impl Organization {
-    fn allows(&self, who: Who<'_>) -> bool {
-        if who.agent_id.is_empty() {
-            self.default_allowed
-        } else {
-            self.allowed.get(who.agent_id).copied().unwrap_or(false)
-        }
-    }
-}
-
 pub const ORGANIZATION: &str = "organization";
 pub const ORGANIZATION_VOICE: &str = "pilot";
 pub const ORGANIZATION_ENGINE: &str = "organization:transcribe";
@@ -117,6 +100,13 @@ pub struct HostView {
     /// The engines and the languages of single agents, as kept.
     pub agent_engines: Vec<(String, String)>,
     pub agent_languages: Vec<(String, String)>,
+}
+
+impl HostView {
+    /// The organization that speaks for this agent in place of the owner's own engines.
+    fn organization_of(&self, who: Who<'_>) -> Option<&Organization> {
+        self.organization.as_ref().filter(|org| !org.spares(who))
+    }
 }
 
 /// An agent as its profile needs it.
@@ -304,8 +294,7 @@ pub fn attempt(view: &HostView, agent: Agent<'_>, route: &Route, provider: &str)
 /// Speech is off for this agent: the Host's provider is none, or its entry turns it off.
 fn off(view: &HostView, agent: Agent<'_>, route: &Route) -> bool {
     if view
-        .organization
-        .as_ref()
+        .organization_of(agent.who)
         .is_some_and(|org| !org.allows(agent.who))
     {
         return true;
@@ -329,7 +318,7 @@ fn silent_off() -> Speech {
 /// The attempts the speaker makes, in its order: the provider of the agent's route, then the
 /// one tried after it, each once.
 fn attempts(view: &HostView, agent: Agent<'_>, route: &Route) -> Vec<Speech> {
-    if view.organization.is_some() {
+    if view.organization_of(agent.who).is_some() {
         return vec![Speech {
             provider: ORGANIZATION.into(),
             provider_label: provider_row(ORGANIZATION).0,
@@ -377,7 +366,7 @@ pub fn speech(view: &HostView, agent: Agent<'_>) -> Speech {
 /// as the outcome of every reply. On a Host with an engine set up, an agent that still cannot
 /// be heard (its own engine has no key, no voice for it, a failure) is told so with the reply.
 pub fn unspeakable(view: &HostView, agent: Agent<'_>) -> bool {
-    if view.organization.is_some() {
+    if view.organization_of(agent.who).is_some() {
         return speech_off(view, agent);
     }
     speech_off(view, agent)
@@ -434,18 +423,18 @@ pub fn profile(view: &HostView, agent: Agent<'_>) -> (Speech, Value) {
 /// What a new agent gets before it exists. Its voice is known only once it is made (its
 /// contact's), so speech names the provider alone.
 pub fn defaults(view: &HostView) -> Value {
-    let provider = match &view.organization {
-        Some(org) if !org.default_allowed || view.voices.provider == "none" => "none",
-        Some(_) => ORGANIZATION,
-        None => view.voices.provider.as_str(),
-    };
-    let (provider_label, streaming) = provider_row(provider);
     let nobody = Who {
         agent_id: "",
         name: "",
         persona: "",
         session: "",
     };
+    let provider = match view.organization_of(nobody) {
+        Some(org) if !org.default_allowed || view.voices.provider == "none" => "none",
+        Some(_) => ORGANIZATION,
+        None => view.voices.provider.as_str(),
+    };
+    let (provider_label, streaming) = provider_row(provider);
     json!({
         "speech": {
             "provider": provider, "provider_label": provider_label, "voice_id": null,

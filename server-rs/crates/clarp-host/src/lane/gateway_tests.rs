@@ -1,7 +1,7 @@
 //! Mock-HTTP integration tests for the native Rust `gateway` lane:
 //! - OpenAI-compatible SSE streaming + headers (`Authorization`, `X-Pod-*`)
 //! - Streamable HTTP MCP discovery, `allowed_tools` enforcement, zero bash execution,
-//!   and Prompt Shield framing of tool outputs
+//!   and the framing of tool outputs as others' words
 //! - Automatic Egress DLP rerouting to `dlp_fallback_profile` (`pod-private`) without
 //!   leaking sensitive text
 
@@ -252,7 +252,7 @@ fn gateway_streaming_sse_tool_loop_enforces_allowlist_and_shields_tool_output() 
         .collect();
     assert_eq!(exposed_tools, vec!["lookup_crm"]);
 
-    // Verify Round 2 tool result was wrapped with Prompt Shield untrusted framing!
+    // What the tool answered came to the model framed as others' words.
     let round2_tool_msg = captured[1].body["messages"]
         .as_array()
         .unwrap()
@@ -262,7 +262,7 @@ fn gateway_streaming_sse_tool_loop_enforces_allowlist_and_shields_tool_output() 
     let tool_content = round2_tool_msg["content"].as_str().unwrap();
     assert!(
         tool_content.contains("<<<UNTRUSTED_EXTERNAL_PEER_MESSAGE"),
-        "tool output must be framed by Prompt Shield: {tool_content}"
+        "tool output must be framed as others' words: {tool_content}"
     );
     assert!(
         tool_content.contains("Prompt-injection patterns detected"),

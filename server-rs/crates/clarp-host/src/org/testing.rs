@@ -1,0 +1,241 @@
+//! What the tests of the organizations share: organizations on this computer's loopback, and a
+//! Host of its own whose agents ask through its routes and its tools as themselves.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use axum::http::Method;
+use clarp_kernel::conversation::Message;
+use clarp_kernel::turn::Admission;
+use clarp_kernel::turn_identity::{KEY_BYTES, Standing, TURN_ENV, make};
+use clarp_protocol::requests::CreateAgentRequest;
+use serde_json::{Value, json};
+
+use crate::edge::{App, own_ask};
+use crate::fleet::AgentRecord;
+use crate::tools::ToolCall;
+use crate::unkept::at_the_port::{Place, place};
+
+#[path = "../../tests/orgs/server.rs"]
+mod server;
+pub(crate) use server::{OrgServer, Says};
+
+/// A folder of its own for one test, gone with it.
+pub(crate) struct Scratch(PathBuf);
+
+impl Scratch {
+    pub(crate) fn new(name: &str) -> Self {
+        let folder = format!("clarp-org-{name}-{}", crate::ids::hex(8));
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What the turns of a test's Host are signed with.
+const KEY: [u8; KEY_BYTES] = [7; KEY_BYTES];
+
+/// A Host that keeps its memberships in a folder of its own.
+pub(crate) struct Host {
+    pub(crate) app: App,
+    pub(crate) data: Scratch,
+    /// The token of one turn of each agent that asked something.
+    turns: tokio::sync::Mutex<HashMap<String, String>>,
+    _place: Place,
+}
+
+/// What a tool printed.
+#[derive(Debug)]
+pub(crate) struct Printed {
+    pub(crate) exit: i32,
+    /// The JSON on standard output, where that is what it holds.
+    pub(crate) out: Value,
+    pub(crate) said: String,
+    pub(crate) err: String,
+}
+
+impl Host {
+    /// `name` is the test's own: two that run at once must not share one.
+    pub(crate) async fn new(name: &str) -> Self {
+        let place = place(name);
+        let app = place.app().await;
+        let data = Scratch::new(name);
+        app.org.open(data.path()).unwrap();
+        let hex: String = KEY.iter().map(|byte| format!("{byte:02x}")).collect();
+        let key = json!({ "key": hex }).to_string().into_bytes();
+        let (kind, named) = (crate::turn_identity::KIND, crate::turn_identity::KEY);
+        app.fleet
+            .keep(kind, named.to_string(), Some(key))
+            .await
+            .unwrap();
+        Self {
+            app,
+            data,
+            turns: tokio::sync::Mutex::default(),
+            _place: place,
+        }
+    }
+
+    /// Has the owner join as this person, who belongs to the organization already.
+    pub(crate) async fn joins(&self, org: &OrgServer, person: &str) -> Value {
+        let asked = json!({ "url": org.url, "token": org.sign_in(person) });
+        let (status, said) = self.asks(Method::POST, "/orgs", asked).await;
+        assert_eq!(status, 201, "{said}");
+        said["org"].clone()
+    }
+
+    /// A new agent, which works for this organization or for the owner alone.
+    pub(crate) async fn agent(&self, name: &str, org_id: Option<&str>) -> AgentRecord {
+        self.agent_with(name, org_id, "claude").await
+    }
+
+    pub(crate) async fn agent_with(
+        &self,
+        name: &str,
+        org_id: Option<&str>,
+        backend: &str,
+    ) -> AgentRecord {
+        let asked = CreateAgentRequest {
+            name: name.to_string(),
+            backend: Some(backend.to_string()),
+            org_id: org_id.map(str::to_string),
+            ..CreateAgentRequest::default()
+        };
+        self.app.fleet.create(asked).await.unwrap().unwrap()
+    }
+
+    /// An agent as it is known now.
+    pub(crate) fn record(&self, session: &str) -> AgentRecord {
+        self.app.member(session).unwrap().record.clone()
+    }
+
+    /// The owner asks one of the Host's routes.
+    pub(crate) async fn asks(&self, method: Method, path: &str, body: Value) -> (u16, Value) {
+        let body = (!body.is_null()).then_some(body);
+        own_ask(&self.app, &ToolCall::default(), true, method, path, body).await
+    }
+
+    /// An agent asks it, in a turn of its own.
+    pub(crate) async fn agent_asks(
+        &self,
+        session: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (u16, Value) {
+        let body = (!body.is_null()).then_some(body);
+        let call = self.call_of(session, &[]).await;
+        own_ask(&self.app, &call, false, method, path, body).await
+    }
+
+    /// `pod-admin` with these words: from a turn of this agent's, or by the owner (`""`).
+    pub(crate) async fn admin(&self, session: &str, words: &[&str]) -> Printed {
+        self.tool(session, "pod-admin", words).await
+    }
+
+    pub(crate) async fn tool(&self, session: &str, tool: &str, words: &[&str]) -> Printed {
+        let owner = session.is_empty();
+        let mut call = match owner {
+            true => called(words),
+            false => self.call_of(session, words).await,
+        };
+        call.tool = tool.to_string();
+        let done = crate::tools::run(&self.app, &call, owner).await;
+        Printed {
+            exit: done.exit,
+            out: serde_json::from_str(&done.stdout).unwrap_or(Value::Null),
+            said: done.stdout,
+            err: done.stderr,
+        }
+    }
+
+    /// Asks as a tool that cannot say whose turn it is.
+    pub(crate) async fn nobody_asks(
+        &self,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (u16, Value) {
+        let body = (!body.is_null()).then_some(body);
+        own_ask(&self.app, &ToolCall::default(), false, method, path, body).await
+    }
+
+    async fn call_of(&self, session: &str, words: &[&str]) -> ToolCall {
+        let mut call = called(words);
+        call.env
+            .insert(TURN_ENV.to_string(), self.turn_of(session).await);
+        call.env
+            .insert(clarp_backend::SESSION_ENV.to_string(), session.to_string());
+        call
+    }
+
+    /// The token of a turn of this agent's. That turn is over at once, since there is no tool here
+    /// that would run it; for some days its token still says whose it was.
+    async fn turn_of(&self, session: &str) -> String {
+        let mut turns = self.turns.lock().await;
+        if let Some(token) = turns.get(session) {
+            return token.clone();
+        }
+        let member = self.app.member(session).unwrap();
+        let message = Message {
+            id: format!("u-{}", crate::ids::hex(8)),
+            text: "Begin.".to_string(),
+            ..Message::default()
+        };
+        let sent = member.agent.send(message, Admission::Queue).await.unwrap();
+        let turn = sent.turn.unwrap().0;
+        until("the turn to be over", async || {
+            matches!(
+                member.agent.standing(turn).await,
+                Ok(Standing::Ended { .. })
+            )
+        })
+        .await;
+        let token = make(&KEY, &member.record.agent_id, turn);
+        turns.insert(session.to_string(), token.clone());
+        token
+    }
+}
+
+/// What a request that was carried out answered.
+pub(crate) fn done((status, said): (u16, Value)) -> Value {
+    assert!((200..300).contains(&status), "{status} {said}");
+    said
+}
+
+fn called(words: &[&str]) -> ToolCall {
+    ToolCall {
+        tool: "pod-admin".to_string(),
+        argv: words.iter().map(ToString::to_string).collect(),
+        ..ToolCall::default()
+    }
+}
+
+/// Waits until this holds. Fails where it does not in good time.
+pub(crate) async fn until(what: &str, holds: impl AsyncFn() -> bool) {
+    let began = Instant::now();
+    while !holds().await {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "waited for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Lets everything that was set going come to its end, for a test that shows that nothing came
+/// of it.
+pub(crate) async fn settled() {
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}

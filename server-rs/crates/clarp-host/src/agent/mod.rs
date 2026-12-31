@@ -347,8 +347,9 @@ pub struct Setup {
     pub(crate) cold_starts: Arc<crate::cold_starts::ColdStarts>,
     /// Static `[gateway]` config for native gateway turns.
     pub(crate) gateway: crate::config::GatewayConfig,
-    /// Active verified `clarp_org` policy bundle state.
-    pub(crate) org: crate::org::OrgState,
+    /// The organizations this Host belongs to: which of them governs the agent is asked anew for
+    /// each turn ([`Setup::governing`]).
+    pub(crate) org: crate::org::Orgs,
     /// Optional `pod-org-host` URL for routing org MCP gateway calls.
     pub(crate) org_url: Option<String>,
 }
@@ -365,21 +366,22 @@ impl Setup {
             .find(|pool| pool.tool() == self.record.backend)
     }
 
+    /// What governs this agent now: the organization it works for, or whatever governs the Host.
+    pub(crate) fn governing(&self) -> crate::org::Governing {
+        let own = crate::org::HostsOwn {
+            url: self.org_url.as_deref(),
+            gateway: &self.gateway,
+        };
+        self.org.governing(self.record.org_id.as_deref(), own)
+    }
+
     /// Effective Claude Code MCP mode for this agent, honoring Org policy precedence and
     /// keeping janitors strictly isolated.
     pub(crate) fn effective_mcp_mode(&self) -> crate::mcp::McpMode {
-        let bundle = self.org.bundle();
-        let org_active = self.org_url.is_some()
-            || bundle.is_some()
-            || self
-                .org
-                .gateway_for_bundle(&self.gateway, bundle.as_ref())
-                .host_mode
-                == crate::config::HostMode::Managed;
         crate::mcp::effective_mode(
             self.mcp_strict,
             self.record.claude_allow_user_mcp,
-            org_active,
+            self.governing().mcp_active(),
             self.record.is_janitor,
         )
     }
@@ -389,7 +391,7 @@ impl Setup {
     pub(crate) fn turn_mcp_servers(&self) -> Option<Vec<String>> {
         crate::mcp::allowed(
             self.record.mcp_servers.as_deref(),
-            self.org.bundle().as_ref(),
+            self.governing().bundle().as_ref(),
         )
     }
 }

@@ -150,8 +150,7 @@ pub fn canonical_bundle_payload(bundle_json: &Value) -> Result<Vec<u8>, OrgError
             without_sig.insert(k.clone(), v.clone());
         }
     }
-    let canonical = canonicalize_value(&Value::Object(without_sig));
-    serde_json::to_vec(&canonical).map_err(|err| OrgError::InvalidPayload(err.to_string()))
+    canonical_json(&Value::Object(without_sig))
 }
 
 /// Verifies the Ed25519 signature of a raw `GET /v1/bundle` JSON value against the org's
@@ -165,6 +164,32 @@ pub fn verify_bundle_signature(
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| OrgError::InvalidKeyOrSignature("missing signature field".into()))?;
+    let payload = canonical_bundle_payload(bundle_json)?;
+    verify_signed(&payload, sig_b64, org_public_key_b64)
+}
+
+/// Verifies the organization's Ed25519 signature on these bytes.
+pub(crate) fn verify_signed(
+    payload: &[u8],
+    signature_b64: &str,
+    org_public_key_b64: &str,
+) -> Result<(), OrgError> {
+    let pubkey_bytes = org_key(org_public_key_b64)?;
+    let sig_bytes = decode_base64_flexible(signature_b64)?;
+    if sig_bytes.len() != 64 {
+        return Err(OrgError::InvalidKeyOrSignature(format!(
+            "Ed25519 signature must be 64 bytes, got {}",
+            sig_bytes.len()
+        )));
+    }
+    let verifier = UnparsedPublicKey::new(&ED25519, pubkey_bytes);
+    verifier
+        .verify(payload, &sig_bytes)
+        .map_err(|_| OrgError::SignatureInvalid)
+}
+
+/// The 32 bytes of an organization's public key.
+fn org_key(org_public_key_b64: &str) -> Result<Vec<u8>, OrgError> {
     let pubkey_bytes = decode_base64_flexible(org_public_key_b64)?;
     if pubkey_bytes.len() != 32 {
         return Err(OrgError::InvalidKeyOrSignature(format!(
@@ -172,18 +197,18 @@ pub fn verify_bundle_signature(
             pubkey_bytes.len()
         )));
     }
-    let sig_bytes = decode_base64_flexible(sig_b64)?;
-    if sig_bytes.len() != 64 {
-        return Err(OrgError::InvalidKeyOrSignature(format!(
-            "Ed25519 signature must be 64 bytes, got {}",
-            sig_bytes.len()
-        )));
-    }
-    let payload = canonical_bundle_payload(bundle_json)?;
-    let verifier = UnparsedPublicKey::new(&ED25519, pubkey_bytes);
-    verifier
-        .verify(&payload, &sig_bytes)
-        .map_err(|_| OrgError::SignatureInvalid)
+    Ok(pubkey_bytes)
+}
+
+/// Whether two spellings of a public key (padded or not, standard or URL-safe) are one key.
+pub fn same_org_key(one: &str, other: &str) -> bool {
+    matches!((org_key(one), org_key(other)), (Ok(one), Ok(other)) if one == other)
+}
+
+/// Compact JSON with every object's keys sorted: the bytes an organization signs.
+pub(crate) fn canonical_json(value: &Value) -> Result<Vec<u8>, OrgError> {
+    serde_json::to_vec(&canonicalize_value(value))
+        .map_err(|err| OrgError::InvalidPayload(err.to_string()))
 }
 
 /// Computes lowercase hexadecimal SHA-256 of `bytes`.

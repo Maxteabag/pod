@@ -29,9 +29,10 @@ const WITHIN: Duration = Duration::from_secs(90);
 const ROWS: usize = 3_000;
 const ROWS_FOR_THE_HOST: usize = 800;
 /// Whether an agent's chat may be shown to the owner's own model account: not one that is
-/// bound to a model provider of its own, nor one kept off cloud speech.
+/// bound to a model provider of its own or works for an organization, nor one kept off cloud
+/// speech.
 fn may_be_shown(record: &AgentRecord) -> bool {
-    !record.bound() && record.speaks_to_cloud()
+    !record.kept_apart() && record.speaks_to_cloud()
 }
 
 fn role_of(entry: &Entry) -> Option<(Role, &str)> {

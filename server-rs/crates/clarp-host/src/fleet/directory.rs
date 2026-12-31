@@ -256,6 +256,12 @@ impl Directory {
         }
     }
 
+    /// An agent of the roster, by its id alone.
+    pub(crate) fn member_by_id(&self, agent_id: &str) -> Option<&Arc<Member>> {
+        let at = *self.index().member_by_id.get(agent_id)?;
+        self.members.get(at)
+    }
+
     /// A current agent, janitor, or internal Oracle agent, by id without a session lookup or
     /// tombstone fallback.
     pub(crate) fn by_id(&self, agent_id: &str) -> Option<&Member> {

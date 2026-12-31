@@ -95,6 +95,9 @@ pub const MAX_STORY_VIDEO_DURATION_SECS: i64 = 90;
 /// Maximum single-clip duration for a video story segment in milliseconds (90,000 ms).
 pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_000;
 
+/// What a shared artifact's row says where it is shared under.
+pub const ORG_SYNC: &str = "org_sync";
+
 /// The fields of a payload that must be text, and are shown on the artifact itself.
 const STRING_FIELDS: [&str; 31] = [
     "url",
@@ -300,6 +303,11 @@ pub struct Artifact {
     /// rows. Set when it is made, and never after; empty otherwise, and for one kept before.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_trace_id: String,
+    /// Where it is shared in an organization, and what was last sent there: the Host's to read
+    /// and to write (`clarp_org::OrgSync`). It is nothing the artifact says: when the artifact
+    /// last changed stays what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_sync: Option<Value>,
 }
 
 /// An artifact hidden from the inbox, or shown there again, as the owner asks: with whether

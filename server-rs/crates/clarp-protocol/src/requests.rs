@@ -145,6 +145,10 @@ pub struct CreateAgentRequest {
     /// `agent` or `helper`. A helper is made by another agent to do one piece of work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// The organization it works for, one this Host has joined. Without one it works for whom
+    /// the agent it comes from works for, or is the owner's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<String>,
     /// The session name asked for. It is the agent's when no agent has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,

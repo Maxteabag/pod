@@ -1,4 +1,4 @@
-//! Pure bound-privacy domain: reader access policy, route classification table,
+//! Pure privacy domain of bound agents and of organizations: reader access policy, route table,
 //! JSON/SSE redaction engine, owner-approval cards, and wire/config types.
 //!
 //! Zero `clarp-host`, `axum`, or `tokio` dependencies so privacy policy and redaction
@@ -11,12 +11,13 @@ pub mod redact;
 pub mod routes;
 
 pub use access::{
-    AgentPrivacy, AsAgentPrivacy, OWNER_ONLY_MESSAGE, REFUSED, Reader, TOOL_REFUSED, may_read,
-    read_with, reads_about, refusal_words, withheld_message,
+    AgentPrivacy, AsAgentPrivacy, OTHER_ORG, OWNER_ONLY_MESSAGE, REFUSED, Reader, TOOL_REFUSED,
+    may_be_let_in, may_prompt, may_read, other_org_words, read_with, reads_about, refusal_words,
+    withheld_message,
 };
 pub use policy::{
-    ASKED, Asked, Binding, Change, ReadersChange, apply_reader_list, binding_card, must_ask,
-    reader_card,
+    ASKED, Asked, Binding, Change, OrgMove, ReadersChange, apply_reader_list, binding_card,
+    must_ask, org_card, org_move, reader_card,
 };
 pub use redact::{CARRIED, NAME_KEYS, WHOSE, Withheld, is_token, kept_key, names_of};
 pub use routes::{

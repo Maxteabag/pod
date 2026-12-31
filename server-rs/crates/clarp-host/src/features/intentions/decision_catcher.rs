@@ -213,6 +213,9 @@ impl Chat {
         if member.record.bound() {
             return Err(Failure::Skipped("bound_agent"));
         }
+        if member.record.org_id.is_some() {
+            return Err(Failure::Skipped("organization_agent"));
+        }
         let view = member.agent.view();
         if member.agent.is_dormant() || view.status.moved.is_some() {
             return Err(Failure::Skipped("inactive_chat"));

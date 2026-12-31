@@ -136,6 +136,12 @@ impl Fleet {
                 record.cloud_speech = cloud_speech;
             }
             Amend::Readers(readers) => record.readers = readers,
+            Amend::Org(org_id) => {
+                if record.org_id != org_id {
+                    record.readers.clear();
+                }
+                record.org_id = org_id;
+            }
             Amend::Voice {
                 provider,
                 voice,

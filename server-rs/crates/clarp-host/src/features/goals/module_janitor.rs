@@ -96,6 +96,7 @@ pub(crate) fn effective(
 
 fn local_only(app: &App) -> bool {
     app.org
+        .host()
         .bundle()
         .is_some_and(|bundle| bundle.effective_classification == "confidential_local")
 }
@@ -434,7 +435,7 @@ mod tests {
             },
         );
         policy.locked_fields.insert("interval_seconds".into());
-        app.org.set_verified(
+        app.org.host().set_verified(
             serde_json::from_value(json!({
                 "org_id":"org_test","user_id":"usr_test","groups":[],
                 "signature":"verified-fixture","revision":1,"issued_at":1,

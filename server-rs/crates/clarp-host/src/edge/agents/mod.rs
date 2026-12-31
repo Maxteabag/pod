@@ -93,7 +93,7 @@ impl Families {
                 };
                 // What a helper bound otherwise than its maker says is not put in its maker's
                 // line, which the maker's readers read: its session alone is (issue 819).
-                if record.bound() {
+                if record.kept_apart() {
                     let maker = directory
                         .members
                         .iter()
@@ -355,7 +355,7 @@ pub(crate) fn preview_fields(
 
 /// The shared inputs used to build agent rows for one response.
 pub(crate) struct AgentRowContext<'a> {
-    pub routing: &'a crate::config::EffectiveGateway,
+    pub governed: &'a crate::org::Governed,
     pub directory: &'a Directory,
     pub families: &'a Families,
     pub faces: &'a crate::faces::Lookup<'a>,
@@ -364,7 +364,6 @@ pub(crate) struct AgentRowContext<'a> {
     pub forks: &'a crate::conversation_forks::Named,
     pub at: &'a crate::availability::At,
     pub mcp_strict: bool,
-    pub org_active: bool,
     /// The window Codex is configured with ([`wire::codex_configured_context_window`]).
     pub codex_window: Option<u64>,
 }
@@ -372,7 +371,7 @@ pub(crate) struct AgentRowContext<'a> {
 /// An agent's row in the snapshot: who it is and what it is doing.
 pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value {
     let AgentRowContext {
-        routing,
+        governed,
         directory,
         families,
         faces,
@@ -381,14 +380,13 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         forks,
         at,
         mcp_strict,
-        org_active,
         codex_window: _,
     } = *context;
     let view = member.agent.view();
     let mcp_mode = crate::mcp::effective_mode(
         mcp_strict,
         member.record.claude_allow_user_mcp,
-        org_active,
+        governed.mcp_active(&member.record),
         member.record.is_janitor,
     );
     let (
@@ -399,9 +397,8 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
             visibility,
         },
     ) = own_line(directory, member, &view);
-    if let Some(label) =
-        routing.model_label(view.backend, row["model"].as_str().unwrap_or_default())
-    {
+    let model = row["model"].as_str().unwrap_or_default();
+    if let Some(label) = governed.model_label(&member.record, view.backend, model) {
         row["model_label"] = json!(label);
     }
     wire::mark_stall(&mut row, view.stalled_since);

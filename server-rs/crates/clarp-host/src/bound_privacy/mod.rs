@@ -1,4 +1,6 @@
-//! Who may read the words of an agent bound to a model provider of its own (issue 751).
+//! Who may read the words of an agent bound to a model provider of its own (issue 751), and the
+//! line between the organizations the owner's agents work for: an agent of one neither reads nor
+//! writes to an agent of another, nor to the owner's own.
 //!
 //! Pure access rules, route classification table, JSON/SSE redaction engine, and owner-approval
 //! policy live in [`clarp_privacy`]. This module adapts them to Host types (`App`, `AgentRecord`,
@@ -10,7 +12,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-pub use clarp_privacy::{AgentPrivacy, AsAgentPrivacy, REFUSED, Reader, Withheld, refusal_words};
+pub use clarp_privacy::{
+    AgentPrivacy, AsAgentPrivacy, OTHER_ORG, REFUSED, Reader, Withheld, other_org_words,
+    refusal_words,
+};
 
 use crate::edge::{App, Principal};
 use crate::fleet::{AgentRecord, Directory};
@@ -26,6 +31,7 @@ impl AsAgentPrivacy for AgentRecord {
             kind,
             home,
             provider,
+            org_id: self.org_id.as_deref(),
             readers: &self.readers,
         }
     }
@@ -34,6 +40,11 @@ impl AsAgentPrivacy for AgentRecord {
 /// The one check: whether this reader may read what this agent says.
 pub fn may_read(reader: &Reader, record: &AgentRecord) -> bool {
     clarp_privacy::may_read(reader, &record.as_agent_privacy())
+}
+
+/// Whether this one may write to that agent: prompt it, hand it work, steer it.
+pub fn may_prompt(reader: &Reader, record: &AgentRecord) -> bool {
+    clarp_privacy::may_prompt(reader, &record.as_agent_privacy())
 }
 
 /// Whether every reader who may read `maker` may read `helper` too.
@@ -64,7 +75,7 @@ fn withheld_in(directory: &Directory, reader: &Reader) -> Option<Withheld> {
     if *reader == Reader::Owner {
         return None;
     }
-    let everyone = directory.members.iter().chain(&directory.janitors);
+    let everyone = directory.all();
     Withheld::among_named(
         everyone.map(|member| member.record.as_agent_privacy()),
         reader,
@@ -127,9 +138,7 @@ pub async fn reader_of(
         .map(|token| token.to_str().unwrap_or_default().trim())
         .filter(|token| !token.is_empty());
     if let Some(token) = turn {
-        return by_turn(app, token)
-            .await
-            .map_err(|why| crate::edge::ApiError::retryable(StatusCode::SERVICE_UNAVAILABLE, why));
+        return by_turn(app, token).await;
     }
     if matches!(principal, Some(Principal::Tools)) {
         return Ok(Reader::Unknown);
@@ -147,7 +156,7 @@ pub async fn reader_of_call(
     app: &App,
     call: &crate::tools::ToolCall,
     owner_token: bool,
-) -> Result<Reader, String> {
+) -> Result<Reader, crate::edge::ApiError> {
     let turn = call
         .env
         .get(crate::turn_identity::TURN_ENV)
@@ -160,12 +169,25 @@ pub async fn reader_of_call(
     }
 }
 
-async fn by_turn(app: &App, token: &str) -> Result<Reader, String> {
-    match crate::turn_identity::caller(app, token).await {
-        Ok(Some(member)) => Ok(Reader::agent(&member.record)),
-        Ok(None) => Ok(Reader::Unknown),
-        Err(why) => Err(why.0),
+/// The agent whose turn this token is of. One that proves nothing (its turn has not begun, or
+/// ended long ago) is an agent that cannot say whose it is; but where it names an organization's
+/// agent it is refused, for that agent is not to be taken for one that reads the owner's own.
+async fn by_turn(app: &App, token: &str) -> Result<Reader, crate::edge::ApiError> {
+    use crate::edge::ApiError;
+    use crate::turn_identity::{UNVERIFIED, caller, claim};
+    let unavailable = |why: crate::agent::Unavailable| {
+        ApiError::retryable(StatusCode::SERVICE_UNAVAILABLE, why.0)
+    };
+    if let Some(member) = caller(app, token).await.map_err(unavailable)? {
+        return Ok(Reader::agent(&member.record));
     }
+    let claimed = claim(app, token).await.map_err(unavailable)?;
+    let directory = app.fleet.directory();
+    let named = claimed.and_then(|(agent_id, _)| directory.by_id(&agent_id));
+    if named.is_some_and(|member| member.record.org_id.is_some()) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, UNVERIFIED));
+    }
+    Ok(Reader::Unknown)
 }
 
 /// The refusal of a read of a withheld agent's words.
@@ -179,18 +201,42 @@ pub(crate) fn words_refused(persona: &str) -> crate::edge::ApiError {
     crate::edge::ApiError::custom(StatusCode::FORBIDDEN, message, body)
 }
 
+/// The refusal of anything that would cross the line between two organizations, or between one
+/// and the owner's own agents.
+pub(crate) fn other_org(persona: &str) -> crate::edge::ApiError {
+    across(other_org_words(persona))
+}
+
+/// The same where it is a thing that is across it, made by the owner or by who knows whom.
+pub(crate) fn others_thing(what: &str) -> crate::edge::ApiError {
+    across(format!(
+        "This {what} is the owner's own, or was made by an agent that does not work for the same \
+         organization as you."
+    ))
+}
+
+fn across(message: String) -> crate::edge::ApiError {
+    let body = json!({ "error": OTHER_ORG, "message": message });
+    crate::edge::ApiError::custom(StatusCode::FORBIDDEN, message, body)
+}
+
+mod crossing;
 mod guard;
 mod left_out;
+mod owners;
 mod policy;
 #[cfg(test)]
 mod tests;
 mod tools;
 
+pub(crate) use crossing::{in_its_name, may_send, media as may_change_media, passed_on};
 pub use guard::{CLASSES, Class, Names, class_of, guard};
 pub(crate) use left_out::LeftOut;
+pub(crate) use owners::owners_tool;
 pub(crate) use policy::KEPT;
 pub use policy::{
-    Asked, Binding, Change, ReadersChange, answered, ask_binding, asks, binding_of, change_readers,
-    let_go, must_ask,
+    Asked, Binding, Change, ReadersChange, answered, ask_binding, ask_org, asks, binding_of,
+    change_readers, let_go, must_ask,
 };
+pub(crate) use tools::caller_of;
 pub use tools::{TOOL_REFUSED, tool_blanked, tool_refused, withheld_message};

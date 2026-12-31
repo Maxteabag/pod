@@ -4,9 +4,10 @@ use serde_json::json;
 
 use crate::routes::writes_rows;
 use crate::{
-    About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, Reader, Withheld,
-    apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_read, must_ask,
-    path_segments, percent_decode_segment, read_with, reader_card, reads_about, withheld_message,
+    About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, OrgMove, Reader, Withheld,
+    apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_be_let_in,
+    may_prompt, may_read, must_ask, org_card, org_move, path_segments, percent_decode_segment,
+    read_with, reader_card, reads_about, withheld_message,
 };
 
 fn bound_agent<'a>(
@@ -25,6 +26,7 @@ fn bound_agent<'a>(
         kind: "codex",
         home,
         provider,
+        org_id: None,
         readers,
     }
 }
@@ -38,7 +40,16 @@ fn unbound_agent<'a>(id: &'a str, session: &'a str, persona: &'a str) -> AgentPr
         kind: "",
         home: "",
         provider: "",
+        org_id: None,
         readers: &[],
+    }
+}
+
+fn org_agent<'a>(id: &'a str, org: &'a str, readers: &'a [String]) -> AgentPrivacy<'a> {
+    AgentPrivacy {
+        org_id: Some(org),
+        readers,
+        ..unbound_agent(id, id, id)
     }
 }
 
@@ -221,7 +232,10 @@ fn path_decoding_and_evaluate_named_classify_targets() {
 
     assert_eq!(
         evaluate_named(&["vault".into()], &withheld, |_| Some("Vault".into())),
-        About::Withheld("Vault".into())
+        About::Withheld {
+            persona: "Vault".into(),
+            across_orgs: false,
+        }
     );
     assert_eq!(
         evaluate_named(&["public".into()], &withheld, |_| Some("Public".into())),
@@ -251,14 +265,24 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
     assert!(must_ask(&Reader::Unknown, true, &current, &unbind));
     assert!(!must_ask(&Reader::Unknown, true, &current, &current));
 
-    let rc = reader_card("ask", "Asker", "Vault", "Guest", "");
+    let vault = bound_agent("b1", "vault", "Vault", "/home-of-its-own", "own", &[]);
+    let guest = unbound_agent("g1", "guest", "Guest");
+    let rc = reader_card("ask", "Asker", &vault, &guest);
     assert_eq!(rc["title"], "Let Guest read Vault's conversation?");
-    assert!(
-        rc["question"]
-            .as_str()
-            .unwrap()
-            .contains("machine's own provider")
-    );
+    let question = rc["question"].as_str().unwrap();
+    assert!(question.contains("machine's own provider"));
+    assert!(!question.contains("organization"));
+    // For an organization's agent the card says whose it is, and nothing of a provider.
+    let of_alpha = AgentPrivacy {
+        org_id: Some("org-alpha"),
+        ..unbound_agent("o1", "alpha-one", "Alpha One")
+    };
+    let rc = reader_card("ask", "Asker", &of_alpha, &guest);
+    let question = rc["question"].as_str().unwrap();
+    assert!(question.contains("works for the organization org-alpha"));
+    assert!(!question.contains("provider"));
+    assert!(may_be_let_in(&guest, &of_alpha));
+    assert!(!may_be_let_in(&of_alpha, &guest));
 
     let bc = binding_card("ask", "Asker", "Vault", "acme", &unbind);
     assert_eq!(bc["title"], "Unbind Vault from its provider?");
@@ -338,4 +362,164 @@ fn native_ui_redaction_withholds_readings_and_arbitrary_keys_in_every_projection
     assert_eq!(list["artifacts"][0]["words_withheld"], true);
     assert_eq!(list["artifacts"][1]["artifact_id"], "b");
     assert_eq!(list["artifacts"][2]["payload"]["visible"], true);
+}
+
+/// Who reads and who writes to whom, over the line between organizations.
+#[test]
+fn organizations_and_the_owners_own_agents_are_kept_apart() {
+    let let_in = vec!["personal-let-in".to_string(), "beta".to_string()];
+    let personal = unbound_agent("personal", "personal", "Personal");
+    let personal_let_in = unbound_agent("personal-let-in", "personal-let-in", "Let in");
+    let alpha = org_agent("alpha", "org-alpha", &let_in);
+    let alpha_too = org_agent("alpha-too", "org-alpha", &[]);
+    let beta = org_agent("beta", "org-beta", &[]);
+    let everyone = [personal, personal_let_in, alpha, alpha_too, beta];
+    // What each may read, and prompt, beside itself.
+    let allowed: &[(&str, &[&str])] = &[
+        ("personal", &["personal-let-in"]),
+        ("personal-let-in", &["personal", "alpha"]),
+        ("alpha", &["alpha-too"]),
+        ("alpha-too", &["alpha"]),
+        // It is named among alpha's readers, and that opens nothing between organizations.
+        ("beta", &[]),
+    ];
+    for reader in &everyone {
+        let of = allowed
+            .iter()
+            .find(|(id, _)| *id == reader.agent_id)
+            .map_or(&[][..], |(_, of)| *of);
+        for agent in &everyone {
+            let expected = reader.agent_id == agent.agent_id || of.contains(&agent.agent_id);
+            let asks = Reader::from_agent(reader);
+            let pair = format!("{} -> {}", reader.agent_id, agent.agent_id);
+            assert_eq!(may_read(&asks, agent), expected, "reads {pair}");
+            assert_eq!(may_prompt(&asks, agent), expected, "prompts {pair}");
+        }
+    }
+    for agent in &everyone {
+        assert!(may_read(&Reader::Owner, agent));
+        assert!(may_prompt(&Reader::Owner, agent));
+        for stranger in [Reader::Unknown, Reader::Elsewhere] {
+            let expected = agent.org_id.is_none();
+            assert_eq!(may_read(&stranger, agent), expected, "{}", agent.agent_id);
+            assert_eq!(may_prompt(&stranger, agent), expected, "{}", agent.agent_id);
+        }
+    }
+}
+
+/// An agent bound to a provider of its own is written to as before: only the reading of it is
+/// restricted.
+#[test]
+fn a_provider_binding_restricts_reading_and_not_writing() {
+    let vault = bound_agent("b1", "vault", "Vault", "/h/a", "acme", &[]);
+    let stranger = Reader::from_agent(&unbound_agent("s1", "stranger", "Stranger"));
+    assert!(!may_read(&stranger, &vault));
+    for reader in [stranger, Reader::Unknown, Reader::Elsewhere] {
+        assert!(may_prompt(&reader, &vault));
+    }
+    // Both lines hold at once.
+    let of_alpha = AgentPrivacy {
+        org_id: Some("org-alpha"),
+        ..vault
+    };
+    let colleague = Reader::from_agent(&org_agent("c1", "org-alpha", &[]));
+    assert!(!may_read(&colleague, &of_alpha));
+    assert!(may_prompt(&colleague, &of_alpha));
+}
+
+#[test]
+fn a_helper_is_shown_with_its_maker_only_inside_one_organization() {
+    let let_in = vec!["p1".to_string()];
+    let maker = org_agent("maker", "org-alpha", &[]);
+    let helper = org_agent("helper", "org-alpha", &[]);
+    let elsewhere = org_agent("helper", "org-beta", &[]);
+    let personal = unbound_agent("helper", "helper", "Helper");
+    assert!(read_with(&helper, &maker));
+    assert!(!read_with(&elsewhere, &maker));
+    assert!(!read_with(&personal, &maker));
+    assert!(!read_with(&helper, &personal));
+    // Whoever the owner let read the maker was not let read the helper.
+    let read_by_one = org_agent("maker", "org-alpha", &let_in);
+    assert!(!read_with(&helper, &read_by_one));
+    assert!(read_with(
+        &org_agent("helper", "org-alpha", &let_in),
+        &read_by_one
+    ));
+}
+
+#[test]
+fn another_organizations_name_is_not_in_what_an_agent_reads() {
+    let alpha = org_agent("alpha", "org-alpha", &[]);
+    let beta = org_agent("beta", "org-beta", &[]);
+    let personal = unbound_agent("personal", "personal", "Personal");
+    let withheld =
+        Withheld::among([alpha, beta, personal], &Reader::from_agent(&alpha)).expect("two");
+    assert!(withheld.has("beta") && withheld.has("personal") && !withheld.has("alpha"));
+    assert!(withheld.across_orgs("beta") && withheld.across_orgs("personal"));
+    let mut rows = json!({"sessions": [
+        {"session": "alpha", "org_id": "org-alpha", "last_message": "mine"},
+        {"session": "beta", "persona": "beta", "org_id": "org-beta", "last_message": "secret",
+         "org_sync": {"org_id": "org-beta", "org_artifact_id": "art_1", "auto_push": true}},
+        {"session": "personal", "last_message": "private"},
+    ]});
+    assert!(withheld.walk(&mut rows));
+    let text = rows.to_string();
+    for kept_out in ["org-beta", "art_1", "secret", "private"] {
+        assert!(!text.contains(kept_out), "{kept_out}: {text}");
+    }
+    assert_eq!(rows["sessions"][0]["org_id"], "org-alpha");
+    assert_eq!(rows["sessions"][1]["persona"], "beta");
+    let about = evaluate_named(&["beta".to_string()], &withheld, |_| Some("Beta".into()));
+    let expected = About::Withheld {
+        persona: "Beta".into(),
+        across_orgs: true,
+    };
+    assert_eq!(about, expected);
+}
+
+#[test]
+fn who_puts_an_agent_in_an_organization_and_takes_it_out() {
+    let personal = unbound_agent("p1", "p1", "Personal");
+    let other = unbound_agent("p2", "p2", "Other");
+    let alpha = org_agent("a1", "org-alpha", &[]);
+    let alpha_too = org_agent("a2", "org-alpha", &[]);
+    let by = |agent: &AgentPrivacy<'_>| Reader::from_agent(agent);
+    let into_alpha = Some("org-alpha");
+    let into_beta = Some("org-beta");
+    for (reader, agent, to, expected) in [
+        (Reader::Owner, &personal, into_alpha, OrgMove::Done),
+        (Reader::Owner, &alpha, None, OrgMove::Done),
+        (Reader::Owner, &alpha, into_beta, OrgMove::Done),
+        (by(&personal), &personal, into_alpha, OrgMove::Done),
+        (by(&personal), &other, into_alpha, OrgMove::Done),
+        // What an organization's agent said would be open to others.
+        (by(&personal), &alpha, None, OrgMove::AskOwner),
+        (by(&personal), &alpha, into_beta, OrgMove::AskOwner),
+        (by(&alpha), &alpha, None, OrgMove::AskOwner),
+        // It would come to read what the personal agent said.
+        (by(&alpha), &personal, into_alpha, OrgMove::AskOwner),
+        // Nothing changes.
+        (by(&alpha_too), &alpha, into_alpha, OrgMove::Done),
+        (Reader::Unknown, &personal, into_alpha, OrgMove::Refused),
+        (Reader::Elsewhere, &alpha, None, OrgMove::Refused),
+    ] {
+        let said = org_move(&reader, agent, to);
+        assert_eq!(said, expected, "{reader:?} {} to {to:?}", agent.agent_id);
+    }
+    let card = org_card("p1", "Personal", "Alpha", Some("org-alpha"), None);
+    assert_eq!(card["session"], "p1");
+    let question = card["question"].as_str().unwrap_or_default();
+    assert!(question.contains("org-alpha"), "{question}");
+}
+
+#[test]
+fn a_message_over_the_line_is_not_given_with_its_words() {
+    let alpha = org_agent("alpha", "org-alpha", &[]);
+    let personal = unbound_agent("personal", "personal", "Personal");
+    let told = withheld_message(&alpha, &personal).unwrap_or_default();
+    assert!(told.contains("organization"), "{told}");
+    assert_eq!(
+        withheld_message(&alpha, &org_agent("alpha-too", "org-alpha", &[])),
+        None
+    );
 }

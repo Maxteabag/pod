@@ -1,4 +1,4 @@
-//! Native Rust `gateway` streaming lane: OpenAI-compatible SSE client with Prompt Shield,
+//! Native Rust `gateway` streaming lane: OpenAI-compatible SSE client with framed tool output,
 //! Egress DLP auto-rerouting, and Streamable HTTP MCP tool execution.
 //!
 //! Zero external CLI subprocesses and zero raw bash/shell execution.
@@ -9,9 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clarp_actor::ShimOrder;
-use clarp_org::{
-    EffectivePolicy, InboundRoomMessage, PolicyBundle, apply_prompt_shield, scrub_egress,
-};
+use clarp_org::{EffectivePolicy, PolicyBundle, frame_tool_output, scrub_egress};
 use clarp_ports::clock::Clock;
 use clarp_spool::{Entry, Record, ShimEvent, SpoolWriter};
 use serde_json::{Value, json};
@@ -117,34 +115,8 @@ impl<'a> DlpTracker<'a> {
         }
     }
 
-    fn shield_and_scrub(
-        &mut self,
-        session: &str,
-        sender: &str,
-        trust_tier: &str,
-        text: &str,
-        seq: u64,
-        emit: &mut impl FnMut(&Value),
-    ) -> String {
-        let inbound = InboundRoomMessage {
-            id: format!("gw-{session}-{seq}"),
-            room_id: session.to_string(),
-            seq,
-            from_user_id: sender.to_string(),
-            from_display_name: sender.to_string(),
-            from_agent: None,
-            trust_tier: trust_tier.to_string(),
-            body: text.to_string(),
-        };
-        let shielded = apply_prompt_shield(&inbound);
-        let candidate = if shielded.injection_detected
-            || shielded.trust_tier == clarp_org::TrustTier::ExternalPeer
-        {
-            shielded.framed_prompt
-        } else {
-            text.to_string()
-        };
-        let dlp = scrub_egress(&candidate);
+    fn scrub(&mut self, text: &str, emit: &mut impl FnMut(&Value)) -> String {
+        let dlp = scrub_egress(text);
         if dlp.redactions_count > 0 {
             self.note_trigger(&dlp.redacted_categories, emit);
         }
@@ -168,7 +140,7 @@ impl<'a> DlpTracker<'a> {
     }
 }
 
-/// Runs a complete native gateway turn (Prompt Shield + Egress DLP + DLP auto-rerouting +
+/// Runs a complete native gateway turn (framed tool output + Egress DLP + DLP auto-rerouting +
 /// OpenAI-compatible SSE streaming + Streamable HTTP MCP tool loop), invoking `emit` with
 /// structured JSON event lines matching [`clarp_backend::gateway::GatewayInterpreter`].
 pub fn run_gateway_turn(
@@ -206,16 +178,10 @@ pub fn run_gateway_turn(
     emit(&json!({"type": "session", "id": format!("gw-{}", req.session)}));
     emit(&json!({"type": "model", "model": dlp.active_profile}));
 
-    // Run Prompt Shield + Egress DLP on the inbound user prompt before the first upstream request.
-    let shielded_user = dlp.shield_and_scrub(
-        &req.session,
-        &req.user_id,
-        "internal",
-        &req.prompt,
-        0,
-        &mut emit,
-    );
-    messages.push(json!({"role": "user", "content": shielded_user}));
+    // The prompt is the owner's own: what others write in a room never comes this way
+    // (`org/rooms`), so it is scrubbed and not framed.
+    let prompt = dlp.scrub(&req.prompt, &mut emit);
+    messages.push(json!({"role": "user", "content": prompt}));
 
     let tools = Tools::found(&req.mcp_servers, req.org_policy.as_ref(), cancel)?;
     if let Some((user, model)) = tools.missed() {
@@ -321,16 +287,15 @@ pub fn run_gateway_turn(
                 "error": is_err,
             }));
 
-            // Feed tool results back through Prompt Shield (untrusted external_peer framing)
-            // and Egress DLP before the next upstream turn.
-            let shielded_tool = dlp.shield_and_scrub(
+            // What a tool gave back is data from outside, framed as that and scrubbed before the
+            // next upstream request.
+            let framed = frame_tool_output(
                 &req.session,
-                &format!("mcp:{}", tc.name),
-                "external_peer",
-                &raw_output,
                 rpc_seq,
-                &mut emit,
+                &format!("mcp:{}", tc.name),
+                &raw_output,
             );
+            let shielded_tool = dlp.scrub(&framed, &mut emit);
             messages.push(json!({
                 "role": "tool",
                 "tool_call_id": tc.id,

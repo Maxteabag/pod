@@ -67,6 +67,7 @@ fn install(app: &crate::edge::App, endpoint: &str, allow_raw: bool, label: &str)
     let data = clarp_org::canonical_bundle_payload(&signed).unwrap();
     signed["signature"] = json!(encode_base64(pair.sign(&data).as_ref()));
     app.org
+        .host()
         .install_verified(&signed, &encode_base64(pair.public_key().as_ref()))
         .unwrap();
 }
@@ -87,7 +88,7 @@ async fn signed_profiles_control_selection_snapshot_and_backend_http() {
         ),
     );
     let (endpoint, upstream) = serve(mock).await;
-    app.org.require_bundle();
+    app.org.host().require_bundle();
     let (host, server) = serve(router(app.clone())).await;
     assert_eq!(request(&host, "/peers", Value::Null, 200).await, json!([]));
     let get = |path: &'static str| request(&host, path, Value::Null, 200);

@@ -127,6 +127,21 @@ async fn of_an_agent(
         Err((status, none)) => return line::refused(status, &none),
     };
     let mut env = facts.env;
+    // What an organization's agent may read follows from whose turn its tools' calls name. One
+    // that names none is nobody's, and is let into the owner's own agents: so its tool names the
+    // agent's last turn here too. Before its first it names that one, which proves nothing until
+    // it has begun, and the call is refused.
+    if member.record.org_id.is_some() {
+        let last = member
+            .agent
+            .view()
+            .status
+            .last
+            .as_ref()
+            .map(|last| last.id.0);
+        let token = app.turns.token(&member.record.agent_id, last.unwrap_or(1));
+        env.extend(token.map(|token| (crate::turn_identity::TURN_ENV.to_string(), token)));
+    }
     let mut env_remove = Vec::new();
     // An agent bound to a model provider of its own is spoken to by hand in its own home and
     // on its provider, as its turns are, or not at all.

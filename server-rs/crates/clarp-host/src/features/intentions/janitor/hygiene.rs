@@ -213,7 +213,7 @@ fn eligible(member: &Member) -> bool {
         && chat.archived_at_ms.is_none()
         && !chat.is_janitor
         && !chat.is_oracle_internal
-        && !chat.bound()
+        && !chat.kept_apart()
         && member.agent.view().status.moved.is_none()
 }
 

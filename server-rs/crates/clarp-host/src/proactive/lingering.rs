@@ -223,7 +223,7 @@ async fn sweep(app: &App) -> Option<String> {
         env: crate::tool_env(&app.config.listen.to_string(), &app.config.auth_token),
         mcp_strict: crate::mcp::effective_mode(false, None, app.org_mcp_active(), false)
             .is_strict(),
-        mcp_servers: crate::mcp::allowed(None, app.org.bundle().as_ref()),
+        mcp_servers: crate::mcp::allowed(None, app.org.host().bundle().as_ref()),
     };
     let provider = &settings.provider;
     let began = Instant::now();

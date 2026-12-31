@@ -312,7 +312,12 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
 /// `pod-admin schedule list|add|toggle|remove`: an agent, or the owner, sets what an agent
 /// is sent at set times (the skill `clarp-self-prompt`). Printed as the Python tool prints
 /// it; what the Host refuses is said in a line, with exit 1.
-pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
+pub(super) async fn schedule(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
     let usage = |command: &str, line: &str, why: &str| {
         // The tool itself, or one of its commands, as argparse names it.
         let named = match command {
@@ -338,9 +343,18 @@ pub(super) async fn schedule(app: &App, args: &[String]) -> ToolAnswer {
             };
             let session = parsed.option("--session").or(parsed.option("-s"));
             let session = session.unwrap_or("").to_string();
+            let reader = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+                Ok(reader) => reader,
+                Err(refused) => return refused,
+            };
+            // What a schedule says are the words of the agent it wakes.
+            let out = crate::bound_privacy::LeftOut::of(app, reader);
             let listed = desk.ask(app, |schedules, _| {
-                let listed = schedules.list(&session, "");
-                listed.into_iter().cloned().collect::<Vec<_>>()
+                let listed = schedules.list(&session, "").into_iter();
+                listed
+                    .filter(|schedule| out.reads(&schedule.session))
+                    .cloned()
+                    .collect::<Vec<_>>()
             });
             let listed = match listed.await {
                 Ok(listed) => listed,

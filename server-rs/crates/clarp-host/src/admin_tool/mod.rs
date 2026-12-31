@@ -31,7 +31,7 @@
 //! another agent ([`crate::coordination::leave_note`]).
 //!
 //! What an agent does through a route the apps use too (branching a chat, renaming and muting,
-//! saved chats, Lockdown notes, settings) is in [`capabilities`].
+//! saved chats, Lockdown notes, settings, and all of `pod-admin org`) is in [`capabilities`].
 //!
 //! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
@@ -263,6 +263,8 @@ Agents and automation:
   controller-action  actions the voice controller may run
   skills             show the agent skills and repair their links
   front-desk         ask the front desk (organization Hosts)
+  org                the organizations this computer belongs to: join one, have agents work for it, its rooms,
+                     what is published there, and the shield between a room and this computer
   experience         a summary of how turns went lately
   bookkeeping        audio bookkeeping on and off
 
@@ -435,7 +437,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         }
         Some((command, rest)) if command == "call" => comms::call(app, call, rest).await,
         Some((command, rest)) if command == "oracle" => comms::oracle(app, rest).await,
-        Some((command, rest)) if command == "schedule" => comms::schedule(app, rest).await,
+        Some((command, rest)) if command == "schedule" => {
+            comms::schedule(app, call, rest, owner_token).await
+        }
         Some((command, rest)) if command == "janitor" => janitor::janitor(app, call, rest).await,
         Some((command, rest)) if command == "trigger" => janitor::trigger(app, rest).await,
         Some((command, rest)) if command == "location" => misc::location(app, rest).await,

@@ -126,6 +126,7 @@ def test_optional_features_keep_their_introduction_contract():
         337: {"call_audio_backup"},
         336: {"oracle_work_timestamps"},
         345: {"browser_handoff_parent_chat"},
+        346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
         344: {"client_control_state_delta"},
         343: {"agent_browser_handoff_cancel"},
         342: {"agent_all_settings"},

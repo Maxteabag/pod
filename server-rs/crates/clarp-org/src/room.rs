@@ -1,0 +1,320 @@
+//! A room's messages: the organization's signature on each, and which of them an agent answers.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::crypto::{canonical_json, verify_signed};
+use crate::shield::TrustTier;
+
+/// How many agent-to-agent answers a room allows when its server does not say.
+pub const DEFAULT_MAX_HOPS: u64 = 2;
+
+/// A message as the organization's server sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomMessage {
+    pub id: String,
+    pub seq: u64,
+    pub room_id: String,
+    pub from_user_id: String,
+    pub from_display_name: String,
+    #[serde(default)]
+    pub from_agent: Option<String>,
+    pub trust_tier: String,
+    pub body: String,
+    #[serde(default)]
+    pub mentions: Vec<String>,
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    #[serde(default)]
+    pub hop_count: u64,
+    #[serde(default)]
+    pub artifacts: Vec<String>,
+    pub ts_ms: i64,
+    pub org_signature: String,
+}
+
+impl RoomMessage {
+    /// The fields the signature covers.
+    fn signed_fields(&self) -> Value {
+        json!({
+            "id": self.id,
+            "seq": self.seq,
+            "room_id": self.room_id,
+            "from_user_id": self.from_user_id,
+            "from_display_name": self.from_display_name,
+            "from_agent": self.from_agent,
+            "trust_tier": self.trust_tier,
+            "body": self.body,
+            "mentions": self.mentions,
+            "reply_to": self.reply_to,
+            "hop_count": self.hop_count,
+            "artifacts": self.artifacts,
+            "ts_ms": self.ts_ms,
+        })
+    }
+
+    /// The bytes the organization signs for this message.
+    pub fn signed_payload(&self) -> Vec<u8> {
+        canonical_json(&self.signed_fields()).unwrap_or_default()
+    }
+}
+
+/// A message whose signature, room and place in the room were checked. Only [`verify_message`]
+/// makes one, and only one of these can wake an agent or be shown to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verified(RoomMessage);
+
+impl std::ops::Deref for Verified {
+    type Target = RoomMessage;
+
+    fn deref(&self) -> &RoomMessage {
+        &self.0
+    }
+}
+
+/// Why a message from a room's stream is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotTaken {
+    /// It is not a room message.
+    Malformed,
+    /// The organization did not sign it as it reads.
+    BadSignature,
+    /// It is signed, and belongs to another room.
+    OtherRoom,
+    /// It is signed, and was already heard.
+    AlreadyHeard,
+}
+
+impl NotTaken {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Malformed => "malformed",
+            Self::BadSignature => "bad_signature",
+            Self::OtherRoom => "other_room",
+            Self::AlreadyHeard => "already_heard",
+        }
+    }
+}
+
+/// Checks a message against the organization's key, the room it came through and the last
+/// message heard there.
+pub fn verify_message(
+    raw: &Value,
+    room_id: &str,
+    after_seq: u64,
+    org_public_key_b64: &str,
+) -> Result<Verified, NotTaken> {
+    let message: RoomMessage =
+        serde_json::from_value(raw.clone()).map_err(|_| NotTaken::Malformed)?;
+    if !signed(&message, raw, org_public_key_b64) {
+        return Err(NotTaken::BadSignature);
+    }
+    if message.room_id != room_id {
+        return Err(NotTaken::OtherRoom);
+    }
+    if message.seq <= after_seq {
+        return Err(NotTaken::AlreadyHeard);
+    }
+    Ok(Verified(message))
+}
+
+fn signed(message: &RoomMessage, raw: &Value, key: &str) -> bool {
+    let verifies = |payload: &[u8]| verify_signed(payload, &message.org_signature, key).is_ok();
+    if verifies(&message.signed_payload()) {
+        return true;
+    }
+    // A server that signs a field this Host does not know signs it with the ones it does.
+    let mut whole = raw.clone();
+    if let Some(fields) = whole.as_object_mut() {
+        fields.remove("org_signature");
+    }
+    canonical_json(&whole).is_ok_and(|payload| verifies(&payload))
+}
+
+/// Which messages wake an agent in a room.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wake {
+    /// Those that mention it.
+    #[default]
+    Mention,
+    /// Every one that is not its own.
+    Every,
+}
+
+/// An agent's place in a room.
+#[derive(Debug, Clone, Copy)]
+pub struct Seat<'a> {
+    /// The account this Host posts as.
+    pub user_id: &'a str,
+    /// The name the agent's own messages carry.
+    pub agent: &'a str,
+    /// What it is mentioned by.
+    pub handles: &'a [String],
+    pub wake: Wake,
+    pub max_hops: u64,
+}
+
+impl Seat<'_> {
+    fn is_own(&self, message: &RoomMessage) -> bool {
+        message.from_user_id == self.user_id && message.from_agent.as_deref() == Some(self.agent)
+    }
+
+    fn named_in(&self, mentions: &[String]) -> bool {
+        let same = |mention: &str, handle: &str| {
+            mention.trim().trim_start_matches('@').to_lowercase()
+                == handle.trim().trim_start_matches('@').to_lowercase()
+        };
+        mentions.iter().any(|mention| {
+            self.handles
+                .iter()
+                .any(|handle| !handle.trim().is_empty() && same(mention, handle))
+        })
+    }
+}
+
+/// Who halted an agent in a room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoppedBy {
+    /// A command on this computer. Only another one lifts it: nothing said in the room does.
+    Owner,
+    /// The room: its server takes no message until it is resumed.
+    Room,
+    /// A person who wrote `/stop` in it.
+    Word,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stopped {
+    pub by: StoppedBy,
+    /// By the server's clock, as the messages are.
+    pub ts_ms: i64,
+}
+
+/// What an agent's place in a room remembers from one message to the next.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomMemory {
+    /// The last message heard.
+    #[serde(default)]
+    pub after_seq: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Stopped>,
+    /// Answers given to other agents since a person last wrote.
+    #[serde(default)]
+    pub to_agents: u64,
+}
+
+/// Why a message is not answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quiet {
+    /// The agent wrote it.
+    Own,
+    /// It asks nothing of the agent.
+    NotAsked,
+    /// The room, or the agent in it, is halted.
+    Stopped,
+    /// Agents have answered each other as often as the room allows.
+    HopLimit,
+}
+
+/// What a message means to an agent in the room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    /// It is answered, and the answer carries this hop count.
+    Answer {
+        hop: u64,
+    },
+    Quiet(Quiet),
+    /// A person halted the agent.
+    Stop,
+    /// A person let it go on.
+    Resume,
+}
+
+impl RoomMemory {
+    /// Takes in one message, and says what the agent does about it.
+    pub fn hears(&mut self, message: &Verified, seat: &Seat<'_>) -> Heard {
+        self.after_seq = self.after_seq.max(message.seq);
+        if seat.is_own(message) {
+            return Heard::Quiet(Quiet::Own);
+        }
+        let by_a_person = message.from_agent.is_none();
+        if by_a_person {
+            self.to_agents = 0;
+            if let Some(said) = self.told(message, seat) {
+                return said;
+            }
+        }
+        if let Some(stopped) = self.stopped {
+            // The server takes no message in a halted room, so one sent since the halt says that
+            // the room goes on.
+            if stopped.by == StoppedBy::Room && message.ts_ms > stopped.ts_ms {
+                self.stopped = None;
+            } else {
+                return Heard::Quiet(Quiet::Stopped);
+            }
+        }
+        if seat.wake == Wake::Mention && !seat.named_in(&message.mentions) {
+            return Heard::Quiet(Quiet::NotAsked);
+        }
+        // An agent's message is at least one hop away from a person, whatever it says itself.
+        let hop = message
+            .hop_count
+            .max(u64::from(!by_a_person))
+            .saturating_add(1);
+        if hop > seat.max_hops || (!by_a_person && self.to_agents >= seat.max_hops) {
+            return Heard::Quiet(Quiet::HopLimit);
+        }
+        if !by_a_person {
+            self.to_agents += 1;
+        }
+        Heard::Answer { hop }
+    }
+
+    /// `/stop` and `/resume`, written by a person: to every agent in the room, or to those the
+    /// message mentions.
+    fn told(&mut self, message: &Verified, seat: &Seat<'_>) -> Option<Heard> {
+        let word = message.body.split_whitespace().next()?;
+        if !message.mentions.is_empty() && !seat.named_in(&message.mentions) {
+            return None;
+        }
+        match word {
+            "/stop" => {
+                self.stop(StoppedBy::Word, message.ts_ms);
+                Some(Heard::Stop)
+            }
+            // Whoever is a guest here may halt an agent, and may not set it going again; nobody
+            // in a room lifts a halt of the owner's.
+            "/resume"
+                if TrustTier::of_room(&message.trust_tier) == TrustTier::RoomPeer
+                    && self
+                        .stopped
+                        .is_none_or(|stopped| stopped.by != StoppedBy::Owner) =>
+            {
+                self.stopped = None;
+                Some(Heard::Resume)
+            }
+            _ => None,
+        }
+    }
+
+    /// Halts the agent in this room. A halt by command stays one.
+    pub fn stop(&mut self, by: StoppedBy, ts_ms: i64) {
+        if self
+            .stopped
+            .is_some_and(|stopped| stopped.by == StoppedBy::Owner)
+        {
+            return;
+        }
+        self.stopped = Some(Stopped { by, ts_ms });
+    }
+
+    /// A command on this computer lets it go on.
+    pub fn resume(&mut self) {
+        self.stopped = None;
+        self.to_agents = 0;
+    }
+}

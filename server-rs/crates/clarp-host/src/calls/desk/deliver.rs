@@ -1,6 +1,7 @@
 //! Ring delivery, routing, wait-tool tracking, timers, and call-opening transcript lines.
 
 use super::*;
+use crate::bound_privacy::{Reader, may_prompt};
 
 impl Desk {
     /// The owner's phones are told of what became of rings, on the side.
@@ -430,6 +431,8 @@ impl Desk {
         // by the agents at the end of their turns, as a reader sees it, the oldest first.
         let receipts = app.audio.playback_if_kept(app).await;
         let directory = app.fleet.directory();
+        let told = directory.by_session(session);
+        let told = told.map_or(Reader::Unknown, |member| Reader::agent(&member.record));
         let targets: Vec<(&str, &crate::fleet::Member)> = call
             .participants
             .iter()
@@ -438,6 +441,10 @@ impl Desk {
                 // What an agent bound to a model provider of its own said goes to no other agent's
                 // model: only that agent itself is told it.
                 if member.record.bound() && member.record.session != session {
+                    return None;
+                }
+                // Nor is what was said across the line between organizations.
+                if !may_prompt(&told, &member.record) {
                     return None;
                 }
                 Some((part.agent_id.as_str(), member.as_ref()))

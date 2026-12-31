@@ -191,6 +191,11 @@ impl OrgState {
 // Resolve the current record, including partial or ambiguous provider bindings
 // that have no usable identity. Never trust a session string in the request.
 async fn dispatch(app: &App, reader: Reader, operation: Operation) -> Result<Value, ApiError> {
+    // The desk is that of the organization the Host was started for.
+    let desk = app.org.host();
+    if reader.org_id().is_some() && reader.org_id() != desk.org_id().as_deref() {
+        return Err(forbidden());
+    }
     match reader {
         Reader::Owner => {}
         Reader::Agent {
@@ -207,7 +212,7 @@ async fn dispatch(app: &App, reader: Reader, operation: Operation) -> Result<Val
                 .is_some_and(|m| !m.record.bound()) => {}
         _ => return Err(forbidden()),
     }
-    app.org.query(operation).await
+    desk.query(operation).await
 }
 
 pub(crate) async fn ask(

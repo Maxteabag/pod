@@ -313,7 +313,7 @@ async fn start_for(
             }),
         ));
     }
-    let routing = crate::config::EffectiveGateway::for_app(app);
+    let routing = app.routing_of(before.org_id.as_deref());
     let requested = optional(asked, "model")?.unwrap_or_default();
     let model = routing
         .selection(&backend, &requested)

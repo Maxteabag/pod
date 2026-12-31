@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 use crate::agent::GoalCaller;
 use crate::artifact_tool::parse;
+use crate::bound_privacy::{OTHER_ORG, Reader, may_prompt, other_org_words};
 use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
@@ -650,6 +651,11 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
             Ok(planned) => planned,
             Err(why) => return refused(why),
         };
+        // A request from before one of the two worked for an organization is answered no more.
+        if !may_prompt(&Reader::agent(&replier.record), &requester.record) {
+            let why = other_org_words(&requester.record.persona);
+            return refused(format!("{OTHER_ORG}: {why}"));
+        }
         // What the goal will not take goes as a message.
         let way = match way {
             Way::Dependency { .. } if as_a_message => Way::Message(Box::new(

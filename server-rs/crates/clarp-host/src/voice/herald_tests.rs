@@ -38,7 +38,7 @@ async fn nothing_said_outside_a_turn_goes_around_the_organization() {
     config.gateway.enabled = true;
     config.gateway.base_url.clone_from(&origin);
     config.gateway.set_api_key("synthetic");
-    let org = crate::org::OrgState::new();
+    let org = crate::org::Orgs::new();
     let mouth = crate::voice::mouth().1.with_org(org.clone()).run(Works {
         config: Arc::new(config),
         fleet: place.fleet.clone(),
@@ -74,10 +74,10 @@ async fn nothing_said_outside_a_turn_goes_around_the_organization() {
     // Nobody but the owner decides: the owner's own provider speaks.
     assert_eq!(said().await, ([true; 3], vec!["/own".to_string(); 3]));
     // The organization allows no speech in the cloud: nobody is asked.
-    org.set_verified(policy(true));
+    org.host().set_verified(policy(true));
     assert_eq!(said().await, ([false; 3], Vec::new()));
     // It speaks itself: only it is asked.
-    org.set_verified(policy(false));
+    org.host().set_verified(policy(false));
     let own = "/v1/audio/speech".to_string();
     assert_eq!(said().await, ([true; 3], vec![own; 3]));
 

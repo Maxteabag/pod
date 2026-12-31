@@ -238,7 +238,7 @@ pub(in crate::library) async fn made(
 }
 
 /// `POST /artifacts/<id>` and what a user does with an artifact: `/archive`, `/discard`,
-/// `/pin`.
+/// `/pin`, and sharing it with an organization (`/share-to-org`, `/org-sync`).
 pub(in crate::library) async fn post_artifact(
     State(app): State<App>,
     validate_only: bool,
@@ -266,6 +266,21 @@ pub(in crate::library) async fn post_artifact(
                 return Err(crate::bound_privacy::words_refused(&member.record.persona));
             }
         }
+    }
+    if let Some((id, op @ ("share-to-org" | "org-sync"))) = path.split_once('/') {
+        events::full(&principal)?;
+        let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+        let asker = crate::org::who::Asker(reader);
+        let asked = if body.is_empty() {
+            Map::new()
+        } else {
+            object(&body)?
+        };
+        let done = match op {
+            "org-sync" => crate::org::artifacts::change(&app, &asker, id, &asked).await,
+            _ => crate::org::artifacts::share(&app, &asker, id, &asked).await,
+        };
+        return Ok(Json(done?));
     }
     if let Some((id, op @ ("promote-type" | "refresh" | "action"))) = path.split_once('/') {
         return native_ui::operation(&app, id, op, &body, &principal, &headers, validate_only)

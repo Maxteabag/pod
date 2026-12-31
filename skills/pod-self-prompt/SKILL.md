@@ -22,6 +22,10 @@ purpose, status, output and cancellation; a scheduled wake alone is not tracking
 Target the intended session explicitly. Scheduled prompts are automation
 messages, not messages authored by the user.
 
+On a Host with `multi_org` (contract 346), a `--delay` prompt to or from an agent that works for an
+organization has to be set from a turn of the agent that sends it, and reaches only whom that agent
+may write to.
+
 For a durable outcome commitment, prefer `pod-goal checkpoint` with an
 agent-authored timer/event continuation attached to the same goal. It atomically
 retains progress, evidence and next work, fences stale wakes and exposes delivery

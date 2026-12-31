@@ -119,7 +119,7 @@ impl DashboardsPort for MockDashboardsPort {
         })
     }
 
-    fn delete_dashboard(&self, id: String) -> BoxFuture<'_, Result<(), ApiError>> {
+    fn delete_dashboard(&self, id: String, _: LeftOut) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let removed = self.items.lock().unwrap().remove(&id);
             if removed.is_none() {

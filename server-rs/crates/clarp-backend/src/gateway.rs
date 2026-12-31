@@ -1,10 +1,10 @@
 //! Native vendor-agnostic OpenAI-compatible `gateway` backend and spool interpreter.
 //!
 //! Turns for `"gateway"` execute natively inside `clarp-host`'s gateway lane over HTTP SSE
-//! (`POST <base_url>/v1/chat/completions`) with Prompt Shield, Egress DLP auto-rerouting, and
-//! Streamable HTTP MCP tool calls (zero raw bash/shell execution). The lane writes structured
-//! JSON event lines into the turn's spool; [`GatewayInterpreter`] folds those records into
-//! [`Signal`]s deterministically across restarts.
+//! (`POST <base_url>/v1/chat/completions`), with what a tool answers framed as others' words,
+//! Egress DLP auto-rerouting, and Streamable HTTP MCP tool calls: it has no shell and reads no
+//! file. The lane writes structured JSON event lines into the turn's spool;
+//! [`GatewayInterpreter`] folds those records into [`Signal`]s deterministically across restarts.
 
 use std::collections::BTreeMap;
 

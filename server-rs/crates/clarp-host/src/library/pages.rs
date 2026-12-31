@@ -144,7 +144,7 @@ pub(super) async fn page_of_shared(app: &App, page: &Page) -> Option<Arc<String>
 }
 
 /// A report's page as it is kept, read on a thread that may wait for the disk.
-pub(super) async fn page_of(app: &App, page: &Page) -> Option<String> {
+pub(crate) async fn page_of(app: &App, page: &Page) -> Option<String> {
     page_of_shared(app, page).await.map(|s| (*s).clone())
 }
 

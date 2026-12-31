@@ -83,6 +83,9 @@ impl Artifact {
             native_ui::redact(&mut item["payload"]);
             item["revision"] = item["payload"]["revision"].clone();
         }
+        if let Some(sync) = &self.org_sync {
+            item[ORG_SYNC] = sync.clone();
+        }
         // A render spec's row is its columns alone: whoever answers with it adds what the
         // client may see ([`render_spec::marked`], [`render_spec::opened`]).
         if self.kind == render_spec::KIND {
@@ -363,6 +366,7 @@ impl ArtifactBook {
             submissions: Vec::new(),
             taken_back: Vec::new(),
             source_trace_id: new.source_trace_id.clone(),
+            org_sync: None,
         })
     }
 
@@ -474,6 +478,26 @@ impl ArtifactBook {
         }
         let changed = Artifact {
             pinned_at: pinned.then_some(now),
+            ..current.clone()
+        };
+        Ok((changed, true))
+    }
+
+    /// Writes down where an artifact is shared in an organization, or that it is no longer. Like
+    /// a pin it is no edit: when the artifact last changed stays what it was.
+    pub fn org_synced(
+        &self,
+        artifact_id: &str,
+        sync: Option<Value>,
+    ) -> Result<(Artifact, bool), Refused> {
+        let Some(current) = self.get(artifact_id) else {
+            return refuse("artifact not found");
+        };
+        if current.org_sync == sync {
+            return Ok((current.clone(), false));
+        }
+        let changed = Artifact {
+            org_sync: sync,
             ..current.clone()
         };
         Ok((changed, true))

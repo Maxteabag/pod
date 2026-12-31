@@ -253,6 +253,7 @@ pub(crate) async fn make_agent_as(
             Some(Value::Bool(on)) => Some(*on),
             Some(_) => return Err(bad("cloud_speech must be a boolean")),
         },
+        org_id: None,
     };
     let mcp_selection = || clarp_kernel::mcp::selection(asked.get("mcp_servers")).map_err(bad);
     let unavailable =
@@ -278,7 +279,9 @@ pub(crate) async fn make_agent_as(
             .by_session(session)
             .map(|member| member.record.clone())
     });
-    let gateway = crate::config::EffectiveGateway::for_app(app);
+    let said_org = text("org_id", "org_id")?;
+    request.org_id = org::asked_for(app, said_org, &making.reader, replacing.as_ref())?;
+    let gateway = app.routing_of(org::governs(app, &request, replacing.as_ref()).as_deref());
     if gateway.profiles_only()
         && replacing.is_none()
         && request.backend.as_deref().is_none_or(str::is_empty)
@@ -448,6 +451,10 @@ pub(crate) async fn make_agent_as(
                     if !named(&request.parent) && !making.on_top {
                         request.parent = parent;
                     }
+                    let begun = ["resume_session_id", "fork_session_id"].map(plain);
+                    for begun in begun.iter().flatten() {
+                        org::with_its_past(app, &mut request, clarp_kernel::python::strip(begun))?;
+                    }
                     // It runs on the model the session last ran on, unless the request
                     // names one.
                     if !named(&request.model) && !model.is_empty() {
@@ -532,7 +539,7 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
             agent_row(
                 member,
                 &AgentRowContext {
-                    routing: &crate::config::EffectiveGateway::for_app(app),
+                    governed: &crate::org::Governed::of(app),
                     directory: &directory,
                     families: &families,
                     faces: &app.faces.alone(),
@@ -541,7 +548,6 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
                     forks: &crate::conversation_forks::Named::read(),
                     at: &crate::availability::At::of(app),
                     mcp_strict: app.config.mcp_strict,
-                    org_active: app.org_mcp_active(),
                     codex_window: wire::codex_configured_context_window(),
                 },
             )
@@ -677,6 +683,7 @@ pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<Str
 }
 
 mod import;
+mod org;
 pub use import::MovedPlan;
 pub(super) use import::import_agent;
 pub(crate) use import::not_to_stay;

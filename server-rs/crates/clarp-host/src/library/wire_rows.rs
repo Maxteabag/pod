@@ -106,6 +106,9 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("pinned_at", &self.artifact.pinned_at)?;
         map.serialize_entry("agent_name", self.persona)?;
         map.serialize_entry("pinned", &self.artifact.pinned_at.is_some())?;
+        if let Some(sync) = &self.artifact.org_sync {
+            map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, sync)?;
+        }
         if self.artifact.kind == clarp_artifacts::native_ui::KIND {
             if self.representation.is_empty() {
                 if let Some(revision) = self.artifact.payload.get("revision") {

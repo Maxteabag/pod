@@ -91,8 +91,10 @@ pub(super) async fn model(
             "available": [],
         }));
     }
-    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
-    let reader = reader.unwrap_or(crate::bound_privacy::Reader::Unknown);
+    let reader = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+        Ok(reader) => reader,
+        Err(refused) => return refused,
+    };
     if !crate::bound_privacy::may_read(&reader, &member.record) {
         let refused = crate::bound_privacy::words_refused(&member.record.persona);
         return ToolAnswer::said(

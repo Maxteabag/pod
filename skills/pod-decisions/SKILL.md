@@ -192,7 +192,8 @@ Do not substitute a multiple-choice preference for required explicit approval.
   is the same. On an older or an organization's Host only a session named in
   `[agents] decision_on_behalf_sessions` may; every other one is refused.
   Whether an agent may read a private agent is the user's own tap
-  (`owner_only`). Never call dismiss on the user's behalf, and never edit the
+  (`owner_only`), and so is a card that asks for what somebody in an
+  organization's room wants done (`from_room`, contract 346). Never call dismiss on the user's behalf, and never edit the
   decision database. Creation does not authorize the requested action.
 - An accepted approval, rejected approval, selected option, and custom text are
   different outcomes. Respect the actual response and its scope. Custom text on an

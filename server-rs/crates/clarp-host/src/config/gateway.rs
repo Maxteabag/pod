@@ -164,7 +164,7 @@ impl EffectiveGateway {
     }
 
     pub(crate) fn for_app(app: &crate::edge::App) -> Self {
-        let mut effective = app.org.gateway(&app.config.gateway);
+        let mut effective = app.org.host().gateway(&app.config.gateway);
         effective.host_mode = app.managed.effective_host_mode(effective.host_mode);
         if effective.host_mode == HostMode::Managed {
             effective.enabled = true;

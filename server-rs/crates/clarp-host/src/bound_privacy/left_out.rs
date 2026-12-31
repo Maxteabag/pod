@@ -61,11 +61,31 @@ impl LeftOut {
         })
     }
 
+    /// The organization the reader works for, when it is an agent that works for one.
+    pub(crate) fn org_id(&self) -> Option<&str> {
+        self.reader.org_id()
+    }
+
     /// Whether what `maker` made is in the answer: the owner's own, and that of an agent whose
-    /// words this reader reads.
+    /// words this reader reads. What the owner made is not for an organization's agents.
     pub(crate) fn reads_made_by(&self, maker: Option<&str>) -> bool {
+        if self.org_id().is_some() && maker == Some(BY_THE_OWNER) {
+            return false;
+        }
         self.withheld.is_none()
             || maker.is_some_and(|maker| maker == BY_THE_OWNER || self.reads(maker))
+    }
+
+    /// Whether the reader may change or run what `maker` made: only the line between
+    /// organizations keeps it from that. What the owner made, or nobody can say who, is on the
+    /// other side of it for an organization's agent.
+    pub(crate) fn changes_made_by(&self, maker: Option<&str>) -> bool {
+        let known = self.withheld.as_ref();
+        let across = |maker: &str| known.is_some_and(|known| known.withheld.across_orgs(maker));
+        match (self.org_id(), maker) {
+            (None, maker) => !maker.is_some_and(across),
+            (Some(_), maker) => self.reads_made_by(maker) && maker.is_some_and(|it| !across(it)),
+        }
     }
 
     /// Who makes what this request writes: the owner, or the agent whose turn it is. `None`

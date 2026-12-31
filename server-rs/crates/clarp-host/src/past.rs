@@ -122,6 +122,17 @@ async fn listed(
     let mut sessions = tokio::task::spawn_blocking(read).await.unwrap_or_default();
     if shares_a_folder {
         sessions.clear();
+    } else if let Some(org_id) = out.org_id() {
+        // A session that no agent had is the owner's: an organization's agent is told those of
+        // the agents it works with.
+        let directory = app.fleet.directory();
+        let mut colleagues = directory.members.clone();
+        colleagues.retain(|member| {
+            let record = &member.record;
+            record.org_id.as_deref() == Some(org_id) && out.reads(&record.agent_id)
+        });
+        let theirs = crate::session_history::native_sessions(&app, &colleagues);
+        sessions.retain(|row| row["id"].as_str().is_some_and(|id| theirs.contains(id)));
     } else if !private.is_empty() {
         let theirs = crate::session_history::native_sessions(&app, &private);
         sessions.retain(|row| row["id"].as_str().is_some_and(|id| !theirs.contains(id)));
@@ -173,28 +184,45 @@ fn owner_of(app: &App, session: &str) -> Option<(String, String)> {
 
 /// Refuses to an agent the session of one it may not read: neither the one that goes on nor
 /// one of its saved chats is taken up, copied or opened.
+///
+/// Nor does an organization's agent take up a session that no agent of that organization had:
+/// it is the owner's.
 fn may_take(app: &App, session: &str, reader: &Reader) -> Result<(), Refused> {
+    use crate::bound_privacy::{OTHER_ORG, REFUSED, may_prompt, may_read};
     let directory = app.fleet.directory();
-    let everyone = directory.members.iter().chain(directory.janitors.iter());
-    let private: Vec<_> = everyone
-        .filter(|member| !crate::bound_privacy::may_read(reader, &member.record))
-        .cloned()
-        .collect();
-    let theirs = private.iter().find(|member| {
+    let everyone = || directory.members.iter().chain(&directory.janitors);
+    let private = everyone().filter(|member| !may_read(reader, &member.record));
+    if let Some(member) = whose(app, session, private) {
+        let persona = &member.record.persona;
+        let (code, message) = if may_prompt(reader, &member.record) {
+            (REFUSED, crate::bound_privacy::refusal_words(persona))
+        } else {
+            (OTHER_ORG, crate::bound_privacy::other_org_words(persona))
+        };
+        return Err(refused(StatusCode::FORBIDDEN, code, &message));
+    }
+    if let Some(org_id) = reader.org_id() {
+        let colleagues = everyone().filter(|one| one.record.org_id.as_deref() == Some(org_id));
+        if whose(app, session, colleagues).is_none() {
+            let why = "No agent of your organization has had that session.";
+            return Err(refused(StatusCode::FORBIDDEN, OTHER_ORG, why));
+        }
+    }
+    Ok(())
+}
+
+/// The one of `agents` whose session this is: the one that goes on, or one of a saved chat.
+pub(crate) fn whose<'a>(
+    app: &App,
+    session: &str,
+    agents: impl IntoIterator<Item = &'a std::sync::Arc<crate::fleet::Member>>,
+) -> Option<std::sync::Arc<crate::fleet::Member>> {
+    let mut agents = agents.into_iter();
+    let theirs = agents.find(|member| {
         let one = std::slice::from_ref(*member);
         crate::session_history::native_sessions(app, one).contains(session)
     });
-    match theirs {
-        None => Ok(()),
-        Some(member) => {
-            let message = crate::bound_privacy::refusal_words(&member.record.persona);
-            Err(refused(
-                StatusCode::FORBIDDEN,
-                crate::bound_privacy::REFUSED,
-                &message,
-            ))
-        }
-    }
+    theirs.cloned()
 }
 
 /// The turns of a transcript as rows of the conversation of the agent that begins with

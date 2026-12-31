@@ -105,6 +105,9 @@ owner's token from no app and no turn, and an agent's tools are moving off it (#
 For a disposable agent on the Rust Host, use `pod-admin agent create NAME --test`
 or send `"test": true` in `POST /agents`. The experience watcher skips that agent.
 
+For an agent that works for an organization this Host belongs to, add `--org ORG`
+(`multi_org`, contract 346). What that changes is in the `pod-organizations` skill.
+
 For a Codex agent that must run only on a model provider of its own (its own
 `CODEX_HOME`, with no way back to the default provider), on a Rust Host with the
 feature `codex_own_provider`, see "A Codex agent on a model provider of its own" in

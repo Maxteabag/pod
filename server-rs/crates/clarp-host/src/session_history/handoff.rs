@@ -69,8 +69,9 @@ async fn by_the_agent(
     messages: &[SessionMessage],
 ) -> Option<Result<String, String>> {
     let session = member.agent.view().status.backend_session.clone()?;
-    // Such a Host lets nothing but its organization's profiles read a chat. It is refused below.
-    if crate::config::EffectiveGateway::for_app(app).profiles_only() {
+    // Such an organization lets nothing but its own profiles read a chat. It is refused below.
+    let org_id = member.record.org_id.as_deref();
+    if app.routing_of(org_id).profiles_only() {
         return None;
     }
     let prompt = match asked(messages) {

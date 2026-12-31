@@ -97,6 +97,7 @@ pub(super) fn ask_of(data: &Map<String, Value>) -> Ask {
         response_effort: given("response_effort", json!("review")),
         deadline_at: data.get("deadline_at").cloned(),
         input_hint: data.get("input_hint").cloned(),
+        from_room: false,
     }
 }
 
@@ -150,13 +151,14 @@ pub(crate) fn decision_notice(
         return None;
     }
     // A push goes through the phone maker's service: of an agent bound to a model provider of
-    // its own it says that it asks, not what.
-    let bound = directory
-        .members
-        .iter()
-        .find(|member| member.record.agent_id == asker && member.record.bound());
+    // its own it says that it asks, not what. The same for what somebody in an organization's
+    // room wants: the words are theirs.
+    let withheld = directory.members.iter().find(|member| {
+        member.record.agent_id == asker
+            && (member.record.bound() || crate::org::rooms::approval::shown_from_room(artifact))
+    });
     let or = |said: String, otherwise: String| if said.is_empty() { otherwise } else { said };
-    let (title, question, title_loc, body_loc, options) = match bound {
+    let (title, question, title_loc, body_loc, options) = match withheld {
         Some(member) => {
             let asks = Loc::new(
                 "notify.body.asks",
@@ -202,7 +204,7 @@ pub(crate) fn decision_notice(
     // offering an action and never put private arguments in a push.
     let connector = artifact["payload"]["oauth_connector"].is_string();
     let options = if connector { Vec::new() } else { options };
-    let response_type = if bound.is_some() || connector {
+    let response_type = if withheld.is_some() || connector {
         String::new()
     } else {
         text(&decision["response_type"])
@@ -517,14 +519,19 @@ pub(crate) async fn decide(
             *hold_ms = 0;
         }
     }
-    // Whether an agent may read a private agent is the owner's own word, never one for them.
-    if let Want::Resolve {
-        choice: Some(choice),
-        ..
-    } = &want
-        && on_behalf.is_some()
-        && *choice == json!("accepted")
-        && crate::bound_privacy::asks(app, &decision_id).await
+    // Who may read an agent, which organization it works for, and whether what somebody in a
+    // room wants is done: a yes to these is the owner's own word, in person, and no agent's for
+    // them. A no is anybody's who may answer.
+    let hosts_own = crate::bound_privacy::asks(app, &decision_id).await;
+    let from_a_room = view
+        .books
+        .artifacts
+        .of_decision(&decision_id)
+        .is_some_and(crate::org::rooms::approval::is_rooms);
+    if let Want::Resolve { choice, .. } = &want
+        && (hosts_own || from_a_room)
+        && *choice != Some(json!("rejected"))
+        && (on_behalf.is_some() || !by_user)
     {
         return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
     }
@@ -540,8 +547,7 @@ pub(crate) async fn decide(
     // A card of the Host's own does what it asked the moment it is answered: there is nothing
     // to hold, and nothing an undo could take back.
     if let Want::Resolve { hold_ms, .. } = &mut want
-        && *hold_ms > 0
-        && crate::bound_privacy::asks(app, &decision_id).await
+        && hosts_own
     {
         *hold_ms = 0;
     }

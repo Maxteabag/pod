@@ -152,7 +152,7 @@ pub(crate) fn offered(app: &App) -> bool {
     !app.config.auth_token.is_empty()
         && (!enrolled(app)
             || (app.config.org_url.is_some()
-                && app.org.bundle().is_some()
+                && app.org.host().bundle().is_some()
                 && crate::org::host_token().is_some()))
 }
 
@@ -219,7 +219,7 @@ async fn dispatch(
     }
     if enrolled(&app) {
         let (Some(bundle), Some(base), Some(token)) = (
-            app.org.bundle(),
+            app.org.host().bundle(),
             app.config.org_url.as_deref().and_then(crate::org::org_base),
             crate::org::host_token(),
         ) else {
@@ -234,7 +234,7 @@ async fn dispatch(
             session: caller.session.as_deref().unwrap_or(agent),
         };
         let response = member.forward(method.as_str(), path, &body).await;
-        if !app.org.still_verified(Some(&bundle.signature)) || caller.current().is_err() {
+        if !app.org.host().still_verified(Some(&bundle.signature)) || caller.current().is_err() {
             return Error::Forbidden.into_response();
         }
         return response.unwrap_or_else(IntoResponse::into_response);

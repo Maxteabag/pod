@@ -92,6 +92,7 @@ impl Branch {
             agy_home: r.agy_bound().then(|| r.agy_home.clone()),
             agy_provider: r.agy_bound().then(|| r.agy_provider.clone()),
             cloud_speech: r.cloud_speech,
+            org_id: r.org_id.clone(),
             test: Some(r.is_test),
             ..Default::default()
         }

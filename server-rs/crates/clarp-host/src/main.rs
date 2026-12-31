@@ -65,9 +65,12 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         .and_then(|()| clarp_host::crash_hook::ensure_private_dir(&config.run_dir))
         .map_err(|error| format!("the Host's directories cannot be made: {error}"))?;
     let _host_lock = clarp_host::admin_ops::acquire_host_lock(&config.data_dir)?;
-    let org = clarp_host::org::OrgState::new();
-    clarp_host::org::load_initial_bundle(config.org_url.as_deref(), &org).await;
-    clarp_host::features::package_control::configure(&mut config, org.bundle().as_ref())?;
+    let org = clarp_host::org::Orgs::new();
+    clarp_host::org::load_initial_bundle(config.org_url.as_deref(), org.host()).await;
+    clarp_host::features::package_control::configure(&mut config, org.host().bundle().as_ref())?;
+    org.open(&config.data_dir).map_err(|error| {
+        format!("the kept memberships of organizations cannot be read: {error}")
+    })?;
     let config = Arc::new(config);
     // Mark the root data/agents/search folders synchronously so every newly created file or
     // agent folder inherits no-compression / no-CoW immediately (issue 848); existing per-agent
@@ -234,7 +237,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         }),
         speaks,
         // Who speaks for an agent is in the owner's file, where the keys of speech are.
-        telling: Telling::new(OwnerFile::new(config.speech_keys.clone())),
+        telling: Telling::new(OwnerFile::new(config.speech_keys.clone())).with_orgs(org.clone()),
         tally,
         turns: turns.clone(),
         pools: pools.clone(),
@@ -603,7 +606,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
                 .map_err(|error| error.to_string());
         }
     }
-    clarp_host::org::activity::start(&app);
+    clarp_host::org::start(&app);
     clarp_host::server_update::run(&app);
     clarp_host::toolchain_update::run(&app);
     server

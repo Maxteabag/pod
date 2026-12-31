@@ -276,7 +276,7 @@ pub(super) fn member_by_agent_id<'a>(
 }
 
 /// The agents that may be asked into a call: the ones an app shows as contacts.
-fn roster(directory: &Directory) -> Vec<Contact> {
+pub(crate) fn roster(directory: &Directory) -> Vec<Contact> {
     let shown = directory
         .members
         .iter()

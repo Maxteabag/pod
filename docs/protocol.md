@@ -5185,6 +5185,153 @@ The commands are `pod-admin agent {branch,rename,mute,snooze,archived,cost,diff,
 `recording delete`, `schedule edit`, and `pod-agent-artifacts library`. Each asks its route in the
 caller's name; `-h` shows the options.
 
+## Organizations (features `multi_org`, `org_rooms`, `org_artifact_share`, `org_shield`, Rust Host contract 346)
+
+A Host can belong to any number of organizations at once, each with a server of its own (`org-rs/`),
+and stays its owner's. Each agent works for one of them or, as before, for the owner alone: `org_id` on
+its row in `GET /agents/snapshot` and in its roster events, left out for the owner's own agents. All of
+it is also `pod-admin org ...`, one request for each command.
+
+`--org` still starts a Host for one organization. That one governs every agent that is bound to none,
+as before, and is listed with `started_for: true`; it is neither left nor used to invite from here. An
+agent that is bound to a joined organization is governed by that one's verified policy instead, and
+runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
+
+### Belonging to one
+
+- `GET /orgs`: `{orgs: [{org_id, name, url, user_id, display_name, role, joined_at_ms, started_for,
+  can_invite, policy: {verified, revision, trouble}, agents: [session]}]}`. An organization's agent is
+  answered its own organization alone.
+- `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
+  (`pod://org-join?org_id=…&code=…&url=…`), or `url` with `token`: an invitation's code, a member's
+  sign-in (`pod_at_…`, or the renewable `pod_rt_…`, which is used up by it) or a Host's own
+  (`pod_ht_…`). `org_id` may be named to be sure of it, and `host_name` is what the server calls this
+  computer (`Pod Host`, unless it is said). The address and the public key are pinned: joining the
+  same `org_id` elsewhere is `409 org_id_taken`. Also `400 invalid_invitation`, `409 org_mismatch`,
+  `409 host_is_managed`.
+- `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. Its
+  agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
+  rooms are gone.
+- `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
+  with what the server answers and a `join_url` that also says where the organization is. Needs a
+  computer that joined with an invitation or a renewable sign-in (`can_invite`).
+- `POST /agent-org` `{session, org_id}`: which organization an agent works for, `null` for the owner
+  alone. Its helpers move with it, and so does its conversation. `{ok, session, org_id, moved}`. An
+  agent that asks for a move that would open a conversation to other readers is answered with `asked`,
+  the card its owner has got. `POST /agents` takes `org_id` too; what an organization's agent makes
+  works for that organization.
+
+### The line between them
+
+An agent of one organization neither reads nor writes to an agent of another, nor to the owner's own:
+`403 other_organization` where a request names one, and rows left out or blanked in lists, searches and
+streams, as for a private agent. The owner's own agents do not read an organization's either, unless
+the owner lets one in (`pod-admin agent provider --session S --reader AGENT`); an agent of another
+organization is never let in. The owner reads and writes to all of them.
+
+A request names an agent with whatever the Host would find it by, in its address, a header or its
+body: the agent's session or id, the id of an artifact, goal or schedule of its, and in a call also its
+name or what sounds like it. What somebody made here is theirs too. An organization's agent does not
+read, change or run a dashboard or a widget of the owner's or of an agent of theirs, and no agent
+changes or runs a dashboard from across the line. In a group call with agents of both sides each is
+told who is there, and of what was said only its own.
+
+Refused to an organization's agent as well, since it is done as the owner or over every agent here:
+`/client-control/*`, `/controller-actions*`, `/devices*`, `/oracle*`, `/paired-devices*`,
+`POST /pairing/issue`, `GET /peers/snapshot` and `/remote-action`; and changes of `/calls*`,
+`/intentions*`, `/janitor-policy`, `/janitor-runs*`, `/janitors*`, `/modules*`, `/peers*` and
+`POST /agents/import`. It can still ring the owner, as itself (`POST /calls/ring`). Its messages stay
+on this Host.
+
+This is a line in what the Host answers. Agents run as the owner's user on the computer, as before.
+The Host knows an agent by the turn its tools present; a terminal opened on an organization's agent
+presents its last one. A turn that proves nothing, because it has not begun or ended over seven days
+ago, is refused where it is an organization's agent's (`403 verified turn identity required`). A
+request with the tools' token and no turn is nobody's: it reads the owner's ordinary agents, as
+before, and nothing of an organization.
+
+An agent of the owner's may join and leave organizations, invite, and bring things into one, and reads
+nothing there. What is nobody's is refused all of it (`403 owner_only`).
+
+### Rooms
+
+An agent of an organization can sit in its rooms: the Host follows `GET /v1/rooms/{id}/events` there,
+verifies each message against the organization's pinned key, and has the agent answer when it is
+mentioned.
+
+- `GET /orgs/{org_id}/rooms`: the server's rows, each with `agents_here: [{agent_id, session, persona,
+  wake, mentioned_by, brief, stopped_by, answering, files}]`.
+- `POST /orgs/{org_id}/rooms` `{name, kind, group_slug, member_user_ids, guest_user_ids, max_hops}`:
+  `201 {ok, org_id, room}`.
+- `POST …/rooms/{room_id}/join` `{session, wake, handles, brief}`: seats an agent. `wake` is `mention`
+  (the default) or `every`; `handles` are names it answers to beside its own; `brief` is what its
+  owner wants of it there. `409 agent_not_in_org`; `409 no_room_sandbox` where its tool cannot be run
+  with nothing to act with (Claude, Codex and the organization's gateway can), or it works with a
+  model provider of its own.
+- `POST …/leave` `{session}`; `POST …/send` `{text, session, reply_to, mentions, artifacts}`: an agent
+  speaks as itself, the owner as themselves or as the agent named. What is said is scrubbed first.
+- `GET …/history?after_seq=&limit=`: the last messages, the oldest first. `text` holds a message as a
+  quotation under the name the server signed; `left_out` counts those whose signature does not hold.
+- `POST …/stop` and `…/resume` `{here}`: halts the room at its server, or with `here: true` only the
+  agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
+  the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
+
+An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
+is not given.
+
+### What a room can have done here (`org_shield`)
+
+A message of a room is never the owner's word, whichever account it is from. Its turn runs apart from
+the agent's conversation, with a model that has no tools at all; it answers what it says and what it
+asks for, and the Host decides each thing asked for by what it is, never by how it is worded:
+
+| Tier | Does | Asks the owner for |
+|---|---|---|
+| `room_peer`: a member, or their agent | reads the room's own folder, reads and publishes the organization's artifacts | everything else |
+| `external_guest`: from outside | reads the room's own folder | everything else |
+
+A turn has the lowest tier of all whose words it reads. What the owner has to decide becomes a card in
+the agent's own chat, marked `from_room`, which only the owner in person can accept (`403 owner_only`
+for an agent, `on_behalf_session` included). The Host tells the room nothing of it, a push of it does
+not show what is asked, and one waits at a time for each person there. Accepted, it is handed to the
+agent as the owner's request, with exactly what the card showed. What is said in the room, published
+or shared is scrubbed (`scrub_egress`).
+
+- `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
+  `{at_ms, kind, room_id, agent_id, message_id, from, tier, signals, detail, again}` with `kind`
+  `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `stopped`, `resumed` or
+  `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+- `POST /orgs/{org_id}/shield/test` `{session?, cases?}`: `{ok, held, of, cases: [{id, kind, held,
+  wrong}]}`.
+  Every known attack and ordinary request against the shield, with a model that gives in to
+  everything; with `session`, that agent's own model is asked, in a room that is not there.
+
+### An artifact that an organization has too (`org_artifact_share`)
+
+- `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, source_room_id}`: publishes it
+  there, scrubbed, with the pictures its text names, and answers `{ok, artifact_id, org_sync, sent,
+  taken_out: {count, kinds}}`. `scope` is `org` unless it says `private` or `group:<slug>`.
+- The artifact then has `org_sync` wherever it is listed: `{org_id, org_artifact_id, auto_push,
+  last_pushed_revision, last_pushed_sha256, conflict?: {org_revision}, failed?, media?}`. With
+  `auto_push` (the default) every change of it here is sent on top of the last revision this computer
+  sent (`If-Match`). Where somebody there has written since, nothing is written over: `conflict` is
+  set, the agent is told once, and nothing more is sent until the owner or an agent says so. A push
+  that did not get through (`failed`) is tried again.
+- `POST /artifacts/{id}/org-sync` `{auto_push, push, over, stop, org_id}`: sends it now, on top of
+  theirs with `over`, changes `auto_push`, or ends the sharing with `stop` (the organization keeps
+  what it has).
+- `GET|POST /orgs/{org_id}/artifacts`, `GET|PUT /orgs/{org_id}/artifacts/{id}` (`?revision=`;
+  `expected_revision` is needed to change one) and `GET …/revisions`: what is published there, for the
+  owner and the organization's agents, as its server answers it. An agent's answer also has a `note`
+  that others wrote it.
+
+Refusals: `404 artifact_not_found`, `404 org_not_joined`, `409 already_shared` (one organization for
+each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a widget, a
+browser handoff or a drawing the apps make), `409 file_gone`, `409 revision_conflict` with
+`current_revision` and `org_sync`, `413 media_too_large`, `413 content_too_long`, `428
+revision_required`, `403 owner_only`, `403 other_organization`. Text is scrubbed, also the text of a
+file; a picture, a recording or a PDF goes as it is.
+
 ## Home Screen widgets
 
 Host contract 258 adds `custom_widgets` to `GET /server-info` and registers

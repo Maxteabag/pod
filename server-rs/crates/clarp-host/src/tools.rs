@@ -159,11 +159,17 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     // Whose words the caller may not read: an agent bound to a provider of its own is read by
     // its owner and the agents it lets in (`bound_privacy`). A turn that cannot be placed reads
     // as an agent that cannot say whose it is.
-    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
-    let reader = reader.unwrap_or(crate::bound_privacy::Reader::Unknown);
+    let reader = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+        Ok(reader) => reader,
+        Err(refused) => return refused,
+    };
+    let call = &*crate::bound_privacy::in_its_name(app, call, &reader);
+    if let Some(refused) = crate::bound_privacy::owners_tool(call, &reader) {
+        return refused;
+    }
     let withheld = crate::bound_privacy::withheld_of(app, &reader);
     if let Some(withheld) = &withheld
-        && let Some(refused) = crate::bound_privacy::tool_refused(app, call, withheld)
+        && let Some(refused) = crate::bound_privacy::tool_refused(app, call, withheld).await
     {
         return refused;
     }

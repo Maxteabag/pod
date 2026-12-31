@@ -174,6 +174,16 @@ pub(crate) async fn change(app: &App, op: &str, data: &Value, actor: &str) -> An
 pub(crate) async fn list(app: &App) -> Answer {
     Ok(read::<Registry>(app, REGISTRY).await?.screen())
 }
+/// The actions that prompt an agent: the id of each, and the session of the agent.
+pub(crate) async fn prompts(app: &App) -> Result<Vec<(String, String)>, Error> {
+    let shown = list(app).await?;
+    let actions = shown["actions"].as_array().into_iter().flatten();
+    let prompts = actions.filter_map(|action| {
+        let word = |key: &str| action[key].as_str().map(str::to_owned);
+        Some((word("id")?, word("session")?))
+    });
+    Ok(prompts.collect())
+}
 pub(crate) async fn audit(app: &App, limit: &str) -> Answer {
     let n = if limit.is_empty() {
         50

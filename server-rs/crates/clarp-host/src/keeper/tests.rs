@@ -100,6 +100,7 @@ mod what_the_model_reads {
             kind: "",
             home: "",
             provider: "",
+            org_id: None,
             readers: &[],
         };
         let everyone = [agent("planner", false), agent("ada", true)];

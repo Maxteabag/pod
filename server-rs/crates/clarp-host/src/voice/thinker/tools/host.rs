@@ -91,7 +91,7 @@ pub(super) fn shows(own: &AgentRecord, other: &AgentRecord) -> bool {
     if own.agent_id == other.agent_id {
         return true;
     }
-    let kept_to_its_own = other.bound() || !other.speaks_to_cloud();
+    let kept_to_its_own = other.kept_apart() || !other.speaks_to_cloud();
     let same_provider = own.bound() && own.bound_identity() == other.bound_identity();
     (!kept_to_its_own || same_provider) && may_read(&Reader::agent(own), other)
 }

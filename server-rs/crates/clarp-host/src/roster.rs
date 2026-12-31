@@ -452,7 +452,7 @@ async fn mcp(
         "available_mcp_servers": available,
     });
     if allow_override.is_some() {
-        let org_active = app.org_mcp_active();
+        let org_active = app.governing(record.org_id.as_deref()).mcp_active();
         let mode = crate::mcp::effective_mode(
             app.config.mcp_strict,
             record.claude_allow_user_mcp,
@@ -476,7 +476,7 @@ pub(crate) async fn tune(app: &App, asked: &Fields) -> Result<Value, Refusal> {
         return Err(no_such_agent());
     };
     let backend = member.record.backend.clone();
-    let routing = crate::config::EffectiveGateway::for_app(app);
+    let routing = app.routing_of(member.record.org_id.as_deref());
     let asked_model = optional(asked, "model", "model must be string or null")?;
     let selected = routing
         .selection(
@@ -676,7 +676,7 @@ pub(crate) async fn bind(
         if agents.is_empty() {
             continue;
         }
-        if add && !record.bound() && *reader != crate::bound_privacy::Reader::Owner {
+        if add && !record.kept_apart() && *reader != crate::bound_privacy::Reader::Owner {
             let why = format!(
                 "{} is not bound to a provider of its own: every agent reads it already.",
                 record.persona

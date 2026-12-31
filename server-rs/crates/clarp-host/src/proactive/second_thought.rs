@@ -210,6 +210,7 @@ pub(super) async fn workspace(app: &App, member: &Member, turn: u64) -> Option<o
     }
     let gone = clarp_spool::folder_gone(&facts.cwd).is_some();
     let allows = member.record.claude_allow_user_mcp;
+    let governing = app.governing(member.record.org_id.as_deref());
     Some(once::Workspace {
         cwd: if gone {
             app.config.default_cwd.clone()
@@ -217,11 +218,11 @@ pub(super) async fn workspace(app: &App, member: &Member, turn: u64) -> Option<o
             facts.cwd
         },
         env,
-        mcp_strict: crate::mcp::effective_mode(false, allows, app.org_mcp_active(), false)
+        mcp_strict: crate::mcp::effective_mode(false, allows, governing.mcp_active(), false)
             .is_strict(),
         mcp_servers: crate::mcp::allowed(
             member.record.mcp_servers.as_deref(),
-            app.org.bundle().as_ref(),
+            governing.bundle().as_ref(),
         ),
     })
 }

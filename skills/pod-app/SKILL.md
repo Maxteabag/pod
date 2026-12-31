@@ -5,7 +5,7 @@ description: Discover and run Pod iOS, Android and Desktop commands, inspect liv
 
 # Pod app control
 
-Use on a Host advertising `client_control` (contract 274+) with an iOS, Android or Desktop app that publishes device state (Android needs `client_control_android`, contract 297+). The CLI uses the current turn's Host and credentials. No approval step is needed.
+Use on a Host advertising `client_control` (contract 274+) with an iOS, Android or Desktop app that publishes device state (Android needs `client_control_android`, contract 297+). The CLI uses the current turn's Host and credentials. No approval step is needed. An agent that works for an organization (`multi_org`, contract 345) is refused all of it with exit 77: the app is the user's own.
 
 **Inspect first.** Run `pod-app devices --json`, then `pod-app state --device ID --json` and `pod-app schema --device ID --json`. Use the actual device ID, setting paths, Host IDs and supported actions. Schema lists the Host vocabulary and the online clients' supported actions. State is the last report. Online means seen within 90 seconds. Ask for a new report with `pod-app do state.refresh --device ID`.
 

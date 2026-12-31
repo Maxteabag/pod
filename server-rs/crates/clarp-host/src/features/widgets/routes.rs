@@ -112,7 +112,11 @@ fn may_use(app: &App, reader: &Reader, record: &Stored) -> Result<(), ApiError> 
 
 fn may_read(app: &App, reader: &Reader, maker: Option<&str>) -> Result<(), ApiError> {
     let Some(maker) = maker.filter(|_| *reader != Reader::Owner) else {
-        return Ok(());
+        // What no agent made is the owner's: not for an organization's agents.
+        return match reader.org_id() {
+            Some(_) => Err(bound_privacy::others_thing("widget")),
+            None => Ok(()),
+        };
     };
     let from = member_by_id(app, maker).ok_or_else(forbidden)?;
     if bound_privacy::may_read(reader, &from.record) {

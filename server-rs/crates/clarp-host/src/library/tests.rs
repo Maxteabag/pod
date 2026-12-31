@@ -151,6 +151,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
         submissions: Vec::new(),
         taken_back: Vec::new(),
         source_trace_id: "tr-1".to_owned(),
+        org_sync: Some(json!({ "org_id": "org-alpha", "org_artifact_id": "art_1" })),
     };
     for repr in ["", "flat-v1", "summary-v1"] {
         let mut expected = html_artifact.public("Maximus", &goals, 1_700_000_005_000);
@@ -253,6 +254,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
             kind: "claude".into(),
             home: "/tmp/a".into(),
             provider: "p1".into(),
+            org_id: None,
         },
         limited: false,
     };
@@ -262,6 +264,7 @@ fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
             kind: "claude".into(),
             home: "/tmp/b".into(),
             provider: "p2".into(),
+            org_id: None,
         },
         limited: false,
     };

@@ -59,6 +59,24 @@ pub(crate) async fn not_to_stay<E>(
     }
 }
 
+/// The organization a moved agent works for, which it goes on working for. It is not taken in
+/// where this computer does not belong to it: it would become the owner's own, with all that was
+/// said to it there.
+fn still_of(app: &App, agent: &Value) -> Result<Option<String>, ApiError> {
+    let org_id = agent["org_id"].as_str().unwrap_or_default().trim();
+    if org_id.is_empty() || app.org.knows(org_id) {
+        return Ok(crate::fleet::non_empty(org_id));
+    }
+    let why = format!(
+        "{} works for {org_id}, and this computer does not belong to it. Join it here first \
+         (pod-admin org join), or have the agent work for its owner alone before it is moved \
+         (pod-admin org unbind).",
+        agent["persona"].as_str().unwrap_or("The agent")
+    );
+    let body = json!({ "error": "org_not_joined", "message": why });
+    Err(ApiError::custom(StatusCode::CONFLICT, why, body))
+}
+
 /// Takes an agent over from another Host: who it is, the conversation it had, and the tool's
 /// session, which its next turn here continues.
 pub(in crate::edge) async fn import_agent(
@@ -68,6 +86,7 @@ pub(in crate::edge) async fn import_agent(
     crate::admin::movable(&request.agent)
         .map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     let field = |name: &str| request.agent[name].as_str().unwrap_or("").to_string();
+    let org_id = still_of(&app, &request.agent)?;
     let agent_id = field("agent_id");
     let claims = request
         .library
@@ -127,6 +146,7 @@ pub(in crate::edge) async fn import_agent(
     }
     let record = AgentRecord {
         portraits,
+        org_id,
         agent_id: field("agent_id"),
         session: field("session"),
         persona: field("persona"),

@@ -42,6 +42,10 @@ the same agent as a durable Pod message. Revalidate recipients, content,
 permissions, cost, and external state after approval, then act once. Rejection
 does not authorize a modified action; revise and create a new decision.
 
+On a Host with `org_artifact_share` (contract 346), an artifact with `org_sync` on it has a copy in an
+organization that follows your changes by itself: update the artifact here and publish nothing there.
+See `pod-organizations`.
+
 ## Pod Desktop Canvas
 
 Desktop Canvas previews Host-backed video and audio attachments, including

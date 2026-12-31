@@ -111,7 +111,11 @@ impl Worker {
         let mut news = false;
         for artifact in self.books.artifacts.artifacts() {
             let state = told_artifact(artifact);
-            if self.artifacts_told.get(&artifact.artifact_id) != Some(&state) {
+            let before = self.artifacts_told.get(&artifact.artifact_id);
+            if before != Some(&state) {
+                if artifact.org_sync.is_some() && state.edited_since(before) {
+                    self.setup.org.desk().changed(&artifact.artifact_id);
+                }
                 self.artifacts_told
                     .insert(artifact.artifact_id.clone(), state);
                 let mut changed = wire::artifact_updated(record, &artifact.artifact_id);

@@ -5,15 +5,9 @@ impl Worker {
     pub(in crate::agent) fn carry_out_now(&mut self, action: Action) {
         // Recheck at launch, including older agents, retries and queued work after revocation.
         if let Action::Launch(order) = &action
-            && self.setup.record.backend != clarp_backend::gateway::ID
-            && self.setup.org.gateway(&self.setup.gateway).profiles_only()
+            && let Some(why) = self.setup.governing().forbids(&self.setup.record.backend)
         {
-            tell(
-                &self.tx,
-                order.turn,
-                order.attempt,
-                Told::Failed("managed_profile_required".into()),
-            );
+            tell(&self.tx, order.turn, order.attempt, Told::Failed(why));
             return;
         }
         if matches!(action, Action::Launch(_)) {
@@ -42,12 +36,10 @@ impl Worker {
                 return;
             }
             Action::Launch(order) if self.setup.record.backend == clarp_backend::gateway::ID => {
-                let bundle = self.setup.org.bundle();
-                let effective = self
-                    .setup
-                    .org
-                    .gateway_for_bundle(&self.setup.gateway, bundle.as_ref());
-                let org_url = self.setup.org_url.clone();
+                let governing = self.setup.governing();
+                let bundle = governing.bundle();
+                let effective = governing.routing_for(bundle.as_ref());
+                let org_url = governing.url().map(str::to_string);
                 let clock = self.setup.clock.clone();
                 let tx = self.tx.clone();
                 let (turn, attempt) = (order.turn, order.attempt);

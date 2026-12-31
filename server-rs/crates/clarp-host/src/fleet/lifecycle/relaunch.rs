@@ -69,7 +69,7 @@ impl Fleet {
             None if another_tool => String::new(),
             None => before.model.clone(),
         };
-        let routing = self.routing();
+        let routing = self.routing(before.org_id.as_deref());
         let model = routing
             .selection(&backend, &model)
             .map_err(|code| Told::new(400, code, code))?
@@ -112,7 +112,11 @@ impl Fleet {
                 let why = format!("No live agent matches parent '{parent}'.");
                 return Err(Told::new(404, "parent_not_found", why).into());
             };
-            Some(self.members[parent_at].record.agent_id.clone())
+            let parent = &self.members[parent_at].record;
+            if parent.org_id != before.org_id {
+                return Err(super::create::another_org(&parent.persona));
+            }
+            Some(parent.agent_id.clone())
         };
         if change_lineage {
             self.check_relaunch_lineage(&before.agent_id, parent_agent_id.as_deref(), role)?;

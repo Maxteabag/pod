@@ -50,7 +50,7 @@ pub(crate) async fn taken(app: &App, words: &str, to: Option<&Member>) -> bool {
     // What is said to an agent whose words stay with its own provider, or off the cloud, is
     // shown to no other model.
     let open = open_member(app);
-    let private = |member: &Member| member.record.bound() || !member.record.speaks_to_cloud();
+    let private = |member: &Member| member.record.kept_apart() || !member.record.speaks_to_cloud();
     if to.is_some_and(private) || open.as_deref().is_some_and(private) {
         return false;
     }
@@ -124,8 +124,9 @@ async fn shown(app: &App, words: &str, up: &[Reply<HeldClip>], open: Option<&Mem
         .iter()
         .map(|one| {
             let member = directory.by_session(&one.session);
-            let open_words = member
-                .is_some_and(|member| !member.record.bound() && member.record.speaks_to_cloud());
+            let open_words = member.is_some_and(|member| {
+                !member.record.kept_apart() && member.record.speaks_to_cloud()
+            });
             let says: Vec<&str> = one.held.iter().map(|held| held.words.as_str()).collect();
             json!({
                 "session": one.session,

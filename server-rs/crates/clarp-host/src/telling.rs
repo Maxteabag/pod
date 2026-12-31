@@ -3,9 +3,10 @@
 //! The words and the rules are the kernel's ([`clarp_kernel::told`]). What they are worked
 //! out from changes while the Host runs: the agent itself (its name, how it speaks, how
 //! much it says while it works), the owner's settings (whether agents are told how they
-//! speak at all, how human they sound) and the owner's file (which engine speaks for the
-//! agent). So nothing of it is kept. An agent's thread asks here when a message arrives,
-//! and the turn that message starts is told what holds then.
+//! speak at all, how human they sound), the owner's file (which engine speaks for the
+//! agent) and the organization the agent works for (what rules it has). So nothing of it is
+//! kept. An agent's thread asks here when a message arrives, and the turn that message starts
+//! is told what holds then.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -24,6 +25,8 @@ pub struct Telling {
     owner: OwnerFile,
     /// The owner's settings as the fleet last published them.
     settings: Arc<RwLock<Settings>>,
+    /// The organizations agents work for.
+    orgs: crate::org::Orgs,
 }
 
 /// Whether agents are told how they speak, by what the owner's settings keep for it: they
@@ -37,7 +40,13 @@ impl Telling {
         Self {
             owner,
             settings: Arc::default(),
+            orgs: crate::org::Orgs::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_orgs(self, orgs: crate::org::Orgs) -> Self {
+        Self { orgs, ..self }
     }
 
     /// The fleet says what the owner's settings are now.
@@ -101,14 +110,21 @@ impl Telling {
             let (default, own) = crate::hidden_coordination::chat_choices(&settings, record);
             own.unwrap_or(default) == clarp_kernel::hidden_coordination::Visibility::Hide
         };
+        let itself = told::who(
+            &record.persona,
+            &record.personality,
+            personalities(stored(told::PERSONALITIES_KEY)),
+        );
+        let identity = [itself, self.orgs.told_to(record)];
+        let identity = identity
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n\n");
         Told {
             coordination_hidden,
             persona: record.persona.clone(),
-            identity: told::who(
-                &record.persona,
-                &record.personality,
-                personalities(stored(told::PERSONALITIES_KEY)),
-            ),
+            identity: crate::fleet::non_empty(&identity),
             sound: Sound {
                 humanness: humanness.of(&[record.persona.as_str(), record.session.as_str()]),
                 tags,
@@ -150,6 +166,19 @@ mod tests {
                 .map(|(key, text)| ((*key).to_string(), (*text).to_string()))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn only_an_organizations_agent_is_told_whom_it_works_for() {
+        let telling = Telling::default();
+        let own = agent("Mike", "mike-1");
+        assert!(!telling.of(&own).identity.unwrap().contains("work for"));
+        // An organization nothing is known of has nothing to tell, and its agent runs no turn.
+        let bound = AgentRecord {
+            org_id: Some("org-alpha".to_string()),
+            ..own.clone()
+        };
+        assert_eq!(telling.of(&bound).identity, telling.of(&own).identity);
     }
 
     #[test]

@@ -16,6 +16,13 @@ fn record(session: &str, home: &str, provider: &str) -> AgentRecord {
     }
 }
 
+fn withheld_ada() -> clarp_privacy::routes::About {
+    clarp_privacy::routes::About::Withheld {
+        persona: "ADA".to_string(),
+        across_orgs: false,
+    }
+}
+
 #[test]
 fn bound_privacy_readers_are_the_owner_itself_its_binding_and_those_let_in() {
     let mut bound = record("ada", "/homes/ada", "theirs");
@@ -560,7 +567,7 @@ fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params(
     let asked = guard::collect_asked(&uri, Names::Segment(1), |_| None, |_| None, |_| None);
     assert_eq!(
         evaluate_named(&asked, &withheld, resolve_persona),
-        About::Withheld("ADA".to_string())
+        withheld_ada()
     );
 
     // `/terminal/ben` resolves to readable agent `ben`.
@@ -602,7 +609,7 @@ fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params(
     );
     assert_eq!(
         evaluate_named(&asked, &withheld, resolve_persona),
-        About::Withheld("ADA".to_string())
+        withheld_ada()
     );
 
     // `/artifacts/art-public/html` is readable.
@@ -624,7 +631,7 @@ fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params(
     let asked = guard::collect_asked(&uri, Names::Query, |_| None, |_| None, |_| None);
     assert_eq!(
         evaluate_named(&asked, &withheld, resolve_persona),
-        About::Withheld("ADA".to_string())
+        withheld_ada()
     );
 
     // Route-level wildcard slash guards reject leading/duplicate slashes.

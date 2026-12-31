@@ -467,9 +467,10 @@ async fn not_allowed(
     if owner_token || verb != "backup create" {
         return None;
     }
-    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token)
-        .await
-        .unwrap_or(crate::bound_privacy::Reader::Unknown);
+    let reader = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+        Ok(reader) => reader,
+        Err(refused) => return Some(refused),
+    };
     crate::bound_privacy::withheld_of(app, &reader).map(|_| {
         let why = "a private agent's conversation would be in it; ask the owner to make it";
         ToolAnswer::said(1, format!("{what}: {why}"))
@@ -656,7 +657,10 @@ pub(crate) async fn skills(
     match args.split_first() {
         Some((action, rest)) if action == "show" => {
             let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
-            app.org.show_skill(reader.ok(), rest)
+            let reader = reader.ok();
+            let org_id = reader.as_ref().and_then(|reader| reader.org_id());
+            let governing = app.governing(org_id);
+            governing.state().show_skill(reader, rest)
         }
         Some((action, rest)) if action == "repair-links" => {
             if let Some(refused) = not_allowed(app, call, owner_token, "skills repair-links").await

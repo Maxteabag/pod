@@ -55,7 +55,14 @@ pub(crate) fn error(id: &str, failure: Failure) -> Denied {
     ApiError::new(status, failure.words()).into()
 }
 
-async fn allow(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), Denied> {
+/// Whether whoever asks may change these: the owner, and an agent any that no agent of another
+/// organization published.
+async fn allow(
+    app: &App,
+    principal: &Principal,
+    headers: &HeaderMap,
+    ids: &[String],
+) -> Result<(), Denied> {
     if principal.is_agent_request(headers) {
         let caller = crate::coordination::token_of(app, crate::edge::turn_of(headers))
             .await
@@ -65,6 +72,8 @@ async fn allow(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<
         let who = crate::edge::format_agent_caller(caller.as_ref());
         eprintln!("clarp-host: agent request: media mutation ({who})");
     }
+    let reader = crate::bound_privacy::reader_of(app, Some(principal), headers).await?;
+    crate::bound_privacy::may_change_media(app, &reader, ids).await?;
     Ok(())
 }
 
@@ -110,7 +119,7 @@ pub(crate) async fn favorite_checked(
     headers: &HeaderMap,
     wanted: bool,
 ) -> Result<Value, Denied> {
-    allow(app, principal, headers).await?;
+    allow(app, principal, headers, std::slice::from_ref(&id)).await?;
     let operation = app.clone();
     let key = id.clone();
     let image = app
@@ -160,7 +169,7 @@ pub(crate) async fn delete(
     if id.is_empty() || id.contains('/') {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found").into());
     }
-    allow(&app, &principal, &headers).await?;
+    allow(&app, &principal, &headers, std::slice::from_ref(&id)).await?;
     let by = principal_name(&app, &principal);
     let operation = app.clone();
     let key = id.clone();
@@ -182,13 +191,13 @@ pub(crate) async fn delete_batch(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, Denied> {
-    allow(&app, &principal, &headers).await?;
     let body = json_body(&body)?;
     let ids: Vec<String> = gallery::ids(&body)
         .map_err(|why| error("", why.into()))?
         .into_iter()
         .map(str::to_owned)
         .collect();
+    allow(&app, &principal, &headers, &ids).await?;
     let by = principal_name(&app, &principal);
     let operation = app.clone();
     app.gallery

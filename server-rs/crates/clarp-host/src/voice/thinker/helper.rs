@@ -77,6 +77,9 @@ pub(super) fn permitted(app: &App) -> Result<(), String> {
 /// The model that thinks along with this agent now, or why none does.
 pub(crate) fn of(app: &App, record: &AgentRecord) -> Result<Helper, String> {
     permitted(app)?;
+    if record.org_id.is_some() {
+        return Err("an organization decides what models are shown to this agent".to_owned());
+    }
     choose(record, || {
         crate::features::recordings::live_agent_runtime(app)
     })

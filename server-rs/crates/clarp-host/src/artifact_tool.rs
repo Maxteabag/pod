@@ -404,6 +404,9 @@ async fn publish_render_spec(
         Ok(bytes) => bytes,
         Err(error) => return failed(unread(&error, file)),
     };
+    if let Some(refused) = crate::bound_privacy::passed_on(app, call, owner, &bytes).await {
+        return refused;
+    }
     let validate_only = parsed.flags.contains("--validate-only");
     let access = crate::render_spec::Access::default();
     match library::posted_with_library(

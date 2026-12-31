@@ -243,6 +243,7 @@ pub(super) fn agent_row_from(
         agy_provider,
         cloud_speech,
         readers,
+        org_id: record.org_id.clone(),
         helper_chat,
         stalled_since: view.stalled_since,
         stalled_action: view.stalled_since.map(|_| "stop"),
@@ -314,7 +315,7 @@ pub(in crate::edge) async fn agent_rows_typed(
     let owners = app.mouth.owners_shared(directory);
     let forks = crate::conversation_forks::Named::read();
     let context = AgentRowContext {
-        routing: &crate::config::EffectiveGateway::for_app(app),
+        governed: &crate::org::Governed::of(app),
         directory,
         families,
         faces: &app.faces.listed(),
@@ -323,7 +324,6 @@ pub(in crate::edge) async fn agent_rows_typed(
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
-        org_active: app.org_mcp_active(),
         codex_window: wire::codex_configured_context_window(),
     };
     let jobs = if directory.janitors.is_empty() {
@@ -512,7 +512,7 @@ pub(in crate::edge) async fn agent_rows(
         None => app.faces.listed(),
     };
     let context = AgentRowContext {
-        routing: &crate::config::EffectiveGateway::for_app(app),
+        governed: &crate::org::Governed::of(app),
         directory,
         families,
         faces: &faces,
@@ -521,7 +521,6 @@ pub(in crate::edge) async fn agent_rows(
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
-        org_active: app.org_mcp_active(),
         codex_window: wire::codex_configured_context_window(),
     };
     let mut agents: Vec<Value> = if let Some(target) = single {

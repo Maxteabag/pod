@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
-use clarp_ports::blobs::BlobEngine;
+use clarp_ports::blobs::{BlobEngine, Blobs};
 use clarp_ports::clock::SystemClock;
 use clarp_ports::kv::{KeyValue, KeyValueEngine, StoreError, Write};
 use clarp_store_mem::{MemBlobs, MemEngine, MemKeyValue};
@@ -69,7 +69,7 @@ impl KeyValue for Refusing {
 }
 
 pub(crate) struct Place {
-    org: crate::org::OrgState,
+    org: crate::org::Orgs,
     config: Arc<Config>,
     pub(crate) clock: Arc<clarp_ports::clock::ManualClock>,
     pub(crate) notice: Arc<tokio::sync::Notify>,
@@ -82,6 +82,8 @@ pub(crate) struct Place {
     /// The engine the fleet's store was opened from: a second handle on the same tables, to
     /// read what no desk reads (a copy set aside).
     engine: MemKeyValue,
+    /// Where the agents and the app keep files: one store, as on a Host.
+    blobs: Arc<dyn Blobs>,
     features: Arc<crate::features::HostFeatureRegistry>,
 }
 
@@ -117,7 +119,7 @@ impl Place {
             hub: hub.clone(),
             clock: clock.clone(),
         });
-        let blobs = MemBlobs::new().open(&self.dir).unwrap();
+        let blobs = self.blobs.clone();
         let table = self.engine.open(&self.dir.join("gallery.db")).unwrap();
         let gallery = crate::gallery::Store::open(table, blobs.clone()).unwrap();
         let gallery = crate::gallery::Writer::start(gallery).unwrap();
@@ -267,6 +269,8 @@ fn open_place(
         })
         .unwrap(),
     );
+    let org = crate::org::Orgs::new();
+    let blobs = MemBlobs::new().open(&dir).unwrap();
     let works = fleet::Works {
         runtime: tokio::runtime::Handle::current(),
         opening_gate: crate::calls::opening_launch::channel().0,
@@ -281,10 +285,10 @@ fn open_place(
         revisions: Arc::default(),
         tool_env: Vec::new(),
         pusher: crate::pusher::pusher().0,
-        blobs: MemBlobs::new().open(&dir).unwrap(),
+        blobs: blobs.clone(),
         portrait_hints: None,
         speaks: crate::voice::mouth().0,
-        telling: Telling::new(OwnerFile::new(Some(dir.join("absent.toml")))),
+        telling: Telling::new(OwnerFile::new(Some(dir.join("absent.toml")))).with_orgs(org.clone()),
         tally: crate::usage::tally().0,
         turns: Arc::default(),
         pools: Vec::new(),
@@ -296,7 +300,7 @@ fn open_place(
             clock.clone(),
         ),
         left_out: Arc::default(),
-        org: crate::org::OrgState::new(),
+        org,
     };
     let refused: Refused = Arc::default();
     let refused_read: Refused = Arc::default();
@@ -324,6 +328,7 @@ fn open_place(
         refused,
         said,
         engine,
+        blobs,
         features,
     })
 }

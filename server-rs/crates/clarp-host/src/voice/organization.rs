@@ -1,6 +1,9 @@
-//! The organization owns both speech requests on a managed Host. Resolution
-//! happens at use time because the verified bundle can change between turns.
-//! Neither a refusal nor a broken configuration is permission to try BYOK.
+//! The organization owns both speech requests on a managed Host, and those of an agent that
+//! works for one that serves its own speech. Resolution happens at use time because the verified
+//! bundle can change between turns. Neither a refusal nor a broken configuration is permission
+//! to try BYOK.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use std::time::{Duration, Instant};
 
@@ -15,8 +18,9 @@ use url::{Host, Url};
 use super::Mouth;
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 use crate::fleet::AgentRecord;
-use crate::org::OrgState;
+use crate::org::{Governing, HostsOwn, OrgState};
 
+use clarp_kernel::voice_profile::Spares;
 pub(crate) use clarp_kernel::voice_profile::{
     ORGANIZATION as PROVIDER, ORGANIZATION_ENGINE as ENGINE, ORGANIZATION_VOICE as VOICE,
 };
@@ -35,28 +39,34 @@ impl Mouth {
         &self,
         directory: &crate::fleet::Directory,
     ) -> Option<clarp_kernel::voice_profile::Organization> {
-        let bundle = self.org.bundle();
-        let effective = self.org.gateway_for_bundle(&self.gateway, bundle.as_ref());
-        let ready = match service(&self.org, &self.gateway, &effective, bundle.as_ref()) {
-            Route::Personal => return None,
-            Route::Managed(_) => true,
-            Route::LocalOnly | Route::Unavailable => false,
-        };
-        let allowed = directory
-            .members
-            .iter()
-            .chain(&directory.janitors)
-            .map(|member| {
-                let record = &member.record;
-                (
-                    record.agent_id.clone(),
-                    ready && permitted(&effective, Some(record)),
-                )
-            })
-            .collect();
+        let hosts = Speaks::of(&self.governing(None));
+        let mut others: BTreeMap<&str, Speaks> = BTreeMap::new();
+        let (mut allowed, mut spared) = (BTreeMap::new(), BTreeSet::new());
+        for member in directory.members.iter().chain(&directory.janitors) {
+            let record = &member.record;
+            let speaks = match record.org_id.as_deref() {
+                None => &hosts,
+                Some(org) => others
+                    .entry(org)
+                    .or_insert_with(|| Speaks::of(&self.governing(Some(org)))),
+            };
+            if speaks.personal {
+                spared.insert(record.agent_id.clone());
+            } else {
+                allowed.insert(record.agent_id.clone(), speaks.may(Some(record)));
+            }
+        }
+        if hosts.personal && allowed.is_empty() {
+            return None;
+        }
         Some(clarp_kernel::voice_profile::Organization {
-            default_allowed: ready && permitted(&effective, None),
+            default_allowed: hosts.may(None),
             allowed,
+            spares: if hosts.personal {
+                Spares::AllButListed
+            } else {
+                Spares::These(spared)
+            },
             local_input: directory
                 .setting(clarp_heard::ENGINE_KEY)
                 .filter(|name| clarp_kernel::voice_profile::local_input(name))
@@ -65,7 +75,46 @@ impl Mouth {
     }
 
     pub(crate) fn speech_route(&self, record: Option<&AgentRecord>) -> Route {
-        resolve(&self.gateway, &self.org, record)
+        let governing = self.governing(record.and_then(|record| record.org_id.as_deref()));
+        resolve(governing.gateway(), governing.state(), record)
+    }
+
+    fn governing(&self, org_id: Option<&str>) -> Governing {
+        let own = HostsOwn {
+            url: None,
+            gateway: &self.gateway,
+        };
+        self.org.governing(org_id, own)
+    }
+}
+
+/// What one organization, or whatever governs the Host, lets its agents be heard with.
+struct Speaks {
+    /// With the owner's own engines: it has no say in it.
+    personal: bool,
+    ready: bool,
+    effective: EffectiveGateway,
+}
+
+impl Speaks {
+    fn of(governing: &Governing) -> Self {
+        let bundle = governing.bundle();
+        let effective = governing.routing_for(bundle.as_ref());
+        let route = service(
+            governing.state(),
+            governing.gateway(),
+            &effective,
+            bundle.as_ref(),
+        );
+        Self {
+            personal: matches!(route, Route::Personal),
+            ready: matches!(route, Route::Managed(_)),
+            effective,
+        }
+    }
+
+    fn may(&self, record: Option<&AgentRecord>) -> bool {
+        self.ready && permitted(&self.effective, record)
     }
 }
 

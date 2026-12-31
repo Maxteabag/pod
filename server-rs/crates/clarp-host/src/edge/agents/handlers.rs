@@ -158,7 +158,7 @@ pub(in crate::edge) async fn one_agent(
         let owners = app.mouth.owners_from(&directory);
         let forks = crate::conversation_forks::Named::read();
         let context = AgentRowContext {
-            routing: &crate::config::EffectiveGateway::for_app(&app),
+            governed: &crate::org::Governed::of(&app),
             directory: &directory,
             families: &families,
             faces: &app.faces.alone(),
@@ -167,7 +167,6 @@ pub(in crate::edge) async fn one_agent(
             forks: &forks,
             at: &at,
             mcp_strict: app.config.mcp_strict,
-            org_active: app.org_mcp_active(),
             codex_window: wire::codex_configured_context_window(),
         };
         let mut row = if member.record.is_janitor {

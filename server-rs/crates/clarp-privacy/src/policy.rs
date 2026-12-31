@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::access::Reader;
+use crate::access::{AgentPrivacy, Reader};
 
 /// Kept-store book name for pending owner approval cards created by bound-privacy policy.
 pub const ASKED: &str = "bound-privacy-asked";
@@ -44,6 +44,33 @@ pub enum Change {
         agy_provider: String,
         cloud_speech: Option<bool>,
     },
+    /// Have the agent work for this organization; `None` for the owner alone.
+    Org { org_id: Option<String> },
+}
+
+/// What a request to have an agent work for another organization, or for none, leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrgMove {
+    Done,
+    /// Only the owner's own yes does it.
+    AskOwner,
+    /// It cannot say whose request it is.
+    Refused,
+}
+
+/// Whether `reader` may have `agent` work for `to`.
+///
+/// The conversation goes with the agent, so a move opens it to other readers: taking an agent out
+/// of an organization opens what the organization's agent said, and an organization's agent that
+/// takes in one of the owner's own would come to read what that one said.
+pub fn org_move(reader: &Reader, agent: &AgentPrivacy<'_>, to: Option<&str>) -> OrgMove {
+    match reader {
+        Reader::Owner => OrgMove::Done,
+        Reader::Unknown | Reader::Elsewhere => OrgMove::Refused,
+        Reader::Agent { .. } if agent.org_id == to => OrgMove::Done,
+        Reader::Agent { org_id: None, .. } if agent.org_id.is_none() => OrgMove::Done,
+        Reader::Agent { .. } => OrgMove::AskOwner,
+    }
 }
 
 /// Target provider binding requested for an agent (all empty to unbind).
@@ -95,31 +122,71 @@ pub fn apply_reader_list(existing: &[String], agent_ids: &[&str], add: bool) -> 
     readers
 }
 
-/// Builds the owner approval card payload asking whether `reader_persona` may read
-/// `bound_persona`'s conversation.
+/// Builds the owner approval card payload asking whether `reader` may read what `bound` says.
 pub fn reader_card(
     asker_session: &str,
     asker_persona: &str,
-    bound_persona: &str,
-    reader_persona: &str,
-    reader_provider: &str,
+    bound: &AgentPrivacy<'_>,
+    reader: &AgentPrivacy<'_>,
 ) -> Value {
+    let (bound_persona, reader_persona) = (bound.persona, reader.persona);
+    let mut question =
+        format!("{asker_persona} asks that {reader_persona} may read what {bound_persona} says.");
+    if let Some(org) = bound.org_id.filter(|_| reader.org_id != bound.org_id) {
+        question.push_str(&format!(
+            " {bound_persona} works for the organization {org}; {reader_persona} is an agent of \
+             your own, and could write to it too."
+        ));
+    }
+    if bound.bound {
+        let provider = if reader.provider.is_empty() {
+            "the machine's own provider".to_string()
+        } else {
+            format!("the provider {}", reader.provider)
+        };
+        question.push_str(&format!(
+            " {bound_persona} is bound to a model provider of its own; {reader_persona} runs on \
+             {provider}."
+        ));
+    }
     json!({
         "session": asker_session,
         "title": format!("Let {reader_persona} read {bound_persona}'s conversation?"),
-        "question": format!(
-            "{asker_persona} asks that {reader_persona} may read what {bound_persona} says. \
-             {bound_persona} is bound to a model provider of its own; {reader_persona} runs on {}.",
-            if reader_provider.is_empty() {
-                "the machine's own provider".to_string()
-            } else {
-                format!("the provider {reader_provider}")
-            }
-        ),
+        "question": question,
         "context": "Yes adds it to the agents that may read this agent's conversation, its \
             messages. It can be taken back with pod-admin agent \
             provider --no-reader. Only your own answer counts: one given on your behalf by \
             an agent is not taken.",
+    })
+}
+
+/// Builds the owner approval card payload asking to have `persona` work for `to` instead of `from`.
+pub fn org_card(
+    asker_session: &str,
+    asker_persona: &str,
+    persona: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Value {
+    let place = |org: Option<&str>| {
+        org.map_or_else(
+            || "you alone".to_string(),
+            |org| format!("the organization {org}"),
+        )
+    };
+    json!({
+        "session": asker_session,
+        "title": match to {
+            Some(org) => format!("Have {persona} work for {org}?"),
+            None => format!("Take {persona} out of its organization?"),
+        },
+        "question": format!(
+            "{asker_persona} asks that {persona} works for {} from now on. It works for {} now.",
+            place(to), place(from)
+        ),
+        "context": "Its conversation goes with it: whoever reads the agents there reads what it \
+            has said until now. Only your own answer counts: one given on your behalf by an agent \
+            is not taken.",
     })
 }
 

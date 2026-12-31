@@ -69,15 +69,21 @@ async fn only_a_verified_enrollment_forwards_the_single_question() {
     let worker = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
     let request = json!({"question":"Which guide?","escalate":false});
     assert_eq!(post_json(&app, HOST, request.clone()).await.0, 503);
-    assert!(app.org.desk.set(Client::new(&url, TOKEN).unwrap()).is_ok());
-    assert!(!app.org.front_desk_available());
+    assert!(
+        app.org
+            .host()
+            .desk
+            .set(Client::new(&url, TOKEN).unwrap())
+            .is_ok()
+    );
+    assert!(!app.org.host().front_desk_available());
     assert_eq!(post_json(&app, HOST, request.clone()).await.0, 403);
     let mut denied = fixture();
     denied.denied_tools = vec!["front-desk".into()];
-    app.org.set_verified(denied);
+    app.org.host().set_verified(denied);
     assert_eq!(post_json(&app, HOST, request.clone()).await.0, 403);
-    app.org.set_verified(fixture());
-    assert!(app.org.front_desk_available());
+    app.org.host().set_verified(fixture());
+    assert!(app.org.host().front_desk_available());
     assert_eq!(
         post_json(&app, &crate::tool_token(HOST), request.clone())
             .await
@@ -129,8 +135,8 @@ async fn only_a_verified_enrollment_forwards_the_single_question() {
         assert_eq!(status, expected);
         assert!(!error.to_string().contains(TOKEN));
     }
-    app.org.clear();
-    assert!(!app.org.front_desk_available());
+    app.org.host().clear();
+    assert!(!app.org.host().front_desk_available());
     assert_eq!(post_json(&app, HOST, request).await.0, 403);
     worker.abort();
 }

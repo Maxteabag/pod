@@ -1,0 +1,132 @@
+//! Who may do what with an organization this computer belongs to.
+//!
+//! The owner may do everything. An agent that works for the organization reads and writes in it,
+//! and in no other. One that works for the owner alone looks after what this computer belongs to
+//! and brings things into an organization, and reads nothing there: what is kept there stays with
+//! those who work for it. Another organization's agent, and a tool that cannot say whose turn it
+//! is, may do nothing.
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+
+use super::Orgs;
+use super::server::OrgRefusal;
+use crate::bound_privacy::{OTHER_ORG, Reader, reader_of};
+use crate::edge::{ApiError, App, Principal};
+
+/// What somebody wants with the organizations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wants<'a> {
+    /// To change which ones this computer belongs to.
+    Belong,
+    /// To bring something into this one: a message, an artifact, an agent, a person.
+    Into(&'a str),
+    /// To read what is said and kept in this one.
+    Out(&'a str),
+}
+
+/// Whether this one may do that here.
+pub(crate) fn allowed(orgs: &Orgs, reader: &Reader, wants: Wants<'_>) -> Result<(), OrgRefusal> {
+    let of = match reader {
+        Reader::Owner => return Ok(()),
+        Reader::Agent { org_id, .. } => org_id.as_deref(),
+        Reader::Unknown | Reader::Elsewhere => {
+            let why = "Only the owner does this, or an agent from a turn of its own: this request \
+                       does not say whose turn it is.";
+            return Err(OrgRefusal::new(403, "owner_only", why));
+        }
+    };
+    let personal = of.is_none();
+    let (may, why) = match wants {
+        Wants::Belong => (
+            personal,
+            "An agent that works for an organization does not change which organizations this \
+             computer belongs to.",
+        ),
+        Wants::Into(org_id) => (
+            personal || orgs.works_for(of, org_id),
+            "This agent works for another organization.",
+        ),
+        Wants::Out(org_id) => (
+            orgs.works_for(of, org_id),
+            "What is said and kept in an organization is read by the owner and by the agents that \
+             work for it. Ask one of those, or have an agent work for it: pod-admin org bind.",
+        ),
+    };
+    if may {
+        Ok(())
+    } else {
+        Err(OrgRefusal::new(403, OTHER_ORG, why))
+    }
+}
+
+/// Who asks one of the organizations' routes.
+pub(crate) struct Asker(pub(crate) Reader);
+
+impl FromRequestParts<App> for Asker {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, ApiError> {
+        let principal = parts.extensions.get::<Principal>().cloned();
+        let reader = reader_of(app, principal.as_ref(), &parts.headers).await?;
+        Ok(Self(reader))
+    }
+}
+
+impl Asker {
+    pub(crate) fn may(&self, app: &App, wants: Wants<'_>) -> Result<(), OrgRefusal> {
+        allowed(&app.org, &self.0, wants)
+    }
+
+    /// The agent that asks, when it is one.
+    pub(crate) fn agent(&self, app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
+        let directory = app.fleet.directory();
+        directory.member_by_id(self.0.agent_id()?).cloned()
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::fleet::AgentRecord;
+
+    fn agent(org_id: Option<&str>) -> Reader {
+        Reader::agent(&AgentRecord {
+            agent_id: "id-agent".to_string(),
+            session: "agent".to_string(),
+            org_id: org_id.map(str::to_string),
+            ..AgentRecord::default()
+        })
+    }
+
+    #[test]
+    fn each_does_with_an_organization_what_its_side_of_the_line_lets_it() {
+        let orgs = Orgs::new();
+        let may = |reader: &Reader, wants| {
+            allowed(&orgs, reader, wants).map_err(|why| (why.status, why.code))
+        };
+        let (into, out) = (Wants::Into("org-alpha"), Wants::Out("org-alpha"));
+        for wants in [Wants::Belong, into, out] {
+            assert_eq!(may(&Reader::Owner, wants), Ok(()));
+            for nobody in [Reader::Unknown, Reader::Elsewhere] {
+                let refused = Err((403, "owner_only".to_string()));
+                assert_eq!(may(&nobody, wants), refused);
+            }
+        }
+        let refused = Err((403, OTHER_ORG.to_string()));
+        let alphas = agent(Some("org-alpha"));
+        assert_eq!(may(&alphas, Wants::Belong), refused);
+        assert_eq!(may(&alphas, into), Ok(()));
+        assert_eq!(may(&alphas, out), Ok(()));
+        let betas = agent(Some("org-beta"));
+        for wants in [Wants::Belong, into, out] {
+            assert_eq!(may(&betas, wants), refused);
+        }
+        // The owner's own agent joins, invites and shares, and reads nothing there.
+        let personal = agent(None);
+        assert_eq!(may(&personal, Wants::Belong), Ok(()));
+        assert_eq!(may(&personal, into), Ok(()));
+        assert_eq!(may(&personal, out), refused);
+    }
+}

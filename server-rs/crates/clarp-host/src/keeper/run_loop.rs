@@ -233,8 +233,10 @@ async fn keep(
     let Some(owner) = owners.find(|member| member.record.agent_id == owner_id) else {
         return Ended::Skipped("owner unavailable");
     };
-    // What a goal of an agent bound to a model provider of its own did is read by no model
-    // of the Host's.
+    // What a goal of an agent did whose words are kept apart is read by no model of the Host's.
+    if owner.record.org_id.is_some() {
+        return Ended::Skipped("works for an organization");
+    }
     if owner.record.bound() {
         return Ended::Skipped("bound to a model provider of its own");
     }
@@ -426,7 +428,7 @@ async fn open_goals(
             agent_id: record.agent_id.clone(),
             is_janitor: record.is_janitor,
             archived: record.archived_at_ms.is_some(),
-            bound: record.bound(),
+            bound: record.kept_apart(),
             ..Agent::default()
         };
         if record.deleted_at_ms.is_some() || !in_scope(scope, &target) {

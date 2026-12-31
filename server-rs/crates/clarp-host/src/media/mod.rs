@@ -78,12 +78,16 @@ pub fn routes() -> Router<App> {
     port::routes_for::<App>()
 }
 
+/// What a header says ([`header_value`]); nothing where it is not sent.
+pub(crate) fn header_text(headers: &HeaderMap, name: &str) -> String {
+    headers.get(name).map(header_value).unwrap_or_default()
+}
+
 /// A header's value as text, without the space around it. Bytes that are no plain signs
 /// are read one for one, as the Python Host reads a header.
-pub(crate) fn header_text(headers: &HeaderMap, name: &str) -> String {
-    let value = headers.get(name).map(HeaderValue::as_bytes).unwrap_or(b"");
-    let text: String = value.iter().map(|byte| char::from(*byte)).collect();
-    text.trim().to_string()
+pub(crate) fn header_value(value: &HeaderValue) -> String {
+    let signs = value.as_bytes().iter().map(|byte| char::from(*byte));
+    signs.collect::<String>().trim().to_string()
 }
 
 pub(super) fn bad(why: &str) -> ApiError {

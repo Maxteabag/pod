@@ -341,7 +341,7 @@ pub(super) fn protected_chat(
 
 /// Why an agent is sent nothing of what is said here, `None` where it can be.
 pub(super) fn closed(app: &App, record: &AgentRecord, device: &str) -> Option<&'static str> {
-    if record.bound() || !record.speaks_to_cloud() {
+    if record.kept_apart() || !record.speaks_to_cloud() {
         return Some("what is said to it stays off cloud services");
     }
     let now = app.clock.now_ms();

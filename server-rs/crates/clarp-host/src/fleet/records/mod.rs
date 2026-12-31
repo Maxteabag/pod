@@ -165,11 +165,16 @@ pub struct AgentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_speech: Option<bool>,
     /// The agents (by id) the owner lets read the words of this agent while it is bound to a
-    /// provider of its own, beside itself and the agents bound as it is
-    /// ([`crate::bound_privacy`]). Kept when the binding is let go, and of no use until it is
-    /// bound again.
+    /// provider of its own or to an organization, beside itself and the agents bound as it is
+    /// ([`crate::bound_privacy`]). Kept when a provider's binding is let go, and of no use until
+    /// it is bound again. An agent that works for another organization than before has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub readers: Vec<String>,
+    /// The organization it works for, by its id: its turns run under that organization's signed
+    /// policy, and no agent outside it reads it or gives it work ([`crate::bound_privacy`]).
+    /// `None`: it is the owner's own, and no joined organization has a say in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_id: Option<String>,
 }
 
 /// Who put an agent away ([`AgentRecord::archived_by`]), as the apps are told it:
@@ -364,6 +369,14 @@ impl AgentRecord {
         }
     }
 
+    /// Whether what it says is shown to no model of the owner's that is not its own: the
+    /// janitors, the router, the live voice and whatever else thinks along on this Host. So it is
+    /// for an agent bound to a provider of its own, and for one that works for an organization:
+    /// its organization decides which models read what is said there.
+    pub fn kept_apart(&self) -> bool {
+        self.bound() || self.org_id.is_some()
+    }
+
     /// Whether what it says may be spoken by a speech provider in the cloud: as it was set,
     /// else never for an agent bound to a provider of its own (whose words are kept off every
     /// service but that one), and always for any other.
@@ -428,6 +441,9 @@ pub enum Amend {
     },
     /// The agents the owner lets read its words while it is bound (by id, each once).
     Readers(Vec<String>),
+    /// The organization it works for from its next turn on, or none. Whoever was let read it
+    /// before the move is not let read it after.
+    Org(Option<String>),
     /// The tool it runs on: for a member that has no conversation with the tool it had.
     /// Whoever asks has seen to that.
     Tool(String),

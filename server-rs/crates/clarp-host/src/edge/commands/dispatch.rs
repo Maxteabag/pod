@@ -131,7 +131,11 @@ pub(in crate::edge) async fn send_as_with(
     member.agent.require_here()?;
     // Refuse an obsolete selection before accepting text. Launch checks again for
     // work already in the queue when a grant or profile is withdrawn.
-    crate::config::EffectiveGateway::for_app(app)
+    let org_id = member.record.org_id.as_deref();
+    if let Some(why) = org_id.and_then(|org_id| app.governing(Some(org_id)).unready()) {
+        return Err(why.into());
+    }
+    app.routing_of(org_id)
         .selection(&member.record.backend, &member.record.model)
         .map_err(|code| ApiError::new(StatusCode::FORBIDDEN, code))?;
     // A tool that takes its message on its command line takes no more than fits there:
@@ -199,6 +203,12 @@ pub(in crate::edge) async fn send_as_with(
                 .flatten()
         })
     };
+    // Nobody writes across the line between organizations but the owner, whatever way the
+    // message came here (`bound_privacy`).
+    let from = sender.as_ref().map(|sender| sender.agent_id.as_str());
+    if !crate::bound_privacy::may_send(app, made, from, &member.record) {
+        return Err(crate::bound_privacy::other_org(&member.record.persona));
+    }
     // From an agent bound to a model provider of its own, to an agent that may not read it:
     // that a message came, and not what it says (`bound_privacy`).
     let withheld = sender

@@ -103,6 +103,27 @@ pub(crate) async fn prompt(
         let server = parsed
             .option("--server")
             .is_some_and(|server| !server.is_empty());
+        if server && let Some(refused) = own.as_ref().and_then(|own| kept_here(&own.record)) {
+            return refused;
+        }
+        // Nothing crosses the line between organizations that cannot say whose it is, so where
+        // one is concerned the timer is told the turn it was set in.
+        let mut told = delayed_prompt_env(app);
+        let mut concerned = own.iter().chain(to.iter().filter(|_| !server));
+        if concerned.any(|member| member.record.org_id.is_some()) {
+            let Some(token) = token.filter(|_| own.is_some()) else {
+                return ToolAnswer::said(
+                    4,
+                    "pod-admin prompt: a delayed prompt to an agent that works for an \
+                     organization is set by an agent, from a turn of its own; nothing was \
+                     scheduled. pod-admin schedule add wakes it from a terminal.",
+                );
+            };
+            told.push((
+                crate::turn_identity::TURN_ENV.to_string(),
+                token.to_string(),
+            ));
+        }
         let bound_sender = delayed_sender(
             own.as_ref().map(|own| &own.record),
             to.as_ref().map(|to| &to.record),
@@ -146,9 +167,6 @@ pub(crate) async fn prompt(
         } else {
             share_dir().join("tools/clarp-admin")
         };
-        // It is told this Host and the token of the agents' tools, as a turn is, and never
-        // finds the administrator's in the installer's file (#795).
-        let told = delayed_prompt_env(app);
         return schedule_prompt(
             parsed,
             &executable,
@@ -217,32 +235,24 @@ pub(crate) async fn prompt(
                  Whitelisted agents cannot message remote peers while Lockdown Mode is active",
             );
         }
-        // Another Host reads no word of an agent bound to a provider of its own: one that
-        // sends there, or is named as the sender, is refused (`bound_privacy`).
-        let caller = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
-        let caller = caller
-            .ok()
-            .and_then(|reader| reader.agent_id().map(str::to_string));
+        // One whose words another Host does not read is refused, whether it sends there or is
+        // named as the sender (`bound_privacy`).
+        let caller = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+            Ok(reader) => reader.agent_id().map(str::to_string),
+            Err(refused) => return refused,
+        };
         let named = from.and_then(|from| app.anyone(python::strip(from)));
         let directory = app.fleet.directory();
-        let bound = directory
+        let refused = directory
             .members
             .iter()
             .find(|member| Some(&member.record.agent_id) == caller.as_ref())
             .cloned()
             .into_iter()
             .chain(named)
-            .find(|member| member.record.bound());
-        if let Some(bound) = bound {
-            return ToolAnswer::said(
-                4,
-                format!(
-                    "pod-admin prompt: the Host refused it (HTTP 409): {}: {} Another Host \
-                     reads none of its words.",
-                    crate::bound_privacy::REFUSED,
-                    crate::bound_privacy::refusal_words(&bound.record.persona)
-                ),
-            );
+            .find_map(|member| kept_here(&member.record));
+        if let Some(refused) = refused {
+            return refused;
         }
         let mut payload = json!(request);
         payload["force_session"] = json!(true);
@@ -275,6 +285,7 @@ pub(crate) async fn prompt(
         .map(String::as_str);
     let sent = match crate::coordination::made(app, token, false, false, owner_token).await {
         Ok(mut made) => {
+            made.tools = !owner_token;
             made.housekeeping = if from.is_some() {
                 waits_for_resume
             } else {
@@ -305,6 +316,26 @@ pub(crate) async fn prompt(
             ),
         ),
     }
+}
+
+/// The refusal of a message to another Host from an agent whose words stay on this one: that of
+/// a provider of its own, or of an organization.
+fn kept_here(record: &crate::fleet::AgentRecord) -> Option<ToolAnswer> {
+    use crate::bound_privacy::{OTHER_ORG, REFUSED, other_org_words, refusal_words};
+    let (code, why) = if record.org_id.is_some() {
+        (OTHER_ORG, other_org_words(&record.persona))
+    } else if record.bound() {
+        (REFUSED, refusal_words(&record.persona))
+    } else {
+        return None;
+    };
+    Some(ToolAnswer::said(
+        4,
+        format!(
+            "pod-admin prompt: the Host refused it (HTTP 409): {code}: {why} Another Host reads \
+             none of its words."
+        ),
+    ))
 }
 
 /// Whom a delayed prompt scheduled from a turn of `own` goes out as, where it is not as it was
@@ -348,8 +379,9 @@ pub(super) fn parse_delay(value: &str) -> Result<i64, String> {
 }
 
 /// What a delayed prompt's timer is told of this Host: where it listens and the token of the
-/// agents' tools, by the names a tool reads (`CLARP_HOST_ADDR`, `CLARP_TOOL_TOKEN`). None on a
-/// Host without a token, whose tools present none.
+/// agents' tools, by the names a tool reads (`CLARP_HOST_ADDR`, `CLARP_TOOL_TOKEN`), as a turn
+/// is. It never finds the administrator's in the installer's file (#795). None on a Host without
+/// a token, whose tools present none.
 fn delayed_prompt_env(app: &App) -> Vec<(String, String)> {
     crate::tool_env(&app.config.listen.to_string(), &app.config.auth_token)
         .into_iter()

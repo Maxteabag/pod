@@ -402,6 +402,9 @@ pub fn carry_out(
                 artifact_id,
                 pinned,
             } => changed(book.pin(artifact_id, *pinned, now)),
+            Want::OrgSync { artifact_id, sync } => {
+                changed(book.org_synced(artifact_id, sync.clone()))
+            }
             // Answers that came before under their id are answered as they were: two that
             // were sent at once come here one after the other.
             Want::Submit { artifact_id, sent } => match book.submission(&sent.submission_id) {

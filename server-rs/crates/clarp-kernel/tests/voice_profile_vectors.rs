@@ -565,6 +565,7 @@ fn organization_profile_respects_an_individual_agents_privacy_and_mute() {
             default_allowed: false,
             allowed: BTreeMap::from([("one".into(), true), ("two".into(), false)]),
             local_input: None,
+            spares: voice_profile::Spares::Nobody,
         }),
         ..HostView::default()
     };

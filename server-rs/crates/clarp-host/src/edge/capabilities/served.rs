@@ -5,6 +5,17 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `/orgs` and `POST /agent-org`: organizations this computer belongs to, any number of them
+    // at once, and which of them each agent works for.
+    ("multi_org", 346),
+    // `/orgs/{org_id}/rooms*`: its agents sit in an organization's rooms and answer there.
+    ("org_rooms", 346),
+    // `POST /artifacts/{id}/share-to-org`, `/org-sync` and `org_sync` on an artifact: an
+    // organization has it too, and gets each change of it.
+    ("org_artifact_share", 346),
+    // `/orgs/{org_id}/shield*`: what a room can have done here, what was tried, and whether it
+    // holds.
+    ("org_shield", 346),
     // The card of a helper's `/browser-handoffs` is in the chat of the agent it works for, which
     // `card_session` names; the helper is told how it ended.
     ("browser_handoff_parent_chat", 345),

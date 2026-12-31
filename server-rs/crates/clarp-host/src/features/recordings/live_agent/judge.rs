@@ -426,7 +426,7 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
         .iter()
         .chain(directory.janitors.iter())
         .map(|member| &member.record)
-        .filter(|record| record.bound() || !record.speaks_to_cloud())
+        .filter(|record| record.kept_apart() || !record.speaks_to_cloud())
         .map(|record| record.session.as_str())
         .collect();
     let playable: Vec<Value> = crate::library::search_readable(

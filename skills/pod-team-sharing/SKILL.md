@@ -10,6 +10,9 @@ needs contract 246 or later for the commands below. Check the corresponding
 feature in `GET /server-info`. Personal installations with no enrollment
 have no team connection.
 
+Rooms, shared artifacts and which organizations this Host belongs to are in
+`pod-organizations`.
+
 ## Ask without opening anyone's workspace
 
 When the user wants an answer from the team, write one short question.

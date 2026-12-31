@@ -12,7 +12,7 @@ use served::SERVED;
 use told::TOLD;
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 345;
+pub const HOST_CONTRACT: u64 = 346;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -56,8 +56,8 @@ pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)
             && (*feature != "oauth_connectors" || crate::oauth_connectors::offered(app))
-            && (*feature != "org_front_desk" || app.org.front_desk_available())
-            && (*feature != "org_skill_content" || !app.org.still_verified(None))
+            && (*feature != "org_front_desk" || app.org.host().front_desk_available())
+            && (*feature != "org_skill_content" || app.org.any_verified())
             && (!matches!(*feature, "message_search" | "search_positions") || search)
             && (*feature != "e2e_tunnel_v1" || app.e2e_identity.is_some())
             && (*feature != "managed_pod_v1" || app.managed.is_managed())

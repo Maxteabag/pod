@@ -31,7 +31,7 @@ impl StoryGuard {
             && !agent.is_oracle_internal
             && agent.parent_agent_id.is_none()
             && !agent.is_helper_chat()
-            && !agent.bound()
+            && !agent.kept_apart()
     }
 
     /// How many more Stories the ceiling of `most` lets this agent have now.

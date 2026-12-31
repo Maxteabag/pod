@@ -24,7 +24,7 @@ pub(super) async fn spoken(
     if !decision.open(app.clock.now_ms()) {
         return Err(refused(StatusCode::CONFLICT, "decision is not open"));
     }
-    if holder.record.bound()
+    if holder.record.kept_apart()
         || !holder.record.speaks_to_cloud()
         || crate::config::EffectiveGateway::for_app(app).profiles_only()
     {

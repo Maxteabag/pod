@@ -355,12 +355,12 @@ async fn answered(
                 ended,
                 focused,
             );
-            // What an agent bound to a provider of its own is doing (its tools, its commands)
-            // is not told to the Oracle's model either: only that it works.
+            // What an agent whose words are kept apart is doing (its tools, its commands) is not
+            // told to the Oracle's model either: only that it works.
             let nothing = Value::Null;
             let latest = Doing {
                 kind: row["latest_state"].as_str().unwrap_or(""),
-                detail: if member.record.bound() {
+                detail: if member.record.kept_apart() {
                     &nothing
                 } else {
                     &row["activity"]

@@ -176,6 +176,7 @@ pub(super) async fn made_by(
         && !(acts
             && presented == Presented::Header
             && !crate::features::package_control::managed(app));
+    made.tools = agent;
     made.caller_device_id = principal.device_id().map(str::to_owned);
     made.own_app = crate::voice::thinker::own_app(app, principal, headers);
     if agent && !matches!(made.turn, Some((_, Some(_)))) {

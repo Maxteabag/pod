@@ -154,7 +154,7 @@ impl Speaks {
 
 /// Who was told to speak before the one that speaks runs: kept, and spoken once it does.
 pub struct Waiting {
-    org: crate::org::OrgState,
+    org: crate::org::Orgs,
     counts: QueueCounts,
     rx: mpsc::UnboundedReceiver<String>,
 }
@@ -364,7 +364,7 @@ use clarp_voice::herald::OutsideClipKind as OutsideClip;
 
 /// The one that speaks, and where its clips are.
 pub struct Mouth {
-    org: crate::org::OrgState,
+    org: crate::org::Orgs,
     gateway: crate::config::GatewayConfig,
     pub(crate) central: Arc<central::Central>,
     counts: QueueCounts,
@@ -476,7 +476,7 @@ enum SpeechUse {
 }
 
 impl Waiting {
-    pub fn with_org(mut self, org: crate::org::OrgState) -> Self {
+    pub fn with_org(mut self, org: crate::org::Orgs) -> Self {
         self.org = org;
         self
     }

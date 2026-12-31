@@ -63,6 +63,7 @@ mod inbox;
 pub(crate) mod libraries;
 mod library_tree;
 pub(crate) mod listening;
+mod makers;
 pub(crate) mod native_ui;
 mod pages;
 pub(crate) mod playback;
@@ -92,7 +93,8 @@ pub(crate) use decision_routes::{
     DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
 };
 pub use listening::Desk as ListeningDesk;
-pub(crate) use pages::shown;
+pub(crate) use makers::{Makers, holder_of, maker_of};
+pub(crate) use pages::{page_of, shown};
 pub use port::{ArtifactsPort, routes_for};
 pub use story_guard::StoryGuard;
 pub(crate) use story_guard::stories_a_day;
@@ -110,7 +112,7 @@ use decision_routes::change_form;
 use inbox::{InboxCursorError, select_inbox_page};
 use pages::{
     all_shown, hydrate_plan_row, hydrate_plans_for_selected, load_pages_for_selected,
-    omit_plan_history, page_of, representation, spec_of,
+    omit_plan_history, representation, spec_of,
 };
 use wire_rows::{
     LIBRARY_CACHE_MAX, LIBRARY_CACHE_MAX_BYTES, LIBRARY_CACHE_TOTAL_MAX_BYTES, PreparedArtifact,
@@ -282,6 +284,11 @@ pub enum Want {
     Pin {
         artifact_id: String,
         pinned: bool,
+    },
+    /// Where an artifact is shared in an organization now ([`crate::org`]); `None`: nowhere.
+    OrgSync {
+        artifact_id: String,
+        sync: Option<Value>,
     },
     /// A user's answers to a form.
     Submit {
@@ -467,15 +474,6 @@ impl Fleet {
         let asked = |view: &View| view.books.artifacts.of_decision(decision_id).is_some();
         self.0.iter().find(|(_, view)| asked(view))
     }
-}
-
-/// The session of the agent that made the artifact with this id, a discarded one too; `None`
-/// where no agent of the roster has it. The guard of bound agents' words asks it
-/// ([`crate::bound_privacy`]).
-pub(crate) fn maker_of(app: &App, artifact_id: &str) -> Option<String> {
-    let fleet = Fleet::of(app);
-    let maker = fleet.holder(artifact_id, true);
-    maker.map(|member| member.record.session.clone())
 }
 
 fn refused(status: StatusCode, message: impl Into<String>) -> ApiError {

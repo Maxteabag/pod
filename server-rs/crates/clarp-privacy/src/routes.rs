@@ -46,6 +46,15 @@ use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 /// Every `GET` route declared by the Host and its privacy class.
 pub const CLASSES: &[(&str, Class)] = &[
     ("/", NoWords),
+    // The organizations this computer belongs to. Each handler asks for itself who may read what
+    // is said and kept there, which is no agent's of this Host.
+    ("/orgs", Rows),
+    ("/orgs/{org_id}/rooms", Rows),
+    ("/orgs/{org_id}/rooms/{room_id}/history", Rows),
+    ("/orgs/{org_id}/artifacts", Rows),
+    ("/orgs/{org_id}/artifacts/{id}", Rows),
+    ("/orgs/{org_id}/artifacts/{id}/revisions", Rows),
+    ("/orgs/{org_id}/shield", Rows),
     // Owner recordings are shared with all agents, independent of chat history. The audio of a
     // call is left out for a reader who may not read one of its agents.
     ("/recordings", Rows),
@@ -310,8 +319,12 @@ pub enum About {
     Nobody,
     /// Request names only agents the reader is permitted to read.
     Readable,
-    /// Request names an agent withheld from the reader, carrying its persona.
-    Withheld(String),
+    /// Request names an agent withheld from the reader.
+    Withheld {
+        persona: String,
+        /// Withheld because it does not work for the same organization.
+        across_orgs: bool,
+    },
 }
 
 /// Percent-decodes a single URL path segment while preserving literal `+` characters.
@@ -366,12 +379,15 @@ pub fn evaluate_named(
         .map(String::as_str)
         .filter(|s| !s.is_empty())
         .collect();
-    if let Some(persona) = non_empty
+    if let Some((persona, across_orgs)) = non_empty
         .iter()
         .filter(|agent| withheld.has(agent))
-        .find_map(|agent| resolve_persona(agent))
+        .find_map(|agent| Some((resolve_persona(agent)?, withheld.across_orgs(agent))))
     {
-        return About::Withheld(persona);
+        return About::Withheld {
+            persona,
+            across_orgs,
+        };
     }
     if non_empty.is_empty() {
         About::Nobody

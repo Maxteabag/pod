@@ -316,7 +316,10 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
     // 3. Verified clarp_org bundle enables managed mode with allow_raw_models == false:
     //    ONLY "gateway" is exposed, raw CLI backends are hidden!
     let (signed_json, pub_b64, _) = make_signed_managed_bundle(false);
-    app.org.install_verified(&signed_json, &pub_b64).unwrap();
+    app.org
+        .host()
+        .install_verified(&signed_json, &pub_b64)
+        .unwrap();
 
     let (status, info) = get_json(app.clone(), "/server-info").await;
     assert_eq!(status, StatusCode::OK);
@@ -373,6 +376,7 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
         Value::String(encode_base64(sig.as_ref())),
     );
     app.org
+        .host()
         .install_verified(&signed_allow, &pub_allow2)
         .unwrap();
 
@@ -556,7 +560,10 @@ async fn skills_and_mcp_loaded_http_routes_answer_through_bound_privacy_guard() 
     let place = crate::unkept::at_the_port::place("loaded-routes");
     let app = place.app().await;
     let (signed_json, pub_b64, _) = make_signed_managed_bundle(false);
-    app.org.install_verified(&signed_json, &pub_b64).unwrap();
+    app.org
+        .host()
+        .install_verified(&signed_json, &pub_b64)
+        .unwrap();
 
     let (status, skills) = get_json(app.clone(), "/skills/loaded").await;
     assert_eq!(status, StatusCode::OK);

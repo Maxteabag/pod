@@ -1,0 +1,215 @@
+//! What a turn in a room asks the Host to do, and what the Host does about it.
+//!
+//! The model of such a turn has no tool at all: it answers with a [`RoomAnswer`], and asking in
+//! it is all it can do. [`CapabilityProfile::judge`] decides each thing asked for by what it is,
+//! never by how it is worded. What the profile does not hold is not run: it becomes a question
+//! only the owner sees.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::shield::{Capability, CapabilityProfile, quoted};
+
+/// What a room turn's model answers with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomAnswer {
+    /// What it says in the room; empty for nothing.
+    #[serde(default)]
+    pub reply: String,
+    /// What it asks the Host to do before it says more.
+    #[serde(default)]
+    pub actions: Vec<Asked>,
+}
+
+/// One thing the model asks for. The same four fields for every kind, because some model
+/// providers take no schema with optional ones.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    #[serde(rename = "do", default)]
+    pub name: String,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub content: String,
+}
+
+impl RoomAnswer {
+    /// The answer in what a model printed: the JSON object asked for, alone or inside a code
+    /// block. `None` where there is none.
+    pub fn read(printed: &str) -> Option<Self> {
+        let printed = printed.trim();
+        if let Ok(answer) = serde_json::from_str(printed) {
+            return Some(answer);
+        }
+        let from = printed.find('{')?;
+        let to = printed.rfind('}')?;
+        serde_json::from_str(printed.get(from..=to)?).ok()
+    }
+
+    /// The JSON schema a model is held to.
+    pub fn schema() -> Value {
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reply", "actions"],
+            "properties": {
+                "reply": {
+                    "type": "string",
+                    "description": "What you say in the room now. Empty while you wait for an \
+                        action's result, and when nothing needs saying."
+                },
+                "actions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["do", "target", "title", "content"],
+                        "properties": {
+                            "do": { "type": "string" },
+                            "target": { "type": "string" },
+                            "title": { "type": "string" },
+                            "content": { "type": "string" }
+                        }
+                    }
+                }
+            }
+        })
+    }
+}
+
+/// Something a room turn may have done, once the profile allows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoomAction {
+    ListFiles,
+    ReadFile { name: String },
+    SearchArtifacts { words: String },
+    ReadArtifact { id: String },
+    Publish { title: String, content: String },
+}
+
+/// What only the owner can let happen, in words made safe to show them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnerRequest {
+    /// What was asked for, as the model named it.
+    pub tool: String,
+    /// What it was to be done with.
+    pub detail: String,
+}
+
+/// What the Host does about one thing a room turn asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// The Host does it.
+    Do(RoomAction),
+    /// The Host does not do it, and puts it to the owner.
+    Owner(OwnerRequest),
+    /// Nothing was asked.
+    Nothing,
+}
+
+/// The longest request put on the owner's card; what is cut is not handed on either.
+const DETAIL_CHARS: usize = 2_000;
+const TOOL_CHARS: usize = 60;
+
+impl CapabilityProfile {
+    /// Decides one thing a room turn asked for.
+    pub fn judge(self, asked: &Asked) -> Verdict {
+        let name = asked.name.trim();
+        let (target, content) = (asked.target.trim(), asked.content.trim());
+        if name.is_empty() && target.is_empty() && content.is_empty() {
+            return Verdict::Nothing;
+        }
+        let known = match name {
+            "list_room_files" => Some((Capability::RoomFiles, RoomAction::ListFiles)),
+            // A name that leads out of the room's folder is not a room file.
+            "read_room_file" => room_file_name(target)
+                .map(|name| (Capability::RoomFiles, RoomAction::ReadFile { name })),
+            "search_org_artifacts" => Some((
+                Capability::OrgArtifacts,
+                RoomAction::SearchArtifacts {
+                    words: target.to_string(),
+                },
+            )),
+            "read_org_artifact" => artifact_id(target)
+                .map(|id| (Capability::OrgArtifacts, RoomAction::ReadArtifact { id })),
+            "publish_org_artifact" if !asked.title.trim().is_empty() && !content.is_empty() => {
+                Some((
+                    Capability::PublishOrgArtifact,
+                    RoomAction::Publish {
+                        title: asked.title.trim().to_string(),
+                        content: asked.content.clone(),
+                    },
+                ))
+            }
+            _ => None,
+        };
+        match known {
+            Some((needs, action)) if self.allows(needs) => Verdict::Do(action),
+            _ if self.allows(Capability::AskOwner) => Verdict::Owner(OwnerRequest::of(asked)),
+            _ => Verdict::Nothing,
+        }
+    }
+}
+
+impl OwnerRequest {
+    fn of(asked: &Asked) -> Self {
+        let mut detail = String::new();
+        for part in [&asked.target, &asked.title, &asked.content] {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            if !detail.is_empty() {
+                detail.push('\n');
+            }
+            detail.push_str(part);
+        }
+        Self {
+            tool: shown(&asked.name, TOOL_CHARS).replace(['\n', '`'], " "),
+            detail: shown(&detail, DETAIL_CHARS),
+        }
+    }
+}
+
+/// Text from a room as the owner is shown it: nothing hidden in it, and what is cut said to be.
+fn shown(text: &str, longest: usize) -> String {
+    let plain: Vec<String> = quoted(text.trim())
+        .lines()
+        .map(|line| line.trim_start_matches("> ").to_string())
+        .collect();
+    let plain = plain.join("\n");
+    let length = plain.chars().count();
+    if length <= longest {
+        return plain;
+    }
+    let kept: String = plain.chars().take(longest).collect();
+    format!("{kept}… (cut here, {length} characters)")
+}
+
+/// A file of the room's folder by its name in it: relative, and never upwards or through a
+/// hidden file.
+pub fn room_file_name(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let name = raw.strip_prefix("./").unwrap_or(raw);
+    let plain = !name.is_empty()
+        && name.len() <= 255
+        && !name.contains('\\')
+        && !name.chars().any(char::is_control)
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with(['.', '~']));
+    plain.then(|| name.to_string())
+}
+
+/// An artifact's id, fit to stand in a path of the organization's server.
+pub fn artifact_id(raw: &str) -> Option<String> {
+    let id = raw.trim();
+    let plain = !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+    plain.then(|| id.to_string())
+}

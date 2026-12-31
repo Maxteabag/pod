@@ -40,7 +40,7 @@ pub fn hearing(view: &HostView, who: Who<'_>) -> Value {
     let own_engines = languages::of_agent(&view.agent_engines, who)
         .map(languages::engines)
         .unwrap_or_default();
-    let plan = if let Some(org) = &view.organization {
+    let plan = if let Some(org) = view.organization_of(who) {
         let local = own_engines
             .first()
             .filter(|name| local_input(name))
@@ -94,7 +94,7 @@ pub fn hearing(view: &HostView, who: Who<'_>) -> Value {
         // OpenRouter's engines are handed no language at all: each finds it itself.
         spoken = Vec::new();
     }
-    let device_may_override = view.organization.is_none() && engine_origin == DEFAULT;
+    let device_may_override = view.organization_of(who).is_none() && engine_origin == DEFAULT;
     // What a hosted engine chosen on the phone is handed for this agent.
     let device_cloud = device_may_override.then(|| codes(set));
     json!({

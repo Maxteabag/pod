@@ -304,6 +304,7 @@ impl Book {
                     submissions: Vec::new(),
                     taken_back: Vec::new(),
                     source_trace_id: String::new(),
+                    org_sync: None,
                 };
                 self.alerts.insert(artifact_id, alert);
                 changed += 1;

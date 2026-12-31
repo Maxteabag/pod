@@ -90,6 +90,7 @@ impl Decision {
             answer,
             delivery,
             undone: 0,
+            from_room: truth(shown, "from_room"),
         })
     }
 }
@@ -202,6 +203,9 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             // Only this Host's own proof of a turn names one: none for what came.
             source_trace_id: String::new(),
+            // Where it was shared is that Host's to keep up to date: this one may belong to no
+            // organization at all.
+            org_sync: None,
         };
         // A report that came without what it was is at least what it is.
         if reports::is_report(&artifact) {

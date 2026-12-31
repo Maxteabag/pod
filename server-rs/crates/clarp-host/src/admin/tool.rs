@@ -474,6 +474,18 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
             "experience" => !matches!(second, "" | "status" | "tail" | "list" | "show"),
             "bookkeeping" => second != "observe",
             "agent" => !matches!(second, "" | "list" | "show" | "status" | "info" | "get"),
+            "org" => {
+                let third = argv.get(2).map(String::as_str).unwrap_or("");
+                !matches!(
+                    (second, third),
+                    ("" | "list", _)
+                        | (
+                            "room" | "artifact",
+                            "" | "list" | "history" | "show" | "revisions"
+                        )
+                        | ("shield", "" | "status")
+                )
+            }
             _ => true,
         },
         "pod-agent-bg" | "clarp-agent-bg" => !matches!(
@@ -580,10 +592,15 @@ pub(super) fn from_stdin(
     mut argv: Vec<String>,
     read: impl FnOnce() -> std::io::Result<String>,
 ) -> Result<Vec<String>, String> {
-    if !matches!(
+    // What is said to an organization is often long, and a token to join one is seen by nobody
+    // who lists this computer's processes.
+    let org = matches!(name, "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|command| command == "org");
+    let goal = matches!(
         name,
         "pod-goal" | "pod-agent-tasks" | "clarp-goal" | "clarp-agent-tasks"
-    ) {
+    );
+    if !org && !goal {
         return Ok(argv);
     }
     let mut dashes = argv.iter().enumerate().filter(|(_, arg)| *arg == "-");

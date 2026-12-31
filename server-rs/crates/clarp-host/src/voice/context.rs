@@ -13,7 +13,10 @@ use std::{collections::HashMap, time::Duration};
 
 pub(crate) fn permitted(member: &Member) -> bool {
     let r = &member.record;
-    !r.bound() && r.speaks_to_cloud() && r.archived_at_ms.is_none() && r.deleted_at_ms.is_none()
+    !r.kept_apart()
+        && r.speaks_to_cloud()
+        && r.archived_at_ms.is_none()
+        && r.deleted_at_ms.is_none()
 }
 
 pub(super) fn messages(page: &Page) -> Vec<Value> {

@@ -448,6 +448,17 @@ fn session_workspace_cwd(app: &App, session: Option<&str>) -> Option<PathBuf> {
     cwd.is_dir().then_some(cwd)
 }
 
+/// What governs the agent of this session, or the Host where none is named.
+fn governing_session(app: &App, session: Option<&str>) -> crate::org::Governing {
+    let session = session.map(str::trim).filter(|slug| !slug.is_empty());
+    let member = session.and_then(|slug| app.anyone(slug));
+    app.governing(
+        member
+            .as_ref()
+            .and_then(|member| member.record.org_id.as_deref()),
+    )
+}
+
 fn session_mcp_context(
     app: &App,
     session: Option<&str>,
@@ -470,14 +481,11 @@ async fn skills_loaded(
     State(app): State<App>,
     Query(query): Query<LoadedQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let bundle = app.org.bundle();
-    let effective = app
-        .org
-        .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
-    let host_mode: HostMode = effective.host_mode;
+    let governing = governing_session(&app, query.session.as_deref());
+    let bundle = governing.bundle();
+    let host_mode: HostMode = governing.routing_for(bundle.as_ref()).host_mode;
     let (_, agent_allow_user_mcp, is_janitor) = session_mcp_context(&app, query.session.as_deref());
-    let org_active =
-        app.config.org_url.is_some() || bundle.is_some() || host_mode == HostMode::Managed;
+    let org_active = governing.mcp_active();
     let mcp_mode = crate::mcp::effective_mode(
         app.config.mcp_strict,
         agent_allow_user_mcp,
@@ -521,15 +529,11 @@ async fn mcp_loaded(
     State(app): State<App>,
     Query(query): Query<LoadedQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let bundle = app.org.bundle();
+    let governing = governing_session(&app, query.session.as_deref());
+    let bundle = governing.bundle();
     let (session_selection, agent_allow_user_mcp, is_janitor) =
         session_mcp_context(&app, query.session.as_deref());
-    let effective = app
-        .org
-        .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
-    let org_active = app.config.org_url.is_some()
-        || bundle.is_some()
-        || effective.host_mode == HostMode::Managed;
+    let org_active = governing.mcp_active();
     let mcp_mode = crate::mcp::effective_mode(
         app.config.mcp_strict,
         agent_allow_user_mcp,

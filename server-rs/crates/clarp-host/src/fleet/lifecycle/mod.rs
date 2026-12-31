@@ -25,8 +25,10 @@ use super::{
 };
 
 impl Fleet {
-    fn routing(&self) -> crate::config::EffectiveGateway {
-        self.works.org.gateway(&self.works.config.gateway)
+    /// The models and profiles of whatever governs an agent of this organization, or of none.
+    fn routing(&self, org_id: Option<&str>) -> crate::config::EffectiveGateway {
+        let own = crate::org::HostsOwn::of(&self.works.config);
+        self.works.org.governing(org_id, own).routing()
     }
 
     pub(super) fn tell_roster(&self, kind: &str, session: &str) {

@@ -152,9 +152,10 @@ pub(crate) async fn tool(
         Ok(limit) => limit.map(|limit| usize::try_from(limit.max(1)).unwrap_or(1)),
         Err(why) => return ToolAnswer::said(2, format!("pod-admin search: error: {why}")),
     };
-    let reader = crate::bound_privacy::reader_of_call(app, call, owner_token)
-        .await
-        .unwrap_or(Reader::Unknown);
+    let reader = match crate::bound_privacy::caller_of(app, call, owner_token).await {
+        Ok(reader) => reader,
+        Err(refused) => return refused,
+    };
     let asking = Asking {
         q: Some(parsed.positional.join(" ")),
         session: parsed.option("--session").map(str::to_string),

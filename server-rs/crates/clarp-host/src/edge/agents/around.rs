@@ -202,7 +202,7 @@ impl RowAround {
         let mcp_mode = crate::mcp::effective_mode(
             context.mcp_strict,
             record.claude_allow_user_mcp,
-            context.org_active,
+            context.governed.mcp_active(record),
             record.is_janitor,
         );
         let choices = before.filter(|before| before.settings_stand);
@@ -226,7 +226,7 @@ impl RowAround {
             },
             picture_status: None,
             mcp_mode: mcp_mode.as_str(),
-            model_label: context.routing.model_label(view.backend, model),
+            model_label: context.governed.model_label(record, view.backend, model),
             codex_window: context.codex_window.filter(|_| record.backend == "codex"),
             backend_quota: active
                 .then(|| quota.of(view.backend, &record.model))

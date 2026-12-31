@@ -75,7 +75,7 @@ async fn archived(
     // What the snapshot adds to a row of its own, so that the row here is the same one.
     let (live_defaults, live_available) = app.calls.taking(&app).await;
     let context = edge::AgentRowContext {
-        routing: &crate::config::EffectiveGateway::for_app(&app),
+        governed: &crate::org::Governed::of(&app),
         directory: &directory,
         families: &families,
         faces: &app.faces.alone(),
@@ -84,7 +84,6 @@ async fn archived(
         forks: &forks,
         at: &at,
         mcp_strict: app.config.mcp_strict,
-        org_active: app.org_mcp_active(),
         codex_window: crate::wire::codex_configured_context_window(),
     };
     if edge::is_owner_reader(&principal, &headers) {

@@ -5,11 +5,15 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::access::{AgentPrivacy, Reader, may_read};
+use crate::access::{AgentPrivacy, Reader, may_prompt, may_read};
 
 /// Fields carried by `transcript-updated` (`events_rows`) that are stripped completely
 /// from a withheld agent's event rather than blanked in place.
 pub const CARRIED: [&str; 4] = ["rows", "rows_latest", "rows_coordination", "hidden_after"];
+
+/// Which organization a withheld agent works for, and what it shares there: which organizations
+/// the owner belongs to is not for the agents of another.
+const ORGANIZATION: [&str; 3] = ["org_id", "org_sync", "org_name"];
 
 /// Keys that identify which agent an object belongs to.
 pub const WHOSE: &[&str] = &[
@@ -87,6 +91,8 @@ pub fn is_token(text: &str) -> bool {
 pub struct Withheld {
     /// Withheld agents by both `agent_id` and `session`.
     agents: HashSet<String>,
+    /// Those of them on the other side of the line between organizations.
+    across_orgs: HashSet<String>,
     /// Known agent personas and sessions (preserved under `NAME_KEYS`).
     names: Arc<HashSet<String>>,
 }
@@ -126,15 +132,22 @@ impl Withheld {
         names: impl FnOnce() -> Arc<HashSet<String>>,
     ) -> Option<Self> {
         let mut withheld = HashSet::new();
+        let mut across_orgs = HashSet::new();
         for agent in agents {
-            if !may_read(reader, &agent) {
-                withheld.insert(agent.agent_id.to_string());
-                withheld.insert(agent.session.to_string());
+            if may_read(reader, &agent) {
+                continue;
+            }
+            for name in [agent.agent_id, agent.session] {
+                withheld.insert(name.to_string());
+                if !may_prompt(reader, &agent) {
+                    across_orgs.insert(name.to_string());
+                }
             }
         }
         withheld.remove("");
         (!withheld.is_empty()).then(|| Self {
             agents: withheld,
+            across_orgs,
             names: names(),
         })
     }
@@ -142,6 +155,12 @@ impl Withheld {
     /// Whether this agent (by id or session) is withheld.
     pub fn has(&self, agent: &str) -> bool {
         !agent.is_empty() && self.agents.contains(agent)
+    }
+
+    /// Whether this agent (by id or session) is withheld because it does not work for the same
+    /// organization as the reader.
+    pub fn across_orgs(&self, agent: &str) -> bool {
+        !agent.is_empty() && self.across_orgs.contains(agent)
     }
 
     /// Blanks the words of every object in `value` belonging to a withheld agent.
@@ -211,7 +230,10 @@ impl Withheld {
                 continue;
             }
             // Where the user is in it is about the withheld artifact too.
-            if key == "branch_from" || key == "playback_progress" || CARRIED.contains(&key.as_str())
+            if key == "branch_from"
+                || key == "playback_progress"
+                || CARRIED.contains(&key.as_str())
+                || ORGANIZATION.contains(&key.as_str())
             {
                 continue;
             }

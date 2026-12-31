@@ -72,6 +72,11 @@ impl Reader {
         })
     }
 
+    /// Whether it has nothing at all to act with, not even a search of its own.
+    pub fn is_bare(&self) -> bool {
+        self.tool.reads_bare()
+    }
+
     /// Whether the tool was no longer there to be asked, or ended without a word.
     pub fn is_gone(why: &Unanswered) -> bool {
         matches!(why, Unanswered::NoAnswer(why) if why.starts_with(super::open::GONE))

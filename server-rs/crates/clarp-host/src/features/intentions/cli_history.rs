@@ -69,11 +69,16 @@ pub(super) async fn run(app: &App, args: &[String]) -> ToolAnswer {
             format!("pod-admin intention history: agent '{session}' not found"),
         );
     };
-    if member.record.bound() {
+    if member.record.kept_apart() {
+        let kept_by = if member.record.bound() {
+            "is bound to a private provider"
+        } else {
+            "works for an organization"
+        };
         return ToolAnswer::said(
             1,
             format!(
-                "pod-admin intention history: agent '{}' is bound to a private provider",
+                "pod-admin intention history: agent '{}' {kept_by}",
                 member.record.session
             ),
         );

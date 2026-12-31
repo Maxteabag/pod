@@ -164,6 +164,7 @@ fn digest_caller(digest: &mut Sha256, caller: &Caller) {
             kind,
             home,
             provider,
+            org_id,
         } => {
             for part in [
                 b"agent".as_slice(),
@@ -171,6 +172,7 @@ fn digest_caller(digest: &mut Sha256, caller: &Caller) {
                 kind.as_bytes(),
                 home.as_bytes(),
                 provider.as_bytes(),
+                org_id.as_deref().unwrap_or_default().as_bytes(),
             ] {
                 digest.update((part.len() as u64).to_be_bytes());
                 digest.update(part);
@@ -523,6 +525,7 @@ mod tests {
                 kind: String::new(),
                 home: String::new(),
                 provider: String::new(),
+                org_id: None,
             },
             limited: false,
         };
