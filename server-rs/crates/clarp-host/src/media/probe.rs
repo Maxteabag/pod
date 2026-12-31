@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::PoisonError;
 
@@ -13,16 +14,18 @@ use crate::edge::App;
 
 /// Read embedded chapter metadata from an already-published audio blob.
 pub(crate) async fn probe_chapters(app: &App, asset: &Asset) -> Option<Vec<Value>> {
-    let (_, extension) = asset.source_name.rsplit_once('.')?;
-    let format = match (
-        extension.to_ascii_lowercase().as_str(),
-        asset.mime_type.as_str(),
-    ) {
+    let path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &asset.blob())?;
+    chapters_in(&path, &asset.source_name, &asset.mime_type).await
+}
+
+/// The same of a file where it lies. `name` and `mime`: what it is published as.
+pub(crate) async fn chapters_in(path: &Path, name: &str, mime: &str) -> Option<Vec<Value>> {
+    let (_, extension) = name.rsplit_once('.')?;
+    let format = match (extension.to_ascii_lowercase().as_str(), mime) {
         ("m4a" | "m4b", "audio/mp4" | "audio/x-m4a") => "mov",
         ("mp3", "audio/mpeg") => "mp3",
         _ => return None,
     };
-    let path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &asset.blob())?;
     let mut cmd = crate::child::asynchronous("ffprobe");
     // Only the selected local audio container is opened. Bound output as well as runtime.
     let mut child = cmd
@@ -187,12 +190,13 @@ pub(crate) fn probe_mp4_bytes_duration_ms(bytes: &[u8]) -> Option<i64> {
     })
 }
 
-/// Best-effort duration probe for a local video file before uploading it to the media store.
-/// Uses pure-Rust ISO-BMFF (`mvhd`) parsing on `bytes` first, falling back to `ffprobe`.
-pub(crate) async fn probe_local_video_duration_ms(
-    path: &std::path::Path,
-    bytes: &[u8],
-) -> Option<i64> {
+/// Best-effort duration probe for a local recording or film before it is uploaded to the media
+/// store. Reads `bytes` as WAV and as ISO-BMFF (`mvhd`) first, falling back to `ffprobe`.
+pub(crate) async fn probe_local_duration_ms(path: &Path, bytes: &[u8]) -> Option<i64> {
+    let total = u64::try_from(bytes.len()).ok()?;
+    if let Some(ms) = wav_duration_ms(bytes, total) {
+        return Some(ms);
+    }
     if let Some(ms) = probe_mp4_bytes_duration_ms(bytes) {
         return Some(ms);
     }
@@ -371,7 +375,7 @@ where
     None
 }
 
-async fn probe_with_ffprobe(path: &std::path::Path) -> Option<i64> {
+async fn probe_with_ffprobe(path: &Path) -> Option<i64> {
     let mut cmd = crate::child::asynchronous("ffprobe");
     cmd.args([
         "-v",

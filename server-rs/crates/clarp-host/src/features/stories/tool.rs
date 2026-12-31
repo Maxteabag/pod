@@ -25,17 +25,11 @@ use serde_json::{Map, Value, json};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::ids;
-use crate::library;
+use crate::library::{self, Writer};
 use crate::media_manage::Denied;
 use crate::tools::{ToolAnswer, ToolCall};
 
 const SPLIT_FFMPEG_TIMEOUT: Duration = Duration::from_secs(120);
-
-fn turn(call: &ToolCall) -> Option<&str> {
-    call.env
-        .get(crate::turn_identity::TURN_ENV)
-        .map(String::as_str)
-}
 
 fn denied_message(denied: Denied) -> String {
     match denied {
@@ -160,7 +154,7 @@ async fn split_video_into_parts_in_dir(
             && let Ok(candidate) = tokio::fs::read(&out_path).await
             && !candidate.is_empty()
         {
-            let probed = crate::media::probe_local_video_duration_ms(&out_path, &candidate).await;
+            let probed = crate::media::probe_local_duration_ms(&out_path, &candidate).await;
             if probed.is_none_or(|ms| ms <= MAX_STORY_VIDEO_DURATION_MS) {
                 bytes = Some(candidate);
                 duration_ms = probed;
@@ -188,7 +182,7 @@ async fn split_video_into_parts_in_dir(
                     seg.part_index, seg.part_count
                 ));
             }
-            let probed = crate::media::probe_local_video_duration_ms(&out_path, &candidate).await;
+            let probed = crate::media::probe_local_duration_ms(&out_path, &candidate).await;
             if let Some(ms) = probed
                 && ms > MAX_STORY_VIDEO_DURATION_MS
             {
@@ -284,7 +278,7 @@ async fn prepare_story_slides<'a>(
         read_and_validate_media(cwd, raw_path).await?;
 
     let probed_video_ms = if media_kind == MediaKind::Video {
-        crate::media::probe_local_video_duration_ms(&resolved, &bytes).await
+        crate::media::probe_local_duration_ms(&resolved, &bytes).await
     } else {
         None
     };
@@ -376,7 +370,12 @@ async fn store_story_thumbnail(
     Ok(format!("/media/{}", stored.asset.asset_id))
 }
 
-async fn publish(app: &App, call: &ToolCall, parsed: PublishArgs) -> Result<Value, String> {
+async fn publish(
+    app: &App,
+    call: &ToolCall,
+    parsed: PublishArgs,
+    writer: Writer<'_>,
+) -> Result<Value, String> {
     let session = resolve_session(parsed.session.as_deref(), &call.env)?;
     let member = app
         .member(&session)
@@ -414,7 +413,7 @@ async fn publish(app: &App, call: &ToolCall, parsed: PublishArgs) -> Result<Valu
 
     if parsed.media.is_empty() {
         let body = build_text_story_body(&meta)?;
-        let artifact = library::create(app, &body, turn(call))
+        let artifact = library::create(app, &body, writer)
             .await
             .map_err(|error| api_refusal(&error))?;
         return Ok(build_story_output(&artifact, MediaKind::Text));
@@ -437,7 +436,7 @@ async fn publish(app: &App, call: &ToolCall, parsed: PublishArgs) -> Result<Valu
         let media_kind = slide.asset.media_kind;
         let body =
             build_media_slide_body(&meta, &slide, index, slide_count, story_group.as_deref());
-        let artifact = library::create(app, &body, turn(call))
+        let artifact = library::create(app, &body, writer)
             .await
             .map_err(|error| api_refusal(&error))?;
         published.push(build_story_output(&artifact, media_kind));
@@ -459,7 +458,7 @@ async fn list(app: &App, call: &ToolCall, parsed: ListArgs) -> Result<Value, Str
     Ok(build_list_output(&session, stories))
 }
 
-async fn delete(app: &App, parsed: DeleteArgs) -> Result<Value, String> {
+async fn delete(app: &App, parsed: DeleteArgs, writer: Writer<'_>) -> Result<Value, String> {
     let Some(artifact) = library::find(app, &parsed.artifact_id) else {
         return Err(format!("story not found: '{}'", parsed.artifact_id));
     };
@@ -469,7 +468,8 @@ async fn delete(app: &App, parsed: DeleteArgs) -> Result<Value, String> {
         "expected_updated_at".to_string(),
         json!(target.expected_updated_at),
     );
-    let done = library::change(app, &format!("{}/discard", parsed.artifact_id), body)
+    let discard = format!("{}/discard", parsed.artifact_id);
+    let done = library::change(app, &discard, body, writer)
         .await
         .map_err(|error| api_refusal(&error))?;
     Ok(build_delete_output(
@@ -479,8 +479,10 @@ async fn delete(app: &App, parsed: DeleteArgs) -> Result<Value, String> {
     ))
 }
 
-/// Answers `pod-story` (and backwards-compatible alias `clarp-story`).
-pub(super) async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
+/// Answers `pod-story` (and backwards-compatible alias `clarp-story`). `owner`: the call came with
+/// the Host's own token.
+pub(super) async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
+    let writer = Writer::tool(call, owner);
     let label = if call.tool.is_empty() {
         "pod-story"
     } else {
@@ -494,9 +496,9 @@ pub(super) async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
     let result = match cmd {
         StoryCommand::Empty => return ToolAnswer::said(2, USAGE),
         StoryCommand::Help => return ToolAnswer::printed(0, USAGE),
-        StoryCommand::Publish(parsed) => publish(app, call, parsed).await,
+        StoryCommand::Publish(parsed) => publish(app, call, parsed, writer).await,
         StoryCommand::List(parsed) => list(app, call, parsed).await,
-        StoryCommand::Delete(parsed) => delete(app, parsed).await,
+        StoryCommand::Delete(parsed) => delete(app, parsed, writer).await,
     };
     match result {
         Ok(value) => ToolAnswer::printed(0, value.to_string()),

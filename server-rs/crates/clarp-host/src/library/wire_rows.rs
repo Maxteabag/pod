@@ -106,6 +106,13 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("pinned_at", &self.artifact.pinned_at)?;
         map.serialize_entry("agent_name", self.persona)?;
         map.serialize_entry("pinned", &self.artifact.pinned_at.is_some())?;
+        map.serialize_entry("can_share", &artifacts::for_others(&self.artifact.kind))?;
+        if history::keeps_history(&self.artifact.kind) {
+            map.serialize_entry("history_revision", &self.artifact.revision.max(1))?;
+        }
+        if !self.artifact.version_label.is_empty() {
+            map.serialize_entry("version_label", &self.artifact.version_label)?;
+        }
         if let Some(sync) = &self.artifact.org_sync {
             map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, sync)?;
         }

@@ -23,8 +23,11 @@ use clarp_kernel::artifacts::browser_handoffs;
 use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
 use clarp_kernel::artifacts::form_cards;
 use clarp_kernel::artifacts::forms::{self, Sent, Submission};
+use clarp_kernel::artifacts::history::{
+    self, Author, Blob, Change, Fresh, History, RevisionRecord, Wanted,
+};
 use clarp_kernel::artifacts::render_spec::{self as spec, Catalog, J, Publish};
-use clarp_kernel::artifacts::reports::{self, Page, Revisions};
+use clarp_kernel::artifacts::reports::{self, Page};
 use clarp_kernel::artifacts::updates;
 use clarp_kernel::artifacts::{
     self, Artifact, ArtifactBook, Ctx, Listing, Made, Maker, New, Refused, Shelf, Why,
@@ -51,7 +54,6 @@ use clarp_kernel::notify_events::Loc;
 
 mod actor_ops;
 mod artifact_routes;
-mod audio_edit;
 #[cfg(test)]
 pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
@@ -71,7 +73,9 @@ mod port;
 mod story_guard;
 mod type_routes;
 mod type_store;
+pub(crate) mod versions;
 mod wire_rows;
+mod writer;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -81,8 +85,9 @@ mod tests;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod type_tests;
 
+pub(crate) use actor_ops::kept_revisions;
 pub use actor_ops::{carry_out, settle};
-pub(crate) use artifact_routes::{change, create, posted, posted_with_library, report_history};
+pub(crate) use artifact_routes::{change, create, posted, posted_with_library};
 pub use cache::LibraryCache;
 pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,
@@ -93,7 +98,7 @@ pub(crate) use decision_routes::{
     DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
 };
 pub use listening::Desk as ListeningDesk;
-pub(crate) use makers::{Makers, holder_of, maker_of};
+pub(crate) use makers::{Makers, holder_of, maker_of, readable};
 pub(crate) use pages::{page_of, shown};
 pub use port::{ArtifactsPort, routes_for};
 pub use story_guard::StoryGuard;
@@ -101,6 +106,7 @@ pub(crate) use story_guard::stories_a_day;
 pub(crate) use type_routes::list as list_types;
 pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
 pub use type_store::{StoredArtifactType, TypeSpec, TypeWrite};
+pub(crate) use writer::Writer;
 
 use artifact_routes::Params;
 use cache::{
@@ -128,6 +134,9 @@ pub struct Books {
     pub goals: GoalBook,
     /// The files the agent published.
     pub media: Arc<MediaBook>,
+    /// They were left by a Host that kept no histories in them: what its artifacts were is in the
+    /// agent's log, which is opened before anybody is told there is none.
+    pub history_unread: bool,
 }
 
 /// A decision inferred from a reply must still be current when the actor writes it.
@@ -178,6 +187,7 @@ pub(crate) async fn publish_story(
     body: &Map<String, Value>,
     reference_id: String,
     guard: StoryGuard,
+    by: Author,
 ) -> Result<(), ApiError> {
     let new = New {
         kind: "story".into(),
@@ -188,16 +198,37 @@ pub(crate) async fn publish_story(
         reference_id,
         ..New::default()
     };
-    ask_agent(target, Want::Story(new, guard)).await?;
+    ask_agent(target, Want::Story(new, guard, by)).await?;
     Ok(())
+}
+
+/// Who makes a change, and what is known of it: beside what the change says, never in it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Edit {
+    pub by: Author,
+    /// The revision its maker read. The change is refused where the artifact has another now.
+    pub expected: Option<u64>,
+    /// It is a version its maker publishes, and not a state that moves on: the live data of a
+    /// native layout counts too.
+    pub published: bool,
+}
+
+impl Edit {
+    pub fn by(by: Author) -> Self {
+        Self {
+            by,
+            ..Self::default()
+        }
+    }
 }
 
 /// What is asked of one agent's artifacts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Want {
-    Story(New, StoryGuard),
+    Story(New, StoryGuard, Author),
     Create {
         new: New,
+        by: Author,
         /// Another agent has an artifact with the id this one is to get.
         taken_elsewhere: bool,
         /// And has not thrown it away.
@@ -221,6 +252,13 @@ pub enum Want {
     Update {
         artifact_id: String,
         data: Value,
+        edit: Edit,
+    },
+    /// An earlier revision brought back, as a new one.
+    Restore {
+        artifact_id: String,
+        revision: u64,
+        edit: Edit,
     },
     /// Fence a local action against the data its user saw. The program runs
     /// outside the actor after this acceptance, with that exact snapshot.
@@ -296,7 +334,7 @@ pub enum Want {
         sent: Box<Sent>,
     },
     /// A render spec published, or published again as its next revision.
-    SpecPublish(Box<Publish>),
+    SpecPublish(Box<Publish>, Author),
     /// A user's answers to a render spec, read as the Python Host reads them. `elsewhere`
     /// is a submission under the same id in another agent's book, with its artifact's id.
     SpecSubmit {
@@ -482,12 +520,13 @@ fn refused(status: StatusCode, message: impl Into<String>) -> ApiError {
 
 /// A refusal of the rules as the routes answer it: what the caller may not do is forbidden,
 /// everything else is a conflict with what is there.
-fn conflict(why: Refused) -> ApiError {
+pub(crate) fn conflict(why: Refused) -> ApiError {
     let status = match why.why {
         Why::BadRequest => StatusCode::BAD_REQUEST,
         Why::Permission => StatusCode::FORBIDDEN,
         Why::Value | Why::Integrity => StatusCode::CONFLICT,
         Why::Spec(_) => return render_spec::said(why),
+        Why::Revision { code, current } => return versions::refused(code, current, why.message),
     };
     ApiError::new(status, why.message)
 }
@@ -549,6 +588,8 @@ pub(crate) async fn publish_widget(
         target,
         Want::Create {
             new,
+            // A widget has no history, and nobody who wrote it.
+            by: Author::Unknown,
             taken_elsewhere: false,
             live_elsewhere: false,
         },

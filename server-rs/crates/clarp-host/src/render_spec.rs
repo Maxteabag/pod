@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::ids;
-use crate::library::{self, Want};
+use crate::library::{self, Want, Writer};
 use crate::owner::OwnerFile;
 
 /// The header a client says who it is in.
@@ -112,7 +112,13 @@ pub struct Access {
 
 impl Access {
     pub(crate) fn allows(self, artifact: &Artifact) -> bool {
-        clarp_artifacts::revisions::access_allows_version(version(artifact), self.v1, self.v2)
+        self.draws(&artifact.payload)
+    }
+
+    /// The same of the payload one had before.
+    pub(crate) fn draws(self, payload: &serde_json::Map<String, Value>) -> bool {
+        let version = clarp_artifacts::revisions::catalog_version_of(payload);
+        clarp_artifacts::revisions::access_allows_version(version, self.v1, self.v2)
     }
 }
 
@@ -298,6 +304,7 @@ struct Envelope {
     session: String,
     title: String,
     summary: String,
+    version_label: Option<Value>,
     status: String,
     reference_id: String,
     artifact_id: String,
@@ -313,7 +320,7 @@ pub(crate) async fn publish(
     data: &Obj,
     validate_only: bool,
     capable: Access,
-    turn: Option<&str>,
+    writer: Writer<'_>,
     library: Option<&str>,
 ) -> Result<(StatusCode, Value), ApiError> {
     let catalog = catalog_for(data.get("payload").unwrap_or(&J::Null));
@@ -344,13 +351,14 @@ pub(crate) async fn publish(
         session: field(data, "session", ""),
         title: field(data, "title", ""),
         summary: field(data, "summary", ""),
+        version_label: data.get("version_label").map(J::to_value),
         status: field(data, "status", "ready"),
         reference_id: field(data, "reference_id", ""),
         artifact_id: field(data, "artifact_id", ""),
         payload: data.get("payload").cloned().unwrap_or(J::Null),
         expected: data.get("expected_version").cloned(),
     };
-    let row = published(app, envelope, validate_only, capable, turn).await?;
+    let row = published(app, envelope, validate_only, capable, (writer, writer.turn)).await?;
     Ok(match row {
         None => (StatusCode::OK, json!({ "valid": true })),
         Some(row) => (StatusCode::CREATED, json!({ "artifact": row })),
@@ -364,6 +372,7 @@ pub(crate) async fn update(
     current: &Artifact,
     data: &Obj,
     capable: Access,
+    writer: Writer<'_>,
 ) -> Result<Value, ApiError> {
     let catalog = catalog_for(data.get("payload").unwrap_or(&J::Null));
     let catalog = catalog.as_ref().map_err(|e| *e);
@@ -391,6 +400,7 @@ pub(crate) async fn update(
         session: current.session.clone(),
         title: or("title", &current.title),
         summary: or("summary", &current.summary),
+        version_label: data.get("version_label").map(J::to_value),
         status: or("status", &current.status),
         reference_id: current.reference_id.clone(),
         artifact_id: current.artifact_id.clone(),
@@ -398,18 +408,19 @@ pub(crate) async fn update(
         expected: data.get("expected_version").cloned(),
     };
     // A revision: the trace stays the one the spec was first published under.
-    let row = published(app, envelope, false, capable, None).await?;
+    let row = published(app, envelope, false, capable, (writer, None)).await?;
     Ok(json!({ "artifact": row.unwrap_or(Value::Null) }))
 }
 
 /// A render spec published or checked: the row as this client is shown it, or `None` when
-/// it was only checked (`artifacts._create` and `render_spec_store.publish`).
+/// it was only checked (`artifacts._create` and `render_spec_store.publish`). `turn`: the one it is
+/// published in, where the trace of that is to be kept.
 async fn published(
     app: &App,
     envelope: Envelope,
     validate_only: bool,
     capable: Access,
-    turn: Option<&str>,
+    (writer, turn): (Writer<'_>, Option<&str>),
 ) -> Result<Option<Value>, ApiError> {
     let catalog = catalog_for(&envelope.payload);
     let known = catalog.as_ref().map_err(|e| *e);
@@ -458,6 +469,7 @@ async fn published(
         artifact_id,
         title,
         summary: envelope.summary,
+        version_label: envelope.version_label,
         status,
         reference_id: envelope.reference_id,
         stored,
@@ -472,9 +484,10 @@ async fn published(
         checked(app, &member, &asked).map_err(|why| refused(why, Ok(catalog)))?;
         return Ok(None);
     }
+    let by = writer.author(app).await?;
     let done = library::claims::publish(
         member,
-        Want::SpecPublish(Box::new(asked)),
+        Want::SpecPublish(Box::new(asked), by),
         claim,
         library_guard,
     )

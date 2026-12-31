@@ -317,8 +317,8 @@ pub(crate) fn artifact_rest_param(rest: &str) -> Option<&str> {
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-/// `GET /artifacts/<id>`, and what is read of a report beside it: `/html`, its page as a
-/// browser is given it, and `/revisions`, what it was.
+/// `GET /artifacts/<id>`, and what is read beside it: `/html`, the page of a report as a
+/// browser is given it, and `/revisions`, what the artifact was.
 pub(super) async fn get_artifact(
     State(app): State<App>,
     Path(rest): Path<String>,
@@ -383,7 +383,9 @@ pub(super) async fn get_artifact(
         return Ok(Json(answer).into_response());
     }
     if let Some(artifact_id) = rest.strip_suffix("/revisions") {
-        return revisions(&app, artifact_id.trim_matches('/'), &query).await;
+        let id = artifact_id.trim_matches('/');
+        let answer = versions::read(&app, id, &query, &principal, &headers).await?;
+        return Ok(Json(answer).into_response());
     }
     if let Some(artifact_id) = rest.strip_suffix("/export") {
         let id = artifact_id.trim_matches('/');
@@ -555,64 +557,4 @@ pub(super) async fn page_for_a_browser(
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "HTML artifact not found"))?;
     let cacheable = source.large_static_body() && crate::edge::is_owner_reader(principal, headers);
     source.open(app, detail::Format::Html, cacheable).await
-}
-
-/// `GET /artifacts/<id>/revisions`: what a report was, version by version, or one version
-/// of it with its page.
-pub(super) async fn revisions(
-    app: &App,
-    artifact_id: &str,
-    query: &std::collections::HashMap<String, String>,
-) -> Result<Response, ApiError> {
-    let not_found = |why: String| refused(StatusCode::NOT_FOUND, why);
-    let number = |key: &str, otherwise: i64| match query.get(key) {
-        None => Ok(otherwise),
-        Some(given) => given
-            .trim()
-            .parse::<i64>()
-            .map_err(|_| not_found(format!("invalid literal for int() with base 10: '{given}'"))),
-    };
-    let (limit, offset) = (number("limit", 50)?, number("offset", 0)?);
-    let version = query.get("version").map(String::as_str);
-    let answer = report_history(app, artifact_id, version, limit, offset).await?;
-    Ok(Json(answer).into_response())
-}
-
-/// What a report was, as `GET /artifacts/<id>/revisions` answers it: its versions, or one
-/// of them with its page.
-pub(crate) async fn report_history(
-    app: &App,
-    artifact_id: &str,
-    version: Option<&str>,
-    limit: i64,
-    offset: i64,
-) -> Result<Value, ApiError> {
-    let not_found = |why: String| refused(StatusCode::NOT_FOUND, why);
-    let asked = {
-        let fleet = Fleet::of(app);
-        let held = fleet.holder(artifact_id, false);
-        held.map(|member| {
-            let view = member.agent.view();
-            view.books
-                .artifacts
-                .revisions(artifact_id, version, limit, offset)
-        })
-    };
-    let asked = asked.unwrap_or_else(|| {
-        Err(Refused {
-            why: Why::Value,
-            message: "read-only report not found".to_string(),
-        })
-    });
-    match asked.map_err(|why| not_found(why.message))? {
-        Revisions::Listed(listed) => Ok(json!({ "revisions": listed })),
-        Revisions::One(mut one) => {
-            // The page of that version, back in its payload.
-            if let Some(page) = one.get_mut("payload").and_then(reports::named_page) {
-                let content = page_of(app, &page).await.unwrap_or_default();
-                one["payload"]["content"] = json!(content);
-            }
-            Ok(json!({ "revision": one }))
-        }
-    }
 }

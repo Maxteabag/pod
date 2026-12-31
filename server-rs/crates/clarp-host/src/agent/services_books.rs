@@ -2,7 +2,8 @@ use super::*;
 
 impl Worker {
     /// Takes the library an agent brings from the Host it was on: every artifact as it
-    /// was shown there, the pages of its reports kept first, all of it in one write.
+    /// was shown there with everything it was before, the pages and the earlier contents kept
+    /// first, all of it in one write.
     pub(super) fn handle_library(
         &mut self,
         artifacts: &[(Value, Vec<Value>)],
@@ -19,6 +20,7 @@ impl Worker {
             persona: &record.persona,
         };
         let mut arrived: Vec<Artifact> = Vec::new();
+        let mut histories = Vec::new();
         for (shown, revisions) in artifacts {
             let here = |id: &str| {
                 actor.artifacts().any(id).is_some()
@@ -43,10 +45,18 @@ impl Worker {
                     return Err(error);
                 }
             }
+            match library::kept_revisions(came.revisions, self.setup.blobs.as_ref()) {
+                Ok(rows) => histories.extend(rows),
+                Err(error) => {
+                    let _ = answer.send(Err(unavailable(&error)));
+                    return Err(error);
+                }
+            }
             arrived.push(came.artifact);
         }
         let kept = Kept {
             artifacts: &arrived,
+            revisions: &histories,
             ..Kept::default()
         };
         match actor.keep(&kept, now) {

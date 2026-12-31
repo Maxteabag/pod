@@ -10,6 +10,7 @@
 mod chapters;
 mod library_tool;
 mod native_ui;
+mod versions;
 
 use axum::body::Bytes;
 use axum::http::StatusCode;
@@ -106,10 +107,7 @@ async fn materialize_decision_photos(
             "agent",
         )
         .await
-        .map_err(|denied| match denied {
-            crate::media_manage::Denied::Error(err) => refusal(&err),
-            crate::media_manage::Denied::Gone { id, .. } => format!("media asset removed: {id}"),
-        })?;
+        .map_err(|why| usage::denied(&why))?;
         obj.insert(
             "url".to_string(),
             json!(format!("/media/{}", stored.asset.asset_id)),
@@ -207,7 +205,12 @@ fn text_of(call: &ToolCall, file: &str, what: &str) -> Result<String, String> {
 /// [--summary S] [--connect HTTPS_ORIGIN]... [--dry-run]`: a page that asks its user for
 /// answers, with the schema that says what an answer is. The Host reads both files where
 /// the tool was called. A form is made once: its id is the agent's to choose and to keep.
-async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Value, String> {
+async fn create_form(
+    app: &App,
+    call: &ToolCall,
+    rest: &[String],
+    owner: bool,
+) -> Result<Value, String> {
     let (connect, others) = connects(rest)?;
     let names = ["session", "title", "html_file", "schema_file"];
     let parsed = parse(
@@ -216,6 +219,7 @@ async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Valu
             "--summary",
             "--artifact-id",
             "--version",
+            versions::LABEL,
             clarp_artifacts::cli::LIBRARY_OPTION,
         ],
         &["--dry-run"],
@@ -253,12 +257,15 @@ async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Valu
         "summary": parsed.option("--summary").unwrap_or(""),
         "artifact_id": parsed.option("--artifact-id").unwrap_or(""), "payload": payload,
     });
+    if let Some(label) = parsed.option(versions::LABEL) {
+        body["version_label"] = json!(label);
+    }
     parsed.apply_library(&mut body);
     if parsed.flags.contains("--dry-run") {
         return Ok(json!({ "method": "POST", "path": "/artifacts", "body": body }));
     }
     let asked = body.as_object().cloned().unwrap_or_default();
-    library::create(app, &asked, turn(call))
+    library::create(app, &asked, library::Writer::tool(call, owner))
         .await
         .map_err(|error| refusal(&error))
 }
@@ -267,7 +274,12 @@ async fn create_form(app: &App, call: &ToolCall, rest: &[String]) -> Result<Valu
 /// [--connect HTTPS_ORIGIN]... [--dry-run]`: a page of HTML is handed to the user. The Host
 /// reads the page where the tool was called: the file is the agent's, on this machine.
 /// Under an id that is this agent's report already, the report is revised.
-async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Value, String> {
+async fn create_report(
+    app: &App,
+    call: &ToolCall,
+    rest: &[String],
+    owner: bool,
+) -> Result<Value, String> {
     let (connect, others) = connects(rest)?;
     let parsed = parse(
         &others,
@@ -275,6 +287,7 @@ async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Va
             "--summary",
             "--artifact-id",
             "--version",
+            versions::LABEL,
             clarp_artifacts::cli::LIBRARY_OPTION,
         ],
         &["--dry-run"],
@@ -304,12 +317,16 @@ async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Va
         "summary": parsed.option("--summary").unwrap_or(""),
         "artifact_id": artifact_id, "payload": payload,
     });
+    if let Some(label) = parsed.option(versions::LABEL) {
+        body["version_label"] = json!(label);
+    }
     parsed.apply_library(&mut body);
     if parsed.flags.contains("--dry-run") {
         return Ok(json!({ "method": "POST", "path": "/artifacts", "body": body }));
     }
+    let writer = library::Writer::tool(call, owner);
     let asked = |body: &Value| body.as_object().cloned().unwrap_or_default();
-    let taken = match library::create(app, &asked(&body), turn(call)).await {
+    let taken = match library::create(app, &asked(&body), writer).await {
         Ok(made) => return Ok(made),
         Err(error) if error.status() == StatusCode::CONFLICT => error,
         Err(error) => return Err(refusal(&error)),
@@ -338,37 +355,9 @@ async fn create_report(app: &App, call: &ToolCall, rest: &[String]) -> Result<Va
         }
     }
     body["expected_version"] = current["version"].clone();
-    library::create(app, &asked(&body), turn(call))
+    library::create(app, &asked(&body), writer)
         .await
         .map_err(|error| refusal(&error))
-}
-
-/// `report-history ARTIFACT_ID [--version V] [--limit N] [--offset N]`: what a report was.
-async fn report_history(app: &App, rest: &[String]) -> Result<Value, String> {
-    let parsed = parse(
-        rest,
-        &["--version", "--limit", "--offset"],
-        &[],
-        &["artifact_id"],
-    )?;
-    let number = |name: &str, otherwise: i64| match parsed.option(name) {
-        None => Ok(otherwise),
-        Some(given) => given
-            .trim()
-            .parse::<i64>()
-            .map_err(|_| format!("argument {name}: invalid int value: '{given}'")),
-    };
-    let (limit, offset) = (number("--limit", 50)?, number("--offset", 0)?);
-    let version = parsed.option("--version");
-    library::report_history(
-        app,
-        &parsed.positional[0],
-        version,
-        limit.clamp(1, 100),
-        offset.max(0),
-    )
-    .await
-    .map_err(|error| refusal(&error))
 }
 
 /// The token of the turn a call of the tool runs in (`CLARP_PROVIDER_TURN`), which it presents
@@ -414,8 +403,7 @@ async fn publish_render_spec(
         &bytes,
         validate_only,
         access,
-        turn(call),
-        !owner,
+        library::Writer::tool(call, owner),
         parsed.option(clarp_artifacts::cli::LIBRARY_OPTION),
     )
     .await
@@ -557,46 +545,12 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         }
         ("form-events", _) => form_events(app, call, rest).await,
         ("publish-render-spec", _) => return publish_render_spec(app, call, rest, owner).await,
-        ("create-form", _) => create_form(app, call, rest).await,
-        ("create-report", _) => create_report(app, call, rest).await,
-        ("report-history", _) => report_history(app, rest).await,
-        ("create", _) => {
-            let args = match parse(
-                rest,
-                &[clarp_artifacts::cli::LIBRARY_OPTION],
-                &[],
-                &["session", "type", "title", "[summary]", "[payload]"],
-            ) {
-                Ok(args) => args,
-                Err(why) => return failed(why),
-            };
-            let rest = &args.positional;
-            let payload = match rest.get(4) {
-                Some(given) => serde_json::from_str(given).map_err(|error| error.to_string()),
-                None => Ok(json!({})),
-            };
-            match payload {
-                Err(why) => Err(why),
-                Ok(payload) => {
-                    let mut body = json!({
-                        "session": rest[0], "type": rest[1], "title": rest[2],
-                        "summary": rest.get(3).map_or("", String::as_str), "payload": payload,
-                    });
-                    args.apply_library(&mut body);
-                    library::posted(
-                        app,
-                        body.to_string().as_bytes(),
-                        false,
-                        crate::render_spec::Access::default(),
-                        turn(call),
-                        !owner,
-                    )
-                    .await
-                    .map(|(_, answer)| answer["artifact"].clone())
-                    .map_err(|error| refusal(&error))
-                }
-            }
-        }
+        ("create-form", _) => create_form(app, call, rest, owner).await,
+        ("create-report", _) => create_report(app, call, rest, owner).await,
+        ("history" | "report-history", _) => versions::history(app, call, rest, owner).await,
+        ("restore", _) => versions::restore(app, call, rest, owner).await,
+        ("publish-version", _) => versions::publish(app, call, rest, owner).await,
+        ("create", _) => versions::create(app, call, rest, owner).await,
         ("decision" | "question" | "input", _) => match ask_body(cmd, rest, app.clock.now_ms()) {
             Err(why) => Err(why),
             Ok((body, true)) => Ok(json!({ "method": "POST", "path": "/decisions", "body": body })),
@@ -695,14 +649,15 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                     if let Some(payload) = payload {
                         body.insert("payload".to_string(), payload);
                     }
-                    match library::change(app, &rest[0], body).await {
+                    let writer = library::Writer::tool(call, owner);
+                    match library::change(app, &rest[0], body, writer).await {
                         Ok(done) => Ok(done["artifact"].clone()),
                         Err(error) => Err(refusal(&error)),
                     }
                 }
             }
         }
-        ("chapters", _) => chapters::run(app, call, rest).await,
+        ("chapters", _) => chapters::run(app, call, rest, owner).await,
         ("library", _) => library_tool::run(app, call, rest, owner).await,
         ("progress", 2..=3) => match rest[1].trim().parse::<f64>() {
             Err(_) => Err(format!("could not convert string to float: '{}'", rest[1])),
@@ -714,7 +669,8 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                 }
                 let body = json!({ "status": "active", "payload_patch": patch });
                 let body = body.as_object().cloned().unwrap_or_default();
-                match library::change(app, &rest[0], body).await {
+                let writer = library::Writer::tool(call, owner);
+                match library::change(app, &rest[0], body, writer).await {
                     Ok(done) => Ok(done["artifact"].clone()),
                     Err(error) => Err(refusal(&error)),
                 }

@@ -12,33 +12,22 @@ pub(in crate::library) async fn create_artifact(
     let validate_only = render_spec::validate_only(query.as_deref());
     let capable = render_spec::capable(&app, &headers);
     // The turn that publishes it, by the token its Host gave it (`X-Clarp-Turn`).
-    let turn = headers
-        .get(crate::turn_identity::HEADER)
-        .and_then(|value| value.to_str().ok());
-    let (status, answer) = posted(
-        &app,
-        &body,
-        validate_only,
-        capable,
-        turn,
-        principal == Principal::Tools,
-    )
-    .await?;
+    let writer = Writer::of(&principal, &headers);
+    let (status, answer) = posted(&app, &body, validate_only, capable, writer).await?;
     Ok((status, Json(answer)).into_response())
 }
 
 /// What `POST /artifacts` answers for this body: the status and the body of the answer.
-/// `turn`: the token the request presents as its turn's, which names the turn a new artifact
+/// `writer`: who the request comes from. The token of its turn also names the turn a new artifact
 /// was published in ([`crate::turn_identity::publishing_trace`]).
 pub(crate) async fn posted(
     app: &App,
     body: &[u8],
     validate_only: bool,
     capable: render_spec::Access,
-    turn: Option<&str>,
-    tools: bool,
+    writer: Writer<'_>,
 ) -> Result<(StatusCode, Value), ApiError> {
-    posted_with_library(app, body, validate_only, capable, turn, tools, None).await
+    posted_with_library(app, body, validate_only, capable, writer, None).await
 }
 
 pub(crate) async fn posted_with_library(
@@ -46,8 +35,7 @@ pub(crate) async fn posted_with_library(
     body: &[u8],
     validate_only: bool,
     capable: render_spec::Access,
-    turn: Option<&str>,
-    tools: bool,
+    writer: Writer<'_>,
     library: Option<&str>,
 ) -> Result<(StatusCode, Value), ApiError> {
     // A render spec is read as the Python Host reads it: the rules see what that reader
@@ -55,27 +43,26 @@ pub(crate) async fn posted_with_library(
     if let Some(J::Object(data)) = render_spec::body(body)
         && render_spec::is_spec(&data)
     {
-        return render_spec::publish(app, &data, validate_only, capable, turn, library).await;
+        return render_spec::publish(app, &data, validate_only, capable, writer, library).await;
     }
     let mut data = object(body)?;
     if let Some(library) = library {
         data.insert("library_id".into(), json!(library));
     }
-    let artifact = made(app, &data, validate_only, capable, turn, tools).await?;
+    let artifact = made(app, &data, validate_only, capable, writer).await?;
     if validate_only && artifact["valid"] == true {
         return Ok((StatusCode::OK, artifact));
     }
     Ok((StatusCode::CREATED, json!({ "artifact": artifact })))
 }
 
-/// Makes an artifact from what a request says, in the turn whose token `turn` is. Answers the
-/// artifact as it is shown.
+/// Makes an artifact from what a request says. Answers the artifact as it is shown.
 pub(crate) async fn create(
     app: &App,
     data: &Map<String, Value>,
-    turn: Option<&str>,
+    writer: Writer<'_>,
 ) -> Result<Value, ApiError> {
-    made(app, data, false, render_spec::Access::default(), turn, true).await
+    made(app, data, false, render_spec::Access::default(), writer).await
 }
 
 /// Makes an artifact, or only checks a render spec when `validate_only` says so; the row as
@@ -85,14 +72,13 @@ pub(in crate::library) async fn made(
     data: &Map<String, Value>,
     validate_only: bool,
     capable: render_spec::Access,
-    turn: Option<&str>,
-    tools: bool,
+    writer: Writer<'_>,
 ) -> Result<Value, ApiError> {
     if let J::Object(fields) = J::of(&Value::Object(data.clone()))
         && render_spec::is_spec(&fields)
     {
         let (_, answer) =
-            render_spec::publish(app, &fields, validate_only, capable, turn, None).await?;
+            render_spec::publish(app, &fields, validate_only, capable, writer, None).await?;
         return Ok(answer.get("artifact").cloned().unwrap_or(answer));
     }
     let mut kind = said(data, "type", "");
@@ -116,6 +102,7 @@ pub(in crate::library) async fn made(
         kind,
         title: said(data, "title", ""),
         summary: said(data, "summary", ""),
+        version_label: data.get("version_label").cloned(),
         status: said(data, "status", "ready"),
         reference_id: said(data, "reference_id", ""),
         payload: data.get("payload").cloned(),
@@ -130,68 +117,15 @@ pub(in crate::library) async fn made(
         return Err(conflict(artifacts::create_of_nobody(&new)));
     };
     if new.kind == clarp_artifacts::native_ui::KIND {
-        native_ui::check_maker(app, &member.record, turn, tools).await?;
+        native_ui::check_maker(app, &member.record, writer.turn, writer.tools).await?;
         new.payload = Some(native_ui::resolve(app, new.payload.take()).await?);
     }
     new.source_trace_id =
-        crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
-    // Fill missing media metadata from the publishing agent's own asset. The kernel
-    // validates the submitted payload and computes multi-track duration separately.
-    let kind_lower = new.kind.trim().to_lowercase();
-    if matches!(kind_lower.as_str(), "audio" | "video" | "story")
-        && let Some(Value::Object(ref mut payload)) = new.payload
-    {
-        let needs_chapters = kind_lower == "audio" && !payload.contains_key("chapters");
-        let multi_track = kind_lower == "audio"
-            && payload
-                .get("chapters")
-                .is_some_and(clarp_artifacts::model::chapters_have_tracks);
-        let needs_duration = kind_lower == "story"
-            || !multi_track
-                && match payload.get("duration_ms") {
-                    None | Some(Value::Null) => true,
-                    Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
-                    _ => false,
-                };
-        if (needs_duration || needs_chapters)
-            && let Some(asset_id) = payload
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(|url| url.strip_prefix("/media/"))
-                .filter(|id| {
-                    (1..=180).contains(&id.len())
-                        && id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                })
-        {
-            let expected_prefix = if kind_lower == "audio" {
-                "audio/"
-            } else {
-                "video/"
-            };
-            let asset = member
-                .agent
-                .view()
-                .books
-                .media
-                .own(asset_id)
-                .filter(|a| a.mime_type.to_lowercase().starts_with(expected_prefix))
-                .cloned();
-            if let Some(asset) = asset {
-                if needs_duration
-                    && let Some(duration_ms) = crate::media::probe_duration_ms(app, &asset).await
-                    && duration_ms > 0
-                {
-                    payload.insert("duration_ms".to_string(), json!(duration_ms));
-                }
-                if needs_chapters
-                    && let Some(chapters) = crate::media::probe_chapters(app, &asset).await
-                {
-                    payload.insert("chapters".to_string(), Value::Array(chapters));
-                }
-            }
-        }
+        crate::turn_identity::publishing_trace(app, writer.turn, &member.record.agent_id).await?;
+    // What its maker leaves out of a recording or a film is read off the published file.
+    if let Some(Value::Object(payload)) = &mut new.payload {
+        let kind = new.kind.trim().to_lowercase();
+        versions::measured(app, &member, &kind, payload).await;
     }
     let id = new.artifact_id.trim();
     if !id.is_empty() {
@@ -227,6 +161,7 @@ pub(in crate::library) async fn made(
     }
     let want = Want::Create {
         new,
+        by: writer.author(app).await?,
         taken_elsewhere,
         live_elsewhere,
     };
@@ -238,7 +173,7 @@ pub(in crate::library) async fn made(
 }
 
 /// `POST /artifacts/<id>` and what a user does with an artifact: `/archive`, `/discard`,
-/// `/pin`, and sharing it with an organization (`/share-to-org`, `/org-sync`).
+/// `/pin`, `/restore`, and sharing it with an organization (`/share-to-org`, `/org-sync`).
 pub(in crate::library) async fn post_artifact(
     State(app): State<App>,
     validate_only: bool,
@@ -282,6 +217,11 @@ pub(in crate::library) async fn post_artifact(
         };
         return Ok(Json(done?));
     }
+    if let Some((id, "restore")) = path.split_once('/') {
+        return versions::restore(&app, id, &body, &principal, &headers)
+            .await
+            .map(Json);
+    }
     if let Some((id, op @ ("promote-type" | "refresh" | "action"))) = path.split_once('/') {
         return native_ui::operation(&app, id, op, &body, &principal, &headers, validate_only)
             .await
@@ -320,6 +260,7 @@ pub(in crate::library) async fn post_artifact(
             submit(&app, artifact_id.trim_matches('/'), &body, capable).await?,
         ));
     }
+    let writer = Writer::of(&principal, &headers);
     // A render spec is revised as a whole, from the body as the Python Host reads it.
     let id = rest.trim_matches('/');
     if let Some(current) = spec_of(&app, id).filter(|spec| spec.deleted_at.is_none()) {
@@ -327,11 +268,11 @@ pub(in crate::library) async fn post_artifact(
             return Err(refused(StatusCode::BAD_REQUEST, "json object required"));
         };
         return Ok(Json(
-            render_spec::update(&app, &current, &data, capable).await?,
+            render_spec::update(&app, &current, &data, capable, writer).await?,
         ));
     }
     Ok(Json(
-        changed_as(&app, &rest, object(&body)?, capable).await?,
+        changed_as(&app, &rest, object(&body)?, capable, writer).await?,
     ))
 }
 
@@ -438,8 +379,9 @@ pub(crate) async fn change(
     app: &App,
     rest: &str,
     data: Map<String, Value>,
+    writer: Writer<'_>,
 ) -> Result<Value, ApiError> {
-    changed_as(app, rest, data, render_spec::Access::default()).await
+    changed_as(app, rest, data, render_spec::Access::default(), writer).await
 }
 
 /// The same, with the row as this client is shown it.
@@ -448,6 +390,7 @@ pub(in crate::library) async fn changed_as(
     rest: &str,
     data: Map<String, Value>,
     capable: render_spec::Access,
+    writer: Writer<'_>,
 ) -> Result<Value, ApiError> {
     let rest = rest.trim_matches('/');
     let (artifact_id, action) = ["archive", "discard", "pin"]
@@ -455,18 +398,11 @@ pub(in crate::library) async fn changed_as(
         .find_map(|action| Some((rest.strip_suffix(&format!("/{action}"))?, *action)))
         .unwrap_or((rest, "update"));
     let artifact_id = artifact_id.trim_matches('/').to_string();
+    if action == "update" {
+        return updated(app, &artifact_id, data, capable, writer).await;
+    }
     let fleet = Fleet::of(app);
-    let missing = || {
-        conflict(Refused {
-            why: Why::Value,
-            message: "artifact not found".to_string(),
-        })
-    };
     let want = match action {
-        "update" => Want::Update {
-            artifact_id: artifact_id.clone(),
-            data: Value::Object(data),
-        },
         "pin" => {
             let Some(pinned) = data.get("pinned").and_then(Value::as_bool) else {
                 return Err(refused(StatusCode::BAD_REQUEST, "pinned must be a boolean"));
@@ -535,27 +471,42 @@ pub(in crate::library) async fn changed_as(
             missing()
         });
     };
-    if action == "update"
-        && member
-            .agent
-            .view()
-            .books
-            .artifacts
-            .get(&artifact_id)
-            .is_some_and(|a| a.kind == clarp_artifacts::native_ui::KIND)
-    {
+    let done = change_form(app, member, &artifact_id, want)
+        .await?
+        .map_err(conflict)?;
+    let artifact = shown(app, done.artifact, "", capable).await;
+    Ok(json!({ "artifact": artifact, "changed": done.changed }))
+}
+
+fn missing() -> ApiError {
+    refused(StatusCode::CONFLICT, "artifact not found")
+}
+
+/// What an artifact says, changed by its id: its state, its title and summary, what this version
+/// is called, its payload as a whole or in part.
+async fn updated(
+    app: &App,
+    artifact_id: &str,
+    data: Map<String, Value>,
+    capable: render_spec::Access,
+    writer: Writer<'_>,
+) -> Result<Value, ApiError> {
+    let member = holder_of(app, artifact_id).ok_or_else(missing)?;
+    let view = member.agent.view();
+    let kind = view.books.artifacts.get(artifact_id).map(|a| &a.kind);
+    if kind.is_some_and(|kind| kind == clarp_artifacts::native_ui::KIND) {
         return Err(refused(
             StatusCode::CONFLICT,
             "use PUT or PATCH to update native UI data",
         ));
     }
-    let done = change_form(app, member, &artifact_id, want)
-        .await?
-        .map_err(conflict)?;
-    let artifact = shown(app, done.artifact, "", capable).await;
-    Ok(if action == "update" {
-        json!({ "artifact": artifact })
-    } else {
-        json!({ "artifact": artifact, "changed": done.changed })
-    })
+    let edit = Edit {
+        expected: versions::expected(&data, "expected_revision")?,
+        ..Edit::by(writer.author(app).await?)
+    };
+    let mut answer = versions::publish(app, &member, artifact_id, data, edit, capable).await?;
+    if let Some(fields) = answer.as_object_mut() {
+        fields.remove("changed");
+    }
+    Ok(answer)
 }

@@ -124,8 +124,64 @@ pub(super) fn kept_page(pages: &dyn Blobs, page: &Page) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// The payload a revision kept, whole. On a thread that may wait for the disk.
+pub(super) fn kept_body(bodies: &dyn Blobs, body: &Blob) -> Option<Map<String, Value>> {
+    let most = usize::try_from(body.size).ok()?;
+    let bytes = bodies.read(&body.name(), 0, most.checked_add(1)?).ok()?;
+    if Blob::of(&bytes) != *body {
+        return None;
+    }
+    history::payload_of(&bytes)
+}
+
+/// Who makes a change that is asked for, and what is known of it.
+fn change_of(want: &Want) -> Change<'_> {
+    let (by, restored_from, published) = match want {
+        Want::Story(_, _, by) | Want::Create { by, .. } | Want::SpecPublish(_, by) => {
+            (by, None, true)
+        }
+        Want::Update { edit, .. } => (&edit.by, None, edit.published),
+        Want::Restore { edit, revision, .. } => (&edit.by, Some(*revision), true),
+        // The others change nothing of what an artifact says.
+        _ => (&Author::Unknown, None, false),
+    };
+    Change {
+        by,
+        restored_from,
+        published,
+        page: None,
+    }
+}
+
+/// Writes down what a change makes of the artifact's history, and answers the rows for the log.
+/// What a revision said is kept before the log names it: no row is ever about bytes that are not
+/// there.
+fn chronicled(
+    actor: &Actor,
+    artifact: &mut Artifact,
+    change: &Change<'_>,
+    blobs: &dyn Blobs,
+) -> Result<Vec<RevisionRecord>, ActorError> {
+    let read = |page: &Page| kept_page(blobs, page);
+    let book = actor.artifacts();
+    kept_revisions(book.chronicle(artifact, change, actor.media(), &read), blobs)
+}
+
+/// Keeps what these revisions said, and answers their rows for the log.
+pub(crate) fn kept_revisions(
+    fresh: Vec<Fresh>,
+    blobs: &dyn Blobs,
+) -> Result<Vec<RevisionRecord>, ActorError> {
+    let kept = |Fresh { record, body }: Fresh| {
+        let put = blobs.put(&record.revision.body.name(), &body);
+        put.map_err(|error| ActorError::Io(format!("a revision was not kept: {error}")))?;
+        Ok(record)
+    };
+    fresh.into_iter().map(kept).collect()
+}
+
 /// Carries out what is asked of an agent's artifacts. On the agent's own thread. `pages` is
-/// where the pages of reports are kept.
+/// where the pages of reports are kept, and what every revision said.
 pub fn carry_out(
     actor: &mut Actor,
     record: &AgentRecord,
@@ -190,13 +246,14 @@ pub fn carry_out(
     let decided = {
         let (book, published) = (actor.artifacts(), actor.media());
         let page = |page: &Page| kept_page(pages, page);
+        let body = |body: &Blob| kept_body(pages, body);
         let made =
             |made: Result<Made, Refused>| made.map(|made| (made.artifact, made.changed, made.page));
         let changed = |changed: Result<(Artifact, bool), Refused>| {
             changed.map(|(artifact, changed)| (artifact, changed, None))
         };
         match want {
-            Want::Story(new, guard) => {
+            Want::Story(new, guard, _) => {
                 let blocked = if record.conversation_id != guard.conversation
                     || actor.moved().is_some()
                     || !StoryGuard::eligible(record)
@@ -227,6 +284,7 @@ pub fn carry_out(
                 new,
                 taken_elsewhere,
                 live_elsewhere,
+                ..
             } => {
                 let mut ctx = Ctx {
                     now_ms: now,
@@ -331,7 +389,11 @@ pub fn carry_out(
                     }
                     (artifact, changed, None)
                 }),
-            Want::Update { artifact_id, data } => {
+            Want::Update {
+                artifact_id,
+                data,
+                edit,
+            } => {
                 let mut ctx = Ctx {
                     now_ms: now,
                     token_hex: &mut ids::hex,
@@ -341,7 +403,26 @@ pub fn carry_out(
                     page: &page,
                     body: &body,
                 };
-                made(book.update(artifact_id, data, &mut ctx))
+                made(
+                    book.still_at(artifact_id, edit.expected)
+                        .and_then(|()| book.update(artifact_id, data, &mut ctx)),
+                )
+            }
+            Want::Restore {
+                artifact_id,
+                revision,
+                edit,
+            } => {
+                let mut ctx = Ctx {
+                    now_ms: now,
+                    token_hex: &mut ids::hex,
+                    taken: &|id| book.any(id).is_some(),
+                    published,
+                    elsewhere: &|_| false,
+                    page: &page,
+                    body: &body,
+                };
+                changed(book.restored(artifact_id, *revision, edit.expected, &mut ctx))
             }
             Want::Resolve {
                 decision_id,
@@ -421,7 +502,7 @@ pub fn carry_out(
                     (form, true, None)
                 }),
             },
-            Want::SpecPublish(asked) => {
+            Want::SpecPublish(asked, _) => {
                 let mut ctx = Ctx {
                     now_ms: now,
                     token_hex: &mut ids::hex,
@@ -488,6 +569,14 @@ pub fn carry_out(
             .put(&named.blob(), content.as_bytes())
             .map_err(|error| ActorError::Io(format!("a report's page was not kept: {error}")))?;
     }
+    let mut revisions = Vec::new();
+    if changed {
+        let change = Change {
+            page: page.as_ref().map(|(_, content)| content.as_str()),
+            ..change_of(want)
+        };
+        revisions = chronicled(actor, &mut artifact, &change, pages)?;
+    }
     if changed {
         if matches!(want, Want::Resolve { .. }) && question::is_card(&artifact) {
             match question::resolve(actor, record, &mut artifact, now)? {
@@ -505,13 +594,20 @@ pub fn carry_out(
             let book = actor.artifacts();
             let with: Vec<Artifact> = match want {
                 Want::Request(..) => book.brought_back(&artifact, now).into_iter().collect(),
-                Want::Submit { .. } | Want::Update { .. } | Want::Discard { .. } => {
+                Want::Submit { .. }
+                | Want::Update { .. }
+                | Want::Restore { .. }
+                | Want::Discard { .. } => {
                     book.requests_after(&artifact, now)
                 }
                 _ => Vec::new(),
             };
             let all = [vec![artifact.clone()], with].concat();
-            outs.push(actor.keep(&kept(&all), now)?);
+            let written = Kept {
+                revisions: &revisions,
+                ..kept(&all)
+            };
+            outs.push(actor.keep(&written, now)?);
         }
     }
     // The artifact is shown as the change left it; then an answer is told to its agent.

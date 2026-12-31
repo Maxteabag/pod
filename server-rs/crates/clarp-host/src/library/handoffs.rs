@@ -2,6 +2,7 @@
 
 use clarp_actor::Marks;
 use clarp_kernel::artifacts::browser_handoffs;
+use clarp_kernel::artifacts::history::Author;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin};
 use serde_json::Value;
@@ -32,6 +33,8 @@ pub(crate) async fn publish_handoff(
     };
     let want = Want::Create {
         new,
+        // A card the Host keeps up to date has no history, and nobody who wrote it.
+        by: Author::Unknown,
         taken_elsewhere: false,
         live_elsewhere: false,
     };

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::ArtifactBook;
+use clarp_kernel::artifacts::history::Author;
 use clarp_kernel::conversation::{Entry, ToolStatus};
 use clarp_kernel::turn::{Outcome, Settled};
 use clarp_protocol::module_policy::{Hook, JanitorConfig, ModulePolicy};
@@ -419,7 +420,8 @@ async fn run(
         build_media_slide_body(&meta, &slide, 0, 1, None)
     };
     check()?;
-    match library::publish_story(member, &body, reference, guard).await {
+    let by = Author::Agent(IDENTITY.persona.to_owned());
+    match library::publish_story(member, &body, reference, guard, by).await {
         Ok(()) => Ok("created"),
         Err(e) => match e.message() {
             "source_changed" => Err(Failure::Skipped("source_changed")),

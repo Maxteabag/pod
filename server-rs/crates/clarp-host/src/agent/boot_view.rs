@@ -1,13 +1,18 @@
 //! The view an idle agent leaves beside its log when it parks, so that the next start can
 //! show it without opening the log.
 
+use clarp_kernel::artifacts::ArtifactBook;
+use clarp_kernel::artifacts::history::RevisionRecord;
+
 use super::*;
 
 /// Sidecar cache file written beside `log.db` when a completely idle SQLite agent parks
 /// cleanly into `Dormant`, allowing subsequent Host boots to populate its authoritative
 /// `View` and keep it `Dormant` without opening `log.db` or replaying its journal.
 pub(super) const BOOT_VIEW_FILE: &str = "boot-view.json";
-pub(super) const BOOT_VIEW_VERSION: u32 = 2;
+pub(super) const BOOT_VIEW_VERSION: u32 = 3;
+/// The version that kept no revisions of the artifacts.
+pub(super) const BOOT_VIEW_WITHOUT_HISTORIES: u32 = 2;
 pub(super) const LEGACY_BOOT_VIEW_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -159,6 +164,11 @@ pub(super) struct BootViewCache {
     pub(super) provider_mirrors: BTreeMap<String, Option<String>>,
     pub(super) provider_bindings: Vec<(String, Option<i64>, Option<i64>)>,
     pub(super) artifacts: Vec<Artifact>,
+    /// What the artifacts were, without the bytes of it.
+    #[serde(default)]
+    pub(super) revisions: Vec<RevisionRecord>,
+    #[serde(default)]
+    pub(super) history_unread: bool,
     pub(super) goals: clarp_kernel::goals::GoalBookSnapshot,
     pub(super) media: Vec<Asset>,
     pub(super) speech: Vec<SpokenLine>,
@@ -230,6 +240,8 @@ pub(super) fn persist_boot_view(
         provider_mirrors: view.provider_mirrors.clone(),
         provider_bindings: view.provider_bindings.clone(),
         artifacts: view.books.artifacts.artifacts().cloned().collect(),
+        revisions: view.books.artifacts.records().collect(),
+        history_unread: view.books.history_unread,
         goals: view.books.goals.to_dormant_slim().to_snapshot(),
         media: view.books.media.assets().cloned().collect(),
         speech: view.speech.lines().to_vec(),
@@ -264,7 +276,8 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     let bytes = std::fs::read(dir.join(BOOT_VIEW_FILE)).ok()?;
     let cache: BootViewCache = serde_json::from_slice(&bytes).ok()?;
     let is_legacy_v1 = cache.version == LEGACY_BOOT_VIEW_VERSION;
-    if (cache.version != BOOT_VIEW_VERSION && !is_legacy_v1)
+    let without_histories = is_legacy_v1 || cache.version == BOOT_VIEW_WITHOUT_HISTORIES;
+    if (cache.version != BOOT_VIEW_VERSION && !without_histories)
         || cache.stamp != stamp
         || cache.backend != setup.record.backend
         || cache.conversation_id != setup.record.conversation_id
@@ -295,9 +308,10 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
         loaded_goals
     };
     let books = Arc::new(Books {
-        artifacts: clarp_kernel::artifacts::ArtifactBook::from_artifacts(cache.artifacts),
+        artifacts: ArtifactBook::from_parts(cache.artifacts, cache.revisions),
         goals,
         media: Arc::new(media),
+        history_unread: without_histories || cache.history_unread,
     });
     let mut speech = SpeechBook::from_lines(cache.speech);
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);

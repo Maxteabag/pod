@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use super::Fleet;
-use crate::edge::App;
+use super::{Fleet, libraries};
+use crate::bound_privacy::{self, Reader};
+use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 
 /// The session of the agent that made the artifact with this id, a discarded one too; `None`
@@ -18,6 +19,26 @@ pub(crate) fn maker_of(app: &App, artifact_id: &str) -> Option<String> {
 /// The agent that has the artifact with this id, where it was not discarded.
 pub(crate) fn holder_of(app: &App, artifact_id: &str) -> Option<Arc<Member>> {
     Fleet::of(app).holder(artifact_id, false).cloned()
+}
+
+/// The same for this reader, also where the books of the agent lie closed: `None` where nobody has
+/// such an artifact, and a refusal where the reader may not read the agent that has it.
+pub(crate) async fn readable(
+    app: &App,
+    reader: &Reader,
+    artifact_id: &str,
+) -> Result<Option<Arc<Member>>, ApiError> {
+    let mut found = holder_of(app, artifact_id);
+    if found.is_none() {
+        libraries::load_owners(app, reader, "").await?;
+        found = holder_of(app, artifact_id);
+    }
+    match found {
+        Some(member) if !bound_privacy::may_read(reader, &member.record) => {
+            Err(bound_privacy::words_refused(&member.record.persona))
+        }
+        found => Ok(found),
+    }
 }
 
 /// Who made what, read once for a request that may name many things.

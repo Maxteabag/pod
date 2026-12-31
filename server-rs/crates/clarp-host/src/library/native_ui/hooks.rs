@@ -119,8 +119,14 @@ pub(super) async fn refresh(
     if artifact.payload.get("data") == Some(&value) {
         return Ok(json!({"artifact":find(app,&artifact.artifact_id),"changed":false}));
     }
-    let patch = json!({"expected_revision":artifact.payload.get("revision"),"data":value});
-    update(app, member, &artifact.artifact_id, patch, false).await
+    let expected = artifact.payload.get("revision").cloned();
+    let patch = Fields::from_iter([
+        ("expected_revision".to_owned(), json!(expected)),
+        ("data".to_owned(), value),
+    ]);
+    // Live data is no version of the layout, and nobody wrote it.
+    let by = history::Author::Unknown;
+    update(app, member, &artifact.artifact_id, patch, false, by).await
 }
 
 pub(super) async fn action(

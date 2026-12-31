@@ -1,0 +1,195 @@
+//! What an agent's artifacts were, as it is read: listed, opened one by one, and compared.
+
+use std::borrow::Cow;
+
+use clarp_artifacts::model::AUDIO_SECTIONS;
+use clarp_artifacts::native_ui;
+use serde_json::{Map, Value, json};
+
+use super::super::{Artifact, ArtifactBook, Refused, chapters, refuse, reports};
+use super::{
+    Author, Blob, Change, History, One, Page, Past, REVISION_NOT_FOUND, Revision, RevisionRecord,
+    Wanted, keeps_history, of_older, refusal, written,
+};
+use crate::media::MediaBook;
+
+/// The payload of an earlier revision as it may be shown, by the rules the artifact itself is
+/// shown by: no chapters whose files were never checked, and no local program of a layout.
+pub fn shown_payload(
+    kind: &str,
+    mut payload: Map<String, Value>,
+    published: &MediaBook,
+) -> Map<String, Value> {
+    if kind == "audio" && !chapters::hold(kind, &payload, published) {
+        payload.remove("chapters");
+        payload.remove(AUDIO_SECTIONS);
+    }
+    if kind != native_ui::KIND {
+        return payload;
+    }
+    let mut shown = Value::Object(payload);
+    native_ui::redact(&mut shown);
+    match shown {
+        Value::Object(payload) => payload,
+        _ => Map::new(),
+    }
+}
+
+impl ArtifactBook {
+    /// The revisions that are rows of the log, the oldest first.
+    pub(super) fn rows(&self, artifact_id: &str) -> &[Revision] {
+        self.histories
+            .get(artifact_id)
+            .map_or(&[], |rows| rows.as_slice())
+    }
+
+    /// The revisions that are rows of the log, as they are kept there.
+    pub fn records(&self) -> impl Iterator<Item = RevisionRecord> {
+        self.histories.iter().flat_map(|(artifact_id, rows)| {
+            rows.iter().map(|revision| RevisionRecord {
+                artifact_id: artifact_id.clone(),
+                revision: revision.clone(),
+            })
+        })
+    }
+
+    /// Takes a revision that is in the log.
+    pub fn apply_revision(&mut self, record: RevisionRecord) {
+        let rows = self.histories.entry(record.artifact_id).or_default();
+        let rows = std::sync::Arc::make_mut(rows);
+        // They come in the order they were written. One that comes twice is the same.
+        match rows.binary_search_by_key(&record.revision.number, |row| row.number) {
+            Ok(at) => rows[at] = record.revision,
+            Err(at) => rows.insert(at, record.revision),
+        }
+    }
+
+    /// Gives every artifact the number of the revision it shows, where its row says none: a Host
+    /// wrote it that kept none.
+    pub fn number_histories(&mut self) {
+        for (artifact_id, artifact) in &mut self.artifacts {
+            if artifact.revision != 0 || !keeps_history(&artifact.kind) {
+                continue;
+            }
+            let rows = self.histories.get(artifact_id);
+            let last = rows.and_then(|rows| rows.last()).map_or(0, |row| row.number);
+            let number = last + (artifact.revisions.len() as u64).max(1);
+            std::sync::Arc::make_mut(artifact).revision = number;
+        }
+    }
+
+    /// Everything the artifact was, the oldest first.
+    pub(super) fn past<'a>(&'a self, artifact: &'a Artifact) -> Vec<Past<'a>> {
+        let mut past: Vec<Past<'_>> = self
+            .rows(&artifact.artifact_id)
+            .iter()
+            .map(|row| Past {
+                revision: Cow::Borrowed(row),
+                here: None,
+            })
+            .collect();
+        let mut last = past.last().map_or(0, |past| past.revision.number);
+        let mut older: Vec<&reports::Revision> = artifact.revisions.iter().collect();
+        older.sort_by(|a, b| (a.created_at, &a.version).cmp(&(b.created_at, &b.version)));
+        for kept in &older {
+            last += 1;
+            past.push(Past {
+                revision: Cow::Owned(of_older(last, kept)),
+                here: Some(&kept.payload),
+            });
+        }
+        // An older Host changed it since, or it was made before histories were kept.
+        if past.is_empty() || (older.is_empty() && artifact.revision > last) {
+            let number = artifact.revision.max(last + 1);
+            let nobody = Change {
+                by: &Author::Unknown,
+                restored_from: None,
+                published: false,
+                page: None,
+            };
+            let (revision, _) = artifact.as_revision(number, &nobody, Vec::new());
+            past.push(Past {
+                revision: Cow::Owned(revision),
+                here: Some(&artifact.payload),
+            });
+        }
+        past
+    }
+
+    /// Whether a page once had this version, and if so whether it said the same then.
+    pub(in crate::artifacts) fn said_under(
+        &self,
+        artifact: &Artifact,
+        version: &str,
+        (payload, page): (&Map<String, Value>, &Page),
+        body: &dyn Fn(&Blob) -> Option<Map<String, Value>>,
+    ) -> Option<bool> {
+        let past = self.past(artifact);
+        let found = past
+            .iter()
+            .rev()
+            .find(|past| past.revision.version == version)?;
+        let revision = &found.revision;
+        // The same fields may come in another order: then the digest says nothing.
+        let same = revision.body == Blob::of(&written(payload))
+            || match found.here {
+                Some(here) => here == payload,
+                None => body(&revision.body).as_ref() == Some(payload),
+            };
+        Some(same && revision.page.as_ref() == Some(page))
+    }
+
+    /// The number of the revision an artifact shows now.
+    pub fn current_revision(&self, artifact: &Artifact) -> u64 {
+        let known = self.rows(&artifact.artifact_id).last();
+        let last = known.map_or(0, |row| row.number) + artifact.revisions.len() as u64;
+        last.max(artifact.revision).max(1)
+    }
+
+    /// What of the history of an artifact is asked for.
+    pub fn history(&self, artifact_id: &str, wanted: Wanted<'_>) -> Result<History, Refused> {
+        let Some(artifact) = self.get(artifact_id) else {
+            return refuse("artifact not found");
+        };
+        if !keeps_history(&artifact.kind) {
+            return refuse(format!("a {} keeps no history", artifact.kind));
+        }
+        let past = self.past(artifact);
+        let found = match wanted {
+            Wanted::Page { limit, offset } => {
+                let skip = usize::try_from(offset.max(0)).unwrap_or(usize::MAX);
+                let most = usize::try_from(limit.clamp(1, 100)).unwrap_or(100);
+                let newest = past.iter().rev().skip(skip);
+                return Ok(History::Listed {
+                    rows: newest
+                        .take(most)
+                        .map(|past| past.revision.row())
+                        .collect(),
+                    current: self.current_revision(artifact),
+                    has_more: past.len() > skip.saturating_add(most),
+                });
+            }
+            Wanted::Version(version) => past
+                .iter()
+                .rev()
+                .find(|past| past.revision.shown_version() == version),
+            Wanted::Number(number) => past.iter().find(|past| past.revision.number == number),
+        };
+        let Some(found) = found else {
+            let current = Some(self.current_revision(artifact));
+            return Err(refusal(
+                REVISION_NOT_FOUND,
+                current,
+                "report revision not found",
+            ));
+        };
+        let mut row = found.revision.row();
+        row["artifact_id"] = json!(artifact_id);
+        Ok(History::One(Box::new(One {
+            row,
+            here: found.here.cloned(),
+            body: found.revision.body.clone(),
+            page: found.revision.page.clone(),
+        })))
+    }
+}

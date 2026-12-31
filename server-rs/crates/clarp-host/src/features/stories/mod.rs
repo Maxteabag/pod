@@ -72,9 +72,10 @@ impl PodHostFeature for Stories {
         &'a self,
         app: &'a App,
         call: &'a ToolCall,
-        _: &'a crate::bound_privacy::Reader,
+        reader: &'a crate::bound_privacy::Reader,
     ) -> BoxFuture<'a, ToolAnswer> {
-        Box::pin(tool::run(app, call))
+        let owner = *reader == crate::bound_privacy::Reader::Owner;
+        Box::pin(tool::run(app, call, owner))
     }
 }
 

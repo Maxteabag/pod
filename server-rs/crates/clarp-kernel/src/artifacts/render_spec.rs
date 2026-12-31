@@ -417,6 +417,8 @@ pub struct Publish {
     pub artifact_id: String,
     pub title: String,
     pub summary: String,
+    /// What its maker calls this version, where they said.
+    pub version_label: Option<Value>,
     pub status: String,
     pub reference_id: String,
     /// The payload as it is kept ([`stored`]).
@@ -475,6 +477,8 @@ impl ArtifactBook {
             return Ok(None);
         }
         let reference = clip(strip_hidden_blocks(&asked.reference_id).trim(), 500);
+        let version_label =
+            super::history::label(asked.version_label.as_ref().unwrap_or(&Value::Null))?;
         let Some(old) = old else {
             let artifact_id = match asked.artifact_id.as_str() {
                 "" => super::new_id("artifact", ctx),
@@ -484,6 +488,7 @@ impl ArtifactBook {
                 kind: KIND.to_string(),
                 title: asked.title.clone(),
                 summary: asked.summary.clone(),
+                version_label: asked.version_label.clone(),
                 status: asked.status.clone(),
                 reference_id: asked.reference_id.clone(),
                 source_trace_id: asked.source_trace_id.clone(),
@@ -521,6 +526,8 @@ impl ArtifactBook {
                 .unwrap_or_else(|| old.library_id.clone()),
             title: clip(&asked.title, 300),
             summary: clip(strip_hidden_blocks(&asked.summary).trim(), 4_000),
+            // Every publication brings another spec: the name of the one before is not its name.
+            version_label,
             status: asked.status.clone(),
             reference_id: reference,
             payload: asked.stored.clone(),

@@ -135,6 +135,8 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
         session: "sess-1".to_owned(),
         kind: "html_form".to_owned(),
         title: "My \"Quoted\" Report\nLine2".to_owned(),
+        version_label: "v2".to_owned(),
+        revision: 4,
         summary: "Summary".to_owned(),
         status: "ready".to_owned(),
         reference_id: String::new(),

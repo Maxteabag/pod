@@ -70,7 +70,8 @@ pub(crate) use cache::on_media_deleted;
 use cache::{hex_lower, warm_published_slabs};
 pub use port::{MediaPort, PublishRequest, routes_for};
 pub(crate) use probe::{
-    probe_chapters, probe_duration_ms, probe_local_video_duration_ms, probe_mp4_bytes_duration_ms,
+    chapters_in, probe_chapters, probe_duration_ms, probe_local_duration_ms,
+    probe_mp4_bytes_duration_ms,
 };
 pub(crate) use serve::{if_none_match, send_kept_async};
 
@@ -142,6 +143,91 @@ pub(crate) async fn store_bytes(
     .await
 }
 
+/// A file that an agent's tool is about to publish: read, known to be one that is taken, and as it
+/// will be kept.
+pub(crate) struct Ready {
+    blob: Bytes,
+    sha256: String,
+    reading: media::Reading,
+}
+
+impl Ready {
+    /// What it is says its name, where its bytes do not speak against that.
+    pub(crate) async fn of(app: &App, blob: Vec<u8>, name: &str) -> Result<Self, ApiError> {
+        let reading = read_upload(&blob, name, media::type_by_name(name))?;
+        let mut blob = Bytes::from(blob);
+        if reading.mime == "video/mp4" {
+            blob = faststart::prepare(blob, &app.config.data_dir).await;
+        }
+        let (sha256, blob) = digested(blob).await?;
+        Ok(Self {
+            blob,
+            sha256,
+            reading,
+        })
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.blob
+    }
+
+    pub(crate) fn mime(&self) -> &str {
+        &self.reading.mime
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.reading.name
+    }
+
+    /// Whether this is the file that was published as `asset`.
+    pub(crate) fn is(&self, asset: &Asset) -> bool {
+        asset.sha256 == self.sha256
+            && asset.mime_type == self.reading.mime
+            && asset.source_name == self.reading.name
+    }
+
+    /// The record it would have under this id, for what is checked before it is published.
+    pub(crate) fn asset(&self, asset_id: &str, session: &str) -> Asset {
+        let Self {
+            blob,
+            sha256,
+            reading,
+        } = self;
+        Asset {
+            asset_id: asset_id.to_owned(),
+            session: session.to_owned(),
+            source_name: reading.name.clone(),
+            sha256: sha256.clone(),
+            extension: reading.extension.clone(),
+            mime_type: reading.mime.clone(),
+            bytes: blob.len() as u64,
+            width: reading.width,
+            height: reading.height,
+            caption: String::new(),
+            created_by: String::new(),
+            created_at: 0,
+            named_only: false,
+        }
+    }
+
+    pub(crate) async fn publish(self, app: &App, member: &Member) -> Result<Asset, Denied> {
+        let Self { blob, reading, .. } = self;
+        let kept = store_asset(app, member, blob, reading, "", "agent", "", "", false).await?;
+        Ok(kept.asset)
+    }
+}
+
+/// The digest a file is known by, worked out on a thread that may take its time.
+async fn digested(blob: Bytes) -> Result<(String, Bytes), ApiError> {
+    let digest = move || (hex_lower(&Sha256::digest(&blob)), blob);
+    tokio::task::spawn_blocking(digest).await.map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the file could not be kept",
+        )
+    })
+}
+
 fn read_upload(blob: &[u8], name: &str, content_type: &str) -> Result<media::Reading, ApiError> {
     media::read(blob, name, content_type).map_err(|refused| bad(refused.words()))
 }
@@ -158,17 +244,7 @@ async fn store_asset(
     moved_at: &str,
     named_only: bool,
 ) -> Result<Image, Denied> {
-    let (sha256, blob) = tokio::task::spawn_blocking(move || {
-        let digest = hex_lower(&Sha256::digest(&blob));
-        (digest, blob)
-    })
-    .await
-    .map_err(|_| {
-        ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "the file could not be kept",
-        )
-    })?;
+    let (sha256, blob) = digested(blob).await?;
     // Imported files still use the agent's historical idempotency rule.
     let existing = member.agent.view();
     let known = (!moved_id.is_empty())

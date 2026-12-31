@@ -67,24 +67,29 @@ pub(super) async fn resolve(app: &App, given: Option<Value>) -> Result<Value, Ap
         {
             return Err(invalid("a saved instance needs type_id"));
         }
-        // A bare dashboard is already a complete fleeting layout.
-        if !fields.contains_key("spec") {
-            let mut spec = Fields::new();
-            for k in ["header", "sections", "blocks"] {
-                if let Some(value) = fields.remove(k) {
-                    spec.insert(k.to_owned(), value);
-                }
-            }
-            if !spec.is_empty() {
-                fields.insert("spec".into(), Value::Object(spec));
-            }
-        }
-        Definition::parse(Value::Object(fields)).map_err(invalid)?
+        Definition::parse(Value::Object(layout(fields))).map_err(invalid)?
     };
     let def = clean(def)?;
     Ok(
         json!({"definition":def,"data":artifacts::sanitized(&data),"source":if remote {"org"}else{"local"}}),
     )
+}
+
+/// The fields of a layout, where a bare dashboard is already a complete one.
+pub(crate) fn layout(mut fields: Fields) -> Fields {
+    if fields.contains_key("spec") {
+        return fields;
+    }
+    let mut spec = Fields::new();
+    for k in ["header", "sections", "blocks"] {
+        if let Some(value) = fields.remove(k) {
+            spec.insert(k.to_owned(), value);
+        }
+    }
+    if !spec.is_empty() {
+        fields.insert("spec".into(), Value::Object(spec));
+    }
+    fields
 }
 
 /// Apply artifact text policy to all displayed fields without rewriting a
@@ -212,18 +217,13 @@ async fn edit(
     let validate_only = render_spec::validate_only(query.as_deref());
     if method == axum::http::Method::PATCH
         && let Some(answer) =
-            audio_edit::edited(&app, &id, &body, &principal, &headers, validate_only).await?
+            versions::patch::edited(&app, &id, &body, &principal, &headers, validate_only).await?
     {
         return Ok(Json(answer));
     }
     let member = holder(&app, &id)?;
-    check_maker(
-        &app,
-        &member.record,
-        turn(&headers),
-        principal == Principal::Tools,
-    )
-    .await?;
+    let writer = Writer::of(&principal, &headers);
+    check_maker(&app, &member.record, writer.turn, writer.tools).await?;
     let mut fields = object(&body)?;
     if method == axum::http::Method::PATCH
         && let Some(value) = fields.remove("data")
@@ -231,7 +231,8 @@ async fn edit(
     {
         return Err(invalid("ambiguous data patch"));
     }
-    update(&app, &member, &id, Value::Object(fields), validate_only)
+    let by = writer.author(&app).await?;
+    update(&app, &member, &id, fields, validate_only, by)
         .await
         .map(Json)
 }
@@ -240,32 +241,21 @@ pub(crate) async fn update(
     app: &App,
     member: &Member,
     id: &str,
-    data: Value,
+    data: Fields,
     validate_only: bool,
+    by: history::Author,
 ) -> Result<Value, ApiError> {
     if validate_only {
-        let view = member.agent.view();
-        let mut ctx = Ctx {
-            now_ms: app.clock.now_ms(),
-            token_hex: &mut ids::hex,
-            taken: &|_| false,
-            published: &view.books.media,
-            elsewhere: &|_| false,
-            page: &|_| None,
-            body: &|_| None,
-        };
-        let next = view
-            .books
-            .artifacts
-            .update(id, &data, &mut ctx)
-            .map_err(conflict)?;
-        return Ok(json!({"valid":true,"revision":next.artifact.payload.get("revision")}));
+        let media = &member.agent.view().books.media;
+        let next = versions::checked(app, member, id, data, None, media)?;
+        return Ok(json!({"valid":true,"revision":next.payload.get("revision")}));
     }
     let mut done = ask_agent(
         member,
         Want::Update {
             artifact_id: id.to_owned(),
-            data,
+            data: Value::Object(data),
+            edit: Edit::by(by),
         },
     )
     .await?;

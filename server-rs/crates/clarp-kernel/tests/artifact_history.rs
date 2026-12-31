@@ -161,6 +161,7 @@ impl Shelf {
             artifact_id: id.to_owned(),
             title: title.to_owned(),
             summary: "A form".to_owned(),
+            version_label: Some(json!(format!("{title} label"))),
             status: "ready".to_owned(),
             reference_id: String::new(),
             stored,
@@ -373,6 +374,7 @@ fn every_kind_keeps_each_revision_and_brings_the_first_one_back() {
             let (row, payload, page) = shelf.one(id, Wanted::Number(at));
             assert_eq!((&row["title"], &row["artifact_id"]), (&json!(title), &json!(id)));
             assert!(row["size"].as_u64().unwrap() > 0, "{kind}");
+            assert!(row["version_label"].is_string(), "{kind}: {row}");
             let sample = &samples(kind)[usize::try_from(at).unwrap() - 1];
             for (key, value) in sample.as_object().unwrap() {
                 match (kind, key.as_str()) {
@@ -701,6 +703,25 @@ fn what_an_older_host_changed_since_is_written_down_before_it_is_replaced() {
     assert_eq!(shelf.rows("doc")[1]["author"], "unknown");
     let (_, payload, _) = shelf.one("doc", Wanted::Number(2));
     assert_eq!(payload["content"], "Changed there");
+}
+
+#[test]
+fn an_earlier_payload_is_shown_by_the_rules_of_its_kind() {
+    let shelf = Shelf::new();
+    let shown = |kind: &str, payload: &Value| {
+        let payload = payload.as_object().unwrap().clone();
+        Value::Object(history::shown_payload(kind, payload, &shelf.media))
+    };
+    let ui = json!({ "definition": layout(1), "data": { "ready": 1 }, "revision": 1 });
+    assert!(shown("native_ui", &ui)["definition"].get("command").is_none());
+    let checked = json!({ "url": "/media/asset_a1", "chapters":
+        [{ "index": 0, "title": "One", "start_ms": 0, "url": "/media/asset_a1" }] });
+    assert_eq!(shown("audio", &checked), checked);
+    let mut never = checked.clone();
+    never["chapters"][0]["url"] = json!("/media/somebody-elses");
+    never["chapter_sections"] = json!([]);
+    assert_eq!(shown("audio", &never), json!({ "url": "/media/asset_a1" }));
+    assert_eq!(shown("document", &never), never, "only a recording has chapters");
 }
 
 #[test]

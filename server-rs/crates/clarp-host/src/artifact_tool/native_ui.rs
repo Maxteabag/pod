@@ -72,7 +72,7 @@ pub(super) async fn run(
             .await
             .map_err(error);
     }
-    let token = turn(call);
+    let writer = library::Writer::tool(call, owner);
     if cmd == "create-ui" {
         let mut payload = match (args.option("--type"), args.positional.get(2)) {
             (Some(id), None) => json!({"type_id":id}),
@@ -99,15 +99,14 @@ pub(super) async fn run(
             request.to_string().as_bytes(),
             check,
             crate::render_spec::Access::default(),
-            token,
-            !owner,
+            writer,
         )
         .await
         .map(|(_, body)| body)
         .map_err(error);
     }
     let member = native_ui::holder(app, first).map_err(error)?;
-    native_ui::check_maker(app, &member.record, token, !owner)
+    native_ui::check_maker(app, &member.record, writer.turn, writer.tools)
         .await
         .map_err(error)?;
     if cmd == "promote-type" {
@@ -124,7 +123,7 @@ pub(super) async fn run(
             .await
             .map_err(error);
     }
-    let mut change = json!({});
+    let mut change = Map::new();
     let key = match (
         args.flags.contains("--replace"),
         args.flags.contains("--layout"),
@@ -136,20 +135,22 @@ pub(super) async fn run(
         (false, false, true) => "desktop_layout",
         _ => return Err("choose only one of --replace, --layout and --desktop-layout".into()),
     };
-    change[key] = argument(call, &args.positional[1])?;
+    change.insert(key.into(), argument(call, &args.positional[1])?);
     match (
         args.flags.contains("--desktop-only"),
         args.flags.contains("--universal"),
     ) {
         (true, true) => return Err("choose only one of --desktop-only and --universal".into()),
-        (true, false) => change["desktop_only"] = json!(true),
-        (false, true) => change["desktop_only"] = json!(false),
         (false, false) => {}
+        (only, _) => {
+            change.insert("desktop_only".into(), json!(only));
+        }
     }
     if let Some(revision) = args.whole("--expected-revision")? {
-        change["expected_revision"] = json!(revision);
+        change.insert("expected_revision".into(), json!(revision));
     }
-    native_ui::update(app, &member, first, change, check)
+    let by = writer.author(app).await.map_err(error)?;
+    native_ui::update(app, &member, first, change, check, by)
         .await
         .map_err(error)
 }

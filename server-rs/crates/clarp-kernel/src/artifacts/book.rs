@@ -433,7 +433,8 @@ impl ArtifactBook {
             (None, None) => current.payload.clone(),
         };
         // Who gives the payload as a whole says all of it.
-        if let Some(given) = patch.and_then(Value::as_object) {
+        let part = patch.and_then(Value::as_object);
+        if let Some(given) = part {
             new_file::settle(current, &mut new_payload, given, ctx.published)?;
         }
         let payload_changed = whole.is_some() || patch.is_some();
@@ -441,8 +442,8 @@ impl ArtifactBook {
             chapters::normalize(&current.kind, &mut new_payload, ctx.published)?;
             require_payload(&current.kind, &new_payload, ctx.published)?;
         }
-        if patch.is_some() {
-            chapters::keep_files(&current.kind, &current.payload, &new_payload)?;
+        if let Some(given) = part {
+            chapters::keep_files(&current.kind, &current.payload, &new_payload, given)?;
         }
         let mut changed = applied(current, data, status, new_payload, ctx.now_ms)?;
         if payload_changed {

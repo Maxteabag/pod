@@ -115,17 +115,22 @@ fn type_of_extension(extension: &str) -> Option<&'static str> {
         ".markdown" | ".md" => "text/markdown",
         ".mov" => "video/quicktime",
         ".mp3" => "audio/mpeg",
-        ".mp4" => "video/mp4",
+        ".m4v" | ".mp4" => "video/mp4",
         ".pdf" => "application/pdf",
         ".png" => "image/png",
         ".svg" => "image/svg+xml",
-        ".txt" => "text/plain",
+        ".log" | ".txt" => "text/plain",
         ".wav" => "audio/x-wav",
         ".webm" => "video/webm",
         ".webp" => "image/webp",
         ".zip" => "application/zip",
         _ => return None,
     })
+}
+
+/// What a file is by its name alone, for one that comes without a declared type.
+pub fn type_by_name(name: &str) -> &'static str {
+    type_of_extension(suffix(name)).unwrap_or("application/octet-stream")
 }
 
 /// The last part of a path: what is behind its last separator, a `.` and what is empty left

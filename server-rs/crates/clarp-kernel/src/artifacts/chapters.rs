@@ -455,13 +455,16 @@ pub(super) fn before_patch(kind: &str, kept: &mut Map<String, Value>, patch: &Va
 }
 
 /// Refuses a patch that would leave a chapter without its file in a book where each has its
-/// own: it would play the first track there.
+/// own: it would play the first track there. A patch that names another file for the book itself
+/// makes it a book of that one.
 pub(super) fn keep_files(
     kind: &str,
     was: &Map<String, Value>,
     next: &Map<String, Value>,
+    patch: &Map<String, Value>,
 ) -> Result<(), Refused> {
-    if kind != "audio" || was.get("url") != next.get("url") {
+    let another = patch.get("url").filter(|url| was.get("url") != Some(*url));
+    if kind != "audio" || another.is_some() {
         return Ok(());
     }
     let filed = |chapter: &Value| chapter["url"].as_str().is_some_and(|url| !url.is_empty());
