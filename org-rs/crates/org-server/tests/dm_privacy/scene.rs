@@ -1,8 +1,12 @@
-//! alice and bob talk to each other, with a file, an artifact and an agent of alice. Whatever they
-//! say, name or show has one word in it, by which it is known wherever it turns up.
+//! alice and bob talk to each other, with a file, an artifact, an agent of alice and two calls.
+//! Whatever they say, name or show has one word in it, by which it is known wherever it turns up.
+use super::calls::Calls;
 use super::org::*;
-use org_core::sha256_hex;
+use super::sfu::{self, Sfu};
+use org_core::calls::Locality;
+use org_core::{sha256_hex, AppState};
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 pub const WORD: &str = "marigold";
 const FILE: &str = "marigold seeds, in a file\n";
@@ -12,6 +16,7 @@ const SECOND: &str = "# marigold, the second draft";
 /// The people, before anything was said.
 pub struct Cast {
     pub org: Org,
+    pub sfu: Arc<Sfu>,
     pub owner: Person,
     pub alice: Person,
     pub bob: Person,
@@ -21,6 +26,7 @@ pub struct Cast {
 
 pub struct Scene {
     pub org: Org,
+    pub sfu: Arc<Sfu>,
     pub owner: Person,
     pub alice: Person,
     pub bob: Person,
@@ -34,6 +40,10 @@ pub struct Scene {
     pub seat: String,
     /// The seat that `agent-alice-2` of the same Host asks for.
     pub asked: String,
+    /// A call that is over, what became of it, and one that both of them are in.
+    pub call: String,
+    pub transcript: String,
+    pub running: String,
     /// Those of everything that was shown.
     pub hashes: Vec<String>,
 }
@@ -145,16 +155,18 @@ impl Cast {
     }
 
     pub async fn talk(self) -> Scene {
+        let open = json!({"user_id":self.bob.id});
+        let room = self.org.post("/v1/dms", &self.alice, open).await.is(201);
+        let room = text(&room["room_id"]);
+        let calls = self.call(&room).await;
         let Self {
             org,
+            sfu,
             owner,
             alice,
             bob,
             host,
         } = self;
-        let open = json!({"user_id":bob.id});
-        let room = org.post("/v1/dms", &alice, open).await.is(201);
-        let room = text(&room["room_id"]);
         let agents = format!("/v1/rooms/{room}/agents");
         let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"all"});
         let seat = org.post(&agents, &alice, seat).await.is(201);
@@ -178,14 +190,26 @@ impl Cast {
             .json(change);
         change.await.is(200);
 
+        let Calls {
+            over: call,
+            transcript,
+            running,
+        } = calls;
+        let words = org.get(&format!("/v1/artifacts/{transcript}"), &bob).await;
+        let mut hashes = [FILE, FIRST, SECOND]
+            .map(|text| sha256_hex(text.as_bytes()))
+            .to_vec();
+        hashes.push(text(&words["sha256"]));
         let scene = Scene {
-            hashes: [FILE, FIRST, SECOND]
-                .map(|text| sha256_hex(text.as_bytes()))
-                .to_vec(),
+            hashes,
             seat: text(&seat["seat_id"]),
             asked: text(&asked.is(201)["seat_id"]),
             notes: text(&notes["id"]),
+            call,
+            transcript,
+            running,
             org,
+            sfu,
             owner,
             alice,
             bob,
@@ -205,7 +229,10 @@ impl Cast {
 
 impl Scene {
     pub async fn people() -> Cast {
-        let org = Org::memory();
+        let sfu = Arc::new(Sfu::default());
+        let mut state = AppState::new_in_memory("org-alpha").unwrap();
+        state.calls = Some(Arc::new(sfu::calls(&sfu, Some(Locality::Local))));
+        let org = Org::over(state);
         let owner = org.found("dave").await;
         let team = |role: &str| json!({"role":role,"groups":["team"]});
         let alice = org.join(&owner, "alice", team("group_admin")).await;
@@ -213,6 +240,7 @@ impl Scene {
         let host = org.host(&alice).await;
         Cast {
             org,
+            sfu,
             owner,
             alice,
             bob,
@@ -227,6 +255,7 @@ impl Scene {
     fn cast(&self) -> Cast {
         Cast {
             org: self.org.clone(),
+            sfu: self.sfu.clone(),
             owner: self.owner.clone(),
             alice: self.alice.clone(),
             bob: self.bob.clone(),

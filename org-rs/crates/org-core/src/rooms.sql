@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS room_prefs (
     calls TEXT NOT NULL DEFAULT 'ring',
     -- 'default': what they said of transcription in general holds here too.
     transcribe TEXT NOT NULL DEFAULT 'default',
+    -- What they had been told of it when they chose this. An 'always' holds for no more than that.
+    transcribe_text_version INTEGER,
+    transcribe_locality TEXT,
     -- When they opened it themselves. Until something happens in it, only then is it listed.
     opened_at INTEGER,
     PRIMARY KEY (room_id, user_id)

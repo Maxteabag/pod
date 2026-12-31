@@ -1,6 +1,7 @@
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+pub mod calls;
 pub mod control;
 pub mod crypto;
 pub mod db;
@@ -15,6 +16,7 @@ pub mod models;
 pub mod net;
 pub mod people;
 pub mod push;
+pub mod remote;
 pub mod rooms;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
@@ -44,7 +46,7 @@ pub use net::{
     PinnedOutboundTarget,
 };
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Server-side hook configuration. Keep secrets out of Debug, SQL and client responses.
@@ -82,6 +84,11 @@ pub struct AppState {
     pub host_hooks: HostHooks,
     /// How phones are told of something while their app is not running, if they are.
     pub push: Option<Arc<dyn push::Push>>,
+    /// What calls are made with. `None`: this organization has none.
+    pub calls: Option<Arc<calls::Calls>>,
+    /// Where recordings of calls are until they are text. It is known also where no call is
+    /// transcribed any more, so that nothing of those before is left there.
+    pub call_audio: Option<PathBuf>,
     pub http_client: reqwest::Client,
     pub edge_work: Arc<tokio::sync::Notify>,
     pub room_events: Arc<RoomEventHub>,
@@ -208,6 +215,8 @@ impl AppState {
             signing_key,
             host_hooks: HostHooks::from_env(),
             push: push::configured(std::env::var("POD_ORG_PUSH").ok())?,
+            calls: None,
+            call_audio: calls::audio_dir(data_dir),
             http_client,
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),

@@ -7,17 +7,23 @@ use scene::{Caller, Scene, WORD};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
+#[path = "dm_privacy/calls.rs"]
+mod calls;
 #[path = "dm_privacy/doors.rs"]
 mod doors;
+#[path = "calls/line.rs"]
+mod line;
 #[path = "people/org.rs"]
 mod org;
 #[path = "dm_privacy/routes.rs"]
 mod routes;
 #[path = "dm_privacy/scene.rs"]
 mod scene;
+#[path = "calls/sfu.rs"]
+mod sfu;
 
 /// What is asked for without naming the room.
-const LISTS: [(&str, &str); 7] = [
+const LISTS: [(&str, &str); 9] = [
     ("/v1/rooms", "rooms"),
     ("/v1/dms", "dms"),
     ("/v1/dms/search?q=marigold", "messages"),
@@ -25,6 +31,8 @@ const LISTS: [(&str, &str); 7] = [
     ("/v1/artifacts?q=marigold", "artifacts"),
     ("/v1/artifacts?scope=org&q=marigold", "artifacts"),
     ("/v1/artifacts?scope=group:team&q=marigold", "artifacts"),
+    ("/v1/artifacts?kind=call_transcript", "artifacts"),
+    ("/v1/artifacts?kind=call_transcript&q=marigold", "artifacts"),
 ];
 
 /// What an administrator reads about the organization.
@@ -85,7 +93,16 @@ impl Scene {
     #[track_caller]
     fn holds_nothing(&self, at: &str, text: &str) {
         self.says_nothing(at, text);
-        for id in [&self.room, &self.plan, &self.notes, &self.file, &self.seat] {
+        let Self {
+            room,
+            plan,
+            notes,
+            file,
+            seat,
+            ..
+        } = self;
+        let calls = [&self.running, &self.call, &self.transcript];
+        for id in [room, plan, notes, file, seat].into_iter().chain(calls) {
             assert!(!text.contains(id.as_str()), "{at}: {text}");
         }
     }
@@ -167,6 +184,14 @@ async fn a_room_that_is_not_there_is_not_found() {
                 let expected = (404, json!("room_not_found"));
                 assert_eq!(got, expected, "{name}: {} {}", door.method, door.path);
             }
+            if door.route.starts_with("/v1/calls/{id}") {
+                let more = door.route.trim_start_matches("/v1/calls/{id}");
+                door.path = format!("/v1/calls/call_unknown{more}");
+                let reply = door.knock(&scene.org, who).await;
+                let got = (reply.status, reply.json()["error"].clone());
+                let expected = (404, json!("call_not_found"));
+                assert_eq!(got, expected, "{name}: {} {}", door.method, door.path);
+            }
         }
         for (path, code) in [
             ("/v1/artifacts?scope=room:room_unknown", "room_not_found"),
@@ -186,6 +211,7 @@ async fn a_wrong_mark_on_an_artifact_opens_nothing() {
     let others = scene.others().await;
     scene.org.sql(
         "DROP TRIGGER dm_artifact_moved; DROP TRIGGER dm_artifact_granted;
+         DROP TRIGGER transcript_changed;
          INSERT INTO artifact_grants (artifact_id, user_id)
          SELECT a.id, u.id FROM artifacts a, users u;",
     );
@@ -208,13 +234,13 @@ async fn a_wrong_mark_on_an_artifact_opens_nothing() {
         }
         let status = if scope == "private" { 403 } else { 200 };
         for who in [&scene.alice, &scene.bob, &scene.host] {
-            for id in [&scene.plan, &scene.notes] {
+            for id in [&scene.plan, &scene.notes, &scene.transcript] {
                 let found = scene.org.read(&format!("/v1/artifacts/{id}"), who).await;
                 assert_eq!(found.status, status, "{scope}: {}", found.json());
             }
             assert_eq!(
                 scene.listed(who).await.len(),
-                if status == 200 { 2 } else { 0 }
+                if status == 200 { 3 } else { 0 }
             );
         }
     }
@@ -271,13 +297,15 @@ async fn nothing_of_it_is_told_to_others() {
             }
         }
     }
-    for who in [&scene.alice, &scene.bob, &scene.host] {
+    let both = ["room_notice", "artifact_updated", "call_updated"];
+    for (who, told) in [
+        (&scene.alice, &both[..]),
+        (&scene.bob, &both),
+        (&scene.host, &both[..2]),
+    ] {
         let mut events = scene.org.listen(EVENTS, who, "0").await;
         let mut kinds = BTreeSet::new();
-        while !["room_notice", "artifact_updated"]
-            .iter()
-            .all(|kind| kinds.contains(*kind))
-        {
+        while !told.iter().all(|kind| kinds.contains(*kind)) {
             let event = events.event().await.expect("the stream ended");
             let at = format!("one of the two hears {}", event.event);
             scene.says_nothing(&at, &event.data.to_string());
@@ -310,8 +338,8 @@ async fn what_administrators_read_does_not_say_what_was_said() {
     }
     let actions = scene.org.look(&format!(
         "SELECT json_group_array(DISTINCT action) FROM audit_log
-         WHERE resource IN ('room:{}', '{}', '{}', '{}')",
-        scene.room, scene.plan, scene.notes, scene.file
+         WHERE resource IN ('room:{}', '{}', '{}', '{}', 'call:{}', 'call:{}')",
+        scene.room, scene.plan, scene.notes, scene.file, scene.call, scene.running
     ));
     // That it took place is on record.
     let actions = actions.to_string();
@@ -320,6 +348,10 @@ async fn what_administrators_read_does_not_say_what_was_said() {
         "artifact.create",
         "artifact.update",
         "media.upload",
+        "call.start",
+        "call.end",
+        "call.transcript",
+        "call.transcript_delete",
     ] {
         assert!(actions.contains(action), "{action} is not in {actions}");
     }
@@ -396,7 +428,12 @@ async fn the_database_itself_keeps_it_between_two() {
     let scene = Scene::new().await;
     let carol = scene.others().await[0].who.id.clone();
     let Scene {
-        org, room, plan, ..
+        org,
+        room,
+        plan,
+        call,
+        transcript,
+        ..
     } = &scene;
     let (alice, bob) = (&scene.alice.id, &scene.bob.id);
     let before = org.rows();
@@ -455,6 +492,25 @@ async fn the_database_itself_keeps_it_between_two() {
             ),
             "dm_scope_required",
         ),
+        // A call is of the same two, and what was heard in it stays what it was.
+        (
+            format!(
+                "INSERT INTO calls (id, room_id, media, caller_user_id, callee_user_id, client_nonce,
+                                    state, created_at, expires_at, transcript_state,
+                                    transcript_since)
+                 VALUES ('call_x', '{room}', 'audio', '{alice}', '{carol}', 'x', 'ringing', 0, 0,
+                         'off', 0)"
+            ),
+            "call_of_two",
+        ),
+        (
+            format!("INSERT INTO call_people (call_id, user_id) VALUES ('{call}', '{carol}')"),
+            "call_of_two",
+        ),
+        (
+            format!("UPDATE artifacts SET content = 'no' WHERE id = '{transcript}'"),
+            "transcript_fixed",
+        ),
         // A second room of the same two would split their conversation.
         (
             format!(
@@ -498,9 +554,17 @@ async fn an_administrators_code_opens_nothing_that_was_said_before() {
     let history = format!("/v1/rooms/{}/history", scene.room);
     assert_eq!(org.get(&history, &carol).await["messages"], json!([]));
     assert_eq!(scene.listed(&carol).await, Vec::<Value>::new());
-    for id in [&scene.plan, &scene.notes] {
+    for id in [&scene.plan, &scene.notes, &scene.transcript] {
         let read = org.read(&format!("/v1/artifacts/{id}"), &carol).await;
         read.refused(403, "room_forbidden");
+    }
+    let calls = format!("/v1/rooms/{}/calls", scene.room);
+    assert_eq!(org.get(&calls, &carol).await["calls"], json!([]));
+    for call in [&scene.call, &scene.running] {
+        for more in ["", "/transcript"] {
+            let read = org.read(&format!("/v1/calls/{call}{more}"), &carol).await;
+            read.refused(404, "call_not_found");
+        }
     }
     let file = org.read(&format!("/v1/media/{}", scene.file), &carol).await;
     file.refused(403, "media_forbidden");

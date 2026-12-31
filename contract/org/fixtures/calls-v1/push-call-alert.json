@@ -5,7 +5,7 @@
   "push": {
     "pushType": "alert",
     "priority": "10",
-    "collapseId": "org-call:call_first",
+    "collapseId": "org-call:call_second",
     "expiration": 1767225645,
     "payload": {
       "aps": {
@@ -18,10 +18,10 @@
       "kind": "org-call-alert",
       "org_id": "org_alpha",
       "origin": "https://org-alpha.example.test",
-      "call_id": "call_first",
+      "call_id": "call_second",
       "room_id": "room_alice_bob",
       "caller_name": "alice",
-      "media": "video",
+      "media": "audio",
       "expires_at": 1767225645000
     }
   }

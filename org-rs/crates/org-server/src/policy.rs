@@ -292,15 +292,25 @@ async fn put_org_policy(
             "invalid data_classification",
         ));
     }
+    let known = |word: &str| OrgPolicy::CALL_TRANSCRIPTION.contains(&word);
+    if !policy.call_transcription.as_deref().is_none_or(known) {
+        return Err(ApiError::bad_request(
+            "invalid_call_transcription",
+            "call_transcription is 'allowed' or 'off'",
+        ));
+    }
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        if policy.modules.is_none() {
+        // A console that does not know of something leaves it out, and does not mean to change it.
+        if policy.modules.is_none() || policy.call_transcription.is_none() {
             let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
                 .map(|raw| serde_json::from_str(&raw))
                 .transpose()?
                 .unwrap_or_default();
-            policy.modules = previous.modules;
+            policy.modules = policy.modules.take().or(previous.modules);
+            let kept = policy.call_transcription.take();
+            policy.call_transcription = kept.or(previous.call_transcription);
         }
         set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
         let rev = bump_policy_revision_conn(conn)?;
@@ -314,6 +324,7 @@ async fn put_org_policy(
                 "policy_revision": rev,
                 "data_classification": policy.data_classification,
                 "require_local_stt": policy.require_local_stt,
+                "call_transcription": policy.call_transcription,
                 "rules_count": policy.rules.len(),
             }),
         )?;

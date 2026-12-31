@@ -1,7 +1,7 @@
 //! The relay, which holds the key of the app. It takes a push with the leave that the phone itself
 //! gave for this organization, so that neither an account nor a token of the phone is involved.
 use super::{missing, APPLE_RECOVERS};
-use super::{refused, wait, word, Address, Notification, Outcome, Push, Sending, Settings};
+use super::{refused, wait, word, Address, Kind, Notification, Outcome, Push, Sending, Settings};
 use crate::net::operator_url;
 use crate::ApiError;
 use reqwest::{Client, Response, Url};
@@ -42,7 +42,7 @@ impl Push for Relay {
         Box::pin(async move {
             let ask = self.client.post(self.url.clone()).bearer_auth(to.address);
             match ask.json(&json!({ "notifications": [push] })).send().await {
-                Ok(response) => answered(response).await,
+                Ok(response) => answered(response, push.push_type).await,
                 Err(err) if err.is_connect() => Outcome::Later(Duration::ZERO),
                 Err(_) => Outcome::Refused("no_answer".to_string()),
             }
@@ -50,27 +50,34 @@ impl Push for Relay {
     }
 }
 
-async fn answered(response: Response) -> Outcome {
+async fn answered(response: Response, kind: Kind) -> Outcome {
     let status = response.status().as_u16();
     let wait = wait(response.headers());
     let answer: Value = response.json().await.unwrap_or_default();
     match status {
-        200 => delivered(&answer["results"][0], wait),
+        200 => delivered(&answer["results"][0], wait, kind),
         401 => Outcome::Gone,
+        // It is a leave for something else, or the phone takes no calls any more.
+        403 | 409 if kind == Kind::Voip => Outcome::Gone,
         429 | 503 => Outcome::Later(wait),
         _ => refused(status, word(&answer["error"]["code"])),
     }
 }
 
-/// What Apple said to the relay. A token that is dead ends nothing: the leave is that of the phone,
-/// and holds for the token it gets next.
-fn delivered(result: &Value, wait: Duration) -> Outcome {
+/// What Apple said to the relay. A token that is dead ends nothing for alerts: the leave is that of
+/// the phone, and holds for the token it gets next. For calls the app gives another leave with it.
+fn delivered(result: &Value, wait: Duration, kind: Kind) -> Outcome {
     let status = result["status"].as_u64().unwrap_or(0);
     let status = u16::try_from(status).unwrap_or(0);
     let reason = word(&result["reason"]);
     let said = Duration::from_secs(result["retryAfter"].as_u64().unwrap_or(0));
     match (status, reason.as_str()) {
         (200, _) => Outcome::Sent,
+        (410, _) | (_, "Unregistered" | "BadDeviceToken" | "DeviceTokenNotForTopic")
+            if kind == Kind::Voip =>
+        {
+            Outcome::Gone
+        }
         (429, _) | (503, "RelayNotSent") => Outcome::Later(wait.max(said)),
         // The relay did not hear what came of it.
         (_, "RelayDeliveryFailed") => refused(status, reason),

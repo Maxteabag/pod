@@ -233,6 +233,42 @@ async fn what_the_relay_answers_says_whether_to_send_it_again() {
     assert_eq!(given, 13);
 }
 
+/// For calls a phone gives a leave of its own, with the token that it is for. Neither outlives the
+/// other, and whoever gets no ring has to be told in another way at once.
+#[tokio::test]
+async fn a_leave_for_calls_that_is_dead_is_given_up() {
+    let (relay, url) = Service::start(false).await;
+    let way = way(&json!({ "url": url }));
+    let result = |status: u16, reason: &str| json!({"results":[{"status":status,"reason":reason}]});
+    let code = |code: &str| json!({"error":{"code":code}});
+    for (status, body, expected) in [
+        (401, code("invalid_grant"), Outcome::Gone),
+        (403, code("grant_kind_mismatch"), Outcome::Gone),
+        (409, code("device_token_missing"), Outcome::Gone),
+        (200, result(410, "Unregistered"), Outcome::Gone),
+        (200, result(400, "BadDeviceToken"), Outcome::Gone),
+        (200, result(400, "DeviceTokenNotForTopic"), Outcome::Gone),
+        // Of these the next call may still ring.
+        (
+            200,
+            result(400, "BadExpirationDate"),
+            refused("BadExpirationDate"),
+        ),
+        (503, code("voip_unavailable"), SOON),
+        (200, result(503, "RelayNotSent"), SOON),
+        (
+            200,
+            result(503, "RelayDeliveryFailed"),
+            refused("RelayDeliveryFailed"),
+        ),
+        (200, result(200, ""), Outcome::Sent),
+    ] {
+        relay.answers(status, "", body.clone());
+        let outcome = way.send(to(GRANT), &call()).await;
+        assert_eq!(outcome, expected, "{status} {body}");
+    }
+}
+
 #[tokio::test]
 async fn a_service_that_is_not_there_is_asked_again_later() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

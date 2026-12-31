@@ -44,7 +44,7 @@
         {
           "start_ms": 250000,
           "end_ms": 272000,
-          "reason": "transcriber_restarted",
+          "reason": "paused",
           "speaker": null
         }
       ],

@@ -6,7 +6,9 @@ use super::LISTS;
 use regex::Regex;
 use std::collections::BTreeSet;
 
-/// What neither reads nor writes a room, a message, an artifact, a file or an event.
+/// What neither reads nor writes a room, a message, a call, an artifact, a file or an event for
+/// anybody. The media server and the transcriber have doors of their own, and `calls.rs` tries them
+/// with everybody else's credentials.
 const ELSEWHERE: &str = "
 GET /.well-known/pod-org.json
 GET /healthz
@@ -36,6 +38,7 @@ POST /v1/auth/oidc/start
 POST /v1/auth/refresh
 POST /v1/auth/scim/token
 GET /v1/bundle
+POST /v1/calls/webhook
 POST /v1/chat/completions
 GET /v1/compliance/snapshot
 GET /v1/connectors
@@ -90,6 +93,8 @@ POST /v1/me/host/activity
 POST /v1/me/host/credential
 DELETE /v1/me/push
 PUT /v1/me/push
+GET /v1/me/transcription-consent
+PUT /v1/me/transcription-consent
 GET /v1/members
 GET /v1/members/{id}
 GET /v1/members/{id}/avatar
@@ -114,6 +119,11 @@ GET /v1/runners
 POST /v1/runners
 POST /v1/runners/enroll
 DELETE /v1/runners/{id}
+POST /v1/scribe/jobs
+POST /v1/scribe/jobs/{id}/captured
+POST /v1/scribe/jobs/{id}/failed
+POST /v1/scribe/jobs/{id}/heartbeat
+POST /v1/scribe/jobs/{id}/transcript
 GET /v1/skills
 POST /v1/skills
 GET /v1/skills/proposals

@@ -14,7 +14,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn print_usage() {
     eprintln!(
-        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]\n\nserve reads POD_ORG_DATA, POD_ORG_LISTEN, POD_ORG_NAME and POD_ORG_BOOTSTRAP_TOKEN for flags left out."
+        "Usage:\n  pod-org-host --version\n  pod-org-host skill-draft --help\n  pod-org-host front-desk --help\n  pod-org-host doctor calls [--data <DIR>]\n  pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]\n\nserve reads POD_ORG_DATA, POD_ORG_LISTEN, POD_ORG_NAME and POD_ORG_BOOTSTRAP_TOKEN for flags left out."
     );
 }
 
@@ -55,6 +55,25 @@ async fn stop_requested() {
     }
 }
 
+/// Says as JSON whether what the environment sets up works, and which part of it does not.
+async fn doctor(args: &[String]) -> ExitCode {
+    let data = match args {
+        [what] if what == "calls" => from_env("POD_ORG_DATA").map(PathBuf::from),
+        [what, flag, dir] if what == "calls" && flag == "--data" => Some(PathBuf::from(dir)),
+        _ => {
+            print_usage();
+            return ExitCode::from(2);
+        }
+    };
+    let found = org_calls::examine(from_env, data.as_deref()).await;
+    println!("{found:#}");
+    if found["ok"] == true {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -70,6 +89,10 @@ async fn main() -> ExitCode {
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("pod-org-host {VERSION}");
         return ExitCode::SUCCESS;
+    }
+
+    if args[0] == "doctor" {
+        return doctor(&args[1..]).await;
     }
 
     if args[0] != "serve" {
@@ -141,14 +164,20 @@ async fn main() -> ExitCode {
     // Keep platform-injected credentials out of process arguments and logs.
     // The CLI flag remains available for existing deployments.
     let bootstrap_token = bootstrap_token.or_else(|| from_env("POD_ORG_BOOTSTRAP_TOKEN"));
-    let (state, plain_bootstrap) =
-        match AppState::open(&data_dir, org_name.as_deref(), bootstrap_token.as_deref()) {
-            Ok(pair) => pair,
-            Err(err) => {
-                eprintln!("failed to initialize pod-org-host: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
+    let opened = org_calls::configured(from_env).and_then(|calls| {
+        let opened = AppState::open(&data_dir, org_name.as_deref(), bootstrap_token.as_deref());
+        opened.map(|(mut state, plain_bootstrap)| {
+            state.calls = calls.map(Arc::new);
+            (state, plain_bootstrap)
+        })
+    });
+    let (state, plain_bootstrap) = match opened {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("failed to initialize pod-org-host: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     if let (None, Some(token)) = (bootstrap_token, plain_bootstrap) {
         println!("BOOTSTRAP_TOKEN={token}");
@@ -187,6 +216,7 @@ async fn main() -> ExitCode {
         result = server => result,
         () = drained => Ok(()),
         () = org_server::push::run(state.clone()) => return ExitCode::FAILURE,
+        () = org_calls::run(state.clone()) => return ExitCode::FAILURE,
         () = org_server::activity::run(state) => return ExitCode::FAILURE,
     };
     if let Err(err) = result {

@@ -6,7 +6,7 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::{ApiError, AppState};
+use org_core::{rooms, ApiError, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -47,7 +47,7 @@ async fn search(
         let (part, from) = session.read(&state.db, |conn, who| {
             let rooms = match &query.room_id {
                 Some(room_id) => {
-                    let (_, access) = dms::person_in(conn, who, room_id)?;
+                    let (_, access) = rooms::person_in(conn, who, room_id)?;
                     vec![(room_id.clone(), access.since)]
                 }
                 None => dms::own(conn, &Session::require_person(who)?)?,

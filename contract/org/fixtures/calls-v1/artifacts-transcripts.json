@@ -16,7 +16,7 @@
           "summary": "",
           "content_type": "text/markdown",
           "media_id": null,
-          "sha256": "0c1f06bc000b0450710b648d942c7dcf49d0d6da5a700b5a970605b3202df71e",
+          "sha256": "634b89c913c332c73b7267902cc98f7762ede1e518af212115f1132cf3ca5be6",
           "scope": "room:room_alice_bob",
           "artifact_kind": "call_transcript",
           "revision": 1,

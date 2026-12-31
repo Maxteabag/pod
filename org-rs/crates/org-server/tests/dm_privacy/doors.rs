@@ -1,4 +1,4 @@
-//! Every way to what is said and shown in a direct message.
+//! Every way to what is said and shown in a direct message, and in the calls of the two.
 use super::org::{Org, Person, Reply};
 use super::scene::{Scene, WORD};
 use serde_json::{json, Value};
@@ -85,6 +85,9 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         file,
         seat,
         asked,
+        call,
+        transcript,
+        running,
         ..
     } = scene;
     let in_room = |method, route: &'static str, opens| {
@@ -108,6 +111,11 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         let door = Door::new("POST", "/v1/artifacts", "/v1/artifacts".to_string(), opens);
         door.json(json!({"title":WORD,"content":WORD,"scope":scope,"source_room_id":room}))
     };
+    let of_call = |method, route: &'static str, id: &str, opens| {
+        let path = route.replace("{id}", id);
+        Door::new(method, route, path, opens)
+    };
+    let started = json!({"media":"audio","client_nonce":"another"});
     let messages = "/v1/rooms/{id}/messages";
     let events = "/v1/rooms/{id}/events";
     let path = |rest: &str| format!("/v1/rooms/{room}{rest}");
@@ -176,6 +184,32 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [200, 200, 403],
         )
         .shows(),
+        in_room("GET", "/v1/rooms/{id}/calls", [200; 3]),
+        of_call("GET", "/v1/calls/{id}", call, [200; 3]),
+        of_call("GET", "/v1/calls/{id}/transcript", call, [200; 3]).shows(),
+        artifact(transcript, "").shows(),
+        artifact(transcript, "/revisions"),
+        artifact(transcript, "/revisions/1").shows(),
+        Door::new(
+            "GET",
+            "/v1/artifacts",
+            format!("/v1/artifacts?scope=room:{room}&kind=call_transcript"),
+            [200; 3],
+        ),
+        // An agent hears of a call once it is over, and has no part in one.
+        of_call("GET", "/v1/calls/{id}", running, [200, 200, 404]),
+        of_call("POST", "/v1/calls/{id}/answer", running, [409, 200, 404]),
+        of_call("POST", "/v1/calls/{id}/join", running, [200, 200, 404]),
+        of_call("POST", "/v1/calls/{id}/join", call, [409, 409, 403]),
+        of_call("POST", "/v1/calls/{id}/consent", running, [200, 200, 404])
+            .json(json!({"answer":"yes"})),
+        of_call("POST", "/v1/calls/{id}/sign", running, [200, 200, 404])
+            .json(json!({"shown":true})),
+        of_call("POST", "/v1/calls/{id}/end", running, [200, 200, 404]),
+        of_call("POST", "/v1/calls/{id}/decline", running, [200, 200, 404]),
+        of_call("POST", "/v1/calls/{id}/cancel", running, [200, 200, 404]),
+        in_room("POST", "/v1/rooms/{id}/calls", [201, 201, 403]).json(started),
+        of_call("DELETE", "/v1/calls/{id}/transcript", call, [200, 200, 403]),
         // Whoever has a front desk cannot show it there either.
         Door::new(
             "POST",

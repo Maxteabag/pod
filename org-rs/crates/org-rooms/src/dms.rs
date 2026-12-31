@@ -9,7 +9,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
-use org_core::rooms::{self, last_seq, room_access, Kind, RoomAccess, Since};
+use org_core::rooms::{self, last_seq, person_in, room_access, Kind, Since};
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
@@ -20,23 +20,6 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/dms", get(list).post(open_route))
         .route("/v1/rooms/{id}/read", put(read))
         .route("/v1/rooms/{id}/settings", patch(change_settings))
-}
-
-pub(crate) fn dm_required() -> ApiError {
-    ApiError::bad_request("dm_required", "this is for direct messages")
-}
-
-/// Lets one of the two people into their direct message, in an app of theirs.
-pub(crate) fn person_in(
-    conn: &Connection,
-    who: Principal,
-    room_id: &str,
-) -> Result<(Principal, RoomAccess), ApiError> {
-    let access = room_access(conn, &who, room_id)?;
-    if access.kind != Kind::Dm {
-        return Err(dm_required());
-    }
-    Ok((Session::require_person(who)?, access))
 }
 
 /// The other person, if there can be a direct message with them.
@@ -114,7 +97,7 @@ async fn open_route(
         } else {
             StatusCode::OK
         };
-        Ok((status, described(conn, &state.org_id, &who, &room_id)?))
+        Ok((status, described(conn, &state, &who, &room_id)?))
     })?;
     state.org_events.send_replace(());
     Ok((answer.0, Json(answer.1)))
@@ -231,16 +214,14 @@ fn unread(
     Ok(count)
 }
 
-/// The latest message that somebody has not seen, for a device of theirs that reads from
-/// `since_ms` on. `None` also where they are not in the direct message, or do not want to hear of
-/// it at the time `now`.
-pub fn news(
+/// Whether somebody is in this direct message, and wants to hear at the time `now` of what is new
+/// in it. Whether it rings when they are called is another question.
+pub fn wants_news(
     conn: &Connection,
     room_id: &str,
     user_id: &str,
-    since_ms: i64,
     now: i64,
-) -> Result<Option<RoomMessage>, ApiError> {
+) -> Result<bool, ApiError> {
     let present = conn
         .prepare_cached(
             "SELECT 1 FROM room_members m JOIN dm_pairs p ON p.room_id = m.room_id
@@ -249,10 +230,23 @@ pub fn news(
         .exists([room_id, user_id])?;
     let prefs = Prefs::load(conn, room_id, user_id)?;
     let muted = prefs.notify == "none" || prefs.muted_until.is_some_and(|until| until > now);
-    if muted || !present {
+    Ok(present && !muted)
+}
+
+/// The latest message that somebody has not seen, for a device of theirs that reads from
+/// `since_ms` on. `None` also where they do not want to hear of it.
+pub fn news(
+    conn: &Connection,
+    room_id: &str,
+    user_id: &str,
+    since_ms: i64,
+    now: i64,
+) -> Result<Option<RoomMessage>, ApiError> {
+    if !wants_news(conn, room_id, user_id, now)? {
         return Ok(None);
     }
-    RoomMessage::unread(conn, room_id, user_id, prefs.last_read_seq, since_ms)
+    let read = Prefs::load(conn, room_id, user_id)?.last_read_seq;
+    RoomMessage::unread(conn, room_id, user_id, read, since_ms)
 }
 
 fn shown_in_list(message: &RoomMessage) -> Value {
@@ -317,7 +311,7 @@ pub fn tell_of_new_device(
 /// A direct message, as it is to the caller.
 fn described(
     conn: &Connection,
-    org_id: &str,
+    state: &AppState,
     who: &Principal,
     room_id: &str,
 ) -> Result<Value, ApiError> {
@@ -331,13 +325,14 @@ fn described(
     let created_at: i64 = conn
         .prepare_cached("SELECT created_at FROM rooms WHERE id = ?1")?
         .query_row([room_id], |row| row.get(0))?;
-    let activity = [last.as_ref().map(|message| message.ts_ms), prefs.opened_at];
-    let last_activity = activity[0].or(activity[1]).unwrap_or(created_at);
+    let called_at = org_calls::last_at(conn, who, room_id, access.since)?;
+    let happened = last.as_ref().map(|message| message.ts_ms).max(called_at);
+    let last_activity = happened.or(prefs.opened_at).unwrap_or(created_at);
     let read = prefs.last_read_seq;
     Ok(json!({
         "room_id": room_id,
         "kind": Kind::Dm.as_str(),
-        "org_id": org_id,
+        "org_id": state.org_id,
         "peer": peer_of(&profile),
         "last_message": last.as_ref().map(shown_in_list),
         "last_read_seq": person.then_some(read),
@@ -347,7 +342,7 @@ fn described(
         "max_hops": access.max_hops,
         "settings": person.then(|| prefs.settings()),
         "agents": seats::shown_to(conn, room_id, who)?,
-        "active_call": null,
+        "active_call": org_calls::active(conn, state, who, room_id, access.since)?,
         "notices": if person {
             notices(conn, room_id, &who.user_id, access.since)?
         } else {
@@ -357,16 +352,19 @@ fn described(
     }))
 }
 
-/// Whether the caller's list has the room: once somebody wrote in it, or where they opened it
-/// themselves. That somebody else opened it is not for them to know. A device that began anew
-/// lists what happened since.
+/// Whether the caller's list has the room: once somebody wrote in it or called the other, or where
+/// they opened it themselves. That somebody else opened it is not for them to know. A device that
+/// began anew lists what happened since.
 pub(crate) fn is_shown(
     conn: &Connection,
     who: &Principal,
     room_id: &str,
     since: Since,
 ) -> Result<bool, ApiError> {
-    if who.host_id.is_some() || latest(conn, room_id, since)?.is_some() {
+    if who.host_id.is_some()
+        || latest(conn, room_id, since)?.is_some()
+        || org_calls::last_at(conn, who, room_id, since)?.is_some()
+    {
         return Ok(true);
     }
     let opened = Prefs::load(conn, room_id, &who.user_id)?.opened_at;
@@ -399,7 +397,7 @@ async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Va
         let mut dms = Vec::new();
         for (room_id, since) in own(conn, &who)? {
             if is_shown(conn, &who, &room_id, since)? {
-                dms.push(described(conn, &state.org_id, &who, &room_id)?);
+                dms.push(described(conn, &state, &who, &room_id)?);
             }
         }
         dms.sort_by_key(|dm| std::cmp::Reverse(dm["last_activity_ms"].as_i64()));
@@ -503,9 +501,10 @@ async fn change_settings(
     Path(room_id): Path<String>,
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Value>, ApiError> {
-    let settings = session.write(&state.db, |conn, who| {
+    let (settings, errands) = session.write(&state.db, |conn, who| {
         let (who, _) = person_in(conn, who, &room_id)?;
         patch.check()?;
+        let agreed = patch.transcribe.is_some();
         let before = Prefs::load(conn, &room_id, &who.user_id)?;
         let after = Prefs {
             muted_until: patch.muted_until.unwrap_or(before.muted_until),
@@ -529,6 +528,23 @@ async fn change_settings(
                 after.transcribe
             ],
         )?;
+        let errands = if agreed {
+            // An "always" is one to what they had before them just now, and holds for no more.
+            let terms = org_calls::current_terms(&state);
+            conn.execute(
+                "UPDATE room_prefs SET transcribe_text_version = ?3, transcribe_locality = ?4
+                 WHERE room_id = ?1 AND user_id = ?2",
+                params![
+                    room_id,
+                    who.user_id,
+                    terms.map(|terms| terms.text_version),
+                    terms.map(|terms| terms.locality.as_str())
+                ],
+            )?;
+            org_calls::reconsider(conn, &state, &who.user_id)?
+        } else {
+            org_calls::Errands::default()
+        };
         record_dm_updated(
             conn,
             &state.org_id,
@@ -536,8 +552,9 @@ async fn change_settings(
             "settings",
             Some(&who.user_id),
         )?;
-        Ok(after.settings())
+        Ok((after.settings(), errands))
     })?;
     state.org_events.send_replace(());
+    errands.begin(&state);
     Ok(Json(json!({"room_id": room_id, "settings": settings})))
 }

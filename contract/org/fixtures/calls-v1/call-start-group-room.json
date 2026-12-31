@@ -12,7 +12,7 @@
     "status": 400,
     "body": {
       "error": "dm_required",
-      "message": "a call is between the two people of a direct message"
+      "message": "this is for direct messages"
     }
   }
 }

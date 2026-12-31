@@ -3,7 +3,7 @@
 //! there is to say is looked up only when it is said: what was read by then, or concerns nobody
 //! any more, is not.
 use crate::usage::Remote;
-use org_core::push::{Address, Notification, Outcome, Push};
+use org_core::push::{Address, Kind, Notification, Outcome, Push};
 use org_core::{now_ms, ApiError, AppState};
 use rusqlite::{params, Connection, Row};
 use serde_json::json;
@@ -16,6 +16,9 @@ const LEASE_MS: i64 = 60_000;
 /// What does not get through waits for a second, then for two, then for four, which with this many
 /// tries is about an hour.
 const TRIES: u32 = 12;
+/// What an app says that shows a call for a push that rings. To another one none is sent: it would
+/// be ended for not showing any, and after a few of those the phone hears of nothing more.
+const RINGS: &str = "org_call/1";
 
 /// A phone, and whose it is.
 struct Phone {
@@ -25,6 +28,8 @@ struct Phone {
     since_ms: i64,
     sandbox: bool,
     alert: Option<String>,
+    /// What it is made to ring by, if it can be.
+    voip: Option<String>,
     origin: Option<String>,
     previews: bool,
 }
@@ -46,7 +51,9 @@ impl Phone {
     /// The phone of a member who is there, on a device that may read direct messages.
     fn load(conn: &Connection, device_id: &str) -> Result<Option<Self>, ApiError> {
         let mut stmt = conn.prepare_cached(
-            "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews
+            "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews,
+                    iif(EXISTS (SELECT 1 FROM json_each(p.features_json) WHERE value = ?2)
+                        AND p.origin LIKE 'https://%', p.voip, NULL)
              FROM push_devices p JOIN devices d ON d.id = p.device_id
              JOIN users u ON u.id = d.user_id
              WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
@@ -61,9 +68,10 @@ impl Phone {
                 alert: row.get(4)?,
                 origin: row.get(5)?,
                 previews: row.get(6)?,
+                voip: row.get(7)?,
             })
         };
-        let mut found = stmt.query_map([device_id], read)?;
+        let mut found = stmt.query_map([device_id, RINGS], read)?;
         Ok(found.next().transpose()?)
     }
 
@@ -75,9 +83,9 @@ impl Phone {
         org_id: &str,
         room_id: &str,
         now: i64,
-    ) -> Result<Option<Notification>, ApiError> {
+    ) -> Result<Option<(String, Notification)>, ApiError> {
         let news = org_rooms::news(conn, room_id, &self.user_id, self.since_ms, now)?;
-        let Some(message) = news else {
+        let (Some(message), Some(alert_to)) = (news, self.alert.clone()) else {
             return Ok(None);
         };
         let name = message.from_agent.as_ref();
@@ -103,7 +111,63 @@ impl Phone {
             "seq": message.seq,
         });
         let name = format!("org-message:{room_id}");
-        Ok(Some(Notification::alert(name, payload)))
+        Ok(Some((alert_to, Notification::alert(name, payload))))
+    }
+
+    /// That somebody calls them, for as long as it rings, or else that they missed it. A phone that
+    /// was not made to ring at the first try is told in words, so that no try keeps it waiting.
+    fn call(
+        &self,
+        conn: &Connection,
+        org_id: &str,
+        call_id: &str,
+        tries: u32,
+        now: i64,
+    ) -> Result<Option<(String, Notification)>, ApiError> {
+        let ring = org_calls::ring(conn, call_id, &self.user_id, self.since_ms, now)?;
+        let Some(ring) = ring else {
+            return Ok(None);
+        };
+        let (name, caller) = (format!("org-call:{call_id}"), &ring.caller_name);
+        let mut payload = json!({
+            "org_id": org_id,
+            "origin": self.origin,
+            "call_id": call_id,
+            "room_id": ring.room_id,
+            "caller_name": caller,
+            "media": ring.media,
+        });
+        let Some(until) = ring.until else {
+            if !org_rooms::wants_news(conn, &ring.room_id, &self.user_id, now)? {
+                return Ok(None);
+            }
+            payload["kind"] = json!("org-call-missed");
+            payload["aps"] = json!({
+                "alert": {"body": format!("Missed call from {caller}")},
+                "sound": "default",
+                "thread-id": format!("{org_id}/{}", ring.room_id),
+            });
+            let alert = self.alert.clone();
+            return Ok(alert.map(|to| (to, Notification::alert(name, payload))));
+        };
+        // In whole seconds, and never for longer than it rings.
+        let expiration = until / 1000;
+        if expiration * 1000 <= now {
+            return Ok(None);
+        }
+        payload["expires_at"] = json!(until);
+        if let Some(to) = self.voip.clone().filter(|_| tries == 0) {
+            payload["kind"] = json!("org-call");
+            return Ok(Some((to, Notification::call(name, expiration, payload))));
+        }
+        payload["kind"] = json!("org-call-alert");
+        payload["aps"] = json!({
+            "alert": {"body": format!("{caller} is calling")},
+            "sound": "default",
+            "interruption-level": "time-sensitive",
+        });
+        let alert = Notification::alert(name, payload).until(expiration);
+        Ok(self.alert.clone().map(|to| (to, alert)))
     }
 }
 
@@ -134,11 +198,11 @@ pub fn due(state: &AppState, now: i64) -> Result<Vec<Due>, ApiError> {
                 Some(phone) if topic == "message" => {
                     phone.message(conn, &state.org_id, &id, now)?
                 }
-                _ => None,
+                Some(phone) => phone.call(conn, &state.org_id, &id, tries, now)?,
+                None => None,
             };
-            let address = phone.as_ref().and_then(|phone| phone.alert.clone());
-            match (phone, address, push) {
-                (Some(phone), Some(address), Some(push)) => told.push(Due {
+            match (phone, push) {
+                (Some(phone), Some((address, push))) => told.push(Due {
                     way: way.clone(),
                     device_id: phone.device_id,
                     topic,
@@ -185,38 +249,53 @@ impl Due {
     }
 
     fn finish(&self, conn: &Connection, outcome: &Outcome, now: i64) -> Result<(), ApiError> {
+        if *outcome == Outcome::Gone {
+            self.forget(conn)?;
+        }
         match outcome {
+            // It does not ring, and so its owner is told in words, at once.
+            _ if self.push.push_type == Kind::Voip && *outcome != Outcome::Sent => {
+                self.again(conn, now)
+            }
             Outcome::Later(wait) if self.tries + 1 < TRIES => {
                 let wait = wait.max(&Duration::from_secs(1 << self.tries)).as_millis();
-                conn.prepare_cached(
-                    "UPDATE push_queue SET due_ms = ?5, tries = tries + 1
-                     WHERE device_id = ?1 AND topic = ?2 AND id = ?3 AND mark = ?4",
-                )?
-                .execute(params![
-                    self.device_id,
-                    self.topic,
-                    self.id,
-                    self.mark,
-                    now.saturating_add(i64::try_from(wait).unwrap_or(i64::MAX))
-                ])?;
-                return Ok(());
+                self.again(
+                    conn,
+                    now.saturating_add(i64::try_from(wait).unwrap_or(i64::MAX)),
+                )
             }
-            // The app may have given another one since, and that one is not gone.
-            Outcome::Gone => {
-                conn.execute(
-                    "UPDATE push_devices SET alert = nullif(alert, ?2), voip = nullif(voip, ?2)
-                     WHERE device_id = ?1",
-                    [&self.device_id, &self.address],
-                )?;
-                conn.execute(
-                    "DELETE FROM push_devices
-                     WHERE device_id = ?1 AND alert IS NULL AND voip IS NULL",
-                    [&self.device_id],
-                )?;
-            }
-            _ => {}
+            _ => done(conn, &self.device_id, &self.topic, &self.id, self.mark),
         }
-        done(conn, &self.device_id, &self.topic, &self.id, self.mark)
+    }
+
+    fn again(&self, conn: &Connection, due_ms: i64) -> Result<(), ApiError> {
+        conn.prepare_cached(
+            "UPDATE push_queue SET due_ms = ?5, tries = tries + 1
+             WHERE device_id = ?1 AND topic = ?2 AND id = ?3 AND mark = ?4",
+        )?
+        .execute(params![
+            self.device_id,
+            self.topic,
+            self.id,
+            self.mark,
+            due_ms
+        ])?;
+        Ok(())
+    }
+
+    /// Forgets what the phone is not reached by any more. The app may have given another one
+    /// since, and that one is not gone.
+    fn forget(&self, conn: &Connection) -> Result<(), ApiError> {
+        conn.execute(
+            "UPDATE push_devices SET alert = nullif(alert, ?2), voip = nullif(voip, ?2)
+             WHERE device_id = ?1",
+            [&self.device_id, &self.address],
+        )?;
+        conn.execute(
+            "DELETE FROM push_devices WHERE device_id = ?1 AND alert IS NULL AND voip IS NULL",
+            [&self.device_id],
+        )?;
+        Ok(())
     }
 }
 

@@ -58,8 +58,15 @@ impl Notification {
     pub fn call(collapse_id: String, expiration: i64, payload: Value) -> Self {
         Self {
             push_type: Kind::Voip,
+            ..Self::alert(collapse_id, payload).until(expiration)
+        }
+    }
+
+    /// The same, but of no use from this second on.
+    pub fn until(self, expiration: i64) -> Self {
+        Self {
             expiration: Some(expiration),
-            ..Self::alert(collapse_id, payload)
+            ..self
         }
     }
 }
@@ -188,5 +195,25 @@ pub fn message_came(
         from_user_id,
         by_agent
     ])?;
+    Ok(())
+}
+
+/// Has the phones of this person told that something about a call of theirs changed. What there is
+/// to say is looked up when it is said: that it rings, that they missed it, or nothing at all.
+pub fn call_changed(
+    conn: &Connection,
+    call_id: &str,
+    user_id: &str,
+    revision: i64,
+    now: i64,
+) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "INSERT INTO push_queue (device_id, topic, id, mark, due_ms)
+         SELECT p.device_id, 'call', ?1, ?3, ?4
+         FROM push_devices p JOIN devices d ON d.id = p.device_id WHERE d.user_id = ?2
+         ON CONFLICT (device_id, topic, id) DO UPDATE SET
+             mark = excluded.mark, due_ms = excluded.due_ms, tries = 0",
+    )?
+    .execute(params![call_id, user_id, revision, now])?;
     Ok(())
 }

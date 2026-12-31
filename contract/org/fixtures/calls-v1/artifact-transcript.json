@@ -17,7 +17,7 @@
       "summary": "",
       "content_type": "text/markdown",
       "media_id": null,
-      "sha256": "0c1f06bc000b0450710b648d942c7dcf49d0d6da5a700b5a970605b3202df71e",
+      "sha256": "634b89c913c332c73b7267902cc98f7762ede1e518af212115f1132cf3ca5be6",
       "scope": "room:room_alice_bob",
       "artifact_kind": "call_transcript",
       "revision": 1,
@@ -28,7 +28,7 @@
       "created_by": "usr_alice",
       "updated_at": 1767225600000,
       "updated_by": "usr_alice",
-      "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · transcribed with consent from both\n\n**alice** 00:03  Shall we ship on Friday?\n**bob** 00:07  Yes, if the migration test is green.\n_Transcription paused 04:10–04:32_\n"
+      "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · transcribed with consent from both\n\n**alice** 00:03  Shall we ship on Friday?  \n**bob** 00:07  Yes, if the migration test is green.  \n_Transcription paused 04:10–04:32_  \n"
     }
   }
 }

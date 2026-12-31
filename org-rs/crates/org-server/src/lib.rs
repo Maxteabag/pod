@@ -53,6 +53,7 @@ pub fn try_build_app(state: AppState) -> Result<Router, org_core::ApiError> {
         .merge(live::router())
         .merge(org_mcp::router())
         .merge(org_rooms::router())
+        .merge(org_calls::router())
         .merge(org_agents::router())
         .with_state(state))
 }

@@ -1,6 +1,5 @@
 //! The agents in a direct message. Only a person lets one in, in an app of their own: the server
 //! cannot tell what a Host's owner clicked from what one of its agents did, so a Host can only ask.
-use crate::dms::{dm_required, person_in};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
@@ -8,7 +7,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_dm_updated;
 use org_core::people::chosen_name;
-use org_core::rooms::{self, last_seq, room_access, Kind, RoomAccess};
+use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;

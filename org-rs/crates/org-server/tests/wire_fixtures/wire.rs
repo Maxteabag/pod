@@ -2,6 +2,8 @@
 //! server makes: the first time it is met it is noted, and from then on it has to be the same one.
 use super::org::{Events, Org, Person, Reply, EVENTS};
 use super::phones::{with_phones, Phones};
+use super::sfu::{self, Sfu};
+use org_core::calls::Locality;
 use org_core::{now_ms, AppState};
 use regex::{Captures, Regex};
 use serde_json::Value;
@@ -23,10 +25,14 @@ const MADE: [&str; 9] = [
 ];
 /// The first moment of 2026 in the examples. Whatever is this large is a time.
 const TIME: i64 = 1_600_000_000_000;
+/// A push says in seconds until when it is of use.
+const TIME_S: &str = "expiration";
 
 pub struct Wire {
     pub org: Org,
-    phones: Arc<Phones>,
+    pub phones: Arc<Phones>,
+    /// The media server, once the organization has calls.
+    pub sfu: Arc<Sfu>,
     dir: PathBuf,
     used: BTreeSet<String>,
     people: BTreeMap<String, Person>,
@@ -39,7 +45,14 @@ pub struct Wire {
 /// Whether nothing on the server has this name: it stands for what is not there, or it is a word
 /// that only looks like an ID.
 fn is_made_up(id: &str) -> bool {
-    let words = ["_id", "_seq", "org_call", "_unknown", "_example"];
+    let words = [
+        "_id",
+        "_seq",
+        "org_call",
+        "call_transcript",
+        "_unknown",
+        "_example",
+    ];
     words.iter().any(|end| id.ends_with(end))
 }
 
@@ -68,6 +81,7 @@ impl Wire {
             version: Regex::new(r"\?v=[0-9a-f]{8}\b").unwrap(),
             org,
             phones,
+            sfu: Arc::default(),
         };
         wire.begin();
         wire
@@ -76,6 +90,13 @@ impl Wire {
     fn begin(&mut self) {
         self.name("org_alpha", &self.org.state.org_id.clone());
         self.sign_in("nobody", &Person::nobody());
+    }
+
+    /// The organization has calls from now on, and this engine makes text of them.
+    pub fn has_calls(&mut self, engine: Option<Locality>) {
+        let mut state = self.org.state.clone();
+        state.calls = Some(Arc::new(sfu::calls(&self.sfu, engine)));
+        self.org = Org::over(state);
     }
 
     /// Another organization, in which nothing has happened yet.
@@ -236,7 +257,8 @@ impl Wire {
                 self.same_text(text, other, names).or_else(|_| differs())
             }
             (Value::Number(number), Value::Number(other)) => {
-                let is_time = |n: &serde_json::Number| n.as_i64().is_some_and(|n| n >= TIME);
+                let least = if key == TIME_S { TIME / 1000 } else { TIME };
+                let is_time = |n: &serde_json::Number| n.as_i64().is_some_and(|n| n >= least);
                 if (is_time(number) && is_time(other)) || number == other {
                     return Ok(());
                 }

@@ -42,7 +42,7 @@
             "left_at": null,
             "consent": "yes",
             "consent_source": "call",
-            "sign_shown": true
+            "sign_shown": false
           }
         ],
         "transcription": {
@@ -50,10 +50,10 @@
           "reason": null,
           "locality": "local"
         },
-        "transcript_state": "recording",
-        "transcript_detail": null,
+        "transcript_state": "waiting",
+        "transcript_detail": "waiting_for_sign",
         "transcript_artifact_id": null,
-        "revision": 9
+        "revision": 10
       },
       "join": {
         "provider": "livekit",

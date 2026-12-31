@@ -10,6 +10,9 @@ pub const ARTIFACT_UPDATED: &str = "artifact_updated";
 pub const ROOM_NOTICE: &str = "room_notice";
 /// Something about a direct message changed that is not a message.
 pub const DM_UPDATED: &str = "dm_updated";
+/// Something about a call changed, or about its transcript.
+pub const CALL_UPDATED: &str = "call_updated";
+pub const ARTIFACT_DELETED: &str = "artifact_deleted";
 
 /// `room_id` is where the artifact came from. It need not be a room of this organization.
 pub fn record_artifact(
@@ -75,6 +78,44 @@ pub fn record_dm_updated(
         "INSERT INTO org_events (event_type, room_id, at_ms, audience_user_id, data_json)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![DM_UPDATED, room_id, now_ms(), audience, data.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Says that a call is to be read again. `at_ms` is when the call was made: whoever does not see
+/// that one hears nothing of it later either.
+pub fn record_call_updated(
+    conn: &Connection,
+    room_id: &str,
+    data: &Value,
+    at_ms: i64,
+    audience: Option<&str>,
+) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "INSERT INTO org_events (event_type, room_id, at_ms, audience_user_id, data_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?
+    .execute(params![
+        CALL_UPDATED,
+        room_id,
+        at_ms,
+        audience,
+        data.to_string()
+    ])?;
+    Ok(())
+}
+
+/// Says that an artifact of a room is gone, to those who could read it. It hangs on the room, for
+/// what hangs on the artifact is gone with it. `at_ms` is when the artifact was made.
+pub fn record_artifact_deleted(
+    conn: &Connection,
+    room_id: &str,
+    data: &Value,
+    at_ms: i64,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO org_events (event_type, room_id, at_ms, data_json) VALUES (?1, ?2, ?3, ?4)",
+        params![ARTIFACT_DELETED, room_id, at_ms, data.to_string()],
     )?;
     Ok(())
 }

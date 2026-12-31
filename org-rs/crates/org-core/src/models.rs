@@ -76,6 +76,20 @@ pub struct OrgPolicy {
     pub data_classification: String,
     #[serde(default)]
     pub require_local_stt: bool,
+    /// `off`: no call is made into text. It is left out where nobody decided, so that a policy
+    /// from before is signed as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_transcription: Option<String>,
+}
+
+impl OrgPolicy {
+    pub const CALL_TRANSCRIPTION: [&'static str; 2] = ["allowed", "off"];
+
+    /// Whether the members may have their calls made into text, if they want to. A word that this
+    /// server does not know is a no.
+    pub fn transcribes_calls(&self) -> bool {
+        matches!(self.call_transcription.as_deref(), None | Some("allowed"))
+    }
 }
 
 impl Default for OrgPolicy {
@@ -87,6 +101,7 @@ impl Default for OrgPolicy {
             data_classification: default_classification(),
             modules: Default::default(),
             require_local_stt: false,
+            call_transcription: None,
         }
     }
 }

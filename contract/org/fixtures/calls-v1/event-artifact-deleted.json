@@ -1,7 +1,9 @@
 {
   "to": [
     "alice",
-    "bob"
+    "bob",
+    "bob-desktop",
+    "alice-host"
   ],
   "stream": "/v1/events",
   "event": "artifact_deleted",

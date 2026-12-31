@@ -1,7 +1,7 @@
 //! Who may enter a room, and from when on they see what is in it. Everything that hangs on a room
 //! asks here: its messages and events, its files and artifacts, its agents and its calls. A direct
 //! message has a rule of its own, in which neither a role nor a group has any say.
-use crate::auth::{app_update_required, device_not_approved};
+use crate::auth::{app_update_required, device_not_approved, Session};
 use crate::devices::DeviceKind;
 use crate::{get_meta_conn, now_ms, set_meta_conn, ApiError, Principal};
 use axum::http::StatusCode;
@@ -162,6 +162,23 @@ fn direct(
         (DeviceKind::Unknown, _) => Err(app_update_required()),
         (DeviceKind::Host, _) => Err(forbidden()),
     }
+}
+
+pub fn dm_required() -> ApiError {
+    ApiError::bad_request("dm_required", "this is for direct messages")
+}
+
+/// Lets one of the two people into their direct message, in an app of theirs.
+pub fn person_in(
+    conn: &Connection,
+    who: Principal,
+    room_id: &str,
+) -> Result<(Principal, RoomAccess), ApiError> {
+    let access = room_access(conn, &who, room_id)?;
+    if access.kind != Kind::Dm {
+        return Err(dm_required());
+    }
+    Ok((Session::require_person(who)?, access))
 }
 
 /// As [`room_access`], for whoever only wants to know whether. `None` for a caller who is refused,

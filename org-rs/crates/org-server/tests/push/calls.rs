@@ -1,0 +1,237 @@
+//! What a phone whose app is closed is told of a call.
+use super::*;
+use std::time::Duration;
+
+/// What bob's phone rings by.
+const VOIP: &str = "pg1.bob-voip";
+const RING: i64 = 45_000;
+
+impl Scene {
+    /// alice and bob in an organization that has calls. bob's phone can be made to ring.
+    async fn with_calls() -> Self {
+        let phones = Arc::default();
+        let mut state = AppState::new_in_memory("org-alpha").unwrap();
+        state.calls = Some(Arc::new(sfu::calls(&Arc::default(), None)));
+        let scene = Self::of(with_phones(state, &phones), phones).await;
+        scene.can_ring(json!({})).await;
+        scene
+    }
+
+    /// Registers bob's phone as one that can ring, but for these fields.
+    async fn can_ring(&self, but: Value) {
+        let mut body = registration("bob");
+        body["voip_grant"] = json!(VOIP);
+        body["features"] = json!(["org_call/1"]);
+        merge(&mut body, but);
+        register(&self.org, &self.bob, body).await.is(200);
+    }
+
+    /// alice calls bob.
+    async fn call(&self) -> Value {
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let body = json!({"media":"video","client_nonce":nonce});
+        let made = self.org.post(&self.path("/calls"), &self.alice, body).await;
+        made.is(201)["call"].take()
+    }
+
+    async fn act(&self, who: &Person, call: &Value, what: &str) {
+        let path = format!("/v1/calls/{}/{what}", text(&call["call_id"]));
+        self.org.post(&path, who, json!({})).await.is(200);
+        // So that she may call again at once.
+        self.org
+            .sql("UPDATE calls SET created_at = created_at - 60000 WHERE ended_at IS NOT NULL");
+    }
+
+    async fn sets(&self, settings: Value) {
+        let set = self.org.ask("PATCH", &self.path("/settings"), &self.bob);
+        set.json(settings).await.is(200);
+    }
+
+    /// It rang for as long as it does, and nobody came.
+    async fn nobody_comes(&self) {
+        self.org.sql(&format!(
+            "UPDATE calls SET expires_at = expires_at - {RING}"
+        ));
+        org_calls::watch(&self.org.state).await;
+    }
+}
+
+fn words(told: &[(String, Notification)]) -> Vec<(&str, &str)> {
+    let mut words = Vec::new();
+    for (to, push) in told {
+        let said = push.payload["aps"]["alert"]["body"].as_str();
+        words.push((to.as_str(), said.unwrap_or("rings")));
+    }
+    words
+}
+
+#[tokio::test]
+async fn a_phone_that_can_ring_rings() {
+    let scene = Scene::with_calls().await;
+    let call = scene.call().await;
+    let until = call["expires_at"].as_i64().unwrap();
+    let payload = json!({
+        "kind": "org-call",
+        "org_id": scene.org.state.org_id,
+        "origin": "https://org-alpha.example.test",
+        "call_id": call["call_id"],
+        "room_id": scene.room,
+        "caller_name": "alice",
+        "media": "video",
+        "expires_at": until,
+    });
+    let name = format!("org-call:{}", text(&call["call_id"]));
+    let ring = Notification::call(name, until / 1000, payload);
+    // At once, for nobody waits with a call for whether it was read.
+    assert_eq!(scene.told_by(0).await, [(VOIP.to_string(), ring)]);
+    assert_eq!(scene.told_by(0).await, []);
+    // bob answers, and there is nothing more to tell anybody.
+    scene.act(&scene.bob, &call, "answer").await;
+    scene.act(&scene.alice, &call, "end").await;
+    assert_eq!(scene.told().await, []);
+    assert_eq!(scene.org.look("SELECT count(*) FROM push_queue"), 0);
+}
+
+#[tokio::test]
+async fn a_phone_that_cannot_ring_is_told_in_words() {
+    let scene = Scene::with_calls().await;
+    for but in [
+        json!({"voip_grant":null}),
+        // An app that shows no call for a push that rings must never get one.
+        json!({"features":[]}),
+        json!({"features":["org_call/2"]}),
+        // The relay takes no call from an address like this.
+        json!({"origin":"http://127.0.0.1:8080"}),
+        json!({"origin":null}),
+    ] {
+        scene.can_ring(but.clone()).await;
+        let call = scene.call().await;
+        let told = scene.told_by(0).await;
+        assert_eq!(words(&told), [("pg1.bob", "alice is calling")], "{but}");
+        let push = &told[0].1;
+        let until = call["expires_at"].as_i64().unwrap();
+        assert_eq!(push.push_type, org_core::push::Kind::Alert);
+        assert_eq!(push.expiration, Some(until / 1000));
+        assert_eq!(push.payload["kind"], "org-call-alert");
+        assert_eq!(push.payload["expires_at"], until);
+        assert_eq!(push.payload["aps"]["interruption-level"], "time-sensitive");
+        scene.act(&scene.bob, &call, "decline").await;
+        assert_eq!(scene.told().await, [], "{but}");
+    }
+}
+
+#[tokio::test]
+async fn a_phone_that_was_not_made_to_ring_is_told_in_words_at_once() {
+    let scene = Scene::with_calls().await;
+    let reached = "SELECT voip FROM push_devices WHERE alert = 'pg1.bob'";
+    for (answer, stays) in [
+        (Outcome::Later(Duration::from_secs(900)), true),
+        (Outcome::Refused("voip_unavailable".to_string()), true),
+        (Outcome::Gone, false),
+    ] {
+        scene.phones.answers.lock().unwrap().push_back(answer);
+        let call = scene.call().await;
+        assert_eq!(words(&scene.told_by(0).await), [(VOIP, "rings")]);
+        assert_eq!(
+            words(&scene.told_by(0).await),
+            [("pg1.bob", "alice is calling")]
+        );
+        assert_eq!(scene.told_by(0).await, []);
+        assert_eq!(scene.org.look(reached) == VOIP, stays);
+        scene.act(&scene.bob, &call, "decline").await;
+    }
+    // It has nothing that shows words, and is left alone.
+    scene.can_ring(json!({"alert_grant":null})).await;
+    let refused = Outcome::Refused("voip_unavailable".to_string());
+    scene.phones.answers.lock().unwrap().push_back(refused);
+    scene.call().await;
+    assert_eq!(words(&scene.told_by(0).await), [(VOIP, "rings")]);
+    assert_eq!(scene.told_by(0).await, []);
+}
+
+#[tokio::test]
+async fn whoever_missed_a_call_is_told_of_it() {
+    let scene = Scene::with_calls().await;
+    let missed = [("pg1.bob", "Missed call from alice")];
+    for how in ["nobody comes", "she gives up"] {
+        let call = scene.call().await;
+        scene.told_by(0).await;
+        if how == "nobody comes" {
+            scene.nobody_comes().await;
+        } else {
+            scene.act(&scene.alice, &call, "cancel").await;
+        }
+        let told = scene.told_by(0).await;
+        assert_eq!(words(&told), missed, "{how}");
+        let push = &told[0].1;
+        // It takes the place of the one that said that she calls, and does not grow old.
+        assert_eq!(
+            push.collapse_id,
+            format!("org-call:{}", text(&call["call_id"]))
+        );
+        assert_eq!(push.expiration, None);
+        assert_eq!(push.payload["kind"], "org-call-missed");
+        assert_eq!(push.payload.get("expires_at"), None);
+        scene
+            .org
+            .sql("UPDATE calls SET created_at = created_at - 60000");
+    }
+    // It rings also where he wants to hear of no messages, but he is not told of it afterwards.
+    scene.sets(json!({"notify":"none"})).await;
+    scene.call().await;
+    assert_eq!(words(&scene.told_by(0).await), [(VOIP, "rings")]);
+    scene.nobody_comes().await;
+    assert_eq!(scene.told().await, []);
+    // And the other way round.
+    scene.sets(json!({"notify":"all","calls":"silent"})).await;
+    scene.call().await;
+    assert_eq!(scene.told_by(0).await, []);
+    scene.nobody_comes().await;
+    assert_eq!(words(&scene.told_by(0).await), missed);
+}
+
+#[tokio::test]
+async fn a_call_that_is_over_rings_nowhere() {
+    let scene = Scene::with_calls().await;
+    // She gives up before the push is sent.
+    let call = scene.call().await;
+    scene.act(&scene.alice, &call, "cancel").await;
+    assert_eq!(
+        words(&scene.told_by(0).await),
+        [("pg1.bob", "Missed call from alice")]
+    );
+    // The server was slow, and less than a second is left.
+    scene.call().await;
+    assert_eq!(scene.told_by(RING - 500).await, []);
+    scene.nobody_comes().await;
+    assert_eq!(
+        words(&scene.told_by(0).await),
+        [("pg1.bob", "Missed call from alice")]
+    );
+}
+
+#[tokio::test]
+async fn all_phones_of_the_one_who_is_called_ring_and_no_others() {
+    let scene = Scene::with_calls().await;
+    let (org, bob) = (&scene.org, &scene.bob);
+    let tablet = org.second(&scene.carol, bob, "bob").await;
+    let mut body = registration("tablet");
+    body["voip_grant"] = json!("pg1.tablet-voip");
+    body["features"] = json!(["org_call/1"]);
+    register(org, &tablet, body).await.is(200);
+    let call = scene.call().await;
+    let told = scene.told_by(0).await;
+    assert_eq!(
+        words(&told),
+        [(VOIP, "rings"), ("pg1.tablet-voip", "rings")]
+    );
+    scene.act(bob, &call, "decline").await;
+    // One that sees only what is new rings for a new call, and does not hear of an old one.
+    scene.call().await;
+    org.sql(&format!(
+        "UPDATE devices SET private_from_ms = {} WHERE id = '{}'",
+        now_ms() + 1_000,
+        tablet.device
+    ));
+    assert_eq!(words(&scene.told_by(0).await), [(VOIP, "rings")]);
+}

@@ -8,6 +8,8 @@ use phones::{with_phones, Phones};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
+#[path = "push/calls.rs"]
+mod calls;
 #[path = "push/delivery.rs"]
 mod delivery;
 #[path = "push/messages.rs"]
@@ -18,6 +20,8 @@ mod org;
 mod phones;
 #[path = "push/registration.rs"]
 mod registration;
+#[path = "calls/sfu.rs"]
+mod sfu;
 
 pub const PUSH: &str = "/v1/me/push";
 /// Longer than a message waits for being read.

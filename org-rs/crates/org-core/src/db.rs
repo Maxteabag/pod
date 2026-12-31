@@ -303,9 +303,11 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(
+            // What is deleted is overwritten, and not only forgotten.
             "PRAGMA journal_mode = WAL;
              PRAGMA busy_timeout = 5000;
-             PRAGMA foreign_keys = ON;",
+             PRAGMA foreign_keys = ON;
+             PRAGMA secure_delete = ON;",
         )?;
         prepare(&conn)?;
         Ok(Self {
@@ -539,6 +541,7 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("people.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
+    tx.execute_batch(include_str!("calls.sql"))?;
     tx.commit()?;
     Ok(())
 }

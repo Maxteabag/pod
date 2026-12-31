@@ -470,6 +470,12 @@ async fn update_artifact(
 ) -> Result<Response, ApiError> {
     let changed = session.write(&state.db, |conn, principal| {
         let before = Artifact::readable(conn, &principal, &id)?;
+        if before.kind.is_some() {
+            return Err(ApiError::forbidden(
+                "transcript_fixed",
+                "a transcript cannot be changed; write a new artifact instead",
+            ));
+        }
         artifacts::authorize_change(conn, &principal, &before.placed())?;
         if req
             .scope
@@ -537,6 +543,8 @@ async fn update_artifact(
 struct ListArtifactsQuery {
     scope: Option<String>,
     q: Option<String>,
+    /// Only what the server itself made as this, as `call_transcript`.
+    kind: Option<String>,
 }
 
 async fn list_artifacts(
@@ -550,6 +558,7 @@ async fn list_artifacts(
     };
     let scope = wanted(query.scope);
     let q = wanted(query.q).map(|q| q.to_lowercase());
+    let kind = wanted(query.kind);
     let room = scope
         .as_deref()
         .and_then(|scope| scope.strip_prefix("room:"));
@@ -573,7 +582,8 @@ async fn list_artifacts(
                 Some(its) => room == Some(its),
                 None => scope.as_ref().is_none_or(|scope| *scope == artifact.scope),
             };
-            if !wanted || !artifacts::may_read(conn, &principal, &artifact.placed())? {
+            let of_kind = kind.is_none() || kind == artifact.kind;
+            if !wanted || !of_kind || !artifacts::may_read(conn, &principal, &artifact.placed())? {
                 continue;
             }
             if let Some(q) = &q {

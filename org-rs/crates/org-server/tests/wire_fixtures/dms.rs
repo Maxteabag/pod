@@ -1,6 +1,6 @@
 use super::*;
 
-async fn all(wire: &mut Wire, files: &[&str]) {
+pub async fn all(wire: &mut Wire, files: &[&str]) {
     for file in files {
         wire.exchange(file).await;
     }

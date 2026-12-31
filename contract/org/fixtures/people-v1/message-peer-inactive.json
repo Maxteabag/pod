@@ -11,7 +11,7 @@
     "status": 409,
     "body": {
       "error": "peer_inactive",
-      "message": "bob has left the organization"
+      "message": "the other person has left the organization"
     }
   }
 }

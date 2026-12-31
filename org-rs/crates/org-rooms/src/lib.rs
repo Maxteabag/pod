@@ -7,7 +7,7 @@ mod rooms;
 mod search;
 mod seats;
 
-pub use dms::{news, tell_of_new_device};
+pub use dms::{news, tell_of_new_device, wants_news};
 pub use events::artifact_changed;
 pub use messages::RoomMessage;
 
@@ -53,6 +53,12 @@ async fn get_peer_card(
     // What the operator has to set up first.
     if state.push.is_some() {
         capabilities.push("org_push");
+    }
+    if let Some(calls) = &state.calls {
+        capabilities.push("calls");
+        if calls.scribe.is_some() {
+            capabilities.push("call_transcripts");
+        }
     }
     Ok(Json(json!({
         "org_id": state.org_id,

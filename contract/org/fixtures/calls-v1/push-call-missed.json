@@ -5,7 +5,7 @@
   "push": {
     "pushType": "alert",
     "priority": "10",
-    "collapseId": "org-call:call_first",
+    "collapseId": "org-call:call_third",
     "payload": {
       "aps": {
         "alert": {
@@ -17,10 +17,10 @@
       "kind": "org-call-missed",
       "org_id": "org_alpha",
       "origin": "https://org-alpha.example.test",
-      "call_id": "call_first",
+      "call_id": "call_third",
       "room_id": "room_alice_bob",
       "caller_name": "alice",
-      "media": "video"
+      "media": "audio"
     }
   }
 }
