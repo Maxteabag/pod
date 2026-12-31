@@ -29,7 +29,7 @@ pub(super) use routes::routes;
 use super::routes::{beside, text};
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
-use crate::bound_privacy::{OTHER_ORG, Reader};
+use crate::bound_privacy::{OTHER_ORG, Reader, may_read};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
 use crate::library::{self, Want};
@@ -346,6 +346,14 @@ impl Shared {
                 record.persona
             );
             return Err(OrgRefusal::new(403, "owner_only", why));
+        }
+        // Whoever may not read it does not have it sent. The guard at the routes refuses that
+        // before it comes this far; nothing leaves by a way that leads past the guard either.
+        if !may_read(&asker.0, record) {
+            let why = "This artifact is from an agent on the other side of the line: what the \
+                       owner's own agents make, and what the agents of an organization make, is \
+                       shared by the owner or by an agent on the same side.";
+            return Err(OrgRefusal::new(403, OTHER_ORG, why));
         }
         Ok(())
     }

@@ -11,7 +11,9 @@ use clarp_org::{StoppedBy, Verified, Wake, envelope, scrub_egress, verify_messag
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{Seat, change, files, mind, no_such_room, seat_key, seats, seats_in, stream, turn};
+use super::{
+    Seat, change, files, history, mind, no_such_room, seat_key, seats, seats_in, stream, turn,
+};
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Member};
 use crate::org::audit::{self, Entry};
@@ -147,8 +149,8 @@ async fn history(
     let (room, raw) = beside(move || {
         let room = stream::room(&server, &id)?.ok_or_else(no_such_room)?;
         let raw = match page.after_seq {
-            Some(after) => stream::since(&server, &id, after, most)?,
-            None => stream::newest(&server, &id, most)?,
+            Some(after) => history::since(&server, &id, after, most)?,
+            None => history::last(&server, &id, None, most)?,
         };
         Ok((room, raw))
     })
@@ -223,7 +225,7 @@ async fn join(
     let (server, id) = (member.server(), room_id.clone());
     let (room, last) = beside(move || {
         let room = stream::room(&server, &id)?.ok_or_else(no_such_room)?;
-        Ok((room, stream::newest(&server, &id, 1)?))
+        Ok((room, history::last(&server, &id, None, 1)?))
     })
     .await?;
     let made = seat_of(&app, &org_id, &room, &last, record, terms).await?;
@@ -428,7 +430,7 @@ async fn send(
         // two agents that write to each other come to an end this way too.
         let mut hop = u64::from(by_agent);
         if !answers.is_empty() {
-            let found = stream::find(&server, &room_id, &answers)?;
+            let found = history::find(&server, &room_id, &answers)?;
             if by_agent {
                 hop += found["hop_count"].as_u64().unwrap_or(0);
             }

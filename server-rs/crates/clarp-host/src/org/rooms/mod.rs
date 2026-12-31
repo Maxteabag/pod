@@ -10,20 +10,22 @@
 mod acts;
 pub(crate) mod approval;
 mod files;
+mod history;
 mod mind;
 pub(crate) mod rehearsal;
 mod routes;
 mod stream;
 mod turn;
+mod turns;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Verified, Wake};
+use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
-use tokio::task::AbortHandle;
 
 pub(crate) use routes::{may_sit, routes, seated};
+use turns::{ToAnswer, Turns};
 
 use super::server::OrgRefusal;
 use crate::agent::Unavailable;
@@ -240,7 +242,7 @@ pub fn start(app: &App) {
 #[derive(Default)]
 pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
-    pub(super) turns: Turns,
+    turns: Turns,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,
     /// One change of the shield's record at a time.
@@ -252,85 +254,6 @@ pub(crate) struct Bridge {
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// A message an agent is to answer, with the room as it was then.
-#[derive(Debug, Clone)]
-pub(super) struct ToAnswer {
-    pub asked: Verified,
-    pub before: Vec<Verified>,
-    pub hop: u64,
-}
-
-/// The answers of each seat: one after the other, in the order they were asked for.
-#[derive(Default)]
-pub(super) struct Turns(Mutex<Answering>);
-
-#[derive(Default)]
-struct Answering {
-    seats: HashMap<String, Waiting>,
-    begun: u64,
-}
-
-struct Waiting {
-    /// Which run of answers this is: one that was halted takes nothing from the next.
-    run: u64,
-    waits: VecDeque<ToAnswer>,
-    task: Option<AbortHandle>,
-}
-
-impl Turns {
-    /// Has the agent of this seat answer, after what it answers now.
-    pub(super) fn add(&self, app: &App, key: &str, turn: ToAnswer) {
-        let mut answering = held(&self.0);
-        if let Some(waiting) = answering.seats.get_mut(key) {
-            waiting.waits.push_back(turn);
-            return;
-        }
-        answering.begun += 1;
-        let run = answering.begun;
-        let waiting = Waiting {
-            run,
-            waits: VecDeque::from([turn]),
-            task: None,
-        };
-        answering.seats.insert(key.to_string(), waiting);
-        let (app, seat) = (app.clone(), key.to_string());
-        let task = tokio::spawn(async move {
-            while let Some(turn) = app.org.rooms().turns.next(&seat, run) {
-                turn::answer(&app, &seat, turn).await;
-            }
-        });
-        if let Some(waiting) = answering.seats.get_mut(key) {
-            waiting.task = Some(task.abort_handle());
-        }
-    }
-
-    fn next(&self, key: &str, run: u64) -> Option<ToAnswer> {
-        let mut answering = held(&self.0);
-        let waiting = answering.seats.get_mut(key).filter(|w| w.run == run)?;
-        let next = waiting.waits.pop_front();
-        if next.is_none() {
-            answering.seats.remove(key);
-        }
-        next
-    }
-
-    /// Ends what the agent of this seat is answering, and what it was to answer. A tool that is
-    /// asked is ended with it.
-    pub(super) fn halt(&self, key: &str) -> bool {
-        let waiting = held(&self.0).seats.remove(key);
-        if let Some(task) = waiting.and_then(|waiting| waiting.task) {
-            task.abort();
-            return true;
-        }
-        false
-    }
-
-    /// Whether an answer is under way.
-    pub(super) fn busy(&self, key: &str) -> bool {
-        held(&self.0).seats.contains_key(key)
-    }
 }
 
 #[cfg(test)]

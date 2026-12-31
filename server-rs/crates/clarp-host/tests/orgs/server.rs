@@ -91,6 +91,10 @@ struct State {
     media: BTreeMap<String, (String, Vec<u8>)>,
     received: Vec<Received>,
     away: bool,
+    /// The address whose requests wait until they are let through.
+    held: Option<String>,
+    /// It is from before a room could be read from its end.
+    older: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -182,6 +186,8 @@ impl OrgServer {
             media: BTreeMap::new(),
             received: Vec::new(),
             away: false,
+            held: None,
+            older: false,
             cut: 0,
         };
         let world = Arc::new(World {
@@ -414,6 +420,22 @@ impl OrgServer {
         if away {
             self.cut();
         }
+    }
+
+    /// Has every request to this address wait for its answer.
+    pub fn holds(&self, path: &str) {
+        self.state().held = Some(path.to_owned());
+    }
+
+    /// Answers what waits, and holds nothing back any more.
+    pub fn lets_through(&self) {
+        self.state().held = None;
+        self.told();
+    }
+
+    /// Has it be a server from before a room could be read from its end.
+    pub fn older(&self) {
+        self.state().older = true;
     }
 
     /// Ends every stream that is open.

@@ -78,6 +78,12 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
     if away {
         return refused(503, "unavailable").into_response();
     }
+    let mut news = world.news.subscribe();
+    while world.state().held.as_deref() == Some(parts.uri.path()) {
+        if news.changed().await.is_err() {
+            break;
+        }
+    }
     next.run(Request::from_parts(parts, bytes.into())).await
 }
 
@@ -308,8 +314,21 @@ async fn history(
             .map_or(otherwise, |given| given.parse().unwrap())
     };
     let mut messages = state.messages(&id, number("after_seq", 0));
-    messages.truncate(number("limit", 50).clamp(1, 500) as usize);
-    done(200, json!({ "room_id": id, "messages": messages }))
+    let limit = number("limit", 50).clamp(1, 500) as usize;
+    if state.older {
+        // It takes no notice of what it does not know.
+        messages.truncate(limit);
+        return done(200, json!({ "room_id": id, "messages": messages }));
+    }
+    let before = number("before_seq", u64::MAX);
+    messages.retain(|message| message["seq"].as_u64().is_some_and(|seq| seq < before));
+    let over = messages.len().saturating_sub(limit);
+    if asked.contains_key("before_seq") || asked.contains_key("tail") {
+        messages.drain(..over);
+    } else {
+        messages.truncate(limit);
+    }
+    done(200, json!({ "room_id": id, "messages": messages, "has_more": over > 0 }))
 }
 
 async fn stop(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {

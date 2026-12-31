@@ -28,8 +28,8 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 pub(crate) struct Entry {
     #[serde(default)]
     pub at_ms: i64,
-    /// `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `stopped`, `resumed`
-    /// or `failed`.
+    /// `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
+    /// `resumed` or `failed`.
     pub kind: String,
     pub room_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

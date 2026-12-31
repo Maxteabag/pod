@@ -69,6 +69,8 @@ struct File {
 /// An organization this computer has joined.
 pub(crate) struct Membership {
     joined: RwLock<Joined>,
+    /// One renewal of the member's own sign-in at a time: its server takes the old one once.
+    renewing: Mutex<()>,
     /// Its signed policy, as last verified.
     pub(crate) state: OrgState,
     /// It was left: what runs for it ends.
@@ -94,6 +96,10 @@ impl Membership {
     pub(crate) fn server(&self) -> Server {
         let joined = self.joined();
         Server::new(&joined.url, &joined.host_token)
+    }
+
+    fn joined_as(&self, joined: Joined) {
+        *self.joined.write().unwrap_or_else(PoisonError::into_inner) = joined;
     }
 
     pub(crate) fn has_left(&self) -> bool {
@@ -269,7 +275,8 @@ struct Inner {
     joined: RwLock<BTreeMap<String, Arc<Membership>>>,
     /// Where memberships are kept. Not set: in memory alone.
     dir: OnceLock<PathBuf>,
-    /// One change of the file at a time.
+    /// One change of the memberships and of their file at a time. No server is asked while it is
+    /// held: all of them would wait for the slowest.
     writing: Mutex<()>,
     /// The rooms this computer's agents sit in, as they are followed now.
     rooms: super::rooms::Bridge,
@@ -360,6 +367,7 @@ impl Orgs {
     pub(super) fn started_for(&self, joined: Joined) {
         let member = Membership {
             joined: RwLock::new(joined),
+            renewing: Mutex::default(),
             state: self.0.host.clone(),
             left: AtomicBool::new(false),
             trouble: Mutex::new(None),
@@ -462,6 +470,7 @@ impl Orgs {
         state.require_bundle();
         Arc::new(Membership {
             joined: RwLock::new(joined),
+            renewing: Mutex::default(),
             state,
             left: AtomicBool::new(false),
             trouble: Mutex::new(None),
@@ -490,6 +499,7 @@ impl Orgs {
 
     /// Joins an organization, or renews the sign-in to one that is joined.
     pub(crate) fn add(&self, mut joined: Joined) -> Result<Arc<Membership>, OrgRefusal> {
+        let one = held(&self.0.writing);
         self.may_join(&joined.org_id, &joined.url, &joined.org_public_key)?;
         let before = self.member(&joined.org_id);
         if let Some(before) = &before {
@@ -500,34 +510,34 @@ impl Orgs {
             }
         }
         let org_id = joined.org_id.clone();
-        self.keep(|file| {
+        self.keep(&one, |file| {
             file.orgs.insert(org_id.clone(), joined.clone());
         })?;
         if let Some(before) = before {
-            *before
-                .joined
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = joined;
+            before.joined_as(joined);
             before.look_now();
             return Ok(before);
         }
         let member = self.membership(joined);
         self.write().insert(org_id, member.clone());
+        drop(one);
         self.watch_policy(member.clone());
         Ok(member)
     }
 
     /// Leaves an organization: its sign-in and its policy are gone from this computer.
     pub(crate) fn remove(&self, org_id: &str) -> Result<Option<Arc<Membership>>, OrgRefusal> {
+        let one = held(&self.0.writing);
         let Some(member) = self.member(org_id) else {
             return Ok(None);
         };
-        self.keep(|file| {
+        self.keep(&one, |file| {
             file.orgs.remove(org_id);
         })?;
         member.left.store(true, Ordering::Release);
-        member.state.clear();
         self.write().remove(org_id);
+        drop(one);
+        member.state.clear();
         member.look_now();
         if let Some(folder) = self.folder(org_id) {
             let _ = fs::remove_file(folder.join(policy::KEPT));
@@ -537,45 +547,60 @@ impl Orgs {
 
     /// The way to an organization's server signed in as the member and not as the Host, with a
     /// sign-in that is still good. The new one is kept before it is used: the server takes the
-    /// old one once.
+    /// old one once. Only who needs this same sign-in waits while the server makes it.
     pub(crate) fn device(&self, member: &Membership) -> Result<Server, OrgRefusal> {
-        let _one = held(&self.0.writing);
-        let mut joined = member.joined();
-        let Some(device) = joined.device.clone() else {
-            return Err(OrgRefusal::new(
-                409,
-                "no_member_sign_in",
-                "This computer signs in to the organization as a Host alone, which may not do \
-                 this. Join it with an invitation to do it from here.",
-            ));
-        };
+        let _one = held(&member.renewing);
+        let joined = member.joined();
+        let device = joined.device.ok_or_else(no_member_sign_in)?;
         if device.expires_at_ms - now_ms() > RENEW_BEFORE_MS {
             return Ok(Server::new(&joined.url, &device.access_token));
         }
         let asked = serde_json::json!({ "refresh_token": device.refresh_token });
-        let answer = Server::new(&joined.url, "").post("/v1/auth/refresh", &asked)?;
-        let mut renewed =
-            DeviceSession::read(&answer).ok_or_else(|| OrgRefusal::unreadable(&joined.url))?;
-        renewed.device_id = renewed.device_id.or(device.device_id);
+        let answer = Server::new(&joined.url, "").post("/v1/auth/refresh", &asked);
+        let renewed = answer.and_then(|answer| {
+            let renewed = DeviceSession::read(&answer);
+            let mut renewed = renewed.ok_or_else(|| OrgRefusal::unreadable(&joined.url))?;
+            renewed.device_id = renewed.device_id.or(device.device_id);
+            Ok(renewed)
+        });
+        let now = self.renewed(member, &device.refresh_token, renewed)?;
+        Ok(Server::new(&joined.url, &now.access_token))
+    }
+
+    /// Keeps the sign-in a server made in exchange for `old`, and answers the one that counts:
+    /// where the organization was joined anew meanwhile that is the one it was joined with, also
+    /// where the server no longer took the old one, and where it was left there is none.
+    fn renewed(
+        &self,
+        member: &Membership,
+        old: &str,
+        renewed: Result<DeviceSession, OrgRefusal>,
+    ) -> Result<DeviceSession, OrgRefusal> {
+        let one = held(&self.0.writing);
+        let mut joined = member.joined();
+        if member.has_left() {
+            return Err(OrgRefusal::not_joined(&joined.org_id));
+        }
+        let now = joined.device.take().ok_or_else(no_member_sign_in)?;
+        if now.refresh_token != old {
+            return Ok(now);
+        }
+        let renewed = renewed?;
         joined.device = Some(renewed.clone());
-        let org_id = joined.org_id.clone();
-        self.keep_held(|file| {
-            file.orgs.insert(org_id, joined.clone());
+        self.keep(&one, |file| {
+            file.orgs.insert(joined.org_id.clone(), joined.clone());
         })?;
-        let url = joined.url.clone();
-        *member
-            .joined
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = joined;
-        Ok(Server::new(&url, &renewed.access_token))
+        member.joined_as(joined);
+        Ok(renewed)
     }
 
-    fn keep(&self, change: impl FnOnce(&mut File)) -> Result<(), OrgRefusal> {
-        let _one = held(&self.0.writing);
-        self.keep_held(change)
-    }
-
-    fn keep_held(&self, change: impl FnOnce(&mut File)) -> Result<(), OrgRefusal> {
+    /// Writes the file of the memberships with this change in it. Whoever asks for it holds
+    /// [`Inner::writing`], and until what is known here is changed too.
+    fn keep(
+        &self,
+        _one: &MutexGuard<'_, ()>,
+        change: impl FnOnce(&mut File),
+    ) -> Result<(), OrgRefusal> {
         let mut file = File {
             orgs: self
                 .members()
@@ -605,6 +630,15 @@ impl Orgs {
 }
 
 const MEMBERSHIPS: &str = "memberships.json";
+
+fn no_member_sign_in() -> OrgRefusal {
+    OrgRefusal::new(
+        409,
+        "no_member_sign_in",
+        "This computer signs in to the organization as a Host alone, which may not do this. Join \
+         it with an invitation to do it from here.",
+    )
+}
 
 impl DeviceSession {
     /// A member's sign-in out of what the server answered to a join or a renewal.

@@ -5,7 +5,10 @@ use axum::body::Bytes;
 use axum::http::Method;
 use serde_json::{Value, json};
 
+use super::Shared;
+use crate::bound_privacy::{OTHER_ORG, Reader};
 use crate::org::testing::{Host, OrgServer, Printed, done, settled, until};
+use crate::org::who::Asker;
 
 const HERS: &str = "agent-alice";
 const OWN: &str = "agent-own";
@@ -386,6 +389,28 @@ async fn an_artifact_goes_to_one_organization_and_never_from_one_into_another() 
         scene.org.artifact(&there).unwrap()["content"],
         "canary-alpha"
     );
+}
+
+#[tokio::test]
+async fn an_organizations_agent_shares_nothing_that_an_agent_of_the_owners_own_made() {
+    let scene = Scene::new("artifacts-not-theirs").await;
+    let own = scene.writes(OWN, "canary-own").await;
+    let hers = scene.writes(HERS, "Of the organization's.").await;
+    let refused = scene.artifact(HERS, &["share", &own, "--org", "org-alpha"]).await;
+    assert_ne!(refused.exit, 0, "{refused:?}");
+    // The guard at the door refused that. Past the door it is refused too.
+    let app = &scene.host.app;
+    let may = |by: &str, id: &str| {
+        let asker = Asker(Reader::agent(&scene.host.record(by)));
+        let may = Shared::find(app, id).unwrap().may(&asker, "org-alpha");
+        may.map_err(|why| (why.status, why.code))
+    };
+    let refused = Err((403, OTHER_ORG.to_string()));
+    assert_eq!((may(HERS, &own), may(OWN, &hers)), (refused.clone(), refused));
+    assert_eq!((may(HERS, &hers), may(OWN, &own)), (Ok(()), Ok(())));
+    let owner = Shared::find(app, &own).unwrap();
+    assert!(owner.may(&Asker(Reader::Owner), "org-alpha").is_ok());
+    assert!(!scene.org.knows("canary-own"));
 }
 
 #[tokio::test]

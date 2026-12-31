@@ -9,7 +9,7 @@ use clarp_org::{Heard, NotTaken, Quiet, Seat as Place, StoppedBy, Verified, veri
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use super::{Seat, ToAnswer, change, held, present, seats_in};
+use super::{Seat, ToAnswer, change, held, history, present, seats_in};
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
@@ -120,7 +120,7 @@ struct Opened {
 fn opened(server: &Server, room_id: &str, after: u64) -> Result<Opened, OrgRefusal> {
     Ok(Opened {
         room: room(server, room_id)?,
-        recent: until(server, room_id, after, SHOWN)?,
+        recent: history::last(server, room_id, Some(after), SHOWN)?,
         stream: Box::new(server.events(&format!("/v1/rooms/{room_id}/events"), Some(after))?),
     })
 }
@@ -130,78 +130,6 @@ pub(super) fn room(server: &Server, room_id: &str) -> Result<Option<Value>, OrgR
     let said = server.get("/v1/rooms")?;
     let rooms = said["rooms"].as_array().cloned().unwrap_or_default();
     Ok(rooms.into_iter().find(|room| room["room_id"] == room_id))
-}
-
-/// The most messages the server gives at once.
-const PAGE: u64 = 500;
-
-/// Every message of a room after `after`, oldest first.
-pub(super) fn since(
-    server: &Server,
-    room_id: &str,
-    mut after: u64,
-    most: usize,
-) -> Result<Vec<Value>, OrgRefusal> {
-    let mut messages: Vec<Value> = Vec::new();
-    loop {
-        let path = format!("/v1/rooms/{room_id}/history?after_seq={after}&limit={PAGE}");
-        let mut said = server.get(&path)?;
-        let page = match said["messages"].take() {
-            Value::Array(page) => page,
-            _ => return Err(OrgRefusal::unreadable(server.base())),
-        };
-        let last = page.last().and_then(|message| message["seq"].as_u64());
-        let full = page.len() as u64 >= PAGE;
-        messages.extend(page);
-        match last.filter(|last| *last > after && full && messages.len() < most) {
-            Some(last) => after = last,
-            None => {
-                messages.truncate(most);
-                return Ok(messages);
-            }
-        }
-    }
-}
-
-/// The last `most` messages of a room.
-pub(super) fn newest(
-    server: &Server,
-    room_id: &str,
-    most: usize,
-) -> Result<Vec<Value>, OrgRefusal> {
-    let mut messages = since(server, room_id, 0, usize::MAX)?;
-    let skipped = messages.len().saturating_sub(most);
-    Ok(messages.split_off(skipped))
-}
-
-/// One message of a room, by its id.
-pub(super) fn find(server: &Server, room_id: &str, id: &str) -> Result<Value, OrgRefusal> {
-    let messages = since(server, room_id, 0, usize::MAX)?;
-    let found = messages
-        .into_iter()
-        .rev()
-        .find(|message| message["id"] == id);
-    found.ok_or_else(|| {
-        let why = format!("There is no message {id} in this room.");
-        OrgRefusal::new(404, "message_not_found", why)
-    })
-}
-
-/// The last `most` messages of a room up to and with `upto`. Its server lists them from the
-/// oldest on, and numbers those of all its rooms together: so it is asked from a place shortly
-/// before, and from further back until there are enough.
-fn until(server: &Server, room_id: &str, upto: u64, most: usize) -> Result<Vec<Value>, OrgRefusal> {
-    let mut back = PAGE;
-    loop {
-        let from = upto.saturating_sub(back);
-        let mut found = since(server, room_id, from, usize::MAX)?;
-        found.retain(|message| message["seq"].as_u64().is_some_and(|seq| seq <= upto));
-        if found.len() >= most || from == 0 {
-            let skipped = found.len().saturating_sub(most);
-            return Ok(found.split_off(skipped));
-        }
-        back = back.saturating_mul(8);
-    }
 }
 
 impl Hearing {
@@ -385,7 +313,13 @@ impl Hearing {
                     before: self.recent.clone(),
                     hop,
                 };
-                turns.add(app, &key, turn);
+                let Some(left_out) = turns.add(app, &key, turn).left_out() else {
+                    return true;
+                };
+                // Without the message's own name: however many there are, they are one entry.
+                let mut entry = Entry::by_hand("too_many", &seat.room_id, left_out);
+                entry.from = clarp_org::who(message);
+                audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
                 return true;
             }
             Heard::Stop => {
