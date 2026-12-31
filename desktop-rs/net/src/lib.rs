@@ -12,6 +12,7 @@ pub use api::{HostRefusal, HostUpdateStart, HostUpdateStatus, OwnHost, connector
 pub mod credentials;
 pub mod device;
 pub mod live_transcribe;
+mod media;
 pub mod org;
 mod org_access;
 pub mod org_console;
@@ -30,6 +31,7 @@ pub mod terminal;
 pub mod uploads;
 
 pub use api::{Upload, ApiClient, ApiReply, MediaRange, MediaReadError, MEDIA_READ_TIMEOUT, CLIENT_HEADER, ReplyScope, TRAFFIC_ROUTES, Traffic, client_header, descriptor_exhausted};
+pub use media::MediaClient;
 pub use sse::{HEALTHY_STREAM_UPTIME, SseClient, SseSignal, should_reset_backoff};
 
 pub const USER_AGENT: &str = "ClarpNativeDesktop/0.1";

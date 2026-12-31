@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::control::bindings::*;
 use clarp_core::tr;
 use clarp_net::org::OrgHttpClient;
+use clarp_net::org_media::OrgMediaError;
 use slint::ComponentHandle;
 
 use super::{STATE, current_client, set_busy, set_error, set_status, workspace};
@@ -47,13 +48,13 @@ pub(super) fn show(window: &AppWindow, media_id: Option<&str>) {
 
 /// What a file is, and its picture with at most `side` on the longest side.
 pub(super) async fn read(client: &OrgHttpClient, media_id: &str, side: u32) -> Result<(String, Option<Pixels>), String> {
-    let found = client.media(media_id).await?;
+    let found = client.media(media_id).await.map_err(OrgMediaError::sentence)?;
     let named = describe(&found.content_type, found.size);
     // A drawing made of shapes can name files of its own, so it is only saved.
     if !found.content_type.starts_with("image/") || found.content_type == "image/svg+xml" {
         return Ok((named, None));
     }
-    let bytes = found.bytes().await?;
+    let bytes = found.bytes().await.map_err(OrgMediaError::sentence)?;
     let decoded = tokio::task::spawn_blocking(move || pictures::decode_bytes(&bytes, side)).await;
     let picture = match decoded {
         Ok(Ok(pixels)) => Some(pixels),
@@ -112,9 +113,9 @@ fn file_name(title: &str, content_type: &str) -> String {
 }
 
 async fn save(client: &OrgHttpClient, media_id: &str, title: &str) -> Result<String, String> {
-    let file = client.media(media_id).await?;
+    let file = client.media(media_id).await.map_err(OrgMediaError::sentence)?;
     let name = file_name(title, &file.content_type);
-    let bytes = file.bytes().await?;
+    let bytes = file.bytes().await.map_err(OrgMediaError::sentence)?;
     let saved = tokio::task::spawn_blocking(move || crate::artifacts_view::save_new_file(&name, &bytes)).await;
     saved.unwrap_or_else(|error| Err(error.to_string()))
 }

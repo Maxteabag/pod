@@ -115,7 +115,8 @@ impl ApiClient {
     }
 }
 
-async fn read_part(
+/// The bytes `start..=last` of a file out of the answer to a request for them.
+pub(crate) async fn read_part(
     mut response: reqwest::Response, start: u64, last: u64, started: Instant, expected: Option<&str>,
 ) -> Result<MediaRange, MediaReadError> {
     let status = response.status();
@@ -225,7 +226,7 @@ fn identity(headers: &reqwest::header::HeaderMap) -> Result<Option<String>, Medi
     Ok(None)
 }
 
-fn strong_etag(tag: &str) -> bool {
+pub(crate) fn strong_etag(tag: &str) -> bool {
     tag.len() >= 2 && tag.starts_with('"') && tag.ends_with('"')
         && tag.as_bytes()[1..tag.len() - 1].iter().all(|c| c.is_ascii_graphic() && *c != b'"')
 }

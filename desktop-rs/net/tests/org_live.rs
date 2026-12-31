@@ -1,126 +1,19 @@
 //! Two organizations on loopback ports at the same time: their sessions, their
 //! event streams and their files never meet.
+mod common;
+
 use clarp_core::org_client::{OrgConnection, OrgEvent};
 use clarp_net::credentials::Backend;
 use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal, Watch};
 use clarp_net::org_credentials;
-use clarp_net::org_media::MAX_MEDIA_BYTES;
+use clarp_net::org_media::{MAX_MEDIA_BYTES, OrgMediaError};
+use common::{Org, Reply, hex};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinHandle;
-
-#[derive(Clone, Debug)]
-struct Request {
-    line: String,
-    headers: BTreeMap<String, String>,
-}
-
-struct Reply {
-    status: u16,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
-    /// Leave the length out, as a server that streams does.
-    unsized_body: bool,
-    /// Say nothing more, and leave the connection as it is.
-    falls_silent: bool,
-}
-
-impl Reply {
-    fn new(status: u16, content_type: &str, body: impl Into<Vec<u8>>) -> Self {
-        Self {
-            status,
-            headers: vec![("Content-Type".into(), content_type.into())],
-            body: body.into(),
-            unsized_body: false,
-            falls_silent: false,
-        }
-    }
-
-    fn json(body: Value) -> Self {
-        Self::new(200, "application/json", body.to_string())
-    }
-
-    fn header(mut self, name: &str, value: &str) -> Self {
-        self.headers.push((name.into(), value.into()));
-        self
-    }
-
-    fn stream(text: impl Into<Vec<u8>>) -> Self {
-        Self { unsized_body: true, ..Self::new(200, "text/event-stream", text) }
-    }
-
-    fn events(events: &[(&str, &str, Value)]) -> Self {
-        let blocks = events.iter().map(|(id, event, data)| format!("id: {id}\nevent: {event}\ndata: {data}\n\n"));
-        Self::stream(blocks.collect::<String>())
-    }
-}
-
-struct Org {
-    base: String,
-    seen: Arc<Mutex<Vec<Request>>>,
-}
-
-impl Org {
-    /// `answer` gets each request and how many came before it.
-    async fn start(answer: impl Fn(&Request, usize) -> Reply + Send + Sync + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let seen: Arc<Mutex<Vec<Request>>> = Arc::default();
-        let (record, answer) = (seen.clone(), Arc::new(answer));
-        tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                let (record, answer) = (record.clone(), answer.clone());
-                tokio::spawn(async move {
-                    let mut stream = BufReader::new(socket);
-                    let mut line = String::new();
-                    if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
-                        return;
-                    }
-                    let mut request = Request { line: line.trim().into(), headers: BTreeMap::new() };
-                    loop {
-                        line.clear();
-                        if stream.read_line(&mut line).await.unwrap_or(0) == 0 || line == "\r\n" {
-                            break;
-                        }
-                        let (name, value) = line.trim().split_once(':').unwrap();
-                        request.headers.insert(name.to_lowercase(), value.trim().into());
-                    }
-                    let before = {
-                        let mut all = record.lock().unwrap();
-                        all.push(request.clone());
-                        all.len() - 1
-                    };
-                    let reply = answer(&request, before);
-                    let mut head = format!("HTTP/1.1 {} test\r\nConnection: close\r\n", reply.status);
-                    for (name, value) in &reply.headers {
-                        head += &format!("{name}: {value}\r\n");
-                    }
-                    if !reply.unsized_body && !reply.headers.iter().any(|(name, _)| name == "Content-Length") {
-                        head += &format!("Content-Length: {}\r\n", reply.body.len());
-                    }
-                    let socket = stream.get_mut();
-                    let _ = socket.write_all(format!("{head}\r\n").as_bytes()).await;
-                    let _ = socket.write_all(&reply.body).await;
-                    if reply.falls_silent {
-                        std::future::pending::<()>().await;
-                    }
-                    let _ = socket.shutdown().await;
-                });
-            }
-        });
-        Self { base, seen }
-    }
-
-    fn header(&self, name: &str) -> Vec<Option<String>> {
-        self.seen.lock().unwrap().iter().map(|r| r.headers.get(name).cloned()).collect()
-    }
-}
 
 /// An organization with one room and one artifact, open to one session only.
 async fn workspace(org: &'static str, token: &'static str) -> Org {
@@ -478,10 +371,6 @@ async fn only_the_members_own_access_is_renewed() {
     assert_eq!(sent, [Some("Bearer scim-alice".to_owned()), None, None]);
 }
 
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
-
 #[tokio::test]
 async fn a_file_arrives_whole_or_not_at_all() {
     let bytes: Vec<u8> = (0..70_000u32).map(|n| (n % 251) as u8).collect();
@@ -514,11 +403,13 @@ async fn a_file_arrives_whole_or_not_at_all() {
     // shared. It is refused before its bytes are read, and not as a problem
     // with the connection.
     for id in ["untagged", "vague"] {
-        let refused = client.media(id).await.err().expect(id);
-        assert!(refused.contains("can’t check"), "{id}: {refused}");
+        let refused = client.media(id).await.err();
+        assert_eq!(refused, Some(OrgMediaError::Unproven), "{id}");
+        assert!(refused.unwrap().sentence().contains("can’t check"));
     }
-    for id in ["damaged", "announced", "endless", "short"] {
-        assert!(client.media(id).await.unwrap().bytes().await.is_err(), "{id}");
+    let (gap, large) = (OrgMediaError::Incomplete, OrgMediaError::TooLarge);
+    for (id, why) in [("damaged", gap), ("announced", large), ("endless", large), ("short", gap)] {
+        assert_eq!(client.media(id).await.unwrap().bytes().await, Err(why), "{id}");
     }
     assert!(org.header("authorization").iter().all(|sent| sent.as_deref() == Some("Bearer access-alice")));
 }

@@ -1,0 +1,308 @@
+//! A player or a viewer takes a file of an organization the way it takes one
+//! of a Host: in the parts it asks for, and without holding the sign-in.
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use clarp_core::org_client::OrgAbilities;
+use clarp_net::org::OrgHttpClient;
+use clarp_net::{MediaClient, MediaRange, MediaReadError};
+use common::{Org, Reply, Request, hex};
+use tokio::sync::Semaphore;
+
+const FILE: &str = "/v1/media/med_1";
+
+fn recording(long: u32) -> Vec<u8> {
+    (0..long).map(|n| (n % 251) as u8).collect()
+}
+
+fn tag_of(file: &[u8]) -> String {
+    format!("\"{}\"", hex(file))
+}
+
+/// What an organization answers that sends parts of a file. It says that the
+/// file may be kept for good, as it never changes.
+fn part(request: &Request, file: &[u8], tag: &str) -> Reply {
+    let known = request.headers.get("if-range").is_none_or(|known| known == tag);
+    let asked = request.headers.get("range").filter(|_| known).map(|range| {
+        let (first, last) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
+        (first.parse::<usize>().unwrap(), last.parse::<usize>().unwrap())
+    });
+    let long = file.len();
+    let reply = match asked {
+        Some((first, _)) if first >= long => Reply::new(416, "application/json", "{}").header("Content-Range", &format!("bytes */{long}")),
+        Some((first, last)) => {
+            let last = last.min(long - 1);
+            Reply::new(206, "audio/mpeg", &file[first..=last]).header("Content-Range", &format!("bytes {first}-{last}/{long}"))
+        }
+        None => Reply::new(200, "audio/mpeg", file),
+    };
+    reply.header("ETag", tag).header("Cache-Control", "private, max-age=31536000, immutable")
+}
+
+/// An organization with one file.
+async fn with_file(file: &[u8]) -> Org {
+    let (file, tag) = (file.to_owned(), tag_of(file));
+    Org::start(move |request, _| {
+        assert_eq!(request.line, format!("GET {FILE} HTTP/1.1"));
+        part(request, &file, &tag)
+    })
+    .await
+}
+
+fn abilities(parts: bool) -> OrgAbilities {
+    OrgAbilities { artifact_refs: parts, ..OrgAbilities::default() }
+}
+
+/// What alice's players read from.
+fn alices(org: &Org, parts: bool) -> MediaClient {
+    MediaClient::of_organization(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
+}
+
+async fn read(media: &MediaClient, start: u64, long: u64, known: Option<&str>) -> Result<MediaRange, MediaReadError> {
+    media.playback_range(media.media_generation(), FILE, start, long, known).await
+}
+
+fn asked(org: &Org) -> usize {
+    org.seen.lock().unwrap().len()
+}
+
+fn rejected(answer: Result<MediaRange, MediaReadError>) -> bool {
+    matches!(answer, Err(MediaReadError::Rejected(_)))
+}
+
+#[tokio::test]
+async fn a_player_gets_the_parts_it_asks_for() {
+    let file = recording(300_000);
+    let org = with_file(&file).await;
+    let media = alices(&org, true);
+    let first = read(&media, 0, 1000, None).await.unwrap();
+    assert_eq!((first.start, first.total, first.content_type.as_deref()), (0, Some(300_000), Some("audio/mpeg")));
+    assert!(first.bytes == file[..1000]);
+    let tag = first.validator.clone().unwrap();
+    assert_eq!(tag, tag_of(&file));
+    // On in the same file, elsewhere in it, and past its end.
+    let mut parts = vec![first];
+    for (start, long) in [(1000, 1000), (250_000, 4096), (299_999, 10), (300_000, 10)] {
+        let part = read(&media, start, long, Some(&tag)).await.unwrap();
+        let end = file.len().min((start + long) as usize);
+        assert!(part.start == start && part.bytes == file[start as usize..end], "{start}");
+        parts.push(part);
+    }
+    assert!(parts.iter().all(|part| !part.disk), "what somebody shared is never put away on this computer's disk");
+    let ranges = ["0-999", "1000-1999", "250000-254095", "299999-300008", "300000-300009"];
+    assert_eq!(org.header("range"), ranges.map(|range| Some(format!("bytes={range}"))));
+    assert_eq!(org.header("if-range"), [None, Some(tag.clone()), Some(tag.clone()), Some(tag.clone()), Some(tag)]);
+    assert!(org.header("authorization").iter().all(|sent| sent.as_deref() == Some("Bearer access-alice")));
+}
+
+/// Access lasts an hour, and a podcast may take longer.
+#[tokio::test]
+async fn a_player_goes_on_when_its_access_ran_out() {
+    let file = recording(5000);
+    let (sent, tag) = (file.clone(), tag_of(&file));
+    let org = Org::start(move |request, before| {
+        let counts = if before == 0 { "Bearer access-alice" } else { "Bearer access-new" };
+        if request.headers["authorization"] != counts {
+            return Reply::new(401, "application/json", "{}");
+        }
+        part(request, &sent, &tag)
+    })
+    .await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").renewing(Arc::new(|_| Box::pin(async { Ok("access-new".to_owned()) })));
+    let media = MediaClient::of_organization(client, &abilities(true), || panic!("nothing was refused for good"));
+    let first = read(&media, 0, 1000, None).await.unwrap();
+    let next = read(&media, 1000, 1000, first.validator.as_deref()).await.unwrap();
+    assert!(next.bytes == file[1000..2000]);
+    let sent = ["Bearer access-alice", "Bearer access-alice", "Bearer access-new"];
+    assert_eq!(org.header("authorization"), sent.map(|access| Some(access.to_owned())));
+}
+
+/// An older organization sends a file from its start whatever is asked. It is
+/// fetched once, whole, and only used when it is the one that was shared.
+#[tokio::test]
+async fn a_file_that_comes_only_whole_is_fetched_once() {
+    let file = recording(300_000);
+    let (sent, tag) = (file.clone(), tag_of(&file));
+    let org = Org::start(move |request, _| {
+        assert!(!request.headers.contains_key("range"));
+        Reply::new(200, "audio/mpeg", sent.clone()).header("ETag", &tag)
+    })
+    .await;
+    let media = alices(&org, false);
+    // A player reads its start and its end at the same time.
+    let (start, end) = tokio::join!(read(&media, 0, 1000, None), read(&media, 299_000, 5000, None));
+    let (start, end) = (start.unwrap(), end.unwrap());
+    assert!(start.bytes == file[..1000] && end.bytes == file[299_000..]);
+    assert_eq!((start.total, start.content_type.as_deref()), (Some(300_000), Some("audio/mpeg")));
+    let tag = start.validator.clone().unwrap();
+    assert!(read(&media, 100_000, 10, Some(&tag)).await.unwrap().bytes == file[100_000..100_010]);
+    assert!(read(&media, 300_000, 10, Some(&tag)).await.unwrap().bytes.is_empty());
+    assert!(rejected(read(&media, 0, 10, Some("\"another\"")).await));
+    assert!(!start.disk && !end.disk);
+    assert_eq!((asked(&org), media.arriving(FILE)), (1, None));
+}
+
+#[tokio::test]
+async fn how_much_of_a_whole_file_is_here_is_told() {
+    let file = recording(1000);
+    let tag = tag_of(&file);
+    let org = Org::start(move |_, _| {
+        let half = Reply::new(200, "audio/mpeg", &file[..500]).header("ETag", &tag).header("Content-Length", "1000");
+        Reply { falls_silent: true, ..half }
+    })
+    .await;
+    let media = alices(&org, false);
+    assert_eq!(media.arriving(FILE), None);
+    let player = tokio::spawn({
+        let media = media.clone();
+        async move { read(&media, 0, 10, None).await }
+    });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while media.arriving(FILE) != Some(0.5) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("half of it is here");
+    // Whoever waited for it has gone.
+    player.abort();
+    let _ = player.await;
+    assert_eq!(media.arriving(FILE), None);
+}
+
+/// Without the checksum nobody can say that it is the file that was shared.
+#[tokio::test]
+async fn a_file_that_cannot_be_checked_is_not_played() {
+    let file = recording(1000);
+    for tag in [None, Some("\"revision:7\"".to_owned()), Some(format!("\"{}\"", "0".repeat(64)))] {
+        let (sent, given) = (file.clone(), tag.clone());
+        let org = Org::start(move |request, _| {
+            let reply = part(request, &sent, given.as_deref().unwrap_or("\"\""));
+            Reply { headers: reply.headers.into_iter().filter(|(name, _)| given.is_some() || name != "ETag").collect(), ..reply }
+        })
+        .await;
+        assert!(read(&alices(&org, false), 0, 10, None).await.is_err(), "whole, {tag:?}");
+        // A part says what file it is of. Whether it is, only the whole shows.
+        let says = tag.as_ref().is_some_and(|tag| tag.len() == 66);
+        assert_eq!(read(&alices(&org, true), 0, 10, None).await.is_ok(), says, "a part, {tag:?}");
+    }
+}
+
+#[tokio::test]
+async fn another_file_is_never_put_into_the_middle_of_this_one() {
+    let (one, other) = (recording(5000), vec![7; 5000]);
+    let (tag, tags) = (tag_of(&one), [tag_of(&one), tag_of(&other)]);
+    let org = Org::start(move |request, before| part(request, [&one, &other][before.min(1)], &tags[before.min(1)])).await;
+    let media = alices(&org, true);
+    read(&media, 0, 1000, None).await.unwrap();
+    assert!(rejected(read(&media, 1000, 1000, Some(&tag)).await));
+}
+
+#[tokio::test]
+async fn only_the_organizations_own_files_are_asked_for() {
+    let org = Org::start(|request, _| panic!("{}", request.line)).await;
+    let elsewhere = Org::start(|request, _| panic!("{}", request.line)).await;
+    let here = org.base.clone();
+    let addresses = [
+        "/media/med_1".to_owned(),
+        "/v1/media/".to_owned(),
+        "/v1/media/../artifacts/art_1".to_owned(),
+        "/v1/media/med_1?download=1".to_owned(),
+        "/v1/media/med%2F1".to_owned(),
+        "/v1/artifacts/art_1".to_owned(),
+        format!("{here}/v1/media/med_1"),
+        format!("{}/v1/media/med_1", elsewhere.base),
+        format!("//{}/v1/media/med_1", elsewhere.base.trim_start_matches("http://")),
+    ];
+    for parts in [true, false] {
+        let media = alices(&org, parts);
+        for address in &addresses {
+            let answer = media.playback_range(media.media_generation(), address, 0, 10, None).await;
+            assert!(rejected(answer), "{address}");
+        }
+    }
+    assert_eq!((asked(&org), asked(&elsewhere)), (0, 0));
+}
+
+/// Somebody took it back while it was playing.
+#[tokio::test]
+async fn nothing_is_read_after_it_was_taken_back() {
+    for parts in [true, false] {
+        let file = recording(5000);
+        let (sent, tag, gate) = (file.clone(), tag_of(&file), Arc::new(Semaphore::new(0)));
+        let held = gate.clone();
+        let org = Org::start(move |request, before| {
+            let waits = before > 0 || !parts;
+            Reply { held_by: waits.then(|| held.clone()), ..part(request, &sent, &tag) }
+        })
+        .await;
+        let media = alices(&org, parts);
+        let (number, owner) = (media.media_generation(), media.media_owner());
+        if parts {
+            read(&media, 0, 1000, None).await.unwrap();
+        }
+        let before = asked(&org);
+        let under_way = tokio::spawn({
+            let media = media.clone();
+            async move { media.playback_range(number, FILE, 1000, 1000, None).await }
+        });
+        while asked(&org) == before {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        media.retire_media();
+        gate.add_permits(1);
+        assert!(rejected(under_way.await.unwrap()), "what was on its way is dropped");
+        assert_ne!(media.media_generation(), number);
+        assert!(rejected(media.playback_range(number, FILE, 0, 10, None).await));
+        assert!(rejected(read(&media, 0, 10, None).await), "it is over for good");
+        assert_eq!(asked(&org), before + 1);
+        drop(media);
+        assert!(owner.upgrade().is_none(), "nothing holds on to it");
+    }
+}
+
+/// The app then reads the artifact again, which says what happened to it.
+#[tokio::test]
+async fn a_file_this_person_may_not_read_is_told() {
+    for (status, told) in [(403, 1), (404, 1), (500, 0), (503, 0)] {
+        for parts in [true, false] {
+            let org = Org::start(move |_, _| Reply::new(status, "application/json", r#"{"error":"forbidden"}"#)).await;
+            let count = Arc::new(AtomicUsize::new(0));
+            let counted = count.clone();
+            let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+            let media = MediaClient::of_organization(client, &abilities(parts), move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+            });
+            let answer = read(&media, 0, 10, None).await;
+            // What passes by itself may be asked for once more.
+            assert_eq!(matches!(answer, Err(MediaReadError::Interrupted(_))), status == 503, "{status} {parts}");
+            assert_eq!((rejected(answer), count.load(Ordering::SeqCst)), (status != 503, told), "{status} {parts}");
+        }
+    }
+}
+
+/// A server that is gone is not a refusal: the player may try once more.
+#[tokio::test]
+async fn an_organization_that_is_away_can_be_asked_again() {
+    let org = with_file(b"").await;
+    let away = Org { base: "http://127.0.0.1:1".into(), seen: org.seen.clone() };
+    for parts in [true, false] {
+        assert!(matches!(read(&alices(&away, parts), 0, 10, None).await, Err(MediaReadError::Interrupted(_))));
+    }
+}
+
+/// What it says of its size counts, and so does what the organization allows.
+#[tokio::test]
+async fn a_whole_file_may_be_as_large_as_the_organization_allows() {
+    let file = recording(3000);
+    let (sent, tag) = (file.clone(), tag_of(&file));
+    let org = Org::start(move |_, _| Reply::new(200, "audio/mpeg", sent.clone()).header("ETag", &tag)).await;
+    for (most, taken) in [(2999, false), (3000, true)] {
+        let allowed = OrgAbilities { media_bytes: Some(most), ..abilities(false) };
+        let media = MediaClient::of_organization(OrgHttpClient::new(org.base.clone(), "access-alice"), &allowed, || {});
+        assert_eq!(read(&media, 0, 10, None).await.is_ok(), taken, "{most}");
+    }
+}

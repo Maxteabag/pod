@@ -31,6 +31,7 @@ mod own_host;
 pub use own_host::{HostRefusal, OwnHost};
 mod portrait_pressure;
 pub use media_range::{MediaRange, MediaReadError};
+pub(crate) use media_range::{MAX_PART, read_part, strong_etag};
 pub use portrait_pressure::descriptor_exhausted;
 
 const JSON_ACCEPT: &str = "application/json";
