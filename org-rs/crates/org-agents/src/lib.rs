@@ -103,6 +103,16 @@ fn dlp_rules() -> &'static [DlpRule] {
                 r"\bpod_(?:at|rt|ht|rtk|gw|scim|boot|enr)_[A-Za-z0-9_-]{8,}",
                 "[REDACTED:POD_TOKEN]",
             ),
+            // An invitation, as a link into the app and as the page that opens it there. The code
+            // stands behind the `#` of that one.
+            (
+                r"\b(?:pod|clarp)://org-join\?[^\s\x22'`<>)]+",
+                "[REDACTED:INVITATION]",
+            ),
+            (
+                r"(?i)\bhttps?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+",
+                "[REDACTED:INVITATION]",
+            ),
             (r"\bxox[baprs]-[A-Za-z0-9-]{8,}\b", "[REDACTED:SLACK_TOKEN]"),
             (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED:AWS_KEY]"),
             (
@@ -519,6 +529,28 @@ mod tests {
             assert_eq!((text.as_str(), count), ("use [REDACTED:POD_TOKEN] here", 1));
         }
         assert_eq!(scrub_text("run pod_at_once").1, 0);
+    }
+
+    /// Whoever reads an invitation that nobody has used yet can use it.
+    #[test]
+    fn takes_out_an_invitation_in_every_form_it_has() {
+        for link in [
+            "pod://org-join?org_id=org-alpha&code=abcdef",
+            "clarp://org-join?code=abcdef",
+            "https://org.example.test/join#org_id=org-alpha&code=abcdef",
+            "https://org.example.test:8443/join#org_id=org-alpha&amp;code=abcdef",
+        ] {
+            let text = format!("Come in: [here]({link}) or <{link}>.");
+            let left = "Come in: [here]([REDACTED:INVITATION]) or <[REDACTED:INVITATION]>.";
+            assert_eq!(scrub_text(&text), (left.to_string(), 2), "{link}");
+        }
+        // A page that is merely called like it invites nobody.
+        for plain in [
+            "https://org.example.test/join",
+            "https://org.example.test/join#about",
+        ] {
+            assert_eq!(scrub_text(plain), (plain.to_string(), 0));
+        }
     }
 
     #[tokio::test]
