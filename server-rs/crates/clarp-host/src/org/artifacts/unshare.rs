@@ -60,6 +60,12 @@ pub(super) async fn ended(
     let mut said = by_hand::said(id, &settled);
     if let Some(link) = &settled.link {
         app.org.desk().changed(id);
+        if !matches!(link.state, State::Stopping { .. } | State::Beginning(_)) {
+            let why = "It is still shared: while it was being ended it was opened again, from \
+                       another device or in another app. End it once more if it is to be shared \
+                       no more.";
+            return Err(OrgRefusal::new(409, "shared_again", why));
+        }
         if link.is_shared() {
             said["note"] = json!(format!(
                 "Still shared. Will stop when {} can be reached.",
@@ -93,7 +99,7 @@ impl Work {
         let state = match &before.state {
             // There is nobody to end it for: this member cannot read it there any more.
             State::Revoked => {
-                self.keep(None)?;
+                self.relink(|_| None)?;
                 return Ok(Settled::default());
             }
             State::Stopping { private } => State::Stopping { private: *private },
@@ -107,11 +113,13 @@ impl Work {
                 State::Stopping { private: false }
             }
         };
-        self.keep(Some(&OrgLink {
-            state,
-            failed: None,
-            ..before.clone()
-        }))?;
+        self.relink(|now| {
+            Some(OrgLink {
+                state: state.clone(),
+                failed: None,
+                ..now.link.clone()
+            })
+        })?;
         let why = match self.settle(Asking::Leaving) {
             Ok(settled) => return Ok(settled),
             Err(why) => why,
@@ -137,19 +145,20 @@ impl Work {
 
     /// It is shared as `before`, with what was taken from there since.
     fn stays(&self, before: &OrgLink) -> Result<(), OrgRefusal> {
-        let Some(now) = self.now()? else {
-            return Ok(());
-        };
-        let mut link = now.link.clone();
-        link.failed = None;
-        let at_it = now.link.revision == before.revision;
-        if at_it && before.state != State::Live {
-            link.state = before.state.clone();
-        } else {
-            let since = now.is_changed().then(|| now.author().to_string());
-            link.accepted(now.link.revision, since.as_deref(), self.clock());
-        }
-        self.keep(Some(&link))
+        self.relink(|now| {
+            let mut link = OrgLink {
+                failed: None,
+                ..now.link.clone()
+            };
+            let at_it = now.link.revision == before.revision;
+            if at_it && before.state != State::Live {
+                link.state = before.state.clone();
+            } else {
+                let since = now.is_changed().then(|| now.author().to_string());
+                link.accepted(now.link.revision, since.as_deref(), self.clock());
+            }
+            Some(link)
+        })
     }
 
     /// One step on the way to its being shared no more.
@@ -184,8 +193,8 @@ impl Work {
                 let mut link = now.link.clone();
                 let since = now.is_changed().then(|| now.author().to_string());
                 link.accepted(latest, since.as_deref(), self.clock());
-                self.keep(Some(&link))?;
-                return Ok(Step::Done);
+                self.keep(now, Some(&link))?;
+                return Ok(Step::Again);
             }
         }
         let path = format!("/v1/artifacts/{}", now.link.org_artifact_id);
@@ -212,7 +221,7 @@ impl Work {
                     failed: None,
                     ..now.link.clone()
                 };
-                self.keep(Some(&link))?;
+                self.keep(now, Some(&link))?;
                 return Ok(Step::Again);
             }
             let asked = json!({
@@ -237,7 +246,7 @@ impl Work {
     fn is_over(&self, now: &Now, there: &There) -> Result<Step, OrgRefusal> {
         there.files.forget(&now.link.org_artifact_id)?;
         there.org.shelf.forget(&now.link.org_artifact_id);
-        self.keep(None)?;
+        self.keep(now, None)?;
         Ok(Step::Again)
     }
 
@@ -318,8 +327,8 @@ impl Work {
                 if here && !known {
                     let taken = self.takes_file(there, &own, &media_id, &mut link);
                     // What is here already is not kept once more when it goes on.
-                    if taken.is_err() && link.files != now.link.files {
-                        self.keep(Some(&link))?;
+                    if taken.is_err() {
+                        self.has_files(&link)?;
                     }
                     taken?;
                 }

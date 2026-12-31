@@ -19,7 +19,7 @@ impl Work {
     pub(super) fn begin(&self, now: &Now, begun: &Begun) -> Result<Step, OrgRefusal> {
         match &begun.sent {
             None if begun.ends => {
-                self.keep(None)?;
+                self.keep(now, None)?;
                 Ok(Step::Again)
             }
             None => self
@@ -47,7 +47,7 @@ impl Work {
                             state,
                             ..now.link.clone()
                         };
-                        self.keep(Some(&link))?;
+                        self.keep(now, Some(&link))?;
                         Ok(Step::Again)
                     }
                 }
@@ -58,7 +58,7 @@ impl Work {
     /// What was refused for good is not shared, and does not say that it were on its way.
     fn never_shared(&self, why: &OrgRefusal) {
         if !why.passing()
-            && let Err(why) = self.keep(None)
+            && let Err(why) = self.relink(|_| None)
         {
             eprintln!("clarp-host: a link that came to nothing could not be taken away: {why}");
         }
@@ -92,7 +92,8 @@ impl Work {
                 .map(str::to_owned),
             known: self.mine(&there, &begun)?.into_iter().collect(),
         };
-        // From here on it may be there, whatever happens to this computer.
+        // From here on it may be there, whatever happens to this computer. Where somebody wrote
+        // something else meanwhile, that is what is sent.
         let begun = Begun {
             sent: Some(sent),
             ..begun
@@ -102,7 +103,9 @@ impl Work {
             taken_out: out.taken_out,
             ..link
         };
-        self.keep(Some(&link))?;
+        if !self.keep(now, Some(&link))? {
+            return Ok(Step::Again);
+        }
         fields.extend(self.asked(now, &there, &begun));
         let made = there.server.post("/v1/artifacts", &Value::Object(fields))?;
         self.made(now, &there, &link, &made, now.number)
@@ -148,16 +151,10 @@ impl Work {
         let by = self.by_me(there, &link, revision, &author);
         self.accepted(number, by, &link, link.taken_out.clone())?;
         there.org.shelf.is_at(&link.org_artifact_id, made);
-        let ends = matches!(&sent.state, State::Beginning(begun) if begun.ends);
-        if let Some(now) = self.now()?.filter(|_| ends) {
-            let link = OrgLink {
-                state: State::Stopping { private: false },
-                ..now.link
-            };
-            self.keep(Some(&link))?;
-            return Ok(Step::Again);
-        }
-        Ok(Step::Sent)
+        Ok(match &sent.state {
+            State::Beginning(begun) if begun.ends => Step::Again,
+            _ => Step::Sent,
+        })
     }
 
     /// The artifacts this member has there, by their ids.

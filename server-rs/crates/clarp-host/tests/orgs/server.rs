@@ -473,6 +473,12 @@ impl OrgServer {
         self.state().then_held = Some(held.to_owned());
     }
 
+    /// Answers what waits, and has every request like this one wait from then on.
+    pub fn holds_instead(&self, path: &str) {
+        self.holds(path);
+        self.told();
+    }
+
     /// Answers what waits, and holds nothing back any more.
     pub fn lets_through(&self) {
         self.state().held = None;

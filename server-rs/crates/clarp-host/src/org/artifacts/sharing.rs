@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use clarp_org::OrgLink;
 use serde_json::{Map, Value, json};
 
 use super::cards::{self, About};
@@ -123,12 +124,12 @@ pub(super) async fn written(
 
 impl Work {
     fn shared_as(&self, sharing_revision: u64) -> Result<(), OrgRefusal> {
-        let Some(now) = self.now()? else {
-            return Ok(());
-        };
-        let mut link = now.link;
-        link.sharing_revision = sharing_revision;
-        self.keep(Some(&link))
+        self.relink(|now| {
+            Some(OrgLink {
+                sharing_revision,
+                ..now.link.clone()
+            })
+        })
     }
 }
 

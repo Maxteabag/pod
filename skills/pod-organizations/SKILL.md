@@ -213,8 +213,9 @@ pod-admin org artifact unshare ARTIFACT_ID               # 347
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
 for them (`asked`) that names everybody it is about. `unshare` saves the whole history here, closes
 it to everybody else and then removes it there. `stopping` means that it is **still shared** until
-the organization's server can be reached: tell the user that, and not that it is done. What somebody
-has read or saved before cannot be taken back.
+the organization's server can be reached, and `shared_again` that it was opened again meanwhile from
+another device and stays shared: tell the user that, and not that it is done. What somebody has read
+or saved before cannot be taken back.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the

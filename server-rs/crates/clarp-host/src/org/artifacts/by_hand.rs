@@ -5,11 +5,12 @@
 //! itself once the organization's server answers.
 
 use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT, REVISION_NOT_FOUND};
+use clarp_kernel::artifacts::shared::Linked;
 use clarp_org::{Begun, LinkState as State, OrgLink};
 use serde_json::{Map, Value, json};
 
 use super::routes::{for_whom, may_put_there};
-use super::settle::{Asking, Now, Settled, Work, named_as_agent};
+use super::settle::{Asking, Now, Settled, Work, named_as_agent, written};
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
@@ -97,16 +98,19 @@ pub(crate) async fn change(
     let push = push.unwrap_or(auto_push != Some(false) || asking != Asking::ByHand);
     let work = shared.work(app);
     let done = work.on_its_own(one, move |work| {
-        let mut link = link;
-        if let Some(on) = auto_push.filter(|on| *on != link.auto_push) {
-            link.auto_push = on;
-            work.keep(Some(&link))?;
+        if let Some(auto_push) = auto_push {
+            work.relink(|now| {
+                Some(OrgLink {
+                    auto_push,
+                    ..now.link.clone()
+                })
+            })?;
         }
         if push {
             return work.settle(asking);
         }
         Ok(Settled {
-            link: Some(link),
+            link: work.now()?.map(|now| now.link),
             sent: false,
         })
     });
@@ -296,7 +300,12 @@ impl Work {
         };
         let auto_push = wish.auto_push.unwrap_or(true);
         let link = OrgLink::begun(&wish.org_id, auto_push, wish.by_owner, begun);
-        self.keep(Some(&link))
+        // What is not shared is marked by nobody who changes it: this is written whatever it says.
+        let linked = Linked {
+            link: Some(written(&link)?),
+            ..Linked::default()
+        };
+        self.write(linked, Vec::new()).map(|_| ())
     }
 
     /// Who is to read it by this wish, with what goes without saying.
@@ -309,46 +318,52 @@ impl Work {
 
     /// It is shared there already, or was to be no more: then it is, as before.
     fn shared_on(&self, now: &Now, wish: &Wish) -> Result<(), OrgRefusal> {
-        let mut link = OrgLink {
-            auto_push: wish.auto_push.unwrap_or(now.link.auto_push),
-            by_owner: now.link.by_owner || wish.by_owner,
-            ..now.link.clone()
-        };
-        let mut other = false;
-        match &mut link.state {
-            State::Beginning(begun) => {
-                begun.ends = false;
-                match &begun.sent {
-                    _ if !wish.readers.said => {}
-                    None => begun.asked.clone_from(&wish.readers.fields),
-                    Some(_) => other = begun.asked != self.asked_of(wish)?,
+        if wish.readers.said && self.is_for_others(now, wish)? {
+            let org_id = &now.link.org_id;
+            let why = format!(
+                "This artifact is shared with {org_id} already. Who can read it is changed with: \
+                 pod-admin org artifact sharing {}.",
+                self.artifact_id
+            );
+            let refused = OrgRefusal::new(409, "already_shared", why);
+            return Err(refused.with("org_id", org_id.as_str()));
+        }
+        self.relink(|now| {
+            let mut link = OrgLink {
+                auto_push: wish.auto_push.unwrap_or(now.link.auto_push),
+                by_owner: now.link.by_owner || wish.by_owner,
+                ..now.link.clone()
+            };
+            match &mut link.state {
+                State::Beginning(begun) => {
+                    begun.ends = false;
+                    if wish.readers.said && begun.sent.is_none() {
+                        begun.asked.clone_from(&wish.readers.fields);
+                    }
                 }
-            }
-            state => {
-                if wish.readers.said {
-                    let there = self.there(&now.link.org_id)?;
-                    let scope = there.source(&now.link).current()?["scope"].clone();
-                    let asked = self.asked_of(wish)?;
-                    other = asked["scope"] != scope || asked.contains_key("members");
-                }
-                if matches!(state, State::Stopping { .. }) {
+                State::Stopping { .. } => {
                     let since = now.is_changed().then(|| now.author().to_string());
                     link.accepted(now.link.revision, since.as_deref(), self.clock());
                 }
+                _ => {}
+            }
+            Some(link)
+        })
+    }
+
+    /// Whether others than these can read it there, or are to.
+    fn is_for_others(&self, now: &Now, wish: &Wish) -> Result<bool, OrgRefusal> {
+        match &now.link.state {
+            State::Beginning(begun) => {
+                Ok(begun.sent.is_some() && begun.asked != self.asked_of(wish)?)
+            }
+            _ => {
+                let there = self.there(&now.link.org_id)?;
+                let scope = there.source(&now.link).current()?["scope"].clone();
+                let asked = self.asked_of(wish)?;
+                Ok(asked["scope"] != scope || asked.contains_key("members"))
             }
         }
-        if other {
-            let why = format!(
-                "This artifact is shared with {} already. Who can read it is changed with: \
-                 pod-admin org artifact sharing {}.",
-                link.org_id, self.artifact_id
-            );
-            return Err(OrgRefusal::new(409, "already_shared", why).with("org_id", link.org_id));
-        }
-        if link != now.link {
-            self.keep(Some(&link))?;
-        }
-        Ok(())
     }
 
     fn restore(

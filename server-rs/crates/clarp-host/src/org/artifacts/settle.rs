@@ -255,31 +255,47 @@ impl Work {
         }
     }
 
-    /// Writes down how the two stand, and nothing else.
-    pub(super) fn keep(&self, link: Option<&OrgLink>) -> Result<(), OrgRefusal> {
-        let link = link.map(written).transpose()?;
-        self.write(
-            Linked {
-                link,
-                ..Linked::default()
-            },
-            Vec::new(),
-        )?;
-        Ok(())
+    /// Writes down how the two stand, and nothing else. `false`: nothing was written, for something
+    /// else is shown by now than `now` shows. Whoever changed it has marked the link by that, and
+    /// one that was worked out before would take the mark away.
+    pub(super) fn keep(&self, now: &Now, link: Option<&OrgLink>) -> Result<bool, OrgRefusal> {
+        let linked = Linked {
+            at: Some(now.number),
+            link: link.map(written).transpose()?,
+            ..Linked::default()
+        };
+        self.write(linked, Vec::new())
+    }
+
+    /// Changes something about how the two stand, whatever is shown by then.
+    pub(super) fn relink(
+        &self,
+        change: impl Fn(&Now) -> Option<OrgLink>,
+    ) -> Result<(), OrgRefusal> {
+        for _ in 0..ROUNDS {
+            let Some(now) = self.now()? else {
+                return Ok(());
+            };
+            let link = change(&now);
+            if link.as_ref() == Some(&now.link) || self.keep(&now, link.as_ref())? {
+                return Ok(());
+            }
+        }
+        Err(too_fast())
     }
 
     /// Goes on until there is nothing left to do, and writes down why where it cannot.
     pub(super) fn settle(&self, asking: Asking) -> Result<Settled, OrgRefusal> {
         let done = self.settle_on(asking);
         let failed = done.as_ref().err().map(|why| why.code.clone());
-        if let Some(now) = self.now()?
-            && now.link.failed != failed
-            && !failed
-                .as_deref()
-                .is_some_and(|code| code == REVISION_CONFLICT)
-        {
-            let link = OrgLink { failed, ..now.link };
-            self.keep(Some(&link))?;
+        if failed.as_deref() != Some(REVISION_CONFLICT) {
+            self.relink(|now| {
+                let failed = failed.clone();
+                Some(OrgLink {
+                    failed,
+                    ..now.link.clone()
+                })
+            })?;
         }
         done
     }
@@ -317,8 +333,7 @@ impl Work {
                 }
             }
         }
-        let why = "The artifact changes faster than it can be sent. It is tried again later.";
-        Err(OrgRefusal::new(503, "artifact_busy", why))
+        Err(too_fast())
     }
 
     fn further(&self, now: &Now, asking: Asking) -> Result<Step, OrgRefusal> {
@@ -335,7 +350,7 @@ impl Work {
                 state: State::Uncompared { conflict: None },
                 ..now.link.clone()
             };
-            self.keep(Some(&link))?;
+            self.keep(now, Some(&link))?;
             return Ok(Step::Again);
         }
         let waits = now.link.pending();
@@ -367,7 +382,7 @@ impl Work {
             failed: None,
             ..now.link.clone()
         };
-        self.keep(Some(&link))?;
+        self.keep(now, Some(&link))?;
         Ok(Step::Again)
     }
 
@@ -512,8 +527,9 @@ impl Work {
         };
         let mut link = link.clone();
         link.conflicted(&now.author().to_string(), self.clock(), conflict);
-        if link != now.link {
-            self.keep(Some(&link))?;
+        // What was written meanwhile may go together with theirs.
+        if link != now.link && !self.keep(now, Some(&link))? {
+            return Ok(Step::Again);
         }
         Err(apart_from(&self.artifact_id, &link))
     }
@@ -527,10 +543,19 @@ impl Work {
         let (_, theirs) = self.sides_of(now, &now.shown.says_itself())?;
         let brought = way.bring_files(&theirs, &mut link);
         // What did get there is not sent once more, whatever became of the rest.
-        if link.files != now.link.files {
-            self.keep(Some(&link))?;
-        }
+        self.has_files(&link)?;
         brought.map(|()| link)
+    }
+
+    /// Writes down which files of it the organization has, as this link says.
+    pub(super) fn has_files(&self, link: &OrgLink) -> Result<(), OrgRefusal> {
+        self.relink(|now| {
+            let files = link.files.clone();
+            Some(OrgLink {
+                files,
+                ..now.link.clone()
+            })
+        })
     }
 
     /// The way there for what the artifact is made of, which has or gets this scope.
@@ -624,6 +649,8 @@ impl Work {
         sent: &OrgLink,
         taken_out: TakenOut,
     ) -> Result<(), OrgRefusal> {
+        // Its owner took it back before it was known to be there: it ends there.
+        let ends = matches!(&sent.state, State::Beginning(begun) if begun.ends);
         for _ in 0..ROUNDS {
             let Some(now) = self.now()? else {
                 return Ok(());
@@ -636,6 +663,9 @@ impl Work {
                 ..now.link
             };
             link.accepted(by.revision, since.as_deref(), self.clock());
+            if ends {
+                link.state = State::Stopping { private: false };
+            }
             let linked = Linked {
                 at: Some(now.number),
                 link: Some(written(&link)?),
@@ -646,11 +676,7 @@ impl Work {
                 return Ok(());
             }
         }
-        Err(OrgRefusal::new(
-            503,
-            "artifact_busy",
-            "The artifact changes too fast.",
-        ))
+        Err(too_fast())
     }
 
     /// An older Host wrote the link, or the server was set back. Where the two say the same they
@@ -686,6 +712,11 @@ pub(super) fn named_as_agent(by: &Author) -> Option<(String, Value)> {
     };
     let name: String = name.chars().take(AGENT_NAME_MOST).collect();
     Some(("updated_by_agent".to_owned(), json!(name)))
+}
+
+fn too_fast() -> OrgRefusal {
+    let why = "The artifact changes faster than it can be sent. It is tried again later.";
+    OrgRefusal::new(503, "artifact_busy", why)
 }
 
 pub(super) fn written(link: &OrgLink) -> Result<Value, OrgRefusal> {

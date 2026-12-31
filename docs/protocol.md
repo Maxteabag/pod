@@ -5543,8 +5543,9 @@ is refused with `409 org_server_outdated`.
   `stop` ends the sharing.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be done yet is `stopping`,
-  with a `note` that it is still shared, and is done once the server answers. An agent asks its owner for
-  it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+  with a `note` that it is still shared, and is done once the server answers. Where its owner opens it to
+  others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
+  for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. The `created_at` of one that came from there is when it was
@@ -5602,7 +5603,7 @@ there.
 Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`, `409 already_shared` (one
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a
 widget, a browser handoff or a drawing the apps make: `can_share` on a row says it before), `409
-file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409
+file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409 shared_again`, `409
 org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428 revision_required`, `400
 unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403 not_artifact_owner`, `403
 agent_seat_required`, `403 owner_only`, `403 other_organization`.
