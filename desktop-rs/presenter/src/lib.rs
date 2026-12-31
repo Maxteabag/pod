@@ -31,6 +31,7 @@ pub mod module_words;
 pub mod modules;
 pub mod org;
 pub mod org_governance;
+pub mod people;
 pub mod ports;
 pub mod proactive_audit;
 pub mod processes;

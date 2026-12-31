@@ -62,7 +62,7 @@ impl Roster {
             }
             let mut agent = Agent::from_json(object);
             self.gate(&mut agent);
-            if self.outgoing_ranks.get(&agent.session).is_some_and(|(_, at)| agent.last_activity > *at) {
+            if self.outgoing_ranks.get(&agent.session).is_some_and(|(_, known, _)| agent.last_activity > *known) {
                 self.outgoing_ranks.remove(&agent.session);
             }
             self.keep_newer(&mut agent, json::boolean(object, "words_withheld"));
@@ -73,7 +73,7 @@ impl Roster {
     }
 
     fn publish_rows(&mut self, mut next: Vec<Agent>, replace_once: bool, global_refresh: bool) {
-        let rank = |session: &str, ranks: &HashMap<String, (u64, i64)>| ranks.get(session).map_or(0, |r| r.0);
+        let rank = |session: &str, ranks: &HashMap<String, (u64, i64, i64)>| ranks.get(session).map_or(0, |r| r.0);
         next.sort_by(|left, right| {
             rank(&right.session, &self.outgoing_ranks)
                 .cmp(&rank(&left.session, &self.outgoing_ranks))

@@ -183,6 +183,26 @@ fn two_organizations_with_the_same_member_never_share_a_draft() {
     }
 }
 
+/// Pins, snoozes and drafts of a teammate's chat are filed under one name that
+/// tells whoever reads the settings neither the person nor the organization.
+#[test]
+fn a_teammates_things_are_filed_under_a_name_that_says_nothing() {
+    let alice = teammate("org-alpha", "usr_alice");
+    let name = alice.local_name().unwrap();
+    assert_eq!(name, teammate("org-alpha", "usr_alice").local_name().unwrap(), "the same after a restart");
+    assert_eq!(name.len(), 64);
+    assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(alice.draft_scope(HOST), format!("composerDrafts/{name}"));
+    assert_eq!(alice.draft_scope("http://127.0.0.1:10"), alice.draft_scope(HOST), "whichever Host is on");
+
+    for other in [teammate("org-beta", "usr_alice"), teammate("org-alpha", "usr_bob")] {
+        assert_ne!(other.local_name().unwrap(), name);
+    }
+    let elsewhere = ChatKey::Teammate { org: OrgKey::new("org-alpha", "https://other.example.test"), user: UserId::new("usr_alice").unwrap() };
+    assert_ne!(elsewhere.local_name().unwrap(), name, "an organization of the same name at another address");
+    assert_eq!(agent("rachel").local_name(), None, "an agent's are filed under its Host");
+}
+
 #[test]
 fn the_window_knows_a_teammate_by_a_number_that_names_nobody() {
     let mut handles = Handles::default();

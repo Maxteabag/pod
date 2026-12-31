@@ -30,7 +30,9 @@ pub struct Roster {
     by_session: HashMap<String, usize>,
     pub(crate) branch_index: std::sync::OnceLock<crate::branches::Links>,
     pending_queue_events: HashMap<String, Object>,
-    outgoing_ranks: HashMap<String, (u64, i64)>,
+    /// Chats just written to: the newest has the highest number, then the
+    /// activity the Host knew of, and when it was written to.
+    outgoing_ranks: HashMap<String, (u64, i64, i64)>,
     live_job_counts: HashMap<String, JobCounts>,
     running_helpers_by_parent: HashMap<String, i32>,
     /// The archived agents above the listed ones, each with its own maker.
@@ -637,7 +639,7 @@ impl Roster {
     pub fn record_outgoing_activity(&mut self, session: &str) -> bool {
         let Some(row) = self.index_of_session(session) else { return false };
         self.outgoing_counter += 1;
-        self.outgoing_ranks.insert(session.to_owned(), (self.outgoing_counter, self.agents[row].last_activity));
+        self.outgoing_ranks.insert(session.to_owned(), (self.outgoing_counter, self.agents[row].last_activity, chrono::Utc::now().timestamp_millis()));
         if row > 0 {
             self.move_row(row, 0);
         }
@@ -645,6 +647,13 @@ impl Roster {
     }
 
     // ---- queries ---------------------------------------------------------
+
+    /// When something last happened in the chat, a message the Host has not
+    /// told of yet included.
+    pub fn activity(&self, session: &str) -> i64 {
+        let written = self.outgoing_ranks.get(session).map_or(0, |(_, _, at)| *at);
+        self.find(session).map_or(0, |agent| agent.last_activity).max(written)
+    }
 
     /// False after the event stream dropped, until the next snapshot.
     pub fn transport_available(&self) -> bool {

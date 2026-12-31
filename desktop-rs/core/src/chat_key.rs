@@ -184,19 +184,25 @@ impl ChatKey {
 
     /// Where this computer keeps the chat's draft in its settings. An agent's
     /// is under its Host (`host`, the address or the paired Host's ID) as it
-    /// always was. A teammate's says neither the organization nor the person.
+    /// always was, and a teammate's under [`Self::local_name`].
     pub fn draft_scope(&self, host: &str) -> String {
-        match self {
-            Self::Agent(session) => crate::settings::draft_scope_key(host, session),
-            Self::Teammate { org, user } => {
-                let mut hasher = Sha256::new();
-                for part in ["organization", &org.org_id, &org.origin, user.wire()] {
-                    hasher.update(part.as_bytes());
-                    hasher.update([0u8]);
-                }
-                format!("composerDrafts/{}", hex(hasher.finalize()))
-            }
+        match self.local_name() {
+            Some(name) => format!("composerDrafts/{name}"),
+            None => crate::settings::draft_scope_key(host, &self.session()),
         }
+    }
+
+    /// What this computer files under for a teammate's chat, which says
+    /// neither the organization nor the person. None for an agent's, whose
+    /// things are filed under its Host.
+    pub fn local_name(&self) -> Option<String> {
+        let Self::Teammate { org, user } = self else { return None };
+        let mut hasher = Sha256::new();
+        for part in ["organization", &org.org_id, &org.origin, user.wire()] {
+            hasher.update(part.as_bytes());
+            hasher.update([0u8]);
+        }
+        Some(hex(hasher.finalize()))
     }
 
     /// As a saved layout holds it. A teammate has fields of their own beside

@@ -169,6 +169,32 @@ fn agent_snapshot_diffs_in_place_and_rejects_stale_state() {
     assert_eq!(outgoing.first(), "mike");
 }
 
+/// A list of agents and teammates together needs one clock: what the Host
+/// told of, or the moment a message was written here if that is newer.
+#[test]
+fn a_chat_just_written_to_counts_as_active_before_the_host_says_so() {
+    let mut h = Harness::new();
+    let known = chrono::Utc::now().timestamp_millis() - 60_000;
+    h.snapshot(json!([agent("a", "rachel", known, 100, "idle"), agent("b", "mike", known - 5_000, 100, "idle")]));
+    let host_knows = h.roster.find("rachel").unwrap().last_activity;
+    assert_eq!(h.roster.activity("rachel"), host_knows);
+    assert_eq!(h.roster.activity("nobody"), 0);
+
+    let before = chrono::Utc::now().timestamp_millis();
+    h.with(|r| assert!(r.record_outgoing_activity("mike")));
+    let written = h.roster.activity("mike");
+    assert!(written >= before && written <= chrono::Utc::now().timestamp_millis(), "{written} is not when it was written to");
+    assert_eq!(h.roster.activity("rachel"), host_knows, "another chat keeps its own time");
+
+    // An older report from the Host does not take the time back.
+    h.snapshot(json!([agent("a", "rachel", known, 100, "idle"), agent("b", "mike", known - 5_000, 100, "idle")]));
+    assert_eq!(h.roster.activity("mike"), written);
+    // A newer one is what counts from then on.
+    h.snapshot(json!([agent("a", "rachel", known, 100, "idle"), agent("b", "mike", written + 9_000, 100, "idle")]));
+    assert_eq!(h.roster.activity("mike"), h.roster.find("mike").unwrap().last_activity);
+    assert!(h.roster.activity("mike") > written);
+}
+
 #[test]
 fn snapshot_inserts_removes_and_moves_without_resetting() {
     let mut h = Harness::new();
