@@ -2,7 +2,7 @@
 //! and what it tells of them (`artifact_refs`). What two changed at once it puts together by the
 //! arithmetic a Host has.
 
-use clarp_org::Said;
+use clarp_org::{Said, merge};
 
 use super::sharing::Role;
 use super::*;
@@ -650,7 +650,17 @@ fn merged(
     let said = |of: &Value| Said::from_wire(of).unwrap().said;
     let (was, mine, theirs) = (said(base), said(one), said(other));
     let now = other["revision"].as_u64().unwrap();
-    let there = Said::merged(&was, &mine, &theirs).map_err(|places| conflict(now, &places))?;
+    let there = Said::merged(&was, &mine, &theirs);
+    // The words for whoever does not know a kind are a text to it as any other.
+    let words = |of: &Value| of["content"].as_str().unwrap_or_default().to_owned();
+    let in_words = [&was, &mine, &theirs]
+        .iter()
+        .all(|said| said.text.is_none() && said.files().is_empty());
+    if there.is_ok() && in_words && merge::lines(&words(base), &words(one), &words(other)).is_none()
+    {
+        return Err(conflict(now, &["content"]));
+    }
+    let there = there.map_err(|places| conflict(now, &places))?;
     let mut next = other.clone();
     next.as_object_mut().unwrap().extend(there.to_wire());
     if one["artifact_kind"].is_null() && other["artifact_kind"].is_null() {

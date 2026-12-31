@@ -2,6 +2,7 @@
 //! person has to decide.
 
 use clarp_kernel::artifacts::shared::Linked;
+use clarp_org::Said;
 
 use super::*;
 use crate::library::Want;
@@ -104,6 +105,31 @@ async fn changes_in_different_places_are_put_together_whoever_was_first() {
         (scene.sent(), scene.org.revisions(&there).len()),
         (before + 1, 5)
     );
+}
+
+/// Whoever does not know a kind reads its fields in words. A server puts those together by line, and
+/// says that the two do not go together where the lines touch. The fields do, and nobody is asked.
+#[tokio::test]
+async fn fields_that_go_together_are_no_question_for_a_person() {
+    let scene = Scene::new("together-fields").await;
+    let release = json!({ "version": "1.2", "channel": "beta" });
+    let id = scene.publishes(OWN, "release", release).await;
+    let there = scene.shares(&id).await;
+    // Bob comes in between, while the change is on its way.
+    scene.org.holds(&format!("PUT /v1/artifacts/{there}"));
+    let next = json!({ "payload_patch": { "version": "1.3" } });
+    scene.changes("", &id, next).await;
+    until("the request", async || scene.sent() == 1).await;
+    let mut bobs = Said::from_wire(&scene.org.artifact(&there).unwrap()).unwrap();
+    let channel = ("channel".to_owned(), json!("stable"));
+    bobs.said.payload.extend([channel]);
+    let bobs = Value::Object(bobs.said.to_wire());
+    scene.org.changes("usr-bob", &there, bobs);
+    scene.org.lets_through();
+    let both = json!({ "version": "1.3", "channel": "stable" });
+    assert_eq!(scene.there(&there, 3).await["payload"], both);
+    scene.stands(&id, "live", 3).await;
+    assert_eq!(scene.sent(), 2, "the first one was refused");
 }
 
 #[tokio::test]

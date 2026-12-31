@@ -601,7 +601,10 @@ impl Work {
             .put_over(&path, &Value::Object(fields), link.revision);
         let made = match answer {
             Err(why) if why.no_access() => return self.lost(now, there),
-            Err(why) if why.code == REVISION_CONFLICT => return self.overtaken(now, &why),
+            // Somebody else was faster by a moment. Their revision is read first, and what the two
+            // come to is worked out here. A server also compares the words that a kind is told in
+            // to whoever does not know it, and those may be apart where its fields are not.
+            Err(why) if why.code == REVISION_CONFLICT => return Ok(Step::Again),
             made => made?,
         };
         let together = !made["merged_from"].is_null() || !made["replaced_revision"].is_null();
@@ -611,20 +614,6 @@ impl Work {
         }
         // Where somebody was faster, what the two came to is read as it is there.
         Ok(Step::Sent)
-    }
-
-    /// Somebody else was faster by a moment. Their revision is read first, unless the server knows
-    /// already that the two do not go together.
-    fn overtaken(&self, now: &Now, why: &OrgRefusal) -> Result<Step, OrgRefusal> {
-        let theirs = why.more.get("current_revision").and_then(Value::as_u64);
-        let places = why.more.get("conflicts").and_then(Value::as_array);
-        match (theirs, places) {
-            (Some(theirs), Some(places)) => {
-                let places = places.iter().filter_map(Value::as_str);
-                self.apart(now, &now.link, theirs, places.map(str::to_owned).collect())
-            }
-            _ => Ok(Step::Again),
-        }
     }
 
     pub(super) fn by_me(&self, there: &There, link: &OrgLink, revision: u64, by: &Author) -> InOrg {
