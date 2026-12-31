@@ -14,6 +14,7 @@ mod members;
 pub mod oidc;
 mod operator_target;
 pub mod policy;
+pub mod push;
 pub mod routing;
 pub mod scim;
 pub mod sharing;

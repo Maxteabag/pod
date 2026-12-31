@@ -14,6 +14,7 @@ pub mod media;
 pub mod models;
 pub mod net;
 pub mod people;
+pub mod push;
 pub mod rooms;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
@@ -79,6 +80,8 @@ pub struct AppState {
     pub org_name: String,
     pub signing_key: Arc<OrgSigningKey>,
     pub host_hooks: HostHooks,
+    /// How phones are told of something while their app is not running, if they are.
+    pub push: Option<Arc<dyn push::Push>>,
     pub http_client: reqwest::Client,
     pub edge_work: Arc<tokio::sync::Notify>,
     pub room_events: Arc<RoomEventHub>,
@@ -204,6 +207,7 @@ impl AppState {
             org_name,
             signing_key,
             host_hooks: HostHooks::from_env(),
+            push: push::configured(std::env::var("POD_ORG_PUSH").ok())?,
             http_client,
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),

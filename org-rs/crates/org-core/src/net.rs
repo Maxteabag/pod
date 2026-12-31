@@ -238,6 +238,34 @@ pub fn validate_outbound_url(raw: &str, allow_loopback: bool) -> Result<reqwest:
     Ok(url)
 }
 
+/// An address that the operator configured, for others to be joined to. Without TLS it is one on
+/// this machine or in its own network: by number, or by a name that is known only there.
+pub fn operator_url(raw: &str) -> Result<reqwest::Url, ApiError> {
+    let wrong = |why: &str| ApiError::bad_request("invalid_url", why);
+    let mut url = reqwest::Url::parse(raw.trim()).map_err(|_| wrong("not an address"))?;
+    let more = !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some();
+    if more {
+        return Err(wrong("an address has no user, query or fragment"));
+    }
+    if !url.path().ends_with('/') {
+        url.set_path(&format!("{}/", url.path()));
+    }
+    let host = bare_host(url.host_str().unwrap_or_default());
+    let inside = match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || (ip.segments()[0] & 0xfe00) == 0xfc00,
+        Err(_) => !host.is_empty() && (!host.contains('.') || host.ends_with(".internal")),
+    };
+    match url.scheme() {
+        "https" => Ok(url),
+        "http" if inside => Ok(url),
+        _ => Err(wrong("an address outside of one's own network needs https")),
+    }
+}
+
 pub struct PinnedOutboundTarget {
     pub url: reqwest::Url,
     pub client: reqwest::Client,

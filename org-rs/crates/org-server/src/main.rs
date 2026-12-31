@@ -186,6 +186,7 @@ async fn main() -> ExitCode {
         () = connectors.retry_revocations() => return ExitCode::FAILURE,
         result = server => result,
         () = drained => Ok(()),
+        () = org_server::push::run(state.clone()) => return ExitCode::FAILURE,
         () = org_server::activity::run(state) => return ExitCode::FAILURE,
     };
     if let Err(err) = result {

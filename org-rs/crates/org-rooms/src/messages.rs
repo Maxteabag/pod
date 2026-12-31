@@ -6,6 +6,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
+use org_core::push;
 use org_core::rooms::{self, room_access, Kind, RoomAccess, Since};
 use org_core::{artifacts, canonical_json_bytes, now_ms, ApiError, AppState, Principal};
 use org_core::{OrgSigningKey, RoomSseEvent};
@@ -16,6 +17,11 @@ use std::collections::HashMap;
 
 /// What a sender calls a message of theirs has at most this many characters.
 const KEY_CHARS: usize = 64;
+/// How much of a message is shown where there is no room for all of it, in characters.
+const PREVIEW_CHARS: usize = 140;
+/// The messages that somebody (?4) did not write themselves. Those of an agent of their own are
+/// among them, for it wrote them while its owner was elsewhere.
+pub(crate) const OF_OTHERS: &str = "NOT (from_user_id = ?4 AND from_agent IS NULL)";
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -82,6 +88,29 @@ impl RoomMessage {
             ts_ms: row.get(12)?,
             org_signature: row.get(13)?,
         })
+    }
+
+    /// The beginning of what was said, on one line.
+    pub fn preview(&self) -> String {
+        let one_line = self.body.split_whitespace().collect::<Vec<_>>().join(" ");
+        one_line.chars().take(PREVIEW_CHARS).collect()
+    }
+
+    /// The latest message of a room from this time on that the reader has not seen yet.
+    pub(crate) fn unread(
+        conn: &Connection,
+        room_id: &str,
+        reader: &str,
+        after: i64,
+        since_ms: i64,
+    ) -> Result<Option<Self>, ApiError> {
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM room_messages
+             WHERE room_id = ?1 AND seq > ?2 AND ts_ms >= ?3 AND {OF_OTHERS}
+             ORDER BY seq DESC LIMIT 1"
+        ))?;
+        let key = params![room_id, after, since_ms, reader];
+        Ok(stmt.query_row(key, Self::from_row).optional()?)
     }
 
     fn load(conn: &Connection, seq: i64) -> Result<Self, ApiError> {
@@ -420,6 +449,16 @@ fn post_new(
         message.ts_ms,
         None,
     )?;
+    if room.kind == Kind::Dm && state.push.is_some() {
+        push::message_came(
+            conn,
+            &message.room_id,
+            message.seq,
+            message.ts_ms,
+            &message.from_user_id,
+            message.from_agent.is_some(),
+        )?;
+    }
     Ok(message)
 }
 

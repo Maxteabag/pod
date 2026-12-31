@@ -1,6 +1,6 @@
 //! Direct messages: to open the one with somebody, to list one's own, and what each of the two
 //! keeps about it for themselves.
-use crate::messages::{latest, RoomMessage};
+use crate::messages::{latest, RoomMessage, OF_OTHERS};
 use crate::seats;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -14,9 +14,6 @@ use org_core::{now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
-
-/// How much of a message a list shows, in characters.
-const PREVIEW_CHARS: usize = 140;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -214,8 +211,7 @@ impl Prefs {
     }
 }
 
-/// How many messages of others the reader has not seen yet. Those of an agent of their own count,
-/// for it wrote them while its owner was elsewhere.
+/// How many messages of others the reader has not seen yet.
 fn unread(
     conn: &Connection,
     room_id: &str,
@@ -224,11 +220,10 @@ fn unread(
     last_read_seq: i64,
 ) -> Result<i64, ApiError> {
     let count = conn
-        .prepare_cached(
+        .prepare_cached(&format!(
             "SELECT count(*) FROM room_messages
-             WHERE room_id = ?1 AND seq > ?2 AND ts_ms >= ?3
-               AND NOT (from_user_id = ?4 AND from_agent IS NULL)",
-        )?
+             WHERE room_id = ?1 AND seq > ?2 AND ts_ms >= ?3 AND {OF_OTHERS}"
+        ))?
         .query_row(
             params![room_id, last_read_seq.max(since.seq), since.ms, user_id],
             |row| row.get(0),
@@ -236,18 +231,36 @@ fn unread(
     Ok(count)
 }
 
-fn preview(message: &RoomMessage) -> Value {
-    let one_line = message
-        .body
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let shown: String = one_line.chars().take(PREVIEW_CHARS).collect();
+/// The latest message that somebody has not seen, for a device of theirs that reads from
+/// `since_ms` on. `None` also where they are not in the direct message, or do not want to hear of
+/// it at the time `now`.
+pub fn news(
+    conn: &Connection,
+    room_id: &str,
+    user_id: &str,
+    since_ms: i64,
+    now: i64,
+) -> Result<Option<RoomMessage>, ApiError> {
+    let present = conn
+        .prepare_cached(
+            "SELECT 1 FROM room_members m JOIN dm_pairs p ON p.room_id = m.room_id
+             WHERE m.room_id = ?1 AND m.user_id = ?2",
+        )?
+        .exists([room_id, user_id])?;
+    let prefs = Prefs::load(conn, room_id, user_id)?;
+    let muted = prefs.notify == "none" || prefs.muted_until.is_some_and(|until| until > now);
+    if muted || !present {
+        return Ok(None);
+    }
+    RoomMessage::unread(conn, room_id, user_id, prefs.last_read_seq, since_ms)
+}
+
+fn shown_in_list(message: &RoomMessage) -> Value {
     json!({
         "seq": message.seq,
         "from_user_id": message.from_user_id,
         "from_agent": message.from_agent,
-        "preview": shown,
+        "preview": message.preview(),
         "ts_ms": message.ts_ms,
     })
 }
@@ -326,7 +339,7 @@ fn described(
         "kind": Kind::Dm.as_str(),
         "org_id": org_id,
         "peer": peer_of(&profile),
-        "last_message": last.as_ref().map(preview),
+        "last_message": last.as_ref().map(shown_in_list),
         "last_read_seq": person.then_some(read),
         "unread": person.then_some(unread(conn, room_id, &who.user_id, access.since, read)?),
         "writable": peer.present,

@@ -4,6 +4,7 @@ mod directory;
 pub(crate) mod offboard;
 mod picture;
 mod profile;
+mod push;
 use crate::managed_hosts::retire;
 use axum::body::HttpBody;
 use axum::extract::{FromRequest, Path, Request, State};
@@ -23,6 +24,7 @@ pub(crate) fn router() -> Router<AppState> {
         .merge(profile::router())
         .merge(avatar::router())
         .merge(devices::router())
+        .merge(push::router())
 }
 
 pub(crate) use org_core::auth::Session;

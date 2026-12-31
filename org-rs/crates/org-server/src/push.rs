@@ -1,0 +1,269 @@
+//! Tells phones what happened while their app was not running. What is still to be told is in the
+//! database, so a server that stops leaves it to the next, and of two servers one tells it. What
+//! there is to say is looked up only when it is said: what was read by then, or concerns nobody
+//! any more, is not.
+use crate::usage::Remote;
+use org_core::push::{Address, Notification, Outcome, Push};
+use org_core::{now_ms, ApiError, AppState};
+use rusqlite::{params, Connection, Row};
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::task::JoinSet;
+
+/// How long a server has for sending what it took. After that another one may take it.
+const LEASE_MS: i64 = 60_000;
+/// What does not get through waits for a second, then for two, then for four, which with this many
+/// tries is about an hour.
+const TRIES: u32 = 12;
+
+/// A phone, and whose it is.
+struct Phone {
+    device_id: String,
+    user_id: String,
+    /// From when on it reads direct messages.
+    since_ms: i64,
+    sandbox: bool,
+    alert: Option<String>,
+    origin: Option<String>,
+    previews: bool,
+}
+
+/// What a phone is to be told now.
+pub struct Due {
+    way: Arc<dyn Push>,
+    device_id: String,
+    topic: String,
+    id: String,
+    mark: i64,
+    tries: u32,
+    address: String,
+    sandbox: bool,
+    push: Notification,
+}
+
+impl Phone {
+    /// The phone of a member who is there, on a device that may read direct messages.
+    fn load(conn: &Connection, device_id: &str) -> Result<Option<Self>, ApiError> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT d.id, d.user_id, d.private_from_ms, p.environment, p.alert, p.origin, p.previews
+             FROM push_devices p JOIN devices d ON d.id = p.device_id
+             JOIN users u ON u.id = d.user_id
+             WHERE d.id = ?1 AND d.revoked = 0 AND d.kind = 'app' AND u.active != 0
+               AND d.private_from_ms IS NOT NULL",
+        )?;
+        let read = |row: &Row<'_>| {
+            Ok(Self {
+                device_id: row.get(0)?,
+                user_id: row.get(1)?,
+                since_ms: row.get(2)?,
+                sandbox: row.get::<_, String>(3)? == "sandbox",
+                alert: row.get(4)?,
+                origin: row.get(5)?,
+                previews: row.get(6)?,
+            })
+        };
+        let mut found = stmt.query_map([device_id], read)?;
+        Ok(found.next().transpose()?)
+    }
+
+    /// The latest message in a room of theirs that they have not read. Its words are left out,
+    /// unless they want them and the organization lets such words go to services outside.
+    fn message(
+        &self,
+        conn: &Connection,
+        org_id: &str,
+        room_id: &str,
+        now: i64,
+    ) -> Result<Option<Notification>, ApiError> {
+        let news = org_rooms::news(conn, room_id, &self.user_id, self.since_ms, now)?;
+        let Some(message) = news else {
+            return Ok(None);
+        };
+        let name = message.from_agent.as_ref();
+        let name = name.unwrap_or(&message.from_display_name);
+        let shown = self.previews
+            && Remote::Chat.check(conn, &self.user_id).is_ok()
+            && Remote::Chat.check(conn, &message.from_user_id).is_ok();
+        let alert = if shown {
+            json!({"title": name, "body": message.preview()})
+        } else {
+            json!({"body": format!("New message from {name}")})
+        };
+        let payload = json!({
+            "aps": {
+                "alert": alert,
+                "sound": "default",
+                "thread-id": format!("{org_id}/{room_id}"),
+            },
+            "kind": "org-message",
+            "org_id": org_id,
+            "origin": self.origin,
+            "room_id": room_id,
+            "seq": message.seq,
+        });
+        let name = format!("org-message:{room_id}");
+        Ok(Some(Notification::alert(name, payload)))
+    }
+}
+
+/// Takes what is to be told by `now`.
+pub fn due(state: &AppState, now: i64) -> Result<Vec<Due>, ApiError> {
+    let Some(way) = &state.push else {
+        return Ok(Vec::new());
+    };
+    state.db.write(|conn| {
+        let mut stmt = conn.prepare_cached(
+            "UPDATE push_queue SET due_ms = ?1 + ?2 WHERE due_ms <= ?1
+             RETURNING device_id, topic, id, mark, tries",
+        )?;
+        let taken = stmt.query_map([now, LEASE_MS], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?;
+        let taken = taken.collect::<Result<Vec<(String, String, String, i64, u32)>, _>>()?;
+        let mut told = Vec::new();
+        for (device_id, topic, id, mark, tries) in taken {
+            let phone = Phone::load(conn, &device_id)?;
+            let push = match &phone {
+                Some(phone) if topic == "message" => {
+                    phone.message(conn, &state.org_id, &id, now)?
+                }
+                _ => None,
+            };
+            let address = phone.as_ref().and_then(|phone| phone.alert.clone());
+            match (phone, address, push) {
+                (Some(phone), Some(address), Some(push)) => told.push(Due {
+                    way: way.clone(),
+                    device_id: phone.device_id,
+                    topic,
+                    id,
+                    mark,
+                    tries,
+                    address,
+                    sandbox: phone.sandbox,
+                    push,
+                }),
+                _ => done(conn, &device_id, &topic, &id, mark)?,
+            }
+        }
+        Ok(told)
+    })
+}
+
+/// There is nothing more to tell, unless something came meanwhile.
+fn done(
+    conn: &Connection,
+    device_id: &str,
+    topic: &str,
+    id: &str,
+    mark: i64,
+) -> Result<(), ApiError> {
+    conn.prepare_cached(
+        "DELETE FROM push_queue WHERE device_id = ?1 AND topic = ?2 AND id = ?3 AND mark = ?4",
+    )?
+    .execute(params![device_id, topic, id, mark])?;
+    Ok(())
+}
+
+impl Due {
+    pub async fn send(self, state: &AppState) -> Result<(), ApiError> {
+        let to = Address {
+            address: &self.address,
+            sandbox: self.sandbox,
+        };
+        let outcome = self.way.send(to, &self.push).await;
+        if let Outcome::Refused(reason) = &outcome {
+            eprintln!("a push was not taken: {reason}");
+        }
+        state.db.write(|conn| self.finish(conn, &outcome, now_ms()))
+    }
+
+    fn finish(&self, conn: &Connection, outcome: &Outcome, now: i64) -> Result<(), ApiError> {
+        match outcome {
+            Outcome::Later(wait) if self.tries + 1 < TRIES => {
+                let wait = wait.max(&Duration::from_secs(1 << self.tries)).as_millis();
+                conn.prepare_cached(
+                    "UPDATE push_queue SET due_ms = ?5, tries = tries + 1
+                     WHERE device_id = ?1 AND topic = ?2 AND id = ?3 AND mark = ?4",
+                )?
+                .execute(params![
+                    self.device_id,
+                    self.topic,
+                    self.id,
+                    self.mark,
+                    now.saturating_add(i64::try_from(wait).unwrap_or(i64::MAX))
+                ])?;
+                return Ok(());
+            }
+            // The app may have given another one since, and that one is not gone.
+            Outcome::Gone => {
+                conn.execute(
+                    "UPDATE push_devices SET alert = nullif(alert, ?2), voip = nullif(voip, ?2)
+                     WHERE device_id = ?1",
+                    [&self.device_id, &self.address],
+                )?;
+                conn.execute(
+                    "DELETE FROM push_devices
+                     WHERE device_id = ?1 AND alert IS NULL AND voip IS NULL",
+                    [&self.device_id],
+                )?;
+            }
+            _ => {}
+        }
+        done(conn, &self.device_id, &self.topic, &self.id, self.mark)
+    }
+}
+
+/// How long there is nothing to do, unless somebody rings.
+fn idle(state: &AppState) -> Result<Duration, ApiError> {
+    let next: Option<i64> = state.db.with_conn(|conn| {
+        let mut stmt = conn.prepare_cached("SELECT min(due_ms) FROM push_queue")?;
+        Ok(stmt.query_row([], |row| row.get(0))?)
+    })?;
+    let wait = next.map_or(LEASE_MS, |next| next - now_ms());
+    Ok(Duration::from_millis(wait.clamp(0, LEASE_MS) as u64))
+}
+
+/// Tells phones for as long as the server runs.
+pub async fn run(state: AppState) {
+    if state.push.is_none() {
+        return std::future::pending().await;
+    }
+    let mut news = state.org_events.subscribe();
+    let mut sending = JoinSet::new();
+    loop {
+        news.borrow_and_update();
+        let mut wait = idle(&state);
+        if matches!(wait, Ok(wait) if wait.is_zero()) {
+            match due(&state, now_ms()) {
+                Ok(told) => {
+                    for push in told {
+                        let state = state.clone();
+                        sending.spawn(async move { push.send(&state).await });
+                    }
+                    wait = idle(&state);
+                }
+                Err(err) => wait = Err(err),
+            }
+        }
+        let wait = wait.unwrap_or_else(|_| {
+            eprintln!("could not read what phones are to be told");
+            Duration::from_secs(5)
+        });
+        tokio::select! {
+            _ = news.changed() => {}
+            () = tokio::time::sleep(wait) => {}
+            sent = sending.join_next(), if !sending.is_empty() => {
+                if !matches!(sent, Some(Ok(Ok(())))) {
+                    eprintln!("could not keep what came of a push");
+                }
+            }
+        }
+    }
+}

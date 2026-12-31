@@ -19,11 +19,28 @@ Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in fron
 | `POD_ORG_LISTEN` | `0.0.0.0:8789` | Address and port. The health check follows the port |
 | `POD_ORG_NAME` | unset | Organization name |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
+| `POD_ORG_PUSH` | unset | How phones are told of [direct messages](#notifications-on-phones) while the app is closed. Unset, they are not |
+
+## Notifications on phones
+
+An app that is open hears of a message by itself. To tell a phone whose app is closed, set `POD_ORG_PUSH` to one of these.
+
+| Value | Meaning |
+| --- | --- |
+| `{"url":"https://push.example.test"}` | A push relay that holds the key of the app. Each phone gives this organization a leave of its own and can take it back |
+| `{"mode":"apns_direct","key_file":"/run/secrets/apns.p8","key_id":"KEY1234567","team_id":"TEAM123456","bundle_id":"test.example.app"}` | Apple itself, with your own key. It reaches only an app that your team signs |
+| `{"mode":"off"}` | Nothing, the same as unset |
+
+The server does not start with a value it cannot use, and says what is wrong with it. `key_file` must be readable by the server alone (mode 0600). A client has no say in where a push is sent.
+
+A push names the sender and the room. The words of a message are in it only for those who ask for previews, and never where the policy of the organization keeps such words from outside services.
 
 ## Data
 
 `/data` holds the SQLite database and its write-ahead log, the organization's signing key and uploaded files. The process runs as uid and gid 999, so a bind mount must be writable by them. Use a local disk and one container per directory. Network and object-store mounts, Cloud Storage FUSE among them, cannot give SQLite the locks it needs.
 
 To move an organization, stop it, copy the whole directory and start it in the new place. Never run both copies.
+
+Copy the directory before you update to a new version. An older server must not run on data that a newer one has used: it would let administrators into [direct messages](../../contract/org/SPEC.md#rooms-from-before-and-going-back).
 
 An older image kept its data in `/var/lib/pod-org-host` and listened on 8787. Mount the same volume at `/data` and publish 8789.

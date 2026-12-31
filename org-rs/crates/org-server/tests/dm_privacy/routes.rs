@@ -88,6 +88,8 @@ POST /v1/me/devices/{id}/approve
 POST /v1/me/host
 POST /v1/me/host/activity
 POST /v1/me/host/credential
+DELETE /v1/me/push
+PUT /v1/me/push
 GET /v1/members
 GET /v1/members/{id}
 GET /v1/members/{id}/avatar

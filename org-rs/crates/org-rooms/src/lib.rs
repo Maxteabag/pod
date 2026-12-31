@@ -7,7 +7,7 @@ mod rooms;
 mod search;
 mod seats;
 
-pub use dms::tell_of_new_device;
+pub use dms::{news, tell_of_new_device};
 pub use events::artifact_changed;
 pub use messages::RoomMessage;
 
@@ -36,26 +36,31 @@ async fn get_peer_card(
         return Err(ApiError::not_found("peer_not_found", "peer card not found"));
     }
 
+    let mut capabilities = vec![
+        "rooms",
+        "sse",
+        "open_room_protocol_v1",
+        "mcp_gateway",
+        "artifacts",
+        "artifact_revisions",
+        "media",
+        "org_events",
+        "signed_bundles",
+        "member_profiles",
+        "direct_messages",
+        "room_scope",
+    ];
+    // What the operator has to set up first.
+    if state.push.is_some() {
+        capabilities.push("org_push");
+    }
     Ok(Json(json!({
         "org_id": state.org_id,
         "org_name": state.org_name,
         "peer_id": peer_id,
         "public_key": state.signing_key.public_key_b64(),
         "protocol_version": "1",
-        "capabilities": [
-            "rooms",
-            "sse",
-            "open_room_protocol_v1",
-            "mcp_gateway",
-            "artifacts",
-            "artifact_revisions",
-            "media",
-            "org_events",
-            "signed_bundles",
-            "member_profiles",
-            "direct_messages",
-            "room_scope"
-        ]
+        "capabilities": capabilities,
     })))
 }
 
