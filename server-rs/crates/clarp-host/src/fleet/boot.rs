@@ -420,6 +420,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         &works.revisions,
         &works.left_out,
     )?;
+    let listed_computer_jobs = computer_jobs.listed();
     let mut jobs = HashMap::new();
     for (job_id, stored) in crate::kept::listed(store.as_mut(), JOBS, &left, &log)
         .map_err(|error| error.to_string())?
@@ -551,6 +552,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
             log,
             left_out,
             kept_reader,
+            computer_jobs: listed_computer_jobs,
         },
         Unopened(unopened),
     ))

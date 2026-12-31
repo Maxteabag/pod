@@ -45,6 +45,8 @@ pub struct ComputerJob {
 
 #[derive(Default)]
 pub(super) struct ComputerJobs {
+    /// The jobs as last committed, for readers that must not wait for the fleet's thread.
+    listed: watch::Sender<Arc<Vec<Job>>>,
     computer_id: String,
     unreadable: std::collections::HashSet<String>,
     waiters: HashMap<String, (u64, watch::Sender<bool>)>,
@@ -91,14 +93,17 @@ impl ComputerJobs {
         }
         // What could not be read was set aside, counted and said by the start's walk; one whose id
         // is not its key is kept out too, and its id stays taken.
+        jobs.publish();
         Ok(jobs)
     }
-    pub(super) fn active_count(&self) -> usize {
-        self.book.active().count()
+    pub(super) fn listed(&self) -> watch::Receiver<Arc<Vec<Job>>> {
+        self.listed.subscribe()
     }
 
-    pub(super) fn list(&self) -> Vec<Job> {
-        self.book.jobs().cloned().collect()
+    /// Called once a change is in the store and in the book, before whoever asked is answered.
+    fn publish(&self) {
+        self.listed
+            .send_replace(Arc::new(self.book.jobs().cloned().collect()));
     }
     pub(super) fn begun_since(&self, kind: &str, since: i64) -> u32 {
         let count = self
@@ -229,6 +234,7 @@ impl Fleet {
             .insert(job.id.clone(), row.timeline);
         if let Some(record) = &change.record {
             self.computer_jobs.book.apply(record);
+            self.computer_jobs.publish();
             // A successful publication has a durable delivery that announces only after the
             // gallery is updated. Other terminal transitions can announce after this commit.
             if job.kind == clarp_kernel::portrait_generation::KIND
@@ -254,6 +260,7 @@ impl Fleet {
         }
         if let Some(beat) = &change.beat {
             self.computer_jobs.book.beat(beat);
+            self.computer_jobs.publish();
         }
         Ok(Ok(change))
     }
@@ -283,7 +290,7 @@ mod portrait_count_tests {
             let change = jobs.book.decide(register, 1, 1).unwrap();
             jobs.book.apply(&change.record.unwrap());
         }
-        assert_eq!(jobs.active_count(), 2);
+        assert_eq!(jobs.book.active().count(), 2);
         let finish = JobCommand::Finish {
             id: "working".into(),
             worker: Worker::none(),
@@ -292,7 +299,7 @@ mod portrait_count_tests {
         };
         let change = jobs.book.decide(finish, 86_400_001, 2).unwrap();
         jobs.book.apply(&change.record.unwrap());
-        assert_eq!(jobs.active_count(), 1);
+        assert_eq!(jobs.book.active().count(), 1);
     }
 
     #[test]

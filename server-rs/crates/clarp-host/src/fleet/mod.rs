@@ -31,7 +31,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use clarp_kernel::devices::{self, PushBook, PushRow};
-use clarp_kernel::jobs::{Job, JobChange, JobCommand};
+use clarp_kernel::jobs::{JobChange, JobCommand};
 use clarp_kernel::kept_portraits::Portrait;
 use clarp_kernel::launch_directories::{self as launches, Ledger, Owners};
 use clarp_kernel::personas::{Book, Look, Made, Owner};
@@ -438,12 +438,6 @@ impl Fleet {
                     })
                     .map_err(|why| Unavailable::new(why.to_string()));
                     let _ = answer.send(history);
-                }
-                Ask::ComputerJobs { answer } => {
-                    let _ = answer.send(Ok(self.computer_jobs.list()));
-                }
-                Ask::ActiveComputerJobs { answer } => {
-                    let _ = answer.send(Ok(self.computer_jobs.active_count()));
                 }
                 Ask::ComputerJob { id, answer } => {
                     let _ = answer.send(Ok(self.computer_jobs.get(&id)));

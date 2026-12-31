@@ -418,3 +418,67 @@ fn issue_848_awake_log_and_fleet_reads_do_not_block_behind_slow_commits() {
         "both schedules committed cleanly: {schedules}"
     );
 }
+
+/// The computer's own jobs are kept in the fleet's memory: listing them waits for no commit.
+/// `after_revision` is what a polling app sends, and is never answered from the Host's cache.
+#[test]
+fn job_and_roster_polls_do_not_wait_for_a_slow_fleet_commit() {
+    let place = Place::new("job-polls-beside-writer");
+    let delay_ms = DELAY_MS.to_string();
+    let world = [("CLARP_TEST_APPEND_DELAY_MS", delay_ms.as_str())];
+    let host = place.start_in("", &["--contact-pictures"], &world);
+    let made = host.post(
+        "/agents",
+        json!({"name": "Poller", "session": "poller", "backend": "scripted"}),
+    );
+    assert_eq!(made["session"], "poller", "{made}");
+    // A new Host's first list keeps the key its quota readings are told apart by: a write of
+    // its own, once.
+    host.get("/agents/snapshot?after_revision=0");
+
+    let (addr, tok) = (host.address.clone(), host.token.clone());
+    let keep = std::thread::spawn(move || {
+        timed_post(
+            &addr,
+            &tok,
+            "/agent-schedules",
+            &json!({
+                "session": "poller",
+                "name": "slow",
+                "cron_expression": "0 0 1 1 *",
+                "prompt": "ping",
+                "enabled": false,
+            }),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let polls = [
+        "/background-jobs?after_revision=0",
+        "/agents/snapshot?after_revision=0",
+    ];
+    // Side by side: one that waited would hide the wait of the next.
+    let told: Vec<_> = polls
+        .map(|path| {
+            let (addr, tok) = (host.address.clone(), host.token.clone());
+            std::thread::spawn(move || (path, timed_get(&addr, &tok, path)))
+        })
+        .into_iter()
+        .map(|poll| poll.join().unwrap())
+        .collect();
+    let (keep_dt, keep_st, keep_body) = keep.join().unwrap();
+    assert!(keep_st == 200 || keep_st == 201, "{keep_st}: {keep_body}");
+    assert!(
+        keep_dt >= Duration::from_millis(DELAY_MS - 300),
+        "expected a slow Keep, got {} ms",
+        keep_dt.as_millis()
+    );
+    for (path, (_, status, body)) in &told {
+        assert_eq!(*status, 200, "{path}: {body}");
+    }
+    let waited: Vec<_> = told
+        .iter()
+        .map(|(path, (took, ..))| (*path, took.as_millis()))
+        .filter(|(_, ms)| *ms >= READ_BUDGET_MS)
+        .collect();
+    assert!(waited.is_empty(), "polls waited for the commit: {waited:?}");
+}

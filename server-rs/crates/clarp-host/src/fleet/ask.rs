@@ -159,12 +159,6 @@ pub(super) enum Ask {
     },
     /// An agent registers a background job under an id. The inner error is the agent that
     /// or computer that has the id already.
-    ComputerJobs {
-        answer: Answer<Vec<Job>>,
-    },
-    ActiveComputerJobs {
-        answer: Answer<usize>,
-    },
     ComputerJob {
         id: String,
         answer: Answer<Option<ComputerJob>>,
@@ -343,8 +337,6 @@ impl Ask {
             Self::Exchange { .. } => "Exchange",
             Self::Revoke { .. } => "Revoke",
             Self::PairedDeviceHistory { .. } => "PairedDeviceHistory",
-            Self::ComputerJobs { .. } => "ComputerJobs",
-            Self::ActiveComputerJobs { .. } => "ActiveComputerJobs",
             Self::ComputerJob { .. } => "ComputerJob",
             Self::WatchComputerJob { .. } => "WatchComputerJob",
             Self::ChangeComputerJob { .. } => "ChangeComputerJob",
