@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_core::chat_key::Session;
+use clarp_core::chat_key::{Session, only_here};
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
 use clarp_core::json::{self, Object};
 use clarp_core::transcript_cache::CacheWriter;
@@ -57,7 +57,7 @@ impl Engine {
     }
 
     pub(crate) fn open_session(&mut self, session: &Session, restoring: bool) {
-        if session.is_empty() {
+        if session.is_empty() || only_here(session) {
             return;
         }
         if self.select_on_peer(session, restoring) {

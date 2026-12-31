@@ -11,6 +11,7 @@ use clarp_core::json::Object;
 use clarp_core::update_feeds::{self, Gate, Intervals, Throttle};
 use serde_json::{Value, json};
 
+use crate::shared_rows::only_here;
 use crate::{Change, Engine, MediaPairing, Message};
 use clarp_core::tr;
 
@@ -642,6 +643,9 @@ impl Engine {
     /// A report can share its ID with a native artifact or another report
     /// on a paired Host. Resolve all three inputs on the selected Host.
     pub fn selected_report_row(&self, session: &str, id: &str) -> Option<(&Value, crate::Hydration, &str)> {
+        if let Some(row) = self.shared_row(id) {
+            return (row["session"] == session).then(|| (row, self.shared_hydration(id), ""));
+        }
         let (owner, row) = self.selected_artifact(session, id)?;
         Some((row, owner.local_hydration(id), &owner.base_url))
     }

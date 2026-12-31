@@ -123,7 +123,7 @@ impl Engine {
         }
         if let Some(owner) = self.form_owner_mut(artifact_id) {
             owner.post_html_form(artifact_id, version, answers);
-        } else if self.updates.initial_host() && self.can_submit_unlisted()
+        } else if self.updates.initial_host() && self.can_submit_unlisted() && !only_here(artifact_id)
             && self.artifact_identity_ready() && !self.artifact_gone(artifact_id)
         {
             self.post_html_form(artifact_id, version, answers);

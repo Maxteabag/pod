@@ -20,6 +20,7 @@ mod models;
 mod parse;
 mod pictures;
 mod policy_form;
+mod rows;
 mod sharing;
 #[cfg(test)]
 mod tests;
@@ -37,8 +38,9 @@ pub use members::*;
 pub(crate) use members::picture_link;
 pub use models::*;
 pub use parse::*;
-pub use pictures::{OrgTextPart, split_pictures};
+pub use pictures::{OrgTextPart, media_id, split_pictures};
 pub use policy_form::*;
+pub use rows::{artifact_row, text_in};
 pub use sharing::*;
 
 use serde_json::Value;

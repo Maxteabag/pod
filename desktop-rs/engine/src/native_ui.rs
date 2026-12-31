@@ -10,6 +10,7 @@ use clarp_core::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::shared_rows::only_here;
 use crate::{Change, Engine};
 
 #[derive(Debug)]
@@ -189,7 +190,7 @@ impl Engine {
         let Some(id) = row
             .get("artifact_id")
             .and_then(Value::as_str)
-            .filter(|id| !id.is_empty() && *id != "." && *id != "..")
+            .filter(|id| !id.is_empty() && *id != "." && *id != ".." && !only_here(id))
         else {
             return;
         };

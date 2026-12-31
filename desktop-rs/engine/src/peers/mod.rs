@@ -25,6 +25,7 @@ use clarp_core::roster::Roster;
 use clarp_core::settings::{Settings, normalized_base_url};
 use serde_json::Value;
 
+use crate::shared_rows::only_here;
 use crate::{Change, Config, Engine, Message};
 
 mod artifacts;
@@ -93,13 +94,20 @@ impl Engine {
     // ---- routing ---------------------------------------------------------
 
     /// For a peer chat: Some(its peer engine and its own session), or
-    /// Some(None) when that Host is not read. None for the primary's chats.
+    /// Some(None) when that Host is not read, and for what no Host has. None
+    /// for the primary's chats.
     pub(crate) fn peer_ref(&self, session: &str) -> Option<Option<(&Engine, Session)>> {
+        if only_here(session) {
+            return Some(None);
+        }
         let (server_id, local) = all_hosts::split(session)?;
         Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, Session::new(local))))
     }
 
     pub(crate) fn peer_mut(&mut self, session: &str) -> Option<Option<(&mut Engine, Session)>> {
+        if only_here(session) {
+            return Some(None);
+        }
         let (server_id, local) = all_hosts::split(session)?;
         Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, Session::new(local))))
     }
@@ -107,11 +115,17 @@ impl Engine {
     /// The peer holding a decision or artifact (by its id): one of its
     /// Updates, or an older one its agent's publications listed.
     pub(crate) fn owner_mut(&mut self, id: &str) -> Option<Option<(&mut Engine, Session)>> {
+        if only_here(id) {
+            return Some(None);
+        }
         let server_id = self.owner_server(id)?;
         Some(self.peers.list.iter_mut().find(|p| p.server_id == server_id).map(|p| (&mut *p.engine, Session::default())))
     }
 
     pub(crate) fn owner_ref(&self, id: &str) -> Option<Option<(&Engine, Session)>> {
+        if only_here(id) {
+            return Some(None);
+        }
         let server_id = self.owner_server(id)?;
         Some(self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| (&*p.engine, Session::default())))
     }

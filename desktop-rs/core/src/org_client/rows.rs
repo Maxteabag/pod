@@ -1,0 +1,206 @@
+//! An organization's artifact as a row: what this app's cards, viewers and
+//! players read, whoever keeps the artifact.
+//!
+//! Everything in it was written by somebody else, and a row decides what a
+//! viewer does: which file it fetches, what it opens, whom it answers. So a
+//! row is made of the fields that its kind is known to have, one by one, and
+//! each holds what such a field may hold. A file is only ever one that the
+//! organization keeps, and an address is only ever encrypted.
+
+use serde_json::{Map, Value, json};
+
+use super::{OrgArtifactSummary, media_id};
+
+/// What a field may hold.
+#[derive(Clone, Copy)]
+enum Holds {
+    Text,
+    Number,
+    /// The path of a file of the organization.
+    File,
+    /// An address that a person opens by pressing a button.
+    Link,
+    /// Plain values, as the names of columns.
+    Cells,
+    /// Lines of plain values.
+    Lines,
+    /// Rows of their own, those that are of use.
+    Rows(&'static [Field], fn(&Map<String, Value>, &Map<String, Value>) -> bool),
+    /// One row of its own.
+    One(&'static [Field]),
+}
+
+type Field = (&'static str, Holds);
+
+use Holds::{Cells, File, Lines, Link, Number, One, Rows, Text};
+
+const CHAPTER: &[Field] = &[
+    ("title", Text), ("level", Number), ("start_ms", Number), ("end_ms", Number), ("duration_ms", Number),
+    ("url", File), ("thumbnail_url", File), ("file_name", Text), ("mime_type", Text),
+];
+const SOURCE: &[Field] = &[("title", Text), ("url", Link)];
+const CHART: &[Field] = &[("kind", Text), ("category_column", Text), ("value_column", Text)];
+
+/// Without a file of its own, a chapter plays the recording from where it
+/// begins. One whose file can't be taken would play something else from there.
+fn plays(from: &Map<String, Value>, chapter: &Map<String, Value>) -> bool {
+    chapter.contains_key("url") || from.get("url").and_then(Value::as_str).unwrap_or_default().is_empty()
+}
+
+/// A source without an address leads nowhere.
+fn leads(_: &Map<String, Value>, source: &Map<String, Value>) -> bool {
+    source.contains_key("url")
+}
+
+/// The kinds that a computer shares, and what each of them shows.
+const KINDS: &[(&str, &[Field])] = &[
+    ("audio", &[
+        ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("duration_ms", Number),
+        ("thumbnail_url", File), ("poster_url", File), ("author", Text), ("chapters", Rows(CHAPTER, plays)),
+        ("chapter_sections", Rows(CHAPTER, plays)),
+    ]),
+    ("code_change", &[
+        ("repository", Text), ("branch", Text), ("commit", Text), ("files_changed", Number), ("additions", Number), ("deletions", Number),
+        ("diff", Text), ("source_url", Link),
+    ]),
+    ("countdown", &[("target_at", Text), ("time_zone", Text), ("content", Text), ("status", Text)]),
+    ("data", &[("columns", Cells), ("rows", Lines), ("chart", One(CHART))]),
+    // The folder itself is on the computer it was shared from.
+    ("directory", &[("relative_path", Text)]),
+    ("document", &[]),
+    ("file", &[
+        ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("thumbnail_url", File), ("content", Text),
+    ]),
+    ("html_form", &[("mode", Text)]),
+    ("release", &[
+        ("version", Text), ("build", Text), ("commit", Text), ("repository", Text), ("source_url", Link), ("content", Text), ("status", Text),
+    ]),
+    ("research", &[("sources", Rows(SOURCE, leads))]),
+    ("story", &[
+        ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("duration_ms", Number), ("thumbnail_url", File),
+        ("media_kind", Text),
+    ]),
+    ("video", &[
+        ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("duration_ms", Number), ("width", Number),
+        ("height", Number), ("thumbnail_url", File), ("poster_url", File),
+    ]),
+    ("workflow_run", &[
+        ("workflow_name", Text), ("run_id", Text), ("run_url", Link), ("current_step", Text), ("conclusion", Text), ("total_steps", Number),
+        ("completed_steps", Number), ("status", Text),
+    ]),
+];
+
+/// The kinds that are a text.
+fn is_text(kind: &str) -> bool {
+    matches!(kind, "document" | "research" | "html_form")
+}
+
+/// The kinds that are a file.
+fn is_file(kind: &str) -> bool {
+    matches!(kind, "audio" | "video" | "file" | "story")
+}
+
+/// What this is to this app: what its maker says, where that is known here,
+/// else what it holds.
+fn shown_as(artifact: &OrgArtifactSummary, content: Option<&str>) -> (&'static str, &'static [Field]) {
+    let known = |kind: &str| KINDS.iter().find(|(known, _)| *known == kind).copied();
+    if let Some(found) = known(&artifact.kind) {
+        return found;
+    }
+    let plain = artifact.content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let words = matches!(plain.as_str(), "text/markdown" | "text/html" | "text/plain");
+    let told = !artifact.kind.is_empty() && content.is_some_and(|text| !text.trim().is_empty());
+    let kind = match plain.split_once('/') {
+        _ if plain == "text/html" => "html_form",
+        _ if words || told || artifact.media_id.is_none() => "document",
+        Some(("audio", _)) => "audio",
+        Some(("video", _)) => "video",
+        _ => "file",
+    };
+    known(kind).unwrap_or(("document", &[]))
+}
+
+/// The file that the text of this artifact lies in, where it was too long to
+/// be sent as one. `content` is what came with it.
+pub fn text_in<'a>(artifact: &'a OrgArtifactSummary, content: &str) -> Option<&'a str> {
+    let file = artifact.media_id.as_deref().filter(|_| content.is_empty() && within(artifact).is_none())?;
+    is_text(shown_as(artifact, Some(content)).0).then_some(file)
+}
+
+/// The text that stands among the fields.
+fn within(artifact: &OrgArtifactSummary) -> Option<&str> {
+    artifact.payload.get("content").and_then(Value::as_str).filter(|text| !text.is_empty())
+}
+
+/// The row of an artifact that this window calls `name`. `content` is None
+/// where only a list told of it so far.
+pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&str>) -> Value {
+    let (kind, fields) = shown_as(artifact, content);
+    let mut row = taken(&artifact.payload, fields);
+    let mut set = |field: &str, value: Value| row.insert(field.to_owned(), value);
+    set("artifact_id", json!(name));
+    // No computer has a chat of this name, so none is ever asked about it.
+    set("session", json!(name));
+    set("type", json!(kind));
+    set("title", json!(artifact.title));
+    set("summary", json!(artifact.summary));
+    set("version_label", json!(artifact.version_label));
+    set("revision", json!(artifact.revision));
+    set("created_at", json!(artifact.created_at));
+    set("updated_at", json!(artifact.updated_at));
+    set("sha256", json!(artifact.sha256));
+    if kind == "html_form" {
+        set("read_only", json!(true));
+        set("version", json!("1"));
+    }
+    if is_file(kind) {
+        if let Some(file) = &artifact.media_id {
+            set("url", json!(format!("/v1/media/{file}")));
+        }
+        if let Some(size) = artifact.size_bytes {
+            set("size_bytes", json!(size));
+        }
+        let told = row.get("mime_type").and_then(Value::as_str).is_some_and(|told| !told.is_empty());
+        if !told && !artifact.content_type.is_empty() {
+            row.insert("mime_type".to_owned(), json!(artifact.content_type));
+        }
+    }
+    // What came as its text is a text, or says in words what the fields of
+    // its kind say, for an app that does not know the kind.
+    let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !text.is_empty()));
+    match text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
+        Some(text) => _ = row.insert("content".to_owned(), json!(text)),
+        None if is_text(kind) => _ = row.insert("content_omitted".to_owned(), json!({"reason": "summary"})),
+        None => {}
+    }
+    let known = |status: &str| matches!(status, "active" | "ready" | "completed" | "failed" | "cancelled");
+    if !row.get("status").and_then(Value::as_str).is_some_and(known) {
+        row.insert("status".to_owned(), json!("ready"));
+    }
+    Value::Object(row)
+}
+
+/// These fields, where they hold what they may hold.
+fn taken(from: &Map<String, Value>, fields: &[Field]) -> Map<String, Value> {
+    fields.iter().filter_map(|(name, holds)| Some(((*name).to_owned(), held(from.get(*name)?, *holds)?))).collect()
+}
+
+fn held(value: &Value, holds: Holds) -> Option<Value> {
+    let plain = |value: &Value| match value {
+        Value::Array(_) | Value::Object(_) => json!(""),
+        value => value.clone(),
+    };
+    match holds {
+        Text => value.is_string().then(|| value.clone()),
+        Number => value.is_number().then(|| value.clone()),
+        File => media_id(value.as_str()?).map(|_| value.clone()),
+        Link => value.as_str()?.starts_with("https://").then(|| value.clone()),
+        Cells => Some(value.as_array()?.iter().map(plain).collect()),
+        Lines => Some(value.as_array()?.iter().filter_map(Value::as_array).map(|line| line.iter().map(plain).collect::<Value>()).collect()),
+        One(fields) => Some(Value::Object(taken(value.as_object()?, fields))),
+        Rows(fields, of_use) => {
+            let rows = value.as_array()?.iter().filter_map(Value::as_object).map(|from| (from, taken(from, fields)));
+            Some(rows.filter(|(from, row)| of_use(from, row)).map(|(_, row)| Value::Object(row)).collect())
+        }
+    }
+}

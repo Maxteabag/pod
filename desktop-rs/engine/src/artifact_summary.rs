@@ -18,6 +18,7 @@ use clarp_core::artifact_summary::{self as summary, Check, Entry, HydrationCache
 use clarp_core::json::{self, Object};
 use serde_json::Value;
 
+use crate::shared_rows::only_here;
 use crate::{Change, Engine};
 use clarp_core::tr;
 
@@ -150,6 +151,9 @@ impl Engine {
 
     /// Where the artifact's omitted body stands.
     pub fn artifact_hydration(&self, artifact_id: &str) -> Hydration {
+        if only_here(artifact_id) {
+            return self.shared_hydration(artifact_id);
+        }
         if let Some(peer) = self.artifact_peer_ref(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.artifact_hydration(artifact_id));
         }
@@ -198,6 +202,9 @@ impl Engine {
     /// history): reads what its row left out unless it is already there or
     /// on its way. Asking again after a failure retries.
     pub fn need_artifact(&mut self, artifact_id: &str) -> Hydration {
+        if only_here(artifact_id) {
+            return self.shared_hydration(artifact_id);
+        }
         if let Some(peer) = self.artifact_peer_mut(artifact_id) {
             return peer.map_or(Hydration::Unknown, |(engine, _)| engine.need_artifact(artifact_id));
         }
@@ -205,6 +212,9 @@ impl Engine {
     }
 
     pub fn need_selected_artifact(&mut self, session: &str, id: &str) -> Hydration {
+        if only_here(id) {
+            return self.shared_hydration(id);
+        }
         if self.selected_artifact(session, id).is_none() {
             return Hydration::Unknown;
         }

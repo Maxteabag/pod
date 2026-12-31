@@ -223,23 +223,29 @@ fn plain_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 180 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// A path the Host gave for a published file, if it is one of its own
-/// `/media/` paths: `/media/<id>`, or an older Host's `/media/files/<id>`.
-/// Gives the asset id and the path (without query or fragment).
-pub fn host_media_path(url: &str) -> Option<(String, String)> {
+/// The path of a published file, if it is one that files are served from: a
+/// Host's `/media/<id>` (an older one's `/media/files/<id>`), its
+/// `/orgs/<org>/artifacts/<id>/media/<id>` for the file a teammate put in an
+/// artifact of its own, or an organization's `/v1/media/<id>`. Gives the
+/// file's id and the path (without query or fragment).
+pub fn published_path(url: &str) -> Option<(String, String)> {
     let path = url.split(['?', '#']).next().unwrap_or_default();
-    let rest = path.strip_prefix("/media/")?;
-    let id = rest.strip_prefix("files/").unwrap_or(rest);
+    let parts: Vec<_> = path.strip_prefix('/')?.split('/').collect();
+    let id = match parts[..] {
+        ["media", id] | ["media", "files", id] | ["v1", "media", id] => id,
+        ["orgs", org, "artifacts", artifact, "media", id] if plain_id(org) && plain_id(artifact) => id,
+        _ => return None,
+    };
     plain_id(id).then(|| (id.to_owned(), path.to_owned()))
 }
 
-/// Inline playback needs a versioned recording on this Host.
+/// Inline playback needs a versioned recording that is served from here.
 pub fn playable_card(row: &Value) -> bool {
     matches!(row["type"].as_str(), Some("audio" | "podcast" | "video"))
         && matches!(row["status"].as_str(), Some("ready" | "completed"))
         && row["deleted_at"].is_null()
         && row["updated_at"].is_i64()
-        && row["url"].as_str().and_then(host_media_path).is_some()
+        && row["url"].as_str().and_then(published_path).is_some()
 }
 
 /// The canonical path of an asset on its Host.
@@ -247,10 +253,10 @@ fn canonical_media_path(asset_id: &str) -> String {
     format!("/media/{}", clarp_core::endpoint::percent_encode_segment(asset_id))
 }
 
-/// The published file an artifact stands for (its asset id): its `url` on
-/// its Host's `/media/`, else its `asset_id`.
+/// The published file an artifact stands for (its asset id): the one its
+/// `url` names, else its `asset_id`.
 pub fn media_link(artifact: &Value) -> Option<String> {
-    if let Some((id, _)) = host_media_path(text(artifact, "url")) {
+    if let Some((id, _)) = published_path(text(artifact, "url")) {
         return Some(id);
     }
     let id = text(artifact, "asset_id");
@@ -260,7 +266,7 @@ pub fn media_link(artifact: &Value) -> Option<String> {
 /// Where the Host serves an asset: the row's own `/media/` path when it
 /// names this asset, else the canonical one.
 fn media_url_of(row: &Value, asset_id: &str) -> String {
-    match host_media_path(text(row, "url")) {
+    match published_path(text(row, "url")) {
         Some((id, path)) if id == asset_id => path,
         _ => canonical_media_path(asset_id),
     }

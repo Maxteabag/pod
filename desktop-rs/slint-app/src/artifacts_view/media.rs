@@ -2,7 +2,7 @@
 //! after switching chats, replacing a pairing or publishing a new revision.
 
 use clarp_core::{all_hosts, artifact_summary::sha256_hex};
-use clarp_engine::{Engine, publications::{Publication, host_media_path}};
+use clarp_engine::{Engine, publications::{Publication, published_path}};
 use slint::{Model, SharedString};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
@@ -110,7 +110,7 @@ pub(crate) fn publication_key(
 ) -> Option<(String, Option<String>)> {
     let owner = engine.media_owner(session)?;
     let local = all_hosts::split(session).map_or(session, |(_, local)| local);
-    let (asset, path) = host_media_path(&item.media_url)?;
+    let (asset, path) = published_path(&item.media_url)?;
     if asset != item.asset_id || item.key != format!("media:{asset}")
         || (!item.session.is_empty() && item.session != local)
         || !engine.publications(session).contains(item)
@@ -124,7 +124,7 @@ pub(crate) fn publication_key(
             return None;
         }
         if matches!(item.artifact_type.as_str(), "audio" | "video") {
-            if host_media_path(row["url"].as_str()?)?.1 != path { return None; }
+            if published_path(row["url"].as_str()?)?.1 != path { return None; }
             let mut row = row.clone();
             row["session"] = session.into();
             let key = engine.media_card_key(&row)?;
@@ -135,7 +135,7 @@ pub(crate) fn publication_key(
         // card. Never re-resolve this decision from a future book.
         let mut matching = engine.update_artifacts().iter().filter(|r| {
             r["session"] == session && r["type"] == item.kind.name()
-                && r["url"].as_str().and_then(host_media_path).is_some_and(|(_, p)| p == path)
+                && r["url"].as_str().and_then(published_path).is_some_and(|(_, p)| p == path)
         });
         if let Some(row) = matching.next() && matching.next().is_none()
             && let Some(key) = engine.media_card_key(row)
@@ -167,7 +167,7 @@ pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
 
 pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Option<playback::Request> {
     let key = engine.media_card_key(row)?;
-    let (_, path) = host_media_path(row["url"].as_str()?)?;
+    let (_, path) = published_path(row["url"].as_str()?)?;
     Some(playback::Request {
         key,
         session: row["session"].as_str()?.to_owned(),

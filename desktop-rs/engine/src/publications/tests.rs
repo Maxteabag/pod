@@ -126,6 +126,20 @@ use super::book::*;
     }
 
     #[test]
+    fn a_file_is_one_that_a_host_or_an_organization_serves() {
+        let path = |url: &str| published_path(url).map(|(id, path)| format!("{id} {path}"));
+        assert_eq!(path("/v1/media/med_1?x=1").as_deref(), Some("med_1 /v1/media/med_1"));
+        let changed = "/orgs/org_alpha/artifacts/art_1/media/med_2";
+        assert_eq!(path(changed), Some(format!("med_2 {changed}")), "a teammate's file in an artifact of one's own");
+        for other in ["/v1/media/", "/v1/media/a/b", "/v1/artifacts/art_1", "/v2/media/med_1", "/orgs/org_alpha/media/med_2",
+            "/orgs/../artifacts/art_1/media/med_2", "/orgs/org_alpha/artifacts//media/med_2", "https://alpha.example.test/v1/media/med_1", "v1/media/med_1", ""] {
+            assert_eq!(path(other), None, "{other}");
+        }
+        let shared = json!({"type": "audio", "status": "ready", "updated_at": 5, "url": "/v1/media/med_1"});
+        assert!(playable_card(&shared));
+    }
+
+    #[test]
     fn a_file_is_read_where_its_host_said_and_is_one_item_either_way() {
         let media = [json!({"asset_id": "m1", "mime_type": "image/png", "url": "/media/files/m1", "created_at": 5})];
         let artifacts = [artifact("x", "file", 9, json!({"url": "/media/m1", "mime_type": "image/png"}))];

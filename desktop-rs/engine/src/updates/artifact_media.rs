@@ -5,6 +5,9 @@ impl Engine {
     /// How the card's latest answer went: "Sending…", "Answers accepted"
     /// or "Not sent: …" ("" before any, and once a decision's is in).
     pub fn artifact_status(&self, artifact_id: &str) -> &str {
+        if only_here(artifact_id) {
+            return self.shared_status(artifact_id).0;
+        }
         on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status(artifact_id));
         self.updates.artifact_status.get(artifact_id).map_or("", |status| status.text.as_str())
     }
@@ -12,6 +15,9 @@ impl Engine {
     /// The tone the card draws its status in (the text is in the user's
     /// language, so the card never reads it for this).
     pub fn artifact_status_tone(&self, artifact_id: &str) -> StatusTone {
+        if only_here(artifact_id) {
+            return self.shared_status(artifact_id).1;
+        }
         on_peer!(self.artifact_peer_ref(artifact_id), |engine, _local| engine.artifact_status_tone(artifact_id));
         self.updates.artifact_status.get(artifact_id).map_or(StatusTone::Plain, |status| status.tone)
     }
@@ -27,11 +33,17 @@ impl Engine {
     }
 
     fn set_artifact_status_in(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
+        if only_here(artifact_id) {
+            return self.set_shared_status(artifact_id, status, tone);
+        }
         on_peer!(self.artifact_peer_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
         self.set_local_artifact_status(artifact_id, status, tone);
     }
 
     pub fn set_selected_artifact_status(&mut self, session: &str, id: &str, status: &str, failed: bool) {
+        if only_here(id) {
+            return self.set_artifact_status_in(id, status, if failed { StatusTone::Danger } else { StatusTone::Plain });
+        }
         if self.artifact_host(session).is_none() {
             return;
         }

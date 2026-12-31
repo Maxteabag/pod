@@ -8,6 +8,7 @@ use clarp_core::chat_key::Session;
 use serde_json::Value;
 
 use crate::Engine;
+use crate::shared_rows::only_here;
 
 #[derive(Clone, Copy)]
 pub(super) struct Location {
@@ -28,6 +29,9 @@ impl Engine {
     fn artifact_selection(&self, id: &str) -> Result<Option<Selection<'_>>, Unavailable> {
         if id.is_empty() {
             return Ok(None);
+        }
+        if only_here(id) {
+            return Err(Unavailable);
         }
         let mut selected = if let Some(rows) = self.merged_artifacts() {
             // A peer can be replaced before the next merge in this pump.
@@ -136,6 +140,9 @@ impl Engine {
     /// on_peer! distinguishes an unavailable target from an unlisted
     /// primary item (e.g. a deleted row's hydration state).
     pub(crate) fn artifact_peer_ref(&self, id: &str) -> Option<Option<(&Self, Session)>> {
+        if only_here(id) {
+            return Some(None);
+        }
         if self.peers.list.is_empty() {
             return (!self.artifact_identity_ready()).then_some(None);
         }
@@ -149,6 +156,9 @@ impl Engine {
     }
 
     pub(crate) fn artifact_peer_mut(&mut self, id: &str) -> Option<Option<(&mut Self, Session)>> {
+        if only_here(id) {
+            return Some(None);
+        }
         if self.peers.list.is_empty() {
             return (!self.artifact_identity_ready()).then_some(None);
         }
@@ -164,6 +174,9 @@ impl Engine {
     /// Updates rows already have qualified sessions. Only a publication
     /// from a peer needs a copy for qualification.
     pub fn artifact_row(&self, id: &str) -> Option<Cow<'_, Value>> {
+        if let Some(row) = self.shared_row(id) {
+            return Some(Cow::Borrowed(row));
+        }
         self.artifact_with_owner(id).map(|(row, _)| row)
     }
 

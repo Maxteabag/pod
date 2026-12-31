@@ -43,6 +43,21 @@ pub fn names_teammate(text: &str) -> bool {
     text.starts_with(HANDLE)
 }
 
+/// How the window names an artifact an organization keeps, followed by a
+/// number that means nothing outside this run of the app.
+pub const SHARED: &str = "shared:";
+
+/// Whether the window's text names an artifact an organization keeps.
+pub fn names_shared(text: &str) -> bool {
+    text.starts_with(SHARED)
+}
+
+/// Whether the window's text names what no Host has and none is asked about:
+/// a teammate's chat, or an artifact of an organization.
+pub fn only_here(text: &str) -> bool {
+    names_teammate(text) || names_shared(text)
+}
+
 /// How the window names the pane that holds the artifact panel.
 const ARTIFACT: &str = "artifact:panel";
 

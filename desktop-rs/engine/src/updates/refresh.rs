@@ -98,7 +98,7 @@ impl Engine {
     /// Reuse the normal Host-scoped read, including its revision checks. The
     /// caller must still mount a verified media card after the read completes.
     pub fn request_playback_artifact(&mut self, artifact_id: &str) {
-        if self.artifact_identity_ready() && !artifact_id.is_empty()
+        if self.artifact_identity_ready() && !artifact_id.is_empty() && !only_here(artifact_id)
             && !self.playback_artifact_pending(artifact_id)
         {
             self.read_artifact_item(artifact_id);

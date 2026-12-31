@@ -286,7 +286,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
     let missing = if quick && primary { None } else { mpv::unavailable() };
     if request.kind == Kind::Video && native_video_cards()
-        && clarp_engine::publications::host_media_path(&path).is_some()
+        && clarp_engine::publications::published_path(&path).is_some()
         && let Some((base, token)) = &endpoint
     {
         playing.video_source = Some(Arc::new(video_source::VideoSource::new(

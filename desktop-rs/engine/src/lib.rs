@@ -55,6 +55,7 @@ pub mod live;
 mod loaded_skills;
 mod queue;
 mod send_while_working;
+mod shared_rows;
 mod janitor_defaults;
 mod proactive;
 mod stop;
@@ -479,6 +480,7 @@ pub struct Engine {
     artifact_summary: artifact_summary::ArtifactSummary,
     native_canvas: Option<NativeCanvas>,
     render_specs: render_spec::RenderSpecs,
+    shared: shared_rows::SharedRows,
     intentions: intentions::Intentions,
     recordings: Recordings,
     module_catalogue: module_catalogue::Modules,
@@ -717,6 +719,7 @@ impl Engine {
             artifact_summary: Default::default(),
             native_canvas: None,
             render_specs: Default::default(),
+            shared: Default::default(),
             intentions: Default::default(),
             recordings: Default::default(),
             module_catalogue: Default::default(),

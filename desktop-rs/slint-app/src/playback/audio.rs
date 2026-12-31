@@ -4,7 +4,7 @@
 use super::{Kind, NOW, PlaybackBridge, card, controls, platform};
 use crate::{App, AppWindow};
 use clarp_core::playback_progress::Place;
-use clarp_engine::publications::host_media_path;
+use clarp_engine::publications::published_path;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::time::Duration;
@@ -28,7 +28,7 @@ fn source(row: &Value, chapter: &Value) -> Option<String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .or_else(|| row["url"].as_str())?;
-    host_media_path(url).map(|(_, path)| path)
+    published_path(url).map(|(_, path)| path)
 }
 
 fn chapter_at(row: &Value, path: &str, at: f64) -> Option<usize> {

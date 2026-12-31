@@ -1,0 +1,263 @@
+//! An organization's artifact as the row this app's cards, viewers and
+//! players read. Somebody else wrote it, so a row holds only what is known
+//! here: it never says which file of a computer to read, which address to
+//! fetch, or whom to answer.
+
+use std::sync::Arc;
+
+use clarp_core::artifact_summary::complete;
+use clarp_core::org_client::{OrgArtifactSummary, artifact_row, text_in};
+use serde_json::{Value, json};
+
+fn artifact(kind: &str, content_type: &str, payload: Value) -> OrgArtifactSummary {
+    OrgArtifactSummary {
+        artifact_id: "art_plan".into(),
+        org_id: "org_alpha".into(),
+        title: "Lake survey".into(),
+        summary: "What was counted".into(),
+        content_type: content_type.into(),
+        sha256: "ab".repeat(32),
+        revision: 3,
+        created_at: 1_767_225_600_000,
+        updated_at: 1_767_225_660_000,
+        kind: kind.into(),
+        version_label: "v2".into(),
+        payload: Arc::new(payload.as_object().cloned().unwrap_or_default()),
+        ..Default::default()
+    }
+}
+
+fn row(artifact: &OrgArtifactSummary, content: &str) -> Value {
+    artifact_row("shared:4", artifact, Some(content))
+}
+
+/// A recording with a cover, and a file and a picture for each chapter.
+fn podcast() -> OrgArtifactSummary {
+    let chapter = |n: u64| {
+        json!({
+            "title": format!("Chapter {n}"), "start_ms": n * 60_000, "end_ms": n * 60_000 + 60_000, "duration_ms": 60_000,
+            "url": format!("/v1/media/med_ch{n}"), "thumbnail_url": format!("/v1/media/med_pic{n}"),
+            "file_name": format!("ch{n}.mp3"), "mime_type": "audio/mpeg", "level": 0,
+        })
+    };
+    OrgArtifactSummary {
+        media_id: Some("med_whole".into()),
+        size_bytes: Some(4_096),
+        ..artifact("audio", "audio/mpeg", json!({
+            "url": "/v1/media/med_whole", "mime_type": "audio/mpeg", "file_name": "survey.mp3", "duration_ms": 120_000,
+            "thumbnail_url": "/v1/media/med_cover", "author": "agent-alice", "chapters": [chapter(0), chapter(1)],
+        }))
+    }
+}
+
+#[test]
+fn a_recording_keeps_its_cover_and_its_chapters() {
+    let row = row(&podcast(), "");
+    assert_eq!(row["type"], "audio");
+    assert_eq!(row["status"], "ready");
+    assert_eq!(row["url"], "/v1/media/med_whole");
+    assert_eq!(row["thumbnail_url"], "/v1/media/med_cover");
+    assert_eq!(row["author"], "agent-alice");
+    assert_eq!((&row["duration_ms"], &row["size_bytes"]), (&json!(120_000), &json!(4_096)));
+    let chapters = row["chapters"].as_array().unwrap();
+    assert_eq!(chapters.len(), 2);
+    assert_eq!(chapters[1], json!({
+        "title": "Chapter 1", "start_ms": 60_000, "end_ms": 120_000, "duration_ms": 60_000, "url": "/v1/media/med_ch1",
+        "thumbnail_url": "/v1/media/med_pic1", "file_name": "ch1.mp3", "mime_type": "audio/mpeg", "level": 0,
+    }));
+}
+
+#[test]
+fn it_is_named_as_this_window_names_it_and_says_which_version_it_is() {
+    let row = row(&podcast(), "");
+    assert_eq!((&row["artifact_id"], &row["session"]), (&json!("shared:4"), &json!("shared:4")));
+    assert_eq!((&row["title"], &row["summary"], &row["version_label"]), (&json!("Lake survey"), &json!("What was counted"), &json!("v2")));
+    assert_eq!((&row["revision"], &row["updated_at"], &row["created_at"]), (&json!(3), &json!(1_767_225_660_000_i64), &json!(1_767_225_600_000_i64)));
+}
+
+/// What a row of one's own computer says about where it is from, whom it
+/// answers and what may be done with it is never taken from somebody else.
+#[test]
+fn nothing_in_it_steers_this_computer() {
+    let sly = json!({
+        "artifact_id": "a1", "session": "rachel", "agent_id": "a1", "host": "work", "type": "decision", "status": "cancelled",
+        "org_sync": {"org_id": "org_beta", "state": "live"}, "can_share": true, "deleted_at": 1, "read_only": false, "allow_network": true,
+        "answer_schema": {"properties": {"password": {"type": "string"}}}, "connect_origins": ["https://example.test"],
+        "playback_progress": {"position_sec": 7}, "asset_id": "med_mine", "payload": {"url": "/media/mine"}, "content": "another text",
+        "file_url": "/media/mine", "download_url": "/media/mine", "ws_path": "/terminal", "reason": "sign in", "metadata": {"cwd": "/srv"},
+    });
+    for (kind, content_type) in [("html_form", "text/html"), ("document", "text/markdown"), ("file", "application/pdf"), ("video", "video/mp4")] {
+        let row = row(&artifact(kind, content_type, sly.clone()), "<p>Read me</p>");
+        assert_eq!((&row["artifact_id"], &row["session"], &row["type"]), (&json!("shared:4"), &json!("shared:4"), &json!(kind)));
+        assert_eq!(row["status"], "ready", "{kind}");
+        for field in ["agent_id", "host", "org_sync", "can_share", "deleted_at", "allow_network", "answer_schema", "connect_origins", "playback_progress",
+            "asset_id", "payload", "file_url", "download_url", "ws_path", "reason", "metadata", "url"]
+        {
+            assert!(row.get(field).is_none(), "{kind} takes {field}: {}", row[field]);
+        }
+    }
+}
+
+/// The text of a text is its content. For every other kind that says in words
+/// what its fields say, for an app that does not know the kind.
+#[test]
+fn a_text_is_not_mistaken_for_what_its_fields_say_in_words() {
+    let fields = json!({"content": "Notes of the release", "version": "1.4"});
+    assert_eq!(row(&artifact("document", "text/markdown", fields.clone()), "# The text")["content"], "# The text");
+    assert_eq!(row(&artifact("document", "text/markdown", fields.clone()), "")["content"], "Notes of the release");
+    assert_eq!(row(&artifact("release", "text/markdown", fields.clone()), "version: 1.4")["content"], "Notes of the release");
+    assert!(row(&artifact("video", "video/mp4", fields.clone()), "version: 1.4").get("content").is_none());
+    // Where nobody said what it is, the words were written by its maker.
+    let mut picture = artifact("", "image/png", json!({}));
+    picture.media_id = Some("med_1".into());
+    assert_eq!(row(&picture, "The north shore")["content"], "The north shore");
+}
+
+/// A page is read and answers nobody.
+#[test]
+fn a_page_is_only_read() {
+    let row = row(&artifact("html_form", "text/html", json!({"read_only": false, "version": "2", "mode": "report"})), "<form></form>");
+    assert_eq!((&row["read_only"], &row["mode"]), (&json!(true), &json!("report")));
+    assert_eq!(row["content"], "<form></form>");
+}
+
+/// A file is one that the organization keeps. Asking another address for it
+/// would tell its owner who reads this, and a path of one's own computer
+/// would show the wrong file.
+#[test]
+fn a_file_is_only_one_of_the_organization() {
+    for address in ["https://example.test/a.mp3", "http://127.0.0.1/a", "//example.test/a", "/media/mine", "/orgs/org_alpha/artifacts/a/media/b",
+        "/v1/media/", "/v1/media/../me", "/v1/media/a/b", "/v1/media/a?download=1", "file:///etc/hosts", "data:audio/mpeg;base64,AA", ""]
+    {
+        let taken = json!({
+            "url": address, "thumbnail_url": address, "poster_url": address, "mime_type": "audio/mpeg",
+            "chapters": [{"title": "One", "start_ms": 0, "url": address, "thumbnail_url": address}, {"title": "Two", "start_ms": 9}],
+        });
+        let row = row(&artifact("audio", "audio/mpeg", taken), "");
+        for field in ["url", "thumbnail_url", "poster_url"] {
+            assert!(row.get(field).is_none(), "{field} is {}", row[field]);
+        }
+        // Without its file a chapter would play another one from there.
+        let chapters = row["chapters"].as_array().unwrap();
+        let titles: Vec<_> = chapters.iter().map(|chapter| chapter["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, if address.is_empty() { vec!["One", "Two"] } else { vec!["Two"] }, "{address:?}");
+        assert!(chapters.iter().all(|chapter| chapter.get("url").is_none() && chapter.get("thumbnail_url").is_none()));
+    }
+}
+
+/// The file beside it is its file, whatever its fields say.
+#[test]
+fn the_file_it_has_is_the_one_the_organization_says() {
+    let mut film = artifact("video", "video/mp4", json!({"url": "/v1/media/med_other", "duration_ms": 9_000}));
+    film.media_id = Some("med_film".into());
+    film.size_bytes = Some(77);
+    let row = row(&film, "");
+    assert_eq!((&row["url"], &row["size_bytes"], &row["mime_type"]), (&json!("/v1/media/med_film"), &json!(77), &json!("video/mp4")));
+}
+
+#[test]
+fn only_encrypted_addresses_can_be_pressed() {
+    let change = |address: &str| {
+        let row = row(&artifact("code_change", "text/markdown", json!({"repository": "lakes", "source_url": address, "additions": 4, "diff": "+ one"})), "");
+        assert_eq!((&row["repository"], &row["additions"], &row["diff"]), (&json!("lakes"), &json!(4), &json!("+ one")));
+        row.get("source_url").cloned()
+    };
+    assert_eq!(change("https://example.test/pull/4"), Some(json!("https://example.test/pull/4")));
+    for address in ["http://example.test/pull/4", "file:///etc/hosts", "pod://org-join?code=1", "javascript:alert(1)", ""] {
+        assert_eq!(change(address), None, "{address}");
+    }
+    let brief = artifact("research", "text/markdown", json!({"sources": [
+        {"title": "A map", "url": "https://example.test/map", "agent_id": "a1"}, {"title": "A file", "url": "file:///etc/hosts"}, "https://example.test", 7,
+    ]}));
+    assert_eq!(row(&brief, "# Lakes")["sources"], json!([{"title": "A map", "url": "https://example.test/map"}]));
+}
+
+#[test]
+fn a_table_holds_plain_values() {
+    let table = artifact("data", "text/markdown", json!({
+        "columns": ["Lake", "Birds", {"x": 1}], "rows": [["North", 12, null], "no row", ["South", 7.5, true]],
+        "chart": {"kind": "bar", "category_column": "Lake", "value_column": "Birds", "url": "https://example.test"},
+    }));
+    let row = row(&table, "");
+    assert_eq!(row["columns"], json!(["Lake", "Birds", ""]));
+    assert_eq!(row["rows"], json!([["North", 12, null], ["South", 7.5, true]]));
+    assert_eq!(row["chart"], json!({"kind": "bar", "category_column": "Lake", "value_column": "Birds"}));
+}
+
+/// A folder is on the computer it was shared from.
+#[test]
+fn a_folder_opens_nothing_here() {
+    let row = row(&artifact("directory", "text/markdown", json!({"root": "home", "relative_path": "lakes/north"})), "");
+    assert_eq!(row["relative_path"], "lakes/north");
+    assert!(row.get("root").is_none());
+}
+
+/// Every kind that a computer shares is shown as what it is.
+#[test]
+fn every_kind_that_is_shared_is_shown_as_itself() {
+    for kind in ["audio", "code_change", "countdown", "data", "directory", "document", "file", "html_form", "release", "research", "story", "video", "workflow_run"] {
+        assert_eq!(row(&artifact(kind, "text/markdown", json!({})), "words")["type"], kind);
+    }
+    let run = artifact("workflow_run", "text/markdown", json!({
+        "workflow_name": "Survey", "run_id": "42", "run_url": "https://github.com/lakes/survey/actions/runs/42", "total_steps": 3, "completed_steps": 2, "status": "active",
+    }));
+    let row = row(&run, "");
+    assert_eq!((&row["status"], &row["run_id"], &row["completed_steps"]), (&json!("active"), &json!("42"), &json!(2)));
+}
+
+/// Nobody said what it is, or it is something this app does not know: then
+/// what it holds decides, and its words are shown.
+#[test]
+fn what_nobody_named_is_told_by_its_type() {
+    let shown = |kind: &str, content_type: &str, file: Option<&str>, content: &str| {
+        let mut it = artifact(kind, content_type, json!({}));
+        it.media_id = file.map(str::to_owned);
+        let row = row(&it, content);
+        (row["type"].as_str().unwrap().to_owned(), row.get("url").and_then(Value::as_str).map(str::to_owned))
+    };
+    let file = || Some("/v1/media/med_1".to_owned());
+    assert_eq!(shown("", "text/markdown", None, "# Plan"), ("document".into(), None));
+    assert_eq!(shown("", "text/plain; charset=utf-8", None, "Plan"), ("document".into(), None));
+    assert_eq!(shown("", "text/html", None, "<p>Plan</p>"), ("html_form".into(), None));
+    assert_eq!(shown("", "audio/mpeg", Some("med_1"), ""), ("audio".into(), file()));
+    assert_eq!(shown("", "video/mp4", Some("med_1"), ""), ("video".into(), file()));
+    assert_eq!(shown("", "image/png", Some("med_1"), ""), ("file".into(), file()));
+    assert_eq!(shown("", "application/pdf", Some("med_1"), ""), ("file".into(), file()));
+    for kind in ["hologram", "decision", "question", "plan", "widget", "browser_handoff", "render_spec", "native_ui"] {
+        assert_eq!(shown(kind, "text/markdown", None, "In words"), ("document".into(), None), "{kind}");
+        assert_eq!(shown(kind, "text/markdown", Some("med_1"), "In words"), ("document".into(), None), "{kind}");
+        assert_eq!(shown(kind, "application/x-hologram", Some("med_1"), ""), ("file".into(), file()), "{kind}");
+    }
+}
+
+/// A list says what there is and not what it says. The viewer waits for the
+/// rest, as it does for a long page of one's own.
+#[test]
+fn what_was_not_read_yet_is_not_taken_for_empty() {
+    for (kind, content_type) in [("html_form", "text/html"), ("document", "text/markdown"), ("research", "text/markdown")] {
+        let listed = artifact_row("shared:4", &artifact(kind, content_type, json!({})), None);
+        assert!(listed.get("content").is_none(), "{kind}");
+        assert!(!complete(&listed), "{kind}");
+        assert!(clarp_core::text::artifact_is_viewable_report(listed.as_object().unwrap()), "{kind}");
+        let read = row(&artifact(kind, content_type, json!({})), "Words");
+        assert!(complete(&read) && read["content"] == "Words", "{kind}");
+    }
+    let film = artifact_row("shared:4", &artifact("video", "video/mp4", json!({})), None);
+    assert!(complete(&film) && film.get("content").is_none());
+}
+
+/// A text that is too long to be sent as one lies in a file.
+#[test]
+fn a_long_text_is_read_from_its_file() {
+    let mut page = artifact("html_form", "text/html", json!({}));
+    assert_eq!(text_in(&page, ""), None);
+    page.media_id = Some("med_page".into());
+    assert_eq!(text_in(&page, ""), Some("med_page"));
+    assert_eq!(text_in(&page, "<p>Here</p>"), None, "its text came with it");
+    let mut plan = artifact("", "text/markdown", json!({}));
+    plan.media_id = Some("med_plan".into());
+    assert_eq!(text_in(&plan, ""), Some("med_plan"));
+    let mut picture = artifact("file", "image/png", json!({}));
+    picture.media_id = Some("med_picture".into());
+    assert_eq!(text_in(&picture, ""), None, "a file is itself");
+}

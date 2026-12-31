@@ -59,7 +59,8 @@ pub fn split_pictures(markdown: &str) -> Option<Vec<OrgTextPart>> {
 
 const MEDIA: &str = "/v1/media/";
 
-fn media_id(address: &str) -> Option<&str> {
+/// The file that an artifact names by its path in the organization.
+pub fn media_id(address: &str) -> Option<&str> {
     let id = address.strip_prefix(MEDIA)?;
     (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))).then_some(id)
 }
