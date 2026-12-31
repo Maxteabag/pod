@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS room_prefs (
     muted_until INTEGER,
     notify TEXT NOT NULL DEFAULT 'all',
     calls TEXT NOT NULL DEFAULT 'ring',
-    transcribe TEXT NOT NULL DEFAULT 'ask',
+    -- 'default': what they said of transcription in general holds here too.
+    transcribe TEXT NOT NULL DEFAULT 'default',
     -- When they opened it themselves. Until something happens in it, only then is it listed.
     opened_at INTEGER,
     PRIMARY KEY (room_id, user_id)

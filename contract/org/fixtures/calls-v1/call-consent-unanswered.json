@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "consent_unanswered",
+      "message": "answer what transcription is, once, before you agree to it in a call"
+    }
+  }
+}

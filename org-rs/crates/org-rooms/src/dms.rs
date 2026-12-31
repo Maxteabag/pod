@@ -196,7 +196,7 @@ impl Prefs {
             muted_until: None,
             notify: "all".to_string(),
             calls: "ring".to_string(),
-            transcribe: "ask".to_string(),
+            transcribe: "default".to_string(),
             opened_at: None,
         }))
     }
@@ -469,8 +469,8 @@ impl SettingsPatch {
             ),
             (
                 &self.transcribe,
-                &["ask", "always", "never"],
-                "transcribe is 'ask', 'always' or 'never'",
+                &["default", "ask", "always", "never"],
+                "transcribe is 'default', 'ask', 'always' or 'never'",
             ),
         ];
         for (value, allowed, message) in fields {

@@ -60,7 +60,7 @@ async fn settings_are_changed_one_by_one_and_are_nobody_elses() {
     let mut own = org.listen(EVENTS, bob, "").await;
     let answer = change(json!({"muted_until":1_900_000_000_000_i64,"calls":"silent"})).await;
     let expected = json!({"muted_until":1_900_000_000_000_i64,"notify":"all","calls":"silent",
-        "transcribe":"ask"});
+        "transcribe":"default"});
     assert_eq!(answer.is(200)["settings"], expected);
     assert_eq!(own.next("dm_updated").await.data["change"], "settings");
     let answer = change(json!({"muted_until":null,"notify":"none","transcribe":"never"})).await;
@@ -68,7 +68,12 @@ async fn settings_are_changed_one_by_one_and_are_nobody_elses() {
         json!({"muted_until":null,"notify":"none","calls":"silent","transcribe":"never"});
     assert_eq!(answer.is(200)["settings"], expected);
     assert_eq!(two.listed(bob).await["settings"], expected);
-    let untouched = json!({"muted_until":null,"notify":"all","calls":"ring","transcribe":"ask"});
+    for transcribe in ["always", "ask", "default", "never"] {
+        let answer = change(json!({"transcribe":transcribe})).await;
+        assert_eq!(answer.is(200)["settings"]["transcribe"], transcribe);
+    }
+    let untouched =
+        json!({"muted_until":null,"notify":"all","calls":"ring","transcribe":"default"});
     assert_eq!(two.listed(alice).await["settings"], untouched);
     let said = two.say(bob, "bye").await;
     assert_eq!(hers.next("room_notice").await.data["seq"], said["seq"]);

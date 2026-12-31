@@ -21,7 +21,8 @@ An exchange:
 - `as` is whose session sends it. `alice` and `bob` are members, each on a phone that may read their
   direct messages. `bob-desktop` is his second device. `alice-new` is a device of hers that nobody
   has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
-  its Host token, and `alice-host-session` that Host with a sign-in of its member. `carol` owns the
+  its Host token, with an agent of hers in the conversation, and `alice-host-session` that Host with
+  a sign-in of its member. `carol` owns the
   organization and is in none of these conversations. `dave` is an external guest in `people-v1`,
   and a member in `calls-v1`. `nobody` sends no token.
 - `file` in a request is a file of the same directory that is sent as the body, and `bytes` a body of

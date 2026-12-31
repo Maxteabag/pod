@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "body": {
+      "answer": "yes"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "transcription_off",
+      "message": "you have turned transcription off"
+    }
+  }
+}

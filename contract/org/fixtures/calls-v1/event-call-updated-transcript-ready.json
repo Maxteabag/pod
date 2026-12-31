@@ -2,7 +2,8 @@
   "to": [
     "alice",
     "bob",
-    "bob-desktop"
+    "bob-desktop",
+    "alice-host"
   ],
   "stream": "/v1/events",
   "event": "call_updated",

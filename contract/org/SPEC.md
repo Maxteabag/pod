@@ -286,7 +286,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 - An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` `{"seq":41}` -> `{"room_id","last_read_seq","unread"}`. It only moves forward. The other person is not told.
-- `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`ask`, `always`, `never`), and answers with all of them. They are the caller's own. `400 invalid_settings` or `empty_patch`.
+- `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`default`, `ask`, `always`, `never`), and answers with all of them. They are the caller's own. With `transcribe` at `default`, which every chat begins with, the caller's one answer about transcription holds; any other value holds in its place. `400 invalid_settings` or `empty_patch`.
 - `GET /v1/dms/search?q=&room_id=&before=&limit=` -> `{"messages":[...],"next_before":null}`: the caller's own direct messages with this text, whatever the case, the latest first. `next_before` goes back as `before`. `400 empty_query`. The text is written down nowhere.
 
 ### Agents

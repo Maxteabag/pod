@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me/transcription-consent"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "answer": null,
+      "text_version": 1,
+      "current_text_version": 1,
+      "locality": "local",
+      "answered_at": null,
+      "available": true,
+      "reason": null
+    }
+  }
+}

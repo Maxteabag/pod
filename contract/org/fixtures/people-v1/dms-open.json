@@ -30,7 +30,7 @@
         "muted_until": null,
         "notify": "all",
         "calls": "ring",
-        "transcribe": "ask"
+        "transcribe": "default"
       },
       "agents": [],
       "active_call": null,
