@@ -270,9 +270,9 @@ struct LiveTurn {
     answered: bool,
     /// The turn ended for the user before its process did, and how: its process lingers.
     ended_at: Option<lingering::EndsAt>,
-    /// The `(persona, session)` pair this non-bare attempt carried, used to mark the
-    /// backend session primed once the turn completes without compacting.
-    primed_with: Option<(String, String)>,
+    /// Who this non-bare attempt was told the agent is, used to mark the backend session
+    /// primed once the turn completes without compacting.
+    primed_with: Option<ToldWho>,
     /// The view this attempt's prompt told the tool of, where it told of one.
     told_view: Option<clarp_kernel::chat_view::View>,
     /// Whether its prompt said that the user does not see the turn.
@@ -453,17 +453,45 @@ pub struct Actor {
     primed: Option<PrimedSession>,
 }
 
+/// Who a tool was told the agent is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ToldWho {
+    persona: String,
+    session: String,
+    /// The digest of its name and way of speaking (`Told::identity`), which can be long.
+    identity: [u8; 32],
+}
+
+impl ToldWho {
+    fn of(told: &clarp_kernel::told::Told, session: &str) -> Self {
+        use sha2::{Digest as _, Sha256};
+        Self {
+            persona: told.persona.clone(),
+            session: session.to_owned(),
+            identity: Sha256::digest(told.identity.as_deref().unwrap_or("")).into(),
+        }
+    }
+}
+
+/// What of the standing boilerplate a turn has to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Priming {
+    guidance: bool,
+    whose: bool,
+    who: bool,
+}
+
 /// What standing boilerplate the current backend session has already received.
 ///
 /// The Host emits static Clarp `guidance` and the `whose` identity line on turn 1 of a
 /// backend session (and after reset, compaction, adopt/restore, or backend switch) rather
 /// than repeating them on every turn. When `persona` or `session` changes in the same
-/// backend session, `whose` is re-emitted once.
+/// backend session, `whose` is re-emitted once, and when the way of speaking does, `who`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PrimedSession {
     backend_session: String,
-    /// The `(persona, session)` pair it was told with the `guidance`, where it was told them.
-    whose: Option<(String, String)>,
+    /// Who it was told the agent is, with the `guidance`, where it was told.
+    whose: Option<ToldWho>,
     /// The chat view the session was last told of.
     view: Option<clarp_kernel::chat_view::View>,
     /// Whether it was told what a turn is that the user does not see.

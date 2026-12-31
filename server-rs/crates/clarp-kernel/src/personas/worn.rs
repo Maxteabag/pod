@@ -29,8 +29,10 @@ impl Worn {
             strip(&before.personality),
             strip(&now.personality),
         );
-        // An agent without a way of speaking of its own speaks as its persona does.
-        if was != is && (own.is_empty() || own == was) {
+        // An agent without a way of speaking of its own speaks as its persona does. A persona
+        // without one says nothing of how its agent speaks: an app may change its voice or its
+        // look and leave this out, and the agent's words are never taken away for that.
+        if was != is && !is.is_empty() && (own.is_empty() || own == was) {
             next.personality = is.to_string();
         }
         if let Some(voice_id) = voices_following(&self.voice_id, &before.voice_id, &now.voice_id) {
@@ -91,9 +93,26 @@ mod tests {
         );
         let now = worn("Dry.", r#"{"gemini":"Puck"}"#, "bolt", Some("face"));
         assert_eq!(before.following(&before, &now), now);
-        // A way of speaking that is taken away is taken away from the agent too.
-        let silent = worn("", &now.voice_id, "bolt", Some("face"));
-        assert_eq!(now.following(&now, &silent), silent);
+    }
+
+    #[test]
+    fn an_edit_that_leaves_out_the_way_of_speaking_never_takes_the_agents_away() {
+        let now = worn("", r#"{"gemini":"Puck"}"#, "bolt", Some("face"));
+        for (persona, agent) in [
+            // The persona never had one, and the agent was given its own.
+            ("", "Its own."),
+            // The persona had one: the agent's copy of it, and one of the agent's own.
+            ("Curious.", "Curious."),
+            ("Curious.", "Its own."),
+        ] {
+            let before = worn(persona, r#"{"gemini":"Kore"}"#, "star", None);
+            let own = worn(agent, r#"{"gemini":"Kore"}"#, "star", None);
+            assert_eq!(
+                own.following(&before, &now),
+                worn(agent, r#"{"gemini":"Puck"}"#, "bolt", Some("face")),
+                "{persona:?} {agent:?}: the voice and the look follow, the words stay"
+            );
+        }
     }
 
     #[test]

@@ -295,6 +295,8 @@ mod pairing_identity;
 mod peer_snapshot;
 #[path = "host/peers_named.rs"]
 mod peers_named;
+#[path = "host/persona_backends.rs"]
+mod persona_backends;
 #[path = "host/persona_edit.rs"]
 mod persona_edit;
 #[path = "host/pictures.rs"]

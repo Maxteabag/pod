@@ -478,3 +478,28 @@ fn an_agent_is_told_to_keep_quiet_or_to_narrate_and_never_both() {
         }
     }
 }
+
+#[test]
+fn who_an_agent_is_goes_before_the_words_and_is_taken_off_again() {
+    let mut turn = Turn {
+        persona: "Mike".to_string(),
+        who: Some("You are Mike. Mike speaks in rhyme.".to_string()),
+        ..Turn::default()
+    };
+    let first = turn.headed("mike-1234", "Hello.");
+    assert!(first.contains("You are running inside Pod."));
+    assert!(first.contains("Mike speaks in rhyme."));
+    assert_eq!(unheaded(&first), "Hello.");
+
+    // Only the way of speaking changed: it is said, with nothing else again.
+    (turn.include_guidance, turn.include_whose) = (false, false);
+    turn.who = Some(who_now("You are Mike. Mike speaks plainly."));
+    let changed = turn.headed("mike-1234", "Hello.");
+    assert!(changed.contains("Mike speaks plainly.") && changed.contains("This replaces"));
+    assert!(!changed.contains("You are running inside Pod."));
+    assert!(!changed.contains("This turn belongs to"));
+    assert_eq!(unheaded(&changed), "Hello.");
+
+    turn.who = None;
+    assert_eq!(turn.headed("mike-1234", "Hello."), "Hello.");
+}

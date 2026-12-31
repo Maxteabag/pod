@@ -456,30 +456,27 @@ impl Actor {
         Ok(())
     }
 
-    /// Whether the next turn needs standing Clarp `guidance` and/or the `whose` identity line.
+    /// What of the standing Clarp `guidance`, the `whose` identity line and `who` the agent is
+    /// the next turn needs.
     pub(crate) fn prompt_priming(
         &self,
         backend_session: Option<&str>,
-        persona: &str,
+        now: &ToldWho,
         fresh_context: bool,
-    ) -> (bool, bool) {
-        if fresh_context {
-            return (true, true);
+    ) -> Priming {
+        let primed = self.primed_in(backend_session, fresh_context);
+        match primed.and_then(|primed| primed.whose.as_ref()) {
+            Some(before) => Priming {
+                guidance: false,
+                whose: before.persona != now.persona || before.session != now.session,
+                who: before.identity != now.identity,
+            },
+            None => Priming {
+                guidance: true,
+                whose: true,
+                who: true,
+            },
         }
-        let Some(session_id) = backend_session.filter(|id| !id.is_empty()) else {
-            return (true, true);
-        };
-        let Some(primed) = &self.primed else {
-            return (true, true);
-        };
-        if primed.backend_session != session_id {
-            return (true, true);
-        }
-        let Some((told_persona, told_session)) = &primed.whose else {
-            return (true, true);
-        };
-        let whose_changed = told_persona != persona || *told_session != self.profile.session;
-        (false, whose_changed)
     }
 
     /// What the tool's session was told already, where the turn goes on in that session.

@@ -28,7 +28,6 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use clarp_kernel::takeover::Input;
-use clarp_kernel::told;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -195,10 +194,7 @@ impl Backend for Agy {
             _ => spec.prompt.clone(),
         };
         let prompt = match &spec.told {
-            Some(told) => {
-                let head = told.at_head(&spec.session);
-                told::headed(&head, None, &prompt)
-            }
+            Some(told) => told.headed(&spec.session, &prompt),
             None => prompt,
         };
         // Bound to its flag: a message that begins with a dash is no flag.

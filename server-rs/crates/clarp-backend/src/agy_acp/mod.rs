@@ -120,10 +120,26 @@ pub fn attached(prompt: &str) -> Vec<String> {
     shared::attached(prompt)
 }
 
-/// The order of one turn: the message as it is, and with the Host's head before it, for an
-/// Antigravity that takes no addition to its instructions.
+fn beside_who(who: Option<&str>, head: &str) -> String {
+    let parts = [who.unwrap_or("").trim(), head];
+    let parts: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    parts.join("\n\n")
+}
+
+/// All that Antigravity's instructions are given for as long as the agent is who it is: who
+/// that is and how it speaks, and what holds for every turn that comes through the Host.
+pub fn standing(identity: Option<&str>, persona: &str, session: &str) -> String {
+    beside_who(identity, &told::at_head(persona, session, None))
+}
+
+/// The order of one turn: the message for an Antigravity whose instructions take the addition
+/// (`append`), and with everything the Host says before it (`headed`), for one that takes none.
 ///
-/// A turn that is answered aloud always goes with its head before the words, as a message
+/// Antigravity keeps an addition with the conversation: one that is opened again without any
+/// has the last, and a new one takes the place of all of it. So a turn on a conversation it has
+/// adds nothing, or the whole of what stands ([`standing`]): said in part, the rest is lost.
+///
+/// A turn that is answered aloud always goes with how to speak before the words, as a message
 /// steered into a running turn does: how to speak is about this one message, and said only in
 /// Antigravity's instructions, a long conversation away from it, it was passed over and the
 /// caller heard nothing. A slash command is no longer one with words before it.
@@ -140,26 +156,50 @@ pub fn order(spec: &TurnSpec) -> Order {
         Some(Input::Agy { first }) => format!("{first}\n\n{}", spec.prompt),
         _ => spec.prompt.clone(),
     };
-    let (headed, append) = match &spec.told {
-        Some(told) => {
-            let head = told.at_head(&spec.session);
-            let room = fits::PASSED_ON.saturating_sub(head.len() + 1_000);
-            let headed = told::headed(&head, None, &fits::fitted(prompt.clone(), room));
-            let beside_the_words = told.spoken.is_some() && !prompt.trim_start().starts_with('/');
-            (
-                headed,
-                if beside_the_words {
-                    String::new()
-                } else {
-                    head
-                },
-            )
-        }
-        None => (fits::fitted(prompt.clone(), fits::PASSED_ON), String::new()),
+    let session = given(&spec.backend_session);
+    let within = |head: &str| {
+        let room = fits::PASSED_ON.saturating_sub(head.len() + 1_000);
+        fits::fitted(prompt.clone(), room)
     };
-    let prompt = fits::fitted(prompt, fits::PASSED_ON);
+    let (prompt, headed, append) = match &spec.told {
+        Some(told) => {
+            let of_turn = told.of_this_turn().at_head(&spec.session);
+            let beside_the_words = told.spoken.is_some() && !prompt.trim_start().starts_with('/');
+            let head = told.at_head(&spec.session);
+            let who = told.who.as_deref().unwrap_or("");
+            let headed = told::headed(&head, told.who.as_deref(), &within(&format!("{head}{who}")));
+            let due = told.include_guidance || told.include_whose || told.who.is_some();
+            let append = if due || !(beside_the_words || of_turn.is_empty()) {
+                // A new conversation has nothing to lose: it is told what this turn is to say.
+                let mut parts = vec![if session.is_empty() {
+                    let stands = told.standing();
+                    let who = stands.who.as_ref().and(spec.identity.as_deref());
+                    beside_who(who, &stands.at_head(&spec.session))
+                } else {
+                    standing(spec.identity.as_deref(), &told.persona, &spec.session)
+                }];
+                if !beside_the_words {
+                    parts.push(of_turn.clone());
+                }
+                parts.retain(|part| !part.is_empty());
+                parts.join("\n\n")
+            } else {
+                String::new()
+            };
+            let prompt = if beside_the_words {
+                told::headed(&of_turn, None, &within(&of_turn))
+            } else {
+                fits::fitted(prompt.clone(), fits::PASSED_ON)
+            };
+            (prompt, headed, append)
+        }
+        None => {
+            let prompt = fits::fitted(prompt.clone(), fits::PASSED_ON);
+            (prompt.clone(), prompt, String::new())
+        }
+    };
     Order {
-        session: given(&spec.backend_session),
+        session,
         cwd: spec.cwd.display().to_string(),
         prompt,
         headed,

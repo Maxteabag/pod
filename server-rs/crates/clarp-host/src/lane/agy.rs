@@ -350,6 +350,11 @@ mod tests {
             assert!(host.fit(&order, 120_000)?.is_none());
         }
         input(json!({"prompt":"again"}))?;
+        // A changed persona: the kept process has the old one in its instructions.
+        host.guidance = "changed".into();
+        assert_ne!(key, digest(&host, &order)?);
+        host.guidance = "standard".into();
+        assert_eq!(key, digest(&host, &order)?);
         host.agent = "other".into();
         assert_ne!(key, digest(&host, &order)?);
         host.agent = "a".into();

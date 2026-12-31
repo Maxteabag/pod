@@ -3397,8 +3397,9 @@ stored values to the map shape and writes only rows that sound the same under ev
   The agent that goes by the persona's name, archived or not, changes with it (`personality`,
   `voice_id` per provider, `avatar_symbol` with the picture) wherever it still has what the
   persona had, and its tool is told from its next turn on in the same conversation. What the
-  agent was given itself stays, and so does its name. An agent's edit leaves out a private
-  agent that it may not read.
+  agent was given itself stays, and so does its name. An edit whose `personality` is missing or
+  empty never takes an agent's away. An agent's edit leaves out a private agent that it may not
+  read.
 
 ### A working voice for every new agent and contact (feature `voice_pool`)
 

@@ -81,6 +81,14 @@ pub fn who(persona: &str, own: &str, personalities: bool) -> Option<String> {
     })
 }
 
+/// Who an agent is, for a conversation that may hold an older word of it.
+pub fn who_now(who: &str) -> String {
+    format!(
+        "{who}\n\nThis replaces whatever you were told earlier in this conversation about who \
+         you are and how you speak."
+    )
+}
+
 /// What an agent may not link to in a chat, and what to do instead. A `file://` or `localhost`
 /// link opens nothing on the user's phone, and some tools' own instructions ask for them.
 /// It is a part of the standing guidance; a backend that is not given the guidance says it
@@ -442,6 +450,11 @@ pub struct Turn {
     /// turn of a backend session, after reset/compaction/fork/adopt, or when the agent's
     /// persona or session name changed since the last primed turn.
     pub include_whose: bool,
+    /// Who the agent is and how it speaks ([`who`]), where this turn has to say it: on the
+    /// first turn of a backend session, after a reset or compaction, and once after it changed.
+    /// Read by a tool that is told in the words before the user's; one that has a standing
+    /// instruction is given it there.
+    pub who: Option<String>,
     /// Lockdown Security Gate instruction injected when a whitelisted agent handles a
     /// user turn during active Lockdown Mode.
     pub lockdown_gate: Option<String>,
@@ -457,6 +470,7 @@ impl Default for Turn {
             intention: None,
             include_guidance: true,
             include_whose: true,
+            who: None,
             lockdown_gate: None,
         }
     }
@@ -469,6 +483,34 @@ impl Turn {
 
     pub fn at_head(&self, session: &str) -> String {
         self.finish(session, at_head_for_turn)
+    }
+
+    /// The prompt of a tool that is told everything in the words before the user's.
+    pub fn headed(&self, session: &str, prompt: &str) -> String {
+        headed(&self.at_head(session), self.who.as_deref(), prompt)
+    }
+
+    /// What of it stands for as long as the agent is who it is, and nothing of this one turn.
+    #[must_use]
+    pub fn standing(&self) -> Self {
+        Self {
+            persona: self.persona.clone(),
+            include_guidance: self.include_guidance,
+            include_whose: self.include_whose,
+            who: self.who.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// What of it is about this one turn, and nothing that stands.
+    #[must_use]
+    pub fn of_this_turn(&self) -> Self {
+        Self {
+            include_guidance: false,
+            include_whose: false,
+            who: None,
+            ..self.clone()
+        }
     }
 
     fn finish(

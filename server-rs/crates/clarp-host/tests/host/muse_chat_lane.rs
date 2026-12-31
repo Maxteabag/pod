@@ -11,7 +11,7 @@ use super::*;
 /// answers `exec-<word>`. `serve` speaks MSP: a word `ask-<x>` is answered `lane-ask-<x>` at once;
 /// `hold-<x>` is answered `lane-hold-<x>` once the file `release-<x>` exists, unless it is
 /// interrupted first. What it was asked is noted in files beside it.
-const MUSE: &str = r#"#!/usr/bin/env python3
+pub(super) const MUSE: &str = r#"#!/usr/bin/env python3
 import json
 import os
 from pathlib import Path
@@ -175,7 +175,7 @@ if session:
     (root / ("lock-" + session)).unlink(missing_ok=True)
 "#;
 
-fn noted(place: &Place, name: &str) -> String {
+pub(super) fn noted(place: &Place, name: &str) -> String {
     std::fs::read_to_string(place.root.join(name)).unwrap_or_default()
 }
 
@@ -196,13 +196,13 @@ fn answers(host: &Host, session: &str, text: &str) -> usize {
         .count()
 }
 
-fn answered(host: &Host, session: &str, text: &str) {
+pub(super) fn answered(host: &Host, session: &str, text: &str) {
     wait_for(text, || answers(host, session, text) == 1);
     wait_for("the turn to end", || host.state(session) == "done");
 }
 
 /// Asks every Muse lane of a place to leave when the test ends.
-struct Lanes(std::path::PathBuf);
+pub(super) struct Lanes(pub(super) std::path::PathBuf);
 
 impl Drop for Lanes {
     fn drop(&mut self) {

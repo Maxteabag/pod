@@ -7,7 +7,7 @@ use clarp_kernel::conversation::{Reply, ToolCall, ToolStatus};
 use clarp_kernel::live::Glimpse;
 use clarp_kernel::turn::{Activity, RunOutcome};
 use clarp_kernel::usage::ProviderUse;
-use clarp_kernel::{opencode as rules, python, told};
+use clarp_kernel::{opencode as rules, python};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,10 +95,7 @@ impl Backend for OpenCode {
         let effort = spec.effort.as_deref().unwrap_or("");
         let prompt = spec.told.as_ref().map_or_else(
             || spec.prompt.clone(),
-            |t| {
-                let head = t.at_head(&spec.session);
-                told::headed(&head, None, &spec.prompt)
-            },
+            |t| t.headed(&spec.session, &spec.prompt),
         );
         let env = vec![(SESSION_ENV.into(), spec.session.clone()), permissions()];
         if live() {
@@ -211,3 +208,59 @@ pub(crate) fn tool_name(name: &str) -> &str {
 #[path = "opencode_stream.rs"]
 mod stream;
 use stream::Charges;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// What the Host has a tool told of who its agent is goes before the words of the turn that
+    /// says it, and of no other.
+    #[test]
+    fn who_the_agent_is_goes_before_the_words_of_the_turn_that_says_it() {
+        let mut spec = TurnSpec {
+            agent_id: "a".into(),
+            session: "nova".into(),
+            turn: 1,
+            attempt: 1,
+            trace_id: None,
+            takeover: None,
+            cwd: "/example".into(),
+            prompt: "Hello.".into(),
+            backend_session: Some("native".into()),
+            new_session: None,
+            model: None,
+            effort: None,
+            identity: Some("You are Nova. Nova speaks in rhyme.".into()),
+            told: None,
+        };
+        let mut told = clarp_kernel::told::Turn {
+            persona: "Nova".into(),
+            who: spec.identity.clone(),
+            include_guidance: false,
+            include_whose: false,
+            ..Default::default()
+        };
+        for id in ["opencode", "deepseek"] {
+            let backend = crate::by_id(id).unwrap();
+            let said = |spec: &TurnSpec| -> String {
+                let launch = backend.launch(spec);
+                match launch.stdin.is_empty() {
+                    true => launch.args.last().unwrap().clone(),
+                    false => serde_json::from_slice::<Value>(&launch.stdin).unwrap()["prompt"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                }
+            };
+            told.who = spec.identity.clone();
+            spec.told = Some(told.clone());
+            let first = said(&spec);
+            assert!(first.contains("Nova speaks in rhyme."), "{first}");
+            assert_eq!(clarp_kernel::told::unheaded(&first), "Hello.");
+            told.who = None;
+            spec.told = Some(told.clone());
+            assert_eq!(said(&spec), "Hello.");
+        }
+    }
+}

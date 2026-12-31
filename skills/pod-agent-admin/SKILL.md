@@ -282,8 +282,10 @@ is needed. Three things do not change:
   edits do not reach it.
 - A private agent whose words you may not read. Only the user's own edit reaches it.
 
-Claude and Codex agents are told their personality. OpenCode, Antigravity, Muse and Grok agents are
-told only their name, so there an edit changes voice and picture alone.
+An edit without a personality, or with an empty one, never takes an agent's away: the agent keeps
+the one it has. After a persona's personality was emptied, that agent counts as having its own.
+
+Agents of every backend are told their personality.
 
 ## Archiving and restoring agents
 

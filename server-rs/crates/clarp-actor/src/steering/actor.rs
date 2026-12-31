@@ -4,7 +4,7 @@ use clarp_kernel::takeover;
 use clarp_kernel::turn::{Origin, TurnId};
 
 use super::super::front_desk::Told;
-use super::super::{Action, Actor, ActorError, Outputs, Steering, message_at};
+use super::super::{Action, Actor, ActorError, Outputs, Steering, ToldWho, message_at};
 use super::*;
 
 /// A waiting message as it is read to be steered: its words, and whether its sender asked for
@@ -344,6 +344,17 @@ impl Actor {
                     .and_then(|message| message.intention.clone()),
                 include_guidance: false,
                 include_whose: true,
+                // The turn was told at its launch: said again only where it changed since, or
+                // where nobody knows what the turn was told.
+                who: told
+                    .identity
+                    .as_deref()
+                    .filter(|_| {
+                        live.primed_with.as_ref().is_none_or(|before| {
+                            before.identity != ToldWho::of(told, &self.profile.session).identity
+                        })
+                    })
+                    .map(told::who_now),
                 lockdown_gate: steered
                     .as_ref()
                     .and_then(|message| message.lockdown_gate.clone()),

@@ -437,10 +437,12 @@ impl Actor {
                     .unwrap_or_else(|| new_session.clone())
             })
             .filter(|id| !id.is_empty());
-        let (include_guidance, include_whose) = told.map_or((true, true), |told| {
-            self.prompt_priming(backend_session.as_deref(), &told.persona, fresh_context)
-        });
-        let primed_with = told.map(|told| (told.persona.clone(), self.profile.session.clone()));
+        let primed_with = told.map(|told| ToldWho::of(told, &self.profile.session));
+        let priming = primed_with
+            .as_ref()
+            .map(|now| self.prompt_priming(backend_session.as_deref(), now, fresh_context));
+        // A conversation the tool goes on with may hold who the agent was before.
+        let goes_on = !fresh_context && backend_session.as_deref().is_some_and(|id| !id.is_empty());
         let mut launch = self.backend.launch(&TurnSpec {
             agent_id: self.profile.agent_id.clone(),
             session: self.profile.session.clone(),
@@ -469,8 +471,16 @@ impl Actor {
                     && together.iter().all(|message| message.text_chat)
                     && self.text_turn_ack(&message),
                 intention: None,
-                include_guidance,
-                include_whose,
+                include_guidance: priming.is_none_or(|due| due.guidance),
+                include_whose: priming.is_none_or(|due| due.whose),
+                who: told
+                    .identity
+                    .as_deref()
+                    .filter(|_| priming.is_none_or(|due| due.who))
+                    .map(|who| match goes_on {
+                        true => told::who_now(who),
+                        false => who.to_owned(),
+                    }),
                 lockdown_gate: message.lockdown_gate.clone(),
             }),
         });

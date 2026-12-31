@@ -187,3 +187,28 @@ fn its_tools_are_named_and_given_as_the_conversation_names_tools() {
         json!({ "path": "" })
     );
 }
+
+/// What the Host has a tool told of who its agent is goes before the words of the turn that
+/// says it, and of no other.
+#[test]
+fn who_the_agent_is_goes_before_the_words_of_the_turn_that_says_it() {
+    let agy = Agy::new();
+    let mut spec = spec();
+    spec.identity = Some("You are Rachel. Rachel speaks in rhyme.".to_string());
+    let mut told = clarp_kernel::told::Turn {
+        persona: "Rachel".to_string(),
+        who: spec.identity.clone(),
+        include_guidance: false,
+        include_whose: false,
+        ..Default::default()
+    };
+    spec.told = Some(told.clone());
+    let said = |spec: &TurnSpec| agy.launch(spec).args.last().unwrap().clone();
+    let first = said(&spec);
+    let words = first.strip_prefix("--print=").unwrap();
+    assert!(words.contains("Rachel speaks in rhyme."), "{words}");
+    assert_eq!(clarp_kernel::told::unheaded(words), "-what is in here?");
+    told.who = None;
+    spec.told = Some(told);
+    assert_eq!(said(&spec), "--print=-what is in here?");
+}

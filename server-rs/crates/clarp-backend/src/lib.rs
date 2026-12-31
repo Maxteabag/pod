@@ -79,7 +79,8 @@ pub struct TurnSpec {
     pub new_session: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// What the agent is told about who it is, on top of the tool's own instructions.
+    /// What the agent is told about who it is, on top of the tool's own instructions. A tool
+    /// that has no such place is told in the words of the turn (`told.who`).
     pub identity: Option<String>,
     /// What the Host tells the tool with this prompt: to use the Host's own tools, whose
     /// turn this is and, for an answer that is read aloud, how to speak. `None`: nothing.
@@ -247,8 +248,7 @@ pub trait Backend: Send + Sync {
         session: &str,
         text: &str,
     ) -> Vec<String> {
-        let head = told.at_head(session);
-        vec![clarp_kernel::told::headed(&head, None, text)]
+        vec![told.headed(session, text)]
     }
 
     /// Whether this message can go to a running turn as it is. A message the tool would be

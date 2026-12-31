@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use clarp_kernel::conversation::{Reply, ToolCall, ToolStatus};
 use clarp_kernel::grok_muse::{Tool, content, event_kind};
 use clarp_kernel::live::Glimpse;
-use clarp_kernel::told;
 use clarp_kernel::turn::{Activity, RunOutcome};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::Value;
@@ -126,7 +125,7 @@ impl Backend for Adapter {
             spec.effort.as_deref().unwrap_or(""),
         );
         let prompt = match &spec.told {
-            Some(t) => told::headed(&t.at_head(&spec.session), None, &spec.prompt),
+            Some(t) => t.headed(&spec.session, &spec.prompt),
             None => spec.prompt.clone(),
         };
         let mut stdin = Vec::new();
@@ -558,6 +557,52 @@ mod tests {
                     assert_eq!(launch.stdin, prompt.as_bytes());
                 }
             }
+        }
+    }
+
+    /// What the Host has a tool told of who its agent is goes before the words of the turn that
+    /// says it, and of no other; so does a message steered into a running turn.
+    #[test]
+    fn who_the_agent_is_goes_before_the_words_of_the_turn_that_says_it() {
+        let mut spec = TurnSpec {
+            agent_id: "a".into(),
+            session: "nova".into(),
+            turn: 1,
+            attempt: 1,
+            trace_id: None,
+            takeover: None,
+            cwd: "/example".into(),
+            prompt: "Hello.".into(),
+            backend_session: Some("native".into()),
+            new_session: None,
+            model: None,
+            effort: None,
+            identity: Some("You are Nova. Nova speaks in rhyme.".into()),
+            told: None,
+        };
+        let mut told = clarp_kernel::told::Turn {
+            persona: "Nova".into(),
+            who: spec.identity.clone(),
+            include_guidance: false,
+            include_whose: false,
+            ..Default::default()
+        };
+        for tool in [Tool::Grok, Tool::Muse] {
+            let adapter = Adapter {
+                tool,
+                program: "synthetic".into(),
+            };
+            told.who = spec.identity.clone();
+            spec.told = Some(told.clone());
+            let first = adapter.launch(&spec).args.last().unwrap().clone();
+            assert!(first.contains("Nova speaks in rhyme."), "{first}");
+            assert_eq!(clarp_kernel::told::unheaded(&first), "Hello.");
+            let steered = adapter.steered_with_speech(&told, "nova", "And this.");
+            assert!(steered[0].contains("Nova speaks in rhyme."), "{steered:?}");
+            assert_eq!(clarp_kernel::told::unheaded(&steered[0]), "And this.");
+            told.who = None;
+            spec.told = Some(told.clone());
+            assert_eq!(adapter.launch(&spec).args.last().unwrap(), "Hello.");
         }
     }
 

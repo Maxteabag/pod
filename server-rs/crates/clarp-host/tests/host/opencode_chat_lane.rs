@@ -49,7 +49,7 @@ use super::*;
 /// `locked-once` exists the first server a lane starts does. A session keeps the folder it was
 /// made in (the one asked for, or the one the file `session-folder` names). Its events go only to
 /// listeners for that folder. Requests are noted in files beside the server.
-const SERVE: &str = r#"#!/usr/bin/env python3
+pub(super) const SERVE: &str = r#"#!/usr/bin/env python3
 import base64, json, os, queue, random, re, string, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -507,12 +507,12 @@ print(f"opencode server listening on http://127.0.0.1:{server.server_address[1]}
 server.serve_forever()
 "#;
 
-struct World {
-    place: Place,
+pub(super) struct World {
+    pub(super) place: Place,
     world: Vec<(String, String)>,
 }
 
-fn world(name: &str, settings: &str) -> World {
+pub(super) fn world(name: &str, settings: &str) -> World {
     let place = Place::new(name);
     let root = place.root.clone();
     let program_path = root.join("opencode");
@@ -535,7 +535,7 @@ fn world(name: &str, settings: &str) -> World {
 }
 
 impl World {
-    fn host(&self) -> Host {
+    pub(super) fn host(&self) -> Host {
         let world: Vec<(&str, &str)> = self
             .world
             .iter()
@@ -548,7 +548,7 @@ impl World {
         std::fs::read_to_string(self.place.root.join(name)).unwrap_or_default()
     }
 
-    fn lines(&self, name: &str) -> Vec<String> {
+    pub(super) fn lines(&self, name: &str) -> Vec<String> {
         self.noted(name).lines().map(str::to_owned).collect()
     }
 
@@ -565,7 +565,7 @@ impl World {
     }
 
     /// A new agent of `backend`, and the socket its lane answers on.
-    fn agent(&self, host: &Host, session: &str, backend: &str) -> std::path::PathBuf {
+    pub(super) fn agent(&self, host: &Host, session: &str, backend: &str) -> std::path::PathBuf {
         let made = host.post(
             "/agents",
             json!({"name": session, "session": session, "backend": backend, "cwd": self.place.root.join("work")}),
@@ -663,7 +663,7 @@ fn lane_state(socket: &std::path::Path) -> Option<Value> {
 }
 
 /// Asks every lane of a place to leave when the test ends.
-struct Lanes(std::path::PathBuf);
+pub(super) struct Lanes(pub(super) std::path::PathBuf);
 
 impl Drop for Lanes {
     fn drop(&mut self) {
@@ -687,7 +687,7 @@ fn answers(host: &Host, session: &str, text: &str) -> usize {
 }
 
 /// Sends `word` and waits for its answer and the end of its turn.
-fn asked(host: &Host, session: &str, word: &str) {
+pub(super) fn asked(host: &Host, session: &str, word: &str) {
     host.send(session, word, word);
     let answer = format!("said-{word}");
     wait_for(&answer, || answers(host, session, &answer) == 1);

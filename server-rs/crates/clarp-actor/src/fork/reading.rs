@@ -84,6 +84,7 @@ impl Actor {
                 include_guidance: false,
                 // The session knows whose it is.
                 include_whose: !of_session,
+                who: told.identity.clone().filter(|_| !of_session),
                 ..clarp_kernel::told::Turn::default()
             }),
         });

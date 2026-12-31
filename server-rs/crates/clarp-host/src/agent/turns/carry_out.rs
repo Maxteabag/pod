@@ -249,10 +249,16 @@ impl Worker {
                         session: self.setup.record.session.clone(),
                         epoch: self.setup.hub.epoch().to_owned(),
                         conversation: self.setup.record.conversation_id.clone(),
-                        guidance: clarp_kernel::told::at_head(
+                        // A changed persona is another lane's: the kept process has the old
+                        // one in its instructions.
+                        guidance: clarp_backend::agy_acp::standing(
+                            self.setup
+                                .profile
+                                .told
+                                .as_ref()
+                                .and_then(|told| told.identity.as_deref()),
                             &self.setup.record.persona,
                             &self.setup.record.session,
-                            None,
                         ),
                         login_lock: self
                             .setup

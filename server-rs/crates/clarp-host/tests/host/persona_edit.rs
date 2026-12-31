@@ -4,9 +4,9 @@
 
 use super::*;
 
-const SPEAKS: &str = "Scout speaks";
+pub(super) const SPEAKS: &str = "Scout speaks";
 
-fn persona(host: &Host, name: &str, personality: &str) {
+pub(super) fn persona(host: &Host, name: &str, personality: &str) {
     let (status, made) = host.ask(
         "POST",
         "/personas",
@@ -251,4 +251,59 @@ fn an_agents_edit_by_command_leaves_out_a_private_agent_which_the_owners_reaches
         }),
     );
     assert_eq!(voice(&at.host, &private, "elevenlabs"), "owners-choice");
+}
+
+#[test]
+fn an_edit_without_a_personality_leaves_every_agents_words_and_one_with_it_only_the_same() {
+    use claude_chat_lane::asked;
+    let (place, world) = claude_place("persona-edit-blank");
+    let _lanes = claude_chat_lane::Lanes(place.root.clone());
+    let world: Vec<(&str, &str)> = world.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let host = place.start_in("", &[], &world);
+    for (name, session, own) in [
+        ("Scout", "scout", None),
+        ("Owned", "owned", Some("Its own.")),
+    ] {
+        persona(&host, name, &format!("{name} speaks plainly."));
+        let mut said = json!({"name": name, "session": session, "backend": "claude"});
+        if let Some(own) = own {
+            said["personality"] = json!(own);
+        }
+        host.post("/agents", said);
+    }
+    let edit = |more: Value| {
+        for name in ["Scout", "Owned"] {
+            let mut said = json!({"original_name": name, "name": name});
+            for (key, value) in more.as_object().unwrap() {
+                said[key] = json!(value.as_str().unwrap().replace("{name}", name));
+            }
+            host.post("/personas/update", said);
+        }
+    };
+    // Another voice, with the words as they were.
+    edit(json!({"voice_id": r#"{"gemini":"Puck"}"#, "personality": "{name} speaks plainly."}));
+    asked(&host, "scout", "ask-one");
+    asked(&host, "owned", "ask-wone");
+    // Other words: only the agent that has the persona's gets them.
+    edit(json!({"personality": "{name} speaks in rhyme."}));
+    asked(&host, "scout", "ask-two");
+    asked(&host, "owned", "ask-wtwo");
+    // Left out, and blanked: nobody's are taken away.
+    edit(json!({"avatar_symbol": "bolt"}));
+    edit(json!({"personality": "", "voice_id": r#"{"gemini":"Zephyr"}"#}));
+    asked(&host, "scout", "ask-three");
+    asked(&host, "owned", "ask-wthree");
+    let words: Vec<String> = told(&place).into_iter().map(|(_, who)| who).collect();
+    assert_eq!(
+        words,
+        [
+            "You are Scout. Scout speaks plainly.",
+            "You are Owned. Its own.",
+            "You are Scout. Scout speaks in rhyme.",
+        ],
+        "a process is started again only for changed words"
+    );
+    for session in ["scout", "owned"] {
+        assert_eq!(voice(&host, session, "gemini"), "Zephyr");
+    }
 }

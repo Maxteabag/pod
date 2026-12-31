@@ -221,3 +221,74 @@ fn a_record_too_long_to_pass_on_gives_up_its_oldest_messages_and_never_the_new_o
         "the user's own words are not cut"
     );
 }
+
+/// Antigravity's instructions hold who the agent is. An addition takes the place of the one
+/// before it, so it is all of what stands, or none.
+#[test]
+fn an_addition_to_the_instructions_says_who_the_agent_is_and_all_that_stands() {
+    let mut spec = spec("Hello.");
+    spec.identity = Some("You are Nova. Nova speaks in rhyme.".into());
+    let all = standing(spec.identity.as_deref(), "Nova", "nova");
+    assert!(all.starts_with("You are Nova. Nova speaks in rhyme.\n\n"));
+    assert!(all.contains("You are running inside Pod."));
+    assert!(all.contains("This turn belongs to Nova (Pod session nova)."));
+    let primed = told::Turn {
+        persona: "Nova".into(),
+        include_guidance: false,
+        include_whose: false,
+        ..told::Turn::default()
+    };
+
+    // The first turn of a conversation.
+    spec.backend_session = None;
+    spec.told = Some(told::Turn {
+        persona: "Nova".into(),
+        who: spec.identity.clone(),
+        ..told::Turn::default()
+    });
+    let first = super::order(&spec);
+    assert_eq!(
+        (first.append.as_str(), first.prompt.as_str()),
+        (&*all, "Hello.")
+    );
+    // One that takes no addition is told before the words.
+    assert!(first.headed.contains("Nova speaks in rhyme."));
+    assert_eq!(told::unheaded(&first.headed), "Hello.");
+
+    // A turn that has nothing new to say adds nothing: the conversation keeps what it has.
+    spec.backend_session = Some("conv-1".into());
+    spec.told = Some(primed.clone());
+    let next = super::order(&spec);
+    assert_eq!((next.append.as_str(), next.headed.as_str()), ("", "Hello."));
+
+    // The way of speaking changed, or the name: everything that stands is said again.
+    for (who, whose) in [(Some(told::who_now("new")), false), (None, true)] {
+        spec.told = Some(told::Turn {
+            who,
+            include_whose: whose,
+            ..primed.clone()
+        });
+        assert_eq!(super::order(&spec).append, all);
+    }
+
+    // Read aloud as well: how to speak stays with the words, and out of the instructions.
+    spec.told = Some(told::Turn {
+        who: Some(told::who_now("You are Nova. Nova speaks in rhyme.")),
+        spoken: Some(told::Sound::default()),
+        ..primed.clone()
+    });
+    let aloud = super::order(&spec);
+    assert_eq!(aloud.append, all);
+    assert!(aloud.prompt.contains("This reply is read aloud"));
+    assert!(!aloud.prompt.contains("Nova speaks in rhyme."));
+    assert!(aloud.headed.contains("Nova speaks in rhyme."));
+    for text in [&aloud.prompt, &aloud.headed] {
+        assert_eq!(told::unheaded(text), "Hello.");
+    }
+
+    // A slash command stays one, and what it adds does not lose who the agent is.
+    spec.prompt = "/compact".into();
+    let command = super::order(&spec);
+    assert_eq!(command.prompt, "/compact");
+    assert!(command.append.starts_with(&all));
+}
