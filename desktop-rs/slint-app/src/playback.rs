@@ -19,9 +19,10 @@ use crate::platform::{self, mpv};
 use crate::{AppWindow, PlaybackBridge, control::bindings::*};
 pub(crate) mod audio;
 mod card;
-pub(crate) use card::{audio_state, controls_card, open_publication, quick_ended, refresh_audio, show_card};
+pub(crate) use card::{audio_state, controls_card, open_publication, playing_session, quick_ended, refresh_audio, show_card, sounding};
 mod checkpoints;
 mod controls;
+pub(crate) mod places;
 pub(crate) mod progress;
 mod seek;
 pub use seek::{seek_by, seek_to};
@@ -84,6 +85,8 @@ struct Playing {
     card: Option<card::Card>,
     artifact: String,
     session: String,
+    /// Reads what an organization keeps.
+    shared: Option<clarp_net::SharedFiles>,
     kind: Kind,
     path: String,
     /// The length the artifact gave, in seconds.
@@ -189,6 +192,13 @@ pub fn active() -> bool {
     NOW.with(|now| now.borrow().is_some())
 }
 
+/// Another Host is connected. What an organization keeps plays on.
+pub fn host_changed() {
+    if NOW.with_borrow(|now| now.as_ref().is_none_or(|p| p.shared.is_none())) {
+        endpoint_changed();
+    }
+}
+
 /// Stop even a paused player and retire the old media client's caches.
 pub fn endpoint_changed() {
     close();
@@ -252,8 +262,9 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     let on_host = path.starts_with('/') && !path.starts_with("//");
     let quick = card.as_ref().is_some_and(|c| c.surface == card::Surface::Quick);
     let watch = card.as_ref().filter(|_| request.kind == Kind::Audio).map(|card| {
-        let known = app.engine.borrow().playback_place(&card.id).map_or(0, |kept| kept.updated_at_ms);
-        progress::Watch::new(&card.id, known)
+        let engine = app.engine.borrow();
+        let known = engine.playback_place(&card.id).map_or(0, |kept| kept.updated_at_ms);
+        progress::Watch::new(&card.id, known, places::scope(&engine, &card.id))
     });
     let mut playing = Playing {
         card,
@@ -261,6 +272,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         watch,
         artifact: request.key.clone(),
         session: request.session.clone(),
+        shared: None,
         kind: request.kind,
         path: path.clone(),
         length,
@@ -282,15 +294,20 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     let host_owned_media = (request.key.starts_with("recording:") && path.starts_with("/recordings/"))
         || (request.key.starts_with("dashboard:")
             && (path.starts_with("/dashboards/") || path.starts_with("/media/")));
-    let endpoint = client::select(app, &request.session, host_owned_media);
-    let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
+    let keeper = client::select(app, &request.session, host_owned_media);
+    if let Some(client::Keeper::Organization(files)) = &keeper {
+        playing.shared = Some(files.clone());
+    }
+    let primary = matches!(keeper, Some(client::Keeper::Host { .. })) && !clarp_core::all_hosts::is_peer_session(&request.session);
+    // The app's own audio can play this where there is no decoder.
+    let own_audio = primary || playing.shared.is_some();
     let missing = if quick && primary { None } else { mpv::unavailable() };
     if request.kind == Kind::Video && native_video_cards()
         && clarp_engine::publications::published_path(&path).is_some()
-        && let Some((base, token)) = &endpoint
+        && let Some(keeper) = &keeper
     {
         playing.video_source = Some(Arc::new(video_source::VideoSource::new(
-            client::transport(base.clone(), token), path.clone(), request.filename.clone(),
+            client::transport(keeper), path.clone(), request.filename.clone(),
         )));
         bridge.set_has_system_player(true);
     }
@@ -305,7 +322,7 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
             }
             .into(),
         ),
-        (Kind::Audio, ref unavailable) if primary && (quick || unavailable.is_some()) => {
+        (Kind::Audio, ref unavailable) if (primary && quick) || (own_audio && unavailable.is_some()) => {
             start_audio_fallback(&mut playing, request.autoplay);
         }
         (_, Some(why)) => {
@@ -314,19 +331,18 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
             }
         }
         (_, None) => {
-            if let Some((base, token)) = endpoint {
-                let base_str = base.as_str().to_owned();
-                let api = client::transport(base, &token);
+            if let Some(keeper) = keeper {
+                let media = client::transport(&keeper);
                 if request.autoplay {
                     quiet_other_sound();
                 }
                 bridge.set_preparing(true);
-                match mpv::Player::open(api, platform::runtime::handle(), &base_str, &path, request.autoplay, resume_at, deliverer(generation)) {
+                match mpv::Player::open(media, platform::runtime::handle(), keeper.base(), &path, request.autoplay, resume_at, deliverer(generation)) {
                     Ok(player) => {
                         playing.video = Some(player);
                         bridge.set_has_volume(true);
                     }
-                    Err(error) if request.kind == Kind::Audio && primary => {
+                    Err(error) if request.kind == Kind::Audio && own_audio => {
                         eprintln!("clarp-slint audio: decoder setup failed: {error}");
                         start_audio_fallback(&mut playing, request.autoplay);
                     }
@@ -338,6 +354,8 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
                         }
                     }
                 }
+            } else if clarp_core::chat_key::names_shared(&request.session) {
+                bridge.set_message(clarp_core::org_client::OrgFailure::Unreachable.sentence().into());
             } else {
                 // i18n: media player note: the computer that holds this media is not connected
                 bridge.set_message(clarp_core::tr!("Not connected to its computer").into());
@@ -441,7 +459,7 @@ fn finish_system_open(generation: u64, result: Result<tempfile::TempPath, String
 fn start_audio_fallback(playing: &mut Playing, autoplay: bool) {
     if autoplay {
         platform::audio::with(|audio| {
-            audio.toggle_media(&playing.artifact, &playing.path);
+            audio.toggle_media(&playing.artifact, &playing.path, playing.shared.as_ref());
             start_at(audio, &playing.artifact, playing.start);
         });
     }
@@ -513,6 +531,9 @@ pub fn close() {
         bridge.set_message(SharedString::new());
         clear_overlay_bridge(&bridge);
     }
+    if playing.shared.is_some() {
+        crate::people_view::things::play_ended();
+    }
     crate::motion::sync_now();
 }
 
@@ -564,7 +585,9 @@ pub fn toggle() {
     #[cfg(feature = "embedded-webview")]
     if video_web::script("playback.toggle()") { return; }
     if controls::toggle_during_drag() { return; }
-    let Some((rodio, artifact, path)) = NOW.with(|now| now.borrow().as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone()))) else { return };
+    let Some((rodio, artifact, path, shared)) = NOW.with_borrow(|now| {
+        now.as_ref().map(|p| (p.ticker.is_some(), p.artifact.clone(), p.path.clone(), p.shared.clone()))
+    }) else { return };
     match rodio {
         false => {
             let resume = NOW.with(|now| {
@@ -595,7 +618,7 @@ pub fn toggle() {
             }
             let (rate, start) = NOW.with(|now| now.borrow().as_ref().map_or((1.0, None), |p| (p.rate, p.start)));
             platform::audio::with(|audio| {
-                audio.toggle_media(&artifact, &path);
+                audio.toggle_media(&artifact, &path, shared.as_ref());
                 if retry {
                     start_at(audio, &artifact, start);
                 }

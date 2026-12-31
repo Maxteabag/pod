@@ -152,6 +152,10 @@ msgstr ""
 msgid "New messages only"
 msgstr "Solo los mensajes nuevos"
 
+#. beside something shared that is being read or played, when a newer version of it came (noun)
+msgid "New version"
+msgstr "Versión nueva"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "No coincide ningún agente ni persona"
@@ -260,6 +264,13 @@ msgstr "Compartido en este chat"
 msgid "Show more people"
 msgstr "Mostrar más personas"
 
+#. accessible name and tooltip of the button beside "New version" (verb phrase)
+#. key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
+#. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `newer-version`
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)
+msgid "Show new version"
+msgstr "Mostrar la versión nueva"
+
 #. a teammate's chat, the sign-in in use is a computer's and not a person's
 msgid "Sign in as yourself to do this."
 msgstr "Inicia sesión con tu propia cuenta para hacer esto."
@@ -323,6 +334,10 @@ msgstr "Esto ya se ha respondido."
 #. sharing an artifact that has too much in it
 msgid "This is too large for your organization."
 msgstr "Esto es demasiado grande para tu organización."
+
+#. artifact card status, after asking to open something in the browser that is no web page
+msgid "This isn’t a page."
+msgstr "Esto no es una página."
 
 #. a shared artifact, access to it ended or it was deleted
 msgid "This isn’t shared with you any more."

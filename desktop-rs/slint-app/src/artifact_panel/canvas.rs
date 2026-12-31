@@ -332,7 +332,7 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
 
 /// The text of a document as the panel draws it. One of an organization can
 /// name pictures that are kept there.
-pub(super) fn text_blocks(text: &str, html: bool, org: Option<&OrgKey>) -> Vec<MessageBlock> {
+pub(crate) fn text_blocks(text: &str, html: bool, org: Option<&OrgKey>) -> Vec<MessageBlock> {
     let markdown: std::borrow::Cow<'_, str> =
         if html { crate::updates_view::html_markdown(text).into() } else { text.into() };
     let blocks = clarp_engine::blocks::blocks(&markdown);

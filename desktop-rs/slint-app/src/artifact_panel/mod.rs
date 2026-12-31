@@ -97,6 +97,8 @@ thread_local! {
     /// Context for the chat message currently inspected in the panel (so the
     /// header "Save as artifact" button can save it).
     static CURRENT_MESSAGE: RefCell<Option<MessageContext>> = const { RefCell::new(None) };
+    /// Which organization's artifact the web view stands for; None for a page of the person's own.
+    static WEB_KEEPER: RefCell<Option<String>> = const { RefCell::new(None) };
     /// Last reported logical preview body bounds from `ArtifactSidePanel`.
     static PREVIEW_BOUNDS: Cell<PreviewBounds> = const { Cell::new(PreviewBounds { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) };
     /// Last reported logical outer bounds of `ArtifactSidePanel` (for accurate
@@ -190,6 +192,11 @@ pub fn bind(window: &AppWindow) {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let session = LIST_SESSION.with_borrow(Clone::clone);
             show_list(&app, &window, &session);
+        }
+    });
+    bridge.bind_show_newer(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::people_view::things::show_newer(&app, &window);
         }
     });
     bridge.bind_open_browser(|| {
@@ -608,6 +615,11 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         String::new()
     };
     let zoom = f64::from(normalize_zoom(bridge.get_zoom()));
+    // Nothing of one page is left for that of somebody else.
+    let keeper = app.engine.borrow().shared_keeper(&artifact_id).map(|keeper| keeper.scope.clone());
+    if WEB_KEEPER.replace(keeper.clone()) != keeper {
+        panel_webview::teardown();
+    }
     let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds, zoom);
     apply_webview_outcome(&bridge, outcome);
 }
@@ -778,7 +790,8 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
 }
 
 pub(crate) use document::{PanelDocument, document_org, refresh_document, show_document, shows_document};
-pub(crate) use viewer::current_id;
+pub(crate) use canvas::text_blocks;
+pub(crate) use viewer::{current_id, kept_scope, open_item};
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
 pub(crate) use viewer::{
     can_refresh_report, report_is_current, report_owner_current,

@@ -210,30 +210,33 @@ fn seated(out: &str) -> Vec<Stage> {
     ]
 }
 
-/// Somebody else's agent waits for a yes, and leaves when it is told to.
+/// Another of the member's own agents waits for a yes, and leaves when it is
+/// told to. What bob's agent asks is for bob to answer.
 fn asks(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let agents = |window: &AppWindow| window.global::<PersonBridge>().get_agents().iter().map(|agent| (agent.seat.to_string(), agent.name.to_string(), agent.asks)).collect::<Vec<_>>();
     let seat = move |window: &AppWindow, name: &str| agents(window).into_iter().find(|(_, agent, _)| agent.contains(name)).map(|(seat, ..)| seat).unwrap_or_default();
     let mut steps = vec![
-        when("bob's agent asks to come in", |_, _| report().composer_focused, |_, _| {
+        when("two agents ask to come in", |_, _| report().composer_focused, |_, _| {
             org_does("alpha", "seat", json!({"with": "bob", "owner": "bob", "agent": "agent-bob", "state": "requested"}));
+            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice-2", "state": "requested"}));
             ctrl("i");
         }),
-        when("the profile says who asks", move |_, window| window.get_overlay() == "person" && agents(window).iter().any(|(_, name, asks)| name.contains("agent-bob") && *asks), move |_, window| {
+        when("the profile says who asks", move |_, window| window.get_overlay() == "person" && agents(window).iter().any(|(_, name, asks)| name.contains("agent-alice-2") && *asks), move |_, window| {
             let bridge = window.global::<PersonBridge>();
             check(bridge.get_name() == "bob" && bridge.get_status().contains("org-alpha") && !bridge.get_trouble(), &format!("whose profile it is: {:?} {:?}", bridge.get_name(), bridge.get_status()));
             check(!bridge.get_readers().is_empty(), "it says who can read the chat");
+            check(!agents(window).iter().any(|(_, name, _)| name.contains("agent-bob")), "nobody is asked for bob");
             shot(&out, "people-profile");
-            let id = format!("person-agent-allow:{}", seat(window, "agent-bob"));
+            let id = format!("person-agent-allow:{}", seat(window, "agent-alice-2"));
             check(click(&id), "Allow takes the click");
         }),
         when("the yes reaches the organization", |_, _| asked("alpha").iter().any(|entry| entry["path"].as_str().is_some_and(|path| path.ends_with("/answer")) && entry["body"]["answer"] == "yes"), |_, _| {}),
-        when("the agent is in", move |_, window| agents(window).iter().any(|(_, name, asks)| name.contains("agent-bob") && !asks), move |_, window| {
-            let id = format!("person-agent-remove:{}", seat(window, "agent-bob"));
+        when("the agent is in", move |_, window| agents(window).iter().any(|(_, name, asks)| name.contains("agent-alice-2") && !asks), move |_, window| {
+            let id = format!("person-agent-remove:{}", seat(window, "agent-alice-2"));
             check(click(&id), "Remove takes the click");
         }),
-        when("and out again", move |_, window| !agents(window).iter().any(|(_, name, _)| name.contains("agent-bob")), |_, _| {}),
+        when("and out again", move |_, window| !agents(window).iter().any(|(_, name, _)| name.contains("agent-alice-2")), |_, _| {}),
     ];
     steps.extend(escape("the profile of bob", |_| report().composer_focused));
     steps

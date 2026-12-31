@@ -17,6 +17,7 @@ mod account;
 mod attached;
 mod chats;
 mod disk;
+mod files;
 mod find;
 mod invite;
 mod look_up;
@@ -38,6 +39,7 @@ use clarp_core::org_client::{
     DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
 };
 use clarp_core::people::{Attachments, Outbox, Place, Saved};
+use clarp_net::SharedFiles;
 use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use tokio::runtime::Handle;
 
@@ -162,6 +164,8 @@ pub struct Organization {
     ready: bool,
     /// What it can do was heard, and nothing was asked of it since.
     carded: bool,
+    /// What it can do was heard since the app began.
+    told: bool,
     card: Once,
     list: Once,
     /// How many times the list was asked for.
@@ -177,6 +181,10 @@ pub struct Organization {
     asked_for: HashMap<UserId, Once>,
     talks: HashMap<UserId, Open>,
     opened: HashMap<String, Opened>,
+    /// The readers of the artifacts whose files were asked for.
+    files: HashMap<String, SharedFiles>,
+    /// Artifacts this person may not read any more, whatever showed them.
+    closed: HashSet<String>,
     own: invite::Own,
     /// Rooms something was said in that the list does not have, by how many
     /// times it had been asked for then.
@@ -296,6 +304,7 @@ impl People {
                 Access::Ended => {
                     org.client = None;
                     org.listening = false;
+                    org.close_files();
                     if org.link != Link::Removed {
                         org.set_link(Link::SignedOut);
                     }
@@ -303,6 +312,7 @@ impl People {
                 Access::Removed => {
                     org.client = None;
                     org.listening = false;
+                    org.close_files();
                     org.set_link(Link::Removed);
                 }
                 // One that is open stays so while it is looked for again.
@@ -314,7 +324,8 @@ impl People {
             }
             self.orgs.push(org);
         }
-        for org in before {
+        for mut org in before {
+            org.close_files();
             self.disk.remove(org.place.folder().to_owned());
         }
         if !self.orgs.is_empty() {
@@ -425,7 +436,11 @@ impl People {
 
     fn can_do(&mut self, at: usize, abilities: OrgAbilities) {
         let org = &mut self.orgs[at];
-        org.abilities = abilities;
+        if std::mem::replace(&mut org.abilities, abilities) != abilities {
+            // It sends its files another way now.
+            org.close_files();
+        }
+        org.told = true;
         if !org.listening {
             // Its stream brings the rest, and nothing is missed before that.
             org.carded = true;
@@ -469,6 +484,7 @@ impl People {
     fn let_go(&mut self, at: usize) {
         self.forget_chats(at);
         self.close_all_opened(at);
+        self.orgs[at].close_files();
     }
 
     fn forget_chats(&mut self, at: usize) {
@@ -619,6 +635,7 @@ impl Organization {
             listening: false,
             ready: false,
             carded: false,
+            told: false,
             card: Once::default(),
             list: Once::default(),
             lists: 0,
@@ -630,6 +647,8 @@ impl Organization {
             asked_for: HashMap::new(),
             talks: HashMap::new(),
             opened: HashMap::new(),
+            files: HashMap::new(),
+            closed: HashSet::new(),
             own: Default::default(),
             unknown_rooms: HashMap::new(),
             other_rooms: HashSet::new(),

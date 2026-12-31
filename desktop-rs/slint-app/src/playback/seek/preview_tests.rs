@@ -25,6 +25,7 @@ fn player(generation: u64) -> Playing {
         watch: None,
         artifact: "clip".into(),
         session: String::new(),
+        shared: None,
         kind: Kind::Video,
         path: String::new(),
         length: 90.0,

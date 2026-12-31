@@ -26,7 +26,8 @@ use clarp_core::tr;
 const MAX_BODY: usize = 1 << 20;
 
 mod registry;
-pub(crate) use registry::{FormContext, cached_url, reconcile, serve};
+mod sealed;
+pub(crate) use registry::{FormContext, cached_url, forget, reconcile, serve, stands};
 
 /// A form's event journal, and the Host its events belong to.
 pub struct Events {
@@ -202,6 +203,9 @@ fn handle(stream: TcpStream, port: u16) {
                 let (before, after) = form_frame(&draft, form.events.is_some(), &form.context.origins, &format!("http://{own}"));
                 if !form.active() { return expired(&stream); }
                 respond_with(&stream, 200, mime, "", [&before, &form.html, &after]);
+            } else if form.context.sealed {
+                let extra = format!("Content-Security-Policy: {}\r\n", sealed::POLICY);
+                respond_with(&stream, 200, mime, &extra, [&sealed::page(&form.html), "", ""]);
             } else {
                 let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
                 respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);

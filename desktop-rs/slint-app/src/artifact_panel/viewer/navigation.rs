@@ -99,9 +99,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
         if file || bridge.get_mode() == "native_ui" {
             // Files and native canvases have no text history. Capture the
             // Audio Overview recipient before opening a split pumps.
-            let key = action_row(&engine, &id).and_then(|row| {
-                Owner::resolve(&engine, &id, &row)?.key(&id, &row)
-            });
+            let key = action_row(&engine, &id).and_then(|row| artifact_key(&engine, &id, &row));
             CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = key);
         } else if id.is_empty() && CURRENT_MESSAGE.with(|m| m.borrow().is_none())
             && bridge.get_mode() != "list"
@@ -110,7 +108,12 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
         }
     }
     bridge.set_open(true);
-    bridge.set_from_organization(crate::org_view::owns_panel(window) || crate::people_view::things::on_panel(window));
+    let keeper = crate::people_view::things::keeper_of_panel(window);
+    bridge.set_from_organization(keeper.is_some());
+    if let Some(org) = &keeper {
+        crate::org_view::tag_document(window, org);
+    }
+    super::super::document::keep_by(keeper);
     if window.get_surface() == "chats" {
         let (opener, had) = {
             let engine = app.engine.borrow();
@@ -166,7 +169,7 @@ enum Item {
 /// Only an inline summary needs an owned payload to choose the route.
 /// A publisher selected by a list or a message never falls back to the
 /// currently focused chat, even if another Host reuses its artifact ID.
-pub(in crate::artifact_panel) fn open_item(app: &App, window: &AppWindow, id: &str, session: &str, kind: Option<&str>) {
+pub(crate) fn open_item(app: &App, window: &AppWindow, id: &str, session: &str, kind: Option<&str>) {
     crate::artifacts_view::cancel_pending_open(app);
     let route = {
         let engine = app.engine.borrow();

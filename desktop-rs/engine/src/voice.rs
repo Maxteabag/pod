@@ -7,6 +7,7 @@ use clarp_core::{all_hosts, json::Object, protocol::display_name};
 use serde_json::Value;
 use url::Url;
 
+use crate::shared_rows::only_here;
 use crate::{Change, Engine};
 
 #[cfg(test)]
@@ -22,6 +23,11 @@ pub struct MediaPairing {
 }
 
 impl MediaPairing {
+    /// For the files of an artifact that an organization keeps.
+    pub(crate) fn of_shared(files: &clarp_net::SharedFiles) -> Self {
+        Self { owner: files.owner(), generation: files.generation(), identity: 0 }
+    }
+
     /// Reinstalling an endpoint advances its generation even on the same
     /// client. A recording also checks the verified scope before delivery.
     pub fn same_client(&self, other: &Self) -> bool {
@@ -72,6 +78,9 @@ pub(crate) struct Dictation<'a> {
 
 impl Engine {
     pub fn media_pairing_for(&self, session: &str) -> Option<MediaPairing> {
+        if only_here(session) {
+            return self.shared_pairing(session);
+        }
         let engine = match self.peer_ref(session) {
             Some(Some((peer, _))) => peer,
             Some(None) => return None,

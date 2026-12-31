@@ -1,7 +1,7 @@
 //! Bounded reads of one revision of a video, shared by the embedded and
-//! system players. Only Rust holds the issuing Host's credentials.
+//! system players. Only Rust holds the credentials of whoever keeps it.
 
-use clarp_net::{ApiClient, MediaRange};
+use clarp_net::{MediaClient, MediaRange};
 
 pub(super) const CHUNK: u64 = 512 * 1024;
 
@@ -13,7 +13,7 @@ pub(crate) struct VideoSource {
 }
 
 enum Input {
-    Host { api: ApiClient, generation: u64, path: String },
+    Kept { api: MediaClient, generation: u64, path: String },
     #[cfg(feature = "embedded-webview")]
     Local {
         root: std::path::PathBuf,
@@ -147,9 +147,10 @@ fn format(content_type: Option<&str>, filename: &str, bytes: &[u8]) -> Option<Fo
 }
 
 impl VideoSource {
-    pub fn new(api: ApiClient, path: String, filename: String) -> Self {
+    pub fn new(api: impl Into<MediaClient>, path: String, filename: String) -> Self {
+        let api = api.into();
         Self {
-            input: Input::Host { generation: api.media_generation(), api, path },
+            input: Input::Kept { generation: api.media_generation(), api, path },
             filename,
             mime_hint: None,
             metadata: tokio::sync::OnceCell::new(),
@@ -179,7 +180,7 @@ impl VideoSource {
 
     pub(super) fn current(&self) -> bool {
         match &self.input {
-            Input::Host { api, generation, .. } => api.media_generation() == *generation,
+            Input::Kept { api, generation, .. } => api.media_generation() == *generation,
             #[cfg(feature = "embedded-webview")]
             Input::Local { .. } => true,
         }
@@ -187,7 +188,7 @@ impl VideoSource {
 
     async fn read(&self, start: u64, length: u64, validator: Option<&str>) -> Result<MediaRange, String> {
         match &self.input {
-            Input::Host { api, generation, path } => api
+            Input::Kept { api, generation, path } => api
                 .playback_range(*generation, path, start, length, validator)
                 .await.map_err(|error| error.message()),
             #[cfg(feature = "embedded-webview")]

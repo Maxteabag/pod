@@ -17,6 +17,7 @@ use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
 use crate::org::OrgHttpClient;
+use crate::org_media::OrgMediaError;
 
 type Answer<T> = Result<T, OrgFailure>;
 
@@ -177,6 +178,22 @@ impl OrgHttpClient {
 
     pub async fn artifact_of(&self, id: &str) -> Answer<OrgArtifactDetail> {
         Ok(org_client::parse_artifact_detail(&self.asked(self.api.get_artifact(id)).await?))
+    }
+
+    /// The artifact with all of its text. Where that lies in a file, it may
+    /// be out of reach though the rest is here.
+    pub async fn artifact_to_read(&self, id: &str) -> Answer<(OrgArtifactDetail, Result<(), OrgMediaError>)> {
+        let mut detail = self.artifact_of(id).await?;
+        let Some(file) = org_client::text_in(&detail.summary, &detail.content) else { return Ok((detail, Ok(()))) };
+        let text = async { self.media(file).await?.bytes().await };
+        let read = match text.await {
+            Ok(bytes) => {
+                detail.content = String::from_utf8_lossy(&bytes).into_owned();
+                Ok(())
+            }
+            Err(why) => Err(why),
+        };
+        Ok((detail, read))
     }
 
     /// What was shared in a chat of two people.

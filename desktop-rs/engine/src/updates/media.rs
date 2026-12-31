@@ -7,13 +7,17 @@ use clarp_core::chat_key::Session;
 use clarp_core::{all_hosts, artifact_summary::sha256_hex, update_feeds};
 use serde_json::Value;
 
-use crate::{Change, Engine};
+use crate::shared_rows::only_here;
+use crate::{Change, Engine, MediaPairing};
 
 pub struct MediaCard {
     id: String,
     session: String,
     agent: String,
     key: String,
+    /// Whose files it plays, where an organization keeps them. Nobody has to
+    /// watch over those: a newer version leaves them as they are.
+    shared: Option<MediaPairing>,
 }
 
 pub(super) struct Watch {
@@ -59,6 +63,9 @@ impl Engine {
 
     pub fn media_card_key(&self, row: &Value) -> Option<String> {
         let id = row["artifact_id"].as_str()?;
+        if only_here(id) {
+            return self.shared_card_key(row);
+        }
         let session = row["session"].as_str()?;
         let owner = self.media_owner(session)?;
         if !std::ptr::eq(owner, self.form_owner(id)?) || owner.artifact_gone(id) {
@@ -92,11 +99,16 @@ impl Engine {
             return None;
         }
         drop(row);
+        if only_here(id) {
+            let shared = Some(self.shared_pairing(id)?);
+            return Some(Arc::new(MediaCard { session: session.into(), agent: String::new(), id: id.into(), key: key.into(), shared }));
+        }
         let card = Arc::new(MediaCard {
             session: session.into(),
             agent: self.roster().find(session)?.agent_id.clone(),
             id: id.into(),
             key: key.into(),
+            shared: None,
         });
         let owner = self.form_owner_mut(id)?;
         if owner.refreshing_media(id) {
@@ -122,6 +134,9 @@ impl Engine {
     }
 
     pub fn media_card_current(&self, card: &Arc<MediaCard>) -> bool {
+        if card.shared.is_some() {
+            return self.shared_pairing(&card.id) == card.shared;
+        }
         let Some(owner) = self.media_owner(&card.session) else { return false };
         owner.updates.media.as_ref().is_some_and(|w| w.card.ptr_eq(&Arc::downgrade(card)))
             && self.roster().find(&card.session).is_some_and(|a| a.agent_id == card.agent)
@@ -132,6 +147,9 @@ impl Engine {
     /// An already mounted output can continue across eviction, but
     /// starting another download waits for the exact revision to check out.
     pub fn media_card_may_retry(&self, card: &Arc<MediaCard>) -> bool {
+        if card.shared.is_some() {
+            return self.media_card_current(card);
+        }
         self.media_card_current(card) && self.media_owner(&card.session).is_some_and(|owner| {
             owner.updates.media.as_ref().is_some_and(|w| w.pending.is_none())
                 && !owner.updates.items_pending.contains_key(&card.id)

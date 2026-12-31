@@ -35,9 +35,12 @@ pub(crate) fn document_org(window: &AppWindow) -> Option<OrgKey> {
     KEPT_BY.with_borrow(|org| org.clone().filter(|_| shared))
 }
 
+/// The organization that keeps what the panel is about to show.
+pub(super) fn keep_by(org: Option<OrgKey>) {
+    KEPT_BY.set(org);
+}
+
 pub(crate) fn show_document(app: &App, window: &AppWindow, document: &PanelDocument<'_>) {
-    KEPT_BY.set(Some(document.org.clone()));
-    crate::org_view::tag_document(window, document.org);
     let blocks = canvas::text_blocks(document.text, document.html, Some(document.org));
     show_sourced_report(
         app,

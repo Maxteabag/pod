@@ -407,6 +407,12 @@ pub struct TranscriptImageRequest {
     tag: String,
 }
 
+impl TranscriptImageRequest {
+    pub(crate) fn new(session: &str, pairing: MediaPairing, tag: String) -> Self {
+        Self { session: session.to_owned(), pairing, tag }
+    }
+}
+
 pub enum TranscriptImageReply {
     Pending,
     Received(Result<Vec<u8>, String>),
@@ -570,6 +576,10 @@ impl Engine {
     /// Visits every artifact belonging to `session` by reference without
     /// cloning `serde_json::Value` rows.
     pub fn for_each_session_artifact(&self, session: &str, mut visit: impl FnMut(&Value)) {
+        // What an organization shares is its own chat.
+        if let Some(row) = self.shared_row(session) {
+            return visit(row);
+        }
         for artifact in self.session_artifacts(session) {
             visit(artifact);
         }
@@ -619,6 +629,9 @@ impl Engine {
     }
 
     pub fn artifact_host_scope(&self, session: &str) -> Option<String> {
+        if only_here(session) {
+            return self.shared_scope(session).map(str::to_owned);
+        }
         self.artifact_host(session).map(Engine::native_scope)
     }
 
@@ -651,6 +664,9 @@ impl Engine {
     }
 
     pub fn library_artifact_status(&self, session: &str, id: &str) -> &str {
+        if only_here(id) {
+            return self.shared_status(id).0;
+        }
         self.artifact_host(session)
             .and_then(|owner| owner.updates.artifact_status.get(id))
             .map_or("", |status| status.text.as_str())
@@ -773,6 +789,7 @@ impl Engine {
 }
 
 mod handlers;
+pub(crate) use handlers::image_change;
 mod media;
 pub use media::MediaCard;
 #[cfg(test)]

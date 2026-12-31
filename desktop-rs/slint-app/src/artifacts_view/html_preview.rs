@@ -2,8 +2,10 @@
 //! Only a visible card requests rendering. It looks up the finished image by
 //! revision so a late worker cannot overwrite a different row or a new theme.
 
+use crate::people_view::things;
 use crate::{ArtifactBridge, control::bindings::*, model_sync::LruCache};
 use clarp_core::artifact_summary as summary;
+use clarp_core::chat_key::names_shared;
 use clarp_engine::Engine;
 use serde_json::Value;
 use slint::{ComponentHandle, Image, SharedString};
@@ -124,12 +126,13 @@ fn action(pane: SharedString, id: SharedString, stamp: SharedString, open: bool)
     if !open && (BUSY.get() || CACHE.with_borrow(|cache| cache.contains_key(&key))) {
         return;
     }
+    let shared = names_shared(&id);
     let Some(session) = app
         .pane_state
         .borrow()
         .iter()
         .find(|p| p.id == pane.as_str() && p.is_shown())
-        .map(|p| p.session.clone())
+        .map(|p| if shared { id.to_string() } else { p.session.to_string() })
     else {
         return;
     };
@@ -143,6 +146,9 @@ fn action(pane: SharedString, id: SharedString, stamp: SharedString, open: bool)
     if open {
         let kind = super::text(row, "type");
         drop(engine);
+        if shared {
+            return super::open(&app, &window, &id);
+        }
         super::cancel_pending_open(&app);
         super::browser::open_card(&app, &window, &id, Some((&session, &kind)));
         return;
@@ -150,6 +156,10 @@ fn action(pane: SharedString, id: SharedString, stamp: SharedString, open: bool)
     let Some(html) = row["content"].as_str() else {
         match state {
             clarp_engine::Hydration::Omitted => engine.preview_html_body(&session, &id),
+            clarp_engine::Hydration::Loading if shared => {
+                drop(engine);
+                things::read_for_card(&app, &id);
+            }
             clarp_engine::Hydration::Loading => {}
             _ => finish(key, None),
         }
@@ -158,6 +168,9 @@ fn action(pane: SharedString, id: SharedString, stamp: SharedString, open: bool)
     let html = html.to_owned();
     drop(engine);
     BUSY.set(true);
+    if shared {
+        things::card_has_it(&app, &id);
+    }
     crate::platform::runtime::handle().spawn_blocking(move || {
         let pixels = std::panic::catch_unwind(|| render(&html, key.1))
             .ok()

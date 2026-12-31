@@ -34,7 +34,6 @@ mod workspace;
 pub(crate) use credentials::finish as finish_saving;
 pub(crate) use live::again as listen_again;
 pub(crate) use members::begin as know_members;
-pub(crate) use artifacts::document as artifact_document;
 pub(crate) use switcher::{mark, tag_document};
 pub(crate) use pictures::document_blocks;
 pub use managed_host::add_managed_host_from_connection;
@@ -406,19 +405,6 @@ pub fn clear_if_hidden(window: &AppWindow) {
     }
     stop_room_stream();
     console::clear_warnings(window);
-}
-
-/// Whether the side panel shows a document of the organization on screen.
-pub(crate) fn owns_panel(window: &AppWindow) -> bool {
-    artifacts::on_panel(window).is_some()
-}
-
-/// The document on the side panel was closed.
-pub(crate) fn document_closed(window: &AppWindow) {
-    if let Some(app) = crate::app() {
-        crate::people_view::things::document_closed(&app);
-    }
-    live::sync(window);
 }
 
 /// Refreshes whichever Organization sub-tab is currently visible (`F5`).

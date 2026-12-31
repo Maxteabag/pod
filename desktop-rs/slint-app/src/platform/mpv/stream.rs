@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use clarp_net::{ApiClient, MediaRange, MediaReadError};
+use clarp_net::{MediaClient, MediaRange, MediaReadError};
 
 use super::cache::{Scope, slab_cache};
 use super::{CHUNK, ERROR_GENERIC, ERROR_LOADING_FAILED, ERROR_UNSUPPORTED, PROTOCOL, StreamInfo};
@@ -36,9 +36,9 @@ impl Interrupt {
     }
 }
 
-/// The Host media a `clarp-media://<n>` stream reads.
+/// The media a `clarp-media://<n>` stream reads.
 pub(super) struct Source {
-    api: ApiClient,
+    api: MediaClient,
     scope: Scope,
     // Shared across every callback cookie on this mount. Cache eviction or
     // a no-store response cannot turn a replacement into another old slab.
@@ -52,7 +52,7 @@ pub(super) struct Source {
 
 impl Source {
     pub(super) fn new(
-        api: ApiClient, runtime: tokio::runtime::Handle, base: &str, path: &str, closing: Arc<Interrupt>, autoplay: bool,
+        api: MediaClient, runtime: tokio::runtime::Handle, base: &str, path: &str, closing: Arc<Interrupt>, autoplay: bool,
     ) -> Self {
         let scope = Scope::new(&api, base, path);
         Self {
@@ -445,11 +445,11 @@ mod tests {
     #[tokio::test]
     async fn paused_rewinds_into_the_head_do_not_restart_speculative_reads() {
         let runtime = tokio::runtime::Handle::current();
-        let api = ApiClient::new(runtime.clone(), |_| {});
+        let api = clarp_net::ApiClient::new(runtime.clone(), |_| {});
         let base = "https://example.invalid/";
         api.set_endpoint(url::Url::parse(base).unwrap(), "fixture");
         let source = Arc::new(Source::new(
-            api, runtime, base, "/media/test", Arc::new(Interrupt::default()), false,
+            api.into(), runtime, base, "/media/test", Arc::new(Interrupt::default()), false,
         ));
         let mut stream = Stream {
             source,

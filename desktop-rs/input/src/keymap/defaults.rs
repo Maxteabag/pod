@@ -341,6 +341,9 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("artifact-forward", &["Right"], tr!("verb" => "Forward"), false, Artifact, false),
             // i18n: Keys (key context “Chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It stops the audio clip that is playing
             b("artifact-stop", &["S"], tr!("verb" => "Stop"), false, Artifact, false),
+            // Something shared stays the version it was while it is read or played.
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)
+            b("newer-version", &["U"], tr!("Show new version"), false, Artifact, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
             b("move-left", &["Alt+Left", "Ctrl+Alt+Left"], tr!("Left pane"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
@@ -554,6 +557,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("viewer-list", &["Backspace"], tr!("All artifacts"), false, Always, true),
             b("viewer-previous", &["Left"], tr!("Previous artifact"), false, Always, true),
             b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
+            b("newer-version", &["U"], tr!("Show new version"), false, Always, true),
             b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true),
         ],
         "fonts" | "processes" => vec![b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true)],

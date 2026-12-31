@@ -1,7 +1,7 @@
 //! Bind a play button to the row that was drawn. A bare id is insufficient
 //! after switching chats, replacing a pairing or publishing a new revision.
 
-use clarp_core::{all_hosts, artifact_summary::sha256_hex};
+use clarp_core::{all_hosts, artifact_summary::sha256_hex, chat_key::names_shared};
 use clarp_engine::{Engine, publications::{Publication, published_path}};
 use slint::{Model, SharedString};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
@@ -152,6 +152,9 @@ pub(crate) fn publication_key(
 }
 
 pub(crate) fn current(engine: &Engine, id: &str) -> Option<playback::Request> {
+    if names_shared(id) {
+        return request_for_row(engine, &*engine.artifact_row(&crate::people_view::rows::shown(id))?);
+    }
     // Only the current list can authorize a card. A book can still hold
     // the old publication after removal from the transcript.
     let mut rows = engine
@@ -188,7 +191,8 @@ pub(super) fn request_for_row(engine: &Engine, row: &serde_json::Value) -> Optio
 fn displayed(app: &App, card: &crate::ArtifactItem) -> Option<playback::Request> {
     let id = card.id.as_str();
     let mut request = current(&app.engine.borrow(), id)?;
-    if card.player_key != request.key.as_str() || request.session != app.active_session() {
+    let here = names_shared(id) || request.session == app.active_session();
+    if card.player_key != request.key.as_str() || !here {
         return None;
     }
     request.title = card.title.to_string();
@@ -243,15 +247,18 @@ pub(super) fn clicked(
         "open" => super::open(app, window, id),
         "seek" if controls(app, &card, false) => playback::seek_by(10.0),
         "stop" if controls(app, &card, true) => playback::close(),
+        "newer" => crate::people_view::things::play_newer(app, window, id),
         _ => {}
     }
 }
 
 // The quick player uses the primary audio output. A peer must use its
 // own authenticated stream, even if both endpoints have the same URL.
-pub(super) fn quick(app: &App, id: &str, library: bool) {
-    let request = if library {
-        current(&app.engine.borrow(), id)
+// `shown` names the version of what an organization shares, else the card.
+pub(super) fn quick(app: &App, id: &str, shown: &str, library: bool) {
+    // One that an organization shares can be opened from a page without cards.
+    let request = if library || names_shared(id) {
+        current(&app.engine.borrow(), shown)
     } else {
         card_item(app, id).and_then(|card| displayed(app, &card))
     };

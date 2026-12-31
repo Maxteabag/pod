@@ -6,9 +6,11 @@ pub(crate) mod find;
 mod invite;
 pub(crate) mod list;
 pub(crate) mod menu;
+mod names;
 mod notify;
 pub(crate) mod person;
 mod pictures;
+pub(crate) mod rows;
 pub(crate) mod things;
 pub(crate) mod voice;
 
@@ -28,7 +30,6 @@ use crate::{App, AppWindow, Attachment, org_view, view};
 pub(crate) use list::{Teammates, visited};
 pub(crate) use notify::clicked as notice_clicked;
 pub(crate) use pictures::{of as picture_of, portrait, trim_caches};
-pub(crate) use things::card;
 
 /// Answers that arrive together are taken in together.
 static SCHEDULED: AtomicBool = AtomicBool::new(false);
@@ -96,6 +97,11 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
     things::follow(app, window, changes);
+    // What the engine was told of it is drawn with the rest.
+    let told = app.engine.borrow_mut().pump();
+    if !told.is_empty() {
+        app.refresh(&told);
+    }
     if changes.iter().any(|change| matches!(change, PeopleChange::Found | PeopleChange::Hits)) {
         crate::commands::refresh_switcher(app, window);
     }

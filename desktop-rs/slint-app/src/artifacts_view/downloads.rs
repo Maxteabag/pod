@@ -45,7 +45,7 @@ impl FileSource {
             pairing,
             scope: scope.map(str::to_owned),
             name,
-            url: artifact_host_url(engine.form_owner(id)?, clarp_presenter::artifact_panel::artifact_file_url(row)?)?.to_owned(),
+            url: kept_path(engine, id, clarp_presenter::artifact_panel::artifact_file_url(row)?)?.to_owned(),
             revision: [
                 "type",
                 "agent_id",
@@ -97,6 +97,11 @@ pub(super) fn tagged_path(url: &str, ticket: Uuid) -> String {
 pub fn settle_downloads(app: &App, session: &str) {
     settle_pictures(app);
     posters::settle(app, session);
+}
+
+/// The same for the card `name` of something that an organization shares.
+pub(crate) fn settle_shared(app: &App, name: &str) {
+    posters::settle(app, name);
 }
 
 /// An explicit external open can originate outside the visible chat.
@@ -281,14 +286,12 @@ fn reveal(target: PathBuf) -> Result<(), String> {
 fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> Option<tokio::task::AbortHandle> {
     use crate::playback::video_source::VideoSource;
 
-    let (base, token) = engine.form_owner(id)?.endpoint()?;
+    let media = kept_media(engine, id)?;
     if engine.artifact_preview_source(id)?.0 != source.pairing {
         return None;
     }
     let runtime = crate::platform::runtime::handle();
-    let api = clarp_net::ApiClient::new(runtime.clone(), |_| {});
-    api.set_endpoint(base, &token);
-    let video = VideoSource::new(api, source.url.clone(), source.name.clone());
+    let video = VideoSource::new(media, source.url.clone(), source.name.clone());
     let id = id.to_owned();
     let weak = crate::window()?.as_weak();
     let task = runtime.spawn(async move {

@@ -4,6 +4,7 @@
 
 use std::{cell::RefCell, collections::HashMap};
 
+use clarp_core::chat_key::names_shared;
 use clarp_engine::{Engine, TranscriptImageReply, TranscriptImageRequest};
 use serde_json::Value;
 use slint::{Image, Model};
@@ -29,14 +30,19 @@ impl Key {
     }
 
     fn current(&self, engine: &Engine, id: &str) -> bool {
+        if names_shared(id) {
+            return engine.artifact_row(id).is_some_and(|row| self.shows(engine, &row));
+        }
         let mut rows = engine
             .update_artifacts()
             .iter()
             .filter(|row| row["artifact_id"] == id);
         let Some(row) = rows.next() else { return false };
-        rows.next().is_none()
-            && row["thumbnail_url"] == self.path
-            && engine.media_card_key(row).as_deref() == Some(self.player.as_str())
+        rows.next().is_none() && self.shows(engine, row)
+    }
+
+    fn shows(&self, engine: &Engine, row: &Value) -> bool {
+        row["thumbnail_url"] == self.path && engine.media_card_key(row).as_deref() == Some(self.player.as_str())
     }
 }
 

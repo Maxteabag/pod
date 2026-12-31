@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn after_a_sleep_every_stream_is_opened_anew_and_else_only_those_that_wait() {
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        let mut stream = || Some(Stream(runtime.spawn(std::future::pending::<()>())));
+        let stream = || Some(Stream(runtime.spawn(std::future::pending::<()>())));
         let mut line = Line { run: 1, stream: stream(), ..Default::default() };
         assert!(line.take(1, false, OrgEventSignal::Connected(true)).is_none());
         assert!(!line.again(false));

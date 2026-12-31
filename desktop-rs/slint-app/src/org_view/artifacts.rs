@@ -382,7 +382,7 @@ pub(super) fn publish(window: &AppWindow, request: OrgPublishArtifact, form: boo
 
 // ---- The side panel
 
-pub(crate) fn document<'a>(scope: &'a [&'a str], key: &'a OrgKey, org: &'a str, detail: &'a OrgArtifactDetail) -> PanelDocument<'a> {
+pub(super) fn document<'a>(scope: &'a [&'a str], key: &'a OrgKey, org: &'a str, detail: &'a OrgArtifactDetail) -> PanelDocument<'a> {
     let summary = &detail.summary;
     PanelDocument {
         scope,

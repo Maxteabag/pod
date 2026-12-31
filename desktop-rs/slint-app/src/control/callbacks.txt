@@ -120,6 +120,7 @@ ArtifactPanelBridge audio_chapter void int
 ArtifactPanelBridge select_item void string
 ArtifactPanelBridge select_version void int
 ArtifactPanelBridge show_list void -
+ArtifactPanelBridge show_newer void -
 ArtifactPanelBridge steer_canvas void string,bool
 ArtifactPanelBridge step_item void int
 ArtifactPanelBridge step_version void int

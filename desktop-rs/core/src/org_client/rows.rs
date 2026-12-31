@@ -9,7 +9,9 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{OrgArtifactSummary, media_id};
+use super::{OrgArtifactSummary, OrgKey, media_id};
+use crate::artifact_summary::sha256_hex;
+use crate::chat_key::UserId;
 
 /// What a field may hold.
 #[derive(Clone, Copy)]
@@ -132,6 +134,14 @@ fn within(artifact: &OrgArtifactSummary) -> Option<&str> {
     artifact.payload.get("content").and_then(Value::as_str).filter(|text| !text.is_empty())
 }
 
+/// Names an artifact of `org` for good, for what this computer keeps about
+/// it, such as how far somebody heard it. It is another one for each member
+/// who signs in here, and says nothing to whoever reads it.
+pub fn artifact_scope(org: &OrgKey, me: &UserId, id: &str) -> String {
+    let made = json!(["organization", org.org_id, org.origin, me.wire(), id]);
+    format!("organization:{}", sha256_hex(&made.to_string()))
+}
+
 /// The row of an artifact that this window calls `name`. `content` is None
 /// where only a list told of it so far.
 pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&str>) -> Value {
@@ -168,10 +178,12 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
     // What came as its text is a text, or says in words what the fields of
     // its kind say, for an app that does not know the kind.
     let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !text.is_empty()));
-    match text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
-        Some(text) => _ = row.insert("content".to_owned(), json!(text)),
-        None if is_text(kind) => _ = row.insert("content_omitted".to_owned(), json!({"reason": "summary"})),
-        None => {}
+    if let Some(text) = text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
+        row.insert("content".to_owned(), json!(text));
+    }
+    // It stays when the text was read, so that a card knows its page again.
+    if is_text(kind) {
+        row.insert("content_omitted".to_owned(), json!({"reason": "summary", "bytes": artifact.size_bytes}));
     }
     let known = |status: &str| matches!(status, "active" | "ready" | "completed" | "failed" | "cancelled");
     if !row.get("status").and_then(Value::as_str).is_some_and(known) {

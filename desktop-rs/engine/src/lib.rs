@@ -75,6 +75,7 @@ pub mod roster_freshness;
 mod roster_rows;
 pub mod transit;
 mod updates;
+pub use shared_rows::Keeper;
 pub use updates::{MediaCard, StatusTone, TranscriptImageReply, TranscriptImageRequest};
 mod viewport;
 mod artifact_summary;
@@ -181,6 +182,8 @@ enum Message {
     HostProbed { url: String, generation: u64, probe: clarp_net::probe::Probe },
     /// `Back online` has shown long enough.
     HostBackOnlineDue { url: String, generation: u64 },
+    /// A file of a shared artifact, or why it could not be read.
+    SharedFile { tag: String, file: Result<Vec<u8>, String> },
 }
 
 pub struct Config {

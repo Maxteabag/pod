@@ -32,7 +32,7 @@ fn owner(server: &str) -> Owner<'_> {
 fn capture(owner: &Owner<'_>, row: &Value, history: &mut History) -> HostReport {
     let source = SharedString::from(row["content"].as_str().unwrap());
     let page = row["type"] == "html_form";
-    let mut report = HostReport::from_row(owner, "shared", row, &source, page, true).unwrap();
+    let mut report = HostReport::from_row(owner.key("shared", row).unwrap(), row, &source, page, true);
     report.live_number = history.record(&report.key, Some(report.marker.clone()), source, page);
     report
 }
@@ -281,7 +281,7 @@ fn version_and_bytes_both_matter_and_edits_are_never_the_live_revision() {
     assert!(!mounted.select(Some(3), false, false));
 
     let direct =
-        HostReport::from_row(&owner, "shared", &row, &versions[2].text, false, false).unwrap();
+        HostReport::from_row(owner.key("shared", &row).unwrap(), &row, &versions[2].text, false, false);
     assert!(!direct.follows(&versions[2].text));
 }
 

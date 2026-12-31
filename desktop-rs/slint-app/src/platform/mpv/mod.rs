@@ -5,14 +5,14 @@
 //! software renderer draws each picture into memory, which the window shows
 //! as an image. mpv never sees the Host's address or credential: it reads
 //! `clarp-media://<n>`, a stream this module serves from the Host with the
-//! app's own client (`ApiClient::media_range_at`).
+//! app's own client (`MediaClient::playback_range`).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use clarp_net::ApiClient;
+use clarp_net::MediaClient;
 
 const FORMAT_FLAG: c_int = 3;
 const FORMAT_DOUBLE: c_int = 5;
@@ -305,7 +305,7 @@ impl Player {
     /// that position. `deliver` runs on mpv's threads: it must hand updates to
     /// the UI thread itself.
     pub fn open(
-        api: ApiClient,
+        api: MediaClient,
         runtime: tokio::runtime::Handle,
         base_url: &str,
         path: &str,

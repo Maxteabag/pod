@@ -96,7 +96,7 @@ impl App {
                     platform::audio::with(platform::audio::Audio::silence);
                 }
                 Change::Endpoint => {
-                    playback::endpoint_changed();
+                    playback::host_changed();
                     let endpoint = self.engine.borrow().endpoint();
                     platform::audio::with(|audio| match &endpoint {
                         Some((url, token)) => audio.set_endpoint(Some(url.clone()), token),

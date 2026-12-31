@@ -11,13 +11,13 @@ use tokio::sync::{OnceCell, watch};
 
 use crate::api::{MAX_PART, read_part, strong_etag};
 use crate::org::OrgHttpClient;
-use crate::org_media::{MAX_MEDIA_BYTES, OrgMediaError, checksum};
+use crate::org_media::{MAX_MEDIA_BYTES, OrgMedia, OrgMediaError, checksum};
 use crate::{ApiClient, MEDIA_READ_TIMEOUT, MediaRange, MediaReadError};
 
 /// A file in an organization never changes. What was read of it counts for
 /// this long, and not after the reader was retired.
 const COUNTS: Duration = Duration::from_secs(3600);
-/// So many files are held that a server only sends whole.
+/// So many files a player holds that a server only sends whole.
 const HELD: usize = 2;
 
 /// Clones share what they read, and are retired together.
@@ -27,10 +27,20 @@ pub struct MediaClient(Origin);
 #[derive(Clone)]
 enum Origin {
     Host(ApiClient),
-    Organization(Arc<Reader>),
+    /// With the files that came whole. They are large, so they go with the
+    /// player that they came for.
+    Organization(SharedFiles, Arc<Held>),
 }
 
-/// Reads the files of one shared artifact.
+/// The file that was used last is at the end.
+#[derive(Default)]
+struct Held(Mutex<Vec<(String, Arc<Whole>)>>);
+
+/// The files of one artifact that an organization keeps. Clones are retired
+/// together.
+#[derive(Clone)]
+pub struct SharedFiles(Arc<Reader>);
+
 struct Reader {
     client: OrgHttpClient,
     /// The organization sends parts of a file.
@@ -40,8 +50,6 @@ struct Reader {
     /// Hears that a file was refused to this person.
     refused: Box<dyn Fn() + Send + Sync>,
     over: watch::Sender<bool>,
-    /// Files that came whole, the last one last.
-    whole: Mutex<Vec<(String, Arc<Whole>)>>,
 }
 
 /// A file that is only sent whole.
@@ -65,25 +73,98 @@ impl From<ApiClient> for MediaClient {
     }
 }
 
-impl MediaClient {
-    /// For the files of one artifact. `refused` hears that the organization
-    /// doesn't let this person have one, so that the artifact is read again.
-    pub fn of_organization(client: OrgHttpClient, abilities: &OrgAbilities, refused: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Origin::Organization(Arc::new(Reader {
+impl From<SharedFiles> for MediaClient {
+    fn from(files: SharedFiles) -> Self {
+        Self(Origin::Organization(files, Arc::default()))
+    }
+}
+
+impl Held {
+    fn all(&self) -> MutexGuard<'_, Vec<(String, Arc<Whole>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn file(&self, id: &str) -> Arc<Whole> {
+        let mut held = self.all();
+        let whole = match held.iter().position(|(known, _)| known == id) {
+            Some(at) => held.remove(at).1,
+            None => Arc::default(),
+        };
+        held.push((id.to_owned(), whole.clone()));
+        let old = held.len().saturating_sub(HELD);
+        held.drain(..old);
+        whole
+    }
+
+    /// How much of a file is here, from 0 to 1, while it arrives.
+    fn arriving(&self, path: &str) -> Option<f32> {
+        let id = media_id(path)?;
+        let whole = self.all().iter().find(|(held, _)| held == id)?.1.clone();
+        let long = whole.long.load(Ordering::Relaxed);
+        (long > 0).then(|| whole.here.load(Ordering::Relaxed) as f32 / long as f32)
+    }
+}
+
+impl SharedFiles {
+    /// `refused` hears that the organization doesn't let this person have a
+    /// file, so that the artifact is read again.
+    pub fn new(client: OrgHttpClient, abilities: &OrgAbilities, refused: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(Reader {
             client,
             parts: abilities.artifact_refs,
             most: abilities.media_bytes.unwrap_or(MAX_MEDIA_BYTES as u64),
             refused: Box::new(refused),
             over: watch::Sender::new(false),
-            whole: Mutex::default(),
-        })))
+        }))
     }
 
+    /// The whole file at `path`, checked: it is the one that was shared.
+    pub async fn whole(&self, path: &str) -> Result<Vec<u8>, MediaReadError> {
+        self.0.until_over(async {
+            let found = self.0.find(file_of(path)?).await?;
+            Ok(found.read(self.0.most, |_| {}).await?)
+        }).await
+    }
+
+    /// Nothing is read any more, and what is under way is dropped.
+    pub fn retire(&self) {
+        self.0.over.send_replace(true);
+    }
+
+    /// Changes when it was retired.
+    pub fn generation(&self) -> u64 {
+        u64::from(self.0.is_over())
+    }
+
+    /// Identity shared by clones, without holding on to the sign-in.
+    pub fn owner(&self) -> Weak<dyn Send + Sync> {
+        Arc::<Reader>::downgrade(&self.0)
+    }
+
+    async fn range(
+        &self, held: &Held, generation: u64, path: &str, start: u64, len: u64, expected: Option<&str>,
+    ) -> Result<MediaRange, MediaReadError> {
+        let len = len.clamp(1, MAX_PART);
+        if generation != 0 {
+            return Err(OVER.into());
+        }
+        self.0.until_over(async {
+            let id = file_of(path)?;
+            if self.0.parts {
+                self.0.part(id, start, len, expected).await
+            } else {
+                self.0.from_whole(&held.file(id), id, start, len, expected).await
+            }
+        }).await
+    }
+}
+
+impl MediaClient {
     /// Changes when what was read before does not count any more.
     pub fn media_generation(&self) -> u64 {
         match &self.0 {
             Origin::Host(host) => host.media_generation(),
-            Origin::Organization(reader) => reader.generation(),
+            Origin::Organization(files, _) => files.generation(),
         }
     }
 
@@ -92,7 +173,7 @@ impl MediaClient {
     pub fn media_owner(&self) -> Weak<dyn Send + Sync> {
         match &self.0 {
             Origin::Host(host) => host.media_owner(),
-            Origin::Organization(reader) => Arc::<Reader>::downgrade(reader),
+            Origin::Organization(files, _) => files.owner(),
         }
     }
 
@@ -107,56 +188,57 @@ impl MediaClient {
     ) -> Result<MediaRange, MediaReadError> {
         match &self.0 {
             Origin::Host(host) => host.playback_range(generation, path, start, len, expected).await,
-            Origin::Organization(reader) => reader.range(generation, path, start, len, expected).await,
+            Origin::Organization(files, held) => files.range(held, generation, path, start, len, expected).await,
         }
     }
 
     /// How much of a file is here that has to arrive whole before any of it
     /// can be played, from 0 to 1.
     pub fn arriving(&self, path: &str) -> Option<f32> {
-        let Origin::Organization(reader) = &self.0 else { return None };
-        let id = media_id(path)?;
-        let whole = reader.whole().iter().find(|(held, _)| held == id)?.1.clone();
-        let long = whole.long.load(Ordering::Relaxed);
-        (long > 0).then(|| whole.here.load(Ordering::Relaxed) as f32 / long as f32)
+        let Origin::Organization(_, held) = &self.0 else { return None };
+        held.arriving(path)
     }
 
-    /// Nothing is read with it any more, and what is under way is dropped.
-    pub fn retire_media(&self) {
+    /// Whoever played with it is done. A shared artifact can still be read by
+    /// everybody else who shows it.
+    pub fn let_go(&self) {
         match &self.0 {
             Origin::Host(host) => host.retire_media(),
-            Origin::Organization(reader) => {
-                reader.over.send_replace(true);
-                reader.whole().clear();
-            }
+            Origin::Organization(_, held) => held.all().clear(),
         }
     }
 }
 
+const OVER: &str = "The artifact is not shared any more";
+
+fn file_of(path: &str) -> Result<&str, MediaReadError> {
+    media_id(path).ok_or_else(|| "Only files of the organization are read here".into())
+}
+
 impl Reader {
-    fn generation(&self) -> u64 {
-        u64::from(*self.over.borrow())
+    fn is_over(&self) -> bool {
+        *self.over.borrow()
     }
 
-    fn whole(&self) -> MutexGuard<'_, Vec<(String, Arc<Whole>)>> {
-        self.whole.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    async fn range(&self, generation: u64, path: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
+    /// What `read` gives, unless the reader is retired before.
+    async fn until_over<T>(&self, read: impl Future<Output = Result<T, MediaReadError>>) -> Result<T, MediaReadError> {
         let mut over = self.over.subscribe();
-        if generation != 0 || *over.borrow_and_update() {
-            return Err("The artifact is not shared any more".into());
+        if *over.borrow_and_update() {
+            return Err(OVER.into());
         }
-        let id = media_id(path).ok_or("Only files of the organization are read here")?;
-        let len = len.clamp(1, MAX_PART);
-        let read = async {
-            if self.parts { self.part(id, start, len, expected).await } else { self.from_whole(id, start, len, expected).await }
-        };
         tokio::select! {
             biased;
-            _ = over.changed() => Err("The artifact was shared no more while it was read".into()),
-            part = read => part,
+            _ = over.changed() => Err(OVER.into()),
+            read = read => read,
         }
+    }
+
+    async fn find(&self, id: &str) -> Result<OrgMedia, OrgMediaError> {
+        self.client.media(id).await.inspect_err(|why| {
+            if matches!(why, OrgMediaError::Refused(403 | 404)) {
+                (self.refused)();
+            }
+        })
     }
 
     async fn part(&self, id: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
@@ -185,9 +267,26 @@ impl Reader {
         Ok(part)
     }
 
-    async fn from_whole(&self, id: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
-        let whole = self.held(id);
-        let file = whole.file.get_or_try_init(|| self.fetch(id, &whole)).await?;
+    async fn fetch(&self, id: &str, whole: &Whole) -> Result<File, MediaReadError> {
+        /// However it ends, it is not arriving any more.
+        struct Arriving<'a>(&'a Whole);
+        impl Drop for Arriving<'_> {
+            fn drop(&mut self) {
+                self.0.long.store(0, Ordering::Relaxed);
+            }
+        }
+        let found = self.find(id).await?;
+        let _arriving = Arriving(whole);
+        whole.here.store(0, Ordering::Relaxed);
+        whole.long.store(found.size.unwrap_or(0), Ordering::Relaxed);
+        let (content_type, tag) = (found.content_type.clone(), format!("\"{}\"", found.sum()));
+        let bytes = found.read(self.most, |here| whole.here.store(here, Ordering::Relaxed)).await?;
+        Ok(File { content_type, tag, bytes })
+    }
+
+    /// A part of a file that is only sent whole: all of it is fetched first.
+    async fn from_whole(&self, whole: &Whole, id: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
+        let file = whole.file.get_or_try_init(|| self.fetch(id, whole)).await?;
         if expected.is_some_and(|expected| expected != file.tag) {
             return Err("Another file is there now".into());
         }
@@ -203,38 +302,5 @@ impl Reader {
             fresh_until: None,
             disk: false,
         })
-    }
-
-    fn held(&self, id: &str) -> Arc<Whole> {
-        let mut held = self.whole();
-        let whole = match held.iter().position(|(known, _)| known == id) {
-            Some(at) => held.remove(at).1,
-            None => Arc::default(),
-        };
-        held.push((id.to_owned(), whole.clone()));
-        let old = held.len().saturating_sub(HELD);
-        held.drain(..old);
-        whole
-    }
-
-    async fn fetch(&self, id: &str, whole: &Whole) -> Result<File, MediaReadError> {
-        /// However it ends, it is not arriving any more.
-        struct Arriving<'a>(&'a Whole);
-        impl Drop for Arriving<'_> {
-            fn drop(&mut self) {
-                self.0.long.store(0, Ordering::Relaxed);
-            }
-        }
-        let found = self.client.media(id).await.inspect_err(|why| {
-            if matches!(why, OrgMediaError::Refused(403 | 404)) {
-                (self.refused)();
-            }
-        })?;
-        let _arriving = Arriving(whole);
-        whole.here.store(0, Ordering::Relaxed);
-        whole.long.store(found.size.unwrap_or(0), Ordering::Relaxed);
-        let (content_type, tag) = (found.content_type.clone(), format!("\"{}\"", found.sum()));
-        let bytes = found.read(self.most, |here| whole.here.store(here, Ordering::Relaxed)).await?;
-        Ok(File { content_type, tag, bytes })
     }
 }

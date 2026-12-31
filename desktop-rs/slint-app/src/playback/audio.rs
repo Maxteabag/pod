@@ -1,7 +1,7 @@
 //! Client control uses the mounted card, the same scoped media watch and the
 //! same decoder as the chat, library and floating player. Never accept a URL
 //! or a checkpoint key from a command.
-use super::{Kind, NOW, PlaybackBridge, card, controls, platform};
+use super::{Kind, NOW, PlaybackBridge, card, controls, places, platform};
 use crate::{App, AppWindow};
 use clarp_core::playback_progress::Place;
 use clarp_engine::publications::published_path;
@@ -78,7 +78,10 @@ pub(super) fn kept_media(row: &Value, place: &Place) -> Option<(String, f64)> {
 /// starts it from the beginning.
 pub(super) fn kept_start(app: &App, id: &str, request: &mut super::Request) -> Option<f64> {
     let e = app.engine.borrow();
-    let place = e.playback_place(id)?.place;
+    let place = match places::scope(&e, id) {
+        Some(scope) => places::Resume::load(&scope)?.place(),
+        None => e.playback_place(id)?.place,
+    };
     let row = e.artifact_row(id)?;
     let (path, at) = kept_media(&row, &place).filter(|_| !place.finished)?;
     if path != request.path {
@@ -89,7 +92,19 @@ pub(super) fn kept_start(app: &App, id: &str, request: &mut super::Request) -> O
     Some(at)
 }
 
+/// What a Host is told of it. Of a recording that an organization shares it
+/// hears only that something plays, and not what.
 pub(crate) fn snapshot(app: &App, w: &AppWindow) -> Value {
+    let mut said = state(app, w);
+    if NOW.with_borrow(|slot| slot.as_ref().is_some_and(|p| p.shared.is_some()))
+        && let Some(said) = said.as_object_mut()
+    {
+        said.retain(|field, _| !matches!(field.as_str(), "title" | "artifact_id" | "chapter_index"));
+    }
+    said
+}
+
+fn state(app: &App, w: &AppWindow) -> Value {
     NOW.with_borrow(|slot| {
         let Some(p) = slot
             .as_ref()
@@ -133,7 +148,7 @@ pub(crate) fn snapshot(app: &App, w: &AppWindow) -> Value {
     })
 }
 
-fn primary_state(key: &str) -> (&'static str, f64) {
+pub(super) fn primary_state(key: &str) -> (&'static str, f64) {
     use platform::audio::MediaState;
     platform::audio::with(|a| {
         a.media().filter(|m| m.artifact == key).map(|m| {
@@ -163,6 +178,7 @@ fn index(v: &Value) -> Result<usize, String> {
 }
 
 pub(crate) fn play(app: &App, id: &str, params: &Value) -> Result<(), String> {
+    let id = &crate::people_view::rows::shown(id);
     let position = params.get("position_sec").map(seconds).transpose()?;
     let chapter = params.get("chapter_index").map(index).transpose()?;
     let speed = params
@@ -214,7 +230,7 @@ pub(crate) fn play(app: &App, id: &str, params: &Value) -> Result<(), String> {
 }
 
 pub(crate) fn pause(app: &App, w: &AppWindow, paused: bool) -> Result<(), String> {
-    let state = snapshot(app, w);
+    let state = state(app, w);
     match state["state"].as_str() {
         Some("playing" | "paused") => {
             if (state["state"] == "playing") == paused {
@@ -255,7 +271,7 @@ fn seek_target(params: &Value, at: f64) -> Result<f64, String> {
 }
 
 pub(crate) fn seek(app: &App, w: &AppWindow, params: &Value) -> Result<(), String> {
-    let state = snapshot(app, w);
+    let state = state(app, w);
     let at = state["position_sec"].as_f64().ok_or("no active audio")?;
     if state["state"] == "failed" || state["state"] == "stopped" {
         return Err("no active audio".into());
@@ -278,7 +294,7 @@ fn chapter_target(params: &Value, at: &Value) -> Result<usize, String> {
 }
 
 pub(crate) fn chapter(app: &App, w: &AppWindow, params: &Value) -> Result<(), String> {
-    let state = snapshot(app, w);
+    let state = state(app, w);
     let id = state["artifact_id"].as_str().ok_or("no audio artifact")?;
     let i = chapter_target(params, &state["chapter_index"])?;
     let (path, start) = {

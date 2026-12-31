@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use clarp_core::artifact_summary::complete;
-use clarp_core::org_client::{OrgArtifactSummary, artifact_row, text_in};
+use clarp_core::chat_key::UserId;
+use clarp_core::org_client::{OrgArtifactSummary, OrgKey, artifact_row, artifact_scope, text_in};
 use serde_json::{Value, json};
 
 fn artifact(kind: &str, content_type: &str, payload: Value) -> OrgArtifactSummary {
@@ -48,6 +49,23 @@ fn podcast() -> OrgArtifactSummary {
             "thumbnail_url": "/v1/media/med_cover", "author": "agent-alice", "chapters": [chapter(0), chapter(1)],
         }))
     }
+}
+
+#[test]
+fn what_is_kept_about_an_artifact_is_never_mixed_up() {
+    let org = |name: &str| OrgKey::new(&format!("org_{name}"), &format!("https://{name}.example.test"));
+    let (alice, bob) = (UserId::new("usr_alice").unwrap(), UserId::new("usr_bob").unwrap());
+    let one = artifact_scope(&org("alpha"), &alice, "art_plan");
+    assert_eq!(artifact_scope(&org("alpha"), &alice, "art_plan"), one, "it is the same after a restart");
+    for other in [
+        artifact_scope(&org("beta"), &alice, "art_plan"),
+        artifact_scope(&org("alpha"), &bob, "art_plan"),
+        artifact_scope(&org("alpha"), &alice, "art_notes"),
+        artifact_scope(&OrgKey::new("org_alpha", "https://elsewhere.example.test"), &alice, "art_plan"),
+    ] {
+        assert_ne!(other, one);
+    }
+    assert!(["alpha", "alice", "plan"].iter().all(|word| !one.contains(word)), "{one}");
 }
 
 #[test]

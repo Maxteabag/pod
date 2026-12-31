@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::{Change, Engine, Message};
 use super::{FIRST_UPDATES_DELAY, Feed, Owed, StatusTone};
 
-fn image_change(tag: &str) -> Change {
+pub(crate) fn image_change(tag: &str) -> Change {
     if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
 }
 

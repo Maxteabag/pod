@@ -40,7 +40,7 @@ pub use models::*;
 pub use parse::*;
 pub use pictures::{OrgTextPart, media_id, split_pictures};
 pub use policy_form::*;
-pub use rows::{artifact_row, text_in};
+pub use rows::{artifact_row, artifact_scope, text_in};
 pub use sharing::*;
 
 use serde_json::Value;

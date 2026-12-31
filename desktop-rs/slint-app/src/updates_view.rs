@@ -608,9 +608,10 @@ fn show_report(app: &App, window: &AppWindow) {
     let fingerprint = &rendered.displayed;
     let convert_html = html_flag && !converted;
     let cache_key = report_cache_key(&id, convert_html, &fingerprint.body);
-    let (blocks, found) = REPORT_BLOCKS_CACHE
-        .with(|cache| cache.borrow_mut().get_cloned(&cache_key))
-        .unwrap_or_else(|| {
+    // Pictures in what an organization shares come from there, one by one.
+    let keeper = app.engine.borrow().shared_keeper(&id).map(|keeper| keeper.org.clone());
+    let cached = REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().get_cloned(&cache_key)).filter(|_| keeper.is_none());
+    let (blocks, found) = cached.unwrap_or_else(|| {
             let converted;
             let markdown = if convert_html {
                 converted = html_markdown(&fingerprint.body);
@@ -618,18 +619,15 @@ fn show_report(app: &App, window: &AppWindow) {
             } else {
                 &fingerprint.body
             };
-            let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
-                clarp_engine::blocks::blocks(markdown)
-                    .iter()
-                    .map(|b| crate::view::message_block(b, false))
-                    .collect(),
-            );
+            let blocks = crate::artifact_panel::text_blocks(markdown, false, keeper.as_ref());
             let found = extract_markdown_links(markdown);
-            REPORT_BLOCKS_CACHE.with(|cache| {
-                cache
-                    .borrow_mut()
-                    .insert(cache_key, (blocks.clone(), found.clone()));
-            });
+            if keeper.is_none() {
+                REPORT_BLOCKS_CACHE.with(|cache| {
+                    cache
+                        .borrow_mut()
+                        .insert(cache_key, (blocks.clone(), found.clone()));
+                });
+            }
             (blocks, found)
         });
     let link_count = found.len() as i32;

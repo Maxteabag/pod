@@ -237,7 +237,11 @@ fn files(side: Side) -> Vec<Stage> {
         when(format!("{side:?}: a file is dropped"), |_, _| view().attachments.row_count() == 2, |_, _| {
             crate::platform::desktop::dropped(vec![std::env::var("CLARP_TEST_DROP_FILE").unwrap_or_default().into()]);
         }),
-        when(format!("{side:?}: three files wait"), |_, _| view().attachments.row_count() == 3 && view().attachments.iter().all(|chip| chip.status == "ready"), move |_, window| {
+        when(format!("{side:?}: three files wait"), |_, _| {
+            // The two pictures are decoded beside what the window does.
+            let drawn = view().attachments.iter().filter(|chip| chip.thumbnail.size().width > 0).count();
+            view().attachments.row_count() == 3 && drawn == 2 && view().attachments.iter().all(|chip| chip.status == "ready")
+        }, move |_, window| {
             // An agent finds the picture under the name it has on this computer, a person is told what it is.
             let name = |at: usize, name: &str| if at == 1 { name.ends_with(".png").to_string() } else { name.to_owned() };
             let chips: Vec<_> = view().attachments.iter().enumerate().map(|(at, chip)| json!([name(at, &chip.name), chip.thumbnail.size().width > 0])).collect();

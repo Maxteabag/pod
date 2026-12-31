@@ -115,6 +115,10 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             show_list(app, window, &session);
             return true;
         }
+        "newer-version" if bridge.get_newer() => {
+            bridge.invoke_show_newer();
+            return true;
+        }
         "B" if bridge.get_browser() => {
             bridge.invoke_open_browser();
             return true;

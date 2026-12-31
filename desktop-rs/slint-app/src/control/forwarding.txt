@@ -131,6 +131,7 @@ NativeButton.clicked - void window.pointer
 NavItem.chosen - void window.pointer
 NavRail.item_clicked string,string void ui.appwindow.run_command
 NavRail.open_connection - void ui.launchhub.open_connection
+NewVersion.show - void window.pointer
 OpacityTrack.adjusted int void window.pointer
 OptionRow.clicked - void window.pointer
 Oracle.close - void sheet.dismiss

@@ -10,7 +10,7 @@ use std::time::Duration;
 use clarp_core::audio::{Effect, Output, PENDING_PLAYBACK_MS, PLAYBACK_RATE, Playback, Player, RecordingLease};
 use clarp_core::chat_key::names_teammate;
 use clarp_core::json::{self, Object};
-use clarp_net::{ApiClient, ApiReply};
+use clarp_net::{ApiClient, ApiReply, SharedFiles};
 use serde_json::Value;
 use url::Url;
 
@@ -144,6 +144,17 @@ fn later(act: impl FnOnce(&mut Audio) + Send + 'static) {
     }) {
         eprintln!("clarp-slint audio: dropped an event: {error}");
     }
+}
+
+/// As `ApiClient::get_bytes` does it for what a Host keeps.
+fn fetch_shared(files: SharedFiles, tag: String, path: String) {
+    super::runtime::handle().spawn(async move {
+        let reply = match files.whole(&path).await {
+            Ok(bytes) => ApiReply::Bytes { tag, bytes, content_type: String::new() },
+            Err(error) => ApiReply::Failed { tag, message: error.message(), status: 0 },
+        };
+        later(move |audio| audio.handle_reply(reply));
+    });
 }
 
 /// Creates the audio for this window (once, on the UI thread).
@@ -287,8 +298,9 @@ impl Audio {
     }
 
     /// A card's Play/Pause: pauses or resumes its audio, or (again after
-    /// a failure) fetches it from the Host and plays it, stopping speech.
-    pub fn toggle_media(&mut self, artifact: &str, path: &str) {
+    /// a failure) fetches it from the Host, or from the organization where it
+    /// was `shared`, and plays it, stopping speech.
+    pub fn toggle_media(&mut self, artifact: &str, path: &str, shared: Option<&SharedFiles>) {
         if let Some(media) = self.media.as_mut().filter(|m| m.artifact == artifact) {
             match media.state {
                 MediaState::Playing => {
@@ -316,7 +328,10 @@ impl Audio {
         self.output.stop();
         self.ended = None;
         let tag = self.tag("media-download");
-        self.api.get_bytes(&tag, path);
+        match shared {
+            None => self.api.get_bytes(&tag, path),
+            Some(files) => fetch_shared(files.clone(), tag.clone(), path.to_owned()),
+        }
         self.media = Some(Media {
             artifact: artifact.to_owned(),
             state: MediaState::Preparing,

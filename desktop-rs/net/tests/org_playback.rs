@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clarp_core::org_client::OrgAbilities;
 use clarp_net::org::OrgHttpClient;
-use clarp_net::{MediaClient, MediaRange, MediaReadError};
+use clarp_net::{MediaClient, MediaRange, MediaReadError, SharedFiles};
 use common::{Org, Reply, Request, hex};
 use tokio::sync::Semaphore;
 
@@ -56,9 +56,14 @@ fn abilities(parts: bool) -> OrgAbilities {
     OrgAbilities { artifact_refs: parts, ..OrgAbilities::default() }
 }
 
-/// What alice's players read from.
+/// The files of one artifact, for alice.
+fn files(org: &Org, parts: bool) -> SharedFiles {
+    SharedFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
+}
+
+/// What her players read from.
 fn alices(org: &Org, parts: bool) -> MediaClient {
-    MediaClient::of_organization(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
+    files(org, parts).into()
 }
 
 async fn read(media: &MediaClient, start: u64, long: u64, known: Option<&str>) -> Result<MediaRange, MediaReadError> {
@@ -112,7 +117,7 @@ async fn a_player_goes_on_when_its_access_ran_out() {
     })
     .await;
     let client = OrgHttpClient::new(org.base.clone(), "access-alice").renewing(Arc::new(|_| Box::pin(async { Ok("access-new".to_owned()) })));
-    let media = MediaClient::of_organization(client, &abilities(true), || panic!("nothing was refused for good"));
+    let media: MediaClient = SharedFiles::new(client, &abilities(true), || panic!("nothing was refused for good")).into();
     let first = read(&media, 0, 1000, None).await.unwrap();
     let next = read(&media, 1000, 1000, first.validator.as_deref()).await.unwrap();
     assert!(next.bytes == file[1000..2000]);
@@ -239,7 +244,8 @@ async fn nothing_is_read_after_it_was_taken_back() {
             Reply { held_by: waits.then(|| held.clone()), ..part(request, &sent, &tag) }
         })
         .await;
-        let media = alices(&org, parts);
+        let files = files(&org, parts);
+        let media = MediaClient::from(files.clone());
         let (number, owner) = (media.media_generation(), media.media_owner());
         if parts {
             read(&media, 0, 1000, None).await.unwrap();
@@ -252,14 +258,14 @@ async fn nothing_is_read_after_it_was_taken_back() {
         while asked(&org) == before {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        media.retire_media();
+        files.retire();
         gate.add_permits(1);
         assert!(rejected(under_way.await.unwrap()), "what was on its way is dropped");
         assert_ne!(media.media_generation(), number);
         assert!(rejected(media.playback_range(number, FILE, 0, 10, None).await));
         assert!(rejected(read(&media, 0, 10, None).await), "it is over for good");
         assert_eq!(asked(&org), before + 1);
-        drop(media);
+        drop((media, files));
         assert!(owner.upgrade().is_none(), "nothing holds on to it");
     }
 }
@@ -273,13 +279,17 @@ async fn a_file_this_person_may_not_read_is_told() {
             let count = Arc::new(AtomicUsize::new(0));
             let counted = count.clone();
             let client = OrgHttpClient::new(org.base.clone(), "access-alice");
-            let media = MediaClient::of_organization(client, &abilities(parts), move || {
+            let files = SharedFiles::new(client, &abilities(parts), move || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });
-            let answer = read(&media, 0, 10, None).await;
+            let answer = read(&files.clone().into(), 0, 10, None).await;
             // What passes by itself may be asked for once more.
             assert_eq!(matches!(answer, Err(MediaReadError::Interrupted(_))), status == 503, "{status} {parts}");
             assert_eq!((rejected(answer), count.load(Ordering::SeqCst)), (status != 503, told), "{status} {parts}");
+            // A viewer hears the same.
+            let answer = files.whole(FILE).await;
+            assert_eq!(matches!(answer, Err(MediaReadError::Interrupted(_))), status == 503, "{status} {parts}");
+            assert_eq!(count.load(Ordering::SeqCst), 2 * told, "{status} {parts}");
         }
     }
 }
@@ -302,7 +312,52 @@ async fn a_whole_file_may_be_as_large_as_the_organization_allows() {
     let org = Org::start(move |_, _| Reply::new(200, "audio/mpeg", sent.clone()).header("ETag", &tag)).await;
     for (most, taken) in [(2999, false), (3000, true)] {
         let allowed = OrgAbilities { media_bytes: Some(most), ..abilities(false) };
-        let media = MediaClient::of_organization(OrgHttpClient::new(org.base.clone(), "access-alice"), &allowed, || {});
-        assert_eq!(read(&media, 0, 10, None).await.is_ok(), taken, "{most}");
+        let files = SharedFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &allowed, || {});
+        assert_eq!(files.whole(FILE).await.is_ok(), taken, "{most}");
+        assert_eq!(read(&files.into(), 0, 10, None).await.is_ok(), taken, "{most}");
     }
+}
+
+/// A picture or a PDF is of use only when all of it is here.
+#[tokio::test]
+async fn a_viewer_gets_the_whole_file_once_it_is_checked() {
+    let file = recording(300_000);
+    let org = with_file(&file).await;
+    for parts in [true, false] {
+        let files = files(&org, parts);
+        assert!(files.whole(FILE).await.unwrap() == file, "{parts}");
+        for address in ["/media/med_1", "https://elsewhere.example.test/v1/media/med_1", "/v1/media/med_1#page=2"] {
+            assert!(matches!(files.whole(address).await, Err(MediaReadError::Rejected(_))), "{address}");
+        }
+        files.retire();
+        assert!(matches!(files.whole(FILE).await, Err(MediaReadError::Rejected(_))), "not once it was taken back");
+    }
+    assert_eq!(asked(&org), 2);
+
+    // Another file than the one that was shared, and one of which nobody can say.
+    for (tag, passes) in [(format!("\"{}\"", "0".repeat(64)), true), ("\"revision:7\"".to_owned(), false)] {
+        let sent = file.clone();
+        let org = Org::start(move |request, _| part(request, &sent, &tag)).await;
+        let answer = self::files(&org, true).whole(FILE).await;
+        assert_eq!(matches!(answer, Err(MediaReadError::Interrupted(_))), passes);
+        assert!(answer.is_err());
+    }
+}
+
+/// Files that only come whole are large. A podcast has one for each chapter,
+/// and none of them stays when its player is closed.
+#[tokio::test]
+async fn a_player_holds_few_whole_files() {
+    let org = Org::start(|_, _| Reply::new(200, "audio/mpeg", recording(3000)).header("ETag", &tag_of(&recording(3000)))).await;
+    let files = files(&org, false);
+    let player = MediaClient::from(files.clone());
+    let chapter = async |player: &MediaClient, n: usize| {
+        player.playback_range(player.media_generation(), &format!("/v1/media/med_{n}"), 0, 10, None).await.unwrap();
+        asked(&org)
+    };
+    assert_eq!([chapter(&player, 1).await, chapter(&player, 2).await, chapter(&player, 1).await], [1, 2, 2]);
+    assert_eq!(chapter(&player, 3).await, 3);
+    assert_eq!([chapter(&player, 1).await, chapter(&player, 2).await], [3, 4], "the one that was used longest ago had to go");
+    drop(player);
+    assert_eq!(chapter(&files.into(), 2).await, 5);
 }

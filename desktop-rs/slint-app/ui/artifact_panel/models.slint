@@ -99,6 +99,9 @@ export global ArtifactPanelBridge {
     in property <string> organization-label;
     in property <string> organization-letters;
     in property <color> organization-color;
+    // A newer version is there than the one that is read.
+    in property <bool> newer;
+    callback show-newer();
     in property <string> plan-outcome;
     in property <bool> can-move-library;
     callback move-library();

@@ -28,100 +28,6 @@ pub(crate) enum ReportSource<'a> {
     Document(&'a [&'a str]),
 }
 
-pub(super) struct Owner<'a> {
-    pub server: &'a str,
-    pub origin: String,
-    pub pairing: Option<clarp_engine::MediaPairing>,
-    pub peer: bool,
-    pub agent: &'a str,
-}
-
-impl<'a> Owner<'a> {
-    fn resolve(engine: &'a Engine, id: &str, row: &Value) -> Option<Self> {
-        Some(Self::from_engine(engine, row_owner(engine, id, row)?, row))
-    }
-
-    pub fn from_engine(engine: &'a Engine, owner: &'a Engine, row: &Value) -> Self {
-        Self {
-            server: owner.server_id(),
-            origin: owner.form_event_origin(),
-            pairing: owner.media_pairing_for(""),
-            peer: !std::ptr::eq(owner, engine),
-            agent: agent_id(engine, row["session"].as_str().unwrap_or_default()),
-        }
-    }
-
-    pub fn key(&self, id: &str, row: &Value) -> Option<CanvasKey> {
-        if id.is_empty()
-            || row["artifact_id"].as_str() != Some(id)
-            || (self.server.is_empty() && self.pairing.is_none())
-            || self.origin.is_empty()
-        {
-            return None;
-        }
-        // The merged list qualifies a peer's session. A conflicting bare-ID
-        // lookup cannot confer that peer's authority on a primary row.
-        let session = row["session"].as_str().unwrap_or_default();
-        if !session.is_empty()
-            && clarp_core::all_hosts::split(session).map(|(peer, _)| peer)
-                != self.peer.then_some(self.server)
-        {
-            return None;
-        }
-        let publisher = row["agent_id"].as_str().unwrap_or_default();
-        Some(CanvasKey::scoped(
-            &["artifact", self.server, &self.origin, session, self.agent, publisher, id],
-            self.pairing.clone(),
-        ))
-    }
-}
-
-fn agent_id<'a>(engine: &'a Engine, session: &str) -> &'a str {
-    engine.roster().find(session).map_or("", |agent| agent.agent_id.as_str())
-}
-
-fn chat_session(session: &str) -> bool {
-    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
-    !local.trim().is_empty() && !local.starts_with('@')
-}
-
-/// A pane can outlive its connection. Qualify primary chats too, since their
-/// bare session and message IDs can recur on a different Host.
-pub(super) fn chat_key(engine: &Engine, session: &str, message: &str) -> Option<CanvasKey> {
-    if !chat_session(session) {
-        return None;
-    }
-    let origin = clarp_core::all_hosts::split(session)
-        .map_or_else(|| engine.form_event_origin(), |(server, _)| server.to_owned());
-    Some(CanvasKey::scoped(
-        &["message", &origin, session, agent_id(engine, session), message],
-        Some(engine.media_pairing_for(session)?),
-    ))
-}
-
-pub(super) fn artifact_recipient(
-    engine: &Engine,
-    key: &CanvasKey,
-    owner: &Owner<'_>,
-    id: &str,
-    row: &Value,
-) -> Option<String> {
-    let session = row["session"].as_str()?;
-    let agent = clarp_core::all_hosts::split(owner.agent).map_or(owner.agent, |(_, local)| local);
-    if !chat_session(session)
-        || row["agent_id"].as_str().is_some_and(|id| !id.is_empty() && id != agent)
-        || owner.key(id, row).as_ref() != Some(key)
-        || key.pairing.as_ref()? != &engine.media_pairing_for(session)?
-    {
-        return None;
-    }
-    Some(session.to_owned())
-}
-
-pub(super) fn message_current(engine: &Engine, key: &CanvasKey, ctx: &MessageContext) -> bool {
-    chat_key(engine, &ctx.session, &ctx.message_id).as_ref() == Some(key)
-}
-
 /// Standalone files and blocks carry no chat identity. Their opener is
 /// only a proposed destination and requires explicit confirmation.
 #[derive(Clone, PartialEq, Eq)]
@@ -143,6 +49,7 @@ pub(super) fn recipient(engine: &Engine) -> Option<Recipient> {
     let id = CURRENT_ID.with(|c| c.borrow().clone());
     if !id.is_empty() {
         let row = action_row(engine, &id)?;
+        // Nobody answers for what somebody else shares.
         let owner = Owner::resolve(engine, &id, &row)?;
         return artifact_recipient(engine, &key, &owner, &id, &row).map(Recipient::Source);
     }
@@ -195,15 +102,7 @@ fn begin_direct_view(app: &App) {
 }
 
 impl HostReport {
-    pub fn from_row(
-        owner: &Owner<'_>,
-        id: &str,
-        row: &Value,
-        source: &SharedString,
-        html: bool,
-        follows_updates: bool,
-    ) -> Option<Self> {
-        let key = owner.key(id, row)?;
+    pub fn from_row(key: CanvasKey, row: &Value, source: &SharedString, html: bool, follows_updates: bool) -> Self {
         let marker = Self::marker(row);
         let page = html || row["type"] == "html_form";
         // Most reports already carry this exact string. Research and
@@ -215,7 +114,7 @@ impl HostReport {
                 raw.into()
             }
         });
-        Some(Self {
+        Self {
             key,
             marker,
             content,
@@ -225,7 +124,7 @@ impl HostReport {
             follows_updates,
             live_number: None,
             snapshot: None,
-        })
+        }
     }
 
     pub(super) fn marker(row: &Value) -> String {
@@ -254,9 +153,7 @@ impl HostReport {
         let Some(row) = panel_row(&engine, id) else {
             return false;
         };
-        Owner::resolve(&engine, id, &row)
-            .and_then(|owner| owner.key(id, &row))
-            .is_some_and(|key| self.matches(&key, &row))
+        artifact_key(&engine, id, &row).is_some_and(|key| self.matches(&key, &row))
     }
 
     pub fn follows(&self, source: &SharedString) -> bool {
@@ -283,8 +180,7 @@ pub(crate) fn can_refresh_report(window: &AppWindow, id: &str) -> bool {
 pub(crate) fn report_owner_current(app: &App, id: &str) -> bool {
     let engine = app.engine.borrow();
     let Some(row) = panel_row(&engine, id) else { return false; };
-    let Some(owner) = Owner::resolve(&engine, id, &row) else { return false; };
-    let Some(key) = owner.key(id, &row) else { return false; };
+    let Some(key) = artifact_key(&engine, id, &row) else { return false; };
     HOST_REPORT.with(|slot| slot.borrow().as_ref().is_some_and(|r| r.key == key))
 }
 
@@ -358,13 +254,8 @@ pub(super) fn report_copy_marker(
     verify_live: bool,
 ) -> Option<String> {
     let row = panel_row(engine, id)?;
-    let owner = row_owner(engine, id, &row)?;
-    if owner.artifact_hydration(id) == clarp_engine::Hydration::Gone
-        || Owner::from_engine(engine, owner, &row)
-            .key(id, &row)
-            .as_ref()
-            != Some(key)
-    {
+    let gone = row_owner(engine, id, &row).is_some_and(|owner| owner.artifact_hydration(id) == clarp_engine::Hydration::Gone);
+    if gone || artifact_key(engine, id, &row).as_ref() != Some(key) {
         return None;
     }
     HOST_REPORT.with_borrow(|slot| {
@@ -419,9 +310,17 @@ pub(super) fn select_snapshot(
     live
 }
 
+mod owner;
+#[cfg(test)]
+pub(super) use owner::Owner;
+#[cfg(not(test))]
+use owner::Owner;
+pub(crate) use owner::kept_scope;
+pub(super) use owner::{artifact_key, artifact_recipient, chat_key, message_current};
 mod navigation;
 pub use navigation::{open_list, toggle};
-pub(super) use navigation::{find_artifact, mark_panel_open, open_item, open_list_item, show_list, step_item};
+pub(crate) use navigation::open_item;
+pub(super) use navigation::{find_artifact, mark_panel_open, open_list_item, show_list, step_item};
 
 /// Displays a report / document / plan / research / HTML summary in the
 /// right-hand slide-in side panel.
@@ -492,21 +391,14 @@ pub(crate) fn show_sourced_report(
     if !native && !artifact_id.is_empty() {
         let engine = app.engine.borrow();
         if let Some(row) = panel_row(&engine, artifact_id)
-            && let Some(owner) = Owner::resolve(&engine, artifact_id, &row)
+            && let Some(key) = artifact_key(&engine, artifact_id, &row)
         {
             if row["type"] == "plan" {
                 outcome = clarp_presenter::artifacts::plan_outcome(&row["plan"]).into();
             }
             network_access_info =
                 crate::form_server::validated_origins(&row["connect_origins"]).join(", ");
-            binding = HostReport::from_row(
-                &owner,
-                artifact_id,
-                &row,
-                &source,
-                html || browser,
-                follows_updates,
-            );
+            binding = Some(HostReport::from_row(key, &row, &source, html || browser, follows_updates));
         }
     }
     let key = if let Some(host) = binding.as_ref() {
@@ -704,7 +596,7 @@ pub(super) fn artifact_current(app: &App, id: &str) -> bool {
         if !crate::artifacts_view::can_use_id(&engine, id, &row) {
             return false;
         }
-        Owner::resolve(&engine, id, &row).and_then(|owner| owner.key(id, &row))
+        artifact_key(&engine, id, &row)
             .is_some_and(|key| CURRENT_CANVAS_KEY.with_borrow(|current| current.as_ref() == Some(&key)))
             && HOST_REPORT.with_borrow(|report| report.as_ref().is_none_or(|report|
                 report.marker == HostReport::marker(&row)))
@@ -798,7 +690,10 @@ fn reset_closed_panel(window: &AppWindow) {
     bridge.set_report_offset(0.0);
     PANEL_BOUNDS.with(|b| b.set(PreviewBounds::default()));
     panel_webview::teardown();
-    crate::org_view::document_closed(window);
+    bridge.set_newer(false);
+    if let Some(app) = crate::app() {
+        crate::people_view::things::panel_closed(&app);
+    }
 }
 
 /// Closes the side panel (and its workspace Artifact pane) and clears `"report"` / `"block"` overlay if active.

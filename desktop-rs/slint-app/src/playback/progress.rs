@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::{Kind, NOW, Playing, audio, now_ms, platform};
+use super::{Kind, NOW, Playing, audio, now_ms, places, platform};
 
 /// How long one report may take, and how long quitting waits for the last one.
 const ANSWER: Duration = Duration::from_secs(10);
@@ -26,6 +26,8 @@ const OWN: usize = 16;
 const HISTORY: Duration = Duration::from_secs(12);
 /// How many stretches wait for a Host that is away; the oldest go first.
 const WAITING: usize = 200;
+/// How often a place that only this computer keeps is written while it plays.
+const HERE: Duration = Duration::from_secs(5);
 
 thread_local! {
     /// Reports still on their way when their player is gone.
@@ -236,14 +238,17 @@ pub(super) struct Watch {
     seen: Option<Seen>,
     /// The newest place known from the Host.
     known_ms: i64,
+    /// Names the place when only this computer keeps it, and when it was
+    /// written last.
+    here: Option<(String, Option<Instant>)>,
     _timer: slint::Timer,
 }
 
 impl Watch {
-    pub(super) fn new(id: &str, known_ms: i64) -> Self {
+    pub(super) fn new(id: &str, known_ms: i64, here: Option<String>) -> Self {
         let timer = slint::Timer::default();
         timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), tick);
-        Self { id: id.to_owned(), reporter: None, seen: None, known_ms, _timer: timer }
+        Self { id: id.to_owned(), reporter: None, seen: None, known_ms, here: here.map(|scope| (scope, None)), _timer: timer }
     }
 }
 
@@ -283,7 +288,14 @@ pub(super) fn look(app: &crate::App) {
             watch.seen = watch.seen.map(|seen| Seen { place, ..seen });
             return Some(at);
         }
-        if let Some(settled) = news(watch.seen.as_ref(), &seen) {
+        let news = news(watch.seen.as_ref(), &seen);
+        if let Some((scope, written)) = &mut watch.here {
+            let due = |settled: bool| settled || written.is_none_or(|at| at.elapsed() >= HERE);
+            if news.is_some_and(due) {
+                places::keep(scope, &place);
+                *written = Some(Instant::now());
+            }
+        } else if let Some(settled) = news {
             if watch.reporter.is_none() {
                 watch.reporter = Reporter::for_artifact(&engine, &id);
             }

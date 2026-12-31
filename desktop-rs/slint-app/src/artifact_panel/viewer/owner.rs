@@ -1,0 +1,117 @@
+//! Who an item on the panel belongs to. It decides which history it has, who
+//! hears an answer to it, and whether it is still the one that was opened.
+
+use clarp_engine::Engine;
+use serde_json::Value;
+
+use super::super::MessageContext;
+use super::super::canvas::CanvasKey;
+use crate::artifacts_view::row_owner;
+
+/// Names what an organization shares by who keeps it, and what is one's own
+/// by its computer, chat and agent.
+pub(in crate::artifact_panel) fn artifact_key(engine: &Engine, id: &str, row: &Value) -> Option<CanvasKey> {
+    match engine.shared_keeper(id) {
+        Some(keeper) => (row["artifact_id"] == id).then(|| CanvasKey::scoped(&["shared", &keeper.scope], None)),
+        None => Owner::resolve(engine, id, row)?.key(id, row),
+    }
+}
+
+/// Names a shared artifact for good in what this computer keeps of it.
+pub(crate) fn kept_scope(engine: &Engine, id: &str) -> Option<String> {
+    Some(artifact_key(engine, id, engine.artifact_row(id)?.as_ref())?.scope)
+}
+
+pub(in crate::artifact_panel) struct Owner<'a> {
+    pub server: &'a str,
+    pub origin: String,
+    pub pairing: Option<clarp_engine::MediaPairing>,
+    pub peer: bool,
+    pub agent: &'a str,
+}
+
+impl<'a> Owner<'a> {
+    pub fn resolve(engine: &'a Engine, id: &str, row: &Value) -> Option<Self> {
+        Some(Self::from_engine(engine, row_owner(engine, id, row)?, row))
+    }
+
+    pub fn from_engine(engine: &'a Engine, owner: &'a Engine, row: &Value) -> Self {
+        Self {
+            server: owner.server_id(),
+            origin: owner.form_event_origin(),
+            pairing: owner.media_pairing_for(""),
+            peer: !std::ptr::eq(owner, engine),
+            agent: agent_id(engine, row["session"].as_str().unwrap_or_default()),
+        }
+    }
+
+    pub fn key(&self, id: &str, row: &Value) -> Option<CanvasKey> {
+        if id.is_empty()
+            || row["artifact_id"].as_str() != Some(id)
+            || (self.server.is_empty() && self.pairing.is_none())
+            || self.origin.is_empty()
+        {
+            return None;
+        }
+        // The merged list qualifies a peer's session. A conflicting bare-ID
+        // lookup cannot confer that peer's authority on a primary row.
+        let session = row["session"].as_str().unwrap_or_default();
+        if !session.is_empty()
+            && clarp_core::all_hosts::split(session).map(|(peer, _)| peer)
+                != self.peer.then_some(self.server)
+        {
+            return None;
+        }
+        let publisher = row["agent_id"].as_str().unwrap_or_default();
+        Some(CanvasKey::scoped(
+            &["artifact", self.server, &self.origin, session, self.agent, publisher, id],
+            self.pairing.clone(),
+        ))
+    }
+}
+
+fn agent_id<'a>(engine: &'a Engine, session: &str) -> &'a str {
+    engine.roster().find(session).map_or("", |agent| agent.agent_id.as_str())
+}
+
+fn chat_session(session: &str) -> bool {
+    let local = clarp_core::all_hosts::split(session).map_or(session, |(_, local)| local);
+    !local.trim().is_empty() && !local.starts_with('@')
+}
+
+/// A pane can outlive its connection. Qualify primary chats too, since their
+/// bare session and message IDs can recur on a different Host.
+pub(in crate::artifact_panel) fn chat_key(engine: &Engine, session: &str, message: &str) -> Option<CanvasKey> {
+    if !chat_session(session) {
+        return None;
+    }
+    let origin = clarp_core::all_hosts::split(session)
+        .map_or_else(|| engine.form_event_origin(), |(server, _)| server.to_owned());
+    Some(CanvasKey::scoped(
+        &["message", &origin, session, agent_id(engine, session), message],
+        Some(engine.media_pairing_for(session)?),
+    ))
+}
+
+pub(in crate::artifact_panel) fn artifact_recipient(
+    engine: &Engine,
+    key: &CanvasKey,
+    owner: &Owner<'_>,
+    id: &str,
+    row: &Value,
+) -> Option<String> {
+    let session = row["session"].as_str()?;
+    let agent = clarp_core::all_hosts::split(owner.agent).map_or(owner.agent, |(_, local)| local);
+    if !chat_session(session)
+        || row["agent_id"].as_str().is_some_and(|id| !id.is_empty() && id != agent)
+        || owner.key(id, row).as_ref() != Some(key)
+        || key.pairing.as_ref()? != &engine.media_pairing_for(session)?
+    {
+        return None;
+    }
+    Some(session.to_owned())
+}
+
+pub(in crate::artifact_panel) fn message_current(engine: &Engine, key: &CanvasKey, ctx: &MessageContext) -> bool {
+    chat_key(engine, &ctx.session, &ctx.message_id).as_ref() == Some(key)
+}

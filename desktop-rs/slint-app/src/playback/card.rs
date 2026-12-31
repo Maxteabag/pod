@@ -2,7 +2,8 @@
 //! keeps its output, download, pause state, waveform and exact playhead.
 
 use super::{Kind, NOW, Playing, Request, client, floating, open_item};
-use crate::{App, PlaybackBridge, artifacts_view};
+use crate::{App, PlaybackBridge, artifacts_view, people_view};
+use clarp_core::chat_key::names_shared;
 use slint::ComponentHandle;
 
 pub(super) struct Card {
@@ -41,14 +42,44 @@ pub(super) fn may_retry(app: &App, playing: &Playing) -> bool {
     playing.card.as_ref().is_none_or(|card| app.engine.borrow().media_card_may_retry(&card.watch))
 }
 
+/// What is played of a shared recording stays the version it is now, also
+/// when its card gets a newer one. The answer names that version.
+fn keep_version(app: &App, id: &str, request: &mut Request) -> String {
+    if !names_shared(&request.session) {
+        return id.to_owned();
+    }
+    people_view::things::keep_up(app, &request.session);
+    request.session = people_view::rows::pin(app, &request.session);
+    request.session.clone()
+}
+
+/// Names what is open: the chat it came with, or the version of a recording
+/// that an organization shares.
+pub(crate) fn playing_session() -> String {
+    NOW.with_borrow(|now| now.as_ref().map(|p| p.session.clone()).unwrap_or_default())
+}
+
+/// Whether it plays on, or is about to.
+pub(crate) fn sounding() -> bool {
+    NOW.with_borrow(|now| now.as_ref().is_some_and(|p| {
+        if p.ticker.is_some() {
+            matches!(super::audio::primary_state(&p.artifact).0, "playing" | "preparing")
+        } else {
+            !p.state.paused && !p.state.ended && p.state.failed.is_none()
+        }
+    }))
+}
+
 /// Mounts audio where the user left it on any device, and anything else as it is.
 pub(super) fn mount(app: &App, id: &str, mut request: Request, surface: Surface) -> bool {
+    let id = &keep_version(app, id, &mut request);
     let path = request.path.clone();
     let start = (request.kind == Kind::Audio).then(|| super::audio::kept_start(app, id, &mut request)).flatten();
     mount_at(app, id, request, surface, path, start)
 }
 
-pub(super) fn mount_at(app: &App, id: &str, request: Request, surface: Surface, path: String, start: Option<f64>) -> bool {
+pub(super) fn mount_at(app: &App, id: &str, mut request: Request, surface: Surface, path: String, start: Option<f64>) -> bool {
+    let id = &keep_version(app, id, &mut request);
     let watch = app.engine.borrow_mut().watch_media_card(&request.session, id, &request.key);
     let Some(watch) = watch else {
         artifacts_view::unavailable(app);

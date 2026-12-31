@@ -5,6 +5,7 @@ import { Palette, Focus, ChatText, Look } from "../theme.slint";
 import { PlaybackBridge } from "../playback.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { KeyHint } from "../kit/chips.slint";
+import { TooltipArea } from "../tooltip.slint";
 import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
 
 // A card's hints, left to right; a narrow card elides their labels. Keys
@@ -385,9 +386,64 @@ export component DecisionBody inherits VerticalLayout {
     }
 }
 
+// Whoever reads or plays something shared stays with the version they
+// opened. This says that a newer one is there, and goes to it.
+export component NewVersion inherits HorizontalLayout {
+    in property <bool> measuring;
+    // Where there is no room, the words themselves are the button.
+    in property <bool> short;
+    in property <string> key-id;
+    in property <bool> keyboard;
+    in property <string> context: "pane";
+    in property <string> family: Palette.body-family;
+    in property <length> text-size: ChatText.note;
+    callback show();
+    horizontal-stretch: 0;
+    spacing: Space.normal;
+    if !root.short: Text {
+        // i18n: beside something shared that is being read or played, when a newer version of it came (noun)
+        text: @tr("New version");
+        color: Palette.muted;
+        font-family: root.family;
+        font-size: root.text-size;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        width: words.preferred-width;
+        accessible-role: button;
+        accessible-id: root.measuring ? "" : root.key-id;
+        // i18n: accessible name and tooltip of the button beside "New version" (verb phrase)
+        accessible-label: @tr("Show new version");
+        accessible-action-default => { root.show(); }
+        words := Text {
+            text: root.short
+                // i18n: beside something shared that is being read or played, when a newer version of it came (noun)
+                ? @tr("New version")
+                // i18n: button beside "New version": goes on in that version
+                : @tr("verb" => "Show");
+            color: Palette.link;
+            font-family: root.family;
+            font-size: root.text-size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        TooltipArea {
+            enabled: !root.measuring;
+            // i18n: accessible name and tooltip of the button beside "New version" (verb phrase)
+            tip: @tr("Show new version");
+            shortcut-context: root.context;
+            shortcut-action: root.keyboard ? "newer-version" : "";
+            mouse-cursor: pointer;
+            clicked => { root.show(); }
+        }
+    }
+}
+
 // A video's poster (iOS plays it inline; the desktop opens it in the
 // system's player): 180 px tall before and after the poster lands.
 export component VideoBody inherits VerticalLayout {
+    in property <string> pane-id;
+    in property <bool> measuring;
     in property <ArtifactItem> artifact;
     in property <color> tint;
     spacing: Space.tight;
@@ -422,6 +478,23 @@ export component VideoBody inherits VerticalLayout {
             color: Palette.text;
             font-family: Palette.code-family;
             font-size: ChatText.note;
+        }
+        if root.artifact.newer: Rectangle {
+            x: Grid.u4;
+            y: Grid.u3;
+            width: newer.preferred-width + 2 * Space.normal;
+            height: Grid.u10 * ChatText.scale;
+            border-radius: Design.chip;
+            background: Palette.window.with-alpha(0.85);
+            newer := NewVersion {
+                x: Space.normal;
+                width: self.preferred-width;
+                height: parent.height;
+                measuring: root.measuring;
+                keyboard: root.artifact.selected;
+                key-id: "card-newer:" + root.artifact.id;
+                show => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "newer"); }
+            }
         }
     }
     if root.artifact.media-text != "": Text { text: root.artifact.media-text; color: Palette.warning; font-size: ChatText.note; }
@@ -488,6 +561,12 @@ export component MediaBody inherits VerticalLayout {
             overflow: elide;
             accessible-role: text;
             accessible-label: self.text;
+        }
+        if root.artifact.newer: NewVersion {
+            measuring: root.measuring;
+            keyboard: root.artifact.selected;
+            key-id: "card-newer:" + root.artifact.id;
+            show => { ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "newer"); }
         }
     }
 }

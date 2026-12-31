@@ -9,6 +9,7 @@ import { ArtifactPanelBridge } from "models.slint";
 import { ToolGroup, TabPill, CanvasActionPill, PanelMenuRow } from "pills.slint";
 import { OrgBridge } from "../org/models.slint";
 import { OrgTag } from "../org/switcher.slint";
+import { NewVersion } from "../artifacts/bodies.slint";
 
 // Wrap, search and copy move together. The title and the two menu
 // actions remain on the first line even in a narrow code preview.
@@ -152,6 +153,16 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 font-weight: 600;
                 overflow: elide;
                 vertical-alignment: center;
+            }
+            // In the line that is there anyway, so that what is read stays put.
+            if ArtifactPanelBridge.newer: NewVersion {
+                short: root.compact-actions;
+                context: "artifact-viewer";
+                keyboard: true;
+                family: Palette.chrome-family;
+                text-size: ChromeText.note;
+                key-id: "artifact-panel-newer";
+                show => { ArtifactPanelBridge.show-newer(); }
             }
             // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
             if !root.compact-actions && ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {

@@ -1,7 +1,8 @@
 //! An artifact of an organization that somebody looks at. It is read again
 //! whenever it changes, for as long as they do.
 
-use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgFailure, OrgKey};
+use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgArtifactSummary, OrgFailure, OrgKey};
+use clarp_net::org_media::OrgMediaError;
 
 use super::{Link, People, PeopleChange, Reading};
 
@@ -11,6 +12,8 @@ pub struct Opened {
     pub detail: Option<OrgArtifactDetail>,
     /// This person may not read it any more.
     pub gone: bool,
+    /// Its text lies in a file of its own, which could not be read.
+    pub unread: bool,
     /// Why there is nothing to show, or nothing newer.
     pub problem: Option<String>,
     asking: Reading,
@@ -20,6 +23,18 @@ impl People {
     /// What is known of an artifact that was opened.
     pub fn opened_artifact(&self, org: &OrgKey, id: &str) -> Option<&Opened> {
         self.orgs[self.at(org)?].opened.get(id)
+    }
+
+    /// What was read of an artifact last, wherever it was read.
+    pub fn known_artifact(&self, org: &OrgKey, id: &str) -> Option<&OrgArtifactSummary> {
+        let org = &self.orgs[self.at(org)?];
+        let read = org.opened.get(id).and_then(|open| open.detail.as_ref()).map(|detail| &detail.summary);
+        org.talks.values().filter_map(|open| open.shelf.known(id)).chain(read).max_by_key(|artifact| artifact.revision)
+    }
+
+    /// Whether this person may not read it any more.
+    pub fn artifact_closed(&self, org: &OrgKey, id: &str) -> bool {
+        self.at(org).is_none_or(|at| self.orgs[at].closed.contains(id))
     }
 
     /// Reads an artifact for somebody who looks at it, until they leave it.
@@ -47,16 +62,20 @@ impl People {
         let Some(open) = self.orgs[at].opened.get_mut(id) else { return };
         let Some(turn) = open.asking.begin() else { return };
         let (asked, name) = (id.to_owned(), id.to_owned());
-        let begun = self.ask(at, |client| async move { client.artifact_of(&asked).await }, move |people, at, answer| {
+        let begun = self.ask(at, |client| async move { client.artifact_to_read(&asked).await }, move |people, at, answer| {
             let open = people.orgs[at].opened.get_mut(&name);
             let Some(open) = open.filter(|open| open.asking.waits_for(turn)) else { return };
             let again = open.asking.end();
             match answer {
-                Ok(detail) => {
+                Ok((detail, text)) => {
+                    people.orgs[at].closed.remove(&name);
+                    let Some(open) = people.orgs[at].opened.get_mut(&name) else { return };
                     open.problem = None;
                     // Answers can overtake each other.
                     if open.detail.as_ref().is_none_or(|known| known.summary.revision <= detail.summary.revision) {
                         open.gone = false;
+                        open.unread = text.is_err();
+                        open.problem = text.err().map(OrgMediaError::sentence);
                         open.detail = Some(detail);
                     }
                 }
@@ -83,6 +102,7 @@ impl People {
         if change.role.is_none() {
             self.artifact_over(at, &change.artifact_id);
         } else {
+            self.orgs[at].closed.remove(&change.artifact_id);
             self.on_the_shelves_again(at, &change.artifact_id);
             self.read_opened(at, &change.artifact_id);
         }
@@ -98,10 +118,13 @@ impl People {
     fn artifact_ended(&mut self, at: usize, id: &str) {
         if let Some(open) = self.orgs[at].opened.get_mut(id) {
             open.detail = None;
+            open.unread = false;
             open.problem = None;
             open.gone = true;
             open.asking.drop_answer();
         }
+        self.orgs[at].closed.insert(id.to_owned());
+        self.orgs[at].close_files_of(id);
         self.off_the_shelves(at, id);
     }
 

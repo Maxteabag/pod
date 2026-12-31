@@ -193,8 +193,14 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_allow(|seat, all| seats(|people, chat| people.answer_agent(chat, seat.into(), Some(history(all)))));
     bridge.bind_decline(|seat| seats(|people, chat| people.answer_agent(chat, seat.into(), None)));
     bridge.bind_take_out(|seat| seats(|people, chat| people.remove_agent(chat, seat.into())));
-    bridge.bind_pick_agent(|index| act(|_, _, _| invite::pick_agent(index)));
-    bridge.bind_pick_history(|all| act(|_, _, _| invite::pick_history(history(all))));
+    bridge.bind_pick_agent(|index| act(|app, window, _| {
+        invite::pick_agent(index);
+        refresh(app, window);
+    }));
+    bridge.bind_pick_history(|all| act(|app, window, _| {
+        invite::pick_history(history(all));
+        refresh(app, window);
+    }));
     bridge.bind_invite(|| act(|app, _, chat| invite::invite(app, chat)));
     bridge.bind_open_thing(|id| act(|app, window, _| {
         crate::artifacts_view::open(app, window, &id);

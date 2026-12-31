@@ -66,6 +66,7 @@ impl Engine {
                 Message::CredentialStored { base, generation, result } => self.credential_stored(&base, generation, result),
                 Message::CredentialRemoved { base, generation, result } => self.credential_removed(&base, generation, result),
                 Message::CreatedAgentDue(session) => self.created_agent_due(&session),
+                Message::SharedFile { tag, file } => self.shared_file(&tag, file),
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
                 Message::IntentionsDue => self.intentions_due(),

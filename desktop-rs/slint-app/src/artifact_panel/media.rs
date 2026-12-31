@@ -6,13 +6,14 @@ use std::{
 };
 
 use clarp_core::playback_progress::Place;
+use clarp_engine::publications::published_path;
 use clarp_presenter::artifact_panel::{MediaKind, artifact_file_url, artifact_summary, audio_author, audio_chapters};
 use serde_json::Value;
 use slint::ComponentHandle;
 
 use crate::{
     App, AppWindow,
-    artifacts_view::{artifact_host_url, can_use_id, panel_row, row_owner},
+    artifacts_view::{can_use_id, kept_media, kept_path, media_of, panel_row, row_owner},
     panel_webview::{self, MountOutcome, PreviewBounds, VideoChild, to_physical_bounds},
     playback::{
         progress::Reporter,
@@ -24,7 +25,7 @@ use crate::{
 use super::{
     CURRENT_ID,
     canvas::CanvasKey,
-    viewer::{HostReport, Owner},
+    viewer::{HostReport, artifact_key},
 };
 
 struct Visit {
@@ -72,19 +73,14 @@ pub(super) fn clear() {
 pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) {
     let id = row["artifact_id"].as_str().unwrap_or_default();
     let engine = app.engine.borrow();
-    let Some(owner) = row_owner(&engine, id, row) else {
+    let Some(key) = artifact_key(&engine, id, row) else {
         return;
     };
-    let Some(key) = Owner::from_engine(&engine, owner, row).key(id, row) else {
-        return;
-    };
-    let api = owner.endpoint().map(|(base, token)| {
-        let api = clarp_net::ApiClient::new(crate::platform::runtime::handle(), |_| {});
-        api.set_endpoint(base, &token);
-        api
-    });
+    // None for what an organization keeps.
+    let owner = row_owner(&engine, id, row);
+    let media = owner.map_or_else(|| kept_media(&engine, id), media_of);
     let source_for = |raw: &str, name: &str, mime: &str, allow_local: bool| {
-        if allow_local && raw.starts_with("file://") && owner.shared_filesystem() {
+        if allow_local && raw.starts_with("file://") && let Some(owner) = owner.filter(|owner| owner.shared_filesystem()) {
             let path = url::Url::parse(raw).ok()?.to_file_path().ok()?;
             let session = row["session"].as_str()?;
             let local =
@@ -98,15 +94,18 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
             }
             return None;
         }
-        let api = api.as_ref()?.clone();
-        let path = artifact_host_url(owner, raw)?;
+        let media = media.as_ref()?.clone();
+        let path = match owner {
+            Some(owner) => crate::artifacts_view::artifact_host_url(owner, raw)?,
+            None => kept_path(&engine, id, raw)?,
+        };
         let name = if name.is_empty() {
             path.split(['?', '#']).next().unwrap_or(path)
         } else {
             name
         };
         Some(Arc::new(
-            VideoSource::new(api, path.to_owned(), name.to_owned()).with_mime_hint(mime.to_owned()),
+            VideoSource::new(media, path.to_owned(), name.to_owned()).with_mime_hint(mime.to_owned()),
         ))
     };
     let name = ["file_name", "title"]
@@ -123,12 +122,7 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
             let source = match value["url"].as_str().filter(|url| !url.is_empty()) {
                 Some(raw) => {
                     // Use only the published media path syntax accepted by the Host.
-                    let asset = raw.strip_prefix("/media/")?;
-                    if !(1..=180).contains(&asset.len())
-                        || !asset.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-                    {
-                        return None;
-                    }
+                    published_path(raw).filter(|(_, path)| path == raw)?;
                     Some(source_for(
                         raw,
                         value["file_name"].as_str().unwrap_or_default(),
@@ -260,12 +254,7 @@ pub(super) fn sync(
         panel_row(&engine, &id).is_some_and(|row| {
             can_use_id(&engine, &id, &row)
                 && visit.marker == HostReport::marker(&row)
-                && row_owner(&engine, &id, &row).is_some_and(|owner| {
-                    Owner::from_engine(&engine, owner, &row)
-                        .key(&id, &row)
-                        .as_ref()
-                        == Some(&visit.key)
-                })
+                && artifact_key(&engine, &id, &row).as_ref() == Some(&visit.key)
         })
     };
     if !current(&visit) {

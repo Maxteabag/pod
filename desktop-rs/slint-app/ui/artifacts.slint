@@ -27,6 +27,10 @@ export component ArtifactCard inherits Rectangle {
     // A copy measured off screen (the transcript's): it reports nothing and
     // takes no keyboard.
     in property <bool> measuring;
+    // It is on a page and in no chat, so the chat's keys don't reach it.
+    in property <bool> apart;
+    // The page's own keyboard is on it.
+    in property <bool> focused;
     // The chat's visible band, in window coordinates: the keyboard only
     // reaches cards in it. The card reports where it is a few times a
     // second (read fresh: its absolute position is not tracked through the
@@ -35,7 +39,7 @@ export component ArtifactCard inherits Rectangle {
     in property <length> view-bottom;
     Timer {
         interval: 150ms;
-        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        running: !root.measuring && !root.apart && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
@@ -55,8 +59,8 @@ export component ArtifactCard inherits Rectangle {
     background: root.artifact.failed
         ? Palette.danger.with-alpha(0.07)
         : (touch.has-hover && root.artifact.action != "" ? Glass.hover : Glass.card);
-    border-width: root.artifact.selected ? Grid.u1 : Grid.pixel;
-    border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : touch.has-hover ? Glass.glow : Glass.rim);
+    border-width: root.artifact.selected || root.focused ? Grid.u1 : Grid.pixel;
+    border-color: root.artifact.selected || root.focused ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : touch.has-hover ? Glass.glow : Glass.rim);
     lift := SpringValue { target: touch.has-hover && touch.enabled ? 1 : 0; }
     transform-scale: ChatLook.spring-motion ? 1 + 0.004 * lift.value : 1;
     drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
@@ -70,7 +74,7 @@ export component ArtifactCard inherits Rectangle {
         : root.decision ? "decision-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.heading;
     accessible-description: root.artifact.action;
-    function activate-card() {
+    public function activate-card() {
         if (root.measuring || root.artifact.action == "") { return; }
         if (root.previewable) {
             ArtifactBridge.html-action(root.pane-id, root.artifact.id, root.artifact.html-key, true);
@@ -171,11 +175,11 @@ export component ArtifactCard inherits Rectangle {
                 overflow: elide;
             }
             // The measured title gets the same width as the visible title.
-            if root.measuring && !root.decision: Rectangle {
+            if root.measuring && !root.decision && !root.artifact.kept: Rectangle {
                 width: Grid.u11 * ChatText.scale;
                 height: Grid.u11 * ChatText.scale;
             }
-            if !root.measuring && !root.decision: trash-btn := Rectangle {
+            if !root.measuring && !root.decision && !root.artifact.kept: trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;
                 y: Grid.pixel;
                 width: Grid.u11 * ChatText.scale;
@@ -331,7 +335,7 @@ export component ArtifactCard inherits Rectangle {
             measuring: root.measuring;
             show-hints: root.show-hints;
         }
-        if root.artifact.kind == "video": VideoBody { artifact: root.artifact; tint: root.tint; }
+        if root.artifact.kind == "video": VideoBody { artifact: root.artifact; tint: root.tint; pane-id: root.pane-id; measuring: root.measuring; }
         if root.artifact.kind == "plan" || root.artifact.kind == "workflow_run": ProgressBody { artifact: root.artifact; tint: root.tint; }
         // One elided line so compact cards stay tight while still keeping a
         // constant height if an active card's summary grows in place.

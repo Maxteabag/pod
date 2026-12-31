@@ -46,9 +46,30 @@ pub(crate) fn open_row(app: &App, window: &AppWindow, id: &str, row: Value) {
     open_card(app, window, id, Some((session, kind)));
 }
 
+/// What the card `id` of an organization's artifact opens: whoever reads or
+/// plays it has the version it is now.
+pub(crate) fn open_version(app: &App, window: &AppWindow, id: &str, version: &str) {
+    open_card(app, window, id, Some((version, "")));
+}
+
+pub(crate) fn open_version_in_browser(app: &App, _: &AppWindow, id: &str, version: &str) {
+    if !open_page(app, version, version) {
+        open_in_browser_failed(app, id);
+    }
+}
+
+fn open_in_browser_failed(app: &App, id: &str) {
+    // i18n: artifact card status, after asking to open something in the browser that is no web page
+    app.engine.borrow_mut().set_artifact_status(id, &tr!("This isn’t a page."));
+    pump();
+}
+
 fn card_row<'a>(
     app: &App, engine: &'a Engine, id: &str, target: Option<(&str, &str)>,
 ) -> Option<Cow<'a, Value>> {
+    if names_shared(id) {
+        return engine.artifact_row(target.map_or(id, |(version, _)| version));
+    }
     if let Some((session, kind)) = target {
         return scoped_row(engine, id, session).filter(|r| r["type"] == kind);
     }
@@ -66,11 +87,13 @@ fn card_row<'a>(
 }
 
 pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<(&str, &str)>) {
+    // What the viewer calls it. Its card says how opening it went.
+    let shown = target.map(|(session, _)| session).filter(|session| names_shared(session)).unwrap_or(id);
     let action = {
         let engine = app.engine.borrow();
         card_row(app, &engine, id, target).and_then(|row| {
             if matches!(row["type"].as_str(), Some("file" | "video" | "audio" | "directory"))
-                && !can_use_id(&engine, id, &row)
+                && !can_use_id(&engine, shown, &row)
             {
                 return None;
             }
@@ -103,9 +126,9 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             }
         }
         CardAction::Native => crate::artifact_panel::open_native(app, window, id, &session),
-        CardAction::Report => crate::updates_view::open_report(app, window, id, &session),
+        CardAction::Report => crate::updates_view::open_report(app, window, shown, &session),
         CardAction::Browser => {
-            if let Some(url) = page_url(app, id, &session, false) {
+            if let Some(url) = page_url(app, shown, &session, false) {
                 eprintln!("clarp-slint: opening {id} in the browser (pid {}); window {}", std::process::id(), window_state(window));
                 crate::view::open_page(&url);
                 watch_window(id);
@@ -116,13 +139,16 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
         CardAction::Handoff => crate::handoff_view::open(app, window, id),
         CardAction::Focus => app.focus_transcript(),
         CardAction::Select => {}
-        CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, id, row),
-        CardAction::DownloadVideo(row) => download(app, &row, "video"),
+        CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, shown, row),
+        CardAction::DownloadVideo(row) => {
+            let of_card = names_shared(id).then(|| app.engine.borrow().artifact_by_id(id)).flatten();
+            download(app, &of_card.unwrap_or(row), "video");
+        }
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
         CardAction::Video(request) => media::open_video(app, window, id, request),
         CardAction::Audio => {
-            media::quick(app, id, window.get_surface() == "artifacts");
+            media::quick(app, id, shown, window.get_surface() == "artifacts");
             if !moved { return; }
         }
     }
@@ -168,7 +194,8 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
         // The card already shows all there is, and offers nothing to open.
         "countdown" | "browser_handoff" => Select,
         "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
-        "directory" => Directory(row.into_owned()),
+        // The folder of somebody else is on their computer.
+        "directory" if row["session"].as_str().is_none_or(|session| !names_shared(session)) => Directory(row.into_owned()),
         "workflow_run" if text(&row, "run_url").starts_with("https://github.com/") => Link(text(&row, "run_url")),
         "plan" if clarp_core::artifact_summary::plan_marker(&row).is_some() => Report,
         "plan" | "code_change" | "data" | "release" if clarp_presenter::artifacts::has_artifact_detail(&row) => Report,
@@ -304,7 +331,7 @@ fn page_url(app: &App, id: &str, session: &str, embedded: bool) -> Option<String
             }
             crate::form_server::serve(id, &current, context, false, events)
         } else {
-            crate::form_server::serve(id, &row, context, svg, None)
+            crate::form_server::serve(id, &row, context, svg, None).map(|url| crate::form_server::stands(url, embedded, id))
         }
     };
     match result {
@@ -327,6 +354,9 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
 
 pub(super) fn open_browser_for(app: &App, id: &str, target: Option<(&str, &str)>) -> bool {
     cancel_pending_open(app);
+    if names_shared(id) {
+        return crate::people_view::things::open_in_browser(app, id);
+    }
     let (session, incomplete) = {
         let engine = app.engine.borrow();
         let Some(row) = card_row(app, &engine, id, target) else { return false };

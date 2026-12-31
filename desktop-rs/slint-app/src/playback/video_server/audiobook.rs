@@ -1,12 +1,13 @@
-use std::{io::Write as _, path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 
 use clarp_core::playback_progress::{Kept, Place};
 use clarp_core::tr;
 
 use super::{CanvasPage, Route, VideoSource};
+pub(crate) use crate::playback::places::Resume;
 
 #[derive(Clone)]
 pub(crate) struct Chapter {
@@ -24,16 +25,6 @@ pub(crate) struct Audiobook {
     pub author: String,
     pub chapters: Vec<Chapter>,
     pub resume: Option<Resume>,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Resume {
-    pub chapter_index: usize,
-    pub position: f64,
-    /// When it was saved here; zero in a file from before that was kept.
-    #[serde(default)]
-    pub saved_at_ms: i64,
 }
 
 /// What a Canvas audio page says of where its user is.
@@ -78,35 +69,6 @@ impl Resume {
     /// As the page takes it.
     pub fn page(&self) -> serde_json::Value {
         json!({ "chapterIndex": self.chapter_index, "position": self.position })
-    }
-
-    fn path(scope: &str) -> Option<PathBuf> {
-        Some(
-            clarp_core::dirs::data_home()?
-                .join("MaxTeaBag")
-                .join("ClarpRust")
-                .join("audiobook-positions")
-                .join(format!("{scope}.json")),
-        )
-    }
-
-    pub fn load(scope: &str) -> Option<Self> {
-        serde_json::from_slice(&std::fs::read(Self::path(scope)?).ok()?).ok()
-    }
-
-    pub fn save(&self, scope: &str) -> std::io::Result<()> {
-        let Some(path) = Self::path(scope) else {
-            return Ok(());
-        };
-        let Some(folder) = path.parent() else {
-            return Ok(());
-        };
-        std::fs::create_dir_all(folder)?;
-        let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        serde_json::to_writer(file.as_file_mut(), self)?;
-        file.as_file_mut().flush()?;
-        file.persist(path)?;
-        Ok(())
     }
 }
 

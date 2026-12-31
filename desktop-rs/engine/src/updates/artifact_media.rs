@@ -76,6 +76,9 @@ impl Engine {
     /// A library file can have no chat. Its unambiguous artifact owner
     /// chooses the connection. A supplied chat must agree with that owner.
     pub fn artifact_preview_source(&self, id: &str) -> Option<(MediaPairing, Option<&str>)> {
+        if only_here(id) {
+            return Some((self.shared_pairing(id)?, self.shared_scope(id)));
+        }
         let (row, owner) = self.artifact_with_owner(id)?;
         let session = match &row["session"] {
             Value::Null => "",
@@ -97,12 +100,18 @@ impl Engine {
         if &self.artifact_preview_source(id)?.0 != pairing {
             return None;
         }
+        if only_here(id) {
+            return self.fetch_transcript_image(id, &self.shared_keeper(id)?.org.origin.clone(), path);
+        }
         let owner = self.form_owner_mut(id)?;
         let host = owner.base_url().to_owned();
         owner.fetch_transcript_image("", &host, path)
     }
 
     pub fn take_artifact_preview(&mut self, id: &str, request: &TranscriptImageRequest) -> TranscriptImageReply {
+        if only_here(id) {
+            return self.take_transcript_image(request);
+        }
         if self.artifact_preview_source(id).is_some_and(|(p, _)| p == request.pairing)
             && let Some(owner) = self.form_owner_mut(id)
         {
@@ -159,6 +168,9 @@ impl Engine {
 
     /// The endpoint that owns a displayed chat, including a peer's chat.
     pub fn transcript_image_host(&self, session: &str) -> Option<&str> {
+        if only_here(session) {
+            return self.shared_keeper(session).map(|keeper| keeper.org.origin.as_str());
+        }
         match self.peer_ref(session) {
             Some(peer) => peer.map(|(engine, _)| engine.base_url()),
             None => Some(self.base_url()),
@@ -168,6 +180,9 @@ impl Engine {
     /// A reconnecting chat can still display its pictures. A missing peer,
     /// retired token or rejected sign-in cannot authorize a cache hit.
     pub fn transcript_image_pairing(&self, session: &str) -> Option<MediaPairing> {
+        if only_here(session) {
+            return self.shared_pairing(session);
+        }
         let owner = match self.peer_ref(session) {
             Some(peer) => peer?.0,
             None => self,
@@ -204,6 +219,11 @@ impl Engine {
     }
 
     fn request_image(&mut self, session: &str, host: &str, path: &str, inline: bool) -> Option<TranscriptImageRequest> {
+        let kind = if inline { "inline:" } else { "" };
+        let tag = format!("transcript-image:{kind}{}", uuid::Uuid::new_v4().simple());
+        if only_here(session) {
+            return if self.transcript_image_host(session) == Some(host) { self.read_shared(session, path, tag) } else { None };
+        }
         // Also fence stale inline or viewer requests queued before a reconnect.
         if path.starts_with("/upload-image/") && !self.upload_image_supported(session) {
             return None;
@@ -216,16 +236,17 @@ impl Engine {
         if owner.base_url() != host {
             return None;
         }
-        let kind = if inline { "inline:" } else { "" };
-        let tag = format!("transcript-image:{kind}{}", uuid::Uuid::new_v4().simple());
         owner.transcript_images.insert(tag.clone(), None);
         owner.api.get_bytes(&tag, path);
-        Some(TranscriptImageRequest { session: session.to_owned(), pairing, tag })
+        Some(TranscriptImageRequest::new(session, pairing, tag))
     }
 
     /// Drop the consumer even if the peer was renamed or replaced. A late
     /// reply for this unique tag will no longer accumulate in the engine.
     pub fn abandon_transcript_image(&mut self, request: &TranscriptImageRequest) {
+        if only_here(&request.session) {
+            return self.abandon_shared(&request.tag);
+        }
         if self.transcript_images.remove(&request.tag).is_some() {
             self.api.abandon_bytes(&request.tag);
             return;
@@ -249,6 +270,9 @@ impl Engine {
         if self.transcript_image_pairing(&request.session).as_ref() != Some(&request.pairing) {
             self.abandon_transcript_image(request);
             return abandoned;
+        }
+        if only_here(&request.session) {
+            return (self.take_shared(&request.tag), None);
         }
         let owner = match self.peer_mut(&request.session) {
             Some(Some((peer, _))) => peer,

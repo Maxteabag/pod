@@ -34,6 +34,10 @@ impl Shelf {
         rows.into_iter().map(artifact_to_json).collect()
     }
 
+    pub fn known(&self, id: &str) -> Option<&OrgArtifactSummary> {
+        self.known.get(id)
+    }
+
     /// Whether it was not asked for yet.
     fn is_new(&self, id: &str) -> bool {
         !self.known.contains_key(id) && !self.gone.contains(id)
@@ -141,6 +145,10 @@ impl People {
                             open.shelf.known.insert(id, artifact);
                         }
                     }
+                    let org = &mut people.orgs[at];
+                    if let Some(open) = org.talks.get(&user) {
+                        org.closed.retain(|id| !open.shelf.known.contains_key(id));
+                    }
                     people.shelf_changed(at, &user);
                     people.read_elsewhere(at, user, turn, elsewhere);
                 }
@@ -157,11 +165,13 @@ impl People {
             let Some(open) = open.filter(|open| open.shelf.asking.waits_for(turn)) else { return };
             match answer {
                 Ok(detail) => {
-                    open.shelf.known.insert(id, detail.summary);
+                    open.shelf.known.insert(id.clone(), detail.summary);
+                    people.orgs[at].closed.remove(&id);
                 }
                 Err(failure) if failure.closes_artifact() => {
                     open.shelf.known.remove(&id);
-                    open.shelf.gone.insert(id);
+                    open.shelf.gone.insert(id.clone());
+                    people.orgs[at].closed.insert(id);
                 }
                 // The next connection asks for it.
                 Err(OrgFailure::Unreachable | OrgFailure::SignedOut) => left.clear(),

@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
-use clarp_net::ApiClient;
+use clarp_net::MediaClient;
 
 use super::{CHUNK, SLAB_CACHE_MAX_BYTES, SLAB_TOTALS_CAP};
 
@@ -21,11 +21,11 @@ pub(super) struct Scope {
 impl Scope {
     pub(super) fn is_live(&self) -> bool { self.owner.strong_count() > 0 }
 
-    pub(super) fn belongs_to(&self, client: &ApiClient) -> bool {
+    pub(super) fn belongs_to(&self, client: &MediaClient) -> bool {
         self.owner.ptr_eq(&client.media_owner())
     }
 
-    pub(super) fn new(api: &ApiClient, base: &str, path: &str) -> Self {
+    pub(super) fn new(api: &MediaClient, base: &str, path: &str) -> Self {
         Self {
             owner: api.media_owner(),
             generation: api.media_generation(),
@@ -247,7 +247,7 @@ pub(crate) struct CacheBusy;
 
 /// Only contention merits a delayed retry. Missing bytes wait for new
 /// player state. Oversized files return an empty snapshot as before.
-pub(crate) fn resident_clip(api: &ApiClient, base: &str, path: &str, limit: usize) -> Result<Option<ResidentClip>, CacheBusy> {
+pub(crate) fn resident_clip(api: &MediaClient, base: &str, path: &str, limit: usize) -> Result<Option<ResidentClip>, CacheBusy> {
     let scope = Scope::new(api, base, path);
     let clip = try_snapshot(slab_cache(), &scope, limit)?;
     Ok(clip.filter(|_| api.media_generation() == scope.generation))
@@ -265,8 +265,8 @@ fn try_snapshot(cache: &Mutex<SlabCache>, scope: &Scope, limit: usize) -> Result
 #[tokio::test]
 async fn busy_waveform_snapshot_does_not_block_or_turn_into_a_miss() {
     let cache = Mutex::new(SlabCache::new(64));
-    let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
-    let scope = Scope::new(&api, "https://host/", "/media/clip");
+    let api = clarp_net::ApiClient::new(tokio::runtime::Handle::current(), |_| {});
+    let scope = Scope::new(&api.clone().into(), "https://host/", "/media/clip");
     assert!(try_snapshot(&cache, &scope, 2).unwrap().is_none());
     let data = Arc::new(vec![1, 2]);
     let mut writer = cache.lock().unwrap();
@@ -279,10 +279,11 @@ async fn busy_waveform_snapshot_does_not_block_or_turn_into_a_miss() {
 }
 
 /// An endpoint change ends the whole credential generation even if the next
-/// sign-in happens to use the same address and token again.
-pub(crate) fn retire_media(runtime: &tokio::runtime::Handle, client: &ApiClient) {
+/// sign-in happens to use the same address and token again. Nothing of what
+/// was played stays behind.
+pub(crate) fn retire_media(runtime: &tokio::runtime::Handle, client: &MediaClient) {
     let owner = client.media_owner();
-    client.retire_media();
+    client.let_go();
     super::backing::retire(runtime, client);
     let mut cache = slab_cache().lock().expect("slabs");
     let old: Vec<_> = cache.files.keys().filter(|k| k.owner.ptr_eq(&owner)).cloned().collect();
@@ -292,8 +293,8 @@ pub(crate) fn retire_media(runtime: &tokio::runtime::Handle, client: &ApiClient)
 #[cfg(test)]
 #[tokio::test]
 async fn waveform_stamp_requires_a_fresh_tag_and_dies_with_the_snapshot() {
-    let api = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
-    let scope = Scope::new(&api, "https://host/", "/media/clip");
+    let api = clarp_net::ApiClient::new(tokio::runtime::Handle::current(), |_| {});
+    let scope = Scope::new(&api.clone().into(), "https://host/", "/media/clip");
     let mut cache = SlabCache::new(64);
     let bytes = Arc::new(vec![1, 2]);
     let tag = Some(("tag".to_owned(), Instant::now() + std::time::Duration::from_secs(60)));
@@ -303,7 +304,7 @@ async fn waveform_stamp_requires_a_fresh_tag_and_dies_with_the_snapshot() {
     assert!(cache.snapshot(&scope, 1).unwrap().source.is_none());
     let first = cache.snapshot(&scope, 2).unwrap().source.unwrap();
     assert!(first.ptr_eq(&cache.snapshot(&scope, 2).unwrap().source.unwrap()));
-    assert!(cache.snapshot(&Scope::new(&api, "https://host/", "/media/other"), 2).is_none());
+    assert!(cache.snapshot(&Scope::new(&api.clone().into(), "https://host/", "/media/other"), 2).is_none());
     cache.remove(&scope);
     assert_eq!(first.strong_count(), 0);
     cache.insert(&scope, 0, bytes, Some(2));
@@ -319,7 +320,7 @@ async fn waveform_stamp_requires_a_fresh_tag_and_dies_with_the_snapshot() {
     cache.record_expiry(&scope, tag);
     let last = cache.snapshot(&scope, 2).unwrap().source.unwrap();
     api.retire_media();
-    assert!(cache.snapshot(&Scope::new(&api, "https://host/", "/media/clip"), 2).is_none());
+    assert!(cache.snapshot(&Scope::new(&api.clone().into(), "https://host/", "/media/clip"), 2).is_none());
     cache.record_expiry(&scope, Some(("tag".into(), Instant::now())));
     assert_eq!(last.strong_count(), 0);
     assert!(cache.snapshot(&scope, 2).is_none());

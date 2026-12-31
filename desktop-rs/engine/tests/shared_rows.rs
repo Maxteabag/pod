@@ -8,7 +8,7 @@ use std::time::Duration;
 use clarp_core::chat_key::Session;
 use clarp_core::org_client::OrgKey;
 use clarp_core::proactive::{Choice, Kind};
-use clarp_engine::{Engine, Hydration};
+use clarp_engine::{Engine, Hydration, Keeper};
 use common::{Driver, Host};
 use serde_json::{Value, json};
 
@@ -17,8 +17,14 @@ const TEAMMATE: &str = "teammate:0";
 /// No Host has a file under this name, so that asking one for it shows.
 const FILE: &str = "/media/med_shared";
 
-fn alpha() -> OrgKey {
-    OrgKey::new("org_alpha", "https://alpha.example.test")
+/// An organization that nobody is signed in to, so that no file is read.
+fn keeper(name: &str) -> Keeper {
+    let org = OrgKey::new(&format!("org_{name}"), &format!("https://{name}.example.test"));
+    Keeper { org, scope: format!("{name} art_1"), files: None }
+}
+
+fn alpha() -> Keeper {
+    keeper("alpha")
 }
 
 fn podcast(revision: i64) -> Value {
@@ -129,7 +135,7 @@ fn no_host_is_asked_about_what_only_an_organization_has() {
     assert!(!told(&host, "mike").iter().all(|line| !line.contains(FILE)), "a file is asked for");
 
     let before = host.log().iter().filter(|line| line.to_string().contains(FILE)).count();
-    driver.engine.show_shared(SHARED, &alpha(), podcast(1));
+    driver.engine.show_shared(SHARED, &alpha(), podcast(1), None);
     for name in [SHARED, TEAMMATE] {
         ask_everything(&mut driver.engine, name);
     }
@@ -150,14 +156,15 @@ fn a_shared_artifact_is_looked_up_like_any_other() {
     assert!(engine.artifact_by_id(SHARED).is_none());
     assert_eq!(engine.artifact_hydration(SHARED), Hydration::Unknown);
 
-    engine.show_shared(SHARED, &alpha(), podcast(1));
-    assert_eq!(engine.shared_keeper(SHARED), Some(&alpha()));
+    engine.show_shared(SHARED, &alpha(), podcast(1), None);
+    assert!(engine.shared_keeper(SHARED) == Some(&alpha()));
+    assert_eq!(engine.artifact_host_scope(SHARED).as_deref(), Some("alpha art_1"));
     assert_eq!(engine.artifact_by_id(SHARED).unwrap()["title"], "Lake podcast");
     let (row, hydration, origin) = engine.selected_report_row(SHARED, SHARED).unwrap();
     assert_eq!((row["revision"].as_i64(), hydration, origin), (Some(1), Hydration::Ready, ""));
     assert!(engine.selected_report_row("rachel", SHARED).is_none(), "it is no agent's");
     assert!(engine.form_owner(SHARED).is_none(), "and no Host's");
-    assert!(engine.media_pairing_for(SHARED).is_none(), "whose files no Host is asked for");
+    assert!(engine.media_pairing_for(SHARED).is_none(), "whose files nobody can read while nobody is signed in");
     assert!(engine.endpoint_for(SHARED).is_none());
     assert!(engine.artifact_preview_source(SHARED).is_none());
     assert!(engine.playback_place_endpoint(SHARED).is_none());
@@ -166,13 +173,14 @@ fn a_shared_artifact_is_looked_up_like_any_other() {
     let mut told_of = podcast(2);
     told_of["type"] = json!("document");
     told_of["content_omitted"] = json!({"reason": "summary"});
-    engine.show_shared(SHARED, &alpha(), told_of);
+    engine.show_shared(SHARED, &alpha(), told_of.clone(), None);
     assert_eq!(engine.artifact_hydration(SHARED), Hydration::Loading);
     assert_eq!(engine.need_artifact(SHARED), Hydration::Loading);
-    engine.shared_failed(SHARED, "org-alpha could not be reached");
+    assert!(!engine.pin_shared(SHARED, "shared:2"), "nobody reads half of it");
+    engine.show_shared(SHARED, &alpha(), told_of, Some("org-alpha could not be reached".into()));
     assert_eq!(engine.artifact_hydration(SHARED), Hydration::Failed("org-alpha could not be reached".into()));
 
-    engine.show_shared(SHARED, &alpha(), podcast(3));
+    engine.show_shared(SHARED, &alpha(), podcast(3), None);
     assert_eq!(engine.artifact_hydration(SHARED), Hydration::Ready);
     // How something went with it stands on its card, as with one's own.
     engine.set_artifact_status(SHARED, "Saved");
@@ -185,16 +193,37 @@ fn a_shared_artifact_is_looked_up_like_any_other() {
 }
 
 #[test]
+fn whoever_reads_a_version_keeps_it_when_a_newer_one_arrives() {
+    let host = Host::start("shared-pin");
+    let mut driver = Driver::new(&host.base);
+    let engine = &mut driver.engine;
+    engine.show_shared(SHARED, &alpha(), podcast(1), None);
+    assert!(engine.pin_shared(SHARED, "shared:2"));
+    engine.show_shared(SHARED, &alpha(), podcast(2), None);
+    let (now, read) = (engine.artifact_by_id(SHARED).unwrap(), engine.artifact_by_id("shared:2").unwrap());
+    assert_eq!((now["revision"].as_i64(), read["revision"].as_i64()), (Some(2), Some(1)));
+    assert_eq!((read["artifact_id"].as_str(), read["session"].as_str()), (Some("shared:2"), Some("shared:2")), "it is asked for by its own name");
+    assert_eq!(engine.artifact_host_scope("shared:2"), engine.artifact_host_scope(SHARED), "and is the same artifact");
+
+    let mut names: Vec<_> = engine.shared_names().collect();
+    names.sort_unstable();
+    assert_eq!(names, [SHARED, "shared:2"]);
+    assert!(!engine.pin_shared("shared:7", "shared:8") && !engine.pin_shared(SHARED, "report-1"));
+    engine.forget_shared("shared:2");
+    assert!(engine.artifact_by_id(SHARED).is_some(), "the one on its card stays");
+}
+
+#[test]
 fn what_an_organization_keeps_goes_with_it() {
     let host = Host::start("shared-left");
     let mut driver = Driver::new(&host.base);
-    let beta = OrgKey::new("org_beta", "https://beta.example.test");
-    driver.engine.show_shared("shared:1", &alpha(), podcast(1));
-    driver.engine.show_shared("shared:2", &beta, json!({"artifact_id": "shared:2", "session": "shared:2", "type": "document"}));
-    driver.engine.forget_shared_of(&alpha());
+    let beta = keeper("beta");
+    driver.engine.show_shared("shared:1", &alpha(), podcast(1), None);
+    driver.engine.show_shared("shared:2", &beta, json!({"artifact_id": "shared:2", "session": "shared:2", "type": "document"}), None);
+    driver.engine.forget_shared_of(&alpha().org);
     assert!(driver.engine.artifact_by_id("shared:1").is_none());
     assert!(driver.engine.artifact_by_id("shared:2").is_some());
     // A name of a Host's artifact is never taken over.
-    driver.engine.show_shared("report-1", &beta, json!({"artifact_id": "report-1", "session": "report-1", "type": "document"}));
+    driver.engine.show_shared("report-1", &beta, json!({"artifact_id": "report-1", "session": "report-1", "type": "document"}), None);
     assert!(driver.engine.artifact_by_id("report-1").is_none());
 }

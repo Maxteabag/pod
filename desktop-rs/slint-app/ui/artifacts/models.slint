@@ -221,6 +221,10 @@ export struct ArtifactItem {
     media-played: int,
     media-started: int,
     media-seconds: int,
+    // An organization keeps it: it isn't deleted here. A newer version is
+    // there than the one that plays.
+    kept: bool,
+    newer: bool,
     // video: its poster once fetched (has-poster), else a placeholder.
     poster: image,
     has-poster: bool,

@@ -86,9 +86,8 @@ impl Selection {
         let id = clarp_core::links::validate_artifact_id(field(row, "artifact_id")).ok()?;
         let (pairing, scope) = engine.artifact_preview_source(id)?;
         let session = field(row, "session");
-        let owner = engine.form_owner(id)?;
         let raw = clarp_presenter::artifact_panel::artifact_file_url(row)?;
-        let url = crate::artifacts_view::artifact_host_url(owner, raw)?;
+        let url = crate::artifacts_view::kept_path(engine, id, raw)?;
         Some(Self {
             id: id.into(),
             session: session.into(),
@@ -752,10 +751,8 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
     bridge.set_overview_size(if size > 0 { format_file_size(size).into() } else { Default::default() });
     let engine = app.engine.borrow();
     let file = matches!(kind, "file" | "video" | "audio" | "podcast" | "story" | "image" | "media")
-        && engine.form_owner(id).is_some_and(|owner| {
-            clarp_presenter::artifact_panel::artifact_file_url(artifact)
-                .and_then(|url| crate::artifacts_view::artifact_host_url(owner, url)).is_some()
-        });
+        && clarp_presenter::artifact_panel::artifact_file_url(artifact)
+            .and_then(|url| crate::artifacts_view::kept_path(&engine, id, url)).is_some();
     bridge.set_can_save_file(file);
     bridge.set_can_open_external(file || kind == "directory"
         || (kind == "workflow_run" && artifact["run_url"].as_str().is_some_and(|s| s.starts_with("https://github.com/"))));

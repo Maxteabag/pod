@@ -79,8 +79,8 @@ class Scene:
         self.host_url = f"http://127.0.0.1:{self.wait_for(scratch / 'port')}"
         # The Host works for org-alpha, under the name that organization has for it.
         self.ask_host("orgs", dict(rows=[dict(
-            org_id="org_alpha", org_name="org-alpha", base_url=self.orgs["alpha"].url, user_id="usr_alice",
-            host_id="hst_alice", status="active", agents=[dict(session="rachel"), dict(session="mike")])]))
+            org_id="org_alpha", name="org-alpha", url=self.orgs["alpha"].url, user_id="usr_alice",
+            host_id="hst_alice", agents=["rachel", "mike"])]))
         self.ask_host("message-search", dict(on=True, positions=True))
         self.settings = scratch / "settings.json"
         rows = [dict(org_id=server.org.org_id, base_url=server.url, name=server.org.name, user_id="usr_alice", role="member",

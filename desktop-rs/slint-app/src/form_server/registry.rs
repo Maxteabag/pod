@@ -25,6 +25,8 @@ pub(crate) struct FormContext {
     pub(crate) version: Value,
     schema: Value,
     pub(crate) interactive: bool,
+    /// Somebody else wrote it: `sealed::page`.
+    pub(super) sealed: bool,
     pub(super) origins: Vec<String>,
     events: bool,
 }
@@ -44,12 +46,26 @@ impl FormContext {
                 Value::Null
             },
             interactive,
+            sealed: false,
             origins: if interactive {
                 validated_origins(&row["connect_origins"])
             } else {
                 vec![]
             },
             events: interactive && events,
+        }
+    }
+
+    /// For a page that somebody else wrote, whatever it says of itself.
+    pub(crate) fn sealed(row: &Value, owner: &str, pairing: Option<MediaPairing>) -> Self {
+        Self {
+            pairing,
+            schema: Value::Null,
+            interactive: false,
+            sealed: true,
+            origins: Vec::new(),
+            events: false,
+            ..Self::from_row(row, owner.to_owned(), false)
         }
     }
 
@@ -293,6 +309,22 @@ impl Page<'_> {
         );
         token
     }
+}
+
+/// The person may not read it any more.
+pub(crate) fn forget(id: &str) {
+    if let Some(Ok(mut pages)) = PAGES.get().map(Mutex::lock) {
+        pages.retain(|_, page| {
+            let stays = page.artifact_id != id;
+            page.active.fetch_and(stays, Ordering::AcqRel);
+            stays
+        });
+    }
+}
+
+/// A sealed page in the app's own panel hands its links to the app.
+pub(crate) fn stands(url: String, embedded: bool, id: &str) -> String {
+    if embedded && clarp_core::chat_key::names_shared(id) { format!("{url}{}", super::sealed::PANEL) } else { url }
 }
 
 pub(crate) fn cached_url(id: &str, source: &str, context: &FormContext) -> Option<String> {

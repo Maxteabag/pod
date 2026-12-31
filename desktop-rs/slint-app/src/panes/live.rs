@@ -300,7 +300,8 @@ impl App {
                 continue;
             }
             if let Some(chat) = pane.content.chat().filter(|chat| chat.is_teammate()).cloned() {
-                let due = super::teammate::Due { opened: rebound.contains(&pane.id), chrome: everything, rows: false };
+                let cards = changes.contains(&Change::Updates) && !pane.cards.is_empty();
+                let due = super::teammate::Due { opened: rebound.contains(&pane.id), chrome: everything, rows: cards };
                 self.teammate_pane(pane, &chat, due, resting);
                 continue;
             }

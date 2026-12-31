@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::OrgKey;
 use clarp_engine::people::PeopleChange;
 use clarp_presenter::artifact_panel::{Citation, extract_citations};
 use clarp_presenter::people::{Beside, Standing, rows as written, status};
@@ -78,6 +79,10 @@ impl App {
             }
         }
         *self.pane_state.borrow_mut() = panes;
+        if !changed.is_empty() {
+            artifacts_view::wake_tracking();
+            artifacts_view::sync_clock(self);
+        }
         for (index, view) in changed {
             if self.rendered_pane(index, &view.id).is_some_and(|(_, drawn)| drawn != view) {
                 self.publish_pane(index, view);
@@ -122,19 +127,14 @@ impl App {
         let reformat = pane.presented_with.is_none();
         pane.presented_with = Some(self.written_with());
         let stamps = self.prefs.borrow().timestamps;
+        let mut things = self.shared_with_rows(org, chat);
         let people = self.people.borrow();
-        let (mut presented, mut things) = (Vec::new(), HashMap::<&str, Vec<Value>>::new());
+        let mut presented = Vec::new();
         let talk = people.talk(chat);
         // Nothing is left of an organization that was left.
         if let Some((person, talk)) = people.person(chat).zip(talk) {
             let beside = Beside { name: person.name, chat: person.chat };
             presented = written(talk, &beside, |id| people.artifact(chat, id).map(|artifact| artifact.title.as_str()));
-            for (row, id) in talk.artifacts() {
-                let artifact = people.artifact(chat, id);
-                if artifact.is_some() || people.artifact_gone(chat, id) {
-                    things.entry(row).or_default().push(people_view::card(org, id, artifact));
-                }
-            }
             pane.view.several_speakers = talk.several_speakers();
             pane.view.loading_messages = talk.conversation().loading();
             pane.view.messages_failed = !pane.view.loading_messages && talk.conversation().history_failed();
@@ -197,7 +197,8 @@ impl App {
         }
         cite(pane, &fresh);
         pane.rows.keep_live(&HashSet::new());
-        (pane.last_live_shape, pane.had_live_error, pane.has_shimmer, pane.has_clock_artifact) = (None, false, false, false);
+        (pane.last_live_shape, pane.had_live_error, pane.has_shimmer) = (None, false, false);
+        pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|card| card.kind == "countdown" || card.media_started >= 0));
         pane.rows.image_rows.clear();
         pane.rows.image_rows.extend(rows.iter().enumerate().filter_map(|(at, row)| row.blocks.iter().any(|block| block.kind == "images").then_some(at)));
         pane.has_images = !pane.rows.image_rows.is_empty();
@@ -209,6 +210,23 @@ impl App {
             crate::scroll_journal::event(&pane.id, &format!("rows -{removed} +{inserted} ~{updated}"));
         }
         crate::scroll_book::measure_soon();
+    }
+
+    /// The cards of what was shared with each message of `chat`, as it is now.
+    fn shared_with_rows(&self, org: &OrgKey, chat: &ChatKey) -> HashMap<String, Vec<Value>> {
+        let shared: Vec<(String, String)> = {
+            let people = self.people.borrow();
+            let talk = people.person(chat).and(people.talk(chat));
+            talk.iter().flat_map(|talk| talk.artifacts()).map(|(row, id)| (row.to_owned(), id.to_owned())).collect()
+        };
+        let mut cards = HashMap::<String, Vec<Value>>::new();
+        for (row, id) in shared {
+            if let Some(card) = people_view::rows::card(self, org, &id, None) {
+                artifacts_view::settle_shared(self, &people_view::things::name(org, &id));
+                cards.entry(row).or_default().push(card);
+            }
+        }
+        cards
     }
 
     /// Pictures in a text show the keyboard's place from the bridge.

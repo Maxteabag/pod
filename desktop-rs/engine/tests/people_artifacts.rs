@@ -58,6 +58,8 @@ fn an_artifact_somebody_looks_at_is_read_again_when_it_changes() {
 
     org.control("/__control/rename_artifact", json!({"id": id, "title": "Plan for Friday"}));
     desk.until("its new title", |people| title(people, &key, &id) == Some("Plan for Friday"));
+    assert_eq!(desk.people.known_artifact(&key, &id).unwrap().title, "Plan for Friday");
+    assert!(desk.people.known_artifact(&key, "art_other").is_none() && !desk.people.artifact_closed(&key, &id));
 
     // The other person changes it while nobody is there to hear of it.
     org.control("/__control/offline", json!({}));
@@ -158,6 +160,26 @@ fn an_artifact_closes_the_moment_it_is_for_this_person_no_more() {
 
     org.control("/__control/delete_artifact", json!({"id": id}));
     desk.until("it was deleted", |people| people.opened_artifact(&key, &id).is_some_and(|open| open.gone && open.detail.is_none()));
+}
+
+/// A page can show one that nobody opened and that came with no message.
+#[test]
+fn what_was_taken_back_stays_closed_wherever_it_was_shown() {
+    let org = org("artifact-closed", &[]);
+    let id = theirs(&org, "marigold");
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the connection", |people| people.organizations()[0].link == Link::Connected);
+    assert!(!desk.people.artifact_closed(&key, &id));
+    share(&org, &id, None);
+    desk.until("it is closed", |people| people.artifact_closed(&key, &id));
+    let elsewhere = OrgKey::new("org-beta", "https://beta.example.test");
+    assert!(desk.people.artifact_closed(&elsewhere, &id), "nobody is signed in there");
+    share(&org, &id, Some("view"));
+    desk.until("it is open again", |people| !people.artifact_closed(&key, &id));
+
+    org.control("/__control/delete_artifact", json!({"id": id}));
+    desk.until("it was deleted", |people| people.artifact_closed(&key, &id));
 }
 
 #[test]

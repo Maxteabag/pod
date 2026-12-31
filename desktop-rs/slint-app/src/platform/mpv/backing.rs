@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use super::cache::Scope;
 use super::{CHUNK, SLAB_CACHE_MAX_BYTES};
-use clarp_net::{ApiClient, MediaRange};
+use clarp_net::{MediaClient, MediaRange};
 use tokio::runtime::Handle;
 
 // Reserve the advertised size before opening the file, even for a sparse seek.
@@ -322,7 +322,7 @@ pub(super) fn remove(runtime: &Handle, scope: &Scope) {
     });
 }
 
-pub(super) fn retire(runtime: &Handle, client: &ApiClient) {
+pub(super) fn retire(runtime: &Handle, client: &MediaClient) {
     with_registry(runtime, |registry| {
         registry.discard(|entry| entry.scope.belongs_to(client))
     });
@@ -399,8 +399,8 @@ mod tests {
         assert!(file.read_exact_at(&mut [0; 2], 4095).is_err());
     }
 
-    fn client() -> ApiClient {
-        let client = ApiClient::new(tokio::runtime::Handle::current(), |_| {});
+    fn client() -> clarp_net::ApiClient {
+        let client = clarp_net::ApiClient::new(tokio::runtime::Handle::current(), |_| {});
         client.set_endpoint("https://fixture.invalid".parse().unwrap(), "fixture");
         client
     }
@@ -408,7 +408,7 @@ mod tests {
     #[tokio::test]
     async fn a_shorter_lifetime_applies_to_every_range_in_the_same_file() {
         let api = client();
-        let scope = Scope::new(&api, "fixture", "/media/clip");
+        let scope = Scope::new(&api.clone().into(), "fixture", "/media/clip");
         let mut registry = Registry::default();
         let long = Instant::now() + Duration::from_secs(60);
         let short = long - Duration::from_secs(30);
@@ -424,12 +424,12 @@ mod tests {
     #[tokio::test]
     async fn retired_files_are_invisible_before_their_last_reference_is_released() {
         let api = client();
-        let scope = Scope::new(&api, "fixture", "/media/old");
+        let scope = Scope::new(&api.clone().into(), "fixture", "/media/old");
         let mut registry = Registry::default();
         let expires = Instant::now() + Duration::from_secs(30);
         let held = registry.admit(&scope, BUDGET, "v1", expires).unwrap();
         held.put(0, &vec![5; CHUNK as usize]);
-        registry.discard(|entry| entry.scope.belongs_to(&api));
+        registry.discard(|entry| entry.scope.belongs_to(&api.clone().into()));
         assert!(registry.find(&scope).is_none());
         assert!(Arc::ptr_eq(&held, &registry.retired[0]));
         let next = registry.admit(&scope, BUDGET, "v2", expires).unwrap();
@@ -444,7 +444,7 @@ mod tests {
     #[tokio::test]
     async fn writes_can_be_replayed_but_unrelated_misses_do_not_wait_for_storage() {
         let api = client();
-        let scope = Scope::new(&api, "fixture", "/media/clip");
+        let scope = Scope::new(&api.clone().into(), "fixture", "/media/clip");
         let mut registry = Registry::default();
         let expires = Instant::now() + Duration::from_secs(30);
         let total = CHUNK * 40 + 71;
@@ -469,7 +469,7 @@ mod tests {
     #[tokio::test]
     async fn partial_fills_and_replaced_clients_cannot_supply_a_replay() {
         let api = client();
-        let scope = Scope::new(&api, "fixture", "/media/clip");
+        let scope = Scope::new(&api.clone().into(), "fixture", "/media/clip");
         let mut registry = Registry::default();
         let expires = Instant::now() + Duration::from_secs(30);
         let total = CHUNK * 40 + 71;
@@ -488,13 +488,13 @@ mod tests {
         assert!(second.read(start, 80).is_none());
         assert!(
             registry
-                .find(&Scope::new(&client(), "fixture", "/media/clip"))
+                .find(&Scope::new(&client().into(), "fixture", "/media/clip"))
                 .is_none()
         );
         api.set_endpoint("https://fixture.invalid".parse().unwrap(), "fixture");
         assert!(
             registry
-                .find(&Scope::new(&api, "fixture", "/media/clip"))
+                .find(&Scope::new(&api.clone().into(), "fixture", "/media/clip"))
                 .is_none()
         );
         drop(api);
@@ -506,8 +506,8 @@ mod tests {
         let api = client();
         let expires = Instant::now() + Duration::from_secs(30);
         let mut registry = Registry::default();
-        let a = Scope::new(&api, "fixture", "/media/one");
-        let b = Scope::new(&api, "fixture", "/media/two");
+        let a = Scope::new(&api.clone().into(), "fixture", "/media/one");
+        let b = Scope::new(&api.clone().into(), "fixture", "/media/two");
         assert!(registry.admit(&a, BUDGET + 1, "v1", expires).is_none());
         assert!(registry.admit(&a, CHUNK, "v1", expires).is_none());
         assert!(registry.admit(&a, BUDGET, "v1", Instant::now()).is_none());
