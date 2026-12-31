@@ -224,6 +224,7 @@ fn an_entry_from_before_steps_were_kept_is_read_as_it_was_written() {
     audit::keep(&dir, true, &new).unwrap();
     let all = audit::newest(&dir, 9).unwrap();
     assert_eq!(all[0], new);
+    assert!(all[1].effort.is_empty());
     assert_eq!((all[1].turn_id, all[1].steps.len()), (Some(7), 0));
     let written = std::fs::read_to_string(dir.join(audit::AUDIT_FILE)).unwrap();
     assert_eq!(written.lines().next(), Some(old));

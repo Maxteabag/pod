@@ -129,6 +129,8 @@ const LEGACY_DAILY_BUDGET: u32 = 50;
 
 const KEY_SECOND_THOUGHT: &str = "proactive.second_thought_enabled";
 const KEY_LINGERING: &str = "proactive.lingering_enabled";
+// The Deep defaults must always name a real tool, including on older Hosts.
+const KEY_FOLLOW_AGENT: &str = "proactive.follow_agent";
 const KEY_PROVIDER: &str = "proactive.provider";
 const KEY_MODEL: &str = "proactive.model";
 const KEY_EFFORT: &str = "proactive.effort";
@@ -206,6 +208,8 @@ impl Choice {
 pub(crate) struct Settings {
     pub second_thought: bool,
     pub lingering: bool,
+    /// Resolve single-agent checks at launch. Shared sweeps still use the Deep defaults.
+    follow_agent: bool,
     /// The tool, the model and the effort of every Deep janitor, not of these two tracks alone
     /// ([`crate::features::janitor_defaults::Tier::Deep`]). Empty: the tool's own.
     pub provider: String,
@@ -223,6 +227,7 @@ impl Default for Settings {
         Self {
             second_thought: false,
             lingering: false,
+            follow_agent: false,
             provider: DEFAULT_PROVIDER.to_owned(),
             model: DEFAULT_MODEL.to_owned(),
             effort: String::new(),
@@ -258,6 +263,7 @@ impl Settings {
         Self {
             second_thought: flag(KEY_SECOND_THOUGHT).unwrap_or(base.second_thought),
             lingering: flag(KEY_LINGERING).unwrap_or(base.lingering),
+            follow_agent: flag(KEY_FOLLOW_AGENT).unwrap_or(false),
             model: word(KEY_MODEL).unwrap_or_else(|| default_model(&provider).to_owned()),
             effort: word(KEY_EFFORT).unwrap_or_default(),
             provider,
@@ -269,6 +275,44 @@ impl Settings {
 
     pub(crate) fn of(directory: &Directory) -> Self {
         Self::read(|key| directory.setting(key), default_provider)
+    }
+
+    /// Read the current row, since the agent may have changed models while the check waited.
+    fn for_tap(app: &App, agent_id: &str) -> Self {
+        let directory = app.fleet.directory();
+        let settings = Self::of(&directory);
+        match directory.by_id(agent_id) {
+            Some(member) => settings.resolved(&app.models, &member.record),
+            None => settings,
+        }
+    }
+
+    fn for_finding(app: &App, finding: &held::Held) -> Self {
+        if finding.track() == Track::Lingering {
+            Self::of(&app.fleet.directory())
+        } else {
+            Self::for_tap(app, &finding.agent_id)
+        }
+    }
+
+    fn resolved(mut self, models: &crate::models::Shelf, agent: &AgentRecord) -> Self {
+        if self.follow_agent {
+            let provider = clarp_backend::canonical_id(&agent.backend);
+            if PROVIDERS.contains(&provider)
+                && let Some((model, effort)) = models.highest_effort(provider, &agent.model)
+            {
+                self.provider = provider.to_owned();
+                self.model = model;
+                self.effort = effort;
+            } else if let Some((model, effort)) = models.highest_effort(&self.provider, &self.model)
+            {
+                self.model = model;
+                self.effort = effort;
+            } else if let Some(level) = clarp_backend::efforts(&self.provider).last() {
+                self.effort = (*level).to_owned();
+            }
+        }
+        self
     }
 
     /// What the owner set the Deep janitors to, empty where they set nothing.
@@ -320,6 +364,7 @@ impl Settings {
         [
             (KEY_SECOND_THOUGHT, self.second_thought.to_string()),
             (KEY_LINGERING, self.lingering.to_string()),
+            (KEY_FOLLOW_AGENT, self.follow_agent.to_string()),
             (KEY_PROVIDER, self.provider.clone()),
             (KEY_MODEL, self.model.clone()),
             (KEY_EFFORT, self.effort.clone()),
@@ -351,8 +396,15 @@ impl Settings {
                 }
                 "provider" => {
                     let provider = value.as_str().map(python::strip).unwrap_or_default();
+                    self.follow_agent = provider == "agent";
+                    if self.follow_agent {
+                        continue;
+                    }
                     if !PROVIDERS.contains(&provider) {
-                        return Err(format!("provider must be one of: {}", PROVIDERS.join(", ")));
+                        return Err(format!(
+                            "provider must be one of: agent, {}",
+                            PROVIDERS.join(", ")
+                        ));
                     }
                     if self.provider != provider {
                         // A model and an effort are the tool's own words.
@@ -365,6 +417,9 @@ impl Settings {
                 }
                 "model" => {
                     let model = value.as_str().map(python::strip).unwrap_or_default();
+                    if value == "" && self.model.is_empty() {
+                        continue;
+                    }
                     if model.is_empty() || model.len() > 200 {
                         return Err("model must name a model".to_owned());
                     }
@@ -387,6 +442,17 @@ impl Settings {
                 _ => {}
             }
         }
+        // Apply effort after provider, which clears the previous tool's effort on a switch.
+        if let Some(value) = asked.get("effort") {
+            let effort = value.as_str().ok_or("effort must be a string")?.trim();
+            if !effort.is_empty()
+                && effort != self.effort
+                && !clarp_backend::efforts(&self.provider).contains(&effort)
+            {
+                return Err(format!("invalid effort for {}", self.provider));
+            }
+            self.effort = effort.to_owned();
+        }
         Ok(())
     }
 
@@ -407,8 +473,10 @@ impl Settings {
         json!({
             "second_thought_enabled": self.second_thought,
             "lingering_enabled": self.lingering,
-            "provider": self.provider,
+            "provider": if self.follow_agent { "agent" } else { &self.provider },
+            "fallback_provider": self.provider,
             "model": self.model,
+            "effort": self.effort,
             "quiet_hours_start": self.quiet_start,
             "quiet_hours_end": self.quiet_end,
             "daily_budget": LEGACY_DAILY_BUDGET,

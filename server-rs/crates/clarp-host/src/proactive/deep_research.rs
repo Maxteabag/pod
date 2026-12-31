@@ -90,6 +90,10 @@ pub(super) fn prompt(corrected: &Corrected, persona: &str, limits: &str) -> Stri
 /// above that, or one the Host has no word for, stays as it is.
 pub(super) fn effort(settings: &Settings) -> Option<String> {
     let set = settings.effort_asked();
+    // Agent mode has already picked the highest level supported by this particular model.
+    if settings.follow_agent {
+        return set;
+    }
     let words = clarp_backend::efforts(&settings.provider);
     let place = |word: &str| words.iter().position(|known| *known == word);
     let Some(most) = place("max").or_else(|| words.len().checked_sub(1)) else {
@@ -110,7 +114,7 @@ pub(super) fn follow(app: &App, member: &Arc<Member>, corrected: Corrected) {
 
 async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     let began = Instant::now();
-    let settings = Settings::of(&app.fleet.directory());
+    let settings = Settings::for_tap(&app, &member.record.agent_id);
     let verdict = run(&app, &settings, &member, &corrected).await;
     eprintln!(
         "clarp-host: deep research for {} turn {} at {} effort: {}",
@@ -121,6 +125,7 @@ async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     );
     let about = Some(&member.record);
     let mut entry = Entry::of(&app, &settings, Track::DeepResearch, about, began, &verdict);
+    entry.effort = effort(&settings).unwrap_or_default();
     entry.turn_id = Some(corrected.turn);
     audit::record(&app, &entry);
 }

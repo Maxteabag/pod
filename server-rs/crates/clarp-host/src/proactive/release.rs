@@ -66,7 +66,7 @@ async fn release(app: &App) -> bool {
     let mut awaits_an_answer = false;
     let mut all = held::all(dir);
     let mut calls: Vec<(Arc<Member>, InCall)> = Vec::new();
-    let mut unbound: Vec<(Settings, Arc<Member>, Held)> = Vec::new();
+    let mut unbound: Vec<(Arc<Member>, Held)> = Vec::new();
     // What only waits for its moment in a call is looked at before any model is asked: that takes
     // a while, and the moment passes.
     all.sort_by_key(|finding| finding.bound.is_none());
@@ -108,22 +108,24 @@ async fn release(app: &App) -> bool {
                     continue;
                 }
                 Next::Log(verdict) => {
+                    let settings = Settings::for_finding(app, &finding);
                     released_entry(app, &settings, &finding, Instant::now(), &verdict);
                     continue;
                 }
                 Next::Wait | Next::Gone => continue,
             }
         }
-        unbound.push((settings, member, finding));
+        unbound.push((member, finding));
     }
     let settings = Settings::of(&app.fleet.directory());
     if EffectiveGateway::for_app(app).profiles_only() || super::quiet_now(app, &settings) {
         return false;
     }
     for (member, call) in calls {
-        together::look(app, &settings, &member, &call).await;
+        together::look(app, &member, &call).await;
     }
-    for (settings, member, finding) in unbound {
+    for (member, finding) in unbound {
+        let settings = Settings::for_finding(app, &finding);
         if super::quiet_now(app, &settings) {
             return false;
         }
