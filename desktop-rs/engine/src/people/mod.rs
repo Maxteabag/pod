@@ -1,7 +1,8 @@
 //! Teammates: who is in one's organizations, and one's chats with them.
 //!
 //! It stands beside the [`Engine`](crate::Engine), which reads Hosts. What is
-//! here belongs to an organization, and no Host is asked for it or told of it.
+//! here belongs to an organization, and no Host is asked for it or told of it,
+//! except where the person brings an agent of it into a chat ([`OwnComputer`]).
 //!
 //! Threading is the engine's: [`People`] lives on the UI thread. An answer
 //! arrives on another thread, calls the UI's `wake`, and is taken in by the
@@ -17,7 +18,9 @@ mod attached;
 mod chats;
 mod disk;
 mod find;
+mod invite;
 mod look_up;
+mod opened;
 mod outgoing;
 mod pictures;
 mod shelf;
@@ -39,7 +42,9 @@ use tokio::runtime::Handle;
 
 pub use account::Account;
 pub use chats::{Person, PersonRow};
+pub use invite::{OwnAgent, OwnComputer};
 pub use look_up::{Found, FoundPerson, Hit, Hits};
+pub use opened::Opened;
 pub use outgoing::NewFile;
 pub use pictures::Picture;
 
@@ -101,6 +106,10 @@ pub enum PeopleChange {
     Picture(OrgKey, UserId),
     Found,
     Hits,
+    /// An artifact somebody looks at, by its ID there.
+    Artifact(OrgKey, String),
+    /// Which of the person's own agents can be brought into a chat.
+    OwnAgents,
     /// Something new was said by somebody else.
     Arrived(News),
 }
@@ -163,6 +172,8 @@ pub struct Organization {
     members: HashMap<UserId, OrgMember>,
     asked_for: HashMap<UserId, Once>,
     talks: HashMap<UserId, Open>,
+    opened: HashMap<String, Opened>,
+    own: invite::Own,
     /// Rooms something was said in that the list does not have, by how many
     /// times it had been asked for then.
     unknown_rooms: HashMap<RoomId, u64>,
@@ -329,7 +340,7 @@ impl People {
             if !self.orgs[at].ready {
                 self.read_saved(at);
             } else if self.orgs[at].link == Link::Removed {
-                self.forget_chats(at);
+                self.let_go(at);
             } else if begin.contains(&self.orgs[at].run) {
                 self.greet(at);
             }
@@ -374,7 +385,7 @@ impl People {
             self.changes.push(PeopleChange::Attached(org.chat_with(user)));
         }
         if org.link == Link::Removed {
-            self.forget_chats(at);
+            self.let_go(at);
         }
         self.tell(PeopleChange::Chats);
         self.tell(PeopleChange::Account);
@@ -444,6 +455,7 @@ impl People {
             self.read_member(at, &user);
             self.read_named(at, &user, false);
         }
+        self.read_all_opened(at);
         self.try_pictures_again(at);
     }
 
@@ -461,9 +473,15 @@ impl People {
     /// The organization has taken the person out, so nothing of it stays here.
     fn removed(&mut self, at: usize) {
         if self.orgs[at].link != Link::Removed {
-            self.forget_chats(at);
+            self.let_go(at);
             self.link(at, Link::Removed);
         }
+    }
+
+    /// Nothing the person was given there stays with them.
+    fn let_go(&mut self, at: usize) {
+        self.forget_chats(at);
+        self.close_all_opened(at);
     }
 
     fn forget_chats(&mut self, at: usize) {
@@ -624,6 +642,8 @@ impl Organization {
             members: HashMap::new(),
             asked_for: HashMap::new(),
             talks: HashMap::new(),
+            opened: HashMap::new(),
+            own: Default::default(),
             unknown_rooms: HashMap::new(),
             other_rooms: HashSet::new(),
             outbox: Outbox::default(),

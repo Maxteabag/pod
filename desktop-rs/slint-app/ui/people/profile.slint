@@ -135,20 +135,6 @@ export component PersonProfile inherits Modal {
                     accessible-id: "person-status";
                 }
             }
-            if PersonBridge.calls-offered: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("../icons/phone.svg");
-                // i18n: colleague's profile, icon button that starts a voice call with them (verb phrase)
-                label: @tr("Call");
-                clicked => { PersonBridge.call(false); }
-            }
-            if PersonBridge.calls-offered: IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("../icons/camera.svg");
-                // i18n: colleague's profile, icon button that starts a call with the camera on (verb phrase)
-                label: @tr("Video call");
-                clicked => { PersonBridge.call(true); }
-            }
             VerticalLayout {
                 alignment: center;
                 KeyButton {
@@ -242,27 +228,6 @@ export component PersonProfile inherits Modal {
                         label: @tr("Notifications");
                         checked: PersonBridge.notify;
                         toggled(on) => { PersonBridge.set-notify(on); }
-                    }
-                }
-                if PersonBridge.calls-offered: SettingRow {
-                    KeyToggle {
-                        horizontal-stretch: 1;
-                        control-id: "person-ring";
-                        // i18n: colleague's profile, switch label (verb phrase): this computer rings when they call; off means it stays silent
-                        label: @tr("Ring when they call");
-                        checked: PersonBridge.ring;
-                        toggled(on) => { PersonBridge.set-ring(on); }
-                    }
-                }
-                if PersonBridge.transcripts-offered: SettingRow {
-                    label: @tr("Transcription");
-                    label-width: root.label-width;
-                    Choice {
-                        accessible-label: @tr("Transcription");
-                        accessible-id: "person-transcribe";
-                        model: PersonBridge.transcribe-choices;
-                        index: PersonBridge.transcribe-index;
-                        selected => { PersonBridge.set-transcribe(self.current-index); }
                     }
                 }
             }

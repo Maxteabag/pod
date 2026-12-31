@@ -1,6 +1,6 @@
 //! What a teammate's profile and the menu of their chat say and offer.
 
-use clarp_core::chat_key::UserId;
+use clarp_core::chat_key::{Session, UserId};
 use clarp_core::org_client::{DirectChat, MUTED_FOR_GOOD, SeatHistory, SeatState};
 use clarp_core::people::agents_name;
 use clarp_core::tr;
@@ -105,8 +105,7 @@ pub fn seats(chat: &DirectChat, me: &UserId, organization: &str) -> Vec<Seat> {
 /// Stops the agents in the chat, or lets them go on. None without one:
 /// nobody stops a person.
 pub fn stop_label(chat: &DirectChat) -> Option<String> {
-    let here = chat.seats.iter().any(|seat| seat.state == SeatState::Active);
-    here.then(|| {
+    chat.agents().next().map(|_| {
         if chat.stopped {
             // i18n: chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
             tr!("Let agents answer again")
@@ -115,6 +114,31 @@ pub fn stop_label(chat: &DirectChat) -> Option<String> {
             tr!("Stop agents here")
         }
     })
+}
+
+/// One's own agent that works for the organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub agent: Session,
+    pub name: String,
+    /// Where it runs, and what the organization calls that computer.
+    pub computer: String,
+    pub host_id: String,
+    /// The organization that runs that computer, where one does.
+    pub managed_by: Option<String>,
+}
+
+/// Those of `own` that are not in the chat already, by name, with what the
+/// choice of them says.
+pub fn offers(mut own: Vec<Offer>, chat: &DirectChat) -> Vec<(Offer, String)> {
+    let several = own.iter().any(|offer| offer.host_id != own[0].host_id);
+    own.retain(|offer| !chat.agents().any(|seat| seat.host_id == offer.host_id && seat.agent == offer.name));
+    own.sort_by_cached_key(|offer| (offer.name.to_lowercase(), offer.computer.to_lowercase()));
+    own.into_iter().map(|offer| {
+        // i18n: colleague's profile, one of one's own agents to choose from; {0} is its name, {1} the name of the computer it runs on
+        let label = if several { tr!("{0} on {1}", offer.name, offer.computer) } else { offer.name.clone() };
+        (offer, label)
+    }).collect()
 }
 
 /// What an invitation of `agent` means, before it is sent. `computer` is

@@ -314,6 +314,10 @@ queue_steer = {"on": False}
 # send-settings-updated; `fallback` (a control option) is put on the next
 # /send's answer once.
 send_while_working = {"on": False, "value": "steer", "fallback": None}
+# The organizations this Host works for (features multi_org and org_rooms, Rust
+# Host contract 346): none until /__control/orgs sets `rows`. `refuse` is what
+# it says instead of having an agent sit in a room.
+org_side = {"rows": None, "refuse": None}
 # One agent's change in its roster event (feature roster_fields, Rust Host
 # contract 182) and the read of one row, GET /agents/<session> (agent_row,
 # 183): off until /__control/roster-rows turns them on.
@@ -2056,6 +2060,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(failure) > 2 and failure[2] is not None:
                 return self.reply(failure[0], failure[2])
             return self.reply(failure[0], {"error": "Gateway Timeout"})
+        if url.path == "/orgs" and org_side["rows"] is not None:
+            return self.reply(200, {"orgs": org_side["rows"]})
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
         if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
@@ -2155,6 +2161,8 @@ class Handler(BaseHTTPRequestHandler):
                     features.append("turn_pressure_admission")
                 if lanes_pressure["live"]:
                     features.append("lanes_live")
+            if org_side["rows"] is not None:
+                features.extend(("multi_org", "org_rooms"))
             info = {"name": host_name, "clarp_version": "9.9.9", "default_cwd": "/tmp", "server_id": server_id,
                     "capabilities": {"version": 1, "features": features}}
             info["previous_server_ids"] = previous_server_ids
@@ -2891,6 +2899,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"path": f"/srv/data/uploads/{suffix}", "name": name})
             return self.reply(200, {"path": f"/srv/uploads/{name}", "name": name})
         body = json.loads(raw or b"{}")
+        if org_side["rows"] is not None and url.path.startswith("/orgs/") and url.path.endswith("/join"):
+            record({"method": "POST", "path": url.path, "body": body})
+            if not self.authorized():
+                return self.reply(401, {"error": "unauthorized"})
+            refuse = org_side["refuse"]
+            if refuse:
+                return self.reply(refuse.get("status", 409), {"error": refuse.get("error", ""), "message": refuse.get("message", "")})
+            org_id, room_id = url.path.split("/")[2], url.path.split("/")[4]
+            return self.reply(200, {"ok": True, "org_id": org_id, "room_id": room_id,
+                                    "seat": {"session": body.get("session"), "wake": body.get("wake")}})
         if url.path == "/agent-proactive" and proactive["on"]:
             record({"method": "POST", "path": url.path, "body": body})
             with state_lock:
@@ -2995,6 +3013,10 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/fail":
             # Test control: the next `count` GETs to `path` answer `status`.
             failures[body["path"]] = [int(body.get("status", 504)), int(body.get("count", 1)), body.get("response")]
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/orgs":
+            # Test control: the organizations this Host works for (GET /orgs), and how it refuses to seat an agent.
+            org_side.update(rows=body.get("rows"), refuse=body.get("refuse"))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/form-events":
             # Test control: the next `lose_receipts` accepted event batches

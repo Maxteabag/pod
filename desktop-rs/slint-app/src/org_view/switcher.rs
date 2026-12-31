@@ -9,7 +9,8 @@ use slint::{Color, ComponentHandle};
 
 use super::rooms::stop_room_stream;
 use super::{OrgState, STATE, know_connections, live, load_page, show_connection};
-use crate::{AppWindow, OrgBridge, OrgGovBridge, OrgListItem, model_sync};
+use crate::artifact_panel::document_org;
+use crate::{AppWindow, ArtifactPanelBridge, OrgBridge, OrgGovBridge, OrgListItem, model_sync};
 
 /// Equally light and equally strong, so that none looks more important, and
 /// the same in every theme: a member knows an organization by its colour.
@@ -111,6 +112,19 @@ pub(super) fn sync(window: &AppWindow) {
     bridge.set_org_color(opaque(rgb(&shown)));
     bridge.set_org_news(rows.iter().any(|row| row.unseen > 0));
     model_sync::sync_model_rc(&bridge.get_organizations(), rows, |m| bridge.set_organizations(m));
+    if let Some(org) = document_org(window) {
+        tag_document(window, &org);
+    }
+}
+
+/// Says on the side panel which organization keeps the document there.
+pub(crate) fn tag_document(window: &AppWindow, key: &OrgKey) {
+    let tag = STATE.with_borrow(|st| st.orgs.get(key).map(|org| (name(org), opaque(rgb(org)))));
+    let Some((name, color)) = tag else { return };
+    let panel = window.global::<ArtifactPanelBridge>();
+    panel.set_organization_letters(letters(&name).into());
+    panel.set_organization_label(name.into());
+    panel.set_organization_color(color);
 }
 
 /// Brings another of the member's organizations on screen, as it was left.

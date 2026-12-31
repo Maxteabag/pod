@@ -8,7 +8,7 @@ pub mod control_voice;
 pub use api::modules;
 pub use api::pulse_lab;
 pub use api::provider;
-pub use api::{HostUpdateStart, HostUpdateStatus, connectors};
+pub use api::{HostRefusal, HostUpdateStart, HostUpdateStatus, OwnHost, connectors};
 pub mod credentials;
 pub mod device;
 pub mod live_transcribe;

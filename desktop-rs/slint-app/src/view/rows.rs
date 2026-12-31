@@ -342,6 +342,8 @@ pub(crate) fn message_row(
         blocks: ModelRc::new(VecModel::from(shown)),
         has_rich_text,
         can_open_panel,
+        // What people write each other is kept by their organization.
+        no_saving: written,
         stamp: message_stamp(&m.timestamp).into(),
         // The pane knows which row is shown above this one.
         day: SharedString::new(),

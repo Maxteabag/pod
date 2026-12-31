@@ -40,6 +40,14 @@ pub(crate) fn mine(app: &Rc<App>) -> Vec<Belongs> {
     STATE.with_borrow(|st| st.orgs.all().filter(|org| org.is_member()).map(belongs).collect())
 }
 
+/// The member's ID in an organization, and what it is called.
+pub(crate) fn member_of(key: &OrgKey) -> Option<(String, String)> {
+    STATE.with_borrow(|st| {
+        let org = st.orgs.all().find(|org| org.is_member() && org.key() == *key)?;
+        Some((org.user_id.clone(), switcher::name(org)))
+    })
+}
+
 /// The one on the Organization page, if the member has an account there.
 pub(crate) fn on_screen(app: &Rc<App>) -> Option<OrgKey> {
     know_connections(app);

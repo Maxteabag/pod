@@ -7,7 +7,7 @@ use std::time::Duration;
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    self, AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectSearch, DirectSetting, DirectSettings,
+    self, AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting, DirectSettings,
     OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
     ProfileChange, RoomId, SeatHistory,
 };
@@ -126,8 +126,8 @@ impl OrgHttpClient {
         Ok(org_client::parse_direct_page(&self.asked(self.api.direct_history(room, from, limit)).await?))
     }
 
-    pub async fn post_direct(&self, room: &RoomId, body: &str, artifacts: &[String], client_id: &str) -> Answer<DirectMessage> {
-        read(org_client::parse_direct_message(&self.asked(self.api.post_direct(room, body, artifacts, client_id)).await?))
+    pub async fn post_direct(&self, room: &RoomId, post: &DirectPost<'_>) -> Answer<DirectMessage> {
+        read(org_client::parse_direct_message(&self.asked(self.api.post_direct(room, post)).await?))
     }
 
     /// How far the chat is read now, and what is left.

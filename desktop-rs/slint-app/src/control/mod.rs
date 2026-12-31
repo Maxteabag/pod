@@ -26,6 +26,8 @@ use std::{
 thread_local! {
     /// What runs now was asked for by an agent or another device.
     static COMMANDED: Cell<bool> = const { Cell::new(false) };
+    /// It asked for something that only the person may do.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The chat that is written in: the one in the active pane, or beside the
@@ -35,13 +37,18 @@ pub(crate) fn composer_chat(app: &App) -> Option<clarp_core::chat_key::ChatKey> 
 }
 
 /// Whether somebody at this window is the one who acts. Every button and key
-/// is a command too, so without this an agent could speak as its owner.
+/// is a command too, so without this an agent could speak as its owner. Asked
+/// only for what the person alone may do: whoever else asks for that is told.
 pub(crate) fn by_a_person() -> bool {
-    !COMMANDED.get()
+    let person = !COMMANDED.get();
+    if !person {
+        REFUSED.set(true);
+    }
+    person
 }
 
 /// Runs what an agent or another device asked for.
-fn commanded<R>(run: impl FnOnce() -> R) -> R {
+pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
     struct Before(bool);
     impl Drop for Before {
         fn drop(&mut self) {
@@ -49,7 +56,9 @@ fn commanded<R>(run: impl FnOnce() -> R) -> R {
         }
     }
     let _before = Before(COMMANDED.replace(true));
-    run()
+    REFUSED.set(false);
+    let done = run()?;
+    if REFUSED.take() { Err("only the person at this computer can do that".into()) } else { Ok(done) }
 }
 
 fn now() -> i64 {
@@ -120,7 +129,7 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
-    let (organizations, organization_page) = crate::org_view::commands::describe(&engine, w);
+    let (organizations, organization_page) = crate::org_view::commands::describe(&engine, &app.people.borrow(), w);
     json!({"device_id":device,"name":std::env::var("HOSTNAME").or_else(|_|std::env::var("COMPUTERNAME")).unwrap_or_else(|_|"Pod Desktop".into()),
         "platform":"desktop","app_version":env!("CARGO_PKG_VERSION"),"active_host_id":active,
         "active_route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_tab":w.get_surface().as_str(),
@@ -501,7 +510,26 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, UNATTENDED, pace};
+    use super::{ATTENDED, Cell, UNATTENDED, by_a_person, commanded, pace};
+
+    #[test]
+    fn whoever_asks_for_what_only_the_person_may_do_is_told() {
+        let sent = Cell::new(0);
+        let send = || {
+            if by_a_person() {
+                sent.set(sent.get() + 1);
+            }
+            Ok(())
+        };
+        assert_eq!((send(), sent.get()), (Ok(()), 1));
+        let answer = commanded(send).unwrap_err();
+        assert!(answer.contains("only the person"), "{answer}");
+        assert_eq!(sent.get(), 1);
+        // Neither the next command nor the person is blamed for it.
+        assert_eq!(commanded(|| Ok(7)), Ok(7));
+        assert_eq!((send(), sent.get()), (Ok(()), 2));
+        assert_eq!(commanded(|| Err::<(), _>("empty draft".to_owned())), Err("empty draft".into()));
+    }
 
     #[test]
     fn the_window_is_described_often_only_while_it_changes_by_itself() {

@@ -90,8 +90,9 @@ pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &st
         // The path is one on the agent's computer: a file here of the same
         // name is another file.
         let session = app.active_session();
+        let from_a_person = app.active_teammate().is_some() || super::document_org(window).is_some();
         let engine = app.engine.borrow();
-        if clarp_core::all_hosts::is_peer_session(&session) || !engine.shared_filesystem() {
+        if from_a_person || clarp_core::all_hosts::is_peer_session(&session) || !engine.shared_filesystem() {
             drop(engine);
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             // i18n: dashboards menu, a pinned dashboard that is not on the connected computer; {} is its name

@@ -298,8 +298,16 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     let handled = if copy {
         keyboard::copy_focused_selection(window.window())
     } else if paste || paste_text {
-        let request = if paste && app.active_report().composer_focused { Request::ImageOrText } else { Request::Text };
-        keyboard::paste_into_focused_text(window.window(), &app, request)
+        // A picture has a place in a message, and on the Account page
+        // wherever the keyboard is.
+        let account = paste && crate::account_view::is_open(&app);
+        let picture = account || (paste && app.active_report().composer_focused);
+        let request = if picture { Request::ImageOrText } else { Request::Text };
+        let pasted = keyboard::paste_into_focused_text(window.window(), &app, request);
+        if account && !pasted {
+            crate::account_view::paste();
+        }
+        pasted || account
     } else {
         cut && keyboard::cut_focused_selection(window.window())
     };

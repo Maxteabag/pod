@@ -20,7 +20,7 @@ use crate::{
     commands, control, people_view, settings_view, view,
 };
 
-pub(crate) use picture::{dropped, hovered, pasted};
+pub(crate) use picture::{dropped, hovered, paste, pasted};
 
 // i18n-screen: Account page
 

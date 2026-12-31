@@ -226,8 +226,8 @@ fn personal_picker_distinguishes_default_from_an_uncatalogued_model() {
 #[test]
 fn compute_open_preserves_selection_and_respects_dismissed_offset() {
     let agents = vec![
-        Candidate { session: "s1".into(), name: "Alpha".into(), activity: 10 },
-        Candidate { session: "s2".into(), name: "Almanac".into(), activity: 20 },
+        Candidate { session: "s1".into(), name: "Alpha".into(), activity: 10, note: String::new() },
+        Candidate { session: "s2".into(), name: "Almanac".into(), activity: 20, note: String::new() },
     ];
     let active = Active { start: 0, end: 3, query: "al".into() };
     let (open, dismissed) = compute_open(None, None, Some(active.clone()), None, &agents, &[]);

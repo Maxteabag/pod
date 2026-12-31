@@ -551,11 +551,8 @@ LaunchHub look_further void -
 PersonBridge open_for void string
 PersonBridge close void -
 PersonBridge write void -
-PersonBridge call void bool
 PersonBridge set_mute void int
 PersonBridge set_notify void bool
-PersonBridge set_ring void bool
-PersonBridge set_transcribe void int
 PersonBridge stop_agents void -
 PersonBridge allow void string,bool
 PersonBridge decline void string

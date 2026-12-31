@@ -1,11 +1,14 @@
 //! What an agent does with the organizations by name, and what it is told of
 //! them. The member joins, never a command, and what is shared goes to the
-//! organization the command names or nowhere.
+//! organization the command names or nowhere. To a teammate it can write a
+//! draft, which the member sends or does not.
 
 use std::rc::Rc;
 
-use clarp_core::org_client::{OrgConnection, OrgKey, OrgPublishArtifact, canonical_origin};
+use clarp_core::chat_key::{ChatKey, UserId};
+use clarp_core::org_client::{OrgConnection, OrgKey, OrgPublishArtifact, ProfileChange, canonical_origin};
 use clarp_engine::Engine;
+use clarp_engine::people::People;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
@@ -13,13 +16,24 @@ use super::{STATE, artifacts, auth, know_connections, live, put_invitation, show
 use crate::control::field;
 use crate::control::registry::DesktopCommand;
 use crate::launch::protocol::Link;
-use crate::{App, AppWindow, OrgBridge, OrgGovBridge};
+use crate::{App, AppWindow, OrgBridge, OrgGovBridge, account_view, people_view};
 
 pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
     know_connections(app);
     match command {
         DesktopCommand::OrgSwitch => switch(app, window, params),
         DesktopCommand::OrgJoin => join(app, window, params),
+        DesktopCommand::OrgAccount => {
+            account_view::open(app, window);
+            Ok(())
+        }
+        DesktopCommand::OrgProfile => profile(app, window, params),
+        DesktopCommand::OrgDirectOpen => {
+            let chat = teammate(app, params)?;
+            people_view::open(app, window, &chat);
+            Ok(())
+        }
+        DesktopCommand::OrgDirectSend => write(app, window, params),
         _ => share(app, window, params),
     }
 }
@@ -39,6 +53,46 @@ fn membership(app: &App, params: &Value) -> Result<OrgKey, String> {
         (Some(_), false) => Err(format!("more than one organization is called {named}: add its origin")),
         (None, _) => Err(format!("not a member of {named}")),
     }
+}
+
+/// Changes the member's name, their few words or both in one organization.
+/// The receipt means that it was asked for there.
+fn profile(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
+    let key = membership(app, params)?;
+    let given = |name: &str| params[name].as_str().map(str::to_owned);
+    let change = ProfileChange { name: given("name"), bio: given("bio") };
+    if change.is_empty() {
+        return Err("missing name or bio".into());
+    }
+    let saving = |people: &People| people.organization(&key).is_some_and(|org| org.account.saving);
+    if saving(&app.people.borrow()) {
+        return Err("the profile is being saved already".into());
+    }
+    app.people.borrow_mut().save_profile(&key, change);
+    people_view::settle(app, window);
+    let people = app.people.borrow();
+    match people.organization(&key).and_then(|org| org.account.problem.clone()) {
+        Some(problem) if !saving(&people) => Err(problem),
+        _ => Ok(()),
+    }
+}
+
+/// The chat a command names. No answer repeats who it is with.
+fn teammate(app: &App, params: &Value) -> Result<ChatKey, String> {
+    let org = membership(app, params)?;
+    let user = UserId::new(field(params, "user_id")?.trim()).ok_or("no such teammate")?;
+    if app.people.borrow().organization(&org).is_none_or(|there| *there.me() == user) {
+        return Err("no such teammate".into());
+    }
+    Ok(ChatKey::Teammate { org, user })
+}
+
+/// Puts words where the member can read them and send them.
+fn write(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
+    let (chat, text) = (teammate(app, params)?, field(params, "text")?);
+    people_view::open(app, window, &chat);
+    app.add_to_draft(&chat, text);
+    Ok(())
 }
 
 fn switch(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
@@ -98,9 +152,20 @@ fn share(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String
 
 /// The organizations as a computer that controls this window may know them,
 /// and what their page shows. A computer that one organization manages hears
-/// of no other. Neither tokens nor codes are part of it.
-pub(crate) fn describe(engine: &Engine, window: &AppWindow) -> (Value, Value) {
+/// of no other. Neither tokens nor codes are part of it, nor who else is in
+/// them.
+pub(crate) fn describe(engine: &Engine, people: &People, window: &AppWindow) -> (Value, Value) {
     let may = engine.may_tell_of();
+    let profile = |key: &OrgKey| {
+        let org = people.organization(key)?;
+        let member = &org.profile.as_ref()?.member;
+        Some(json!({
+            "name": member.name,
+            "bio": member.bio,
+            "saving": org.account.saving,
+            "error": org.account.problem.as_deref().unwrap_or_default(),
+        }))
+    };
     STATE.with_borrow(|st| {
         let shown = st.orgs.active.key();
         let row = |org: &OrgConnection| {
@@ -115,6 +180,7 @@ pub(crate) fn describe(engine: &Engine, window: &AppWindow) -> (Value, Value) {
                 "signed_in": !st.signed_out(org),
                 "unseen": if key == shown { 0 } else { live::unseen(&key) },
                 "color": switcher::hex(org),
+                "profile": profile(&key),
             })
         };
         let organizations = st.orgs.all().filter(|org| org.is_member() && may(org)).map(row).collect();

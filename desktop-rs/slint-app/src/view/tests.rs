@@ -602,7 +602,12 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
     });
     let mut talk = Talk::new(user("alice"));
     talk.take(DirectFrom::Newest, DirectPage { messages: messages.collect(), more: false });
-    let beside = clarp_presenter::people::Beside { name: "**bob**", new_device_ms: Some(1_767_225_700_000) };
+    let direct = serde_json::json!({
+        "room_id": "room_alice_bob", "peer": {"user_id": "usr_bob", "display_name": "bob"},
+        "notices": [{"type": "new_device", "ts_ms": 1_767_225_700_000_i64}],
+    });
+    let direct = clarp_core::org_client::parse_direct_chat(direct.as_object().unwrap());
+    let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref() };
     let rows = clarp_presenter::people::rows(&talk, &beside, |_| None);
     super::RowCache::default().rows(&rows, false, &std::collections::HashSet::new(), "", None, None)
 }

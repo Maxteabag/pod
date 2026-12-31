@@ -110,7 +110,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
         }
     }
     bridge.set_open(true);
-    bridge.set_from_organization(crate::org_view::owns_panel(window));
+    bridge.set_from_organization(crate::org_view::owns_panel(window) || crate::people_view::things::on_panel(window));
     if window.get_surface() == "chats" {
         let (opener, had) = {
             let engine = app.engine.borrow();

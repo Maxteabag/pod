@@ -94,11 +94,11 @@ pub(crate) fn set(app: &App, chat: &ChatKey, change: DirectSetting) {
     app.people.borrow_mut().change(chat, vec![change]);
 }
 
-/// Stops the agents in the chat, or lets them go on. False without one:
-/// nobody stops a person.
+/// Stops the agents in the chat, or lets them go on, which only the person
+/// does. False without one: nobody stops a person.
 pub(crate) fn toggle_agents(app: &App, chat: &ChatKey) -> bool {
     let stopped = app.people.borrow().person(chat).and_then(|person| person.chat).filter(|direct| presenter::stop_label(direct).is_some()).map(|direct| direct.stopped);
-    let Some(stopped) = stopped else { return false };
+    let Some(stopped) = stopped.filter(|stopped| !stopped || crate::control::by_a_person()) else { return false };
     app.people.borrow_mut().stop(chat, !stopped);
     true
 }

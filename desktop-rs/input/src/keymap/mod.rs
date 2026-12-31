@@ -327,7 +327,12 @@ pub fn user_keys(state_name: &str, action: &str, overrides: &Overrides) -> Vec<S
 
 /// The shortcut bar's hints for `state`.
 pub fn hints(state_name: &str, overrides: &Overrides, facts: Facts) -> Vec<Binding> {
-    resolve(state_name, overrides, Some(facts)).into_iter().filter(|entry| entry.hint && facts.allows(entry.hint_guard)).collect()
+    let mut hints: Vec<_> = resolve(state_name, overrides, Some(facts)).into_iter().filter(|entry| entry.hint && facts.allows(entry.hint_guard)).collect();
+    if let Some(profile) = hints.iter_mut().find(|entry| facts.teammate && entry.action == "agent-profile") {
+        // i18n: shortcut bar in a chat with a colleague, the key that opens their profile (noun)
+        profile.label = clarp_core::tr!("Profile");
+    }
+    hints
 }
 
 /// Remembers the last key, to tell a double press: the second press of the

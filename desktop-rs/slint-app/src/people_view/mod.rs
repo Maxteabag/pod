@@ -3,12 +3,13 @@
 //! is told of any of it.
 
 pub(crate) mod find;
+mod invite;
 pub(crate) mod list;
 pub(crate) mod menu;
 mod notify;
 pub(crate) mod person;
 mod pictures;
-mod things;
+pub(crate) mod things;
 pub(crate) mod voice;
 
 use std::cell::Cell;
@@ -94,6 +95,7 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::account_view::refresh(app, window, changes);
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
+    things::follow(app, window, changes);
     if changes.iter().any(|change| matches!(change, PeopleChange::Found | PeopleChange::Hits)) {
         crate::commands::refresh_switcher(app, window);
     }
@@ -164,8 +166,10 @@ pub(crate) fn send_again(app: &Rc<App>, window: &AppWindow, pane: &str, row: &st
     }
 }
 
+/// Words that did not arrive are gone with this, so only the person who
+/// wrote them gives them up.
 pub(crate) fn remove_unsent(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
-    if let Some(chat) = with(app, pane) {
+    if let Some(chat) = with(app, pane).filter(|_| crate::control::by_a_person()) {
         app.people.borrow_mut().discard(&chat, row);
         settle(app, window);
     }

@@ -12,11 +12,11 @@ use super::{overrides, run, show_hints};
 
 fn toggles(app: &App) -> switcher::Toggles {
     let queue_shown = crate::queue_strip::shown(&app.engine.borrow());
-    switcher::Toggles::from_registry(
-        &app.features.borrow(),
-        crate::preview_view::enabled(),
-        queue_shown,
-    )
+    let chats = app.window.upgrade().is_some_and(|window| window.get_surface() == "chats");
+    switcher::Toggles {
+        teammate: chats && app.active_teammate().is_some(),
+        ..switcher::Toggles::from_registry(&app.features.borrow(), crate::preview_view::enabled(), queue_shown)
+    }
 }
 
 /// Ctrl+Shift+X, its command and its setting: the Host's tool explanations

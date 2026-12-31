@@ -19,6 +19,8 @@ pub struct Candidate {
     pub name: String,
     /// The agent's latest activity; more recent ranks first among equals.
     pub activity: i64,
+    /// What the list says beside the name, such as whose agent it is.
+    pub note: String,
 }
 
 /// The mention the cursor is in: an `@` at the start of a word, then no
@@ -92,26 +94,41 @@ pub fn complete(text: &str, mention: &Active, name: &str) -> (String, usize) {
     (completed, cursor)
 }
 
-/// The agent the first `@name` of `text` names (any case; the longest name
-/// when several fit), when it ends at a word boundary.
+/// `after` begins with `name` (any case), and the name ends there:
+/// "agent-2" does not name "agent".
+fn begins_with(after: &str, name: &str) -> bool {
+    let Some((head, rest)) = after.split_at_checked(name.len()) else { return false };
+    let mut rest = rest.chars();
+    let goes_on = match rest.next() {
+        Some('-' | '_') => rest.next().is_some_and(char::is_alphanumeric),
+        next => next.is_some_and(char::is_alphanumeric),
+    };
+    !name.is_empty() && !goes_on && head.to_lowercase() == name.to_lowercase()
+}
+
+/// Which of `all` each `@name` of `text` names, in order: the longest name
+/// when several fit.
+fn mentioned<'a, T>(text: &str, all: &'a [T], name: impl Fn(&T) -> &str) -> impl Iterator<Item = &'a T> {
+    let begins = text.match_indices('@').filter(|(at, _)| {
+        text[..*at].chars().next_back().is_none_or(|c| c.is_whitespace() || "([{\"'".contains(c))
+    });
+    begins.filter_map(move |(at, _)| {
+        all.iter().filter(|one| begins_with(&text[at + 1..], name(one))).min_by_key(|one| std::cmp::Reverse(name(one).len()))
+    })
+}
+
+/// The agent the first `@name` of `text` names.
 pub fn target<'a>(text: &str, candidates: &'a [Candidate]) -> Option<&'a Candidate> {
-    if !text.contains('@') {
-        return None;
-    }
-    let mut sorted: Vec<&Candidate> = candidates.iter().filter(|c| !c.name.is_empty()).collect();
-    sorted.sort_by_key(|c| std::cmp::Reverse(c.name.len()));
-    for (at, _) in text.match_indices('@') {
-        if text[..at].chars().next_back().is_some_and(|c| !c.is_whitespace() && !"([{\"'".contains(c)) {
-            continue;
-        }
-        let after = &text[at + 1..];
-        let found = sorted.iter().find(|c| {
-            let Some(head) = after.get(..c.name.len()) else { return false };
-            head.to_lowercase() == c.name.to_lowercase() && after[c.name.len()..].chars().next().is_none_or(|n| !n.is_alphanumeric())
-        });
-        if let Some(candidate) = found {
-            return Some(candidate);
+    mentioned(text, candidates, |c| &c.name).next()
+}
+
+/// Every one of `names` that `text` mentions, once each.
+pub fn named<'a>(text: &str, names: &[&'a str]) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for name in mentioned(text, names, |name| name) {
+        if !found.contains(name) {
+            found.push(*name);
         }
     }
-    None
+    found
 }

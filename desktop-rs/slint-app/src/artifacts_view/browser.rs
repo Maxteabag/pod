@@ -15,6 +15,9 @@ use super::*;
 /// A card's action (Enter on the selected card, or a click).
 pub fn open(app: &App, window: &AppWindow, id: &str) {
     cancel_pending_open(app);
+    if crate::people_view::things::open(app, window, id) {
+        return;
+    }
     // A failed turn's card: its buttons and Details.
     if crate::turn_error_view::open(app, window, id) {
         return;
@@ -486,6 +489,7 @@ thread_local! {
 
 pub fn cancel_pending_open(app: &App) {
     media::cancel_video_open();
+    crate::people_view::things::give_up(app);
     if let Some(previous) = AWAITING.with(|slot| slot.borrow_mut().take()) {
         previous.release(app, true);
     }

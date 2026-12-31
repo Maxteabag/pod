@@ -18,7 +18,7 @@ pub(super) fn choose() {
     view::choose_picture(|path| take(move || read(&path)));
 }
 
-pub(super) fn paste() {
+pub(crate) fn paste() {
     clipboard::read(Request::Image, |contents| match contents {
         Contents::Image(bytes) => pasted(bytes),
         Contents::Text(_) | Contents::Empty => refused(NoPicture::Unreadable),

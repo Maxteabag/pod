@@ -194,18 +194,28 @@ def organizations(a, first, catalog):
     # Nobody joined one here, so none is listed and no command reaches any.
     assert first["organizations"] == [] and first["organization_page"] is None
     document = dict(title="Plan", content="# Plan")
+    teammate = dict(org_id="org-alpha", user_id="usr_private-code")
     for name, params, said in [
         ("switch", dict(org_id="org-alpha"), "org-alpha"),
         ("share_artifact", dict(org_id="org-alpha", **document), "org-alpha"),
         ("switch", {}, "org_id"),
         ("join", dict(link="https://org-alpha.example.test/?code=private-code"), "invitation"),
+        ("profile.set", dict(org_id="org-alpha", name="alice"), "org-alpha"),
+        ("dm.open", teammate, "org-alpha"),
+        ("dm.send", dict(teammate, text="private-code"), "org-alpha"),
+        ("dm.send", dict(text="private-code"), "org_id"),
     ]:
         assert catalog["org." + name]["available"], name
-        ident = f"org-{name}-{said}"
+        ident = f"org-{name.replace('.', '-')}-{said}"
         a.enqueue(ident, "org." + name, **params)
         a.result(ident, "failed")
         receipt = json.dumps(a.receipts[ident])
         assert said in receipt and "private-code" not in receipt, receipt
+    # The page is there without an organization too, and says how to join one.
+    a.enqueue("org-account", "org.account.open")
+    assert a.result("org-account")["ui"]["dialog"] == "account"
+    a.enqueue("org-account-closed", "sheet.dismiss")
+    assert a.result("org-account-closed")["ui"]["dialog"] == ""
 
 
 def exercise(a, b):

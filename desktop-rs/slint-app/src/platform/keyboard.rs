@@ -153,10 +153,10 @@ pub fn paste_into_focused_text(window: &slint::Window, app: &crate::App, request
         return false;
     }
     let target = item.downgrade();
-    let session = app.active_session();
+    let chat = app.active_chat();
     let pane = app.active_id();
     let composer = app.active_report().composer_focused;
-    if request == Request::ImageOrText {
+    if composer && request == Request::ImageOrText {
         crate::scroll_journal::input(&pane);
     }
     clipboard::read(request, move |contents| {
@@ -166,12 +166,15 @@ pub fn paste_into_focused_text(window: &slint::Window, app: &crate::App, request
             return;
         }
         let Some(app) = crate::app() else { return };
-        if app.active_id() != pane || app.active_session() != session || app.active_report().composer_focused != composer {
+        if app.active_id() != pane || app.active_chat() != chat || app.active_report().composer_focused != composer {
             return;
         }
         if let Contents::Image(png) = contents {
-            clipboard::attach_image(&mut app.engine.borrow_mut(), &session, png);
-            crate::pump_now(&app);
+            if crate::account_view::is_open(&app) {
+                crate::account_view::pasted(png);
+            } else {
+                app.attach_picture(&window, chat.as_ref(), png);
+            }
             return;
         }
         if let Contents::Text(text) = contents {

@@ -204,6 +204,14 @@ fn inline_paths_keep_the_base_and_query_but_not_the_fragment() {
     }
 }
 
+/// What a teammate writes names nothing that one's own computer keeps.
+#[test]
+fn a_text_from_no_host_names_no_media() {
+    for reference in ["pod-media://asset/asset_a", "clarp-media://asset/asset_a", "/media/a", "https://same.invalid/pod/media/a"] {
+        assert!(media_path(reference, None).is_none(), "{reference}");
+    }
+}
+
 #[test]
 fn published_assets_share_across_chats_but_other_paths_revalidate() {
     let engine = offline();

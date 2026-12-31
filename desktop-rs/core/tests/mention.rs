@@ -1,11 +1,11 @@
-use clarp_core::mention::{Active, Candidate, active, complete, rank, target};
+use clarp_core::mention::{Active, Candidate, active, complete, named, rank, target};
 
 fn candidates() -> Vec<Candidate> {
     vec![
-        Candidate { session: "dagger".into(), name: "Dagger".into(), activity: 10 },
-        Candidate { session: "dg-helper".into(), name: "Dora Grey".into(), activity: 30 },
-        Candidate { session: "mike".into(), name: "Mike".into(), activity: 20 },
-        Candidate { session: "mikael".into(), name: "Mikael".into(), activity: 5 },
+        Candidate { session: "dagger".into(), name: "Dagger".into(), activity: 10, note: String::new() },
+        Candidate { session: "dg-helper".into(), name: "Dora Grey".into(), activity: 30, note: String::new() },
+        Candidate { session: "mike".into(), name: "Mike".into(), activity: 20, note: String::new() },
+        Candidate { session: "mikael".into(), name: "Mikael".into(), activity: 5, note: String::new() },
     ]
 }
 
@@ -48,4 +48,18 @@ fn the_target_is_the_first_mention_of_a_known_agent() {
     assert_eq!(target("@Mikey hi", &all), None, "a name must end at a word boundary");
     assert_eq!(target("mail me@Mike", &all), None);
     assert_eq!(target("no mention", &all), None);
+    assert_eq!(target("@Mike-2 hi", &all), None, "the name of another one");
+    assert_eq!(target("@Mike- hi", &all).map(|c| c.session.as_str()), Some("mike"));
+}
+
+#[test]
+fn a_text_names_every_agent_it_mentions_once() {
+    let here = ["agent-alice", "agent-alice-2", "Dora Grey"];
+    assert_eq!(named("@agent-alice and @Dora Grey, have a look", &here), ["agent-alice", "Dora Grey"]);
+    assert_eq!(named("(@AGENT-ALICE) @agent-alice!", &here), ["agent-alice"], "any case, and once");
+    assert_eq!(named("@agent-alice-2 only", &here), ["agent-alice-2"], "the longest name wins");
+    assert_eq!(named("@agent-alice-3 is not here", &here), [""; 0], "nobody answers for another one");
+    assert_eq!(named("write to me@agent-alice", &here), [""; 0], "inside a word it is an address");
+    assert_eq!(named("agent-alice did it", &here), [""; 0], "talking about somebody asks nothing");
+    assert_eq!(named("@agent-alice", &[""]), [""; 0]);
 }

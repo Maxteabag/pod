@@ -185,6 +185,8 @@ export struct MessageRow {
     // True for assistant messages that are long or carry code/tables/artifacts
     // (showing the "Open in side panel" action on the hover bar).
     can-open-panel: bool,
+    // There is nowhere to keep it as an artifact of its own.
+    no-saving: bool,
     stamp: string,
     // The day this row opens ("Today", "June 12"), drawn above it; "" when
     // the row before is from the same day or timestamps are off.

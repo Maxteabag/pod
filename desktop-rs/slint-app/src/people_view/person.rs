@@ -13,9 +13,10 @@ use clarp_core::tr;
 use clarp_engine::people::Person;
 use clarp_presenter::org_governance::{readable_slug, role_name};
 use clarp_presenter::people::{self as presenter, Standing, status};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::ComponentHandle;
 
-use super::{menu, things};
+use super::{invite, menu, things};
+use crate::model_sync::{sync_model_rc, sync_strings};
 use crate::{App, AppWindow, PersonAgent, PersonBridge, PersonThing, avatar_view, commands, control, view};
 
 // i18n-screen: Colleague's profile
@@ -44,6 +45,7 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, chat: &ChatKey) {
         people.open(chat);
         people.look_at_shared(chat);
     }
+    invite::begin(app, chat);
     fill(app, window);
     commands::open_overlay(app, window, OVERLAY);
     super::settle(app, window);
@@ -77,10 +79,7 @@ pub(super) fn refresh(app: &App, window: &AppWindow) {
     }
 }
 
-fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(rows))
-}
-
+/// Draws what is known. A row that is the same stays, with the keyboard on it.
 fn fill(app: &App, window: &AppWindow) {
     let Some(chat) = shown() else { return };
     let portrait = super::portrait(app, &chat, avatar_view::sizes(app).card);
@@ -107,11 +106,12 @@ fn fill(app: &App, window: &AppWindow) {
     bridge.set_problem(person.problem.unwrap_or_default().into());
     bridge.set_readers(presenter::readers().into());
     chosen(&bridge, &person);
+    invite::fill(app, &bridge, &chat, &person);
     let shared: Vec<_> = people.shared(&chat).map(|artifact| thing(&chat, artifact)).collect();
     let nothing = shared.is_empty() && person.chat.is_some();
     // i18n: colleague's profile, under "Shared in this chat" while there is nothing (sentence)
     bridge.set_things_note(if nothing { tr!("Nothing yet.") } else { String::new() }.into());
-    bridge.set_things(model(shared));
+    sync_model_rc(&bridge.get_things(), shared, |things| bridge.set_things(things));
 }
 
 /// What is chosen for the chat, and the agents in it.
@@ -120,7 +120,7 @@ fn chosen(bridge: &PersonBridge<'_>, person: &Person<'_>) {
     let Some(direct) = person.chat else { return };
     let mute = presenter::mute_choices(direct.settings.muted_until, chrono::Utc::now().timestamp_millis());
     let current = mute.iter().position(|choice| choice.current).unwrap_or(0);
-    bridge.set_mute_choices(model(mute.into_iter().map(|choice| SharedString::from(choice.label)).collect()));
+    sync_strings(&bridge.get_mute_choices(), mute.iter().map(|choice| &choice.label), |choices| bridge.set_mute_choices(choices));
     bridge.set_mute_index(current as i32);
     bridge.set_notify(direct.settings.notify);
     bridge.set_device_note(presenter::device_note(direct).unwrap_or_default().into());
@@ -128,7 +128,7 @@ fn chosen(bridge: &PersonBridge<'_>, person: &Person<'_>) {
     let agents = presenter::seats(direct, organization.me(), &organization.name).into_iter().map(|seat| PersonAgent {
         seat: seat.id.into(), name: seat.name.into(), note: seat.note.into(), asks: seat.asks, removable: seat.removable,
     });
-    bridge.set_agents(model(agents.collect()));
+    sync_model_rc(&bridge.get_agents(), agents.collect(), |agents| bridge.set_agents(agents));
     bridge.set_stop_label(presenter::stop_label(direct).unwrap_or_default().into());
 }
 
@@ -187,13 +187,15 @@ pub(crate) fn wire(window: &AppWindow) {
         }
     }));
     bridge.bind_set_notify(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Notify(on))));
-    bridge.bind_set_ring(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Ring(on))));
     bridge.bind_stop_agents(|| act(|app, _, chat| {
         menu::toggle_agents(app, chat);
     }));
     bridge.bind_allow(|seat, all| seats(|people, chat| people.answer_agent(chat, seat.into(), Some(history(all)))));
     bridge.bind_decline(|seat| seats(|people, chat| people.answer_agent(chat, seat.into(), None)));
     bridge.bind_take_out(|seat| seats(|people, chat| people.remove_agent(chat, seat.into())));
+    bridge.bind_pick_agent(|index| act(|_, _, _| invite::pick_agent(index)));
+    bridge.bind_pick_history(|all| act(|_, _, _| invite::pick_history(history(all))));
+    bridge.bind_invite(|| act(|app, _, chat| invite::invite(app, chat)));
     bridge.bind_open_thing(|id| act(|app, window, _| {
         crate::artifacts_view::open(app, window, &id);
     }));

@@ -94,8 +94,11 @@ export global ArtifactPanelBridge {
     in property <string> overview-size;
     in property <string> title;
     in property <string> subtitle;
-    // The document belongs to the organization OrgBridge shows.
+    // The document belongs to this organization.
     in property <bool> from-organization;
+    in property <string> organization-label;
+    in property <string> organization-letters;
+    in property <color> organization-color;
     in property <string> plan-outcome;
     in property <bool> can-move-library;
     callback move-library();

@@ -1,6 +1,9 @@
 //! A document that another page keeps, such as one an organization shares. No
 //! Host has a row for it, so its page brings it up to date here.
 
+use std::cell::RefCell;
+
+use clarp_core::org_client::OrgKey;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::canvas::{self, CanvasKey};
@@ -11,6 +14,8 @@ use crate::{App, AppWindow, ArtifactPanelBridge, model_sync};
 pub(crate) struct PanelDocument<'a> {
     /// Names it among all documents, whoever they belong to.
     pub scope: &'a [&'a str],
+    /// The organization that keeps it, and the pictures its text names.
+    pub org: &'a OrgKey,
     pub title: &'a str,
     pub summary: &'a str,
     /// The badge beside the title.
@@ -19,8 +24,21 @@ pub(crate) struct PanelDocument<'a> {
     pub text: &'a str,
 }
 
+thread_local! {
+    static KEPT_BY: RefCell<Option<OrgKey>> = const { RefCell::new(None) };
+}
+
+/// The organization that keeps the document on the panel. None for an own
+/// artifact and for a message.
+pub(crate) fn document_org(window: &AppWindow) -> Option<OrgKey> {
+    let shared = window.global::<ArtifactPanelBridge>().get_from_organization();
+    KEPT_BY.with_borrow(|org| org.clone().filter(|_| shared))
+}
+
 pub(crate) fn show_document(app: &App, window: &AppWindow, document: &PanelDocument<'_>) {
-    let blocks = canvas::text_blocks(document.text, document.html, true);
+    KEPT_BY.set(Some(document.org.clone()));
+    crate::org_view::tag_document(window, document.org);
+    let blocks = canvas::text_blocks(document.text, document.html, Some(document.org));
     show_sourced_report(
         app,
         window,
@@ -73,7 +91,7 @@ pub(crate) fn refresh_document(window: &AppWindow, document: &PanelDocument<'_>)
     bridge.set_read_only(document.html);
     bridge.set_source_text(text.clone());
     bridge.set_copy_text(text);
-    let blocks = canvas::text_blocks(document.text, document.html, true);
+    let blocks = canvas::text_blocks(document.text, document.html, Some(document.org));
     model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |blocks| bridge.set_blocks(blocks));
     canvas::init_canvas_content(&bridge, key, String::new(), document.html);
 }

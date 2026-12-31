@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{DirectFrom, DirectSetting, OrgAbilities, OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe};
+use clarp_core::org_client::{DirectFrom, DirectPost, DirectSetting, OrgAbilities, OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe};
 use clarp_net::org::{OrgHttpClient, OrgAccess};
 use clarp_net::org_people::Sent;
 use serde_json::{Value, json};
@@ -217,7 +217,8 @@ async fn a_chat_is_opened_read_and_written_in() {
     assert_eq!(client.direct_chats().await.unwrap()[0].unread, 1);
     assert_eq!(client.open_direct(&user("bob")).await.unwrap().room, room());
     assert!(client.direct_history(&room(), DirectFrom::Newest, 1).await.unwrap().more);
-    let message = client.post_direct(&room(), "Shall we ship on Friday?", &[], "example-1").await.unwrap();
+    let written = DirectPost { body: "Shall we ship on Friday?", agents: &[], artifacts: &[], client_id: "example-1" };
+    let message = client.post_direct(&room(), &written).await.unwrap();
     assert_eq!((message.id.as_str(), message.seq), ("msg_1", 1));
     assert_eq!(client.mark_read(&room(), 1).await.unwrap(), (1, 0));
     let quiet = [
@@ -327,7 +328,8 @@ async fn asks_a_server_that_is_away() {
     let _ = client.member_of(&bob).await;
     let _ = client.member_picture(&bob, "1").await;
     let _ = client.search_direct("marigold", Some(&room()), None, 0).await;
-    let _ = client.post_direct(&room(), "marigold", &[], "example-1").await;
+    let written = DirectPost { body: "marigold", agents: &["marigold".to_owned()], artifacts: &[], client_id: "example-1" };
+    let _ = client.post_direct(&room(), &written).await;
     let _ = client.upload_direct_file(&room(), "text/plain", &examples().join("release-notes.txt"), progress().0).await;
     let _ = client.upload_direct_file(&room(), "text/plain", Path::new("/no/such/marigold.txt"), progress().0).await;
 }

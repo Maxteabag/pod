@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use clarp_core::chat_key::ChatKey;
 use clarp_engine::people::PeopleChange;
+use clarp_presenter::artifact_panel::{Citation, extract_citations};
 use clarp_presenter::people::{Beside, Standing, rows as written, status};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
@@ -126,7 +127,7 @@ impl App {
         let talk = people.talk(chat);
         // Nothing is left of an organization that was left.
         if let Some((person, talk)) = people.person(chat).zip(talk) {
-            let beside = Beside { name: person.name, new_device_ms: person.chat.and_then(|chat| chat.new_device_ms) };
+            let beside = Beside { name: person.name, chat: person.chat };
             presented = written(talk, &beside, |id| people.artifact(chat, id).map(|artifact| artifact.title.as_str()));
             for (row, id) in talk.artifacts() {
                 let artifact = people.artifact(chat, id);
@@ -274,6 +275,7 @@ fn own(view: &PaneView) -> PaneView {
         before: view.before,
         news: view.news,
         attachments: view.attachments,
+        mentions: view.mentions,
         several_speakers: view.several_speakers,
         loading_messages: view.loading_messages,
         messages_failed: view.messages_failed,
@@ -285,12 +287,20 @@ fn own(view: &PaneView) -> PaneView {
     }
 }
 
+/// The addresses a message names. A file it names is one on the computer of
+/// whoever wrote it, and none here.
+fn sources(text: &str) -> Vec<Citation> {
+    let mut sources = extract_citations(text);
+    sources.retain(|source| source.target.starts_with("https://") || source.target.starts_with("http://"));
+    sources
+}
+
 /// The addresses the messages name, for the numbers in the text and the list
 /// of sources.
 fn cite(pane: &PaneState, rows: &[Shown]) {
     let named = rows.iter().filter(|(row, ..)| row.message.role == "assistant" && (row.body.contains("http://") || row.body.contains("https://")));
     let entries: Vec<_> = named
-        .map(|(row, ..)| (row.message.id.clone(), crate::artifact_panel::extract_citations(&row.body)))
+        .map(|(row, ..)| (row.message.id.clone(), sources(&row.body)))
         .filter(|(_, sources)| !sources.is_empty())
         .collect();
     if crate::artifact_panel::update_pane_citations(&pane.id, entries) && let Some(window) = crate::window() {
@@ -324,6 +334,13 @@ mod tests {
         assert_eq!(Due::of(&bob, &[PeopleChange::Conversation(bob.clone())]), Due { rows: true, ..Due::default() });
         assert_eq!(Due::of(&bob, &[PeopleChange::Attached(bob.clone())]), Due { chrome: true, ..Due::default() });
         assert_eq!(Due::of(&bob, &[PeopleChange::Found, PeopleChange::Account]), Due { rows: true, chrome: true, opened: false });
+    }
+
+    #[test]
+    fn a_file_a_teammate_names_is_none_on_this_computer() {
+        let named = sources("See [the plan](https://alpha.example.test/plan), [notes](file:///etc/hostname) and file:///etc/hosts");
+        let targets: Vec<_> = named.iter().map(|source| source.target.as_str()).collect();
+        assert_eq!(targets, ["https://alpha.example.test/plan"]);
     }
 
     #[test]

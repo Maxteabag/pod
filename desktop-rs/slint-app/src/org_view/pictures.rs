@@ -5,11 +5,12 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use clarp_core::org_client::{OrgTextPart, split_pictures};
+use clarp_core::org_client::{OrgKey, OrgTextPart, split_pictures};
 use clarp_engine::blocks::Block;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
-use super::{artifacts, current_client, media, workspace};
+use super::{STATE, account, client_of, media};
+use crate::artifact_panel::document_org;
 use crate::artifacts_view::INLINE_PICTURE_SIDE;
 use crate::view::message_block;
 use crate::view::pictures::Pixels;
@@ -17,12 +18,15 @@ use crate::{AppWindow, ArtifactPanelBridge, MessageBlock, MessageImage, OrgBridg
 
 thread_local! {
     /// The pictures of the texts on screen, None while one is being read.
-    static KNOWN: RefCell<HashMap<String, Option<Image>>> = RefCell::default();
+    static KNOWN: RefCell<HashMap<Kept, Option<Image>>> = RefCell::default();
 }
+
+/// A picture, and where it is kept: IDs repeat between organizations.
+type Kept = (OrgKey, String);
 
 /// A shared document's blocks as they are drawn. Its pictures come later, or
 /// at once when they are on screen already: a changed text keeps them.
-pub(crate) fn document_blocks(blocks: &[Block]) -> Vec<MessageBlock> {
+pub(crate) fn document_blocks(org: &OrgKey, blocks: &[Block]) -> Vec<MessageBlock> {
     keep_shown();
     let mut drawn = Vec::with_capacity(blocks.len());
     for block in blocks {
@@ -35,7 +39,7 @@ pub(crate) fn document_blocks(blocks: &[Block]) -> Vec<MessageBlock> {
         match split_pictures(words) {
             Some(parts) => drawn.extend(parts.into_iter().map(|part| match part {
                 OrgTextPart::Text(words) => message_block(&Block::Prose(words), false),
-                OrgTextPart::Picture { alt, media_id } => picture_block(&alt, &media_id),
+                OrgTextPart::Picture { alt, media_id } => picture_block(&alt, (org.clone(), media_id)),
             })),
             None => drawn.push(message_block(block, false)),
         }
@@ -48,15 +52,16 @@ pub(super) fn forget() {
     KNOWN.take();
 }
 
-fn picture_block(alt: &str, media_id: &str) -> MessageBlock {
-    let known = KNOWN.with_borrow(|known| known.get(media_id).cloned());
+fn picture_block(alt: &str, kept: Kept) -> MessageBlock {
+    let known = KNOWN.with_borrow(|known| known.get(&kept).cloned());
+    let url = kept.1.as_str().into();
     if known.is_none() {
-        KNOWN.with_borrow_mut(|known| known.insert(media_id.to_owned(), None));
-        read(media_id.to_owned());
+        KNOWN.with_borrow_mut(|known| known.insert(kept.clone(), None));
+        read(kept);
     }
     let image = known.flatten();
     let picture = MessageImage {
-        url: media_id.into(),
+        url,
         alt: alt.into(),
         loaded: image.is_some(),
         image: image.unwrap_or_default(),
@@ -65,11 +70,11 @@ fn picture_block(alt: &str, media_id: &str) -> MessageBlock {
     MessageBlock { kind: "images".into(), images: ModelRc::new(VecModel::from(vec![picture])), ..Default::default() }
 }
 
-fn read(media_id: String) {
-    let Some((runtime, client, _)) = current_client() else { return };
-    let workspace = workspace::mark();
+fn read(kept: Kept) {
+    let Some((runtime, client)) = client_of(&kept.0) else { return };
+    let member = account::member_of(&kept.0);
     runtime.spawn(async move {
-        let picture = match media::read(&client, &media_id, INLINE_PICTURE_SIDE).await {
+        let picture = match media::read(&client, &kept.1, INLINE_PICTURE_SIDE).await {
             Ok((_, picture)) => picture,
             Err(error) => {
                 eprintln!("Organization: a picture in a text was not read: {error}");
@@ -77,23 +82,24 @@ fn read(media_id: String) {
             }
         };
         let _ = slint::invoke_from_event_loop(move || {
-            if workspace == workspace::mark() {
-                landed(&media_id, picture);
+            // Somebody else may not read what this member can.
+            if member == account::member_of(&kept.0) {
+                landed(&kept, picture);
             }
         });
     });
 }
 
-fn landed(media_id: &str, picture: Option<Pixels>) {
+fn landed(kept: &Kept, picture: Option<Pixels>) {
     let Some(window) = crate::window() else { return };
     let image = picture.map(Image::from_rgba8);
     KNOWN.with_borrow_mut(|known| match &image {
-        Some(image) => known.insert(media_id.to_owned(), Some(image.clone())),
+        Some(image) => known.insert(kept.clone(), Some(image.clone())),
         // It is asked for again when the text is drawn again.
-        None => known.remove(media_id),
+        None => known.remove(kept),
     });
-    for pictures in shown(&window) {
-        for (at, mut picture) in pictures.iter().enumerate().filter(|(_, picture)| picture.url == media_id) {
+    for (_, pictures) in shown(&window).into_iter().filter(|(org, _)| *org == kept.0) {
+        for (at, mut picture) in pictures.iter().enumerate().filter(|(_, picture)| picture.url == kept.1) {
             picture.loaded = image.is_some();
             picture.failed = image.is_none();
             picture.image = image.clone().unwrap_or_default();
@@ -102,24 +108,27 @@ fn landed(media_id: &str, picture: Option<Pixels>) {
     }
 }
 
-/// The picture rows of the texts on screen. An earlier version somebody went
-/// back to in the side panel hides the newest one, and that is one of them.
-fn shown(window: &AppWindow) -> Vec<ModelRc<MessageImage>> {
-    let mut texts = vec![window.global::<OrgBridge>().get_selected_artifact_blocks()];
-    if artifacts::on_panel(window).is_some() {
-        texts.push(window.global::<ArtifactPanelBridge>().get_blocks());
-        texts.push(window.global::<ReportBridge>().get_blocks());
+/// The picture rows of the texts on screen, and whose they are. An earlier
+/// version somebody went back to in the side panel hides the newest one, and
+/// that is one of them.
+fn shown(window: &AppWindow) -> Vec<(OrgKey, ModelRc<MessageImage>)> {
+    let page = STATE.with_borrow(|st| st.orgs.active.key());
+    let mut texts = vec![(page, window.global::<OrgBridge>().get_selected_artifact_blocks())];
+    if let Some(org) = document_org(window) {
+        texts.push((org.clone(), window.global::<ArtifactPanelBridge>().get_blocks()));
+        texts.push((org, window.global::<ReportBridge>().get_blocks()));
     }
-    let blocks = texts.iter().flat_map(|text| text.iter());
-    blocks.filter(|block| block.kind == "images").map(|block| block.images).collect()
+    let blocks = texts.iter().flat_map(|(org, text)| text.iter().map(move |block| (org, block)));
+    blocks.filter(|(_, block)| block.kind == "images").map(|(org, block)| (org.clone(), block.images)).collect()
 }
 
 /// Lets go of the pictures of texts that are not on screen any more.
 fn keep_shown() {
     let Some(window) = crate::window() else { return };
     let rows = shown(&window);
-    let shown: HashSet<_> = rows.iter().flat_map(|pictures| pictures.iter()).map(|picture| picture.url.to_string()).collect();
-    KNOWN.with_borrow_mut(|known| known.retain(|id, image| image.is_none() || shown.contains(id)));
+    let shown: HashSet<Kept> =
+        rows.iter().flat_map(|(org, pictures)| pictures.iter().map(move |picture| (org.clone(), picture.url.to_string()))).collect();
+    KNOWN.with_borrow_mut(|known| known.retain(|kept, image| image.is_none() || shown.contains(kept)));
 }
 
 #[cfg(test)]
@@ -130,7 +139,8 @@ mod tests {
     fn a_text_keeps_its_words_around_the_pictures_it_names() {
         let text = "# Plans\n\nBefore\n![Floor](/v1/media/a)\n\nAfter\n\n\
             ```clarp-gallery\n![One](/v1/media/b)\n![Two](/v1/media/a)\n```\n\n```\n![Code](/v1/media/c)\n```";
-        let drawn = document_blocks(&clarp_engine::blocks::blocks(text));
+        let org = OrgKey::new("org-alpha", "https://alpha.example.test");
+        let drawn = document_blocks(&org, &clarp_engine::blocks::blocks(text));
         let words = |block: &MessageBlock| match block.images.row_data(0) {
             Some(picture) => format!("{} {}", picture.alt, picture.url),
             None => block.text.to_string(),

@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{DirectFrom, DirectMessage, DirectPage, RoomId};
+use clarp_core::org_client::{
+    AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, RoomId, SeatHistory, SeatState,
+};
 use clarp_core::people::{Outgoing, Talk};
 use clarp_core::presentation::PresentedRow;
 use clarp_presenter::people::{Beside, WRITTEN, rows};
@@ -38,7 +40,40 @@ fn talk(messages: impl IntoIterator<Item = DirectMessage>, more: bool) -> Talk {
 }
 
 fn bob() -> Beside<'static> {
-    Beside { name: "bob", new_device_ms: None }
+    Beside { name: "bob", chat: None }
+}
+
+fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
+    DirectChat {
+        room: RoomId::new("room_alice_bob").unwrap(),
+        peer: DirectPeer { user: user("bob"), name: "bob".into(), active: true, picture: None },
+        last: None,
+        last_read_seq: 0,
+        unread: 0,
+        writable: true,
+        stopped: false,
+        settings: DirectSettings::default(),
+        seats,
+        active_call: None,
+        new_device_ms,
+        last_activity_ms: THEN,
+    }
+}
+
+/// alice's agent, which came at `since_ms` and sees nothing up to `unread`.
+fn agent(id: &str, history: SeatHistory, since_ms: i64, unread: i64) -> AgentSeat {
+    AgentSeat {
+        id: id.into(),
+        owner: user("alice"),
+        owner_name: "alice".into(),
+        host_id: "hst_alice".into(),
+        host_managed: false,
+        agent: "agent-alice".into(),
+        history,
+        state: SeatState::Active,
+        since_ms,
+        unread,
+    }
 }
 
 fn shown(talk: &Talk, beside: Beside<'_>) -> Vec<Arc<PresentedRow>> {
@@ -117,7 +152,7 @@ fn a_message_on_its_way_is_a_row_like_any_other() {
 fn a_new_device_is_told_of_where_it_began() {
     let talk = talk([said(1, "bob", "One"), said(2, "bob", "Two"), said(3, "alice", "Three")], false);
     let at = |ms: i64| {
-        let rows = shown(&talk, Beside { new_device_ms: Some(ms), ..bob() });
+        let rows = shown(&talk, Beside { chat: Some(&chat(Some(ms), Vec::new())), ..bob() });
         let line = rows.iter().position(|row| row.message.role == "system").expect("the line is there");
         assert_eq!(rows[line].body, "bob is using a new device that no earlier device confirmed.");
         assert_eq!(rows[line].message.kind, WRITTEN, "a name is not read as Markdown either");
@@ -134,8 +169,44 @@ fn a_new_device_is_told_of_where_it_began() {
 #[test]
 fn a_new_device_before_what_is_read_here_waits_for_the_older_messages() {
     let talk = talk([said(5, "bob", "Five")], true);
-    let rows = shown(&talk, Beside { new_device_ms: Some(THEN), ..bob() });
+    let rows = shown(&talk, Beside { chat: Some(&chat(Some(THEN), vec![agent("seat_1", SeatHistory::New, THEN, 4)])), ..bob() });
     assert_eq!(bodies(&rows), ["Five"]);
+}
+
+/// Both people see from where on an agent reads, in the chat itself. The
+/// numbers of the messages have holes: other chats have the ones between.
+#[test]
+fn an_agent_is_told_of_where_it_began_to_read() {
+    let talk = talk([said(4, "bob", "One"), said(9, "bob", "Two"), said(12, "alice", "Three")], false);
+    let at = |seat: AgentSeat| {
+        let rows = shown(&talk, Beside { chat: Some(&chat(None, vec![seat])), ..bob() });
+        assert_eq!(rows.len(), 4);
+        let times: Vec<_> = rows.iter().map(|row| row.message.timestamp.clone()).collect();
+        assert!(times.is_sorted(), "it opens no day of its own: {times:?}");
+        let line = rows.iter().position(|row| row.message.role == "system").expect("the line is there");
+        assert_eq!(rows[line].message.kind, WRITTEN);
+        (line, rows[line].body.clone())
+    };
+    let new = "alice’s agent “agent-alice” joined and reads new messages only.";
+    for (unread, place) in [(3, 0), (4, 1), (9, 2), (11, 2), (12, 3)] {
+        assert_eq!(at(agent("seat_1", SeatHistory::New, THEN, unread)), (place, new.to_owned()), "after {unread}");
+    }
+    let (place, words) = at(agent("seat_1", SeatHistory::All, THEN + 9 * 60_000 + 1, 0));
+    assert_eq!((place, words.as_str()), (2, "alice’s agent “agent-alice” joined and reads all messages."));
+}
+
+/// Neither an agent that only asks nor one that was taken out reads here.
+#[test]
+fn only_agents_that_are_in_the_chat_have_a_line() {
+    let talk = talk([said(1, "bob", "One"), said(2, "bob", "Two")], false);
+    let seat = |id: &str, state, unread| AgentSeat { state, ..agent(id, SeatHistory::New, THEN, unread) };
+    let seats = vec![
+        seat("seat_1", SeatState::Requested, 1), seat("seat_2", SeatState::Removed, 1), seat("seat_3", SeatState::Active, 2),
+        seat("seat_4", SeatState::Active, 1), seat("seat_5", SeatState::Active, 1),
+    ];
+    let rows = shown(&talk, Beside { chat: Some(&chat(Some(THEN + 90_000), seats)), ..bob() });
+    let names: Vec<_> = rows.iter().map(|row| row.message.id.as_str()).collect();
+    assert_eq!(names, ["msg_1", "new-device-2026-01-01T00:01:30.000Z", "agent-seat_4", "agent-seat_5", "msg_2", "agent-seat_3"]);
 }
 
 /// A row that stays the same is not built again, so it must have one name
@@ -143,7 +214,7 @@ fn a_new_device_before_what_is_read_here_waits_for_the_older_messages() {
 #[test]
 fn rows_have_a_name_each_and_point_at_their_message() {
     let talk = talk([said(1, "bob", "One"), said(2, "alice", "Two")], false);
-    let rows = shown(&talk, Beside { new_device_ms: Some(THEN + 90_000), ..bob() });
+    let rows = shown(&talk, Beside { chat: Some(&chat(Some(THEN + 90_000), Vec::new())), ..bob() });
     let names: Vec<_> = rows.iter().map(|row| row.message.id.as_str()).collect();
     assert_eq!(names, ["msg_1", "new-device-2026-01-01T00:01:30.000Z", "msg_2"]);
     assert_eq!((rows[0].source_row, rows[2].source_row), (0, 1));

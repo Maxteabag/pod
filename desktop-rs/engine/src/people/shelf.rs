@@ -84,6 +84,21 @@ impl People {
         for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
             self.read_shelf(at, &user);
         }
+        self.read_opened(at, &change.artifact_id);
+    }
+
+    /// This person may not read it any more: every chat it came with says so.
+    pub(super) fn off_the_shelves(&mut self, at: usize, id: &str) {
+        let mut concerned = Vec::new();
+        for (user, open) in &mut self.orgs[at].talks {
+            if open.shelf.known.remove(id).is_some() {
+                open.shelf.gone.insert(id.to_owned());
+                concerned.push(user.clone());
+            }
+        }
+        for user in concerned {
+            self.shelf_changed(at, &user);
+        }
     }
 
     fn read_shelf(&mut self, at: usize, user: &UserId) {

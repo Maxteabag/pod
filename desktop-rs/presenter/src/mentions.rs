@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use clarp_core::json;
 use clarp_core::loaded_skills::LoadedSkill;
 use clarp_core::mention::{self, Active, Candidate};
+use clarp_core::org_client::DirectChat;
 use clarp_core::settings::Settings;
 use clarp_core::tr;
 use serde_json::Value;
@@ -80,9 +81,22 @@ pub fn candidates(port: &dyn MentionDataPort) -> Vec<Candidate> {
             session: a.session.clone(),
             name: clarp_core::protocol::display_name(a).to_owned(),
             activity: a.last_activity,
+            note: String::new(),
         })
         .filter(|c| !c.name.is_empty())
         .collect()
+}
+
+/// The agents a draft to a teammate may name: the ones in the chat.
+pub fn seated(chat: &DirectChat) -> Vec<Candidate> {
+    let named = chat.agents().map(|seat| Candidate {
+        session: seat.id.clone(),
+        name: seat.agent.clone(),
+        activity: 0,
+        // i18n: list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
+        note: tr!("{}’s agent", seat.owner_name),
+    });
+    named.collect()
 }
 
 /// The agent `text` sends to from `session`'s composer, when it names
@@ -178,7 +192,7 @@ pub fn compute_open(
                     .map(|c| Entry {
                         id: c.session,
                         name: c.name,
-                        detail: String::new(),
+                        detail: c.note,
                         prefix: "@",
                         badge: String::new(),
                     })

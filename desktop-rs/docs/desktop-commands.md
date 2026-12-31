@@ -29,11 +29,16 @@ Use `audio.status` for the current playback object in the receipt result. The sa
 
 Device state lists the organizations the member joined under `organizations`:
 `org_id`, `origin`, `name`, `user_id`, `role`, `active`, `signed_in`, `unseen`
-(how many rooms and artifacts there have something new) and `color`. While the
-Organization page is open, `organization_page` has its `tab`, the open
+(how many rooms and artifacts there have something new), `color` and `profile`:
+the member's own `name` and `bio` there, whether they are being saved
+(`saving`), and the `error` of the last try. While the Organization page is open, `organization_page` has its `tab`, the open
 `artifact` with its `revision`, and the `status` or `error` line it shows.
 Neither holds a token or an invitation code. A computer that an organization
 manages is told of that organization only.
+
+Of other people the state says nothing. A chat with a teammate is an empty
+`active_chat` and an empty `session` in `panes`, and what is written there is
+left out of `ui.composer_text`.
 
 - `org.switch` with `org_id` shows another organization. Two servers can use the
   same ID; `origin`, as the state gives it, tells them apart.
@@ -45,6 +50,21 @@ manages is told of that organization only.
   has to be on screen, so that nothing goes to another one by mistake: open
   the `organization` route and use `org.switch` first. The receipt means that it
   was sent; `organization_page` says how it went.
+- `org.account.open` opens the member's own page with their picture, name and
+  organizations. `ui.dialog` is `account` while it is open.
+- `org.profile.set` with `org_id` and `name`, `bio` or both changes what the
+  member is called in that organization. An empty `bio` clears it. The receipt
+  means that it was asked for; `profile` in `organizations` says how it went.
+- `org.dm.open` with `org_id` and `user_id` shows the chat with a teammate. They
+  hear nothing of it.
+- `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
+  text in its composer, below what is written there. It never sends.
+
+Only the person at this computer writes to a teammate, starts a dictation to
+one, invites an agent or lets it answer again, answers an agent that asks to
+join, allows a new device and leaves an organization. The callbacks behind those
+buttons are in the catalog like all others. A command that reaches one, also by a
+key or a click it sends, fails and says that only the person can do that.
 
 ## Uploads
 

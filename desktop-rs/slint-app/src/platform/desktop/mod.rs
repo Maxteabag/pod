@@ -16,6 +16,8 @@
 
 mod caret;
 mod drop;
+#[cfg(feature = "e2e")]
+pub(crate) use drop::dropped;
 mod login;
 mod notifications;
 mod scale;

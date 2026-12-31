@@ -19,7 +19,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use clarp_core::chat_key::Session;
+use clarp_core::chat_key::ChatKey;
 use clarp_core::mention::{self, Candidate};
 use clarp_core::tr;
 use clarp_engine::Engine;
@@ -70,6 +70,22 @@ thread_local! {
 /// The agents a draft may name: the roster's, by name.
 pub fn candidates(engine: &Engine) -> Vec<Candidate> {
     presenter::candidates(engine)
+}
+
+/// The teammate this pane's composer writes to: nobody while a new chat with
+/// an agent is begun in it.
+fn teammate(app: &App, pane: &str) -> Option<ChatKey> {
+    let begins = crate::launch_view::is_instant_open() && app.active_id() == pane;
+    app.chat_of(pane).filter(|chat| chat.is_teammate() && !begins)
+}
+
+/// The agent another chat's draft goes to. What is written to a teammate goes
+/// to the teammate, whoever it names.
+fn routed(all: &[Candidate], pane: &PaneState) -> Option<Candidate> {
+    if pane.content.chat().is_some_and(ChatKey::is_teammate) {
+        return None;
+    }
+    route(all, &pane.session, &pane.draft)
 }
 
 /// What `session`'s agent can be told to run: its Host's own list, or the
@@ -139,7 +155,7 @@ pub fn apply(app: &App, pane: &PaneState, view: &mut PaneView) {
     if !pane.draft.contains('@') {
         view.route = SharedString::new();
     } else if let Ok(engine) = app.engine.try_borrow() {
-        view.route = route(&candidates(&engine), &pane.session, &pane.draft)
+        view.route = routed(&candidates(&engine), pane)
             .map(|c| SharedString::from(c.name))
             .unwrap_or_default();
     }
@@ -182,10 +198,15 @@ pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
         }
     }
 
-    let all_agents = candidates(&app.engine.borrow());
+    // A teammate runs no skills, and only the agents in the chat hear of it.
+    let teammate = teammate(app, pane);
+    let all_agents = match &teammate {
+        Some(chat) => app.people.borrow().person(chat).and_then(|person| person.chat.map(presenter::seated)).unwrap_or_default(),
+        None => candidates(&app.engine.borrow()),
+    };
     let all_skills = match &skill_active {
-        Some(active) => skills_for(app, &app.session_of(pane), active.query.is_empty()),
-        None => Vec::new(),
+        Some(active) if teammate.is_none() => skills_for(app, &app.session_of(pane), active.query.is_empty()),
+        _ => Vec::new(),
     };
     WAITING.set((skill_active.is_some() && all_skills.is_empty()).then(|| (pane.to_owned(), text.to_owned(), cursor)));
 
@@ -199,10 +220,7 @@ pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
                 )
             })
         };
-        let before = (
-            shown(&pane.mention),
-            route(&all_agents, &pane.session, &pane.draft),
-        );
+        let before = (shown(&pane.mention), routed(&all_agents, pane));
         if pane.draft != text {
             pane.draft.clear();
             pane.draft.push_str(text);
@@ -217,10 +235,7 @@ pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
         );
         pane.mention = next_open;
         pane.mention_dismissed = next_dismissed;
-        before != (
-            shown(&pane.mention),
-            route(&all_agents, &pane.session, &pane.draft),
-        )
+        before != (shown(&pane.mention), routed(&all_agents, pane))
     });
 }
 
@@ -504,36 +519,32 @@ pub fn attach_folder(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
 /// Tries clipboard image paste first; if no image is on the clipboard, captures
 /// a screenshot off the UI thread and attaches it cleanly.
 pub fn capture_or_paste(app: &Rc<App>, pane_id: &str) {
-    let session = app.session_of(pane_id);
-    if session.is_empty() {
-        return;
-    }
+    let Some(chat) = app.chat_of(pane_id) else { return };
     use crate::platform::clipboard::{self, Contents, Request};
     let pane = pane_id.to_owned();
     clipboard::read(Request::Image, move |contents| {
-        let Some(app) = crate::app() else { return };
-        if app.session_of(&pane) != session {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+        if app.chat_of(&pane).as_ref() != Some(&chat) {
             return;
         }
         if let Contents::Image(png) = contents {
-            clipboard::attach_image(&mut app.engine.borrow_mut(), &session, png);
-            pump_now(&app);
+            app.attach_picture(&window, Some(&chat), png);
         } else {
-            capture_screenshot(session.to_string());
+            capture_screenshot(chat);
         }
     });
 }
 
-fn capture_screenshot(target_session: String) {
+fn capture_screenshot(chat: ChatKey) {
     let spawned = std::thread::Builder::new()
         .name("capture-screenshot".into())
         .spawn(move || {
             let out_path = crate::quick_summon::screenshot_output_path(false).unwrap_or_default();
             let ok = !out_path.as_os_str().is_empty() && capture_screen_to(&out_path);
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(app) = crate::app() {
+                if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
                     if ok && out_path.is_file() {
-                        app.engine.borrow_mut().attach_file(&Session::new(&target_session), &out_path);
+                        app.attach_files(&window, &chat, vec![out_path]);
                     } else {
                         // i18n: composer "+" menu notice when clipboard holds no image and no screen capture tool succeeded
                         app.engine.borrow_mut().report_error(&tr!(

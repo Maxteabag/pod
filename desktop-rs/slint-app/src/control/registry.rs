@@ -134,6 +134,10 @@ commands! {
     OrgSwitch "org.switch" "org_id,origin?";
     OrgJoin "org.join" "link";
     OrgShareArtifact "org.share_artifact" "org_id,title,content,summary?,content_type?,scope?,origin?";
+    OrgAccount "org.account.open" "";
+    OrgProfile "org.profile.set" "org_id,name?,bio?,origin?";
+    OrgDirectOpen "org.dm.open" "org_id,user_id,origin?";
+    OrgDirectSend "org.dm.send" "org_id,user_id,text,origin?";
 }
 
 pub(super) fn legacy_ids() -> Vec<&'static str> {
@@ -238,6 +242,10 @@ fn description(id: &str) -> String {
         "org.switch" => "Show another organization the member belongs to. State lists them as organizations. The origin tells two with the same ID apart.".into(),
         "org.join" => "Fill in an invitation link on the Organization page. The member sees where it leads and joins there.".into(),
         "org.share_artifact" => "Share a document with the organization on screen. Scope is org (default), private or group:<slug>. The outcome is in organization_page.".into(),
+        "org.account.open" => "Open the member's own page: their picture, their name and their organizations.".into(),
+        "org.profile.set" => "Change what the member is called in one organization, or the few words about them. The outcome is in the profile of that organization in organizations.".into(),
+        "org.dm.open" => "Show the chat with a teammate. The teammate hears nothing of it.".into(),
+        "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft: only the member sends it.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }
@@ -315,7 +323,7 @@ fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static s
             Some("start a call")
         }
         Account => Some("provider profiles unavailable on Desktop"),
-        OrgSwitch | OrgJoin | OrgShareArtifact
+        OrgSwitch | OrgJoin | OrgShareArtifact | OrgAccount | OrgProfile | OrgDirectOpen | OrgDirectSend
             if !crate::app().is_some_and(|app| app.features.borrow().is_command_allowed("organization")) =>
         {
             Some("organization unavailable")

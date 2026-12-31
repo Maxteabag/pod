@@ -27,6 +27,8 @@ mod focus;
 mod host_update;
 pub use host_update::{HostUpdateStart, HostUpdateStatus};
 mod media_range;
+mod own_host;
+pub use own_host::{HostRefusal, OwnHost};
 mod portrait_pressure;
 pub use media_range::{MediaRange, MediaReadError};
 pub use portrait_pressure::descriptor_exhausted;

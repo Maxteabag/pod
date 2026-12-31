@@ -248,6 +248,32 @@ fn a_choice_for_one_chat_holds_at_once_and_goes_back_when_it_is_refused() {
     assert!(desk.people.person(&bob).unwrap().problem.is_some(), "and says why");
 }
 
+/// The list can be older than a choice that was taken while it was on its way.
+#[test]
+fn a_late_list_takes_no_choice_back() {
+    let org = org("people-late-list", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.settle(Duration::from_millis(200));
+    let asked = || org.requests("GET", "/v1/dms").len();
+    let before = asked();
+    org.control("/__control/hold", json!({"path": "/v1/dms"}));
+    say(&org, "bob", "One more");
+    desk.until("the list is on its way", |_| asked() > before);
+    desk.settle(Duration::from_millis(100));
+    desk.people.change(&bob, vec![DirectSetting::MutedUntil(Some(MUTED_FOR_GOOD))]);
+    desk.until("the choice is taken", |_| org.requests("PATCH", "/v1/rooms/room_alice_bob/settings").len() == 1);
+    desk.settle(Duration::from_millis(200));
+    org.control("/__control/release", json!({"path": "/v1/dms"}));
+    let mut quiet = true;
+    desk.until("the late list, and one after it", |people| {
+        quiet &= people.chats()[0].muted;
+        asked() > before + 1
+    });
+    assert!(quiet, "the chat was loud again for a moment");
+}
+
 #[test]
 fn something_new_is_told_once_and_ones_own_words_are_not() {
     let org = org("people-notify", &[]);
@@ -293,6 +319,26 @@ fn an_agent_that_was_invited_never_speaks_as_a_person() {
     desk.until("it is stopped", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| chat.stopped));
     desk.people.stop(&bob, false);
     desk.until("it goes on", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| !chat.stopped));
+}
+
+/// An agent in the chat answers what names it, and nothing else.
+#[test]
+fn a_message_that_names_an_agent_is_addressed_to_it() {
+    let org = org("people-mention", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    org.control("/__control/seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice"}));
+    org.control("/__control/seat", json!({"with": "bob", "owner": "alice", "agent": "agent-late", "state": "requested"}));
+    desk.until("both seats", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| chat.seats.len() == 2));
+    for text in ["@Agent-Alice, have a look at @agent-late", "agent-alice was right", "@carol is not here"] {
+        desk.people.send(&bob, text, Vec::new());
+    }
+    desk.until("all three", |people| rows(people, &bob).len() == 4 && rows(people, &bob).iter().all(|row| !row.pending));
+    let state = org.control_json("/__control/state", json!({}));
+    let sent = state["rooms"]["room_alice_bob"]["messages"].as_array().unwrap();
+    let addressed: Vec<_> = sent[1..].iter().map(|row| row["mentions"].clone()).collect();
+    assert_eq!(addressed, [json!(["@agent-alice"]), json!([]), json!([])]);
 }
 
 #[test]

@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat};
-use clarp_core::people::Talk;
+use clarp_core::org_client::{AgentSeat, DirectChat, SeatHistory};
+use clarp_core::people::{Talk, agents_name};
 use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
 use clarp_core::tr;
@@ -21,8 +22,9 @@ pub const WRITTEN: &str = "written";
 pub struct Beside<'a> {
     /// The teammate's name.
     pub name: &'a str,
-    /// Since when they use a device that none of their others confirmed.
-    pub new_device_ms: Option<i64>,
+    /// Who else reads the chat, and since when. None before one of the two
+    /// said something.
+    pub chat: Option<&'a DirectChat>,
 }
 
 /// `title` names an artifact of the organization, if its name is known.
@@ -51,14 +53,45 @@ pub fn rows<'a>(talk: &Talk, beside: &Beside<'_>, title: impl Fn(&str) -> Option
             present(at, message)
         })
         .collect();
-    if let Some(since) = beside.new_device_ms.map(iso) {
-        let at = rows.iter().position(|row| row.message.timestamp >= since).unwrap_or(rows.len());
-        // Where it belongs is above what is read here.
-        if !rows.is_empty() && (at > 0 || !conversation.has_more()) {
-            rows.insert(at, present(at, new_device_line(beside.name, since)));
-        }
+    let mut lines = beside.chat.map(|chat| lines(&rows, beside.name, chat)).unwrap_or_default();
+    // Where one belongs can be above what is read here.
+    lines.retain(|(at, _)| !rows.is_empty() && (*at > 0 || !conversation.has_more()));
+    lines.sort_by_key(|(at, _)| *at);
+    for (at, line) in lines.into_iter().rev() {
+        rows.insert(at, present(at, line));
     }
     rows
+}
+
+/// What is said between the messages, each with the row it stands before.
+fn lines(rows: &[Arc<PresentedRow>], name: &str, chat: &DirectChat) -> Vec<(usize, Message)> {
+    let since = |time: &str| rows.iter().position(|row| row.message.timestamp.as_str() >= time).unwrap_or(rows.len());
+    let device = chat.new_device_ms.map(iso).map(|time| (since(&time), line(format!("new-device-{time}"), new_device(name), time)));
+    let agents = chat.agents().map(|seat| {
+        let time = iso(seat.since_ms);
+        let at = match seat.history {
+            SeatHistory::All => since(&time),
+            // Between what it can't read and what it can.
+            SeatHistory::New => rows.iter().rposition(|row| row.message.revision > 0 && row.message.revision <= seat.unread).map_or(0, |at| at + 1),
+        };
+        // It may have asked long before it was let in.
+        let after = at.checked_sub(1).map(|before| &rows[before].message.timestamp);
+        let time = after.filter(|after| **after > time).cloned().unwrap_or(time);
+        let time = rows.get(at).map(|row| &row.message.timestamp).filter(|next| **next < time).cloned().unwrap_or(time);
+        (at, line(format!("agent-{}", seat.id), joined(seat), time))
+    });
+    device.into_iter().chain(agents).collect()
+}
+
+/// Said where an agent began to read.
+fn joined(seat: &AgentSeat) -> String {
+    let name = agents_name(&seat.owner_name, &seat.agent);
+    match seat.history {
+        // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+        SeatHistory::New => tr!("{} joined and reads new messages only.", name),
+        // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
+        SeatHistory::All => tr!("{} joined and reads all messages.", name),
+    }
 }
 
 /// Said where somebody signed in as the teammate and none of their devices
@@ -68,15 +101,14 @@ pub(super) fn new_device(name: &str) -> String {
     tr!("{} is using a new device that no earlier device confirmed.", name)
 }
 
-fn new_device_line(name: &str, since: String) -> Message {
-    let text = new_device(name);
+fn line(id: String, text: String, timestamp: String) -> Message {
     Message {
-        id: format!("new-device-{since}"),
+        id,
         role: "system".into(),
         kind: WRITTEN.into(),
         display_text: text.clone(),
         text,
-        timestamp: since,
+        timestamp,
         ..Message::default()
     }
 }

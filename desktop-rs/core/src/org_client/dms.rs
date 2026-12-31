@@ -67,6 +67,13 @@ pub struct DirectChat {
     pub last_activity_ms: i64,
 }
 
+impl DirectChat {
+    /// The agents that sit in it: they read along, and answer when asked.
+    pub fn agents(&self) -> impl Iterator<Item = &AgentSeat> {
+        self.seats.iter().filter(|seat| seat.state == SeatState::Active)
+    }
+}
+
 /// Without who it is with and what was said: this ends up in messages.
 impl fmt::Debug for DirectChat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -192,6 +199,9 @@ pub struct AgentSeat {
     pub agent: String,
     pub history: SeatHistory,
     pub state: SeatState,
+    pub since_ms: i64,
+    /// The last message that it does not see.
+    pub unread: i64,
 }
 
 impl fmt::Debug for AgentSeat {
@@ -201,9 +211,10 @@ impl fmt::Debug for AgentSeat {
 }
 
 /// What an agent may read of a chat it was invited to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SeatHistory {
     /// What is written after it came.
+    #[default]
     New,
     /// Everything, also what the other person wrote before.
     All,
@@ -374,6 +385,8 @@ pub fn parse_seat(obj: &Object) -> Option<AgentSeat> {
             "removed" => SeatState::Removed,
             _ => SeatState::Unknown,
         },
+        since_ms: integer(obj, "created_at"),
+        unread: integer(obj, "from_seq"),
     })
 }
 
@@ -448,7 +461,7 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
         "agents": chat.seats.iter().map(|seat| json!({
             "seat_id": seat.id, "owner_user_id": seat.owner.wire(), "owner_display_name": seat.owner_name,
             "host_id": seat.host_id, "host_managed": seat.host_managed, "agent_name": seat.agent,
-            "history": seat.history.word(),
+            "history": seat.history.word(), "created_at": seat.since_ms, "from_seq": seat.unread,
             "state": match seat.state {
                 SeatState::Requested => "requested",
                 SeatState::Active => "active",
@@ -477,6 +490,18 @@ fn settings_body(changes: &[DirectSetting]) -> Object {
     body
 }
 
+/// A message to be posted.
+#[derive(Clone, Copy)]
+pub struct DirectPost<'a> {
+    pub body: &'a str,
+    /// The names of the agents it is for. No other agent answers it.
+    pub agents: &'a [String],
+    pub artifacts: &'a [String],
+    /// Makes sending it again harmless: the server answers with the message
+    /// it already has.
+    pub client_id: &'a str,
+}
+
 impl OrgApiBuilder {
     pub fn direct_chats(&self) -> OrgApiRequest {
         self.get(self.endpoint("/v1/dms"))
@@ -496,14 +521,16 @@ impl OrgApiBuilder {
         self.get(self.endpoint_with_query(&room.path("/history"), &[place, ("limit", some(limit))]))
     }
 
-    /// `client_message_id` makes sending it again harmless: the server answers
-    /// with the message it already has.
-    pub fn post_direct(&self, room: &RoomId, body: &str, artifacts: &[String], client_message_id: &str) -> OrgApiRequest {
+    pub fn post_direct(&self, room: &RoomId, post: &DirectPost<'_>) -> OrgApiRequest {
         let mut message = Map::new();
-        message.insert("body".into(), json!(body));
-        message.insert("client_message_id".into(), json!(client_message_id));
-        if !artifacts.is_empty() {
-            message.insert("artifacts".into(), json!(artifacts));
+        message.insert("body".into(), json!(post.body));
+        message.insert("client_message_id".into(), json!(post.client_id));
+        if !post.agents.is_empty() {
+            let mentions: Vec<String> = post.agents.iter().map(|name| format!("@{name}")).collect();
+            message.insert("mentions".into(), json!(mentions));
+        }
+        if !post.artifacts.is_empty() {
+            message.insert("artifacts".into(), json!(post.artifacts));
         }
         self.send("POST", &room.path("/messages"), Some(Value::Object(message)))
     }

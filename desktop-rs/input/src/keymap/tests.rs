@@ -433,6 +433,31 @@ fn ctrl_i_opens_the_profile_and_the_profile_has_its_keys() {
     assert_eq!(action_for("composer", "Ctrl+I", &gone, all()), None);
 }
 
+/// A person has no model, terminal, queue or processes. The rest of a chat
+/// is the same, with the same keys.
+#[test]
+fn a_chat_with_a_person_has_every_key_of_a_chat_but_those_about_an_agent() {
+    let none = Overrides::new();
+    let agent = Facts { agent: true, ..Facts::default() };
+    let person = Facts { teammate: true, ..Facts::default() };
+    let missing = |state: &str| {
+        let there = |facts| resolve(state, &none, Some(facts)).into_iter().map(|b| (b.action, b.keys)).collect::<Vec<_>>();
+        let (agents, persons) = (there(agent), there(person));
+        assert!(persons.iter().all(|key| agents.contains(key)), "{state}: {persons:?}");
+        let mut missing: Vec<_> = agents.iter().filter(|key| !persons.contains(key)).map(|(action, _)| *action).collect();
+        missing.sort_unstable();
+        missing
+    };
+    let everywhere = ["agent-processes", "agent-terminal", "auto-assign-agent", "loaded-skills", "manage-queue", "model-picker", "release-agent"];
+    let in_the_chat = ["agent-processes", "agent-terminal", "auto-assign-agent", "chat-view", "fork-message", "loaded-skills", "manage-queue", "model-picker", "release-agent", "show-work"];
+    let in_the_composer = ["agent-processes", "agent-terminal", "auto-assign-agent", "loaded-skills", "manage-queue", "model-picker", "release-agent"];
+    assert_eq!(missing("sidebar"), everywhere);
+    assert_eq!(missing("pane"), in_the_chat);
+    assert_eq!(missing("composer"), in_the_composer);
+    let named = |facts| hints("pane", &none, facts).into_iter().find(|b| b.action == "agent-profile").map(|b| b.label);
+    assert_eq!((named(agent).as_deref(), named(person).as_deref()), (Some("Agent profile"), Some("Profile")));
+}
+
 #[test]
 fn normalize_chord_handles_control_chars_empty_and_multi_char_text() {
     assert_eq!(normalize_chord(KeyInput::Text(""), false, false, false), None);

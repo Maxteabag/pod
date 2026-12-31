@@ -29,6 +29,7 @@ pub use enterprise::*;
 pub use events::*;
 pub use failure::OrgFailure;
 pub use http::OrgApiBuilder;
+pub(crate) use http::encode_segment;
 pub use members::*;
 pub(crate) use members::picture_link;
 pub use models::*;

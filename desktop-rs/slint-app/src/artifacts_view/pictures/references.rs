@@ -1,13 +1,15 @@
 use super::*;
 
 /// The chat Host's media path, from a native reference or same-origin URL.
+/// None in a chat that is on no Host: nobody is asked for what it names.
 pub(super) fn media_path(reference: &str, host: Option<&str>) -> Option<String> {
+    let host = host?;
     let reference = reference.split('#').next()?;
     if let Some(asset) = clarp_core::media::media_asset_id(reference) {
         return Some(format!("/media/{asset}"));
     }
     let relative = reference.starts_with("/media/") || reference.starts_with("media/");
-    let base = clarp_core::endpoint::normalize_base(url::Url::parse(host?).ok()?);
+    let base = clarp_core::endpoint::normalize_base(url::Url::parse(host).ok()?);
     let url = if relative {
         clarp_core::endpoint::resolve(&base, reference)?
     } else {

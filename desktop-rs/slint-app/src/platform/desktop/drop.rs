@@ -4,11 +4,10 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use clarp_core::chat_key::ChatKey;
 use slint::winit_030::winit::event::WindowEvent;
 
 use super::later;
-use crate::{account_view, people_view};
+use crate::account_view;
 
 thread_local! {
     /// There is an event for each file of a drop. They are taken together.
@@ -41,7 +40,11 @@ fn hover(over: bool) {
 }
 
 fn take() {
-    let files = DROPPED.take();
+    dropped(DROPPED.take());
+}
+
+/// Takes in the files of one drop.
+pub(crate) fn dropped(files: Vec<PathBuf>) {
     crate::with_window(|app, window| {
         if account_view::is_open(app) {
             return account_view::dropped(window, files);
@@ -50,15 +53,8 @@ fn take() {
         if !crate::app::events::chats_in_front(app, window) {
             return;
         }
-        match crate::control::composer_chat(app) {
-            Some(chat @ ChatKey::Teammate { .. }) => people_view::attach(app, window, &chat, files),
-            Some(ChatKey::Agent(session)) => {
-                for path in files {
-                    app.engine.borrow_mut().attach_file(&session, &path);
-                }
-                crate::pump_now(app);
-            }
-            None => {}
+        if let Some(chat) = crate::control::composer_chat(app) {
+            app.attach_files(window, &chat, files);
         }
     });
 }

@@ -210,7 +210,7 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> copy-top: Math.max(0px, root.inset + (root.byline-line - root.action-size) / 2);
     property <bool> panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
     property <bool> work-action: root.message.author != "user" && root.message.work-key != "";
-    property <int> reply-actions: (root.has-icons ? 1 + (root.panel-actions ? 2 : 0) : 0)
+    property <int> reply-actions: (root.has-icons ? 1 + (!root.panel-actions ? 0 : root.message.no-saving ? 1 : 2) : 0)
         + (root.work-action ? 1 : 0);
     property <length> action-inset: Design.stroke + Grid.u1;
     // Leave clearance inside the bubble's curve even when its radius is larger than the pill's.

@@ -7,7 +7,7 @@ use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::time::Duration;
 
-use clarp_core::chat_key::Session;
+use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::i18n::{self, format};
 use clarp_engine::Change;
 use clarp_engine::host_down::{HostDownStatus, HostDownView};
@@ -287,11 +287,18 @@ pub fn wire(window: &AppWindow) {
             app.refresh(&[Change::Connection]);
         }
     });
-    bridge.bind_retry_conversation(|session| {
-        if let Some(app) = crate::app() {
-            app.engine.borrow_mut().refresh_session(&Session::new(&session));
-            crate::pump_now(&app);
-        }
+    bridge.bind_retry_conversation(|chat| {
+        crate::with_window(|app, window| match app.chat_named(&chat) {
+            Some(ChatKey::Agent(session)) => {
+                app.engine.borrow_mut().refresh_session(&session);
+                crate::pump_now(app);
+            }
+            Some(teammate) => {
+                app.people.borrow_mut().open(&teammate);
+                crate::people_view::settle(app, window);
+            }
+            None => {}
+        });
     });
     bridge.bind_try_again(|url| {
         if let Some(app) = crate::app() {

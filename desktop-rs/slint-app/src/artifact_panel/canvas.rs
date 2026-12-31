@@ -2,6 +2,7 @@
 
 use clarp_core::chat_key::ChatKey;
 use clarp_core::chat_key::Session;
+use clarp_core::org_client::OrgKey;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -329,14 +330,14 @@ pub(super) fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
     super::reader::sync(&bridge);
 }
 
-/// The text of a document as the panel draws it. A `shared` one is of an
-/// organization, and can name pictures that are kept there.
-pub(super) fn text_blocks(text: &str, html: bool, shared: bool) -> Vec<MessageBlock> {
+/// The text of a document as the panel draws it. One of an organization can
+/// name pictures that are kept there.
+pub(super) fn text_blocks(text: &str, html: bool, org: Option<&OrgKey>) -> Vec<MessageBlock> {
     let markdown: std::borrow::Cow<'_, str> =
         if html { crate::updates_view::html_markdown(text).into() } else { text.into() };
     let blocks = clarp_engine::blocks::blocks(&markdown);
-    crate::view::coalesce_plain_prose(if shared {
-        crate::org_view::document_blocks(&blocks)
+    crate::view::coalesce_plain_prose(if let Some(org) = org {
+        crate::org_view::document_blocks(org, &blocks)
     } else {
         blocks.iter().map(|b| crate::view::message_block(b, false)).collect()
     })
@@ -383,7 +384,7 @@ fn apply_canvas_text_to_view(window: &AppWindow, text: SharedString, html: bool,
             bridge.set_blocks(window.global::<crate::ReportBridge>().get_blocks());
             return;
         }
-        let blocks = text_blocks(&text, html, bridge.get_from_organization());
+        let blocks = text_blocks(&text, html, super::document_org(window).as_ref());
         bridge.set_blocks(slint::ModelRc::new(slint::VecModel::from(blocks)));
     } else if mode == "code" {
         let mut block = bridge.get_code_block();

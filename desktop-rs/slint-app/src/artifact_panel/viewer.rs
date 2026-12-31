@@ -649,7 +649,7 @@ pub fn show_block(
 pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &str) {
     let session = app.session_of(pane_id);
     if session.is_empty() {
-        return;
+        return crate::people_view::things::open_message(app, window, pane_id, message_id);
     }
     // If the message has an attached viewable artifact, open that directly.
     let attached = {

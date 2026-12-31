@@ -30,9 +30,12 @@ pub(super) struct Known {
     settings: DirectSettings,
     changing: Vec<(u64, Vec<DirectSetting>)>,
     changes: u64,
+    /// How many times the list had been asked for when a choice was taken. An
+    /// answer to one of those may be from before it.
+    settled: u64,
     /// The newest message the person was told of, or that was there before.
     told: i64,
-    problem: Option<String>,
+    pub problem: Option<String>,
 }
 
 /// A chat the window shows or has shown.
@@ -96,7 +99,7 @@ pub struct Person<'a> {
 impl Known {
     fn new(chat: DirectChat, since: u64) -> Self {
         let (settings, told) = (chat.settings, chat.last.as_ref().map_or(0, |last| last.seq));
-        Self { chat, since, settings, changing: Vec::new(), changes: 0, told, problem: None }
+        Self { chat, since, settings, changing: Vec::new(), changes: 0, settled: 0, told, problem: None }
     }
 
     pub fn saved(chat: DirectChat) -> Self {
@@ -111,12 +114,16 @@ impl Known {
         self.chat.settings = self.changing.iter().fold(self.settings, |settings, (_, changes)| settings.with(changes));
     }
 
-    /// Takes what the list says now. What was read or said here since is
-    /// newer than that. True when the organization has to be told how far the
-    /// chat was read.
-    fn follow(&mut self, listed: DirectChat) -> bool {
-        self.settings = listed.settings;
+    /// Takes what the list says that was asked for as number `asked`. What was
+    /// read, said or chosen here since is newer than that. True when the
+    /// organization has to be told how far the chat was read.
+    fn follow(&mut self, listed: DirectChat, asked: u64) -> bool {
         let before = std::mem::replace(&mut self.chat, listed);
+        if asked > self.settled {
+            self.settings = self.chat.settings;
+        } else {
+            (self.chat.stopped, self.chat.seats) = (before.stopped, before.seats);
+        }
         self.show_settings();
         if before.last.as_ref().map_or(0, |last| last.seq) > self.last_seq() {
             self.chat.last = before.last;
@@ -315,7 +322,7 @@ impl People {
             let my_name = org.my_name().to_owned();
             let told_before = org.chats.contains_key(&user);
             let known = org.chats.entry(user.clone()).or_insert_with(|| Known::new(chat.clone(), 0));
-            let mark = known.follow(chat);
+            let mark = known.follow(chat, number);
             if first {
                 known.told = known.last_seq();
             } else if !told_before {
@@ -724,13 +731,6 @@ impl People {
         });
     }
 
-    /// Invites an agent of one's own. What it may read is part of the question.
-    pub fn invite_agent(&mut self, chat: &ChatKey, host_id: String, agent: String, history: SeatHistory) {
-        self.with_room(chat, |people, at, user, room| {
-            people.ask_about(at, user, |client| async move { client.invite_agent(&room, &host_id, &agent, history).await }, seated);
-        });
-    }
-
     /// Answers one's own agent, which asks to join.
     pub fn answer_agent(&mut self, chat: &ChatKey, seat: String, yes: Option<SeatHistory>) {
         self.with_room(chat, |people, at, user, room| {
@@ -744,7 +744,7 @@ impl People {
         });
     }
 
-    fn with_room(&mut self, chat: &ChatKey, run: impl FnOnce(&mut Self, usize, &UserId, RoomId)) {
+    pub(super) fn with_room(&mut self, chat: &ChatKey, run: impl FnOnce(&mut Self, usize, &UserId, RoomId)) {
         let Some((at, user)) = self.find(chat) else { return };
         let Some(known) = self.orgs[at].chats.get_mut(&user) else { return };
         known.problem = None;
@@ -754,7 +754,7 @@ impl People {
 
     /// Asks for something about one chat. A refusal is said where it was
     /// asked for, and not by the list.
-    fn ask_about<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
+    pub(super) fn ask_about<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
         &mut self,
         at: usize,
         user: &UserId,
@@ -763,9 +763,11 @@ impl People {
     ) {
         let with = user.clone();
         let then = move |people: &mut Self, at: usize, answer: Result<T, OrgFailure>| {
-            let Some(known) = people.orgs[at].chats.get_mut(&with) else { return };
-            if let Err(failure) = take(known, answer) {
-                known.problem = Some(failure.sentence());
+            let org = &mut people.orgs[at];
+            let Some(known) = org.chats.get_mut(&with) else { return };
+            match take(known, answer) {
+                Ok(()) => known.settled = org.lists,
+                Err(failure) => known.problem = Some(failure.sentence()),
             }
             people.chat_changed(at, &with);
         };
@@ -783,7 +785,7 @@ impl People {
     }
 }
 
-fn seated(known: &mut Known, answer: Result<AgentSeat, OrgFailure>) -> Result<(), OrgFailure> {
+pub(super) fn seated(known: &mut Known, answer: Result<AgentSeat, OrgFailure>) -> Result<(), OrgFailure> {
     let seat = answer?;
     match known.chat.seats.iter_mut().find(|known| known.id == seat.id) {
         Some(known) => *known = seat,

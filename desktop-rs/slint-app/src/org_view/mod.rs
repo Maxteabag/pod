@@ -33,7 +33,8 @@ mod workspace;
 
 pub(crate) use credentials::finish as finish_saving;
 pub(crate) use members::begin as know_members;
-pub(crate) use switcher::mark;
+pub(crate) use artifacts::document as artifact_document;
+pub(crate) use switcher::{mark, tag_document};
 pub(crate) use pictures::document_blocks;
 pub use managed_host::add_managed_host_from_connection;
 
@@ -159,6 +160,13 @@ fn current_client() -> Option<(tokio::runtime::Handle, OrgHttpClient, OrgConnect
     let runtime = app.engine.borrow().runtime();
     let org = STATE.with_borrow(|st| st.orgs.active.clone());
     Some((runtime, renewal::client(&org), org))
+}
+
+/// The same for an organization that need not be on screen.
+fn client_of(key: &OrgKey) -> Option<(tokio::runtime::Handle, OrgHttpClient)> {
+    let runtime = crate::app()?.engine.borrow().runtime();
+    let org = STATE.with_borrow(|st| st.orgs.get(key).filter(|org| org.has_session()).cloned())?;
+    Some((runtime, renewal::client(&org)))
 }
 
 /// Goes to the address in the field. The organization that was on screen keeps
@@ -406,6 +414,9 @@ pub(crate) fn owns_panel(window: &AppWindow) -> bool {
 
 /// The document on the side panel was closed.
 pub(crate) fn document_closed(window: &AppWindow) {
+    if let Some(app) = crate::app() {
+        crate::people_view::things::document_closed(&app);
+    }
     live::sync(window);
 }
 

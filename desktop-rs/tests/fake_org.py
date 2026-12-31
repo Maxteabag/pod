@@ -155,16 +155,16 @@ class Org:
         return sum(row["seq"] > read and (row["from_user_id"] != own or bool(row["from_agent"]))
                    for row in room["messages"])
 
-    def post(self, room_id, user, body, agent=None, artifacts=(), client_id=None, reply_to=None):
+    def post(self, room_id, user, body, agent=None, artifacts=(), client_id=None, reply_to=None, mentions=(), at=None):
         room = self.rooms[room_id]
         if client_id and (user, client_id) in room["clients"]:
             return 200, room["clients"][user, client_id]
-        ts_ms = self.now()
+        ts_ms = self.now() if at is None else at
         # The numbers count through all rooms, so one chat's have holes.
         self.last_seq += 3
         row = dict(id=f"msg_{self.word}_{self.last_seq}", seq=self.last_seq, room_id=room_id,
                    from_user_id=self.uid(user), from_display_name=self.members[user]["display_name"], from_agent=agent,
-                   trust_tier="internal", body=body, mentions=[], reply_to=reply_to, hop_count=1 if agent else 0,
+                   trust_tier="internal", body=body, mentions=list(mentions), reply_to=reply_to, hop_count=1 if agent else 0,
                    artifacts=list(artifacts), ts_ms=ts_ms, org_signature="c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24=")
         room["messages"].append(row)
         if client_id:
@@ -202,7 +202,7 @@ class Org:
             device["kind"] = body.get("device_kind", device["kind"])
             return 200, dict(access_token=self.access, refresh_token=self.refresh, device_kind=device["kind"],
                              private_from_ms=device["private_from_ms"]), {}
-        if headers.get("Authorization") != f"Bearer {self.access}":
+        if headers.get("Authorization") != f"Bearer {self.access}" or "dev_desktop" not in self.devices:
             raise Refused(401, "unauthorized", "sign in again")
         me, device = self.me, self.devices["dev_desktop"]
         if path == "/v1/me":
@@ -214,6 +214,10 @@ class Org:
             return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
         if parts[:3] == ["v1", "me", "devices"]:
             return 200, self.device_route(method, parts[3:]), {}
+        if (method, parts[:2]) == ("DELETE", ["v1", "devices"]) and len(parts) == 3:
+            if self.devices.pop(parts[2], None) is None:
+                raise Refused(404, "device_not_found", "device not found")
+            return 200, dict(ok=True), {}
         if parts[:2] == ["v1", "members"]:
             return self.member_route(parts[2:], query)
         if parts[:2] == ["v1", "dms"]:
@@ -372,7 +376,7 @@ class Org:
                 if self.artifacts.get(artifact, {}).get("scope") != f"room:{room_id}":
                     raise Refused(400, "artifact_not_readable", "the other person cannot read this")
             status, row = self.post(room_id, me, body["body"], None, body.get("artifacts", []),
-                                    body.get("client_message_id"), body.get("reply_to"))
+                                    body.get("client_message_id"), body.get("reply_to"), body.get("mentions", []))
             return status, row, {}
         if (method, rest) == ("PUT", ["read"]):
             before = room["reads"].get(me, 0)
@@ -483,7 +487,10 @@ class Org:
                 user = ask["owner"]
             room_id = self.room_of(user, to, make=True) if "owner" not in ask else self.room_of(self.me, ask["with"])
             bodies = ask.get("bodies") or [ask.get("body", "hello")]
-            rows = [self.post(room_id, user, body, ask.get("agent"), ask.get("artifacts", ()))[1] for body in bodies]
+            # "ts_ms" is the time of the first, and "step_ms" what lies between two.
+            times = [ask["ts_ms"] + ask.get("step_ms", 0) * n if "ts_ms" in ask else None for n in range(len(bodies))]
+            rows = [self.post(room_id, user, body, ask.get("agent"), ask.get("artifacts", ()), at=at)[1]
+                    for body, at in zip(bodies, times)]
             return dict(room_id=room_id, messages=rows)
         if what == "read":
             room = self.rooms[self.room_of(self.me, ask["with"])]

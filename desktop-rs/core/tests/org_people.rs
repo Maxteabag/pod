@@ -4,7 +4,7 @@
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    AgentSeat, DirectChange, DirectFrom, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
+    AgentSeat, DirectChange, DirectFrom, DirectPost, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
     OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
     parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
     parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
@@ -109,9 +109,10 @@ fn every_request_is_one_the_server_knows() {
     same("history-tail", &api.direct_history(&room(), DirectFrom::Newest, 1));
     same("history-before", &api.direct_history(&room(), DirectFrom::Before(2), 50));
     same("history-after", &api.direct_history(&room(), DirectFrom::After(1), 50));
-    same("message-post", &api.post_direct(&room(), "Shall we ship on Friday?", &[], "example-1"));
+    let written = |body, client_id| DirectPost { body, agents: &[], artifacts: &[], client_id };
+    same("message-post", &api.post_direct(&room(), &written("Shall we ship on Friday?", "example-1")));
     let notes = ["art_notes".to_owned()];
-    same("message-with-file", &api.post_direct(&room(), "Here are the release notes", &notes, "example-2"));
+    same("message-with-file", &api.post_direct(&room(), &DirectPost { artifacts: &notes, ..written("Here are the release notes", "example-2") }));
     same("read", &api.mark_read(&room(), 1));
     let all = [
         DirectSetting::MutedUntil(Some(1_767_229_200_000)),
@@ -150,6 +151,26 @@ fn a_search_goes_back_page_by_page_in_one_chat_or_all() {
         asked(api().search_direct("a & b", Some(&room()), Some("before_9"), 20)),
         [pair("q", "a & b"), pair("room_id", "room_alice_bob"), pair("before", "before_9"), pair("limit", "20")],
     );
+}
+
+/// An agent answers only what is addressed to it.
+#[test]
+fn a_message_says_which_agents_it_is_for() {
+    let named = ["agent-alice".to_owned(), "Dora Grey".to_owned()];
+    let post = DirectPost { body: "@agent-alice and @Dora Grey, have a look", agents: &named, artifacts: &[], client_id: "example-3" };
+    assert_eq!(api().post_direct(&room(), &post).body.unwrap()["mentions"], json!(["@agent-alice", "@Dora Grey"]));
+
+    let chat = |state: &str| {
+        let mut chat = example("dms-list")["response"]["body"]["dms"][0].clone();
+        let mut seat = example("agents")["response"]["body"]["agents"][0].clone();
+        seat["state"] = json!(state);
+        chat["agents"] = json!([seat]);
+        parse_direct_chat(chat.as_object().unwrap()).unwrap()
+    };
+    assert_eq!(chat("active").agents().count(), 1);
+    for over in ["requested", "declined", "removed", "retired"] {
+        assert_eq!(chat(over).agents().count(), 0, "{over}: it does not read this chat");
+    }
 }
 
 #[test]
@@ -288,11 +309,12 @@ fn history_is_oldest_first_and_says_whether_there_is_more() {
 fn agents_in_a_chat_have_an_owner_and_a_start() {
     let seats = parse_seats(&answer("agents"));
     assert_eq!(seats.len(), 2);
-    let AgentSeat { id, owner, owner_name, host_id, host_managed, agent, history, state } = &seats[0];
+    let AgentSeat { id, owner, owner_name, host_id, host_managed, agent, history, state, since_ms, unread } = &seats[0];
     assert_eq!((id.as_str(), owner, owner_name.as_str()), ("seat_asked", &user("usr_alice"), "alice"));
     assert_eq!((host_id.as_str(), *host_managed, agent.as_str()), ("hst_alice", false, "agent-alice"));
     assert_eq!((*history, *state), (SeatHistory::New, SeatState::Active));
-    assert_eq!(seats[1].history, SeatHistory::All);
+    assert_eq!((*since_ms, *unread), (THEN, 2), "since when it is there, and the last message it does not see");
+    assert_eq!((seats[1].history, seats[1].unread), (SeatHistory::All, 0));
     assert_eq!(parse_seat(&answer("agent-remove")).unwrap().state, SeatState::Removed);
 }
 

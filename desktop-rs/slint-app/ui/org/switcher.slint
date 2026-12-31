@@ -34,6 +34,10 @@ export component OrgEmblem inherits Rectangle {
 // tell apart, so whoever draws it asks for more than one first.
 export component OrgTag inherits HorizontalLayout {
     in property <string> tag-id;
+    // The organization on screen, unless another one is named.
+    in property <string> label: OrgBridge.org-label;
+    in property <string> letters: OrgBridge.org-letter;
+    in property <color> tint: OrgBridge.org-color;
     min-width: 0px;
     vertical-stretch: 0;
     spacing: Space.small;
@@ -41,13 +45,13 @@ export component OrgTag inherits HorizontalLayout {
     accessible-role: text;
     accessible-id: root.tag-id;
     // i18n: Organization pages, says which organization the room, artifact or approval beside it belongs to; {} is the organization's name
-    accessible-label: @tr("Organization: {}", OrgBridge.org-label);
-    OrgEmblem { letters: OrgBridge.org-letter; tint: OrgBridge.org-color; }
+    accessible-label: @tr("Organization: {}", root.label);
+    OrgEmblem { letters: root.letters; tint: root.tint; }
     Text {
         min-width: 0px;
         horizontal-stretch: 1;
         overflow: elide;
-        text: OrgBridge.org-label;
+        text: root.label;
         color: Palette.muted;
         font-family: Palette.chrome-family;
         font-size: ChromeText.detail;

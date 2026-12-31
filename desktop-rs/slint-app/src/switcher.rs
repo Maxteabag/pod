@@ -97,10 +97,17 @@ fn command(action: &str, key: &str) -> Item {
     described(action, action.into(), key)
 }
 
+/// About the agent of the open chat, so there are none where it is with a person.
+const OF_AGENTS: &[&str] = &[
+    "rename-agent", "agent-terminal", "send-queued", "toggle-queue", "show-work", "chat-view", "fork-message", "saved-chats", "agent-processes", "release-agent",
+];
+
 /// What the commands depend on.
 #[derive(Debug, Clone, Default)]
 pub struct Toggles {
     pub preview_versions: bool,
+    /// The open chat is with a person.
+    pub teammate: bool,
     /// The queue strip shows: its command says Hide queue, else Show queue.
     pub queue_shown: bool,
     /// Commands owned by currently inactive optional features (from [`DesktopFeatureRegistry`]).
@@ -116,6 +123,7 @@ impl Toggles {
         Self {
             preview_versions,
             queue_shown,
+            teammate: false,
             inactive_commands: registry.inactive_command_ids(),
         }
     }
@@ -210,7 +218,15 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
     rows.retain(|c| {
         (c.target != "preview-versions" || toggles.preview_versions)
             && !toggles.inactive_commands.contains(c.target.as_str())
+            && !(toggles.teammate && OF_AGENTS.contains(&c.target.as_str()))
     });
+    if let Some(profile) = rows.iter_mut().find(|c| toggles.teammate && c.target == "agent-profile") {
+        // i18n: command palette, in a chat with a colleague: opens their profile (noun)
+        profile.label = clarp_core::tr!("Profile");
+        // i18n: command palette, the line under the command “Profile” of a colleague saying what it does
+        profile.description = clarp_core::tr!("Opens the profile of the person this chat is with.");
+        profile.aliases = &["person", "teammate", "contact", "about", "details", "mute", "shared"];
+    }
     if let Some(queue) = rows.iter_mut().find(|c| c.target == "toggle-queue") {
         queue.label = if toggles.queue_shown {
             // i18n: command palette: hide the waiting messages (imperative)
@@ -663,6 +679,10 @@ mod tests {
         assert_eq!(split[0].target, "split-right");
         assert!(rows.iter().all(|c| c.target != "preview-versions"), "only where previews can install");
         assert!(commands(Toggles { preview_versions: true, ..Toggles::default() }).iter().any(|c| c.target == "preview-versions"));
+        // A person has no queue, terminal or processes, and a profile of their own.
+        let with_a_person = commands(Toggles { teammate: true, ..Toggles::default() });
+        assert!(OF_AGENTS.iter().all(|gone| rows.iter().any(|c| c.target == *gone) && with_a_person.iter().all(|c| c.target != *gone)));
+        assert_eq!(rank(with_a_person, "person")[0].label, "Profile");
     }
 
     #[test]

@@ -2,11 +2,15 @@
 //! behind this module an agent's chat and a teammate's are different types,
 //! and text that names no chat opens none.
 
+use std::path::PathBuf;
+use std::rc::Rc;
+
 use clarp_core::chat_key::ChatKey;
 use clarp_core::panes::Content;
 use slint::SharedString;
 
-use crate::App;
+use crate::platform::clipboard;
+use crate::{App, AppWindow, people_view};
 
 impl App {
     /// The chat the window means by `text`.
@@ -58,6 +62,29 @@ impl App {
             Some(chat) => Some(self.name_for(&chat)),
             None => self.pane_session(id).map(|session| session.to_string()),
         }
+    }
+
+    /// These files go with the draft in `chat`.
+    pub(crate) fn attach_files(self: &Rc<Self>, window: &AppWindow, chat: &ChatKey, files: Vec<PathBuf>) {
+        match chat {
+            ChatKey::Teammate { .. } => people_view::attach(self, window, chat, files),
+            ChatKey::Agent(session) => {
+                for path in files {
+                    self.engine.borrow_mut().attach_file(session, &path);
+                }
+                crate::pump_now(self);
+            }
+        }
+    }
+
+    /// A picture from the clipboard goes with the draft in `chat`.
+    pub(crate) fn attach_picture(self: &Rc<Self>, window: &AppWindow, chat: Option<&ChatKey>, png: Vec<u8>) {
+        if let Some(chat) = chat.filter(|chat| chat.is_teammate()) {
+            return people_view::attach_picture(self, window, chat, png);
+        }
+        let session = chat.map(ChatKey::session).unwrap_or_default();
+        clipboard::attach_image(&mut self.engine.borrow_mut(), &session, png);
+        crate::pump_now(self);
     }
 
     /// The active pane's chat.

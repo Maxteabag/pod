@@ -135,6 +135,9 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             // The panel stays open beside a chat, where nothing else says whose it is.
             if ArtifactPanelBridge.from-organization && OrgBridge.organizations.length > 1: OrgTag {
                 tag-id: "artifact-panel-organization";
+                label: ArtifactPanelBridge.organization-label;
+                letters: ArtifactPanelBridge.organization-letters;
+                tint: ArtifactPanelBridge.organization-color;
                 horizontal-stretch: 0;
                 max-width: root.width * 0.3;
                 padding-right: Space.small;

@@ -1,10 +1,11 @@
 //! What a teammate's profile and the menu of their chat say and offer.
 
-use clarp_core::chat_key::UserId;
+use clarp_core::chat_key::{Session, UserId};
 use clarp_core::org_client::{
     AgentSeat, DirectChat, DirectPeer, DirectSettings, MUTED_FOR_GOOD, RoomId, SeatHistory, SeatState,
 };
-use clarp_presenter::people::{Seat, device_note, invitation, mute_choices, mute_label, muted_until, readers, seats, stop_label};
+use clarp_presenter::mentions::{TriggerKind, compute_open, seated};
+use clarp_presenter::people::{Offer, Seat, device_note, invitation, mute_choices, mute_label, muted_until, offers, readers, seats, stop_label};
 
 const HOUR: i64 = 3_600_000;
 const NOW: i64 = 1_798_700_000_000;
@@ -40,6 +41,8 @@ fn seat(id: &str, owner: &str, history: SeatHistory, state: SeatState) -> AgentS
         agent: format!("agent-{owner}"),
         history,
         state,
+        since_ms: NOW,
+        unread: 0,
     }
 }
 
@@ -151,6 +154,24 @@ fn an_agent_on_a_computer_of_the_organization_says_so() {
     assert_eq!(listed[0].note, "Reads new messages only. org-alpha runs its computer and can see what it reads.");
 }
 
+/// The list that opens with "@": the agents that read this chat, and whose
+/// they are. Nobody else can be asked here.
+#[test]
+fn a_message_can_name_the_agents_in_the_chat() {
+    let with = chat(vec![
+        seat("seat_1", "alice", SeatHistory::New, SeatState::Active),
+        seat("seat_2", "bob", SeatHistory::All, SeatState::Active),
+        seat("seat_3", "alice", SeatHistory::New, SeatState::Requested),
+        seat("seat_4", "bob", SeatHistory::New, SeatState::Removed),
+    ]);
+    let typed = clarp_core::mention::active("ask @", 5);
+    let open = compute_open(None, None, typed, None, &seated(&with), &[]).0.expect("a list");
+    assert_eq!(open.kind, TriggerKind::Agent);
+    let listed: Vec<_> = open.entries.iter().map(|row| (row.id.as_str(), row.name.as_str(), row.detail.as_str())).collect();
+    assert_eq!(listed, [("seat_1", "agent-alice", "alice’s agent"), ("seat_2", "agent-bob", "bob’s agent")]);
+    assert!(compute_open(None, None, clarp_core::mention::active("@", 1), None, &seated(&chat(Vec::new())), &[]).0.is_none());
+}
+
 /// Nobody stops a person: without an agent there is nothing to stop.
 #[test]
 fn stopping_is_offered_while_an_agent_is_there() {
@@ -161,6 +182,26 @@ fn stopping_is_offered_while_an_agent_is_there() {
     for state in [SeatState::Requested, SeatState::Removed, SeatState::Declined] {
         assert_eq!(stop_label(&chat(vec![seat("seat_1", "alice", SeatHistory::New, state)])), None, "{state:?}");
     }
+}
+
+fn offer(session: &str, name: &str, computer: &str) -> Offer {
+    Offer { agent: Session::new(session), name: name.into(), computer: computer.into(), host_id: format!("hst_{computer}"), managed_by: None }
+}
+
+#[test]
+fn one_can_invite_the_agents_that_are_not_in_the_chat_yet() {
+    let mut there = seat("seat_1", "alice", SeatHistory::New, SeatState::Active);
+    (there.agent, there.host_id) = ("Rachel".into(), "hst_workstation".into());
+    let mut gone = seat("seat_2", "alice", SeatHistory::New, SeatState::Removed);
+    (gone.agent, gone.host_id) = ("Mike".into(), "hst_workstation".into());
+    let chat = chat(vec![there, gone]);
+    let labels = |own: Vec<Offer>| offers(own, &chat).into_iter().map(|(_, label)| label).collect::<Vec<_>>();
+    let here = || vec![offer("rachel", "Rachel", "workstation"), offer("mike", "Mike", "workstation"), offer("ada", "ada", "workstation")];
+    assert_eq!(labels(here()), ["ada", "Mike"]);
+    // Another computer can have an agent of the same name.
+    let laptop = offer("@laptop/rachel", "Rachel", "laptop");
+    assert_eq!(labels(here().into_iter().chain([laptop]).collect()), ["ada on workstation", "Mike on workstation", "Rachel on laptop"]);
+    assert_eq!(labels(Vec::new()), [""; 0]);
 }
 
 #[test]

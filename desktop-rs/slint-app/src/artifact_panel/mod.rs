@@ -777,7 +777,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     }
 }
 
-pub(crate) use document::{PanelDocument, refresh_document, show_document, shows_document};
+pub(crate) use document::{PanelDocument, document_org, refresh_document, show_document, shows_document};
 pub(crate) use viewer::current_id;
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
 pub(crate) use viewer::{

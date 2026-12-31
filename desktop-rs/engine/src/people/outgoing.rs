@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use clarp_core::chat_key::{ChatKey, UserId};
-use clarp_core::org_client::OrgFailure;
+use clarp_core::mention;
+use clarp_core::org_client::{DirectPost, OrgFailure};
 use clarp_core::people::{Outgoing, OutgoingFile};
 use clarp_net::org_people::Sent;
 
@@ -174,7 +175,7 @@ impl People {
     fn step(&mut self, at: usize, user: UserId, message: Outgoing) {
         let org = &mut self.orgs[at];
         let id = message.client_id;
-        let Some(room) = org.chats.get(&user).map(|known| known.chat.room.clone()) else {
+        let Some(chat) = org.chats.get(&user).map(|known| &known.chat) else {
             let peer = user.clone();
             self.ask(at, |client| async move { client.open_direct(&peer).await }, move |people, at, answer| {
                 let answer = answer.map(|chat| people.chat_began(at, chat));
@@ -182,6 +183,7 @@ impl People {
             });
             return;
         };
+        let room = chat.room.clone();
         if let Some((number, file)) = message.files.iter().cloned().enumerate().find(|(_, file)| file.artifact_id.is_none()) {
             let Some(media) = file.media_id else {
                 let Ok(size) = std::fs::metadata(&file.path).map(|known| known.len()) else {
@@ -203,6 +205,9 @@ impl People {
             });
             return;
         }
+        // Whoever sits there now is asked, not who did when it was written.
+        let here: Vec<&str> = chat.agents().map(|seat| seat.agent.as_str()).collect();
+        let agents: Vec<String> = mention::named(&message.text, &here).into_iter().map(str::to_owned).collect();
         // It may arrive although its answer does not.
         if let Some(waiting) = org.outbox.find(&id) {
             waiting.tried = true;
@@ -213,7 +218,10 @@ impl People {
         }
         let artifacts: Vec<String> = message.files.into_iter().filter_map(|file| file.artifact_id).collect();
         let (text, name) = (message.text, id.clone());
-        self.ask(at, |client| async move { client.post_direct(&room, &text, &artifacts, &name).await }, move |people, at, answer| {
+        self.ask(at, |client| async move {
+            let post = DirectPost { body: &text, agents: &agents, artifacts: &artifacts, client_id: &name };
+            client.post_direct(&room, &post).await
+        }, move |people, at, answer| {
             let answer = answer.map(|message| {
                 people.take_away(at, &id);
                 people.arrived(at, &user, &id, message);

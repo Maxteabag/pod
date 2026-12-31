@@ -134,7 +134,8 @@ pub(super) fn show_detail(window: &AppWindow, detail: OrgArtifactDetail) {
         "text"
     };
     let blocks: Vec<MessageBlock> = if kind == "markdown" {
-        pictures::document_blocks(&clarp_engine::blocks::blocks(&detail.content))
+        let org = STATE.with_borrow(|st| st.orgs.active.key());
+        pictures::document_blocks(&org, &clarp_engine::blocks::blocks(&detail.content))
     } else {
         Vec::new()
     };
@@ -346,10 +347,11 @@ pub(super) fn publish(window: &AppWindow, request: OrgPublishArtifact, form: boo
 
 // ---- The side panel
 
-fn document<'a>(scope: &'a [&'a str], org: &'a str, detail: &'a OrgArtifactDetail) -> PanelDocument<'a> {
+pub(crate) fn document<'a>(scope: &'a [&'a str], key: &'a OrgKey, org: &'a str, detail: &'a OrgArtifactDetail) -> PanelDocument<'a> {
     let summary = &detail.summary;
     PanelDocument {
         scope,
+        org: key,
         title: if summary.title.is_empty() { &summary.artifact_id } else { &summary.title },
         summary: &summary.summary,
         kind: org,
@@ -372,7 +374,7 @@ fn open_on_panel() {
     };
     // The panel asks whose it is while it opens.
     PANEL.set(Some(opened.clone()));
-    artifact_panel::show_document(&app, &window, &document(&opened.scope(), &switcher::name(&org), &detail));
+    artifact_panel::show_document(&app, &window, &document(&opened.scope(), &opened.org, &switcher::name(&org), &detail));
     super::live::sync(&window);
 }
 
@@ -404,7 +406,7 @@ fn refresh_panel(window: &AppWindow, detail: &OrgArtifactDetail) {
         Some(opened.clone())
     });
     if let Some(opened) = behind {
-        artifact_panel::refresh_document(window, &document(&opened.scope(), &org, detail));
+        artifact_panel::refresh_document(window, &document(&opened.scope(), &opened.org, &org, detail));
     }
 }
 

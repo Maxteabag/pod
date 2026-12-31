@@ -116,6 +116,8 @@ pub struct HostModeInfo {
     pub oauth_connectors: bool,
     pub managed_pod_v1: bool,
     pub e2e_tunnel_v1: bool,
+    /// Its agents can sit in an organization's rooms.
+    pub org_rooms: bool,
 }
 
 impl HostModeInfo {
@@ -149,6 +151,7 @@ impl HostModeInfo {
             managed_pod_v1: contract_host.is_some_and(|n| n >= crate::provider::CONTRACT_MANAGED_POD_V1)
                 && has_server_info_feature(info, FEATURE_MANAGED_POD_V1),
             e2e_tunnel_v1: has_server_info_feature(info, FEATURE_E2E_TUNNEL_V1),
+            org_rooms: has_server_info_feature(info, crate::own_host::FEATURE),
         }
     }
 
