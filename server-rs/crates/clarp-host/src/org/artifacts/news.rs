@@ -208,6 +208,7 @@ impl<'a> News<'a> {
             org: Some(made.by.clone()),
             others: self.others,
             author: made.author(&me),
+            made_at: made.made_at,
             restored_from,
         });
         self.at = version;
@@ -237,6 +238,7 @@ impl<'a> News<'a> {
             org: Some(row.and_then(|row| row.org.clone()).unwrap_or_else(unknown)),
             others: row.is_none_or(|row| row.others),
             author: row.map(|row| row.author.clone()).unwrap_or_default(),
+            made_at: None,
             restored_from: None,
         });
     }
@@ -300,6 +302,7 @@ impl<'a> News<'a> {
                 org: None,
                 others: self.others,
                 author: self.now.author(),
+                made_at: None,
                 restored_from: None,
             });
         }

@@ -161,6 +161,7 @@ async fn made(agent: &Member, note: &Note<'_>) -> Result<(), String> {
         org: None,
         others: true,
         author: by,
+        made_at: None,
         restored_from: None,
     };
     let linked = Linked {

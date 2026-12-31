@@ -416,6 +416,9 @@ pub fn files_named(value: &Value, known: &dyn Fn(&str) -> bool, found: &mut BTre
     }
 }
 
+/// What finds the files a payload and its page name ([`files_of`]).
+pub(super) type NamesFiles<'a> = dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String> + 'a;
+
 /// The published files a payload and its page name, by id.
 pub(super) fn files_of(
     payload: &Map<String, Value>,

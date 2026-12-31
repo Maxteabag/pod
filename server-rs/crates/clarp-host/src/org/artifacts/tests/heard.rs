@@ -65,6 +65,19 @@ async fn what_others_change_comes_here_by_itself_and_wakes_nobody() {
         turns,
         "nobody is asked what to make of it"
     );
+
+    // Each of his is told with the time he made it, however late it was heard of.
+    let made = scene.org.revisions(&there);
+    let his = scene.history(&id).await;
+    let his = his.iter().filter(|row| row["updated_by"] == "usr-bob");
+    let mut told = Vec::new();
+    for row in his {
+        let revision = &row["org_revision"];
+        let there = made.iter().find(|made| made["revision"] == *revision);
+        assert_eq!(row["created_at"], there.unwrap()["updated_at"], "{row}");
+        told.push(revision.clone());
+    }
+    assert_eq!(json!(told), json!([4, 3, 2]));
 }
 
 #[tokio::test]

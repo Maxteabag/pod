@@ -274,6 +274,7 @@ impl Work {
                 author: made.author(&me),
                 org: Some(made.by),
                 others: true,
+                made_at: made.made_at,
                 restored_from: None,
             });
         }
@@ -284,6 +285,7 @@ impl Work {
             org: row.and_then(|row| row.org.clone()),
             others: now.artifact.there.is_some(),
             author: row.map_or(Author::Unknown, |row| row.author.clone()),
+            made_at: None,
             restored_from: None,
         });
         told.at = Some(now.number);

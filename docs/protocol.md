@@ -5547,8 +5547,9 @@ is refused with `409 org_server_outdated`.
   it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
-  `updated_by_agent` say who there made it. `others: true` is on what others had a part in; its content
-  is for the owner, and an agent reads it through the organization's routes.
+  `updated_by_agent` say who there made it. The `created_at` of one that came from there is when it was
+  made, by the clock of that server, and not when it was heard of here. `others: true` is on what others
+  had a part in; its content is for the owner, and an agent reads it through the organization's routes.
 
 **What is there**, for the owner and for the organization's own agents. `{id}` is the organization's id, or
 the one the artifact has on this computer:

@@ -16,7 +16,8 @@ use serde_json::{Map, Value};
 
 use super::chapters::{self, Files};
 use super::history::{
-    Author, Blob, Change, Fresh, InOrg, Revision, RevisionRecord, changed_since, files_of, written,
+    Author, Blob, Change, Fresh, InOrg, NamesFiles, Revision, RevisionRecord, changed_since,
+    files_of, written,
 };
 use super::reports::{self, Page};
 use super::{Artifact, ArtifactBook, Refused, TYPES, for_others, refuse, validate};
@@ -71,6 +72,8 @@ pub struct Arrival {
     /// Somebody else had a part in it.
     pub others: bool,
     pub author: Author,
+    /// When it was made, by the clock of the organization's server. `None`: it is made now.
+    pub made_at: Option<i64>,
     /// The revision here that it brought back.
     pub restored_from: Option<u64>,
 }
@@ -289,6 +292,9 @@ impl ArtifactBook {
             let (mut revision, body) = told.as_revision(last, &change, named);
             revision.org.clone_from(&arrival.org);
             revision.others = arrival.others;
+            if let Some(made_at) = arrival.made_at {
+                revision.created_at = made_at;
+            }
             revision.kind = (told.kind != next.kind).then(|| told.kind.clone());
             fresh.push(Fresh {
                 record: RevisionRecord {
@@ -312,7 +318,7 @@ impl ArtifactBook {
         artifact: Artifact,
         number: u64,
         says: &Says,
-        files: &dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String>,
+        files: &NamesFiles<'_>,
         fresh: &mut Vec<Fresh>,
     ) -> Artifact {
         let new = fresh

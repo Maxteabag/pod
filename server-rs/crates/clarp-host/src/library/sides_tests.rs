@@ -62,6 +62,7 @@ impl Scene {
             org: Some(by(revision, "bob")),
             others: true,
             author: Author::Unknown,
+            made_at: None,
             restored_from: None,
         };
         let news = Linked {

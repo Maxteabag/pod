@@ -8,9 +8,9 @@ use serde_json::{Map, Value, json};
 use super::super::shared::{Says, There};
 use super::super::{Artifact, ArtifactBook, Ctx, Made, Refused, chapters, refuse, render_spec};
 use super::{
-    Author, Change, Fresh, NOT_RESTORABLE, Page, Past, REVISION_NOT_FOUND, REVISION_NOT_KEPT,
-    Revision, RevisionRecord, changed_since, files_in, files_named, files_of, keeps_history,
-    refusal, written,
+    Author, Change, Fresh, NOT_RESTORABLE, NamesFiles, Page, Past, REVISION_NOT_FOUND,
+    REVISION_NOT_KEPT, Revision, RevisionRecord, changed_since, files_in, files_named, files_of,
+    keeps_history, refusal, written,
 };
 use crate::media::MediaBook;
 
@@ -91,7 +91,7 @@ impl ArtifactBook {
         &self,
         before: &Artifact,
         lasts: bool,
-        files: &dyn Fn(&Map<String, Value>, Option<&Page>) -> Vec<String>,
+        files: &NamesFiles<'_>,
     ) -> (Vec<Fresh>, u64) {
         let mut fresh = Vec::new();
         let mut last = 0;

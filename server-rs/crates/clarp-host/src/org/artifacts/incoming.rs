@@ -32,6 +32,8 @@ pub(super) struct Revision {
     pub otherwise: Option<String>,
     /// Which one it is, and who made it.
     pub by: InOrg,
+    /// When, by the clock there.
+    pub made_at: Option<i64>,
     /// The one it brought back.
     pub restored_from: Option<u64>,
 }
@@ -140,6 +142,7 @@ impl Source<'_> {
                 name: text("updated_by_name"),
                 agent: text("updated_by_agent"),
             },
+            made_at: field("updated_at").as_i64(),
             restored_from: field("restored_from").as_u64(),
         })
     }

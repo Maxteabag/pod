@@ -52,6 +52,7 @@ fn from_bob() -> Arrival {
         org: Some(by(2, "bob")),
         others: true,
         author: Author::Unknown,
+        made_at: None,
         restored_from: None,
     }
 }
@@ -278,6 +279,7 @@ fn revisions_that_were_made_in_between_are_kept_and_the_last_one_is_shown() {
         org: Some(by(2, "alice")),
         others: false,
         author: Author::Human,
+        made_at: None,
         restored_from: None,
     };
     let bobs = Arrival {
@@ -305,6 +307,32 @@ fn revisions_that_were_made_in_between_are_kept_and_the_last_one_is_shown() {
     );
 }
 
+/// A computer that was off hears of it later. The history tells when it was made.
+#[test]
+fn what_was_made_elsewhere_has_the_time_it_was_made_there() {
+    let mut shelf = shared();
+    let first = listed(&shelf, Side::Owner).0[0]["created_at"].clone();
+    let earlier = Arrival {
+        made_at: Some(1_234),
+        ..from_bob()
+    };
+    let now = Arrival {
+        org: Some(by(3, "bob")),
+        ..from_bob()
+    };
+    let news = Linked {
+        at: Some(1),
+        link: link("live"),
+        arrivals: vec![earlier, now],
+        ..Linked::default()
+    };
+    shelf.linked("doc", &news).unwrap();
+    let changed_at = shelf.book.get("doc").unwrap().as_shown().updated_at;
+    let rows = listed(&shelf, Side::Owner).0;
+    let made_at: Vec<&Value> = rows.iter().map(|row| &row["created_at"]).collect();
+    assert_eq!(json!(made_at), json!([changed_at, 1_234, first]));
+}
+
 /// Somebody here had changed it as well, and the organization does not have that yet. It goes on
 /// top of what arrived, in the same write: at no time is one of the two gone.
 #[test]
@@ -317,6 +345,7 @@ fn a_change_that_waits_is_put_on_top_of_what_arrived() {
         org: None,
         others: true,
         author: ada(),
+        made_at: None,
         restored_from: None,
     };
     let news = Linked {
