@@ -49,6 +49,9 @@ pub const CLASSES: &[(&str, Class)] = &[
     // The organizations this computer belongs to. Each handler asks for itself who may read what
     // is said and kept there, which is no agent's of this Host.
     ("/orgs", Rows),
+    ("/orgs/{org_id}/members", Rows),
+    ("/orgs/{org_id}/members/{user_id}", Rows),
+    ("/orgs/{org_id}/profile", Rows),
     ("/orgs/{org_id}/rooms", Rows),
     ("/orgs/{org_id}/rooms/{room_id}/history", Rows),
     ("/orgs/{org_id}/artifacts", Rows),

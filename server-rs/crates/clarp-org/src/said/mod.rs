@@ -16,6 +16,7 @@ mod html;
 mod lists;
 mod together;
 mod told;
+mod wire;
 mod words;
 
 use std::collections::{BTreeSet, HashMap};
@@ -30,8 +31,6 @@ pub use followed::Followed;
 
 const MARKDOWN: &str = "text/markdown";
 const HTML: &str = "text/html";
-/// A file nobody said the type of.
-const BYTES: &str = "application/octet-stream";
 /// The kind of a page. It is shown in a window of its own and asks nobody for more than it says.
 const PAGE: &str = "html_form";
 /// The kinds that are a text: the field it stands in here is `content`.
@@ -98,6 +97,12 @@ impl TakenOut {
         done.scrubbed
     }
 
+    /// What was taken out of something else that goes with it.
+    pub fn and(&mut self, other: &Self) {
+        self.count += other.count;
+        self.kinds.extend(other.kinds.iter().cloned());
+    }
+
     /// As it is told: how many, and of which kinds.
     pub fn row(&self) -> Value {
         json!({ "count": self.count, "kinds": self.kinds })
@@ -149,118 +154,6 @@ impl Said {
     /// The type of its text.
     pub fn text_type(&self) -> &'static str {
         if self.kind == PAGE { HTML } else { MARKDOWN }
-    }
-
-    /// The file this artifact is, where it is one's: what it is called at the organization.
-    fn file(&self) -> Option<&str> {
-        let url = self.payload.get("url").and_then(Value::as_str)?;
-        match files_in(url).as_slice() {
-            [(at, Named::There(id))] if *at == (0..url.len()) => Some(id),
-            _ => None,
-        }
-    }
-
-    /// The fields an organization's server takes. Whoever does not know the kind reads
-    /// `content`, or opens the file `media_id` names.
-    pub fn to_wire(&self) -> Map<String, Value> {
-        let file = if self.text.is_some() { None } else { self.file() };
-        let (content_type, content) = match (&self.text, file) {
-            (Some(text), _) => (self.text_type(), text.clone()),
-            (None, Some(_)) => {
-                let told = self.payload.get("mime_type").and_then(Value::as_str);
-                (told.unwrap_or(BYTES), String::new())
-            }
-            (None, None) => (MARKDOWN, words::of(&self.payload)),
-        };
-        let mut fields = Map::new();
-        for (name, value) in [
-            ("artifact_kind", json!(self.kind)),
-            ("title", json!(self.title)),
-            ("summary", json!(self.summary)),
-            ("version_label", json!(self.version_label)),
-            ("content_type", json!(content_type)),
-            ("content", json!(content)),
-            ("media_id", json!(file)),
-            ("payload", Value::Object(self.payload.clone())),
-        ] {
-            fields.insert(name.to_owned(), value);
-        }
-        fields
-    }
-
-    /// Reads an artifact as an organization's server answers with it. `None`: this is none.
-    ///
-    /// Everything in it was written by others. What nobody named a kind for is read by its type.
-    pub fn from_wire(there: &Value) -> Option<Incoming> {
-        let field = |name: &str| there[name].as_str().filter(|text| !text.is_empty());
-        let content_type = there["content_type"].as_str()?;
-        let content = field("content");
-        let file = field("media_id");
-        let mut said = Self {
-            title: there["title"].as_str()?.to_owned(),
-            summary: field("summary").unwrap_or_default().to_owned(),
-            version_label: field("version_label").unwrap_or_default().to_owned(),
-            payload: there["payload"].as_object().cloned().unwrap_or_default(),
-            ..Self::default()
-        };
-        said.kind = match field("artifact_kind") {
-            Some(kind) => kind.to_owned(),
-            None => said.by_type(content_type, content, file, &there["size_bytes"]),
-        };
-        let mut text_in = None;
-        let elsewhere = said.payload.get("content").is_some_and(|it| !it.is_string());
-        if said.is_text() && !elsewhere {
-            let within = said.payload.remove("content");
-            let within = within.as_ref().and_then(Value::as_str);
-            match (content, file) {
-                (None, Some(file)) if within.is_none() => text_in = Some(file.to_owned()),
-                _ => said.text = Some(content.or(within).unwrap_or_default().to_owned()),
-            }
-        }
-        let otherwise = content.filter(|text| {
-            let within = said.payload.get("content").and_then(Value::as_str);
-            said.text.is_none() && within != Some(*text) && words::of(&said.payload) != **text
-        });
-        Some(Incoming {
-            otherwise: otherwise.map(str::to_owned),
-            said,
-            text_in,
-        })
-    }
-
-    /// The kind of what was published without one, with the fields that kind has here.
-    fn by_type(
-        &mut self,
-        content_type: &str,
-        content: Option<&str>,
-        file: Option<&str>,
-        size: &Value,
-    ) -> String {
-        let plain = content_type.split(';').next().unwrap_or_default().trim();
-        let is_text = matches!(plain, MARKDOWN | HTML | "text/plain");
-        let Some(file) = file.filter(|_| !is_text) else {
-            if plain != HTML {
-                return "document".to_owned();
-            }
-            self.payload.insert("read_only".to_owned(), json!(true));
-            self.payload.insert("version".to_owned(), json!("1"));
-            return PAGE.to_owned();
-        };
-        let mut give = |name: &str, value: Value| self.payload.insert(name.to_owned(), value);
-        give("url", json!(format!("{}{file}", files::THERE)));
-        give("mime_type", json!(plain));
-        if size.is_u64() {
-            give("size_bytes", size.clone());
-        }
-        if let Some(content) = content {
-            give("content", json!(content));
-        }
-        let kind = match plain.split('/').next() {
-            Some("audio") => "audio",
-            Some("video") => "video",
-            _ => "file",
-        };
-        kind.to_owned()
     }
 
     /// The same with every text in it as `write` has it, the names of its fields as well. The
@@ -453,7 +346,8 @@ fn fields_rewritten(
     there
 }
 
-fn value_rewritten(value: &Value, write: &mut dyn FnMut(&str) -> String) -> Value {
+/// A value with every text in it written anew, the names of its fields among them.
+pub fn value_rewritten(value: &Value, write: &mut dyn FnMut(&str) -> String) -> Value {
     match value {
         Value::String(text) => Value::String(write(text)),
         Value::Array(several) => {

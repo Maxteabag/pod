@@ -117,6 +117,47 @@ fn a_text_that_went_as_a_file_says_which_file_it_is_in() {
 }
 
 #[test]
+fn a_version_that_is_called_nothing_has_no_label_there() {
+    let sent = Said { version_label: String::new(), ..document("One") };
+    let there = sent.to_wire();
+    assert_eq!(there["version_label"], Value::Null);
+    assert_eq!(Said::from_wire(&answered(&there)).unwrap().said, sent);
+}
+
+/// Whoever puts a new recording there may name it beside the fields, and leave those as they were.
+#[test]
+fn the_file_of_an_artifact_is_the_one_its_server_names() {
+    let read = |kind: &str, content_type: &str, payload: &Value| {
+        let there = json!({
+            "id": "art_1", "revision": 2, "title": "Talk", "content_type": content_type, "content": "",
+            "media_id": "med_now", "size_bytes": 9, "artifact_kind": kind, "payload": payload,
+        });
+        Said::from_wire(&there).unwrap()
+    };
+    let chapters = json!([{ "title": "One", "url": "/v1/media/med_part" }]);
+    for url in [Value::Null, json!("/v1/media/med_before")] {
+        let there = json!({ "url": url, "mime_type": "audio/mpeg", "chapters": chapters });
+        let now = read("audio", "audio/mp4", &there).said;
+        assert_eq!(now.payload["url"], "/v1/media/med_now");
+        assert_eq!((&now.payload["mime_type"], &now.payload["size_bytes"]), (&json!("audio/mp4"), &json!(9)));
+        assert_eq!(now.payload["chapters"], chapters);
+        // It goes back as what it is, whatever else is changed here.
+        assert_eq!(now.to_wire()["media_id"], "med_now");
+    }
+    // A type its fields leave out is the one it is said to have, and it goes back with that.
+    let plays = read("audio", "audio/mpeg", &json!({ "url": "/v1/media/med_now" })).said;
+    assert_eq!(plays.payload["mime_type"], "audio/mpeg");
+    assert_eq!(plays.to_wire()["content_type"], "audio/mpeg");
+    // Where its fields name the file already, they say what it is in there.
+    let pictures = json!({ "items": [{ "url": "/v1/media/med_now" }] });
+    assert_eq!(Value::Object(read("media_gallery", "image/png", &pictures).said.payload), pictures);
+    // A document that lies in a file nobody can read as a text is that file.
+    let paper = read("document", "application/pdf", &json!({}));
+    assert_eq!((paper.said.kind.as_str(), paper.text_in), ("file", None));
+    assert_eq!(paper.said.payload["url"], "/v1/media/med_now");
+}
+
+#[test]
 fn a_text_that_came_as_a_kind_nobody_knows_here_is_not_lost() {
     let transcript = json!({
         "id": "art_1", "revision": 1, "title": "Call", "content_type": "text/markdown",
@@ -256,6 +297,65 @@ fn texts_are_put_together_and_files_are_one_whole() {
     let titled = Said { title: "Better".into(), ..base.clone() };
     let there = Said::merged(&base, &titled, &theirs).unwrap();
     assert_eq!(there, Said { title: "Better".into(), ..theirs });
+}
+
+/// A new recording comes with what it is called. Two of them are no question to anybody: the one
+/// that is given now stands with its own names, and the other is a revision before it.
+#[test]
+fn of_two_new_files_the_one_that_is_given_now_stands_with_what_it_is_called() {
+    let recording = |file: &str, label: &str| Said {
+        version_label: label.to_owned(),
+        ..said("audio", json!({ "url": format!("/v1/media/{file}") }))
+    };
+    let base = recording("med_1", "v1");
+    let mine = Said { title: "Work, again".into(), ..recording("med_2", "v2") };
+    let theirs = Said {
+        title: "Work, once more".into(),
+        summary: "Said anew".into(),
+        ..recording("med_3", "v2 of bob's")
+    };
+    let there = Said::merged(&base, &mine, &theirs).unwrap();
+    // What only the other changed goes along.
+    assert_eq!(there, Said { summary: "Said anew".into(), ..mine.clone() });
+    let there = Said::merged(&base, &theirs, &mine).unwrap();
+    assert_eq!(there, theirs);
+
+    // Where only one of them has a new file, a name that both changed is to be decided.
+    let named = Said { version_label: "the first".into(), ..base.clone() };
+    assert_eq!(Said::merged(&base, &mine, &named), Err(vec!["version_label"]));
+}
+
+/// What is no text is its file, and what it is goes with it.
+#[test]
+fn a_recording_that_was_made_of_a_text_stands_as_it_is_given() {
+    let base = document("a\nb\nc\n");
+    let mine = said("audio", json!({ "url": "/v1/media/med_1", "mime_type": "audio/mpeg" }));
+    let theirs = Said { summary: "Said anew".into(), ..document("a\nb\nC\n") };
+    let there = Said::merged(&base, &mine, &theirs).unwrap();
+    assert_eq!(there, Said { summary: "Said anew".into(), ..mine.clone() });
+    assert_eq!(Said::merged(&base, &theirs, &mine).unwrap(), theirs);
+    // A name that only one of them gave it is no reason to hold on to the text.
+    let named = Said { title: "Better".into(), ..base.clone() };
+    let there = Said::merged(&base, &named, &mine).unwrap();
+    assert_eq!(there, Said { title: "Better".into(), ..mine });
+}
+
+#[test]
+fn what_is_of_another_kind_goes_by_itself_and_a_text_goes_with_its_kind() {
+    let base = document("a\nb\nc\n");
+    let research = Said { kind: "research".into(), ..base.clone() };
+    let titled = Said { title: "Better".into(), ..base.clone() };
+    let there = Said::merged(&base, &research, &titled).unwrap();
+    assert_eq!(there, Said { title: "Better".into(), ..research.clone() });
+    // Nobody can say whether other words are still what the other one made of it.
+    let words = document("a\nb\nC\n");
+    assert_eq!(Said::merged(&base, &research, &words), Err(vec!["content"]));
+    assert_eq!(Said::merged(&base, &words, &research), Err(vec!["content"]));
+
+    let base = said("data", json!({ "unit": "km", "rows": [1] }));
+    let table = Said { kind: "table".into(), ..base.clone() };
+    let there = Said::merged(&base, &table, &said("data", json!({ "unit": "m", "rows": [1] }))).unwrap();
+    assert_eq!(there, Said { kind: "table".into(), ..said("data", json!({ "unit": "m", "rows": [1] })) });
 }
 
 /// The owner changes what others had a part in. What of it goes into the text that was written

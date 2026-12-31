@@ -53,6 +53,7 @@ mod tests;
 mod validate;
 
 pub use decisions::{Decision, Delivery};
+pub use new_file::TRANSCRIPT;
 pub(crate) use validate::payload_as;
 use validate::{payload, require_payload, shown_as_it_is, text_of};
 

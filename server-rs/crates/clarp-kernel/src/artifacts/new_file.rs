@@ -3,8 +3,8 @@
 //!
 //! The artifact stays what it is, with its id, its links and its place in the chat. What was said
 //! of the file before is no word about the new one: its type, its name and its size are read off
-//! the new file, its length is the one that was measured of it, and the chapters of the old one are
-//! kept only where they fit into it.
+//! the new file, its length is the one that was measured of it, the transcript of the old one goes
+//! with it, and its chapters are kept only where they fit into the new one.
 //!
 //! A book whose chapters each have a file of their own names the first of them as its file too, for
 //! clients that know no chapters. When the chapters get new files, it goes on naming the first.
@@ -19,6 +19,8 @@ use super::{Artifact, Refused};
 
 /// How many chapters a refusal names.
 const NAMED: usize = 10;
+/// What is said in a recording or a film, in a field of its payload.
+pub const TRANSCRIPT: &str = "transcript";
 
 /// The id of the published file a payload shows.
 fn file_of(payload: &Map<String, Value>) -> Option<&str> {
@@ -70,7 +72,12 @@ pub(super) fn settle(
     if let Some(first) = first.filter(|_| new_tracks && old("url")) {
         payload.insert("url".to_owned(), first);
     }
-    if payload.get("url") == current.payload.get("url") {
+    let new_file = payload.get("url") != current.payload.get("url");
+    // Whoever reads that takes it for what is said in this one.
+    if (new_tracks || new_file) && old(TRANSCRIPT) {
+        payload.remove(TRANSCRIPT);
+    }
+    if !new_file {
         return Ok(());
     }
     // One that is not here is refused by the rules of its kind, in their words.
@@ -274,5 +281,21 @@ mod tests {
         let given = json!({ "chapters": [part("b1")], "url": "/media/b2", "duration_ms": 7 });
         let next = after(&book, &published, given);
         assert_eq!((&next["url"], &next["duration_ms"]), (&json!("/media/b2"), &json!(7)));
+    }
+
+    #[test]
+    fn what_was_said_in_the_old_recording_is_not_said_in_the_new_one() {
+        let (mut book, published) = book();
+        book.payload.insert(TRANSCRIPT.to_owned(), json!("We meet on Friday."));
+        let part = |id: &str| json!({"title": id, "start_ms": 0, "duration_ms": 9_000,
+                                     "url": format!("/media/{id}")});
+        let said = |given: Value| after(&book, &published, given).get(TRANSCRIPT).cloned();
+        assert_eq!(said(json!({ "chapters": [part("a1"), part("b2")] })), None);
+        assert_eq!(said(json!({ "url": "/media/b1", "chapters": [part("a1"), part("a2")] })), None);
+        let new = json!({ "url": "/media/b1", "chapters": [part("b1")], "transcript": "On Monday." });
+        assert_eq!(said(new), Some(json!("On Monday.")));
+        // Its cover and its author are no other recording.
+        let same = json!({ "thumbnail_url": "/media/a2", "author": "Ada" });
+        assert_eq!(said(same), Some(json!("We meet on Friday.")));
     }
 }

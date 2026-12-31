@@ -260,8 +260,10 @@ impl ArtifactBook {
                  read it there, with `pod-admin org artifact show`",
             );
         }
-        let mut row = found.row(side, artifact);
-        row["artifact_id"] = json!(artifact_id);
+        let mut row = json!({ "artifact_id": artifact_id });
+        if let (Some(row), Value::Object(told)) = (row.as_object_mut(), found.row(side, artifact)) {
+            row.extend(told);
+        }
         Ok(History::One(Box::new(One {
             row,
             here: found.here.cloned(),
