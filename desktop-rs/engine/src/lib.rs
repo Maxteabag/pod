@@ -56,7 +56,6 @@ mod send_while_working;
 mod janitor_defaults;
 mod proactive;
 mod stop;
-mod warm_on_intent;
 mod stories;
 mod backend_sign_in;
 mod turn_retry;
@@ -556,7 +555,6 @@ pub struct Engine {
     /// Optional requests whose failure was already logged once.
     quiet_failures: HashSet<String>,
     stops: stop::Stops,
-    warming: warm_on_intent::WarmOnIntent,
     retries: turn_retry::Retries,
     sign_ins: backend_sign_in::SignIns,
     notifications: notifications::Notifications,
@@ -792,7 +790,6 @@ impl Engine {
             credential_removals: HashMap::new(),
             quiet_failures: HashSet::new(),
             stops: stop::Stops::default(),
-            warming: warm_on_intent::WarmOnIntent::default(),
             retries: turn_retry::Retries::default(),
             sign_ins: backend_sign_in::SignIns::default(),
             notifications: notifications::Notifications::default(),

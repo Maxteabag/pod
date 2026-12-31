@@ -99,13 +99,13 @@ impl Engine {
         self.live_server_info(object);
         self.coordination_server_info(object);
         self.lanes_server_info(object);
+        self.warm_on_intent_server_info(object);
         self.launch_server_info(object);
         self.transit_server_info(object);
         self.chat_view_server_info(object);
         self.roster_rows_server_info(object);
         self.form_events_server_info(object);
         self.stop_server_info(object);
-        self.warm_on_intent_server_info(object);
         self.search_server_info(object);
         self.queue_server_info(object);
         self.send_while_working_server_info(object);
@@ -406,7 +406,7 @@ impl Engine {
         if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.proactive_failure(tag, &detail, status) || self.janitor_defaults_failure(tag, &detail) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
-        if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" || tag == crate::warm_on_intent::TAG {
+        if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" || tag == crate::lanes::warm_on_intent::TAG {
             // Older or offline Hosts ignore these optional leases and
             // diagnostics: say so once, never as a chat error.
             if self.quiet_failures.insert(tag.to_owned()) {

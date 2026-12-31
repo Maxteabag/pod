@@ -72,10 +72,10 @@ fn a_lane_warmed_while_the_user_writes_takes_the_message_and_no_word_of_the_draf
     warms(host, "seat");
     wait_for("the lane to be there", || idle(&lane));
     stays(host, "seat", "already_warm");
-    assert_eq!(
-        claude::noted(place, "launches"),
-        "--session-id turn=absent\n--resume turn=absent\n"
-    );
+    // The lane answers a moment before its Claude Code has noted its start.
+    wait_for("Claude Code to resume the conversation", || {
+        claude::noted(place, "launches") == "--session-id turn=absent\n--resume turn=absent\n"
+    });
     assert_eq!(claude::noted(place, "turns"), "ask-one\n", "nobody asked");
     assert_eq!(host.state("seat"), "done", "no turn was opened");
 

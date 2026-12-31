@@ -1,0 +1,108 @@
+{"tool": "claude", "arm": "lead1", "round": 1, "first_reply": 0.82, "first_activity": 0.821, "end_to_end": 0.847, "load": 1.3, "warm_answer_ms": 1.8}
+{"tool": "codex", "arm": "cold", "round": 1, "first_reply": 2.681, "first_activity": 2.71, "end_to_end": 2.71, "load": 1.3}
+{"tool": "agy-acp", "arm": "cold", "round": 1, "first_reply": null, "first_activity": 3.119, "end_to_end": 3.182, "load": 1.3}
+{"tool": "claude", "arm": "lead3", "round": 1, "first_reply": 0.784, "first_activity": 0.785, "end_to_end": 0.807, "load": 1.7, "warm_answer_ms": 0.8}
+{"tool": "codex", "arm": "lead3", "round": 1, "first_reply": 1.472, "first_activity": 1.502, "end_to_end": 1.502, "load": 1.7, "warm_answer_ms": 1.9}
+{"tool": "agy-acp", "arm": "lead3", "round": 1, "first_reply": null, "first_activity": 3.068, "end_to_end": 3.122, "load": 1.6, "warm_answer_ms": 1.8}
+{"tool": "claude", "arm": "cold", "round": 1, "first_reply": 2.599, "first_activity": 2.599, "end_to_end": 2.625, "load": 1.6}
+{"tool": "codex", "arm": "lead1", "round": 1, "first_reply": 1.942, "first_activity": 1.97, "end_to_end": 1.97, "load": 1.6, "warm_answer_ms": 1.4}
+{"tool": "claude", "arm": "cold", "round": 2, "first_reply": 1.437, "first_activity": 1.437, "end_to_end": 1.464, "load": 1.6}
+{"tool": "codex", "arm": "cold", "round": 2, "first_reply": 2.625, "first_activity": 2.654, "end_to_end": 2.654, "load": 1.5}
+{"tool": "agy-acp", "arm": "lead1", "round": 1, "first_reply": null, "first_activity": 2.578, "end_to_end": 2.638, "load": 1.5, "warm_answer_ms": 1.3}
+{"tool": "claude", "arm": "lead3", "round": 2, "first_reply": 0.986, "first_activity": 0.988, "end_to_end": 1.016, "load": 1.3, "warm_answer_ms": 1.0}
+{"tool": "codex", "arm": "lead3", "round": 2, "first_reply": 1.697, "first_activity": 1.727, "end_to_end": 1.727, "load": 1.3, "warm_answer_ms": 0.5}
+{"tool": "agy-acp", "arm": "lead3", "round": 2, "first_reply": null, "first_activity": 2.881, "end_to_end": 2.95, "load": 1.3, "warm_answer_ms": 1.7}
+{"tool": "claude", "arm": "lead1", "round": 2, "first_reply": 1.25, "first_activity": 1.251, "end_to_end": 1.267, "load": 1.5, "warm_answer_ms": 0.7}
+{"tool": "codex", "arm": "lead1", "round": 2, "first_reply": 2.711, "first_activity": 2.724, "end_to_end": 2.724, "load": 1.5, "warm_answer_ms": 1.7}
+{"tool": "agy-acp", "arm": "lead1", "round": 2, "first_reply": null, "first_activity": 3.497, "end_to_end": 3.539, "load": 1.4, "warm_answer_ms": 0.8}
+{"tool": "codex", "arm": "lead1", "round": 3, "first_reply": 1.674, "first_activity": 1.695, "end_to_end": 1.695, "load": 1.3, "warm_answer_ms": 0.6}
+{"tool": "claude", "arm": "lead3", "round": 3, "first_reply": 0.736, "first_activity": 0.737, "end_to_end": 0.753, "load": 1.3, "warm_answer_ms": 1.8}
+{"tool": "agy-acp", "arm": "cold", "round": 2, "first_reply": null, "first_activity": 3.672, "end_to_end": 3.713, "load": 1.3}
+{"tool": "claude", "arm": "cold", "round": 3, "first_reply": 0.915, "first_activity": 0.917, "end_to_end": 0.93, "load": 1.3}
+{"tool": "codex", "arm": "lead3", "round": 3, "first_reply": 0.983, "first_activity": 0.997, "end_to_end": 0.997, "load": 1.3, "warm_answer_ms": 1.2}
+{"tool": "claude", "arm": "lead1", "round": 3, "first_reply": 0.863, "first_activity": 0.864, "end_to_end": 0.874, "load": 1.8, "warm_answer_ms": 1.4}
+{"tool": "agy-acp", "arm": "lead1", "round": 3, "first_reply": null, "first_activity": 2.292, "end_to_end": 2.335, "load": 1.8, "warm_answer_ms": 0.8}
+{"tool": "codex", "arm": "cold", "round": 3, "first_reply": 3.231, "first_activity": 3.245, "end_to_end": 3.245, "load": 1.8}
+{"tool": "claude", "arm": "lead1", "round": 4, "first_reply": 0.768, "first_activity": 0.77, "end_to_end": 0.783, "load": 1.7, "warm_answer_ms": 1.8}
+{"tool": "agy-acp", "arm": "cold", "round": 3, "first_reply": null, "first_activity": 3.837, "end_to_end": 3.88, "load": 1.7}
+{"tool": "claude", "arm": "cold", "round": 4, "first_reply": 0.99, "first_activity": 0.991, "end_to_end": 1.004, "load": 1.6}
+{"tool": "codex", "arm": "lead3", "round": 4, "first_reply": 1.369, "first_activity": 1.381, "end_to_end": 1.381, "load": 1.6, "warm_answer_ms": 1.4}
+{"tool": "codex", "arm": "lead1", "round": 4, "first_reply": 1.52, "first_activity": 1.535, "end_to_end": 1.535, "load": 1.5, "warm_answer_ms": 1.2}
+{"tool": "agy-acp", "arm": "lead3", "round": 3, "first_reply": null, "first_activity": 2.428, "end_to_end": 2.472, "load": 1.5, "warm_answer_ms": 1.7}
+{"tool": "claude", "arm": "lead3", "round": 4, "first_reply": 0.891, "first_activity": 0.892, "end_to_end": 0.903, "load": 1.5, "warm_answer_ms": 0.9}
+{"tool": "codex", "arm": "cold", "round": 4, "first_reply": 3.475, "first_activity": 3.488, "end_to_end": 3.488, "load": 1.4}
+{"tool": "claude", "arm": "lead1", "round": 5, "first_reply": 0.816, "first_activity": 0.817, "end_to_end": 0.833, "load": 1.4, "warm_answer_ms": 1.6}
+{"tool": "agy-acp", "arm": "lead1", "round": 4, "first_reply": null, "first_activity": 3.797, "end_to_end": 3.852, "load": 1.4, "warm_answer_ms": 0.8}
+{"tool": "codex", "arm": "lead1", "round": 5, "first_reply": 1.663, "first_activity": 1.677, "end_to_end": 1.677, "load": 1.6, "warm_answer_ms": 1.6}
+{"tool": "claude", "arm": "cold", "round": 5, "first_reply": 1.416, "first_activity": 1.417, "end_to_end": 1.435, "load": 1.6}
+{"tool": "codex", "arm": "cold", "round": 5, "first_reply": 2.439, "first_activity": 2.461, "end_to_end": 2.461, "load": 1.5}
+{"tool": "agy-acp", "arm": "lead3", "round": 4, "first_reply": null, "first_activity": 2.809, "end_to_end": 2.854, "load": 1.5, "warm_answer_ms": 0.8}
+{"tool": "claude", "arm": "lead3", "round": 5, "first_reply": 0.774, "first_activity": 0.776, "end_to_end": 0.788, "load": 1.4, "warm_answer_ms": 0.7}
+{"tool": "codex", "arm": "lead3", "round": 5, "first_reply": 1.012, "first_activity": 1.045, "end_to_end": 1.045, "load": 1.4, "warm_answer_ms": 1.6}
+{"tool": "claude", "arm": "lead1", "round": 6, "first_reply": 0.746, "first_activity": 0.747, "end_to_end": 0.76, "load": 1.2, "warm_answer_ms": 0.7}
+{"tool": "agy-acp", "arm": "cold", "round": 4, "first_reply": null, "first_activity": 5.195, "end_to_end": 5.24, "load": 1.2}
+{"tool": "claude", "arm": "cold", "round": 6, "first_reply": 0.991, "first_activity": 0.993, "end_to_end": 1.014, "load": 1.3}
+{"tool": "codex", "arm": "cold", "round": 6, "first_reply": 2.687, "first_activity": 2.702, "end_to_end": 2.702, "load": 1.3}
+{"tool": "agy-acp", "arm": "lead3", "round": 5, "first_reply": null, "first_activity": 2.344, "end_to_end": 2.387, "load": 1.3, "warm_answer_ms": 0.9}
+{"tool": "codex", "arm": "lead3", "round": 6, "first_reply": 1.405, "first_activity": 1.417, "end_to_end": 1.417, "load": 1.2, "warm_answer_ms": 1.6}
+{"tool": "claude", "arm": "lead3", "round": 6, "first_reply": 0.751, "first_activity": 0.767, "end_to_end": 0.769, "load": 1.2, "warm_answer_ms": 0.8}
+{"tool": "agy-acp", "arm": "lead1", "round": 5, "first_reply": null, "first_activity": 3.068, "end_to_end": 3.106, "load": 1.1, "warm_answer_ms": 1.8}
+{"tool": "claude", "arm": "lead1", "round": 7, "first_reply": 0.731, "first_activity": 0.732, "end_to_end": 0.747, "load": 1.1, "warm_answer_ms": 0.8}
+{"tool": "codex", "arm": "lead1", "round": 6, "first_reply": 1.719, "first_activity": 1.732, "end_to_end": 1.732, "load": 1.1, "warm_answer_ms": 0.7}
+{"tool": "agy-acp", "arm": "cold", "round": 5, "first_reply": null, "first_activity": 3.528, "end_to_end": 3.574, "load": 1.3}
+{"tool": "codex", "arm": "lead1", "round": 7, "first_reply": 1.324, "first_activity": 1.353, "end_to_end": 1.353, "load": 1.3, "warm_answer_ms": 1.0}
+{"tool": "claude", "arm": "lead3", "round": 7, "first_reply": 0.73, "first_activity": 0.745, "end_to_end": 0.747, "load": 1.7, "warm_answer_ms": 1.5}
+{"tool": "codex", "arm": "cold", "round": 7, "first_reply": 2.771, "first_activity": 2.783, "end_to_end": 2.783, "load": 1.7}
+{"tool": "claude", "arm": "cold", "round": 7, "first_reply": 0.974, "first_activity": 0.975, "end_to_end": 0.993, "load": 1.7}
+{"tool": "agy-acp", "arm": "lead3", "round": 6, "first_reply": null, "first_activity": 4.233, "end_to_end": 4.281, "load": 1.6, "warm_answer_ms": 0.8}
+{"tool": "claude", "arm": "cold", "round": 8, "first_reply": 0.975, "first_activity": 0.976, "end_to_end": 0.994, "load": 1.6}
+{"tool": "codex", "arm": "lead3", "round": 7, "first_reply": 1.099, "first_activity": 1.112, "end_to_end": 1.112, "load": 1.4, "warm_answer_ms": 1.1}
+{"tool": "claude", "arm": "lead1", "round": 8, "first_reply": 0.77, "first_activity": 0.783, "end_to_end": 0.784, "load": 1.4, "warm_answer_ms": 1.0}
+{"tool": "agy-acp", "arm": "lead1", "round": 6, "first_reply": null, "first_activity": 2.659, "end_to_end": 2.709, "load": 1.4, "warm_answer_ms": 1.7}
+{"tool": "codex", "arm": "cold", "round": 8, "first_reply": 2.182, "first_activity": 2.198, "end_to_end": 2.198, "load": 1.4}
+{"tool": "claude", "arm": "lead3", "round": 8, "first_reply": 0.73, "first_activity": 0.73, "end_to_end": 0.744, "load": 1.3, "warm_answer_ms": 1.8}
+{"tool": "agy-acp", "arm": "cold", "round": 6, "first_reply": null, "first_activity": 3.905, "end_to_end": 3.942, "load": 1.3}
+{"tool": "codex", "arm": "lead3", "round": 8, "first_reply": 1.362, "first_activity": 1.374, "end_to_end": 1.374, "load": 1.3, "warm_answer_ms": 0.8}
+{"tool": "claude", "arm": "lead1", "round": 9, "first_reply": 0.88, "first_activity": 0.882, "end_to_end": 0.898, "load": 1.4, "warm_answer_ms": 0.7}
+{"tool": "codex", "arm": "lead1", "round": 8, "first_reply": 2.293, "first_activity": 2.323, "end_to_end": 2.323, "load": 1.4, "warm_answer_ms": 1.1}
+{"tool": "agy-acp", "arm": "lead1", "round": 7, "first_reply": null, "first_activity": 3.276, "end_to_end": 3.331, "load": 1.4, "warm_answer_ms": 1.3}
+{"tool": "claude", "arm": "cold", "round": 9, "first_reply": 0.962, "first_activity": 0.964, "end_to_end": 0.976, "load": 1.3}
+{"tool": "codex", "arm": "lead1", "round": 9, "first_reply": 1.201, "first_activity": 1.217, "end_to_end": 1.217, "load": 1.3, "warm_answer_ms": 1.1}
+{"tool": "agy-acp", "arm": "lead3", "round": 7, "first_reply": null, "first_activity": 2.987, "end_to_end": 3.03, "load": 1.2, "warm_answer_ms": 0.8}
+{"tool": "claude", "arm": "lead3", "round": 9, "first_reply": 0.763, "first_activity": 0.765, "end_to_end": 0.781, "load": 1.2, "warm_answer_ms": 1.3}
+{"tool": "codex", "arm": "lead3", "round": 9, "first_reply": 1.056, "first_activity": 1.086, "end_to_end": 1.086, "load": 1.5, "warm_answer_ms": 1.0}
+{"tool": "claude", "arm": "cold", "round": 10, "first_reply": 1.058, "first_activity": 1.059, "end_to_end": 1.088, "load": 1.5}
+{"tool": "agy-acp", "arm": "cold", "round": 7, "first_reply": null, "first_activity": 3.642, "end_to_end": 3.703, "load": 1.5}
+{"tool": "codex", "arm": "cold", "round": 9, "first_reply": 2.518, "first_activity": 2.546, "end_to_end": 2.546, "load": 1.4}
+{"tool": "claude", "arm": "lead3", "round": 10, "first_reply": 1.696, "first_activity": 1.697, "end_to_end": 1.725, "load": 1.6, "warm_answer_ms": 0.7}
+{"tool": "agy-acp", "arm": "cold", "round": 8, "first_reply": null, "first_activity": 4.992, "end_to_end": 5.051, "load": 1.6}
+{"tool": "codex", "arm": "lead3", "round": 10, "first_reply": 1.555, "first_activity": 1.585, "end_to_end": 1.585, "load": 1.6, "warm_answer_ms": 1.3}
+{"tool": "claude", "arm": "lead1", "round": 10, "first_reply": 0.845, "first_activity": 0.847, "end_to_end": 0.873, "load": 1.5, "warm_answer_ms": 0.7}
+{"tool": "codex", "arm": "lead1", "round": 10, "first_reply": 1.481, "first_activity": 1.512, "end_to_end": 1.512, "load": 1.5, "warm_answer_ms": 0.7}
+{"tool": "claude", "arm": "lead3", "round": 11, "first_reply": 0.908, "first_activity": 0.908, "end_to_end": 0.936, "load": 1.4, "warm_answer_ms": 1.4}
+{"tool": "codex", "arm": "cold", "round": 10, "first_reply": 2.755, "first_activity": 2.784, "end_to_end": 2.784, "load": 1.4}
+{"tool": "claude", "arm": "lead1", "round": 11, "first_reply": 0.846, "first_activity": 0.847, "end_to_end": 0.874, "load": 1.3, "warm_answer_ms": 1.0}
+{"tool": "codex", "arm": "lead1", "round": 11, "first_reply": 2.61, "first_activity": 2.64, "end_to_end": 2.64, "load": 1.2, "warm_answer_ms": 0.8}
+{"tool": "agy-acp", "arm": "lead3", "round": 8, "first_reply": null, "first_activity": 14.146, "end_to_end": 14.198, "load": 1.2, "warm_answer_ms": 1.8}
+{"tool": "claude", "arm": "cold", "round": 11, "first_reply": 0.939, "first_activity": 0.94, "end_to_end": 0.968, "load": 1.2}
+{"tool": "codex", "arm": "lead3", "round": 11, "first_reply": 1.103, "first_activity": 1.132, "end_to_end": 1.132, "load": 1.4, "warm_answer_ms": 1.1}
+{"tool": "claude", "arm": "lead1", "round": 12, "first_reply": 0.756, "first_activity": 0.757, "end_to_end": 0.785, "load": 1.4, "warm_answer_ms": 0.8}
+{"tool": "agy-acp", "arm": "lead1", "round": 8, "first_reply": null, "first_activity": 3.302, "end_to_end": 3.362, "load": 1.3, "warm_answer_ms": 1.8}
+{"tool": "claude", "arm": "cold", "round": 12, "first_reply": 1.428, "first_activity": 1.43, "end_to_end": 1.457, "load": 1.3}
+{"tool": "codex", "arm": "cold", "round": 11, "first_reply": 3.557, "first_activity": 3.587, "end_to_end": 3.587, "load": 1.3}
+{"tool": "agy-acp", "arm": "cold", "round": 9, "first_reply": null, "first_activity": 4.255, "end_to_end": 4.311, "load": 1.2}
+{"tool": "codex", "arm": "cold", "round": 12, "first_reply": 2.946, "first_activity": 2.974, "end_to_end": 2.974, "load": 1.1}
+{"tool": "claude", "arm": "lead3", "round": 12, "first_reply": 0.827, "first_activity": 0.828, "end_to_end": 0.855, "load": 1.1, "warm_answer_ms": 0.8}
+{"tool": "agy-acp", "arm": "lead3", "round": 9, "first_reply": null, "first_activity": 3.119, "end_to_end": 3.177, "load": 1.3, "warm_answer_ms": 1.8}
+{"tool": "codex", "arm": "lead3", "round": 12, "first_reply": 1.547, "first_activity": 1.568, "end_to_end": 1.568, "load": 1.3, "warm_answer_ms": 0.9}
+{"tool": "codex", "arm": "lead1", "round": 12, "first_reply": 1.743, "first_activity": 1.773, "end_to_end": 1.773, "load": 1.3, "warm_answer_ms": 0.8}
+{"tool": "agy-acp", "arm": "lead1", "round": 9, "first_reply": null, "first_activity": 3.083, "end_to_end": 3.142, "load": 1.3, "warm_answer_ms": 1.3}
+{"tool": "agy-acp", "arm": "lead3", "round": 10, "first_reply": null, "first_activity": 2.379, "end_to_end": 2.437, "load": 1.1, "warm_answer_ms": 0.7}
+{"tool": "agy-acp", "arm": "lead1", "round": 10, "first_reply": null, "first_activity": 3.484, "end_to_end": 3.671, "load": 1.0, "warm_answer_ms": 1.1}
+{"tool": "agy-acp", "arm": "cold", "round": 10, "first_reply": null, "first_activity": 4.593, "end_to_end": 4.68, "load": 0.9}
+{"tool": "agy-acp", "arm": "cold", "round": 11, "first_reply": null, "first_activity": 5.974, "end_to_end": 6.028, "load": 0.8}
+{"tool": "agy-acp", "arm": "lead1", "round": 11, "first_reply": null, "first_activity": 3.253, "end_to_end": 3.321, "load": 1.0, "warm_answer_ms": 1.1}
+{"tool": "agy-acp", "arm": "lead3", "round": 11, "first_reply": null, "first_activity": 2.956, "end_to_end": 3.013, "load": 1.1, "warm_answer_ms": 1.9}
+{"tool": "agy-acp", "arm": "lead3", "round": 12, "first_reply": null, "first_activity": 3.442, "end_to_end": 3.492, "load": 0.9, "warm_answer_ms": 1.9}
+{"tool": "agy-acp", "arm": "cold", "round": 12, "first_reply": null, "first_activity": 6.535, "end_to_end": 6.618, "load": 0.8}
+{"tool": "agy-acp", "arm": "lead1", "round": 12, "first_reply": null, "first_activity": 3.551, "end_to_end": 3.602, "load": 0.7, "warm_answer_ms": 1.1}

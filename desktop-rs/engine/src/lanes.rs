@@ -28,6 +28,8 @@ use serde_json::Value;
 use crate::{Change, Engine};
 use clarp_core::tr;
 
+pub(crate) mod warm_on_intent;
+
 // i18n-screen: processes
 
 /// The feature in `/server-info`.
@@ -80,6 +82,8 @@ pub(crate) struct Lanes {
     /// up once the in-flight read completes so newer Host state is never
     /// coalesced onto an older response.
     pub read_again: bool,
+    /// Lanes started while the user writes.
+    pub warming: warm_on_intent::WarmOnIntent,
 }
 
 /// One tool's switch: its key, the tool's name, and whether it is on.
