@@ -1,25 +1,30 @@
 //! Artifacts that come with an agent that moves here.
 //!
 //! An agent's library moves with it: each artifact as the Host it was on showed it
-//! (`GET /artifacts`), and for a report what it was, version by version
+//! (`GET /artifacts`), and what it was, revision by revision
 //! (`GET /artifacts/<id>/revisions`). Nothing of it is made here and nothing is judged
-//! anew. An artifact keeps its id, its times and its state; a request to the user is as
-//! open or as answered as it was, and an answer that still waited to be told to its agent
-//! is told here; a report's pages are kept beside the log like any other page.
+//! anew. An artifact keeps its id, its times, its state and its history, with who wrote each
+//! revision; a request to the user is as open or as answered as it was, and an answer that still
+//! waited to be told to its agent is told here; pages and earlier payloads are kept beside the
+//! log like any others.
 
-use serde_json::Value;
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
 
 use crate::media::MediaBook;
 
 use super::decisions::{Decision, Delivery};
-use super::reports::{self, Page, Revision};
+use super::history::{self, Author, Blob, Fresh, RevisionRecord};
+use super::reports::{self, Page};
 use super::{Artifact, ArtifactBook, Maker, Refused, STATUSES, TYPES, refuse, valid_id};
 
-/// An artifact that arrived: as it is kept, and the pages to keep beside the log before it
-/// is written.
+/// An artifact that arrived: as it is kept, what it was, and the pages to keep beside the log
+/// before any of it is written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrived {
     pub artifact: Artifact,
+    pub revisions: Vec<Fresh>,
     pub pages: Vec<String>,
 }
 
@@ -95,9 +100,90 @@ impl Decision {
     }
 }
 
+/// A payload that came from another Host, as it may be kept here: a native layout loses the
+/// programs it ran there. A page is taken out of it, to be kept beside the log.
+fn brought(
+    kind: &str,
+    given: Option<&Map<String, Value>>,
+) -> Result<(Map<String, Value>, Option<String>), Refused> {
+    let mut payload = given.cloned().unwrap_or_default();
+    if kind == clarp_artifacts::native_ui::KIND {
+        payload = clarp_artifacts::native_ui::imported(&payload).map_err(|message| Refused {
+            why: super::Why::Value,
+            message,
+        })?;
+    }
+    if kind != "html_form" {
+        return Ok((payload, None));
+    }
+    match payload.remove("content") {
+        Some(Value::String(content)) => Ok((payload, Some(content))),
+        _ => Ok((payload, None)),
+    }
+}
+
+/// What an artifact was on the Host it came from, the oldest first, with its pages. A Host that
+/// numbered its revisions gave their numbers, and they are kept: links and answers name them. An
+/// older one gave them in the order it lists them in, and they are counted in it.
+fn was(
+    artifact_id: &str,
+    kind: &str,
+    given: &[Value],
+    published: &MediaBook,
+    pages: &mut Vec<String>,
+) -> Result<Vec<Fresh>, Refused> {
+    let number = |shown: &Value| shown.get("revision").and_then(Value::as_u64).unwrap_or(0);
+    let mut given: Vec<&Value> = given.iter().collect();
+    given.sort_by_cached_key(|shown| {
+        let at = whole(shown, "created_at").unwrap_or(0);
+        (number(shown), at, text(shown, "version"))
+    });
+    let mut was: Vec<Fresh> = Vec::new();
+    for shown in given {
+        let Some(payload) = shown.get("payload").and_then(Value::as_object) else {
+            continue;
+        };
+        let (payload, content) = brought(kind, Some(payload))?;
+        // A page that did not come is not taken for an empty one.
+        if kind == "html_form" && content.is_none() {
+            continue;
+        }
+        let last = was.last().map_or(0, |last| last.record.revision.number);
+        let mut files = BTreeSet::new();
+        let known = |id: &str| published.get(id).is_some();
+        for value in payload.values().chain(shown.get("payload")) {
+            history::files_named(value, &known, &mut files);
+        }
+        let body = history::written(&payload);
+        let revision = history::Revision {
+            number: number(shown).max(last + 1),
+            version: reports::version_of(&payload),
+            version_label: history::label(shown.get("version_label").unwrap_or(&Value::Null))
+                .unwrap_or_default(),
+            title: text(shown, "title"),
+            summary: text(shown, "summary"),
+            created_at: whole(shown, "created_at").unwrap_or(0),
+            author: Author::from(text(shown, "author").as_str()),
+            restored_from: shown.get("restored_from").and_then(Value::as_u64),
+            body: Blob::of(&body),
+            page: content.as_deref().map(Page::of),
+            files: files.into_iter().collect(),
+        };
+        pages.extend(content);
+        was.push(Fresh {
+            record: RevisionRecord {
+                artifact_id: artifact_id.to_owned(),
+                revision,
+            },
+            body,
+        });
+    }
+    Ok(was)
+}
+
 impl ArtifactBook {
     /// An artifact that comes with an agent that moves here, as the Host it was on showed
-    /// it, with the versions a report had. `taken` says whether an artifact has this id
+    /// it, with what it was there. `taken` says whether an artifact has this id
     /// anywhere on this Host already.
     pub fn taken_over(
         &self,
@@ -124,42 +210,17 @@ impl ArtifactBook {
         if !STATUSES.contains(&status.as_str()) {
             return refuse("unsupported artifact status");
         }
-        let payload = shown.get("payload").and_then(Value::as_object);
-        let mut payload = payload.cloned().unwrap_or_default();
-        if kind == clarp_artifacts::native_ui::KIND {
-            payload =
-                clarp_artifacts::native_ui::imported(&payload).map_err(|message| Refused {
-                    why: super::Why::Value,
-                    message,
-                })?;
-        }
         // A page is kept beside the log, and the artifact names it: its own, and every one
         // it had.
-        let (mut page, mut pages, mut was) = (None, Vec::new(), Vec::new());
-        if kind == "html_form" {
-            if let Some(Value::String(content)) = payload.remove("content") {
-                page = Some(Page::of(&content));
-                pages.push(content);
-            }
-            for revision in revisions {
-                let kept = revision.get("payload").and_then(Value::as_object);
-                let Some(mut kept) = kept.cloned() else {
-                    continue;
-                };
-                let Some(Value::String(content)) = kept.remove("content") else {
-                    continue;
-                };
-                was.push(Revision {
-                    version: text(revision, "version"),
-                    title: text(revision, "title"),
-                    summary: text(revision, "summary"),
-                    created_at: whole(revision, "created_at").unwrap_or(0),
-                    payload: kept,
-                    page: Page::of(&content),
-                });
-                pages.push(content);
-            }
-        }
+        let given = shown.get("payload").and_then(Value::as_object);
+        let (mut payload, content) = brought(&kind, given)?;
+        let page = content.as_deref().map(Page::of);
+        let mut pages: Vec<String> = content.into_iter().collect();
+        let revisions = if history::keeps_history(&kind) {
+            was(&artifact_id, &kind, revisions, published, &mut pages)?
+        } else {
+            Vec::new()
+        };
         let decision = match kind.as_str() {
             "decision" | "question" => {
                 let asked = shown.get("decision").unwrap_or(&Value::Null);
@@ -176,7 +237,7 @@ impl ArtifactBook {
                 audio_chapters_validated = true;
             }
         }
-        let mut artifact = Artifact {
+        let artifact = Artifact {
             audio_chapters_validated,
             artifact_id,
             agent_id: maker.agent_id.to_string(),
@@ -185,6 +246,13 @@ impl ArtifactBook {
             kind,
             title: text(shown, "title"),
             summary: text(shown, "summary"),
+            version_label: history::label(shown.get("version_label").unwrap_or(&Value::Null))
+                .unwrap_or_default(),
+            // The one it showed there, also where the bytes of the newest did not come along.
+            revision: revisions.last().map_or(0, |last| {
+                let shown = shown.get("history_revision").and_then(Value::as_u64);
+                last.record.revision.number.max(shown.unwrap_or(0))
+            }),
             status,
             reference_id: text(shown, "reference_id"),
             payload,
@@ -196,7 +264,7 @@ impl ArtifactBook {
             pinned_at: whole(shown, "pinned_at"),
             decision,
             page,
-            revisions: was,
+            revisions: Vec::new(),
             // What users answered where it was is in its conversation; a form that arrives
             // takes answers anew.
             submissions: Vec::new(),
@@ -207,10 +275,10 @@ impl ArtifactBook {
             // organization at all.
             org_sync: None,
         };
-        // A report that came without what it was is at least what it is.
-        if reports::is_report(&artifact) {
-            artifact.remember();
-        }
-        Ok(Arrived { artifact, pages })
+        Ok(Arrived {
+            artifact,
+            revisions,
+            pages,
+        })
     }
 }

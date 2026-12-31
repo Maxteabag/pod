@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 
 use clarp_kernel::artifacts::decisions::{Ask, Given, OnBehalf};
-use clarp_kernel::artifacts::reports::{self, Revisions};
+use clarp_kernel::artifacts::history::{self, Author, Change, Fresh, History, Wanted};
+use clarp_kernel::artifacts::reports;
 use clarp_kernel::artifacts::{Artifact, ArtifactBook, Ctx, Made, Maker, New};
 use clarp_kernel::goals::GoalBook;
 use clarp_kernel::media::MediaBook;
@@ -22,17 +23,40 @@ const VERA: Maker<'static> = Maker {
 struct Shelf {
     book: ArtifactBook,
     pages: HashMap<String, String>,
+    bodies: HashMap<String, Vec<u8>>,
     ids: u64,
 }
 
 impl Shelf {
-    fn keep(&mut self, made: &Made) {
+    fn keep(&mut self, made: &Made, by: &Author) {
+        let mut artifact = made.artifact.clone();
+        let change = Change {
+            by,
+            restored_from: None,
+            published: false,
+            page: made.page.as_ref().map(|(_, content)| content.as_str()),
+        };
+        let pages = &self.pages;
+        let page = |page: &reports::Page| pages.get(&page.blob()).cloned();
+        let fresh = self
+            .book
+            .chronicle(&mut artifact, &change, &MediaBook::new(), &page);
         if let Some((page, content)) = &made.page {
             assert_eq!(page, &reports::Page::of(content));
             self.pages.insert(page.blob(), content.clone());
         }
         if made.changed {
-            self.put(&made.artifact);
+            self.put(&artifact);
+        }
+        self.record(fresh);
+    }
+
+    fn record(&mut self, fresh: Vec<Fresh>) {
+        for one in fresh {
+            assert_eq!(one.record.revision.body, history::Blob::of(&one.body));
+            self.bodies
+                .insert(one.record.revision.body.name(), one.body);
+            self.book.apply_revision(one.record);
         }
     }
 
@@ -45,7 +69,7 @@ impl Shelf {
 
     /// Does one thing to the book, with the world a call is given.
     fn with<T>(&mut self, now: i64, call: impl FnOnce(&ArtifactBook, &mut Ctx<'_>) -> T) -> T {
-        let (book, pages, ids) = (&self.book, &self.pages, &mut self.ids);
+        let (book, pages, bodies, ids) = (&self.book, &self.pages, &self.bodies, &mut self.ids);
         let media = MediaBook::new();
         let mut ctx = Ctx {
             now_ms: now,
@@ -57,6 +81,7 @@ impl Shelf {
             published: &media,
             elsewhere: &|_| false,
             page: &|page| pages.get(&page.blob()).cloned(),
+            body: &|body| bodies.get(&body.name()).and_then(|b| history::payload_of(b)),
         };
         call(book, &mut ctx)
     }
@@ -71,25 +96,29 @@ impl Shelf {
         row
     }
 
-    /// What a report was: its versions as the Host answers each of them, the newest first.
+    /// What an artifact was: its revisions as the Host answers each of them, the newest first.
     fn was(&self, artifact_id: &str) -> Vec<Value> {
-        let Ok(Revisions::Listed(listed)) = self.book.revisions(artifact_id, None, 100, 0) else {
+        let page = Wanted::Page {
+            limit: 100,
+            offset: 0,
+        };
+        let Ok(History::Listed { rows, .. }) = self.book.history(artifact_id, page) else {
             return Vec::new();
         };
-        listed
-            .iter()
-            .map(|entry| {
-                let version = entry["version"].as_str().unwrap();
-                let one = self.book.revisions(artifact_id, Some(version), 100, 0);
-                let Ok(Revisions::One(mut one)) = one else {
-                    panic!("a listed version is not there: {version}");
+        rows.iter()
+            .map(|row| {
+                let number = row["revision"].as_u64().unwrap();
+                let one = self.book.history(artifact_id, Wanted::Number(number));
+                let Ok(History::One(one)) = one else {
+                    panic!("a listed revision is not there: {number}");
                 };
-                let page = one
-                    .get_mut("payload")
-                    .and_then(reports::named_page)
-                    .unwrap();
-                one["payload"]["content"] = json!(self.pages[&page.blob()]);
-                one
+                let kept = || history::payload_of(&self.bodies[&one.body.name()]).unwrap();
+                let mut shown = one.row.clone();
+                shown["payload"] = Value::Object(one.here.clone().unwrap_or_else(kept));
+                if let Some(page) = &one.page {
+                    shown["payload"]["content"] = json!(self.pages[&page.blob()]);
+                }
+                shown
             })
             .collect()
     }
@@ -110,6 +139,7 @@ fn new(kind: &str, title: &str, id: &str, payload: Value) -> New {
 fn what_an_agent_made_and_asked_arrives_as_it_was() {
     // On one Host: notes that were pinned and put away, a report that was revised, a
     // request that waits for its user and one that was answered and not yet told.
+    let vera = Author::Agent("Vera".to_string());
     let mut there = Shelf::default();
     let notes = new(
         "document",
@@ -120,7 +150,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
     let made = there
         .with(1_000, |book, ctx| book.create(VERA, &notes, ctx))
         .unwrap();
-    there.keep(&made);
+    there.keep(&made, &vera);
     let (pinned, _) = there.book.pin("notes-1", true, 1_500).unwrap();
     there.put(&pinned);
     let at = there.book.get("notes-1").unwrap().updated_at;
@@ -137,7 +167,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
     let made = there
         .with(2_000, |book, ctx| book.create(VERA, &report, ctx))
         .unwrap();
-    there.keep(&made);
+    there.keep(&made, &vera);
     let again = New {
         expected_version: Some(json!("v1")),
         summary: "Day two".to_string(),
@@ -151,7 +181,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
     let made = there
         .with(3_000, |book, ctx| book.create(VERA, &again, ctx))
         .unwrap();
-    there.keep(&made);
+    there.keep(&made, &vera);
 
     let ask = |title: &str| Ask {
         title: title.to_string(),
@@ -210,12 +240,16 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
                 .insert(reports::Page::of(content).blob(), content.clone());
         }
         here.put(&arrived.artifact);
+        here.record(arrived.revisions);
     }
     for id in &ids {
         assert_eq!(here.shown(id, 9_000), there.shown(id, 9_000), "{id}");
         assert_eq!(here.was(id), there.was(id), "{id}");
     }
     assert_eq!(here.pages.len(), 2, "the report's two pages, each once");
+    assert_eq!(here.was("notes-1").len(), 1, "every kind brings what it was");
+    let first = &here.was("report-1")[1];
+    assert_eq!((&first["revision"], &first["author"]), (&json!(1), &json!("agent:Vera")));
     // The answer that waited to be told is still to be told here, once.
     assert_eq!(here.book.undelivered(), there.book.undelivered());
     assert_eq!(here.book.undelivered().len(), 1);
@@ -232,7 +266,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
     let made = here
         .with(10_000, |book, ctx| book.create(VERA, &next, ctx))
         .unwrap();
-    here.keep(&made);
+    here.keep(&made, &vera);
     assert_eq!(here.was("report-1").len(), 3);
 
     // What is another agent's, or here already, does not arrive.
@@ -258,4 +292,91 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         refused.unwrap_err().message,
         "an artifact with this id is here already"
     );
+}
+
+/// A Host of before numbered no revisions, and kept them of reports alone. What it lists has the
+/// numbers of its order here, and a page that did not come is not taken for an empty one.
+#[test]
+fn a_library_of_an_older_host_is_counted_as_it_was_listed() {
+    let payload = |version: &str, page: Option<&str>| {
+        let mut payload = json!({
+            "version": version, "read_only": true, "answer_schema": reports::read_only_schema()
+        });
+        if let Some(page) = page {
+            payload["content"] = json!(page);
+        }
+        payload
+    };
+    let revision = |version: &str, at: i64, page: Option<&str>| {
+        json!({ "artifact_id": "old", "version": version, "title": "Report", "summary": "",
+                "created_at": at, "payload": payload(version, page) })
+    };
+    let shown = json!({
+        "artifact_id": "old", "agent_id": "a1", "session": "vera", "type": "html_form",
+        "title": "Report", "summary": "", "status": "ready", "reference_id": "",
+        "created_at": 100, "updated_at": 300, "payload": payload("v3", Some("<p>3</p>"))
+    });
+    // The newest first, as a Host lists them.
+    let was = [
+        revision("v3", 300, Some("<p>3</p>")),
+        revision("v2", 200, None),
+        revision("v1", 100, Some("<p>1</p>")),
+    ];
+    let mut here = Shelf::default();
+    let arrived = here
+        .book
+        .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
+        .unwrap();
+    for content in &arrived.pages {
+        here.pages
+            .insert(reports::Page::of(content).blob(), content.clone());
+    }
+    assert_eq!(arrived.artifact.revision, 2);
+    here.put(&arrived.artifact);
+    here.record(arrived.revisions);
+    let listed: Vec<Value> = here.was("old");
+    let told: Vec<_> = listed
+        .iter()
+        .map(|row| json!([row["revision"], row["version"], row["author"]]))
+        .collect();
+    assert_eq!(
+        told,
+        [json!([2, "v3", "unknown"]), json!([1, "v1", "unknown"])]
+    );
+}
+
+/// A native layout may name a program of the Host it was made on. No revision of it brings one.
+#[test]
+fn a_layout_brings_no_program_in_any_revision() {
+    let payload = |label: &str| {
+        json!({ "definition": { "command": "./read", "action_command": "./act",
+                    "spec": { "blocks": [{ "type": "card", "body": label }] } },
+                "data": {} })
+    };
+    let mut there = Shelf::default();
+    let vera = Author::Agent("Vera".to_string());
+    let made = there
+        .with(1_000, |book, ctx| {
+            book.create(VERA, &new("native_ui", "Panel", "panel", payload("One")), ctx)
+        })
+        .unwrap();
+    there.keep(&made, &vera);
+    let spec = payload("Two")["definition"]["spec"].clone();
+    let made = there
+        .with(2_000, |book, ctx| {
+            book.update("panel", &json!({ "spec": spec }), ctx)
+        })
+        .unwrap();
+    there.keep(&made, &vera);
+    let was = there.was("panel");
+    assert!(json!(was).to_string().contains("./read"));
+    let shown = there.shown("panel", 3_000);
+    let arrived = ArtifactBook::new()
+        .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
+        .unwrap();
+    assert_eq!(arrived.revisions.len(), 2);
+    for one in &arrived.revisions {
+        let body = String::from_utf8(one.body.clone()).unwrap();
+        assert!(!body.contains("./read") && !body.contains("./act"), "{body}");
+    }
 }

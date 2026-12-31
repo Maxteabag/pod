@@ -418,6 +418,7 @@ mod tests {
                 published: &media,
                 elsewhere: &|_| false,
                 page: &|_| None,
+                body: &|_| None,
             };
             let made: Artifact = if i == 0 {
                 let made = actor

@@ -269,6 +269,7 @@ pub(crate) fn plan_shown(
         published: actor.media(),
         elsewhere: &|_| false,
         page: &|_| None,
+        body: &|_| None,
     };
     let given = title.unwrap_or(&change.plan.title);
     actor

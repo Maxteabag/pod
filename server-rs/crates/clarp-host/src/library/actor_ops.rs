@@ -218,6 +218,7 @@ pub fn carry_out(
                         published,
                         elsewhere: &|_| false,
                         page: &page,
+                        body: &body,
                     };
                     made(book.create(maker, new, &mut ctx))
                 }
@@ -234,6 +235,7 @@ pub fn carry_out(
                     published,
                     elsewhere: &|_| *live_elsewhere,
                     page: &page,
+                    body: &body,
                 };
                 made(book.create(maker, new, &mut ctx))
             }
@@ -268,6 +270,7 @@ pub fn carry_out(
                     published,
                     elsewhere: &|_| false,
                     page: &page,
+                    body: &body,
                 };
                 changed(book.ask(maker, ask, &mut ctx).and_then(|artifact| {
                     // An ordinary request cannot designate itself as a Host action.
@@ -336,6 +339,7 @@ pub fn carry_out(
                     published,
                     elsewhere: &|_| false,
                     page: &page,
+                    body: &body,
                 };
                 made(book.update(artifact_id, data, &mut ctx))
             }
@@ -425,6 +429,7 @@ pub fn carry_out(
                     published,
                     elsewhere: &|_| false,
                     page: &page,
+                    body: &body,
                 };
                 // What is only checked is checked where it is asked, and never comes here.
                 book.spec_published(maker, asked, &mut ctx)

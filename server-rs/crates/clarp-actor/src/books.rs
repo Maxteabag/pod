@@ -562,6 +562,15 @@ impl Actor {
             let key = format!("a-{}", record.artifact.artifact_id);
             items.push(record_item(kind::ARTIFACT, key, record, now_ms)?);
         }
+        for revision in kept.revisions {
+            let key = revision.key();
+            items.push(record_item(
+                kind::ARTIFACT_REVISION,
+                key,
+                revision,
+                now_ms,
+            )?);
+        }
         for asset in kept.media {
             let key = format!("m-{}", asset.asset_id);
             items.push(record_item(kind::MEDIA, key, asset, now_ms)?);
@@ -570,6 +579,7 @@ impl Actor {
             items,
             goal,
             artifacts,
+            revisions: kept.revisions.to_vec(),
             media: kept.media.to_vec(),
         })
     }
@@ -583,6 +593,9 @@ impl Actor {
         for record in &written.artifacts {
             self.artifacts.apply(record);
             out.changed.artifacts = true;
+        }
+        for revision in &written.revisions {
+            self.artifacts.apply_revision(revision.clone());
         }
         for asset in &written.media {
             self.media.apply(asset);

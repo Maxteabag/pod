@@ -67,12 +67,8 @@ impl ArtifactBook {
             status: "active".to_string(),
             reference_id: ask.reference_id.clone(),
             payload,
-            artifact_id: String::new(),
-            expected_version: None,
-            validate_only: false,
             // A request to the user names no turn (it does not pass `POST /artifacts`).
-            library_id: None,
-            source_trace_id: String::new(),
+            ..New::default()
         };
         let mut artifact = self.make(maker, &new, ctx)?;
         decision.decision_id = new_id("decision", ctx);

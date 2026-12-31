@@ -117,6 +117,7 @@ pub(super) fn preview(
         published: &view.books.media,
         elsewhere: &|_| false,
         page: &|_| None,
+        body: &|_| None,
     };
     new.validate_only = false;
     let checked = book.create(maker, &new, &mut ctx).map_err(conflict)?;
@@ -251,6 +252,7 @@ pub(crate) async fn update(
             published: &view.books.media,
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let next = view
             .books

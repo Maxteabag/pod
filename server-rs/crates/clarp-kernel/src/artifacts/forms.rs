@@ -1,10 +1,14 @@
 //! Forms that take answers.
 //!
-//! A form is a page its agent made, with a schema that says what an answer to it is. It is
-//! made once and never changed: what a user answered, they answered to this page. The user
+//! A form is a page its agent made, with a schema that says what an answer to it is. The user
 //! fills it in and sends the answers under an id the app chose, so that sending them twice
 //! is sending them once. The answers are kept on the form as a submission, and told to the
 //! form's agent as what its user said.
+//!
+//! What a user answered, they answered to the page they saw: a submission names the version and
+//! the revision of the form it was given to. The agent may publish a new version of the form
+//! ([`reports::revised`](super::reports)), and an earlier one may be brought back; answers to a
+//! page that is not the one shown now are refused, and the ones that were given stay.
 //!
 //! The rules and their order are the Python Host's (`server/lib/html_forms.py`, `submit`).
 
@@ -12,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::reports::Page;
-use super::{Artifact, ArtifactBook, Ctx, Made, Maker, New, Opening, Refused, answers, refuse};
+use super::history::{FORM_CHANGED, refusal};
+use super::{Artifact, ArtifactBook, Refused, answers, refuse};
 use crate::python::{sorted_ascii, text};
 
 const DELIVERY_ID_PREFIX: &str = "html-form-";
@@ -55,6 +59,9 @@ pub struct Submission {
     pub submission_id: String,
     /// The version of the form they were given to.
     pub version: String,
+    /// The revision of the form they were given to; 0 where they were given before a form had any.
+    #[serde(default, skip_serializing_if = "super::is_nought")]
+    pub revision: u64,
     /// What only these answers to this form at this version have: answers sent again are
     /// known by it.
     pub payload_hash: String,
@@ -112,6 +119,9 @@ impl Submission {
             "accepted": true,
             "delivery_status": self.status(),
         });
+        if self.revision > 0 {
+            receipt["revision"] = json!(self.revision);
+        }
         self.mark_undoable(&mut receipt);
         receipt
     }
@@ -140,6 +150,8 @@ pub struct Sent {
     pub hold_ms: i64,
     /// The version of the form the answers are for, as it was sent.
     pub version: Value,
+    /// The revision of the form they are for, where the app says it.
+    pub revision: Option<u64>,
     answers: Value,
     /// The answers in the one form they are kept, weighed and shown to the agent in.
     pub encoded: String,
@@ -202,6 +214,13 @@ pub fn sent(artifact_id: &str, data: &Map<String, Value>) -> Result<Sent, Refuse
         Some(_) => return refuse("synthesize_audio must be a boolean"),
     };
     let hold_ms = undo_ms(data.get("undo_ms"))?;
+    let revision = match data.get("revision") {
+        None | Some(Value::Null) => None,
+        Some(number) => match number.as_u64() {
+            Some(number) => Some(number),
+            None => return refuse("revision must be a whole number"),
+        },
+    };
     let version = data.get("version").cloned().unwrap_or(Value::Null);
     let weighed = sorted_ascii(&json!([artifact_id, version, encoded]));
     let payload_hash = Sha256::digest(weighed.as_bytes())
@@ -212,34 +231,11 @@ pub fn sent(artifact_id: &str, data: &Map<String, Value>) -> Result<Sent, Refuse
         submission_id: submission_id.to_string(),
         hold_ms,
         version,
+        revision,
         answers: answers.clone(),
         encoded,
         payload_hash,
         synthesize_audio,
-    })
-}
-
-/// A form is made: its page is kept beside the log, like a report's, and the artifact
-/// names it. Nothing of it is ever changed.
-pub(crate) fn made(
-    book: &ArtifactBook,
-    maker: Maker<'_>,
-    new: &New,
-    opening: Opening,
-    mut payload: Map<String, Value>,
-    ctx: &mut Ctx<'_>,
-) -> Result<Made, Refused> {
-    let content = match payload.remove("content") {
-        Some(Value::String(content)) => content,
-        _ => String::new(),
-    };
-    let mut artifact = book.placed(maker, new, opening, payload, ctx)?;
-    let page = Page::of(&content);
-    artifact.page = Some(page.clone());
-    Ok(Made {
-        artifact,
-        page: Some((page, content)),
-        changed: true,
     })
 }
 
@@ -280,9 +276,16 @@ impl ArtifactBook {
             return refuse("HTML form no longer accepts answers");
         }
         let version = form.payload.get("version").and_then(Value::as_str);
-        let Some(version) = version.filter(|version| sent.version.as_str() == Some(*version))
+        let shown = self.current_revision(form);
+        let Some(version) = version
+            .filter(|version| sent.version.as_str() == Some(*version))
+            .filter(|_| sent.revision.is_none_or(|revision| revision == shown))
         else {
-            return refuse("form version mismatch; reopen the form");
+            return Err(refusal(
+                FORM_CHANGED,
+                Some(shown),
+                "form version mismatch; reopen the form",
+            ));
         };
         let schema = form.payload.get("answer_schema").unwrap_or(&Value::Null);
         // A form that came from another Host may say what this Host does not read: its
@@ -303,6 +306,7 @@ impl ArtifactBook {
         let submission = Submission {
             submission_id: sent.submission_id.clone(),
             version: version.to_string(),
+            revision: shown,
             payload_hash: sent.payload_hash.clone(),
             synthesize_audio: sent.synthesize_audio.unwrap_or(false),
             created_at: now,

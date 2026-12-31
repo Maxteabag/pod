@@ -436,6 +436,16 @@ pub(super) fn normalize(
     Ok(())
 }
 
+/// Whether the chapters a payload names are ones this Host has checked: against the files its
+/// agent published, they read back as themselves.
+pub(super) fn hold(kind: &str, payload: &Map<String, Value>, published: &MediaBook) -> bool {
+    let mut checked = payload.clone();
+    kind == "audio"
+        && payload.contains_key("chapters")
+        && normalize(kind, &mut checked, published).is_ok()
+        && &checked == payload
+}
+
 /// Takes a patch of the chapters: the headings that stood at the old ones go with them, and
 /// come back with a patch that names them.
 pub(super) fn before_patch(kind: &str, kept: &mut Map<String, Value>, patch: &Value) {

@@ -162,6 +162,7 @@ mod tests {
             published: &Default::default(),
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let made = make(book, &mut ctx);
         book.apply(&ArtifactBook::record(&made, 10));
@@ -222,6 +223,7 @@ mod tests {
         sent.submissions.push(Submission {
             submission_id: "first".into(),
             version: "1".into(),
+            revision: 1,
             payload_hash: String::new(),
             synthesize_audio: false,
             created_at: 20,

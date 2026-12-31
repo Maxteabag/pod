@@ -500,6 +500,7 @@ fn checked(app: &App, member: &Member, asked: &Publish) -> Result<(), Refused> {
         published: &view.books.media,
         elsewhere: &|_| false,
         page: &|_| None,
+        body: &|_| None,
     };
     book.spec_published(maker, asked, &mut ctx).map(|_| ())
 }

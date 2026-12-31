@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use clarp_artifacts::model::AUDIO_SECTIONS;
@@ -7,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::goals::{GoalBook, Plan};
 
+use super::history::RevisionRecord;
 use super::*;
 
 impl Artifact {
@@ -78,7 +78,14 @@ impl Artifact {
             "agent_name": persona,
             "pinned": self.pinned_at.is_some(),
             "payload": &*payload,
+            "can_share": for_others(&self.kind),
         });
+        if history::keeps_history(&self.kind) {
+            item["history_revision"] = json!(self.revision.max(1));
+        }
+        if !self.version_label.is_empty() {
+            item["version_label"] = json!(self.version_label);
+        }
         if self.kind == native_ui::KIND {
             native_ui::redact(&mut item["payload"]);
             item["revision"] = item["payload"]["revision"].clone();
@@ -158,11 +165,21 @@ impl ArtifactBook {
 
     /// Reconstructs an `ArtifactBook` from a persisted list of artifacts.
     pub fn from_artifacts(artifacts: Vec<Artifact>) -> Self {
-        let mut map = BTreeMap::new();
+        Self::from_parts(artifacts, Vec::new())
+    }
+
+    /// The same, with the revisions that were kept beside them.
+    pub fn from_parts(artifacts: Vec<Artifact>, revisions: Vec<RevisionRecord>) -> Self {
+        let mut book = Self::default();
         for artifact in artifacts {
-            map.insert(artifact.artifact_id.clone(), Arc::new(artifact));
+            let id = artifact.artifact_id.clone();
+            book.artifacts.insert(id, Arc::new(artifact));
         }
-        Self { artifacts: map }
+        for revision in revisions {
+            book.apply_revision(revision);
+        }
+        book.number_histories();
+        book
     }
 
     /// The artifact with this id, also one that was discarded.
@@ -224,12 +241,7 @@ impl ArtifactBook {
         }
         let (opening, payload) = self.opening(new, ctx)?;
         if opening.kind == "html_form" {
-            // A report is published, and published again when it changes. A form is made
-            // once.
-            if payload.get("read_only") == Some(&Value::Bool(true)) {
-                return reports::published(self, maker, new, opening, payload, ctx);
-            }
-            return forms::made(self, maker, new, opening, payload, ctx);
+            return reports::published(self, maker, new, opening, payload, ctx);
         }
         self.placed(maker, new, opening, payload, ctx).map(Made::of)
     }
@@ -328,6 +340,7 @@ impl ArtifactBook {
             artifact_id,
         } = opening;
         let reference_id = clip(strip_hidden_blocks(&new.reference_id).trim(), 500);
+        let version_label = history::label(new.version_label.as_ref().unwrap_or(&Value::Null))?;
         if (ctx.taken)(&artifact_id) {
             return taken("artifacts.artifact_id");
         }
@@ -352,6 +365,8 @@ impl ArtifactBook {
             kind,
             title: clip(&title, 300),
             summary: clip(strip_hidden_blocks(&new.summary).trim(), 4_000),
+            version_label,
+            revision: 0,
             status,
             reference_id,
             payload,
@@ -403,7 +418,7 @@ impl ArtifactBook {
         }
         let (whole, patch) = (data.get("payload"), data.get("payload_patch"));
         if current.kind == "html_form" && (whole.is_some() || patch.is_some()) {
-            return reports::revised(current, data, false, ctx);
+            return reports::revised(self, current, data, false, ctx);
         }
         let status = status_asked(current, data)?;
         let mut new_payload = match (whole, patch) {
@@ -417,6 +432,10 @@ impl ArtifactBook {
             (Some(whole), None) => payload(Some(whole), &current.kind)?,
             (None, None) => current.payload.clone(),
         };
+        // Who gives the payload as a whole says all of it.
+        if let Some(given) = patch.and_then(Value::as_object) {
+            new_file::settle(current, &mut new_payload, given, ctx.published)?;
+        }
         let payload_changed = whole.is_some() || patch.is_some();
         if payload_changed {
             chapters::normalize(&current.kind, &mut new_payload, ctx.published)?;

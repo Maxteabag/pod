@@ -36,6 +36,7 @@ pub mod decisions;
 pub mod form_cards;
 pub mod form_events;
 pub mod forms;
+pub mod history;
 pub mod moved;
 pub mod render_spec;
 pub mod reports;
@@ -45,6 +46,7 @@ pub mod voice_match;
 mod book;
 mod chapter_thumbnails;
 mod chapters;
+mod new_file;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -83,6 +85,17 @@ const STATUSES: [&str; 7] = [
     "completed",
     "cancelled",
     "expired",
+];
+/// Kinds that are for their agent's own user alone: what waits for an answer of theirs, or runs
+/// on their Host. None of them can be shared with an organization.
+const NOT_FOR_OTHERS: [&str; 7] = [
+    "decision",
+    "question",
+    "plan",
+    "widget",
+    browser_handoffs::KIND,
+    render_spec::KIND,
+    clarp_artifacts::native_ui::KIND,
 ];
 /// The states in which an artifact's work is over.
 const OVER: [&str; 3] = ["completed", "cancelled", "expired"];
@@ -213,6 +226,12 @@ pub enum Why {
     /// A refusal of a render spec, by its code; the message is its pointer
     /// ([`render_spec::Refusal`]).
     Spec(&'static str),
+    /// A refusal about what an artifact was, by its code ([`history`]), with the revision the
+    /// artifact shows now where the caller needs it to go on.
+    Revision {
+        code: &'static str,
+        current: Option<u64>,
+    },
 }
 
 /// A call that is refused, in the words the Python Host uses.
@@ -264,6 +283,13 @@ pub struct Artifact {
     pub kind: String,
     pub title: String,
     pub summary: String,
+    /// What its maker calls the version it shows ("v2"): beside the title, never read out of it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version_label: String,
+    /// The number of the revision that says what it says now ([`history`]). 0 in a row of a Host
+    /// that kept none, and for a kind that keeps no history.
+    #[serde(default, skip_serializing_if = "is_nought")]
+    pub revision: u64,
     pub status: String,
     /// What it is about, in the agent's own naming: a plan's id, a deployment.
     pub reference_id: String,
@@ -288,7 +314,8 @@ pub struct Artifact {
     /// payload kept here is without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<reports::Page>,
-    /// What a report was, version by version, without the pages themselves.
+    /// What a report was, as an older Host kept it: here, version by version. Written apart as
+    /// [`history::RevisionRecord`]s when the artifact is changed next, and empty from then on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revisions: Vec<reports::Revision>,
     /// The answers users gave to a form.
@@ -308,6 +335,20 @@ pub struct Artifact {
     /// last changed stays what it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub org_sync: Option<Value>,
+}
+
+fn is_nought(number: &u64) -> bool {
+    *number == 0
+}
+
+/// Whether artifacts of a kind can be shared with an organization at all.
+pub fn for_others(kind: &str) -> bool {
+    !NOT_FOR_OTHERS.contains(&kind)
+}
+
+/// Every kind of artifact there is.
+pub fn kinds() -> impl Iterator<Item = &'static str> {
+    TYPES.into_iter().chain([render_spec::KIND])
 }
 
 /// An artifact hidden from the inbox, or shown there again, as the owner asks: with whether
@@ -410,6 +451,8 @@ pub struct Ctx<'a> {
     pub elsewhere: &'a dyn Fn(&str) -> bool,
     /// The page that is kept under this name, when it is.
     pub page: &'a dyn Fn(&reports::Page) -> Option<String>,
+    /// The payload a revision kept under this name, when it is there.
+    pub body: &'a dyn Fn(&history::Blob) -> Option<Map<String, Value>>,
 }
 
 /// What an artifact is to be made from.
@@ -426,6 +469,8 @@ pub struct New {
     pub artifact_id: String,
     /// The version a report that is published again follows.
     pub expected_version: Option<Value>,
+    /// What its maker calls this version, where they said.
+    pub version_label: Option<Value>,
     /// Only check it: what only a render spec can be (`?validate_only=1`).
     pub validate_only: bool,
     /// The trace of the turn that publishes it, as the Host proved it from the turn's token:
@@ -479,6 +524,8 @@ pub const STORY: &str = "story";
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArtifactBook {
     artifacts: BTreeMap<String, Arc<Artifact>>,
+    /// What each of them was: the rows of its history, the oldest first.
+    histories: BTreeMap<String, Arc<Vec<history::Revision>>>,
 }
 
 pub(crate) fn is_true(value: &Value) -> bool {
@@ -550,8 +597,9 @@ pub(crate) fn status_asked(current: &Artifact, data: &Value) -> Result<String, R
     Ok(status)
 }
 
-/// An artifact as a change leaves it: in the state, under the title and with the summary
-/// the change names, with this payload.
+/// An artifact as a change leaves it: in the state, under the title and with the summary and the
+/// name of the version the change says, with this payload. A new file has the name it is given and
+/// never the one of the file before it.
 pub(crate) fn applied(
     current: &Artifact,
     data: &Value,
@@ -576,9 +624,15 @@ pub(crate) fn applied(
         Some(summary) => text_of(summary),
         None => current.summary.clone(),
     };
+    let version_label = match data.get("version_label") {
+        Some(label) => history::label(label)?,
+        None if payload.get("url") != current.payload.get("url") => String::new(),
+        None => current.version_label.clone(),
+    };
     Ok(Artifact {
         title: clip(&title, 300),
         summary: clip(&strip_hidden_blocks(&summary), 4_000),
+        version_label,
         status,
         payload,
         updated_at: now,

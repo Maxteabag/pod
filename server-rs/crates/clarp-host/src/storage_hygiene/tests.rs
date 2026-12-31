@@ -601,6 +601,7 @@ fn seed_legacy_bloated_log(
             published: &media,
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let made: Artifact = if i == 0 {
             let made = actor

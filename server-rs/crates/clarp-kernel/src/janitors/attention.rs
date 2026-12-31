@@ -289,6 +289,8 @@ impl Book {
                     kind: "document".to_string(),
                     title,
                     summary,
+                    version_label: String::new(),
+                    revision: 0,
                     status: "failed".to_string(),
                     reference_id: reference,
                     payload,

@@ -588,6 +588,7 @@ impl ArtifactBook {
         let submission = Submission {
             submission_id: sid.to_string(),
             version: version.to_string(),
+            revision: self.current_revision(form),
             payload_hash,
             synthesize_audio,
             created_at: now,

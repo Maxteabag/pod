@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use clarp_backend::{Backend, Interpreter, LiveReply, Signal, Steers, TurnSpec};
 use clarp_kernel::agent::{AgentEvent, Command, Effect, Note, Refusal, Rest};
+use clarp_kernel::artifacts::history::RevisionRecord;
 use clarp_kernel::artifacts::{Artifact, ArtifactBook, ArtifactRecord};
 use clarp_kernel::control::Control;
 use clarp_kernel::conversation::{
@@ -149,6 +150,7 @@ struct Written {
     items: Vec<NewItem>,
     goal: Option<GoalRecord>,
     artifacts: Vec<ArtifactRecord>,
+    revisions: Vec<RevisionRecord>,
     media: Vec<Asset>,
 }
 

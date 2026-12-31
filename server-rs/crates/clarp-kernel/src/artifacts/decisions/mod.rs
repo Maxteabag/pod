@@ -686,6 +686,7 @@ mod tests {
             published: &super::super::MediaBook::new(),
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let made = book.ask(maker, &ask, &mut ctx).unwrap();
         book.apply(&ArtifactBook::record(&made, 1_000));

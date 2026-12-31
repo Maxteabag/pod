@@ -84,6 +84,7 @@ fn storyteller_reference_survives_discard_and_only_the_ceiling_limits_how_often(
                     published: &Default::default(),
                     elsewhere: &|_| false,
                     page: &|_| None,
+                    body: &|_| None,
                 },
             )
             .unwrap()

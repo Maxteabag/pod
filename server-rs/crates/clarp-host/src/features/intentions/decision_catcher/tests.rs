@@ -180,6 +180,7 @@ fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
         published: &Default::default(),
         elsewhere: &|_| false,
         page: &|_| None,
+        body: &|_| None,
     };
     let mut made = book.ask(maker, &ask, &mut ctx).unwrap();
     let mut guard = DecisionGuard {

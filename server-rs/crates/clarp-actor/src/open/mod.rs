@@ -516,6 +516,13 @@ impl Actor {
                 break;
             }
         }
+        records(
+            recorder.log(),
+            Kinds::only(kind::ARTIFACT_REVISION),
+            kind::ARTIFACT_REVISION,
+            |revision: RevisionRecord| artifacts.apply_revision(revision),
+        )?;
+        artifacts.number_histories();
         phases.begin("media");
         let mut media = MediaBook::new();
         records(

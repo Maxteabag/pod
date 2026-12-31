@@ -516,6 +516,7 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
             published: &media,
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let body = deterministic_incompressible_text(i + 1, 4_000);
         let art: Artifact = if i == 0 {

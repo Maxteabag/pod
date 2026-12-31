@@ -140,6 +140,7 @@ mod tests {
             published: &media,
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let maker = Maker {
             agent_id: "agent-1",
@@ -214,6 +215,7 @@ mod tests {
             published: &media,
             elsewhere: &|_| false,
             page: &|_| None,
+            body: &|_| None,
         };
         let changed =
             json!({ "status": "completed", "payload_patch": { "ws_path": "/elsewhere" } });

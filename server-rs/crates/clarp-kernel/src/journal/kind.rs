@@ -105,6 +105,10 @@ recorded_kinds! {
     /// An [`ArtifactRecord`](crate::artifacts::ArtifactRecord) as JSON: an artifact of the
     /// agent's as a change left it.
     const ARTIFACT= 500;
+    /// A [`RevisionRecord`](crate::artifacts::history::RevisionRecord) as JSON: what an artifact
+    /// was at one point, by the digests its bytes are kept under. Written once and never
+    /// superseded. Older readers skip it.
+    const ARTIFACT_REVISION= 501;
     /// An [`Asset`](crate::media::Asset) as JSON: a file the agent published.
     const MEDIA= 600;
     /// A [`Line`](crate::spoken::Line) as JSON: a line the agent says aloud, as a change

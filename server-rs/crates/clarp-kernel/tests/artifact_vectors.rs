@@ -11,7 +11,8 @@ use std::collections::HashMap;
 
 use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
 use clarp_kernel::artifacts::forms;
-use clarp_kernel::artifacts::reports::{self, Revisions};
+use clarp_kernel::artifacts::history::{self, Author, History, Wanted};
+use clarp_kernel::artifacts::reports;
 use clarp_kernel::artifacts::updates;
 use clarp_kernel::artifacts::{
     self, Artifact, ArtifactBook, Ctx, Listing, Made, Maker, New, Refused, Shelf, Why,
@@ -20,6 +21,48 @@ use clarp_kernel::goals::{Change, GoalBook, Owner, World, item_key};
 use clarp_kernel::media::{self, Asset, MediaBook};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+/// What this Host says besides of an artifact, of what it was, and of answers to a form: the
+/// history of every kind (server-rs/docs/differences.md), and whether it can be shared.
+fn ours_alone(key: &str, of: &serde_json::Map<String, Value>) -> bool {
+    match key {
+        "can_share" | "history_revision" => of.contains_key("artifact_id"),
+        "revision" if of.contains_key("submission_id") => true,
+        "revision" | "version_label" | "author" | "restored_from" | "size" => {
+            of.contains_key("version") && of.contains_key("created_at")
+        }
+        _ => false,
+    }
+}
+
+/// What this Host does instead of what was recorded, on purpose (server-rs/docs/differences.md).
+enum Instead {
+    /// It refuses in these words.
+    Refuses(&'static str),
+    /// It lists so many versions: every kind has them.
+    Lists(usize),
+    /// It answers with what is there: a form published again as it is, like a report.
+    Answers,
+    /// It revises the form. The call is not made: what comes after it is about the first version.
+    Revises,
+}
+
+fn instead(scenario: &str, call: usize) -> Option<Instead> {
+    Some(match (scenario, call) {
+        ("a_report_and_its_revisions", 43 | 69) => Instead::Refuses("artifact not found"),
+        ("a_report_and_its_revisions", 58) => {
+            Instead::Refuses("the artifact with this id is a document, not a page")
+        }
+        ("a_report_and_its_revisions", 59) => Instead::Lists(1),
+        ("a_form_and_its_answers", 1) => Instead::Answers,
+        ("a_form_and_its_answers", 2) => {
+            Instead::Refuses("report artifact belongs to another agent")
+        }
+        ("a_form_and_its_answers", 7..=9) => Instead::Revises,
+        ("a_form_and_its_answers", 11) => Instead::Lists(1),
+        _ => return None,
+    })
+}
 
 /// Where two values differ, as paths into them.
 fn differences(path: &str, ours: &Value, theirs: &Value, found: &mut Vec<String>) {
@@ -34,6 +77,7 @@ fn differences(path: &str, ours: &Value, theirs: &Value, found: &mut Vec<String>
                     None if matches!(key.as_str(), "library_id" | "library_name")
                         && a.contains_key("artifact_id")
                         && a.contains_key("agent_id") => {}
+                    None if ours_alone(key, a) => {}
                     None => found.push(format!("{path}.{key}: only here: {value}")),
                 }
             }
@@ -89,6 +133,8 @@ struct Fleet {
     /// The pages of reports, kept beside the books under their names, as the Host keeps
     /// them beside the log.
     pages: HashMap<String, String>,
+    /// The payloads of revisions, kept the same way.
+    bodies: HashMap<String, Vec<u8>>,
     /// The cursors pages of Updates ended with, by the names a scenario keeps them under.
     cursors: HashMap<String, String>,
 }
@@ -178,14 +224,71 @@ impl Fleet {
 
     /// Keeps what was made or changed, its page first, and shows it.
     fn kept(&mut self, at: usize, made: &Made, now: i64) -> Value {
+        let mut artifact = made.artifact.clone();
+        let mut fresh = Vec::new();
+        if made.changed {
+            let (agent, pages) = (&self.agents[at], &self.pages);
+            let change = history::Change {
+                by: &Author::Human,
+                restored_from: None,
+                published: false,
+                page: made.page.as_ref().map(|(_, content)| content.as_str()),
+            };
+            let page = |page: &reports::Page| pages.get(&page.blob()).cloned();
+            let book = &agent.artifacts;
+            fresh = book.chronicle(&mut artifact, &change, &agent.media, &page);
+        }
         if let Some((page, content)) = &made.page {
             assert_eq!(page, &reports::Page::of(content));
             self.pages.insert(page.blob(), content.clone());
         }
         if made.changed {
-            self.agents[at].keep(&made.artifact, now);
+            self.agents[at].keep(&artifact, now);
         }
-        self.shown(at, &made.artifact, now)
+        for one in fresh {
+            let name = one.record.revision.body.name();
+            self.bodies.insert(name, one.body);
+            self.agents[at].artifacts.apply_revision(one.record);
+        }
+        self.shown(at, &artifact, now)
+    }
+
+    /// What a page was, version by version: of each version the first revision, which is what
+    /// the recorded Host kept. This one keeps every change of a title besides.
+    fn revisions(&self, id: &str, version: Option<&str>, limit: i64, offset: i64) -> Said {
+        let Some(at) = self.holding(id) else {
+            return refused(Why::Value, "artifact not found");
+        };
+        let book = &self.agents[at].artifacts;
+        let all = Wanted::Page {
+            limit: 100,
+            offset: 0,
+        };
+        let History::Listed { rows, .. } = book.history(id, all)? else {
+            panic!("one revision for a list");
+        };
+        let first = |row: &&Value| {
+            let older = rows.iter().filter(|other| other["version"] == row["version"]);
+            older.last().is_some_and(|oldest| oldest["revision"] == row["revision"])
+        };
+        let Some(version) = version else {
+            let skip = usize::try_from(offset.max(0)).unwrap();
+            let most = usize::try_from(limit.clamp(1, 100)).unwrap();
+            let rows: Vec<&Value> = rows.iter().filter(first).skip(skip).take(most).collect();
+            return Ok(json!(rows));
+        };
+        let named = rows.iter().filter(first).find(|row| row["version"] == version);
+        let wanted = named.and_then(|row| row["revision"].as_u64());
+        let wanted = wanted.map_or(Wanted::Version(version), Wanted::Number);
+        let History::One(one) = book.history(id, wanted)? else {
+            panic!("a list for one revision");
+        };
+        let mut row = one.row;
+        let kept = || history::payload_of(&self.bodies[&one.body.name()]).unwrap();
+        row["payload"] = Value::Object(one.here.unwrap_or_else(kept));
+        let page = one.page.expect("a revision of a page names it");
+        row["payload"]["content"] = json!(self.pages[&page.blob()]);
+        Ok(row)
     }
 
     /// Makes an artifact for a session, with the ids the whole fleet counts.
@@ -200,7 +303,7 @@ impl Fleet {
             return Err(nobody());
         };
         let made = {
-            let (agents, pages) = (&self.agents, &self.pages);
+            let (agents, pages, bodies) = (&self.agents, &self.pages, &self.bodies);
             let ids = &mut self.ids;
             let others = |id: &str| {
                 let has = |(index, agent): (usize, &Agent)| {
@@ -215,6 +318,7 @@ impl Fleet {
                 published: &agents[at].media,
                 elsewhere: &others,
                 page: &|page| pages.get(&page.blob()).cloned(),
+                body: &|body| bodies.get(&body.name()).and_then(|b| history::payload_of(b)),
             };
             make(&agents[at].artifacts, agents[at].maker(), &mut ctx)?
         };
@@ -287,6 +391,7 @@ impl Fleet {
                 published: &agents[at].media,
                 elsewhere: &|_| false,
                 page: &|_| None,
+                body: &|_| None,
             };
             agents[at].artifacts.plan_synced(
                 agents[at].maker(),
@@ -386,6 +491,7 @@ impl Fleet {
                     validate_only: false,
                     library_id: None,
                     source_trace_id: String::new(),
+                    version_label: None,
                 };
                 let nobody = || artifacts::create_of_nobody(&new);
                 self.make(&text(args, "session"), now, nobody, |book, maker, ctx| {
@@ -436,24 +542,11 @@ impl Fleet {
             // What a report was, version by version, or one version with its page.
             "revisions" => {
                 let id = text(args, "artifact_id");
-                let Some(at) = self.holding(&id) else {
-                    return refused(Why::Value, "read-only report not found");
-                };
                 let number = |name: &str, otherwise: i64| {
                     given(name).and_then(Value::as_i64).unwrap_or(otherwise)
                 };
                 let version = given("version").and_then(Value::as_str);
-                let (limit, offset) = (number("limit", 50), number("offset", 0));
-                let book = &self.agents[at].artifacts;
-                match book.revisions(&id, version, limit, offset)? {
-                    Revisions::Listed(listed) => Ok(json!(listed)),
-                    Revisions::One(mut one) => {
-                        let page = one.get_mut("payload").and_then(reports::named_page);
-                        let page = page.expect("a revision names its page");
-                        one["payload"]["content"] = json!(self.pages[&page.blob()]);
-                        Ok(one)
-                    }
-                }
+                self.revisions(&id, version, number("limit", 50), number("offset", 0))
             }
             // An artifact as a list shows it: without the payload its fields were taken
             // from, and in a summary without a report's page, which is named instead.
@@ -508,7 +601,7 @@ impl Fleet {
                     return refused(Why::Value, "artifact not found");
                 };
                 let made = {
-                    let (agents, pages) = (&self.agents, &self.pages);
+                    let (agents, pages, bodies) = (&self.agents, &self.pages, &self.bodies);
                     let ids = &mut self.ids;
                     let mut ctx = Ctx {
                         now_ms: now,
@@ -517,6 +610,9 @@ impl Fleet {
                         published: &agents[at].media,
                         elsewhere: &|_| false,
                         page: &|page| pages.get(&page.blob()).cloned(),
+                        body: &|body| {
+                            bodies.get(&body.name()).and_then(|b| history::payload_of(b))
+                        },
                     };
                     agents[at].artifacts.update(&id, &args["data"], &mut ctx)?
                 };
@@ -868,15 +964,34 @@ fn artifacts_and_decisions_answer_as_the_python_hosts_do() {
             ids: 0,
             files: 0,
             pages: HashMap::new(),
+            bodies: HashMap::new(),
             cursors: HashMap::new(),
         };
         for (number, call) in scenario["calls"].as_array().unwrap().iter().enumerate() {
             let what = call["call"].as_str().unwrap();
             let now = call["at"].as_i64().unwrap();
             let ids_before = fleet.ids;
+            let instead = instead(name, number);
+            if matches!(instead, Some(Instead::Revises)) {
+                continue;
+            }
             let said = fleet.call(what, &call["args"], now);
             let context = format!("{name}, call {number} ({what} {})", call["args"]);
             compared += 1;
+            match (instead, &said) {
+                (Some(Instead::Refuses(words)), Err(ours)) if ours.message == words => continue,
+                (Some(Instead::Lists(count)), Ok(Value::Array(rows))) if rows.len() == count => {
+                    continue;
+                }
+                (Some(Instead::Answers), Ok(row)) if row["updated_at"] == row["created_at"] => {
+                    continue;
+                }
+                (Some(_), said) => {
+                    wrong.push(format!("{context}:\n    not what it does instead: {said:?}"));
+                    continue;
+                }
+                (None, _) => {}
+            }
             let mut found = Vec::new();
             // The Python Host held an agent's goal for every open approval; this one holds it
             // only for an answer the agent said it cannot go on without.
@@ -900,6 +1015,8 @@ fn artifacts_and_decisions_answer_as_the_python_hosts_do() {
                         Why::Value | Why::BadRequest => "ValueError",
                         Why::Permission => "PermissionError",
                         Why::Integrity => "IntegrityError",
+                        // A form that says something else now is refused in the same words.
+                        Why::Revision { .. } => "ValueError",
                         Why::Spec(code) => code,
                     };
                     if kind != theirs["kind"] || ours.message != theirs["message"].as_str().unwrap()
@@ -962,6 +1079,7 @@ fn only_an_answer_the_agent_cannot_go_on_without_holds_its_goal() {
         ids: 0,
         files: 0,
         pages: HashMap::new(),
+        bodies: HashMap::new(),
         cursors: HashMap::new(),
     };
     let now = 1_800_000_000_000;

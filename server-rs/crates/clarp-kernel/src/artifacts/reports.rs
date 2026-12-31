@@ -14,13 +14,11 @@
 //! of the artifact, and it is not held in memory: it is kept beside the log, whole, under a
 //! name made of what it is ([`Page`]), and the artifact names it. The rules see a page when
 //! it comes in, which is when they judge it; afterwards they compare pages by their names.
-//! A report that is published again under its id is revised, and carries what it was
-//! version by version ([`Revision`]). These are the rules of
+//! A page that is published again under its id is revised, and what it was stays on record
+//! ([`history`](super::history)). These are the rules of
 //! `server/lib/html_report_revisions.py`, held by the report's scenario in
-//! `tests/fixtures/artifact-vectors.json`.
-//!
-//! Not here yet: a form that takes answers. Its answers are held to a JSON Schema the agent
-//! writes, which this Host cannot read yet; asking for one says so.
+//! `tests/fixtures/artifact-vectors.json`. A form that takes answers is revised by the same
+//! rules: what it was asked under an earlier version stays answered under that version.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -312,7 +310,8 @@ impl Page {
     }
 }
 
-/// What a report was under one version: everything but the page itself.
+/// What a report was under one version, as an older Host kept it in the artifact's own row:
+/// everything but the page itself. Read, and never written anew ([`history`](super::history)).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Revision {
     pub version: String,
@@ -323,14 +322,6 @@ pub struct Revision {
     pub page: Page,
 }
 
-/// Whether an artifact is a report: a page that takes no answers.
-pub fn is_report(artifact: &Artifact) -> bool {
-    artifact.kind == "html_form"
-        && artifact.page.is_some()
-        && artifact.payload.get("read_only") == Some(&Value::Bool(true))
-        && artifact.payload.get("answer_schema") == Some(&read_only_schema())
-}
-
 /// A payload without its page.
 fn light(payload: &Map<String, Value>) -> Map<String, Value> {
     let mut light = payload.clone();
@@ -339,7 +330,7 @@ fn light(payload: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// The version a payload names.
-fn version_of(payload: &Map<String, Value>) -> String {
+pub(super) fn version_of(payload: &Map<String, Value>) -> String {
     payload
         .get("version")
         .and_then(Value::as_str)
@@ -347,28 +338,8 @@ fn version_of(payload: &Map<String, Value>) -> String {
         .to_string()
 }
 
-impl Artifact {
-    /// Remembers what the report is now, under its version, when that version is not
-    /// remembered yet.
-    pub(super) fn remember(&mut self) {
-        let (version, Some(page)) = (version_of(&self.payload), self.page.clone()) else {
-            return;
-        };
-        if self.revisions.iter().all(|known| known.version != version) {
-            self.revisions.push(Revision {
-                version,
-                title: self.title.clone(),
-                summary: self.summary.clone(),
-                created_at: self.updated_at,
-                payload: self.payload.clone(),
-                page,
-            });
-        }
-    }
-}
-
-/// A report is published: made, when its id is new, and revised when it is the id of a
-/// report this agent has.
+/// A page is published: made, when its id is new, and revised when it is the id of a page this
+/// agent has.
 pub(crate) fn published(
     book: &ArtifactBook,
     maker: Maker<'_>,
@@ -390,7 +361,10 @@ pub(crate) fn published(
         {
             data["expected_version"] = expected.clone();
         }
-        let mut revised = revised(current, &data, true, ctx)?;
+        if let Some(label) = &new.version_label {
+            data["version_label"] = label.clone();
+        }
+        let mut revised = revised(book, current, &data, true, ctx)?;
         if let Some(id) = &new.library_id
             && revised.artifact.effective_library_id() != *id
         {
@@ -411,7 +385,6 @@ pub(crate) fn published(
     let mut artifact = book.placed(maker, new, opening, light(&payload), ctx)?;
     let page = Page::of(&content);
     artifact.page = Some(page.clone());
-    artifact.remember();
     Ok(Made {
         artifact,
         page: Some((page, content)),
@@ -419,17 +392,23 @@ pub(crate) fn published(
     })
 }
 
-/// A report is revised: its page, what it may reach, or what is said beside it changes,
-/// and what it was stays on record under its version.
+/// A page is revised: the page itself, what it may reach, what it asks, or what is said beside it
+/// changes, and what it was stays on record under its version.
 pub(crate) fn revised(
+    book: &ArtifactBook,
     current: &Artifact,
     data: &Value,
     published_again: bool,
     ctx: &mut Ctx<'_>,
 ) -> Result<Made, Refused> {
-    let Some(page_before) = current.page.as_ref().filter(|_| is_report(current)) else {
-        return refuse("HTML forms are immutable; publish a new artifact/version");
+    let page_before = current.page.as_ref();
+    let Some(page_before) = page_before.filter(|_| current.kind == "html_form") else {
+        return refuse(format!(
+            "the artifact with this id is a {}, not a page",
+            current.kind
+        ));
     };
+    let read_only = current.payload.get("read_only") == Some(&Value::Bool(true));
     let (whole, patch) = (data.get("payload"), data.get("payload_patch"));
     if whole.is_some() && patch.is_some() {
         return refuse("provide payload or payload_patch, not both");
@@ -455,8 +434,12 @@ pub(crate) fn revised(
         incoming.clone()
     };
     let mut payload = payload_as(Some(&normalized(&Value::Object(value))?), true)?;
-    if payload.get("read_only") != Some(&Value::Bool(true)) {
-        return refuse("a report revision must remain read-only");
+    match (read_only, payload.get("read_only") == Some(&Value::Bool(true))) {
+        (true, false) => return refuse("a report revision must remain read-only"),
+        (false, true) => {
+            return refuse("a form revision must keep taking answers; publish a report as its own");
+        }
+        _ => {}
     }
     let page_of =
         |payload: &Map<String, Value>| payload.get("content").and_then(Value::as_str).map(Page::of);
@@ -476,12 +459,9 @@ pub(crate) fn revised(
         .to_string();
     let (page, kept, version) = (Page::of(&content), light(&payload), version_of(&payload));
     let before = version_of(&current.payload);
-    let known = current
-        .revisions
-        .iter()
-        .find(|known| known.version == version);
-    if let Some(known) = known {
-        if known.payload != kept || known.page != page {
+    let known = book.said_under(current, &version, (&kept, &page), ctx.body);
+    if let Some(same) = known {
+        if !same {
             return refuse(
                 "report version already used for different content; choose a new version",
             );
@@ -505,70 +485,16 @@ pub(crate) fn revised(
     }
     let status = status_asked(current, data)?;
     let mut artifact = applied(current, data, status, kept, ctx.now_ms)?;
+    // The name of a version is not the name of the page after it.
+    if &page != page_before && data.get("version_label").is_none() {
+        artifact.version_label.clear();
+    }
     artifact.page = Some(page.clone());
-    artifact.remember();
     Ok(Made {
         artifact,
         page: Some((page, content)),
         changed: true,
     })
-}
-
-/// What was asked of a report's revisions.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Revisions {
-    /// The versions, the newest first: each with its title, its summary and when it was.
-    Listed(Vec<Value>),
-    /// One version, with its payload: its page is named ([`PAGE`]) for whoever answers to
-    /// put back.
-    One(Value),
-}
-
-impl ArtifactBook {
-    /// What a report was: its versions, or one of them.
-    pub fn revisions(
-        &self,
-        artifact_id: &str,
-        version: Option<&str>,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Revisions, Refused> {
-        let Some(current) = self.get(artifact_id).filter(|current| is_report(current)) else {
-            return refuse("read-only report not found");
-        };
-        if let Some(version) = version {
-            let Some(known) = current
-                .revisions
-                .iter()
-                .find(|known| known.version == version)
-            else {
-                return refuse("report revision not found");
-            };
-            let mut payload = known.payload.clone();
-            payload.insert(PAGE.to_string(), json!(known.page));
-            return Ok(Revisions::One(json!({
-                "artifact_id": current.artifact_id,
-                "version": known.version,
-                "title": known.title,
-                "summary": known.summary,
-                "created_at": known.created_at,
-                "payload": payload,
-            })));
-        }
-        let mut known: Vec<&Revision> = current.revisions.iter().collect();
-        known.sort_by(|a, b| (b.created_at, &b.version).cmp(&(a.created_at, &a.version)));
-        let skip = usize::try_from(offset.max(0)).unwrap_or(usize::MAX);
-        let most = usize::try_from(limit.clamp(1, 100)).unwrap_or(100);
-        let listed = known.into_iter().skip(skip).take(most).map(|known| {
-            json!({
-                "version": known.version,
-                "title": known.title,
-                "summary": known.summary,
-                "created_at": known.created_at,
-            })
-        });
-        Ok(Revisions::Listed(listed.collect()))
-    }
 }
 
 /// The page a shown row or payload names, taken out of it.

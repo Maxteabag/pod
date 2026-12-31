@@ -61,6 +61,7 @@ pub fn updated(current: &Fields, change: &Value) -> Result<Fields, String> {
                     | "expected_revision"
                     | "title"
                     | "summary"
+                    | "version_label"
                     | "status"
             )
         })

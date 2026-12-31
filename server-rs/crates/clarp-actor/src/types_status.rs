@@ -228,6 +228,9 @@ pub struct Kept<'a> {
     pub applied_cursor: Option<(&'a str, i64)>,
     pub goal: Option<&'a GoalChange>,
     pub artifacts: &'a [Artifact],
+    /// What the artifacts were, where the change adds to it. Their bytes are kept beside the log
+    /// before this is.
+    pub revisions: &'a [RevisionRecord],
     pub media: &'a [Asset],
 }
 
