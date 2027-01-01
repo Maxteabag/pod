@@ -490,6 +490,7 @@ pub(in crate::library) async fn changed_as(
     }
     let done = done?.map_err(conflict)?;
     if action == "discard" && done.changed {
+        crate::share_links::thrown_away(app, &artifact_id);
         // The pictures that were kept for its sake.
         crate::media_manage::let_go_unshown(app).await;
     }

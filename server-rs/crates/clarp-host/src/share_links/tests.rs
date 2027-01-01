@@ -200,6 +200,10 @@ async fn what_is_shared_arrives_in_the_others_library_with_its_picture() {
         received(&scene.bob).await,
         [came["artifact_id"].as_str().unwrap()]
     );
+    // An app is given it as any other picture.
+    let path = format!("/media/{picture}");
+    let (status, _) = scene.bob.asks(Method::GET, &path, Value::Null).await;
+    assert_eq!(status, 200);
     // The server was told nothing it could open or read, and no app was told the link.
     let key = url.split_once('#').unwrap().1;
     for hidden in [key, SECRET, "Our trip", "view.jpg"] {
@@ -301,6 +305,31 @@ async fn a_link_can_be_ended_while_the_server_cannot_be_reached() {
     );
     scene.server.shelf().away = false;
     until("the end", async || scene.link_state(&id).await == "ended").await;
+    let receipt = opens(&scene.bob, &url).await;
+    assert_eq!(
+        becomes(&scene.bob, &receipt, "failed").await["reason"],
+        "ended"
+    );
+}
+
+/// Its links are shown with the artifact alone: nobody could end them after it is gone.
+#[tokio::test]
+async fn the_links_of_what_is_thrown_away_are_ended() {
+    let scene = Scene::new("links-thrown-away").await;
+    let url = scene.link(Value::Null).await;
+    let other = scene.link(Value::Null).await;
+    scene.server.shelf().away = true;
+    let seen = artifact(&scene.alice, &scene.artifact).await["updated_at"].clone();
+    let path = format!("/artifacts/{}/discard", scene.artifact);
+    let seen = json!({ "expected_updated_at": seen });
+    done(scene.alice.asks(Method::POST, &path, seen).await);
+    scene.server.shelf().away = false;
+    let place = scene.alice.app.share_links.place().ok().unwrap().clone();
+    until("the end of both", async || {
+        let state = |url: &str| place.sent(&id_of(url)).unwrap().state;
+        state(&url) == SentState::Ended && state(&other) == SentState::Ended
+    })
+    .await;
     let receipt = opens(&scene.bob, &url).await;
     assert_eq!(
         becomes(&scene.bob, &receipt, "failed").await["reason"],
@@ -1195,6 +1224,8 @@ struct Alone {
     link: Link,
     blobs: Arc<dyn clarp_ports::blobs::Blobs>,
     scratch: crate::org::testing::Scratch,
+    /// How much more fits on its disk.
+    free: std::cell::Cell<u64>,
 }
 
 const LATER: i64 = 3_600_000;
@@ -1261,6 +1292,7 @@ fn alone(name: &str) -> Alone {
         link,
         blobs,
         scratch,
+        free: std::cell::Cell::new(u64::MAX),
     }
 }
 
@@ -1272,6 +1304,7 @@ impl Alone {
             place: &self.place,
             relay: &Relay::new(&self.server.origin),
             blobs: &self.blobs,
+            free: &|| Ok(self.free.get()),
         };
         sender.go_on(&mut row, 1).unwrap()
     }
@@ -1342,6 +1375,23 @@ fn a_half_sealed_file_is_sealed_again() {
     let alone = alone("links-sealing");
     let sealed = alone.place.sealed(&alone.row.id).unwrap();
     std::fs::write(sealed.with_extension("sealing"), b"half").unwrap();
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    assert_eq!(alone.state(), SentState::Open);
+}
+
+#[test]
+fn a_full_disk_seals_nothing_until_there_is_room() {
+    let alone = alone("links-sealing-full");
+    alone.free.set(1_000);
+    let before = alone.files();
+    assert_eq!(alone.goes_on(), Left::Later);
+    let row = alone.place.sent(&alone.row.id).unwrap();
+    assert_eq!(
+        (row.state, row.why.as_str()),
+        (SentState::Sending, "disk_full")
+    );
+    assert_eq!(alone.files(), before);
+    alone.free.set(u64::MAX);
     assert_eq!(alone.goes_on(), Left::Nothing);
     assert_eq!(alone.state(), SentState::Open);
 }

@@ -4482,6 +4482,7 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **Photos and films** go out without where and with what they were taken: everything in the file that is
   not the picture, its colors, how it is turned, its sound or its subtitles stays behind, also in a photo
   written into the text as `data:`. Nothing is drawn anew. `taken_out` says that something was left out.
+  Subtitles in which a camera wrote its position stay behind too.
   Only an artifact of the type `file` is sent as the file it is, and `contains_place` says that it tells
   where it was taken. An app says either in one line before it is sent.
 - **A plan, a widget and a native layout** go as a `document` with the text that can be read in them, and
@@ -4491,7 +4492,8 @@ All of these are for the administrator and devices of full scope. A refusal is `
   where the server could not be asked how they stand now.
 - **`DELETE /artifacts/{id}/links/{link_id}`** lets nobody new open it and stops downloads. Where the server
   cannot be told now, the state is `ending` and `reason` `unreachable`. It is tried until it was told: till
-  then the link may still open.
+  then the link may still open. Discarding an artifact ends all of its links the same way, since they are
+  shown with it alone. Whoever has a copy keeps it.
 - **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
   `failed`), `reason`, `created_at`, `expires_at`, `one_person`, `from_name`, `made_by` (an agent's session,
   empty for the user), `taken`, `received` and `bytes`.
@@ -4505,7 +4507,8 @@ All of these are for the administrator and devices of full scope. A refusal is `
   that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
   While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. There is
   no limit to how much it is, and `bytes` says it. Whether there is room is asked before the download and
-  while it runs. Where there is none, nothing of it stays, and it begins anew when there is.
+  while it runs. Where there is none, nothing of it stays, and it begins anew when there is. A line on
+  which nothing has come for a minute is given up, and the download goes on from there on another.
 - **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
   without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
   be shared as a file), `file_gone`, `file_of_another`,
@@ -4531,8 +4534,9 @@ history of what was played gives it no titles of them. It makes and ends links o
 user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an
 ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
 behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was
-changed after the card was made,
-no link is made. The agent is told either, and a janitor finds the link with `links ID`.
+changed after the card was made, no link is made. The agent is told either in a
+[note of the Host's](#cards-in-the-hosts-own-words-host_words-rust-host-contract-357) that its user is not
+shown, and the user reads a line of their own. A janitor finds the link with `links ID`.
 
 ### Moving a render spec: `GET /artifacts/<id>/export`
 

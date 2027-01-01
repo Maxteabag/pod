@@ -18,6 +18,7 @@ mod exif;
 mod film;
 mod matroska;
 mod picture;
+mod subtitles;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;

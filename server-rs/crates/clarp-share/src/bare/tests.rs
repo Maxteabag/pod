@@ -249,6 +249,39 @@ fn a_film_keeps_its_pictures_where_they_were_and_none_of_its_notes() {
     assert!(matches!(found, Err(Unread::Unknown)));
 }
 
+/// A film with subtitles, in two pieces of a line each.
+fn subtitled(kind: &[u8; 4], lines: [&str; 2]) -> Vec<u8> {
+    let begins = boxed(b"ftyp", &[b"isom\0\0\0\0isom".to_vec()]);
+    let data = [b"PICT", lines[0].as_bytes(), b"PICT", lines[1].as_bytes()].concat();
+    let at = begins.len() as u32 + 8;
+    let (one, two) = (lines[0].len() as u32, lines[1].len() as u32);
+    let tracks = [
+        track(b"vide", [at, at + 4 + one], &[4, 4], Vec::new()),
+        track(kind, [at + 4, at + 8 + one], &[one, two], Vec::new()),
+    ];
+    let mut whole = [begins, boxed(b"mdat", &[data])].concat();
+    // One of each track's two pictures stands in either chunk.
+    whole.extend(boxed(b"moov", &tracks));
+    let runs = words(&[0, 1, 1, 2, 1]);
+    let single = words(&[0, 1, 1, 1, 1]);
+    while let Some(at) = whole.windows(runs.len()).position(|found| found == runs) {
+        whole[at..at + runs.len()].copy_from_slice(&single);
+    }
+    whole
+}
+
+#[test]
+fn subtitles_stay_unless_a_camera_wrote_its_place_there() {
+    for kind in [b"text", b"sbtl", b"subt"] {
+        let whole = subtitled(kind, ["Where are we?", "At home."]);
+        assert_eq!(goes_out(&whole, "video/mp4"), (whole, false));
+        let whole = subtitled(kind, ["canary 1", "GPS(013.3777,52.5163,15)"]);
+        let (out, place) = goes_out(&whole, "video/mp4");
+        assert!(place && out.len() == whole.len() && !has(&out, kind));
+        assert!(has(&out, b"PICT\0") && !has(&out, b"canary") && !has(&out, b"52.5"));
+    }
+}
+
 #[test]
 fn a_recording_keeps_its_chapters_and_loses_its_place() {
     let notes = boxed(

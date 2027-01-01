@@ -25,6 +25,53 @@ pub(super) fn disk(why: &io::Error) -> &'static str {
     }
 }
 
+/// This much is left free for everything else on this computer.
+const SPARE: u64 = 256 * 1024 * 1024;
+/// So much is written between two looks at how much is left.
+const LOOK_EVERY: u64 = 16 * 1024 * 1024;
+
+/// How much more fits on the disk.
+pub(super) type Free<'a> = &'a dyn Fn() -> io::Result<u64>;
+
+/// Whether this much more fits, and what everything else needs beside it.
+pub(super) fn room(free: Free<'_>, needed: u64) -> bool {
+    // A disk that does not say how full it is says so when it is written to.
+    !free().is_ok_and(|free| needed.saturating_add(SPARE) > free)
+}
+
+/// Writes only while there is room: what else this computer does may take it meanwhile, and the
+/// Host's own books need some of it.
+pub(super) struct WhileRoom<'a, W> {
+    to: W,
+    free: Free<'a>,
+    since: u64,
+}
+
+impl<'a, W> WhileRoom<'a, W> {
+    pub(super) fn new(to: W, free: Free<'a>) -> Self {
+        let since = LOOK_EVERY;
+        Self { to, free, since }
+    }
+}
+
+impl<W: io::Write> io::Write for WhileRoom<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.since >= LOOK_EVERY {
+            if !room(self.free, 0) {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            self.since = 0;
+        }
+        let written = self.to.write(bytes)?;
+        self.since += written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
+}
+
 /// A link this Host made.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Sent {

@@ -107,6 +107,7 @@ pub(super) async fn looked_at(app: &App, rows: Vec<Sent>) -> bool {
                     place,
                     relay: &relay,
                     blobs: &app.blobs,
+                    free: &|| place.free(),
                 };
                 // One that is still being sent is its sender's to write down.
                 row.state == super::SentState::Sending || sender.look(&row).is_ok()

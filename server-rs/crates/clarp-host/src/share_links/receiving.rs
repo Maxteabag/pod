@@ -16,7 +16,7 @@ use clarp_share::{Link, Manifest, Opened, Token, Unopened};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::kept::{DISK_FULL, Place, Received, ReceivedState, disk, gone};
+use super::kept::{DISK_FULL, Free, Place, Received, ReceivedState, WhileRoom, disk, gone, room};
 use super::making::name;
 use super::relay::{No, Relay, Taken, over};
 use crate::library::libraries::RECEIVED;
@@ -26,8 +26,6 @@ use crate::library::sides;
 pub(super) const DAMAGED: &str = "damaged";
 /// A newer Pod made it.
 pub(super) const NEWER: &str = "newer";
-/// This much is left free for everything else on this computer.
-const SPARE: u64 = 256 * 1024 * 1024;
 /// No longer than this is what a sender calls it, and what they say of it in short.
 const TITLE_MOST: usize = 300;
 const SUMMARY_MOST: usize = 4_000;
@@ -57,8 +55,8 @@ pub(super) struct Receiver<'a> {
     pub place: &'a Place,
     pub relay: &'a Relay,
     pub blobs: &'a Arc<dyn Blobs>,
-    /// How much more fits on the disk. It is asked again before each piece that is written.
-    pub free: &'a dyn Fn() -> io::Result<u64>,
+    /// It is asked again and again while something is written.
+    pub free: Free<'a>,
 }
 
 /// Why what came is not filed.
@@ -94,9 +92,10 @@ fn short(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
 }
 
-/// The id a file gets here: the same each time this receipt is filed.
+/// The id a file gets here: the same each time this artifact is filed, and another one where it was
+/// thrown away here and is asked for anew.
 fn asset_id(row: &Received, at: usize) -> String {
-    let digest = Sha256::digest(format!("{}/{at}", row.receipt_id));
+    let digest = Sha256::digest(format!("{}/{at}", row.artifact_id));
     format!("asset_{}", &format!("{digest:x}")[..32])
 }
 
@@ -110,8 +109,7 @@ impl Receiver<'_> {
     }
 
     fn room(&self, needed: u64) -> bool {
-        // A disk that does not say how full it is says so when it is written to.
-        !(self.free)().is_ok_and(|free| needed.saturating_add(SPARE) > free)
+        room(self.free, needed)
     }
 
     /// Waits until there is room, and gives back what was taken of it. It begins anew then.
@@ -230,7 +228,13 @@ impl Receiver<'_> {
             }
             let came = self
                 .relay
-                .content(&row.id, taker, row.here, taken, &mut part)
+                .content(
+                    &row.id,
+                    taker,
+                    row.here,
+                    taken,
+                    &mut WhileRoom::new(&mut part, self.free),
+                )
                 .map_err(Ok)?;
             row.here += came;
             tell(row);

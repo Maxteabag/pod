@@ -3,7 +3,7 @@
 //! what goes becomes an empty box of the same length.
 
 use super::exif;
-use super::{Bytes, Found, InPlace, Unread, has, number};
+use super::{Bytes, Found, InPlace, Unread, has, number, subtitles};
 
 /// How a photo in such a file is called.
 const STILL: [&[u8; 4]; 8] = [
@@ -14,6 +14,12 @@ const STILL: [&[u8; 4]; 8] = [
 const SHOWN: [&[u8; 4]; 9] = [
     b"vide", b"soun", b"text", b"sbtl", b"subt", b"clcp", b"tmcd", b"pict", b"auxv",
 ];
+/// Those of them that are written words.
+const WRITTEN: [&[u8; 4]; 3] = [b"text", b"sbtl", b"subt"];
+/// So much of them is read at once, and so much of that again with what follows: a place may stand
+/// where one piece ends.
+const AT_ONCE: u64 = 1024 * 1024;
+const AGAIN: u64 = 64;
 /// A camera's note with nothing in it.
 const EMPTY_NOTE: &[u8] = b"\0\0\0\0MM\0*\0\0\0\x08\0\0\0\0\0\0";
 
@@ -159,13 +165,22 @@ impl<B: Bytes + ?Sized> Film<'_, B> {
         let handler = media.iter().find(|one| one.is(b"hdlr"));
         let handler = handler.ok_or(Unread::Unknown)?.read(self.of)?;
         let handler = handler.get(8..12).ok_or(Unread::Unknown)?;
-        if !SHOWN.iter().any(|shown| shown[..] == *handler) {
+        let is_one = |names: &[&[u8; 4]]| names.iter().any(|name| name[..] == *handler);
+        let (shown, written) = (is_one(&SHOWN), is_one(&WRITTEN));
+        if !shown || written {
             // Where the film is written piece by piece, its notes stand in every one of them.
             if pieces {
                 return Err(Unread::Unknown);
             }
-            self.samples(&media)?;
-            return self.goes(track);
+            let samples = self.samples(&media)?;
+            let says_where = written && self.say_where(&samples)?;
+            self.place |= says_where;
+            if !shown || says_where {
+                for (from, len) in samples {
+                    self.blanks.blank(from, Vec::new(), len);
+                }
+                return self.goes(track);
+            }
         }
         let keeps: [&[u8; 4]; 6] = [b"tkhd", b"edts", b"mdia", b"tref", b"tapt", b"load"];
         for one in parts {
@@ -181,8 +196,25 @@ impl<B: Bytes + ?Sized> Film<'_, B> {
         Ok(())
     }
 
-    /// Blanks what a track has among the pictures of the film.
-    fn samples(&mut self, media: &[Box]) -> Result<(), Unread> {
+    /// Whether subtitles are a camera's, which wrote its position there.
+    fn say_where(&self, samples: &[(u64, u64)]) -> Result<bool, Unread> {
+        for (from, len) in samples {
+            let end = from.checked_add(*len).filter(|end| *end <= self.len);
+            let end = end.ok_or(Unread::Unknown)?;
+            let mut at = *from;
+            while at < end {
+                let most = (end - at).min(AT_ONCE + AGAIN) as usize;
+                if subtitles::name_a_place(&self.of.read_at(at, most)?) {
+                    return Ok(true);
+                }
+                at += AT_ONCE;
+            }
+        }
+        Ok(false)
+    }
+
+    /// Where what a track has stands among the pictures of the film, and how much it is.
+    fn samples(&self, media: &[Box]) -> Result<Vec<(u64, u64)>, Unread> {
         let within = |all: &[Box], name: &[u8; 4]| {
             let one = all.iter().find(|one| one.is(name)).copied();
             one.ok_or(Unread::Unknown)
@@ -220,10 +252,7 @@ impl<B: Bytes + ?Sized> Film<'_, B> {
         if sample < sizes.count {
             return Err(Unread::Unknown);
         }
-        for (from, len) in ranges {
-            self.blanks.blank(from, Vec::new(), len);
-        }
-        Ok(())
+        Ok(ranges)
     }
 
     /// A photo: its notes are items beside the picture's own.

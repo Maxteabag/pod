@@ -11,7 +11,7 @@ use clarp_share::{Link, Manifest, Token, Unsealed};
 use serde::{Deserialize, Serialize};
 
 use super::bare::Blob;
-use super::kept::{Place, Sent, SentState, disk, gone};
+use super::kept::{Free, Place, Sent, SentState, WhileRoom, disk, gone, room};
 use super::relay::{No, Relay, over};
 
 /// What is kept of an artifact until it is sealed: what it says, and under which names its files
@@ -40,6 +40,7 @@ pub(super) struct Sender<'a> {
     pub place: &'a Place,
     pub relay: &'a Relay,
     pub blobs: &'a Arc<dyn Blobs>,
+    pub free: Free<'a>,
 }
 
 /// The state the server's word for it is here.
@@ -154,6 +155,9 @@ impl Sender<'_> {
         }
         let snapshot: Snapshot = serde_json::from_slice(&fs::read(self.place.snapshot(&row.id)?)?)
             .map_err(io::Error::from)?;
+        if !room(self.free, row.bytes) {
+            return Err(io::Error::from(io::ErrorKind::StorageFull).into());
+        }
         let next = sealed.with_extension("sealing");
         let file = OpenOptions::new()
             .write(true)
@@ -174,7 +178,7 @@ impl Sender<'_> {
             let parts = snapshot.parts.get(at).cloned().flatten();
             Ok(Bare::new(of, parts.unwrap_or_else(whole)))
         };
-        let mut out = BufWriter::new(&file);
+        let mut out = BufWriter::new(WhileRoom::new(&file, self.free));
         let done = clarp_share::seal(&link.secrets(), &snapshot.manifest, blob, &mut out);
         drop(out);
         let done = done.and_then(|()| {

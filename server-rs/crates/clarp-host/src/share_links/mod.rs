@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use clarp_kernel::gallery::Image;
 use clarp_kernel::media::Asset;
 use clarp_share::{Link, NotALink, Token};
 use serde_json::{Value, json};
@@ -39,7 +40,9 @@ use self::receiving::{Arrival, Next, Receiver};
 use self::relay::Relay;
 use self::sending::{Left, Sender};
 use crate::edge::{ApiError, App};
+use crate::fleet::Member;
 use crate::library::{self, libraries};
+use crate::media_manage;
 
 pub(crate) use routes::{artifact_links, received_page, routes, share_artifact};
 pub(crate) use theirs::{UNNAMED, as_an_agent_reads, files_for_agents, for_agents, found};
@@ -144,6 +147,26 @@ pub fn start(app: &App, data_dir: &Path) {
     }
 }
 
+/// An artifact was thrown away here: nobody new gets it by a link. Its links were shown with it
+/// alone, so that nobody could end them from now on.
+pub(crate) fn thrown_away(app: &App, artifact_id: &str) {
+    let Some(place) = app.share_links.place.get() else {
+        return;
+    };
+    for row in of_artifact(place, artifact_id) {
+        if row.state.over() {
+            continue;
+        }
+        match place.to_end(&row.id) {
+            Ok(()) => send(app, &row.id),
+            Err(why) => eprintln!(
+                "share links: {} of an artifact that was thrown away is not ended: {why}",
+                row.id
+            ),
+        }
+    }
+}
+
 fn longer(wait: Duration) -> Duration {
     (wait * 2).min(LATEST)
 }
@@ -166,6 +189,7 @@ fn send(app: &App, id: &str) {
                     place,
                     relay: &Relay::new(&origin),
                     blobs: &at.blobs,
+                    free: &|| place.free(),
                 };
                 let before = (row.state, row.why.clone());
                 let left = sender.go_on(&mut row, at.clock.now_ms());
@@ -280,6 +304,23 @@ enum Unfiled {
     Later(String),
 }
 
+/// Has one of its files where the apps are given files from, as any that an agent publishes. No
+/// gallery has it, so none is told of it.
+async fn keep(app: &App, holder: &Member, asset: Asset) -> Result<(), String> {
+    let (blobs, name, most) = (app.blobs.clone(), asset.blob(), asset.bytes as usize);
+    let bytes = tokio::task::spawn_blocking(move || blobs.read(&name, 0, most)).await;
+    let bytes = bytes
+        .map_err(|why| why.to_string())?
+        .map_err(|why| why.to_string())?;
+    let image = Image::new(asset.clone(), holder.record.agent_id.clone());
+    app.gallery
+        .ask(move |store| store.publish(image, &bytes))
+        .await
+        .map_err(|why| why.words().to_owned())?;
+    let kept = media_manage::journal(app, holder, asset).await;
+    kept.map_err(|why| why.0)
+}
+
 /// Files what came in Received. Done again after a restart in the middle, it is there once.
 async fn file(app: &App, arrival: Arrival) -> Result<(), Unfiled> {
     let later = |why: &dyn std::fmt::Display| Unfiled::Later(why.to_string());
@@ -297,20 +338,7 @@ async fn file(app: &App, arrival: Arrival) -> Result<(), Unfiled> {
             session: holder.record.session.clone(),
             ..asset
         };
-        if holder
-            .agent
-            .view()
-            .books
-            .media
-            .own(&asset.asset_id)
-            .is_none()
-        {
-            holder
-                .agent
-                .publish(asset)
-                .await
-                .map_err(|why| later(&why.0))?;
-        }
+        keep(app, &holder, asset).await.map_err(|why| later(&why))?;
     }
     library::file_received(&holder, new)
         .await

@@ -88,9 +88,20 @@ pub(super) struct Relay {
     long: ureq::Agent,
 }
 
-fn agent(within: Option<Duration>) -> ureq::Agent {
+/// A line on which nothing has moved for so long is given up, and another one is tried: one that a
+/// computer lost while it slept says nothing of that by itself.
+const QUIET: Duration = Duration::from_secs(60);
+
+/// For what takes as long as its bytes do: the whole is not timed, only silence.
+fn patient(quiet: Duration) -> ureq::Agent {
+    agent(None, Some(quiet))
+}
+
+fn agent(within: Option<Duration>, quiet: Option<Duration>) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(within)
+        .timeout_per_read(quiet)
+        .timeout_per_write(quiet)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(120)))
         .max_redirects(0)
@@ -136,9 +147,8 @@ impl Relay {
     pub(super) fn new(origin: &str) -> Self {
         Self {
             origin: origin.trim_end_matches('/').to_owned(),
-            short: agent(Some(Duration::from_secs(60))),
-            // A part is as long as the line lets it be; the body alone is not timed.
-            long: agent(None),
+            short: agent(Some(Duration::from_secs(60)), None),
+            long: patient(QUIET),
         }
     }
 
@@ -224,7 +234,7 @@ impl Relay {
         taker: &Token,
         from: u64,
         taken: &Taken,
-        to: &mut File,
+        to: &mut dyn Write,
     ) -> Result<u64, No> {
         let last = taken.bytes.min(from.saturating_add(taken.range_bytes)) - 1;
         let request = self
@@ -269,5 +279,67 @@ impl Relay {
         let request = self.short.post(self.at(id, "/received"));
         let request = request.header("Authorization", bearer(taker));
         read(request.send_empty()).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// A server that does this with the first one who calls, and then says nothing more until the
+    /// answer is a sender that is dropped.
+    fn silent(does: impl FnOnce(&mut TcpStream) + Send + 'static) -> (Relay, mpsc::Sender<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let (over, waits) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            does(&mut stream);
+            let _ = waits.recv();
+        });
+        let relay = Relay {
+            long: patient(Duration::from_millis(300)),
+            ..Relay::new(&origin)
+        };
+        (relay, over)
+    }
+
+    /// As when a computer slept, or came to another network: no data, and no error either.
+    #[test]
+    fn a_download_on_a_line_that_went_quiet_keeps_what_came_and_goes_on() {
+        let (relay, _over) = silent(|stream| {
+            let mut asked = [0; 4096];
+            let _ = stream.read(&mut asked).unwrap();
+            let head = "HTTP/1.1 206 Partial Content\r\ncontent-length: 10\r\n\
+                        content-range: bytes 0-9/10\r\n\r\nhalf.";
+            stream.write_all(head.as_bytes()).unwrap();
+        });
+        let taken = Taken {
+            bytes: 10,
+            range_bytes: 10,
+        };
+        let mut came = Vec::new();
+        let token = Token::new().unwrap();
+        let read = relay.content("one", &token, 0, &taken, &mut came);
+        assert_eq!((read, came.as_slice()), (Ok(5), &b"half."[..]));
+    }
+
+    #[test]
+    fn an_upload_that_nobody_takes_is_given_up() {
+        let (relay, _over) = silent(|_| {});
+        let scratch = crate::org::testing::Scratch::new("links-quiet");
+        let path = scratch.path().join("sealed");
+        // More than the line between the two holds by itself.
+        let bytes = 64 * 1024 * 1024;
+        std::fs::write(&path, vec![1; bytes]).unwrap();
+        let mut sealed = File::open(path).unwrap();
+        let token = Token::new().unwrap();
+        let bytes = bytes as u64;
+        let sent = relay.part("one", &token, 1, bytes, &mut sealed, bytes);
+        assert!(matches!(sent, Err(No::Later(_))), "{sent:?}");
     }
 }
