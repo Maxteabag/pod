@@ -290,8 +290,9 @@ pod-admin persona delete "Nora"                     # refused while a chat uses 
 An edit keeps what you do not name. A built-in persona can be edited too on a Host with
 `built_in_contact_edit` (contract 355): the change is the user's own version, agents that are there
 already keep their name, voice and personality, and `pod-admin persona restore NAME` makes it the
-original again. On an older Host only its symbol can be changed. None can be deleted. Delete a
-persona only when the user asked for it.
+original again. On an older Host only its symbol can be changed. None can be deleted. Restoring
+keeps no copy of the user's version. Edit or restore a built-in persona, and delete any persona, only
+when the user asked for it.
 
 An edit also changes the agent that goes by the persona's name, archived or not: personality, voices,
 symbol and picture, from its next turn on and in the same conversation. No new chat and no relaunch

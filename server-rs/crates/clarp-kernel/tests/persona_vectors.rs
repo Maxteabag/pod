@@ -358,6 +358,15 @@ fn a_built_in_persona_is_the_owners_own_version_until_it_is_the_original_again()
         personality,
         picture: "",
     };
+    let (voices, words) = (
+        original["voice_id"].as_str(),
+        original["personality"].as_str(),
+    );
+    let same = wanted("Mike", voices.unwrap(), words.unwrap());
+    book.update(&owner, "Mike", &same, "").unwrap();
+    let now = book.named(&owner, "Mike").unwrap();
+    assert_eq!(now, original, "saved without a change, it is the original");
+
     let voice = r#"{"cartesia":"a-voice-of-the-test"}"#;
     let change = book
         .update(
