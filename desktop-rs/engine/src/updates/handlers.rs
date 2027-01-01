@@ -270,6 +270,10 @@ impl Engine {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
+            // A different device may have answered while this card was on screen.
+            if status == 409 {
+                self.request_list(Feed::Attention, true);
+            }
             self.changes.push(Change::Updates);
         } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {
             self.updates.pending_actions.remove(&format!("handoff:{artifact}"));

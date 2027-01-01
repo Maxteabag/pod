@@ -153,6 +153,10 @@ impl UpdatesDataPort for Engine {
         Engine::can_snooze_decision(self, session)
     }
 
+    fn is_janitor_session(&self, session: &str) -> bool {
+        self.roster().find(session).is_some_and(|agent| agent.janitor)
+    }
+
     fn decision_agent(&self, session: &str) -> String {
         self.roster().find(session).map(|agent| clarp_core::protocol::display_name(agent).to_owned()).unwrap_or_default()
     }

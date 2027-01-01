@@ -509,6 +509,7 @@ pub fn project_updates_surface(
         .background_jobs()
         .iter()
         .filter_map(Value::as_object)
+        .filter(|job| !port.is_janitor_session(&text(job, "session")))
         .map(|job| project_update_job(port, job))
         .collect();
     let decision_artifacts: std::collections::HashSet<_> = port
@@ -521,7 +522,8 @@ pub fn project_updates_surface(
         .filter(|artifact| {
             let session = artifact.get("session").and_then(Value::as_str).unwrap_or_default();
             let id = artifact.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
-            !decision_artifacts.contains(&(session, id))
+            // An event can deliver an individual artifact outside the regular list.
+            !port.is_janitor_session(session) && !decision_artifacts.contains(&(session, id))
         })
         .map(|artifact| project_update_artifact(port, artifact, armed_delete))
         .collect();
