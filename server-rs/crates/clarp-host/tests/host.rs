@@ -12459,8 +12459,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     };
     let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
 
-    // The Host's own, on its first day: three, each under the id and the session name it has
-    // on every Host, each paused, and what a Host offers beside them.
+    // Only the recording worker starts enabled on a fresh library.
     let first = janitors();
     assert_eq!(
         sessions(&first),
@@ -12468,6 +12467,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             "clarp-audio-bookkeeper",
             "clarp-goal-keeper",
             "clarp-message-delegator",
+            "clarp-recording-review",
         ]
     );
     assert_eq!(
@@ -12477,10 +12477,11 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             &first["runtime_available"],
             &first["providers"],
         ),
-        (6, 8, &json!(true), &json!([]))
+        (7, 9, &json!(true), &json!([]))
     );
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
+        let enabled = role == "recording-review";
         assert_eq!(
             (
                 own["agent_id"].as_str(),
@@ -12493,8 +12494,8 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             ),
             (
                 clarp_kernel::janitors::own_id(role),
-                &json!(false),
-                &json!("paused"),
+                &json!(enabled),
+                &json!(if enabled { "ready" } else { "paused" }),
                 &json!(1),
                 &json!(true),
                 &json!({ "agent_ids": [], "exclude_agent_ids": [] }),
@@ -12526,7 +12527,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let rows = |host: &Host| host.get("/agents/snapshot");
     let snapshot = rows(&host);
     let listed = snapshot["agents"].as_array().unwrap();
-    assert_eq!(listed.len(), 5);
+    assert_eq!(listed.len(), 6);
     assert_eq!(
         (&listed[0]["session"], &listed[1]["session"]),
         (&json!("worker"), &json!("other"))
@@ -12550,7 +12551,9 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     assert_eq!(listed[0]["is_janitor"], false);
     let offered = snapshot["roster"].to_string();
     assert!(
-        !offered.contains("Goal keeper") && offered.contains("Worker"),
+        !offered.contains("Goal keeper")
+            && !offered.contains("clarp-recording-review")
+            && offered.contains("Worker"),
         "{offered}"
     );
     // No control of a chat reaches one, by its session or by its id: a janitor is looked at
@@ -12602,7 +12605,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     );
     // What names no janitor goes on as it came: an agent nobody has is not there.
     assert_eq!(post("/stop", json!({ "session": "nobody-there" })).0, 200);
-    assert_eq!(sessions(&janitors()).len(), 3);
+    assert_eq!(sessions(&janitors()).len(), 4);
 
     // An agent is made a janitor, paused, with the job that keeps labels and its first trigger.
     assert_eq!(
@@ -12670,7 +12673,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             .iter()
             .any(|event| event["type"] == "agent-roster" && event["kind"] == "janitor-changed")
     });
-    assert_eq!(sessions(&janitors()).len(), 4);
+    assert_eq!(sessions(&janitors()).len(), 5);
     let snapshot = rows(&host);
     let listed = snapshot["agents"].as_array().unwrap();
     assert_eq!(listed[0]["session"], "other");
@@ -12899,7 +12902,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
         host.ask("DELETE", "/janitors/worker?expected_revision=2", None),
         (200, json!({ "ok": true, "cancellation_pending": false }))
     );
-    assert_eq!(sessions(&janitors()).len(), 3);
+    assert_eq!(sessions(&janitors()).len(), 4);
     let gone = host.get("/janitors/worker")["janitor"].clone();
     assert_eq!(
         (&gone["revision"], &gone["enabled"]),
@@ -13549,7 +13552,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let offered: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         (code, offered["templates"].as_array().unwrap().len()),
-        (0, 6)
+        (0, 7)
     );
     let (code, _, err) = admin(&["inspect", "nobody"]);
     assert_eq!(code, 1);
@@ -20293,11 +20296,10 @@ fn an_app_says_which_agent_its_user_looks_at_and_whether_it_is_in_front() {
         host.get("/automation-settings"),
         json!({ "special_treatment": false })
     );
-    // The janitors are the Host's own, installed paused. A Host of this kind runs a janitor's
-    // scheduled task.
+    // This Host installs the built-in janitors and can run scheduled tasks.
     let janitors = host.get("/janitors");
     assert_eq!(janitors["runtime_available"], true);
-    assert_eq!(janitors["janitors"].as_array().unwrap().len(), 3);
+    assert_eq!(janitors["janitors"].as_array().unwrap().len(), 4);
     let transcribes = host.get("/transcription-capabilities");
     assert_eq!(
         (&transcribes["available"], &transcribes["models"]),

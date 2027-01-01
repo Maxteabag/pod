@@ -8,11 +8,6 @@ name: Server (Rust)
 
 on:
   workflow_dispatch:
-    inputs:
-      recording_review:
-        description: Run only the recording review integration tests
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -22,24 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  recording-review:
-    if: inputs.recording_review
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: server-rs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server-rs
-          shared-key: recording-review
-          cache-on-failure: true
-      - run: cargo build --locked -p clarp-shim
-      - run: cargo test --locked -p clarp-host --test host recording_review_ -- --nocapture
   lint:
-    if: ${{ !inputs.recording_review }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -68,7 +46,6 @@ jobs:
   # The whole suite, split over four machines by tools/test-shard: running the tests takes longer
   # than compiling them, and one binary (clarp-host's `host`) is most of it.
   tests:
-    if: ${{ !inputs.recording_review }}
     name: tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -166,6 +166,28 @@ python3 evals/janitors/vocabulary_curator/run_cases.py --model <the Deep Janitor
 python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /var/tmp/loop1.jsonl
 ```
 
+## Saved recordings
+
+The twelve synthetic transcripts exercise correction, reported speech, cancellation,
+repeated requests, separate speakers, external contact and a recording already owned by
+the Live Agent. The reader uses the template instructions and Host schema. It proposes
+requests only. No agent receives them.
+
+For Codex, set `DEEP_MODEL` and `DEEP_EFFORT` to the Janitor's effective selection.
+Use a CLI with a ChatGPT subscription login. Add `--codex` with the executable path
+if your usual launcher depends on shell configuration. Choose a new output file per run.
+
+```bash
+python3 evals/janitors/after_recording/run_cases.py --tool codex \
+  --model "$DEEP_MODEL" --effort "$DEEP_EFFORT" --out saved-review.jsonl
+python3 evals/janitors/run_eval.py --janitor after_recording --predictions saved-review.jsonl
+```
+
+Read each raw reply too. Check for missed or invented requests, incorrect speaker attribution,
+outside contact without approval and invented facts in the corrected text. These recordings
+contain no verified speaker identity. Automatic delivery is exercised separately in the Host
+tests using a stand-in reader.
+
 ## Live Agent of a recording
 
 Not a janitor, but it is judged the same way: at a moment in what somebody thinks aloud, is there
