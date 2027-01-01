@@ -129,6 +129,7 @@ def test_optional_features_keep_their_introduction_contract():
         347: {"agent_warm_on_intent"},
         345: {"browser_handoff_parent_chat"},
         346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
+        366: {"transcribe_for_janitor"},
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
         349: {

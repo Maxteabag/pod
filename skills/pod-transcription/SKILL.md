@@ -28,6 +28,12 @@ pod-admin transcription agent --session SESSION --engines elevenlabs:scribe_v2,g
 pod-admin transcription agent --language default --engines default   # heard like every agent
 ```
 
+A janitor can be named too (feature `transcribe_for_janitor`, contract 366). It has a
+recording heard with `POST /transcribe` and its own session in
+`X-Transcription-Session`: by the engine the owner chose, in the janitor's languages,
+and never as words said to an agent. Cut a long recording at pauses first; some
+engines have only 30 seconds to answer, and the answer is text without times.
+
 Engines are tried in the order given; a set of languages needs Google Chirp,
 ElevenLabs Scribe or an OpenRouter engine. It holds from the next clip. The
 Python Host has no such command: there the owner sets it in the app's
