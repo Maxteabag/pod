@@ -23,8 +23,8 @@ A Pod sub-agent survives that. It comes in two modes:
   helper that messaged you mid-turn (progress, a question) reads `running`
   until that turn is over and `reported` only then, so its watcher holds the
   job until the reporting turn ends. `done` stays `done` while it works.
-- **Default (systemd).** A raw `claude -p` / `codex exec` process in its own
-  systemd user unit. Use it for fire-and-forget workers nobody needs to open.
+- **Default (systemd or launchd).** A raw `claude -p` / `codex exec` process in its own
+  user service. Use it for fire-and-forget workers nobody needs to open.
 
 The words matter, and the apps count them apart. A **sub-agent** is a Pod
 helper agent (`--clarp-agent`), counted from your running helpers. A
@@ -330,10 +330,10 @@ whose chat the user hid gets the line like any other agent.
   `start` and `fork` refuse it (exit 77), as do `pod-agent-bg job-upsert` and `pod-admin
   agent create|fork`; file edits (Edit, Write, MultiEdit, NotebookEdit) are refused by a
   hook. Answer, read, relay with `pod-admin prompt`, and say what needs a helper.
-- Systemd mode is Linux only. On macOS `start` exits with status 3; use
-  `launchctl submit` with the same command until a launchd path exists.
-  `--clarp-agent` works on macOS too, but without systemd no background job
-  is registered.
+- Linux runs workers and helper watchers in user systemd services. macOS
+  uses launchd for both. Check `pod-sub-agent status NAME` and the job's
+  receipt. If the helper started but monitoring failed, inspect that helper
+  before retrying.
 - Progress is visible through `git log` in the worktree and, in systemd
   mode, live in the log and the job's progress line.
 - If a worker's unit was stopped, its job fails on its own as soon as the

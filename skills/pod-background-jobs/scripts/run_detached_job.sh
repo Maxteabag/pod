@@ -25,7 +25,7 @@
 # gets your exact environment, umask and open-file limit; the environment and
 # the arguments travel through private 0600 files, never through systemd's
 # command line or logs. When the command ends its unit ends, and so does
-# anything it left running. Without a user systemd manager the worker is
+# anything it left running. On macOS launchd owns the worker. Without either manager the worker is
 # detached in this service and is NOT restart-safe; the script says so.
 #
 # The worker heartbeats, attaches LOG, writes LOG.exit with the command's exit
@@ -164,6 +164,7 @@ spawn() {  # run "$@" as this shell's background job, in its own process group
 if [ "${1:-}" = "__worker" ]; then
   envfile=$2 argfile=$3; shift 3
   if [ -n "$argfile" ]; then  # the arguments, kept out of systemd's command line
+    if [ "$#" -gt 0 ]; then cd "$1" || { rm -f "$argfile" "$envfile"; exit 1; }; fi
     args=()
     while IFS= read -r -d '' a; do args+=("$a"); done < "$argfile"
     rm -f "$argfile"
@@ -453,7 +454,7 @@ rm -f "$log.exit" "$log.unit"
 due=$(( ($(date +%s) + deadline) * 1000 ))
 set -- "${@:1:5}" "${goal:--}" "$nonce" "${@:6}"
 
-envfile="" argfile="" unit="" worker=""
+envfile="" argfile="" unit="" worker="" here=""
 cleanup() { rm -f "$envfile" "$argfile"; }
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   dir=${XDG_RUNTIME_DIR:-}
@@ -471,6 +472,19 @@ if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >
         -p LimitNOFILE="$soft:$hard" --working-directory="$PWD" \
         /bin/bash "$(readlink -f "$0")" __worker "$envfile" "$argfile" 2>"$log.worker.err"; then
     cleanup; cat "$log.worker.err" >&2; exit 1
+  fi
+  echo "$unit" > "$log.unit"
+elif command -v launchctl >/dev/null 2>&1; then
+  dir=${TMPDIR:-/tmp}
+  envfile=$(umask 077; mktemp "$dir/clarp-job-env.XXXXXXXX") || exit 1
+  argfile=$(umask 077; mktemp "$dir/clarp-job-args.XXXXXXXX") || { cleanup; exit 1; }
+  # BSD env lacks -0. Keep both arguments and the environment off launchctl's command line.
+  python3 -c 'import os, sys; sys.stdout.buffer.write(b"".join(k+b"="+v+b"\0" for k,v in os.environb.items()))' > "$envfile" || { cleanup; exit 1; }
+  printf '%s\0' "$@" > "$argfile" || { cleanup; exit 1; }
+  unit="clarp-job-$(date +%s)-$$-$RANDOM"
+  here=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0") || { cleanup; exit 1; }
+  if ! launchctl submit -l "$unit" -e "$log.worker.err" -- /bin/bash "$here" __worker "$envfile" "$argfile" "$PWD"; then
+    cleanup; exit 1
   fi
   echo "$unit" > "$log.unit"
 else
@@ -493,7 +507,8 @@ for _ in $(seq $((register_for * 10))); do
 done
 if [ -z "$handle" ]; then
   # Never leave an unregistered worker to run the command unseen.
-  if [ -n "$unit" ]; then systemctl --user stop "$unit" >/dev/null 2>&1
+  if [ -n "$unit" ] && [ -n "${here:-}" ]; then launchctl remove "$unit" >/dev/null 2>&1
+  elif [ -n "$unit" ]; then systemctl --user stop "$unit" >/dev/null 2>&1
   elif [ -n "$worker" ]; then kill -TERM "$worker" 2>/dev/null; fi
   cleanup
   sleep 1
