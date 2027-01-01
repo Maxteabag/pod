@@ -139,7 +139,7 @@ pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAn
             "no session: pass --session (CLAUDE_PWA_SESSION is unset)",
         );
     }
-    let Some(member) = app.member(&session) else {
+    let Some(member) = app.anyone(&session) else {
         return ToolAnswer::said(1, format!("no such agent session: {session}"));
     };
     let mut change = Map::new();
