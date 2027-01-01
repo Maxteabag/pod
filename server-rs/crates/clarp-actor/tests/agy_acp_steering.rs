@@ -464,14 +464,40 @@ fn still_an_answer(world: &mut World, actor: &mut Actor, text: &str) {
     );
 }
 
-fn steered_heartbeat() -> (World, Actor, String) {
+#[test]
+fn a_held_prefix_is_not_published_but_survives_a_cut() {
+    for restart in [false, true] {
+        let mut world = World::new("held-prefix");
+        let mut actor = running(&mut world);
+        world.says(1, &chunk("HEART"));
+        world.hint(&mut actor);
+        if restart {
+            drop(actor);
+            actor = world.open();
+        }
+        assert!(replies(&actor).is_empty());
+        assert!(
+            actor
+                .after(0, 100)
+                .unwrap()
+                .entries
+                .iter()
+                .all(|row| !row.live)
+        );
+        let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        assert_eq!(replies(&actor), [("HEART".to_string(), 1, false)]);
+    }
+}
+
+fn steered_check(origin: &str) -> (World, Actor, String) {
     let mut world = World::new("heartbeat-read");
     let mut actor = world.open();
     let primary = Message {
         id: "u-1".into(),
-        text: clarp_kernel::heartbeat::PROMPT.into(),
+        text: "Check the package".into(),
         origin: Origin::Trigger {
-            name: "heartbeat".into(),
+            name: origin.into(),
         },
         trace_id: Some("trace-1".into()),
         ..Message::default()
@@ -484,7 +510,9 @@ fn steered_heartbeat() -> (World, Actor, String) {
     world.says(1, &chunk("Checking the plan."));
     world.hint(&mut actor);
     world.send_while_running(&mut actor, "2", "Is the package ready?");
-    assert_eq!(actor.shown_whole(world.tick())["items"], json!([]));
+    if origin == "heartbeat" {
+        assert_eq!(actor.shown_whole(world.tick())["items"], json!([]));
+    }
     let second = takeover::prompt_uuid("trace-2").unwrap();
     world.says(1, &echo(&second));
     (world, actor, second)
@@ -492,7 +520,7 @@ fn steered_heartbeat() -> (World, Actor, String) {
 
 #[test]
 fn a_heartbeat_keeps_a_users_unfinished_answer_after_a_restart_and_shim_loss() {
-    let (mut world, mut actor, _) = steered_heartbeat();
+    let (mut world, mut actor, _) = steered_check("heartbeat");
     world.says(1, &chunk("The package is ready"));
     world.hint(&mut actor);
     let visible = |actor: &Actor| {
@@ -510,7 +538,7 @@ fn a_heartbeat_keeps_a_users_unfinished_answer_after_a_restart_and_shim_loss() {
 
 #[test]
 fn a_heartbeat_cut_inside_the_acknowledgement_cannot_file_a_users_answer() {
-    let (mut world, mut actor, _) = steered_heartbeat();
+    let (mut world, mut actor, _) = steered_check("heartbeat");
     world.says(1, &chunk("HEARTBEAT_"));
     world.exits(1, Some(1), None);
     world.hint(&mut actor);
@@ -525,8 +553,36 @@ fn a_heartbeat_cut_inside_the_acknowledgement_cannot_file_a_users_answer() {
 }
 
 #[test]
+fn a_users_steer_into_background_work_has_a_visible_answer() {
+    for origin in ["watcher", "made-way", "leader_tick"] {
+        let (mut world, mut actor, second) = steered_check(origin);
+        let first = world.primary(1);
+        world.says(1, &chunk("Your package is ready."));
+        world.hint(&mut actor);
+        assert_eq!(
+            live_phase(&mut world, &mut actor, "Your package is ready.").as_deref(),
+            Some("final")
+        );
+        world.says(1, &prompted());
+        world.says(1, &result(&[&first, &second]));
+        world.exits(1, Some(0), None);
+        world.hint(&mut actor);
+        let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+        let words: Vec<_> = page
+            .entries
+            .iter()
+            .filter_map(|row| match &row.entry {
+                Entry::Reply(reply) => Some(reply.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words, ["Your package is ready."], "{origin}");
+    }
+}
+
+#[test]
 fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() {
-    let (mut world, mut actor, second) = steered_heartbeat();
+    let (mut world, mut actor, second) = steered_check("heartbeat");
     world.says(1, &chunk("Here"));
     world.hint(&mut actor);
     assert_eq!(
