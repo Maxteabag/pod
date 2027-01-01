@@ -755,8 +755,10 @@ def drop_long(case: Case) -> None:
         cut, back = cutting.result()
     call = the_call(box.alice, call_id)
     case.same("why it ended", "connection_lost", call["end_reason"])
-    case.within("when it ended, ms after the cut", 34_000, call["ended_at"] - cut, 28_000)
-    case.within("when alice hears of it, ms after the cut", 36_000, over["at"] - cut)
+    # He has 30 s to come back, and never less. The media server sees 17.5 to 22 s later that he is
+    # gone, and the server counts as if that had taken the shortest time.
+    case.within("when it ended, ms after the cut", 37_500, call["ended_at"] - cut, 30_000)
+    case.within("when alice hears of it, ms after the cut", 39_500, over["at"] - cut)
     box.bob.wait("state", 25, call_id=call_id, state="ended")
     gone(case, call_id)
     text = text_of(case, call_id)

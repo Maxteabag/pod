@@ -16,8 +16,11 @@ use tokio::task::JoinSet;
 /// missing, and otherwise.
 const SOON_MS: i64 = 5_000;
 const SELDOM_MS: i64 = 30_000;
-/// A line that is cut makes no noise. The media server takes this long to notice.
-const NOTICED_MS: i64 = 21_000;
+/// A line that is cut makes no noise. The media server notices 17.5 to 22 s later: when it has had
+/// no packet for 15 s, of which the last may have come 2.5 s before the cut, when it looks, which it
+/// does every 2 s, and after 5 s more. Counted from the earliest, nobody gets less time to come back
+/// than they have.
+const NOTICED_MS: i64 = 17_500;
 /// How long somebody may take to begin with a transcript before it is said that it waits.
 const TAKEN_WITHIN_MS: i64 = 30_000;
 /// How long what was said is kept for another try.

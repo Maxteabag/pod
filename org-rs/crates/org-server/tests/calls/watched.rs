@@ -159,28 +159,29 @@ async fn whoever_is_cut_off_has_half_a_minute_to_come_back() {
 #[tokio::test]
 async fn somebody_whose_line_is_dead_was_gone_before_the_media_server_noticed() {
     let s = Scene::new().await;
-    for (why, back) in [("CONNECTION_TIMEOUT", 21_000), ("CLIENT_INITIATED", 0)] {
+    for (why, back) in [("CONNECTION_TIMEOUT", 17_500), ("CLIENT_INITIATED", 0)] {
         // Of his microphone it says that it is gone a moment before it says so of him, and then
         // this one has already looked.
         for looked in [false, true] {
             let id = s.talks().await;
             // They talked for long enough that it was in this call that he was cut off.
             s.pass(60_000);
+            let at = now_ms();
             s.sfu.leave(&id, &seat(&s.bob));
             if looked {
                 s.look(&id).await;
             }
             let body = news("participant_left", &id, &seat(&s.bob), why);
-            let (at, asked) = (now_ms(), s.asked(&id));
+            let asked = s.asked(&id);
             s.hook(&body, &signed_now(&body)).await.is(200);
             s.until("it looked", |s| s.asked(&id) > asked).await;
             let gone = format!(
-                "SELECT coalesce((SELECT left_at / 5000 FROM call_people
+                "SELECT coalesce((SELECT left_at FROM call_people
                  WHERE call_id = '{id}' AND left_at IS NOT NULL), 0)"
             );
-            let then = (at - back) / 5_000;
             s.until("he is gone since then", |s| {
-                (s.org.look(&gone).as_i64().unwrap() - then).abs() <= 1
+                let later = s.org.look(&gone).as_i64().unwrap() - (at - back);
+                (0..3_000).contains(&later)
             })
             .await;
             let left = s.now(&id).await["people"][1]["left_at"].as_i64().unwrap();
