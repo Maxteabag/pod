@@ -20732,6 +20732,15 @@ fn speech_reply_stand_in(
     status: &'static str,
     answer: &'static str,
 ) -> (String, Arc<Mutex<Vec<String>>>) {
+    speech_replies(status, vec![answer])
+}
+
+fn speech_replies(
+    status: &'static str,
+    answers: Vec<&'static str>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let mut replies = answers.into_iter();
+    let mut answer = replies.next().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!(
         "http://{}/v1/speech-to-text",
@@ -20780,6 +20789,9 @@ fn speech_reply_stand_in(
                 answer.len()
             );
             let _ = stream.write_all(reply.as_bytes());
+            if let Some(next) = replies.next() {
+                answer = next;
+            }
         }
     });
     (address, taken)

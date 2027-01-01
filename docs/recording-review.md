@@ -38,9 +38,27 @@ Host tries available local models within speech policy. If those fail, the
 Janitor writes a waiting notice in its conversation and retries with backoff.
 A second provider's credentials never grant permission to send it the audio.
 
+## Long recordings and gaps
+
+For personal Scribe v3 recordings, the Host decodes supported files with
+Symphonia. It looks for pauses and includes up to 540 ms of context on each
+side of the cut. Each interval owns words whose midpoint lies in it. Times
+are relative to the original recording, and speaker numbers from separate
+responses are kept distinct. The Host keeps each completed piece and
+plans requests once over the joined text. A restart can reuse completed
+pieces. Managed speech, other engines, dedicated long-form selections and
+formats the decoder cannot open keep the existing whole-file path.
+
+If speech is detected but a piece has no words, the Host hears it once more.
+For partial text the model compares the words with the acoustic evidence
+and the surrounding text. There is no minimum number of words. The Host
+records a retry before making it. When a gap remains, `unheard_ms` in the
+review contains the affected intervals as pairs of millisecond offsets.
+Show “Part of this recording couldn’t be heard” even when the text is empty.
+
 ## Checking a local backup
 
-A recording is one complete upload. If a later local engine hears it, the Host
+If a later local engine hears any of the audio, the Host
 commits the provisional transcript, the engine that heard it and the obligation
 to recheck it together. On a Janitor upload to `POST /transcribe`, the response
 names the engine in `stt.effective_engine` and the unavailable first choice in
@@ -60,7 +78,9 @@ deferred requests as questions for the owner. Explicit deletion of the
 recording and its review continues to withdraw open questions.
 
 The review response includes `backup` when used, with its raw text, corrected
-text, speaker segments, engine and phase. Label the local text as provisional
+text, speaker segments, engine and phase. For a mixed transcript,
+`local_ranges_ms` gives the original recording intervals and engine of
+the local pieces. Label the local text as provisional
 while waiting. The top-level text becomes the chosen service's version after
 it returns. Keep the backup available with the original text.
 

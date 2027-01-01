@@ -1,5 +1,5 @@
-//! Contract 366 hears one whole upload. Keep the provenance of that complete
-//! pass beside its words. A retry never treats another backup as confirmation.
+//! Keep the origin of each provisional hearing beside its words.
+//! A retry never treats another backup as confirmation.
 use super::*;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub(super) enum Phase {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Backup {
     pub(super) phase: Phase,
+    #[serde(default)]
+    pub(super) local_ranges_ms: Vec<(u64, u64, String)>,
     pub(super) chosen: String,
     pub(super) engine: String,
     pub(super) raw: String,
@@ -27,7 +29,7 @@ pub(super) struct Backup {
 
 impl Backup {
     pub(super) fn text_view(&self) -> Value {
-        json!({"phase":self.phase, "engine":self.engine, "chosen":self.chosen,
+        json!({"phase":self.phase,"local_ranges_ms":self.local_ranges_ms, "engine":self.engine, "chosen":self.chosen,
                "raw":self.raw, "speaker_segments":self.speaker_segments,"timed_segments":self.timed_segments,"mended":self.mended})
     }
 }

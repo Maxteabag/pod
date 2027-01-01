@@ -599,6 +599,35 @@ async fn hear_session(
     Ok((result, id))
 }
 
+/// Preserve the original service selection for managed, local-only and
+/// dedicated long-form routes. Only Scribe v3 was measured on pause cuts.
+pub(crate) fn split_for_janitor(app: &App, agent_id: &str) -> bool {
+    let directory = app.fleet.directory();
+    let Some(member) = directory
+        .janitor(agent_id)
+        .filter(|m| m.record.agent_id == agent_id && m.record.archived_at_ms.is_none())
+    else {
+        return false;
+    };
+    if !member.record.speaks_to_cloud()
+        || !matches!(
+            app.mouth.speech_route(Some(&member.record)),
+            crate::voice::organization::Route::Personal
+        )
+    {
+        return false;
+    }
+    let (own, _) = spoken_to(&directory, Some(member), &app.ears.language);
+    if own.is_empty()
+        && directory
+            .setting(LONG_FORM_MODEL_KEY)
+            .is_some_and(|s| !s.trim().is_empty())
+    {
+        return false;
+    }
+    app.ears.order("", &own, &directory, "").order.model == "elevenlabs:scribe_v3"
+}
+
 /// A stored file already belongs to a specific Janitor. It has no request
 /// body, client retry cache, current chat, or voice timeline.
 pub(crate) async fn transcribe_for_janitor(

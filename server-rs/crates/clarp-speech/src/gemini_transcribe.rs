@@ -69,7 +69,7 @@ pub fn parse_custom_vocabulary(listen_for: &str) -> Vec<String> {
 }
 
 /// Wraps raw 16 kHz mono 16-bit signed LE PCM bytes in a 44-byte RIFF/WAVE header.
-pub(crate) fn wav_16k_mono(pcm: &[u8]) -> Vec<u8> {
+pub fn wav_16k_mono(pcm: &[u8]) -> Vec<u8> {
     let length = u32::try_from(pcm.len()).unwrap_or(u32::MAX);
     let mut wav = Vec::with_capacity(pcm.len().saturating_add(44));
     wav.extend_from_slice(b"RIFF");

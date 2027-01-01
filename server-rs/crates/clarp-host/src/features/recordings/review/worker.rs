@@ -170,14 +170,12 @@ async fn listen(
         }
         Err(_) => return Err("audio_unavailable"),
     };
-    let heard = crate::heard::transcribe_for_janitor(
-        app,
-        identity(),
-        audio.into(),
-        &recording.mime_type,
-        rechecking,
-    )
-    .await?;
+    let verify = rechecking
+        || job
+            .backup
+            .as_ref()
+            .is_some_and(|b| b.phase == backup::Phase::Comparing);
+    let heard = pieces::hear(app, job, audio.into(), &recording.mime_type, verify).await?;
     if rechecking {
         if heard.backup_for.is_some() {
             return Err("waiting_primary");
@@ -191,6 +189,11 @@ async fn listen(
         // before the first plan is read or any handoff can start.
         job.backup = Some(backup::Backup {
             phase: backup::Phase::Waiting,
+            local_ranges_ms: job
+                .pieces
+                .iter()
+                .filter_map(pieces::Piece::local_range)
+                .collect(),
             chosen,
             engine: heard.engine.clone(),
             raw: heard.raw.clone(),

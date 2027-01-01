@@ -15,6 +15,7 @@ struct Plan {
     mended: String,
     requests: Vec<Suggestion>,
     settled: Option<Vec<backup::Settlement>>,
+    unheard: Option<Vec<usize>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +86,23 @@ pub(super) async fn plan(
     }
     let mut schema = SCHEMA.to_owned();
     backup::prepare(job, &mut input, &mut instructions, &mut schema)?;
+    if !job.pieces.is_empty() {
+        let mut shape: Value = serde_json::from_str(&schema).map_err(|_| "invalid_schema")?;
+        shape["properties"]["unheard"] = json!({"type":"array","items":{"type":"integer"}});
+        shape["required"]
+            .as_array_mut()
+            .ok_or("invalid_schema")?
+            .push(json!("unheard"));
+        schema = shape.to_string();
+        input["pieces"] = Value::Array(
+            job.pieces
+                .iter()
+                .enumerate()
+                .map(|(i, p)| p.evidence(i))
+                .collect(),
+        );
+        instructions.push_str("\nThese adjacent pieces form one recording. Use the context across joins, including requests that span a join. Never repeat a request at a join. Speech_ms is acoustic evidence in millisecond ranges and can include noise. In unheard list the indices of pieces that appear to have lost speech: empty or much too little text for the speech actually present. Consider what was said, normal pauses, noise and language. A first doubtful piece gets one more hearing. Flag one still incomplete after that so the owner sees the gap. Do not fill gaps by guessing. Return [] for no loss. Timestamps are offsets in the recording, not a recording date. In every request keep relative dates as spoken, without adding a calendar date or using today as an anchor.");
+    }
     let reading = Reading {
         instructions,
         asked: format!("INPUT:\n{input}"),
@@ -99,6 +117,16 @@ pub(super) async fn plan(
     let object = clarp_kernel::router::extract_json(&reply).map_err(|_| "invalid_answer")?;
     let answer: Plan =
         serde_json::from_value(Value::Object(object)).map_err(|_| "invalid_answer")?;
+    if !job.pieces.is_empty() {
+        if pieces::check(&mut job.pieces, &answer.unheard.ok_or("missing_coverage")?)? {
+            // No request or Decision exists until verification has finished.
+            job.raw = None;
+            job.status = "checking_audio".into();
+            return Ok(());
+        }
+    } else if answer.unheard.is_some() {
+        return Err("unexpected_coverage");
+    }
     if job.live_session.is_some() && !answer.requests.is_empty() {
         return Err("live_agent_owns_requests");
     }

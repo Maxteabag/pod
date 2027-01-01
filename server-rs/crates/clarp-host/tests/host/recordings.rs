@@ -1813,6 +1813,7 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
 #[test]
 fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_is_unavailable() {
     let place = Place::new("review-speakers");
+    // Scribe v2 retains the single-upload path.
     // A real forty-minute M4A with tones only at either end. The provider is
     // a stand-in, so this tests transport and evidence retention, not accuracy.
     let file = place.root.join("long.m4a");
@@ -1844,7 +1845,7 @@ fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_i
     );
     let host = place.start_in(
         OWNER,
-        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &["--transcription-engine", "elevenlabs:scribe_v2"],
         &[
             ("ELEVEN_API_KEY", "fixture"),
             ("CLARP_SCRIBE_ENDPOINT", &url),
@@ -2404,4 +2405,99 @@ fn recording_review_without_a_compatible_engine_wakes_on_changed_languages() {
         host.get(&path)["raw"] == "Saved note."
     });
     assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_repeated() {
+    let place = Place::new("recording-pause");
+    let pcm: Vec<_> = (0..(36 * 16_000))
+        .flat_map(|i| {
+            let amp = if (18 * 16_000..20 * 16_000).contains(&i) {
+                0_i16
+            } else if i % 32 < 16 {
+                2500
+            } else {
+                -2500
+            };
+            amp.to_le_bytes()
+        })
+        .collect();
+    let wav = clarp_speech::gemini_transcribe::wav_16k_mono(&pcm);
+    let (url, requests) = speech_replies(
+        "200 OK",
+        vec![
+            r#"{"text":"Scout, find","words":[{"text":"Scout,","start":16.5,"end":16.8},{"text":"find","start":17.0,"end":17.3}]}"#,
+            r#"{"text":"a map.","words":[{"text":"a","start":2.0,"end":2.1},{"text":"map.","start":2.2,"end":2.5}]}"#,
+        ],
+    );
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert clip["raw"]=="Scout, find\na map.",clip["raw"]
+assert len(clip["pieces"])==2
+assert not clip["pieces"][0]["repeated"]
+row=dict(agent_id=clip["agents"][0]["agent_id"],text="Find a map.",excerpt=clip["raw"],clear=True,owner_certain=True,requires_approval=False)
+answer=dict(mended="Scout, find a map.",requests=[row],unheard=[1])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let target = host.new_agent("Scout");
+    host.send(&target, "sleep 30", "busy");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let saved = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[("Content-Type", "audio/wav"), ("X-Client-Id", "seam")],
+        &wav,
+    );
+    assert_eq!(saved.status, 201);
+    let row: Value = serde_json::from_slice(&saved.body).unwrap();
+    let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
+    let queue = format!("/turn-queue?session={target}");
+    wait_for("one joined handoff after verification", || {
+        host.get(&queue)["items"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 1)
+    });
+    let review = host.get(&path);
+    assert_eq!(review["raw"], "Scout, find\na map.");
+    assert_eq!(review["mended"], "Scout, find a map.");
+    assert_eq!(review["unheard_ms"].as_array().unwrap().len(), 1);
+    let received = requests.lock().unwrap();
+    assert_eq!(received.len(), 3);
+    let payload = |idx: usize| {
+        received[idx]
+            .split_once("RIFF")
+            .unwrap()
+            .1
+            .split("\r\n------clarp")
+            .next()
+            .unwrap()
+    };
+    assert_ne!(payload(0), payload(1));
+    assert_eq!(payload(1), payload(2));
+    assert_eq!(host.get(&queue)["items"].as_array().unwrap().len(), 1);
 }

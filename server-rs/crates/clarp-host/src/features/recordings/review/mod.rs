@@ -12,6 +12,7 @@ use std::time::Duration;
 mod backup;
 pub(super) mod cards;
 mod model;
+mod pieces;
 pub(super) mod worker;
 
 use crate::features::janitor_defaults;
@@ -138,6 +139,8 @@ struct Request {
 #[derive(Serialize, Deserialize, Default)]
 struct Review {
     #[serde(default)]
+    pieces: Vec<pieces::Piece>,
+    #[serde(default)]
     backup: Option<backup::Backup>,
     id: String,
     live_session: Option<String>,
@@ -164,7 +167,8 @@ struct Review {
 impl Review {
     /// Routing evidence belongs to the janitor's private ledger and conversation.
     fn text_view(&self) -> Value {
-        json!({"id":self.id,"status":self.status,"backup":self.backup.as_ref().map(backup::Backup::text_view),"raw":self.raw,"mended":self.mended,
+        let unheard: Vec<_> = self.pieces.iter().filter_map(pieces::Piece::gap).collect();
+        json!({"id":self.id,"status":self.status,"unheard_ms":unheard,"backup":self.backup.as_ref().map(backup::Backup::text_view),"raw":self.raw,"mended":self.mended,
                "speaker_segments":self.speaker_segments,"timed_segments":self.timed_segments,"engine":self.engine,
                "retry_at_ms":self.retry_at_ms,"attempts":self.attempts})
     }
