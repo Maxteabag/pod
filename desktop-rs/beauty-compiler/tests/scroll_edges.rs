@@ -202,8 +202,8 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
     );
     rejects(
         hub,
-        "if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {",
-        "if LaunchHub.connected && !LaunchHub.choosing-directory: ScrollView {",
+        "if LaunchHub.usable && !LaunchHub.choosing-directory: HorizontalLayout {",
+        "if LaunchHub.usable && !LaunchHub.choosing-directory: ScrollView {",
         "outside the scrolling fields",
     );
 }

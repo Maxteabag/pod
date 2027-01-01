@@ -656,6 +656,8 @@ fn reset_closed_panel(window: &AppWindow) {
     crate::model_sync::clear_model_rc(&bridge.get_terminal_entries(), |m| bridge.set_terminal_entries(m));
     crate::model_sync::clear_model_rc(&bridge.get_source_items(), |m| bridge.set_source_items(m));
     let report = window.global::<crate::ReportBridge>();
+    report.set_title(SharedString::new());
+    report.set_summary(SharedString::new());
     crate::model_sync::clear_model_rc(&report.get_blocks(), |m| report.set_blocks(m));
     crate::model_sync::clear_model_rc(&report.get_block_view_body(), |m| report.set_block_view_body(m));
     CURRENT_ID.with(|c| c.borrow_mut().clear());

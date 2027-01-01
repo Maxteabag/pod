@@ -217,7 +217,7 @@ class HandoffHandler(host.Handler):
         return self.reply(200, about(row)) if row else self.reply(404, {"error": "no such handoff"})
 
 
-def handoff_chat(session, kinds, now_ms):
+def handoff_chat(session, kinds, now_ms, made=()):
     """One chat, the open handoff last."""
     told = [
         ("receipt", "completed", "Sign in to the web shop", "The shop sends a code to your phone.",

@@ -110,9 +110,9 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("answer-call", &["Ctrl+Alt+Y"], tr!("Answer call"), true, Ringing, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
             b("end-call", &["Ctrl+Alt+K"], tr!("End or decline call"), true, RingingOrInCall, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
-            b("mute-call", &["Ctrl+Alt+M"], tr!("Mute microphone in call"), true, InCall, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (noun phrase)
+            b("mute-call", &["Ctrl+Alt+M"], tr!("Microphone in call"), true, InCall, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (noun phrase)
             b("call-camera", &["Ctrl+Alt+P"], tr!("Camera in call"), false, InCall, false),
             // No keys of their own: for the user to bind (and the switcher).
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent in the list.

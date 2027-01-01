@@ -173,7 +173,7 @@ msgid "Calls the person whose chat is open, with sound."
 msgstr "呼叫当前聊天的对方，仅语音。"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your camera on in a call with a person, or off again.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (noun phrase)
 msgid "Camera in call"
 msgstr "通话中的摄像头"
 
@@ -468,6 +468,11 @@ msgstr "已与 {} 的更改合并"
 msgid "Message not sent"
 msgstr "消息未发送"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (noun phrase)
+msgid "Microphone in call"
+msgstr "通话中的麦克风"
+
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed call"
 msgstr "未接来电"
@@ -475,11 +480,6 @@ msgstr "未接来电"
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed video call"
 msgstr "未接视频通话"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
-msgid "Mute microphone in call"
-msgstr "通话中静音麦克风"
 
 #. Account page, state of an organization that runs a version without profiles and chats between people
 msgid "Needs an update"
@@ -1245,7 +1245,7 @@ msgstr "打开摄像头"
 msgid "Turns your camera on in a call with a person, or off again."
 msgstr "在与某人的通话中打开或再次关闭你的摄像头。"
 
-#. Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+#. Ctrl+K command palette, the line under the command “Microphone in call” saying what it does
 msgid "Turns your microphone off in a call with a person, or on again."
 msgstr "在与某人的通话中关闭或重新打开你的麦克风。"
 

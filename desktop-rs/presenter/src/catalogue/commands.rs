@@ -817,9 +817,9 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "mute-call",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
-        en::tr!("Mute microphone in call"),
+        en::tr!("Microphone in call"),
         "audio",
-        // i18n: Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+        // i18n: Ctrl+K command palette, the line under the command “Microphone in call” saying what it does
         en::tr!("Turns your microphone off in a call with a person, or on again."),
         &["unmute", "mic", "silence", "phone"],
     ),

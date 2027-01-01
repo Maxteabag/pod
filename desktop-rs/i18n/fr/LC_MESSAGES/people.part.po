@@ -179,7 +179,7 @@ msgid "Calls the person whose chat is open, with sound."
 msgstr "Appelle la personne de la conversation ouverte, avec le son."
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your camera on in a call with a person, or off again.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (noun phrase)
 msgid "Camera in call"
 msgstr "Caméra pendant l’appel"
 
@@ -479,6 +479,11 @@ msgstr "Fusionné avec les modifications de {}"
 msgid "Message not sent"
 msgstr "Message non envoyé"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (noun phrase)
+msgid "Microphone in call"
+msgstr "Micro pendant l’appel"
+
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed call"
 msgstr "Appel manqué"
@@ -486,11 +491,6 @@ msgstr "Appel manqué"
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed video call"
 msgstr "Appel vidéo manqué"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
-msgid "Mute microphone in call"
-msgstr "Couper le micro pendant l’appel"
 
 #. Account page, state of an organization that runs a version without profiles and chats between people
 msgid "Needs an update"
@@ -1281,7 +1281,7 @@ msgstr "Activer la caméra"
 msgid "Turns your camera on in a call with a person, or off again."
 msgstr "Active votre caméra dans un appel avec une personne, ou la coupe."
 
-#. Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+#. Ctrl+K command palette, the line under the command “Microphone in call” saying what it does
 msgid "Turns your microphone off in a call with a person, or on again."
 msgstr "Coupe votre micro dans un appel avec une personne, ou le réactive."
 
