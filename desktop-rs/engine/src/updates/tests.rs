@@ -205,3 +205,15 @@ fn discard_requires_one_active_decision_at_the_displayed_revision() {
     engine.dismiss_attention("ferry", 4);
     assert!(engine.update_action_pending("decision", "ferry"));
 }
+
+#[test]
+fn decision_targets_only_name_recordings_on_the_same_host() {
+    for (kind, id, expected) in [
+        ("recording", "rec_one", Some("rec_one")),
+        ("recording", "rec_../wrong", None),
+        ("future", "rec_one", None),
+    ] {
+        let row = json!({"about":{"kind":kind,"id":id}});
+        assert_eq!(decision_target(&row), expected);
+    }
+}
