@@ -129,10 +129,7 @@ impl Worker {
         if due > now {
             return Some(due);
         }
-        let mut visit = saved.map_or_else(
-            || clarp_kernel::provider_tasks::Session::default().visit(session.clone()),
-            |s| s.visit(session.clone()),
-        );
+        let mut visit = actor.provider_visit(&session);
         if visit.bound_at == 0 {
             visit.bound_at = match actor.first_provider_binding(&session) {
                 Ok(Some(time)) => time,
@@ -164,6 +161,7 @@ impl Worker {
             helpers,
             parent: helpers && (self.helper_rows.has_imported || missed.is_some()),
             visit,
+            marks: self.setup.process_marks(),
         };
         let generation = self.helper_generation;
         let tx = self.tx.clone();
@@ -220,7 +218,8 @@ impl Worker {
         let mut request = crate::helper_source::ProviderRead {
             helpers: false,
             parent: false,
-            visit: binding.visit(native),
+            visit: actor.provider_visit(&native),
+            marks: self.setup.process_marks(),
         };
         let cwd = if binding.cwd.is_empty() {
             self.setup.record.cwd.clone()
@@ -378,24 +377,16 @@ impl Worker {
                     self.setup
                         .end_provider_owner(&mut actor, &session, self.now_ms())?;
                 }
-                while let Some(saved) = actor
+                while actor
                     .provider_session(&session)
-                    .filter(|s| s.final_read.is_some())
+                    .is_some_and(|s| s.final_read.is_some())
                 {
                     let now = self.now_ms();
                     let mut read = crate::helper_source::ProviderRead {
                         helpers: false,
                         parent: false,
-                        visit: clarp_kernel::provider_tasks::Visit {
-                            native: session.clone(),
-                            expected: saved.revision,
-                            cursor: saved.cursor.clone(),
-                            bound_at: saved.bound_at,
-                            owner: saved.owner,
-                            final_read: saved.final_read.clone(),
-                            actions: Vec::new(),
-                            eof: false,
-                        },
+                        visit: actor.provider_visit(&session),
+                        marks: self.setup.process_marks(),
                     };
                     source
                         .read_visit(&root, &self.setup.record.cwd, &mut read, now)

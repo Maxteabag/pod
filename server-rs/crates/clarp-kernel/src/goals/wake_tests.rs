@@ -406,6 +406,32 @@ fn a_goal_is_not_told_that_a_job_ended_which_may_still_run() {
 }
 
 #[test]
+fn a_goal_is_not_told_that_a_job_failed_whose_outcome_nobody_knows() {
+    for reason in ["provider_turn_exited_without_result", "worker_vanished"] {
+        let mut d = waits_for_a_build(T0 + 3_600_000);
+        let finish = JobCommand::Finish {
+            id: "build-1".to_string(),
+            generation: 1,
+            worker: Worker::none(),
+            failed: Some(reason.to_string()),
+        };
+        let change = d.jobs.decide(finish, T0 + 90_000, 2).unwrap();
+        let mut record = change.record.unwrap();
+        if reason.starts_with("provider") {
+            record.job.heartbeat_source = "provider_event".to_string();
+            record.job.metadata = json!({"provider_state": "stopped"});
+        }
+        d.jobs.apply(&record);
+        let (_, prompt) = d.look(T0 + 91_000).unwrap();
+        assert!(!prompt.contains("Background job failed"), "{prompt}");
+        assert!(prompt.contains("its outcome unknown"), "{prompt}");
+        let result = &d.state()["dependency_result"];
+        assert_eq!(result["outcome"], "unknown", "{reason}");
+        assert_eq!(result["outcome_state"], "unknown", "{reason}");
+    }
+}
+
+#[test]
 fn a_dependency_that_is_not_met_by_its_deadline_wakes_the_owner_to_look() {
     let mut d = Driven::new();
     let due = T0 + 600_000;

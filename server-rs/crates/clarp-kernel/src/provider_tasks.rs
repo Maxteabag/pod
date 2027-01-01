@@ -112,6 +112,22 @@ impl Outcome {
     }
 }
 impl Event {
+    /// Whether it is a notice that a command was stopped.
+    pub fn says_stopped(&self) -> bool {
+        let stopped = Outcome::Stopped;
+        matches!(self, Self::Notice { state, .. } if *state == stopped)
+    }
+    /// The task it says was stopped, by a notice or by the agent's own call. Claude Code says so
+    /// once it sent the signal, whether the command heeds it or not.
+    pub fn stopped_task(&self) -> Option<&str> {
+        match self {
+            Self::Notice { state, task, .. } | Self::Finished { state, task, .. } => {
+                let stopped = matches!(state, Outcome::Stopped | Outcome::Cancelled);
+                Some(task.as_str()).filter(|task| stopped && !task.is_empty())
+            }
+            _ => None,
+        }
+    }
     fn fields(&self) -> (&str, &str, &str, &str, Option<&serde_json::Number>) {
         match self {
             Self::Launch {
@@ -257,6 +273,32 @@ pub fn parse_actions(native: &str, project: &str, record: &Value, now: i64) -> V
     actions
 }
 
+/// Who had a command ended, other than by what it did itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EndedBy {
+    User,
+    Agent,
+    /// The agent was archived or deleted, or moved to another computer.
+    Leaving,
+}
+impl EndedBy {
+    fn told(self) -> &'static str {
+        match self {
+            Self::User => "The user ended it",
+            Self::Agent => "The agent ended it",
+            Self::Leaving => "It was ended when the agent was put away or moved",
+        }
+    }
+    fn reason(self) -> &'static str {
+        match self {
+            Self::User => "provider_ended_by_user",
+            Self::Agent => "provider_ended_by_agent",
+            Self::Leaving => "provider_ended_with_agent",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     pub title: String,
@@ -364,6 +406,10 @@ pub fn observe(
     if let Some(code) = exit_code {
         meta["exit_code"] = json!(code);
     }
+    let asked = job.asked_by();
+    if asked.is_some() && matches!(state, "failed" | "stopped") {
+        state = "cancelled";
+    }
     if stale(at, now) && matches!(state, "launching" | "running") {
         state = "unknown";
     }
@@ -400,8 +446,16 @@ pub fn observe(
         ),
         "cancelled" => (
             crate::jobs::JobStatus::Cancelled,
-            "The agent ended it",
-            "provider_ended_by_agent",
+            asked.unwrap_or(EndedBy::Agent).told(),
+            asked.unwrap_or(EndedBy::Agent).reason(),
+        ),
+        // Where commands cannot be followed (see the Host's `followed`), Claude Code is asked to
+        // end them before it goes.
+        _ if cfg!(target_os = "macos") => (
+            crate::jobs::JobStatus::Failed,
+            "It ended with its Claude process: on a Mac, Pod cannot follow a command beyond it. \
+             Outcome unknown",
+            "provider_session_ended_without_result",
         ),
         _ => (
             crate::jobs::JobStatus::Failed,
@@ -440,6 +494,56 @@ impl Task {
         self.progress_text = "Unknown: no recent provider task evidence".into();
         true
     }
+    /// The Host found the command's processes: it can end it when asked.
+    pub fn find(&mut self, now: i64) -> bool {
+        if self.terminal_at.is_some() || self.metadata["found"] == true {
+            return false;
+        }
+        self.metadata["found"] = json!(true);
+        self.updated_at = now;
+        self.progress_text = "Running".into();
+        true
+    }
+    /// Someone asked for its end: however it ends now but by its own success, that was why.
+    pub fn ask_to_end(&mut self, by: EndedBy, now: i64) -> bool {
+        if self.terminal_at.is_some() || !self.metadata["ended_by"].is_null() {
+            return false;
+        }
+        self.metadata["ended_by"] = json!(by);
+        self.updated_at = now;
+        self.progress_text = "Asked to end".into();
+        true
+    }
+    fn asked_by(&self) -> Option<EndedBy> {
+        serde_json::from_value(self.metadata["ended_by"].clone()).ok()
+    }
+    /// Its process has gone, and the Host saw the command run on.
+    pub fn run_alone(&mut self, now: i64) -> bool {
+        if self.terminal_at.is_some() || self.metadata["followed"] == true {
+            return false;
+        }
+        self.metadata["followed"] = json!(true);
+        self.metadata["found"] = json!(true);
+        self.metadata["provider_state"] = json!("running");
+        self.status = crate::jobs::JobStatus::Running;
+        self.updated_at = now;
+        self.progress_text = "Runs on without its Claude process; Pod looks after it".into();
+        true
+    }
+    /// It cannot be told from other processes, or not be found: no claim is made about it.
+    pub fn lose(&mut self, now: i64) -> bool {
+        if self.terminal_at.is_some() {
+            return false;
+        }
+        self.metadata["stop_basis"] = json!("evidence_lost");
+        self.metadata["evidence_lost_at"] = json!(now);
+        self.stop(
+            now,
+            crate::jobs::UNFOLLOWED,
+            "Can't be followed: its Claude process ended, and the command was not found for \
+             certain. It may have ended or still run. Outcome unknown",
+        )
+    }
     pub fn close_turn(&mut self, token: &str, at: i64) -> bool {
         if self.terminal_at.is_some() {
             return false;
@@ -447,10 +551,19 @@ impl Task {
         self.metadata["stop_basis"] = json!("turn_exit");
         self.metadata["stop_turn"] = json!(token);
         self.metadata["turn_exited_at"] = json!(at);
+        if let Some(by) = self.asked_by() {
+            self.metadata["provider_state"] = json!("cancelled");
+            self.status = crate::jobs::JobStatus::Cancelled;
+            self.progress_text = by.told().into();
+            self.terminal_reason = by.reason().into();
+            self.terminal_at = Some(at);
+            self.updated_at = at;
+            return true;
+        }
         self.stop(
             at,
-            crate::jobs::UNFOLLOWED,
-            "Its Claude process ended without a completion record. The task may still run",
+            "provider_turn_exited_without_result",
+            "It has ended, and no completion record came. Outcome unknown",
         )
     }
     pub fn expire(&mut self, protected: bool, now: i64) -> bool {
@@ -561,121 +674,9 @@ impl Task {
     }
 }
 
-/// The observer alone uses this command. It is never decoded from a worker
-/// request. The job book owns the resulting record just like a registered job.
-pub enum Observation<'a> {
-    Evidence {
-        native: &'a str,
-        bound_at: i64,
-        action: &'a Evidence,
-    },
-    Reconcile {
-        ended: bool,
-    },
-    Exit {
-        turn: &'a str,
-    },
-    Age {
-        protected: bool,
-    },
-}
-
-impl From<&crate::jobs::Job> for Task {
-    fn from(job: &crate::jobs::Job) -> Self {
-        Self {
-            title: job.title.clone(),
-            status: job.status,
-            started_at: job.started_at_ms,
-            updated_at: job.updated_at_ms,
-            terminal_at: job.terminal_at_ms,
-            terminal_reason: job.terminal_reason.clone(),
-            progress_text: job.progress_text.clone(),
-            metadata: job.metadata.clone(),
-        }
-    }
-}
-
-impl crate::jobs::JobBook {
-    pub fn provider_observation(
-        &self,
-        id: &str,
-        pending: &[crate::jobs::JobRecord],
-        command: Observation<'_>,
-        now: i64,
-        revision: impl FnOnce() -> u64,
-    ) -> Option<crate::jobs::JobRecord> {
-        use crate::jobs::{DEFAULT_HEARTBEAT_TIMEOUT_MS, Job, JobRecord, Worker};
-        if !id.starts_with("claude-task:") {
-            return None;
-        }
-        let before = pending
-            .iter()
-            .rev()
-            .find(|r| r.job.id == id)
-            .map(|r| &r.job)
-            .or_else(|| self.get(id));
-        if before.is_some_and(|j| !j.provider_owned()) {
-            return None;
-        }
-        let mut task = before.map(Task::from);
-        let timeline = match command {
-            Observation::Evidence {
-                native,
-                bound_at,
-                action,
-            } => observe(&mut task, native, bound_at, action, now),
-            Observation::Reconcile { ended } => task.as_mut()?.reconcile(ended, now),
-            Observation::Exit { turn } => task.as_mut()?.close_turn(turn, now),
-            Observation::Age { protected } => task.as_mut()?.expire(protected, now),
-        };
-        let task = task?;
-        if !timeline && before.is_some_and(|j| j.metadata == task.metadata) {
-            return None;
-        }
-        let at = task.updated_at;
-        let note = if timeline {
-            task.progress_text.clone()
-        } else {
-            String::new()
-        };
-        let job = Job {
-            id: id.into(),
-            kind: "provider-task".into(),
-            title: task.title,
-            detail: String::new(),
-            status: task.status,
-            generation: 1,
-            revision: if timeline {
-                revision()
-            } else {
-                before?.revision
-            },
-            started_at_ms: task.started_at,
-            updated_at_ms: at,
-            heartbeat_at_ms: None,
-            heartbeat_timeout_ms: DEFAULT_HEARTBEAT_TIMEOUT_MS,
-            heartbeat_source: "provider_event".into(),
-            worker: Worker::none(),
-            terminal_at_ms: task.terminal_at,
-            terminal_reason: task.terminal_reason,
-            cancelled_at_ms: task
-                .terminal_at
-                .filter(|_| task.status == crate::jobs::JobStatus::Cancelled),
-            progress_text: task.progress_text,
-            progress_at_ms: Some(at),
-            log_path: String::new(),
-            worker_cwd: String::new(),
-            started_trace_id: String::new(),
-            metadata: task.metadata,
-        };
-        Some(JobRecord {
-            job,
-            at_ms: at,
-            note,
-            timeline,
-        })
-    }
-}
+#[path = "provider_tasks_observation.rs"]
+mod observation;
+pub use observation::*;
 
 #[path = "provider_tasks_session.rs"]
 mod session;

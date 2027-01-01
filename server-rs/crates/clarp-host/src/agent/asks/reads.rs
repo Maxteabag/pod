@@ -127,6 +127,16 @@ impl Worker {
                 }
                 return Ok(None);
             }
+            Ask::EndCommand { id, by, answer } => {
+                let found = self.end_command(&id, by)?;
+                let job = self.actor.as_ref().filter(|_| found);
+                let _ = answer.send(Ok(job.and_then(|actor| actor.jobs().get(&id)).cloned()));
+                return Ok(None);
+            }
+            Ask::EndCommands => {
+                self.end_commands()?;
+                return Ok(None);
+            }
             Ask::HistoricalRead {
                 source,
                 visit,

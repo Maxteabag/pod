@@ -1,5 +1,7 @@
 //! `/background-jobs`: what runs and what ended within a day, one job, and cancelling one.
 
+use clarp_kernel::provider_tasks::EndedBy;
+
 use super::*;
 
 /// The routes of this group, merged into the Host's router by `edge::router`.
@@ -421,6 +423,21 @@ async fn cancel_background_job(
     if let Some((member, current)) = &owned
         && current.provider_owned()
     {
+        let same_run = expected.is_none_or(|wanted| wanted == current.generation);
+        let by = if is_agent {
+            EndedBy::Agent
+        } else {
+            EndedBy::User
+        };
+        if same_run && let Some(job) = member.agent.end_command(job_id.clone(), by).await? {
+            let receipt = json!({
+                "ok": true,
+                "changed": true,
+                "job": project_job(Some(member), &app.server_id, &job, app.clock.now_ms()),
+                "job_handle": job.handle(),
+            });
+            return Ok(Json(receipt).into_response());
+        }
         let job = wire::job(&member.record, current, app.clock.now_ms());
         let (status, mut receipt) = clarp_kernel::provider_tasks::cancel_refusal(&job);
         if let Some(wanted) = expected.filter(|generation| *generation != current.generation) {

@@ -165,6 +165,12 @@ fn a_goals_wake_is_filed_as_the_hosts_own_whatever_its_origin() {
         AFTERTHOUGHT_WAKE
     );
     assert_eq!(message_automation_kind("user", &afterthought), "");
+    let command = format!("u-{COMMAND_WAKE_PREFIX}7");
+    assert_eq!(
+        message_automation_kind("automation", &command),
+        COMMAND_WAKE
+    );
+    assert_eq!(message_automation_kind("user", &command), "");
     assert!(WAKE_KINDS.into_iter().all(is_wake_kind));
     assert!(!is_wake_kind("") && !is_wake_kind("heartbeat"));
     assert!(names_a_goal_wake("task-goal-0123"));

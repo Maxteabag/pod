@@ -393,6 +393,13 @@ impl Lane {
             && !self.endpoint.released().unwrap_or(false)
     }
 
+    /// Has Claude Code end one background task, where it runs it: whether it was asked to.
+    pub(crate) fn end_task(&self, task: &str) -> bool {
+        let task = task.to_owned();
+        let asked = self.endpoint.ask::<Snapshot>(&Request::EndTask { task });
+        asked.is_ok()
+    }
+
     /// Whether a background command runs in the lane, between turns, under the login there now.
     /// A lane that does not say (an older one) has none.
     pub(crate) fn runs_on_this_login(&self) -> bool {

@@ -147,6 +147,8 @@ impl Worker {
             | Ask::TakeUp { .. }
             | Ask::RefreshTelling
             | Ask::ExpireProviderLinks(_)
+            | Ask::EndCommand { .. }
+            | Ask::EndCommands
             | Ask::HistoricalRead { .. }
             | Ask::HelperRead { .. }
             | Ask::Tail { .. }

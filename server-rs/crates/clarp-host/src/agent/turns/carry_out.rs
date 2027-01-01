@@ -190,14 +190,15 @@ impl Worker {
                         // that only reads), as a fork's are.
                         crate::conversation_forks::add_settings(&mut order.args, &settings);
                     }
-                    if let Err(why) = self.provider_turn_boundary(order.turn, order.attempt, None) {
-                        tell(
-                            &tx,
-                            order.turn,
-                            order.attempt,
-                            Told::Failed(format!("could not record provider turn boundary: {why}")),
-                        );
-                        return;
+                    let tells = claude_lane::takes_more(&order);
+                    match self.provider_turn_boundary(order.turn, order.attempt, None, tells) {
+                        Ok(None) => {}
+                        Ok(Some(more)) => claude_lane::add_to_prompt(&order, &more),
+                        Err(why) => {
+                            let why = format!("could not record provider turn boundary: {why}");
+                            tell(&tx, order.turn, order.attempt, Told::Failed(why));
+                            return;
+                        }
                     }
                 }
                 let pool = self.setup.pool().cloned();

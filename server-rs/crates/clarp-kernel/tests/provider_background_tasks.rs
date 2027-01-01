@@ -11,7 +11,7 @@ fn fixture() -> Value {
     let recorded = include_str!("fixtures/provider-background-tasks.json");
     serde_json::from_str(&recorded.replace(
         "Its Claude turn ended, and the task ended with it. No completion record; outcome unknown",
-        "Its Claude process ended without a completion record. The task may still run",
+        "It has ended, and no completion record came. Outcome unknown",
     ))
     .unwrap()
 }

@@ -62,6 +62,7 @@ pub mod fcm;
 pub mod features;
 pub mod files;
 pub mod fleet;
+mod followed;
 pub mod forks;
 pub mod gallery;
 pub mod goal_listener;
@@ -258,6 +259,11 @@ pub fn watch_lane_pressure(app: &edge::App) {
     {
         eprintln!("clarp-host: lanes are not told of memory pressure: {why}");
     }
+}
+
+/// Ends the background commands that the Host before this one was still ending when it went.
+pub fn end_noted_commands(run: &std::path::Path) {
+    followed::end_noted(run);
 }
 
 #[cfg(test)]

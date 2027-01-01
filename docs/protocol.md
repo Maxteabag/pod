@@ -746,6 +746,9 @@ Rules:
   [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
   has the agent act on what it found at once, the message that wakes it is an automated row as a
   goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
+- **So is a turn for a background command.** An agent that rests is woken when a command of its own
+  has ended after the process that started it had gone. That message is an automated row as a goal's
+  check-in is, with `automation_kind` `command` and the text "A background command ended".
 - **What the Host tells an agent about an organization is not its owner's message (Rust Host
   contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
   said yes to could not be done, reaches an agent in its own conversation, with the ids and the

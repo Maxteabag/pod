@@ -172,6 +172,7 @@ impl Worker {
                 if receipt.changed {
                     // The conversation goes to another Host: a lane kept for it here leaves.
                     if receipt.moved.is_some() {
+                        self.end_commands()?;
                         self.end_claude_lane();
                         self.end_muse_lane();
                         self.end_acp_lane();

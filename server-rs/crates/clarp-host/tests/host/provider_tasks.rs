@@ -283,12 +283,15 @@ pathlib.Path(__file__).with_name('hook-reply').write_text(json.dumps(reply))
     // erase either display invalidation from the native task's timeline.
     register(&host, "");
     assert!(visible(&host));
+    // No process of this made-up command can be found, so the Host cannot follow it: it says
+    // that it lost it, not that it ended.
     wait_for("the exited attempt is reconciled after rejoin", || {
-        job(&host, "managed")["metadata"]["stop_basis"] == "turn_exit"
+        job(&host, "managed")["metadata"]["stop_basis"] == "evidence_lost"
     });
     let stopped = job(&host, "managed");
     assert_eq!(stopped["outcome_state"], "unknown");
     assert_eq!(stopped["status"], "failed");
+    assert_eq!(stopped["terminal_reason"], "provider_task_not_followed");
     assert!(job(&host, "terminal")["terminal_at"].is_null());
     // A late completion for the wrong task is powerless. The receipted
     // task settles the inferred stop once, including after another restart.
