@@ -17,6 +17,8 @@ mod points;
 mod process;
 #[cfg(any(feature = "media", test))]
 mod pulse;
+#[cfg(any(feature = "media", test))]
+mod voice;
 mod wire;
 
 use std::sync::Arc;
@@ -50,12 +52,15 @@ pub enum Heard {
     /// Whether this device sends pictures. It can have no camera.
     Camera(bool),
     Trouble(Trouble),
+    /// There is a microphone again.
+    Microphone,
     /// This device is out, and nothing follows.
     Out(Out),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Them {
+    /// Their microphone is off, or they have none in the call.
     pub muted: bool,
     pub camera: bool,
     /// Nothing comes of them any more, and this device's line is well. They

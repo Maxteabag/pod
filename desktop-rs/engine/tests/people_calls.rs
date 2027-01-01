@@ -755,6 +755,24 @@ fn what_the_person_turns_off_and_on_is_done_and_what_the_other_one_does_is_seen(
     assert!(!desk.people.call().unwrap().camera);
 }
 
+/// Somebody notices that nobody hears them, and plugs one in.
+#[test]
+fn a_microphone_that_comes_later_is_no_trouble_any_more() {
+    let org = org("call-microphone", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    let trouble = |people: &People| people.call().and_then(|call| call.trouble);
+    media.say(Heard::Trouble(Trouble::NoMicrophone));
+    desk.until("there is no microphone", |people| trouble(people) == Some(Trouble::NoMicrophone));
+    media.say(Heard::Microphone);
+    desk.until("there is one", |people| trouble(people).is_none());
+    media.say(Heard::Trouble(Trouble::NoCamera));
+    media.say(Heard::Microphone);
+    media.say(Heard::Them(Some(Them { muted: true, ..Them::default() })));
+    desk.until("all of it is heard", |people| people.call().is_some_and(|call| call.them.is_some_and(|them| them.muted)));
+    assert_eq!(trouble(&desk.people), Some(Trouble::NoCamera), "it is no camera");
+}
+
 #[test]
 fn a_short_loss_is_waited_out() {
     let org = org("call-short", &[]);

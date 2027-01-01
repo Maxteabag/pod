@@ -220,6 +220,7 @@ impl People {
                 live.trouble = Some(trouble);
                 live.camera &= trouble != Trouble::NoCamera;
             }
+            Heard::Microphone => live.trouble = live.trouble.filter(|trouble| *trouble != Trouble::NoMicrophone),
             Heard::Out(why) => {
                 live.media = None;
                 let id = live.call.as_ref().map(|call| call.id.clone());

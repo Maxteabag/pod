@@ -9,7 +9,7 @@ mod camera;
 
 use std::io::{BufRead, Stdout, stdin, stdout};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use livekit::options::TrackPublishOptions;
@@ -24,6 +24,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::points::{self, Planes};
 use super::pulse::{Arrived, Dead, Pulse};
+use super::voice::Voice;
 use super::{Ask, Heard, Out, Picture, PATIENCE, Them, Trouble, WayIn, Whose, write_heard, write_picture};
 use camera::Camera;
 
@@ -110,12 +111,17 @@ struct Carried {
     arrived: UnboundedReceiver<Arrived>,
     pulse: Pulse,
     dead: Dead,
+    voice: Voice,
     /// The library looks for its connection.
     broken: bool,
     /// What was last said of this device's line.
     away: bool,
     audio: Option<PlatformAudio>,
     microphone: Option<LocalTrackPublication>,
+    /// This person is to be heard by nobody.
+    muted: bool,
+    /// What would be sent is not what a microphone hears.
+    no_microphone: bool,
     camera: Option<Camera>,
     /// The camera's track stays when the camera goes off.
     film: Option<(NativeVideoSource, LocalTrackPublication)>,
@@ -127,6 +133,12 @@ struct Carried {
 
 fn is_person(one: &RemoteParticipant) -> bool {
     !one.identity().as_str().starts_with(SCRIBE)
+}
+
+/// Whether there is no microphone. Where a Linux computer has none, what it
+/// names first, as its default one, is the sound of its speakers.
+fn has_no_microphone(audio: &PlatformAudio) -> bool {
+    audio.recording_devices().next().is_none_or(|first| first.name.ends_with(".monitor"))
 }
 
 /// Says how much has come so far, for as long as there is a room.
@@ -187,7 +199,8 @@ impl Carried {
     async fn enter(way_in: &WayIn, muted: bool, back: &Back) -> Option<Self> {
         // Its echo, noise and level are the library's own to take care of.
         let audio = PlatformAudio::new().ok();
-        if audio.as_ref().is_none_or(|audio| audio.recording_devices().next().is_none()) {
+        let no_microphone = audio.as_ref().is_none_or(has_no_microphone);
+        if no_microphone {
             back.say(Heard::Trouble(Trouble::NoMicrophone));
         }
         if audio.as_ref().is_none_or(|audio| audio.playout_devices().next().is_none()) {
@@ -201,42 +214,67 @@ impl Carried {
         let (room, events) = entered.ok()?.ok()?;
         let room = Arc::new(room);
         let mut call = Self {
-            arrived: count(&room), room, events, pulse: Pulse::default(), dead: Dead::default(), broken: false, away: false,
-            audio, microphone: None, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
+            arrived: count(&room), room, events, pulse: Pulse::default(), dead: Dead::default(), voice: Voice::default(), broken: false, away: false,
+            audio, microphone: None, muted, no_microphone, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
         };
-        call.speak(muted).await;
+        call.speak().await;
         back.say(Heard::In);
         call.look();
         Some(call)
     }
 
-    async fn speak(&mut self, muted: bool) {
+    async fn speak(&mut self) {
         let Some(audio) = &self.audio else { return };
         let track = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
-        if muted {
+        if self.is_silent() {
             // Nothing is sent before it is known that nobody is to hear it.
             track.mute();
         }
         let options = TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() };
         self.microphone = self.room.local_participant().publish_track(LocalTrack::Audio(track), options).await.ok();
+        if self.microphone.is_none() {
+            self.back.say(Heard::Trouble(Trouble::NoMicrophone));
+        } else if self.is_silent() {
+            self.speak_or_not();
+        }
+    }
+
+    fn is_silent(&self) -> bool {
+        self.muted || self.no_microphone
+    }
+
+    fn speak_or_not(&self) {
         match &self.microphone {
-            Some(microphone) if muted => microphone.mute(),
-            Some(_) => {}
-            None => self.back.say(Heard::Trouble(Trouble::NoMicrophone)),
+            Some(microphone) if self.is_silent() => microphone.mute(),
+            Some(microphone) => microphone.unmute(),
+            None => {}
+        }
+    }
+
+    /// One can be plugged in or pulled out while the call goes on.
+    fn find_microphone(&mut self) {
+        let (Some(audio), Some(_)) = (&self.audio, &self.microphone) else { return };
+        let none = has_no_microphone(audio);
+        if std::mem::replace(&mut self.no_microphone, none) != none {
+            self.speak_or_not();
+            self.back.say(if none { Heard::Trouble(Trouble::NoMicrophone) } else { Heard::Microphone });
         }
     }
 
     /// Until somebody leaves. Why it is over.
     async fn go_on(&mut self, asks: &mut UnboundedReceiver<Ask>) -> Out {
-        let mut beat = tokio::time::interval(LEVELS);
-        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let (mut beat, mut finds) = (tokio::time::interval(LEVELS), tokio::time::interval(BEAT));
+        for often in [&mut beat, &mut finds] {
+            often.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        }
         loop {
             tokio::select! {
                 ask = asks.recv() => match ask {
                     Some(Ask::Leave) | None => return Out::Left,
-                    Some(Ask::Mute(on)) => if let Some(microphone) = &self.microphone {
-                        if on { microphone.mute() } else { microphone.unmute() }
-                    },
+                    Some(Ask::Mute(on)) => {
+                        self.muted = on;
+                        self.speak_or_not();
+                    }
                     Some(Ask::Speaker(on)) => self.listen(on),
                     Some(Ask::Camera(on)) => self.film(on).await,
                     Some(Ask::Join { .. }) => {}
@@ -248,6 +286,7 @@ impl Carried {
                 },
                 Some(arrived) = self.arrived.recv() => self.feel(arrived),
                 _ = beat.tick() => self.measure(),
+                _ = finds.tick() => self.find_microphone(),
             }
         }
     }
@@ -263,12 +302,12 @@ impl Carried {
                 let (mut frames, back) = (NativeVideoStream::new(track.rtc_track()), self.back.clone());
                 tokio::spawn(async move {
                     while let Some(frame) = frames.next().await {
-                        let frame = frame.buffer.to_i420();
+                        let (turn, frame) = (frame.rotation as u32, frame.buffer.to_i420());
                         let ((y, u, v), rows) = (frame.data(), frame.strides());
                         let (width, height) = (frame.width() as usize, frame.height() as usize);
                         let rows = (rows.0 as usize, rows.1 as usize, rows.2 as usize);
                         if let Some(picture) = points::shown(&Planes { y, u, v, rows, width, height }, THEIRS) {
-                            back.show(Whose::Theirs, &picture);
+                            back.show(Whose::Theirs, &points::upright(picture, turn));
                         }
                     }
                 });
@@ -306,8 +345,12 @@ impl Carried {
         let them = other.map(|other| {
             let tracks = other.track_publications();
             let is = |source| tracks.values().find(|track| track.source() == source).map(RemoteTrackPublication::is_muted);
-            Them { muted: is(TrackSource::Microphone) == Some(true), camera: is(TrackSource::Camera) == Some(false), lost: self.dead.theirs }
+            let muted = self.voice.is_off(is(TrackSource::Microphone), Instant::now());
+            Them { muted, camera: is(TrackSource::Camera) == Some(false), lost: self.dead.theirs }
         });
+        if them.is_none() {
+            self.voice = Voice::default();
+        }
         if self.them != them {
             self.them = them;
             self.back.say(Heard::Them(them));

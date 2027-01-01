@@ -69,6 +69,7 @@ fn told(heard: Heard) -> Value {
             Trouble::NoSpeaker => "speaker",
             Trouble::NoCamera => "camera",
         }}),
+        Heard::Microphone => json!({"is": "microphone"}),
         Heard::Out(why) => json!({"is": "out", "why": match why {
             Out::Left => "left",
             Out::Closed => "closed",
@@ -94,6 +95,7 @@ fn heard(told: &Object) -> Option<Heard> {
             "camera" => Trouble::NoCamera,
             _ => return None,
         }),
+        "microphone" => Heard::Microphone,
         "out" => Heard::Out(match string(told, "why").as_str() {
             "left" => Out::Left,
             "closed" => Out::Closed,

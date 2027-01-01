@@ -86,6 +86,30 @@ pub(crate) fn smaller(picture: &Picture, most: usize) -> Picture {
     Picture { width: width as u32, height: height as u32, points }
 }
 
+/// A phone that is held upright films lying down, and says by how many degrees
+/// its picture has to be turned to the right.
+pub(crate) fn upright(picture: Picture, degrees: u32) -> Picture {
+    let (wide, high) = (picture.width as usize, picture.height as usize);
+    let (width, height) = match degrees {
+        90 | 270 => (high, wide),
+        180 => (wide, high),
+        _ => return picture,
+    };
+    let mut points = Vec::with_capacity(picture.points.len());
+    for row in 0..height {
+        for column in 0..width {
+            let (across, down) = match degrees {
+                90 => (row, high - 1 - column),
+                180 => (wide - 1 - column, high - 1 - row),
+                _ => (wide - 1 - row, column),
+            };
+            let at = (down * wide + across) * 3;
+            points.extend_from_slice(&picture.points[at..at + 3]);
+        }
+    }
+    Picture { width: width as u32, height: height as u32, points }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +153,16 @@ mod tests {
         assert!(near(&small, &flag(320, 240)), "{} x {}", small.width, small.height);
         assert_eq!(smaller(&flag(640, 480), 320), flag(320, 240));
         assert_eq!(smaller(&flag(64, 48), 320), flag(64, 48));
+    }
+
+    /// Three points wide and two high, by their numbers.
+    #[test]
+    fn a_picture_that_lies_is_put_upright() {
+        let of = |width, height, numbers: &[u8]| Picture { width, height, points: numbers.iter().flat_map(|number| [*number; 3]).collect() };
+        let lies = of(3, 2, &[1, 2, 3, 4, 5, 6]);
+        let turned = [0, 90, 180, 270].map(|degrees| upright(lies.clone(), degrees));
+        let stands = [of(3, 2, &[1, 2, 3, 4, 5, 6]), of(2, 3, &[4, 1, 5, 2, 6, 3]), of(3, 2, &[6, 5, 4, 3, 2, 1]), of(2, 3, &[3, 6, 2, 5, 1, 4])];
+        assert!(turned == stands, "{:?}", turned.map(|picture| (picture.width, picture.points.into_iter().step_by(3).collect::<Vec<_>>())));
     }
 
     #[test]

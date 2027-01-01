@@ -42,6 +42,7 @@ fn what_it_hears_arrives_as_it_was_said() {
         Heard::Trouble(Trouble::NoMicrophone),
         Heard::Trouble(Trouble::NoSpeaker),
         Heard::Trouble(Trouble::NoCamera),
+        Heard::Microphone,
         Heard::Out(Out::Left),
         Heard::Out(Out::Closed),
         Heard::Out(Out::Replaced),
