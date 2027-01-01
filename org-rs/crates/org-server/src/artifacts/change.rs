@@ -380,12 +380,13 @@ impl Update {
         })
     }
 
-    /// Stores it, put together with what is there. Others read and write while that is done.
-    fn merge(&self) -> Result<Result<Stored, Stale>, ApiError> {
+    /// Stores it, put together with what is there, and tells those who listen: whoever sent it may
+    /// have gone by then. Others read and write while that is done.
+    fn merge(&self) -> Result<Response, ApiError> {
         let mut together = None;
         loop {
             match self.step(together)? {
-                Step::Over(stored) => return Ok(stored),
+                Step::Over(stored) => return Ok(publish(&self.state, stored)),
                 Step::Apart(both) => together = Some(both.put_together()),
             }
         }
@@ -401,24 +402,23 @@ pub(super) async fn update(
 ) -> Result<Response, ApiError> {
     let turn = turn(&id).await;
     let update = Update {
-        state: state.clone(),
+        state,
         session,
         id,
         headers,
         req,
     };
-    let stored = match update.step(None)? {
-        Step::Over(stored) => stored,
+    match update.step(None)? {
+        Step::Over(stored) => Ok(publish(&update.state, stored)),
         // The versions are read again then. Those that wait have none of them in the memory.
         Step::Apart(_) => {
             let merge = move || {
                 let _turn = turn;
                 update.merge()
             };
-            MERGES.run(merge).await??
+            MERGES.run(merge).await?
         }
-    };
-    Ok(publish(&state, stored))
+    }
 }
 
 /// Stores the change, or says what has to be put together first. `together` is what came of that
