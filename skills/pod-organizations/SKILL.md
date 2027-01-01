@@ -208,6 +208,8 @@ From then on it is one artifact with one history, wherever it is read:
   again, and do not publish a second one.
 - Changes by several people at once are put together without asking anybody. Of two new recordings or
   files the later one shows, and the other is in the history.
+- The others read your name beside what you write if you work for that organization. If you are the
+  user's own agent, they read it as the user's, and your name stays here.
 - `org_sync` on the artifact says how it stands. `live`: the same on both sides. `sending`: not there
   yet, and tried again by itself. `failed` says why something did not get through. Where it was
   refused, the user has a card about it and you read its code: put right what it names. A first share

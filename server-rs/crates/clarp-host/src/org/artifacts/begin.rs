@@ -12,7 +12,8 @@ use serde_json::{Map, Value, json};
 use super::access::query;
 use super::outgoing::Outgoing;
 use super::routes::for_whom;
-use super::settle::{Now, Step, There, Work, named_as_agent};
+use super::settle::{Now, Step, There, Work};
+use super::signed::{by_agent, name_there};
 use crate::org::server::OrgRefusal;
 
 impl Work {
@@ -126,16 +127,15 @@ impl Work {
         self.made(now, &there, &link, &made, now.number)
     }
 
-    /// Who is to read it, and who made it: an agent that works for the organization is known
-    /// there by its name.
+    /// Who is to read it, and who made it, where that is an agent the organization knows.
     fn asked(&self, now: &Now, there: &There, begun: &Begun) -> Map<String, Value> {
         let mut fields = begun.asked.clone();
-        let record = &self.holder.record;
-        if record.org_id.is_some() {
-            fields.insert("source_agent".to_owned(), json!(record.persona));
+        let org_id = &now.link.org_id;
+        if let Some(name) = name_there(&self.app.org, org_id, &self.holder.record) {
+            fields.insert("source_agent".to_owned(), json!(name));
         }
         if there.card.refs {
-            fields.extend(named_as_agent(&now.author()));
+            fields.extend(by_agent(self.name_there(org_id, &now.author())));
         }
         fields
     }

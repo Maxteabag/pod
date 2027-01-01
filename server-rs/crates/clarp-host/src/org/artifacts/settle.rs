@@ -9,6 +9,7 @@
 //! sent and never answered is known by what it says: it is taken for this computer's own, and not
 //! sent again.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ use super::incoming::Source;
 use super::media::Files;
 use super::news::News;
 use super::outgoing::{self, Outgoing, Way};
+use super::signed::by_agent;
 use super::{crosses, names, no_such_artifact};
 use crate::edge::App;
 use crate::fleet::Member;
@@ -40,8 +42,6 @@ use crate::org::server::{Card, OrgRefusal, Server};
 const AT_ONCE: u64 = 20;
 /// So often what is worked out may turn out to be of before, until it is left for another time.
 const ROUNDS: usize = 200;
-/// The longest name an organization's server takes for an agent.
-const AGENT_NAME_MOST: usize = 80;
 
 /// For whom, and to what end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +103,9 @@ pub(super) struct Work {
     pub runtime: Handle,
     pub holder: Arc<Member>,
     pub artifact_id: String,
+    /// The revision there that was made from here without being sent, and by whom: its server is
+    /// not told the name of every agent.
+    pub made: RefCell<Option<(u64, Author)>>,
 }
 
 /// The artifact and its link as they stand when a step begins.
@@ -572,7 +575,7 @@ impl Work {
         let author = now.author();
         if there.card.refs {
             fields.insert("on_conflict".to_owned(), json!("merge"));
-            fields.extend(named_as_agent(&author));
+            fields.extend(by_agent(self.name_there(&link.org_id, &author)));
         }
         let path = format!("/v1/artifacts/{}", link.org_artifact_id);
         let answer = there
@@ -602,10 +605,7 @@ impl Work {
             revision,
             user_id: joined.user_id,
             name: joined.display_name,
-            agent: match by {
-                Author::Agent(name) => name.clone(),
-                Author::Human | Author::Unknown => String::new(),
-            },
+            agent: self.name_there(&link.org_id, by).unwrap_or_default(),
         }
     }
 
@@ -647,16 +647,6 @@ impl Work {
         }
         Err(too_fast())
     }
-}
-
-/// The field an agent of this computer is named to the others in. A person is known to them by the
-/// sign-in.
-pub(super) fn named_as_agent(by: &Author) -> Option<(String, Value)> {
-    let Author::Agent(name) = by else {
-        return None;
-    };
-    let name: String = name.chars().take(AGENT_NAME_MOST).collect();
-    Some(("updated_by_agent".to_owned(), json!(name)))
 }
 
 fn too_fast() -> OrgRefusal {

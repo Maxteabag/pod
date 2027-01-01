@@ -100,6 +100,37 @@ async fn a_change_is_told_by_the_name_of_the_agent_that_made_it() {
         scene.there(&there, 3).await["updated_by_agent"],
         Value::Null
     );
+
+    // What the owner calls an agent of their own is told to nobody there. It stands in the
+    // history here.
+    let id = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&id).await;
+    let change = json!({ "payload_patch": { "content": "Two." } });
+    scene.changes(OWN, &id, change).await;
+    scene.there(&there, 2).await;
+    scene.stands(&id, "live", 2).await;
+    let (path, back) = (format!("/artifacts/{id}/restore"), json!({ "revision": 1 }));
+    done(scene.host.agent_asks(OWN, Method::POST, &path, back).await);
+    scene.stands(&id, "live", 3).await;
+    let back = ["restore", &there, "--org", "org-alpha", "--revision", "2"];
+    let back = scene.artifact("", &back).await;
+    assert_eq!(back.exit, 0, "{back:?}");
+    scene.stands(&id, "live", 4).await;
+    for copy in scene.org.revisions(&there) {
+        assert_eq!(
+            (
+                &copy["updated_by"],
+                &copy["updated_by_agent"],
+                &copy["source_agent"]
+            ),
+            (&json!("usr-alice"), &Value::Null, &Value::Null)
+        );
+    }
+    assert!(!scene.org.knows(OWN));
+    let rows = scene.history(&id).await;
+    let authors: Vec<&Value> = rows.iter().map(|row| &row["author"]).collect();
+    let own = json!(format!("agent:{OWN}"));
+    assert_eq!(authors[..3], [&json!("human"), &own, &own], "{rows:?}");
 }
 
 #[tokio::test]

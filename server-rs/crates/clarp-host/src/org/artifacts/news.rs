@@ -213,12 +213,17 @@ impl<'a> News<'a> {
         self.others = self.others && !self.work.is_own_alone(self.now, &version.whole);
         let (says, page) = incoming::shown(version.own.clone());
         self.texts.extend(page);
-        let me = self.there.org.joined().user_id;
+        let from_here = self.work.made.borrow().clone();
+        let from_here = from_here.filter(|(revision, _)| *revision == made.by.revision);
+        let author = from_here.map(|(_, by)| by).unwrap_or_else(|| {
+            let me = self.there.org.joined().user_id;
+            incoming::author(&made.by, &me)
+        });
         self.told.arrivals.push(Arrival {
             says,
             org: Some(made.by.clone()),
             others: self.others,
-            author: incoming::author(&made.by, &me),
+            author,
             made_at: made.made_at,
             restored_from,
         });

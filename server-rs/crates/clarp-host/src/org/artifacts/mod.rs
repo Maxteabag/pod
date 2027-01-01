@@ -25,12 +25,14 @@ mod routes;
 mod serve;
 mod settle;
 mod sharing;
+mod signed;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 mod theirs;
 mod unshare;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -44,15 +46,14 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 pub(super) use access::{Place, Reads, Shelf};
 pub(crate) use by_hand::{change, restore, share};
 pub(super) use cards::{ended, shares};
-pub(super) use changed::{
-    Changed, in_words, is_among, meant, open_to, outside, since, told_as, under,
-};
+pub(super) use changed::{Changed, in_words, is_among, meant, open_to, outside, since, under};
 pub(super) use in_message::in_message;
 pub(super) use outgoing::words_there;
 pub(super) use refused::keeps_what_waits;
 pub(super) use routes::{published, routes};
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
+pub(super) use signed::told_as;
 use theirs::Theirs;
 
 use super::Orgs;
@@ -408,6 +409,7 @@ impl Shared {
             runtime: tokio::runtime::Handle::current(),
             holder: self.member.clone(),
             artifact_id: self.artifact.artifact_id.clone(),
+            made: RefCell::default(),
         }
     }
 

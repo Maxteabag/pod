@@ -174,15 +174,6 @@ pub(in crate::org) async fn outside(org: &Arc<Membership>) -> Result<Value, OrgR
     listed(org, String::new()).await
 }
 
-/// What an agent writes in an artifact is told under this name there, and known by it again.
-pub(in crate::org) fn told_as(persona: &str) -> String {
-    let by = clarp_kernel::artifacts::history::Author::Agent(persona.to_owned());
-    let named = super::settle::named_as_agent(&by);
-    named
-        .and_then(|(_, name)| name.as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 /// What is new in an artifact that was [`open_to`] an agent, which saw it at revision `seen` last.
 /// Zero: it never did.
 pub(in crate::org) async fn since(

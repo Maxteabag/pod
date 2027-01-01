@@ -10,7 +10,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use clarp_kernel::artifacts::history::Author;
 use clarp_org::{Scrub, TakenOut, frame_tool_output};
 use serde_json::{Map, Value, json};
 
@@ -19,7 +18,7 @@ use super::meant::Meant;
 use super::media::{Files, valid};
 use super::names::{sent_back, shown_here};
 use super::outgoing::over_what_was_read;
-use super::settle::named_as_agent;
+use super::signed::{by_agent, name_there};
 use super::theirs::{self, Written};
 use super::{links, pull, serve, sharing};
 use crate::bound_privacy::may_read;
@@ -271,11 +270,6 @@ fn done(mut artifact: Value, taken_out: &TakenOut) -> Value {
     json!({ "ok": true, "artifact": artifact, "taken_out": taken_out.row() })
 }
 
-/// An agent is told beside a change of its own whose it is. A person is known by the sign-in.
-fn by(agent: Option<&Member>) -> Option<(String, Value)> {
-    named_as_agent(&Author::Agent(agent?.record.persona.clone()))
-}
-
 /// Whether an agent may publish under these fields: into a chat between two people it does once it
 /// sits there. The owner publishes wherever their organization lets them.
 pub(super) async fn may_put_there(
@@ -363,11 +357,12 @@ pub(in crate::org) async fn published(
     ];
     let (mut fields, taken_out) = outgoing(given, &keys, Scrub::Everything)?;
     // Known by its name to those it works with; the owner's own agent is theirs to tell of.
-    if let Some(agent) = agent.filter(|agent| agent.record.org_id.is_some()) {
-        fields.insert("source_agent".into(), json!(agent.record.persona));
+    let name = agent.and_then(|agent| name_there(&app.org, &org.org_id(), &agent.record));
+    if let Some(name) = &name {
+        fields.insert("source_agent".into(), json!(name));
     }
     may_put_there(app, org, agent, &fields).await?;
-    let (org, by) = (org.clone(), by(agent));
+    let (org, by) = (org.clone(), by_agent(name));
     let made = beside(move || {
         let refs = org.card()?.refs;
         let only_later = ["version_label", "scope_role", "members"];
@@ -441,6 +436,7 @@ async fn change(
         }));
     }
     let (org, path) = (meant.org.clone(), format!("/v1/artifacts/{}", meant.id));
+    let by = agent.and_then(|agent| name_there(&app.org, &org_id, &agent.record));
     let made = beside(move || {
         let (server, refs) = (org.server(), org.card()?.refs);
         if !refs && fields.contains_key("version_label") {
@@ -450,7 +446,7 @@ async fn change(
         let (mut fields, details) = over_what_was_read(fields, read)?;
         if refs {
             fields.insert("on_conflict".to_owned(), json!("merge"));
-            fields.extend(by(agent.as_deref()));
+            fields.extend(by_agent(by));
         }
         Ok((
             server.put_over(&path, &Value::Object(fields), expected)?,
@@ -493,7 +489,9 @@ async fn restore(
     let mut asked = Map::new();
     asked.insert("revision".to_owned(), json!(revision));
     asked.insert("expected_revision".to_owned(), expected);
-    asked.extend(by(asker.agent(&app).as_deref()));
+    let agent = asker.agent(&app);
+    let by = agent.and_then(|agent| name_there(&app.org, &org_id, &agent.record));
+    asked.extend(by_agent(by));
     let (org, path) = (meant.org.clone(), format!("/v1/artifacts/{}", meant.id));
     let made = beside(move || {
         if !org.card()?.refs {

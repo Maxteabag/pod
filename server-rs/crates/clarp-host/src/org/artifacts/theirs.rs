@@ -24,7 +24,7 @@ use super::access::{Reads, no_such_artifact};
 use super::meant::Meant;
 use super::media::{Files, valid};
 use super::outgoing::over_what_was_read;
-use super::settle::named_as_agent;
+use super::signed::{by_agent, name_there};
 use super::{ANY, held, refused};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
@@ -350,7 +350,7 @@ impl Found {
         let opens = reads.opens(app, &self.org, &self.id).await;
         let is_open = matches!(opens, Ok(true));
         let made = match opens {
-            Ok(true) => sent(&self.org, &self.id, &agent, &edit, how)
+            Ok(true) => sent(app, &self.org, &self.id, &agent, &edit, how)
                 .await
                 .map(|_| ()),
             // It belongs to a chat that this agent has no part in any more.
@@ -437,6 +437,7 @@ enum How {
 
 /// Answers what stands there then, and which contact details of the change were taken out.
 async fn sent(
+    app: &App,
     org: &Arc<Membership>,
     id: &str,
     agent: &Member,
@@ -444,7 +445,7 @@ async fn sent(
     how: How,
 ) -> Result<(Value, TakenOut), OrgRefusal> {
     let (org, path, mut edit) = (org.clone(), format!("/v1/artifacts/{id}"), edit.clone());
-    let by = named_as_agent(&Author::Agent(agent.record.persona.clone()));
+    let by = by_agent(name_there(&app.org, &org.org_id(), &agent.record));
     beside(move || {
         let server = org.server();
         let refs = org.card()?.refs;
@@ -544,7 +545,7 @@ pub(super) async fn write(
         Some(before) => (before.then(edit), How::Again),
         None => (edit, How::First),
     };
-    match sent(&meant.org, &meant.id, agent, &edit, how).await {
+    match sent(app, &meant.org, &meant.id, agent, &edit, how).await {
         Ok((made, taken_out)) => {
             if !of_another {
                 theirs.note(&meant.id, |known| known.waits = None).await?;

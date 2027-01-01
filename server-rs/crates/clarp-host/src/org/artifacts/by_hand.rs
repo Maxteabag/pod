@@ -10,7 +10,8 @@ use clarp_org::{Begun, LinkState as State, OrgLink};
 use serde_json::{Map, Value, json};
 
 use super::routes::{for_whom, may_put_there};
-use super::settle::{Asking, Now, Settled, Work, named_as_agent, written};
+use super::settle::{Asking, Now, Settled, Work, written};
+use super::signed::by_agent;
 use super::{Shared, no_such_artifact, outgoing, theirs, unshare};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
@@ -458,11 +459,13 @@ impl Work {
         let mut asked = Map::new();
         asked.insert("revision".to_owned(), json!(theirs));
         asked.insert("expected_revision".to_owned(), json!(after.link.revision));
-        asked.extend(named_as_agent(by));
+        asked.extend(by_agent(self.name_there(&after.link.org_id, by)));
         let path = format!("/v1/artifacts/{}", after.link.org_artifact_id);
         match there.server.restore(&path, &Value::Object(asked)) {
             Ok(made) => {
-                let changed = made["revision"].as_u64() != Some(after.link.revision);
+                let revision = made["revision"].as_u64();
+                let changed = revision != Some(after.link.revision);
+                self.made.replace(revision.map(|it| (it, by.clone())));
                 // Whatever becomes of the next question, it is told here in the end.
                 self.app.org.desk().hears(&self.artifact_id, super::ANY);
                 if changed {
