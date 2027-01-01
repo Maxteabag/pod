@@ -345,3 +345,38 @@ fn portable_doctor_explains_missing_picture_key_without_generating_an_image() {
     assert_eq!(pictures["configured"], false);
     assert!(pictures["warning"].as_str().unwrap().contains("OpenAI key"));
 }
+
+#[test]
+fn a_prompt_asked_again_after_the_host_died_unanswering_is_delivered_once() {
+    let place = Place::new("admin-write-across-a-restart");
+    let host = place.start();
+    let session = host.new_agent("Ada");
+    // What the tool sends again, with the same `call_id`, when no answer reached it.
+    let call = json!({
+        "tool": "clarp-admin",
+        "argv": ["prompt", "--to", &session, "--origin", "automation", "--text", "the report"],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-across-a-restart",
+    });
+    let given = |host: &Host| {
+        host.turns(&session)
+            .iter()
+            .filter(|row| row["role"] == "user" && row["text"] == "the report")
+            .count()
+    };
+    assert_eq!(host.post("/tools/run", call.clone())["exit"], 0);
+    wait_for("the message to be kept", || given(&host) == 1);
+    host.kill();
+
+    let host = place.start();
+    assert_eq!(host.post("/tools/run", call)["exit"], 0);
+    // A message sent after it: once that is in the chat, so is a second copy of the first.
+    host.send(&session, "the next message", "next");
+    wait_for("the next message to be kept", || {
+        host.turns(&session)
+            .iter()
+            .any(|row| row["text"] == "the next message")
+    });
+    assert_eq!(given(&host), 1, "{:?}", host.turns(&session));
+}
