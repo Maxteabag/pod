@@ -38,6 +38,12 @@ pub(super) struct Follower {
     anew: Arc<Notify>,
 }
 
+/// Whether a room is followed already.
+pub(super) fn is_followed(app: &App, org_id: &str, room_id: &str) -> bool {
+    let at = (org_id.to_string(), room_id.to_string());
+    held(&app.org.rooms().followed).contains_key(&at)
+}
+
 /// Who sits in this room may have changed at its server: it is looked at anew, where it is
 /// followed.
 pub(super) fn look_again(app: &App, org_id: &str, room_id: &str) {

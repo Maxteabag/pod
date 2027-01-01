@@ -3,6 +3,7 @@
 
 use super::two::{CHAT, LATE, between_two, to};
 use super::*;
+use crate::org::rooms::{Seat, keep, seats};
 
 /// What somebody writes to an agent once it was let in is for it to answer, also where this
 /// computer hears of the yes later than that was written.
@@ -31,4 +32,25 @@ async fn an_agent_answers_what_was_written_to_it_before_its_computer_knew_of_the
         let read = scene.read().remove(0).asked;
         assert_eq!(read.contains("canary-before"), history == "all", "{read}");
     }
+}
+
+/// The organization that a Host was started for may be known to it only some time after its start.
+#[tokio::test]
+async fn a_room_is_heard_once_its_organization_is() {
+    let scene = Scene::new("missed-start").await;
+    let org = &scene.org;
+    org.room("room-later", &["usr-alice", "usr-bob"], &[]);
+    scene.answers(|_, _| says("Here."));
+    let seat = seats(&scene.host.app).await.unwrap().remove(0);
+    let seat = Seat {
+        room_id: "room-later".to_owned(),
+        ..seat
+    };
+    keep(&scene.host.app, &seat).await.unwrap();
+    crate::org::listener::start(&scene.host.app);
+    org.say("room-later", from_bob("@agent-alice are you there?"));
+    until("its answer", async || {
+        org.said_by("room-later", HERS).len() == 1
+    })
+    .await;
 }
