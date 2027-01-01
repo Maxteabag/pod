@@ -135,7 +135,7 @@ impl Ears {
     pub(crate) fn ready(&self) -> bool {
         self.own.as_ref().is_some_and(|(engine, _)| engine.ready())
     }
-    fn available(&self) -> bool {
+    pub(crate) fn available(&self) -> bool {
         self.own.is_some() || self.has_gemini() || PROVIDERS.iter().any(|p| self.has(p.id))
     }
 

@@ -2937,3 +2937,63 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         });
     }
 }
+
+#[test]
+fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
+    let place = Place::new("review-login-choice");
+    let claude = place.root.join("claude");
+    let codex = place.root.join("codex");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let auth = codex.join("auth.json");
+    std::fs::write(&auth, r#"{"tokens":{"access_token":"synthetic-session"}}"#).unwrap();
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    assert_eq!(host.get("/janitors/defaults")["deep"]["backend"], "codex");
+    host.ask(
+        "PATCH",
+        "/janitors/defaults",
+        Some(&json!({"deep":{"backend":"claude","model":"claude-opus-5-6"}})),
+    );
+    assert_eq!(host.get("/janitors/defaults")["deep"]["backend"], "claude");
+    let path = save_for_review(&host, "setup", false);
+    let session = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let log = format!("/log?session={session}&limit=100");
+    wait_for("explain missing speech service", || {
+        host.get(&log)
+            .to_string()
+            .contains("Settings → Transcription")
+    });
+    assert_eq!(host.get(&path)["status"], "waiting_transcription");
+    std::fs::remove_file(auth).unwrap();
+    let (url, _) = scribe_stand_in(r#"{"text":"Test."}"#);
+    host.kill();
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("ELEVEN_API_KEY", "fixture"),
+        ],
+    );
+    host.post(&format!("{path}/retry"), json!({}));
+    wait_for("sign-in failure", || {
+        host.get(&log).to_string().contains("Sign in to Claude")
+    });
+}

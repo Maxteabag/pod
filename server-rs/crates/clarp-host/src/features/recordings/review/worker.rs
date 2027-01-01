@@ -59,11 +59,18 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
         let state = if job.status == UNSUPPORTED {
-            "The speech service can’t hear this language combination. The recording is saved. Change the languages or speech service to try again."
+            "The speech service can’t hear this language combination. The recording is saved. Change the languages or speech service to try again.".to_owned()
+        } else if job.raw.is_none() && !app.ears.available() {
+            "Waiting for transcription. No speech service is set up. Choose an engine in Settings → Transcription on this computer. The recording is saved.".to_owned()
         } else if job.raw.is_none() {
             "Waiting for transcription. The recording is saved. I’ll retry automatically."
+                .to_owned()
+        } else if let Some(tool) = janitor_defaults::missing_login(app, &prefs.runtime.backend) {
+            format!(
+                "Sign in to {tool} on this computer to review the recording. The text is saved."
+            )
         } else {
-            "Waiting for the model. The recording is saved. I’ll retry automatically."
+            "Waiting for the model. The recording is saved. I’ll retry automatically.".to_owned()
         };
         member
             .agent
@@ -113,7 +120,22 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         model::plan(app, &mut job, &prefs, recording.duration_ms).await
     };
     job.error = result.err().map(str::to_owned);
-    job.waiting_notice = result.is_err() && job.attempts == 1 && !rechecking;
+    let missing_setup = result.is_err()
+        && if listening {
+            !app.ears.available()
+        } else {
+            matches!(
+                job.error.as_deref(),
+                Some("no_reader" | "reader_unavailable")
+            ) && janitor_defaults::missing_login(app, &prefs.runtime.backend).is_some()
+        };
+    job.waiting_notice = result.is_err()
+        && !rechecking
+        && (if missing_setup {
+            job.attempts == 0
+        } else {
+            job.attempts == 1
+        });
     if result == Err(UNSUPPORTED) {
         job.cannot_verify(backup::Phase::Unsupported, UNSUPPORTED);
         job.retry_at_ms = None;
