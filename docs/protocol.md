@@ -5231,11 +5231,11 @@ or assistant text message. `POST /agents/{session}/branch` receives the
 source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
 row's positive numeric `revision` as `message_revision`, and a unique
 `request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
-action. An unknown or stale cut returns 409. The Host copies recent text
+action. An unknown or stale cut returns 409. For a text branch the Host copies recent text
 through the selected message, up to 200 earlier rows and 60,000 characters
 total. Earlier automation and coordination, tools, attachments, queues,
 permissions granted to readers, helper relationships and jobs stay behind.
-A long selected message can itself be shortened. Files are shared. A branch
+A long selected message can itself be shortened. Files are shared. A text branch
 uses the same backend, provider binding and model and starts a new native
 session only on its first turn.
 
@@ -5260,6 +5260,27 @@ its request across switches, so a retry after a fresh chat returns 409
 instead of creating another agent. After uncertain delivery, refresh the
 roster before attempting another action.
 
+### Native Codex branches
+
+With `codex_native_branches` (Host 352), the same request on a Codex chat
+automatically uses a saved native thread when the selected message identifies
+the end of a completed Codex turn unambiguously. The receipt adds
+`full_history: true` and `truncated: false`. The new agent shows the committed
+chat text through the cut. Codex retains the native context, including earlier
+tool work, subject to its own history and compaction rules. The source keeps
+its running turn and goals. Both agents share the folder, home and provider.
+Creating the branch sends no model prompt. Its first message may need to
+read the history again.
+
+A user message, partial answer, ambiguous cut or unavailable native history
+uses the ordinary text branch and returns `full_history: false`. Send
+`full_history: true` to require native history. An unavailable cut then returns
+409 `native_branch_unavailable`. After an uncertain native creation the Host
+returns 503 `branch_unconfirmed` and will not issue another fork for that
+request ID. Refresh the roster and reuse the original request for a retry.
+The flag applies to the branch route. It does not enable Codex helper forks
+or change `POST /agents` with `fork_session_id`.
+
 ### Branches made by an agent
 
 Feature `agent_conversation_branch` (Host 319): an agent calls the same route with the Host's tool
@@ -5270,9 +5291,7 @@ delegate that may make no agents are refused as for `POST /agents`.
 
 Every field is optional for an agent. With no `message_id` the branch is cut at the last message of the
 chat; with one, the newest revision of that message is taken unless `message_revision` names it.
-`name` is what the new agent is called. `full_history: true` copies the whole session as Claude Code
-keeps it, tool calls included, instead of the quoted text: it works for `claude` agents only and takes
-no `message_id`.
+`name` is what the new agent is called. For Claude Code, `full_history: true` copies the whole saved session, including tool calls, and takes no `message_id`. For Codex see [native branches](#native-codex-branches).
 
 The answer and the new agent's row have `branched_by: {"agent_id", "session"}`, the agent that made the
 branch, and the Host's log names it. `POST /agents` with `fork_session_id` from an agent records the same,
