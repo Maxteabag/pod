@@ -10,6 +10,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `GET` and `POST /agent-profile`: how one agent speaks and the picture it wears, changed for
     // that agent and no contact.
     ("agent_profile_edit", 350),
+    // `POST /transcribe` for a janitor (`X-Transcription-Session`): a recording it writes down,
+    // heard as its owner set the Host to hear and answered to nobody.
+    ("transcribe_for_janitor", 366),
     ("chat_view", 145),
     // Fork replies share the same conversation and carry their provider session ID.
     ("conversation_fork", 153),

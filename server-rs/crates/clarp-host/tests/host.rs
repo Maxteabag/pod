@@ -415,6 +415,8 @@ mod transcription_agent;
 mod transcription_errors;
 #[path = "host/transcription_inventory.rs"]
 mod transcription_inventory;
+#[path = "host/transcription_janitor.rs"]
+mod transcription_janitor;
 #[path = "host/transcription_openrouter.rs"]
 mod transcription_openrouter;
 #[path = "host/upload_original.rs"]

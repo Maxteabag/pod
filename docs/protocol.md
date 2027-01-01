@@ -2388,6 +2388,12 @@ twice: a provider the recording reached (it answered, or failed after the audio 
 again with another of its models. A refusal before any audio left (a language set the engine cannot
 take, no key, an unknown model) does not use up its provider, so its next model may still try.
 
+A janitor that writes down a recording names itself in `X-Transcription-Session` (feature
+`transcribe_for_janitor`, Rust Host contract 366). The Host's engine hears the clip with the
+janitor's own languages, or the Host's. It is nothing the user said to an agent: no agent that
+waits to speak takes it for an answer, and the Host keeps neither the clip nor its words, but for
+the answer a clip with an `X-Transcription-ID` is given again when it is sent again.
+
 In a group call (feature `call_transcription_policy`), a clip captured for a
 participant also sends `X-Clarp-Call-Id: <call_id>` and
 `X-Transcription-Session: <that participant>`. The Host checks them before any
