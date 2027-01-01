@@ -50,6 +50,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use clarp_shim::process_stat::Process;
 use clarp_shim::{EXIT_NOT_STARTED, EXIT_TURN_TAKEN, SOCKET_ENV};
@@ -492,8 +493,83 @@ fn run(args: Args) -> Result<u8, String> {
         .unwrap_or(1))
 }
 
+/// systemd-run --scope execs this shim in place. Stay with the tool so
+/// killing the Host cannot leave an unowned scope or a held login lock.
+/// The child inherits the process group, pipes and stdin file lock.
+fn seat_scope(mut args: impl Iterator<Item = String>) -> ExitCode {
+    use nix::unistd::{getpgrp, getpid, getppid};
+    let (Some(host), Some(program)) =
+        (args.next().and_then(|s| s.parse::<i32>().ok()), args.next())
+    else {
+        return ExitCode::from(2);
+    };
+    if host <= 1 || getpgrp() != getpid() || getppid().as_raw() != host {
+        return ExitCode::from(126);
+    }
+    // A failed scope launch can fall back to direct execution only if
+    // this byte was never written. Even a silent failed switch sends it.
+    let mut stdout = std::io::stdout();
+    if stdout
+        .write_all(b"\0")
+        .and_then(|()| stdout.flush())
+        .is_err()
+    {
+        return ExitCode::FAILURE;
+    }
+    let mut command = Command::new(program);
+    command.args(args);
+    let mut busy = 0;
+    let mut child = loop {
+        if getppid().as_raw() != host {
+            return ExitCode::FAILURE;
+        }
+        match command.spawn() {
+            Ok(child) => break child,
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy && busy < 10 => {
+                busy += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return ExitCode::from(126),
+        }
+    };
+    // TERM already reaches the tool through the group. Keep the shim
+    // alive to relay its actual exit code after a final write-back.
+    let mut blocked = SigSet::empty();
+    blocked.add(Signal::SIGTERM);
+    let _ = blocked.thread_block();
+    let mut orphaned = None;
+    loop {
+        if orphaned.is_none() && getppid().as_raw() != host {
+            orphaned = Some(std::time::Instant::now());
+            let _ = nix::sys::signal::killpg(getpgrp(), Signal::SIGTERM);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) if orphaned.is_none() => {
+                return ExitCode::from(
+                    status
+                        .code()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .unwrap_or(1),
+                );
+            }
+            Ok(None) if orphaned.is_none_or(|since| since.elapsed() < Duration::from_secs(8)) => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            _ => {
+                // This group is exclusively ours, including any surviving
+                // grandchildren. Never signal a reused or caller-owned group.
+                let _ = nix::sys::signal::killpg(getpid(), Signal::SIGKILL);
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut argv = std::env::args().skip(1).peekable();
+    if argv.peek().is_some_and(|word| word == "seat-scope") {
+        return seat_scope(argv.skip(1));
+    }
     if argv.peek().is_some_and(|word| word == "lock") {
         let words = argv.skip(1).collect::<Vec<_>>();
         if let Err(error) = lock::parse(&words)

@@ -636,7 +636,7 @@ async fn refresh_after_repair(app: &App, janitor_id: &str, generation: u64) {
     let read_started_ms = app.clock.now_ms();
     let Ok(body) = app
         .seats
-        .command(&["list", "--json"], 60, None, false)
+        .command(&["list", "--json"], super::reading_seconds(), None, false)
         .await
     else {
         return;
