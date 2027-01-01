@@ -236,6 +236,14 @@ pub(super) fn switch(
     }
     if !s.digest.is_empty() {
         let old = bundle(db, &s.digest)?;
+        if old.package.access.background() != b.package.access.background()
+            || old.package.dashboards != b.package.dashboards
+        {
+            s.memory.rebuild = true;
+            if let Some(page) = &mut s.page {
+                page.visible = false;
+            }
+        }
         if old.package.dashboards.first().map(|p| &p.id)
             != b.package.dashboards.first().map(|p| &p.id)
         {
@@ -322,6 +330,7 @@ pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Re
         s.digest.clear();
         s.previous = None;
         s.memory.wakes.clear();
+        s.memory.rebuild = s.page.is_some();
         s.page = None;
         save(db, id, &mut s)?;
     } else {

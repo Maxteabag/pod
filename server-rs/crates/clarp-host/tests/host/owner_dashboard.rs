@@ -16,9 +16,16 @@ if (root/"hold").exists():
     (root/"reading").touch()
     while (root/"hold").exists(): time.sleep(.02)
     assert len(json.dumps(data))<175000 and data["history_shortened"]
-assert any(c["subject"]=="Published work" for c in data["commits"])
-ref=next(m["reference"] for m in data["messages"] if m["text"]=="Studio B at four")
-assert any(c["subject"]=="Stage lighting" for c in data["commits"])
+prior=json.loads(data["notebook"] or "[]")
+if prior:
+    assert not data["commits"]
+    assert all(m["text"]!="Studio B at four" for m in data["messages"])
+    ref=prior[0]["reference"]
+    (root/"incremental").touch()
+else:
+    assert any(c["subject"]=="Published work" for c in data["commits"])
+    ref=next(m["reference"] for m in data["messages"] if m["text"]=="Studio B at four")
+    assert any(c["subject"]=="Stage lighting" for c in data["commits"])
 past=root/"departed-reference"
 for message in data["messages"]:
     if message["text"]=="Bring the score":
@@ -123,6 +130,8 @@ esac
     );
     std::fs::write(source.join("page.sh"), "echo '{}invalid'").unwrap();
     let bad = host.post("/plugins/preview", own.clone());
+    assert!(bad["disclosures"].to_string().contains("helpers"));
+    assert_eq!(bad["selected_reader"]["effort"], "medium");
     let install = |app: &Host, route: &str, p: &Value| {
         app.post(
             route,
@@ -184,6 +193,9 @@ esac
             .lines()
             .count()
             >= 4
+    });
+    wait_for("no duplicate messages or commits", || {
+        place.root.join("incremental").exists()
     });
     let tier = || host.get("/pulse-lab")["tiers"][0].clone();
     assert_eq!(tier()["backend"], "codex");
@@ -458,4 +470,154 @@ esac
     assert_eq!(code, 200, "{result}");
     assert_eq!(result["timer_restored"], false);
     assert!(result["warning"].as_str().unwrap().contains("timer"));
+}
+
+#[test]
+fn background_access_inherits_parent_privacy_and_keeps_finished_helpers() {
+    let place = Place::new("pulse-scope");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,pathlib,sys,time
+root=pathlib.Path(__file__).parent
+data=json.load(sys.stdin)
+(root/"input").write_text(json.dumps(data))
+if (root/"hold").exists():
+    (root/"reading").touch()
+    while (root/"hold").exists(): time.sleep(.02)
+plan={"notebook":"[]","schedule":[],"cancel":[]}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("HOME", place.root.to_str().unwrap()),
+        ],
+    );
+    let parent = host.post("/agents", json!({"name":"Manager","backend":"scripted"}));
+    let session = parent["session"].as_str().unwrap();
+    let helper = host.post(
+        "/agents",
+        json!({"name":"Studio","parent":session,"role":"helper","backend":"scripted"}),
+    );
+    let child = helper["session"].as_str().unwrap();
+    let say = |id: &str| {
+        host.send(child, id, id);
+        wait_for("helper finished", || {
+            host.state(child) == "done" && json!(host.turns(child)).to_string().contains(id)
+        });
+    };
+    say("before-grant");
+    let folder = place.root.join("data/own-plugins/studio");
+    std::fs::create_dir_all(&folder).unwrap();
+    let manifest = include_str!("../../../../../plugins/pulse/pod-plugin.toml");
+    let preview = || host.post("/plugins/preview", json!({"own_folder":"studio"}));
+    for (name, text) in [
+        (
+            "page.sh",
+            include_str!("../../../../../plugins/pulse/page.sh"),
+        ),
+        (
+            "brief.md",
+            include_str!("../../../../../plugins/pulse/brief.md"),
+        ),
+    ] {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+    let path = folder.join("pod-plugin.toml");
+    std::fs::write(&path, manifest.replace(", \"background_work\"", "")).unwrap();
+    let first = preview();
+    let made = host.post(
+        "/plugins/install",
+        json!({"digest":first["digest"],"revision":0,"own_dashboard":true}),
+    );
+    let root = "/plugins/pod.pulse";
+    let edit = |patch: Value| {
+        let (code, row) = host.ask("PATCH", &format!("{root}/settings"), Some(&patch));
+        assert_eq!(code, 200, "{row}");
+        row
+    };
+    let settings = edit(json!({"backend":"codex","revision":made["revision"]}));
+    host.post(
+        &format!("{root}/enable"),
+        json!({"revision":settings["revision"]}),
+    );
+    let page = || host.get("/dashboards/pulse-briefing")["spec"].to_string();
+    let current = || host.get("/functions/pod.pulse");
+    let input = || std::fs::read_to_string(place.root.join("input")).unwrap();
+    wait_for("first review", || page().contains("All caught up"));
+    assert!(!input().contains("before-grant"));
+    std::fs::write(&path, manifest).unwrap();
+    let next = preview();
+    assert!(next["new_access"].to_string().contains("helpers"));
+    host.post(
+        &format!("{root}/update"),
+        json!({"digest":next["digest"],"revision":next["revision"],"own_dashboard":true}),
+    );
+    wait_for("helper permitted", || {
+        input().contains("before-grant")
+            && current()["revision"].as_u64().unwrap() > next["revision"].as_u64().unwrap() + 1
+    });
+    let exclude = |ids: Value| {
+        edit(json!({"revision":current()["revision"],"options":{"excluded_chats":ids}}));
+    };
+    exclude(json!([parent["agent"]["agent_id"]]));
+    say("excluded-work");
+    exclude(json!([]));
+    let refresh = || {
+        let rev = current()["revision"].as_u64().unwrap();
+        host.post(&format!("{root}/rebuild"), json!({"revision":rev}));
+        wait_for("rebuild done", || {
+            current()["revision"].as_u64().unwrap() > rev + 1
+        });
+    };
+    refresh();
+    assert!(!input().contains("excluded-work"));
+    host.post(
+        "/agent-provider",
+        json!({"session":session,"cloud_speech":false}),
+    );
+    say("private-work");
+    host.post(
+        "/agent-provider",
+        json!({"session":session,"cloud_speech":true}),
+    );
+    say("published-work");
+    let hold = place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let rev = current()["revision"].as_u64().unwrap();
+    let route = format!("{root}/rebuild");
+    assert_eq!(
+        host.ask_as(
+            &clarp_host::tool_token(OWNER),
+            "POST",
+            &route,
+            Some(&json!({"revision":rev}))
+        )
+        .0,
+        403
+    );
+    host.post(&route, json!({"revision":rev}));
+    wait_for("read the helper", || place.root.join("reading").exists());
+    assert!(!input().contains("private-work"));
+    assert!(input().contains("published-work"));
+    host.post("/agent-archive", json!({"session":child,"archived":true}));
+    assert!(page().contains("All caught up"));
+    std::fs::remove_file(hold).unwrap();
+    wait_for("archive during review", || {
+        current()["revision"].as_u64().unwrap() > rev + 1
+    });
+    assert_eq!(
+        current()["janitors"][0]["run_log"][0]["outcome"],
+        "reviewed"
+    );
+    assert!(page().contains("All caught up"));
+    refresh();
+    assert!(input().contains("published-work"));
+    assert!(!input().contains("private-work"));
 }

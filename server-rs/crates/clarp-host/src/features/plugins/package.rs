@@ -42,6 +42,8 @@ pub(super) struct Dashboard {
     #[serde(default)]
     pub default_model: String,
     #[serde(default)]
+    pub default_effort: String,
+    #[serde(default)]
     pub git_commits: bool,
 }
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -53,6 +55,11 @@ pub(super) struct Access {
     pub wake: Vec<String>,
     #[serde(default)]
     pub web: bool,
+}
+impl Access {
+    pub fn background(&self) -> bool {
+        self.read.iter().any(|v| v == "background_work")
+    }
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -180,7 +187,11 @@ impl Bundle {
             || package.name.chars().any(char::is_control)
             || package.version.trim().is_empty()
             || package.version.chars().any(char::is_control)
-            || package.access.read.is_empty()
+            || !package
+                .access
+                .read
+                .iter()
+                .any(|v| v == "personal_chat_messages")
             || j.hook != "interval"
             || j.default_tier != "deep"
             || j.interval_seconds == 0
@@ -189,11 +200,10 @@ impl Bundle {
                 .and_then(|v| v.checked_mul(1000))
                 .is_none()
             || !j.prompt_file.ends_with(".md")
-            || package
-                .access
-                .read
-                .iter()
-                .any(|s| s != "personal_chat_messages")
+            || package.access.read.iter().any(|s| {
+                s != "personal_chat_messages"
+                    && (s != "background_work" || package.dashboards.is_empty())
+            })
             || package
                 .access
                 .wake
@@ -306,6 +316,10 @@ impl Bundle {
             grants
                 .push("Read new personal messages except private, organization and excluded chats");
         }
+        let background = "It can read work by your helpers, scheduled tasks and goals.";
+        if access.background() && previous.is_none_or(|b| !b.package.access.background()) {
+            grants.push(background);
+        }
         if !access.wake.is_empty() && previous.is_none_or(|b| b.package.access.wake.is_empty()) {
             grants.push("Wake your agent in the original chat during allowed hours");
         }
@@ -339,10 +353,13 @@ impl Bundle {
         }
         if let Some(page) = self.package.dashboards.first() {
             disclosures[1] = format!(
-                "Every {cadence} the selected subscription model reviews {} hours of personal chat history, including time before activation. Private, organization and excluded chats stay out.",
+                "The first briefing can read {} hours of personal chats before activation. Every {cadence} it checks for new activity. Private, organization and excluded chats stay out.",
                 page.history_hours
             );
             disclosures[2]="Claude, Codex or Gemini through Antigravity can prepare the briefing. Antigravity can search the web.".to_owned();
+            if access.background() {
+                disclosures.push(background.to_owned());
+            }
             if page.git_commits {
                 disclosures
                     .push("Git history is per folder. Commits from other agents, including private or excluded agents sharing a folder, can appear.".into());

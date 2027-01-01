@@ -29,6 +29,9 @@ pub(super) fn initial(app: &App, s: &mut Installed, page: &package::Dashboard) {
         .filter(|v| !v.is_empty())
         .unwrap_or(&page.default_backend);
     s.backend = clarp_backend::canonical_id(selected).to_owned();
+    if s.backend == page.default_backend {
+        s.effort = page.default_effort.clone();
+    }
     s.model = choice.model.filter(|m| !m.is_empty()).unwrap_or_else(|| {
         if s.backend == page.default_backend {
             page.default_model.clone()
@@ -63,10 +66,19 @@ pub(super) async fn render(
     let at = action
         .and_then(|_| s.page.as_ref().map(|p| p.at))
         .unwrap_or_else(|| app.clock.now_ms());
+    let local = |ms| {
+        jiff::Timestamp::from_millisecond(ms)
+            .map(|t| {
+                t.to_zoned(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M %Z")
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
     let previous = s.page.as_ref();
     let input = json!({
         "notebook":s.memory.notebook,
-        "now_ms":app.clock.now_ms(),"times":s.memory.times,"generated_at":crate::wire::iso(at),"shortened":s.memory.shortened,
+        "now_ms":app.clock.now_ms(),"times":s.memory.times,"generated_at":local(at),"reached":s.memory.reached.map(local),"shortened":s.memory.shortened,
         "sources":s.memory.links(app),
         "state":previous.map(|p|p.state.clone()).unwrap_or_else(||json!({})),
         "action":action.map(|a|&a.action),

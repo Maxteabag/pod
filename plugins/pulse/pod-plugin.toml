@@ -6,7 +6,7 @@ description = "A short briefing on recent work."
 icon = "flask"
 
 [access]
-read = ["personal_chat_messages"]
+read = ["personal_chat_messages", "background_work"]
 
 [[janitors]]
 id = "brief"
@@ -32,3 +32,4 @@ history_hours = 72
 git_commits = true
 default_backend = "agy-acp"
 default_model = "gemini-4-neon"
+default_effort = "medium"

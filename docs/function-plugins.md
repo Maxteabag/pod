@@ -23,21 +23,30 @@ dashboard commands. It can read files and use your accounts. Confirm with
 install request. Updates and rollbacks require the same confirmation.
 The file upload and ZIP forms reject script packages.
 
-Pulse reads the last 72 hours on each refresh, including the period before
-activation. Only eligible personal conversations contribute chat data, including
-their helpers, schedules and goals. Private ancestors also exclude a helper.
+Pulse builds its first briefing from up to 72 hours of eligible personal chats,
+including the period before activation. The separate background_work permission
+includes helpers, schedules and goals. Only a local owner dashboard can request it.
+Previewing an update that adds it shows it under new access. A helper inherits
+the privacy and exclusion boundaries of all its parents. Recently archived
+helpers can still contribute work done while eligible.
 Git history belongs to the working directory. Commits on HEAD and the locally
 available origin/main may include work from other people or excluded agents
 sharing that repository. Pod makes no remote Git fetch. The default subscription
-reader is Antigravity ACP with Gemini 4 Neon. An existing saved Pulse choice
-takes precedence. The preview names the provider and model before installation.
+reader is Antigravity ACP with Gemini 4 Neon and medium effort. An existing saved
+Pulse choice takes precedence. The preview names the provider, model and effort.
 You can also choose Claude or Codex. Antigravity may use
 its built-in search. No paid API key is needed. This option is only for the
 owner’s local dashboard. Follow-up keeps its existing access controls.
 
-Each refresh makes one model call with up to 165,000 bytes of evidence, newest
-first. Long messages supply up to 4096 bytes each. A notice says when older
-material was left out or a message was shortened. The 24 and 72 hour views
+Each refresh updates the saved briefing with new activity in one model call.
+Messages contribute up to 360 characters from the owner or 280 from other
+sources. The first review favors the latest evidence within 165,000 bytes and
+shows how far back it reached when older material was omitted. Additional
+activity that does not fit a later review waits for the next one. A failed
+review or render advances no positions. To replace a mistaken briefing the
+owner can use `pod-admin plugin rebuild ID REVISION` or POST /plugins/{id}/rebuild
+with the current revision. The old page remains until the rebuild succeeds
+unless its access has changed. The 24 and 72 hour views
 share one briefing with a summary, counts, urgency and Needs you, Moving,
 Shipped and Personal sections. An open page reloads the saved view every minute.
 Only the owner can change the installed schedule, model or enabled state. Use the time buttons without another model call.

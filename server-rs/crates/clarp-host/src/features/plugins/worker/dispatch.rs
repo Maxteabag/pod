@@ -162,11 +162,10 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
                 }else{
                     stored.memory.refusals.clear();
                 }
-                stored.memory.cursors=s.memory.cursors;
-                stored.memory.pieces=s.memory.pieces;
+
                 e.message()
             }
-            Err(_) if s.memory.invalid_plan && allowed(app,&s)=>{
+            Err(_) if b.package.dashboards.is_empty() && s.memory.invalid_plan && allowed(app,&s)=>{
                 // Only advance past the first failed batch. Messages arriving
                 // during a retry still get a review of their own.
                 if let Some(first)=stored.memory.unreviewed.take(){

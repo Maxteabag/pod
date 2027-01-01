@@ -1,4 +1,4 @@
-//! Rolling input for owner dashboards. Each interval starts with a fresh
+//! Rolling input for owner dashboards. Each interval updates the previous
 //! notebook. Chat and repository rows use stable references so a hidden item
 //! can stay hidden across refreshes.
 use super::*;
@@ -11,7 +11,12 @@ pub(super) fn reference(conversation: &str, message: &str) -> String {
     )
 }
 
-async fn commits(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
+async fn commits(
+    app: &App,
+    s: &Installed,
+    readers: &[(Arc<Member>, i64)],
+    recent: &mut Recent,
+) -> Result<()> {
     let since = s.since;
     let lockdown = app.lockdown.clone();
     let periods = tokio::task::spawn_blocking(move || lockdown.review_periods(since))
@@ -20,18 +25,12 @@ async fn commits(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
         .map_err(store::disk)?;
     let mut folders = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    let mut result = Vec::new();
-    for member in members(app, s) {
+    for (member, floor) in readers {
         let r = &member.record;
         if r.cwd.is_empty() || !folders.insert(r.cwd.clone()) {
             continue;
         }
-        let start = since.max(r.plugin_read_from_ms.unwrap_or_default()).max(
-            s.memory
-                .read_after
-                .get(&r.conversation_id)
-                .map_or(0, |(_, at)| *at),
-        );
+        let start = since.max(*floor);
         for branch in ["HEAD", "refs/remotes/origin/main"] {
             let mut git = crate::child::asynchronous("git");
             git.current_dir(&r.cwd)
@@ -78,9 +77,14 @@ async fn commits(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                     continue;
                 }
                 let key = format!("git-{sha}");
-                s.memory.times.insert(key.clone(), at);
-                s.memory.sources.insert(
-                    key.clone(),
+                if s.memory.git.contains_key(&key) {
+                    continue;
+                }
+                let end = subject
+                    .char_indices()
+                    .nth(280)
+                    .map_or(subject.len(), |(at, _)| at);
+                recent.add(json!({"reference":key,"at_ms":at,"subject":&subject[..end],"chat":r.session,"branch":branch,"shortened":end<subject.len()}),
                     Source {
                         agent: r.agent_id.clone(),
                         conversation: r.conversation_id.clone(),
@@ -88,12 +92,12 @@ async fn commits(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                         human: false,
                         excerpt: String::new(),
                     },
+                    None,
                 );
-                result.push(json!({"reference":key,"at_ms":at,"subject":subject,"chat":r.session,"branch":branch}));
             }
         }
     }
-    Ok(result)
+    Ok(())
 }
 
 pub(super) struct Window {
@@ -101,90 +105,226 @@ pub(super) struct Window {
     pub commits: Vec<Value>,
 }
 
-// A helper only contributes if its own scope and its whole parent chain allow it.
-pub(super) fn permitted(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
+// A disappearing or archived agent is not a privacy transition. Check all
+// remaining ancestors for an existing briefing, require the chain for a read.
+fn scope(app: &App, m: &Member, s: &Installed, reading: bool) -> Option<i64> {
     let directory = app.fleet.directory();
     let mut next = Some(m.record.agent_id.as_str());
     let mut seen = BTreeSet::new();
+    let mut from = 0;
     while let Some(id) = next {
         if !seen.insert(id) {
-            return false;
+            return None;
         }
         let Some(current) = directory.member_by_id(id) else {
-            return false;
+            return (!reading).then_some(from);
         };
         let r = &current.record;
-        if !retained(current, options)
-            || r.is_janitor
-            || r.is_oracle_internal
-            || r.archived_at_ms.is_some()
-            || current.agent.view().status.moved.is_some()
+        if !retained(current, &s.options)
+            || app
+                .lockdown
+                .blocked_for_session(app.clock.now_ms(), &r.session)
+                .is_some()
         {
-            return false;
+            return None;
         }
         next = r.parent_agent_id.as_deref();
-        if next.is_none() && r.is_helper_chat() {
-            return false;
+        if reading
+            && (r.is_janitor
+                || r.is_oracle_internal
+                || r.archived_at_ms.is_some_and(|at| at < s.since)
+                || current.agent.view().status.moved.is_some()
+                || (next.is_none() && r.is_helper_chat()))
+        {
+            return None;
         }
+        let boundary = r
+            .plugin_read_from_ms
+            .unwrap_or_default()
+            .max(s.memory.reopened.get(id).copied().unwrap_or_default())
+            .max(
+                s.memory
+                    .read_after
+                    .get(&r.conversation_id)
+                    .map_or(0, |(_, at)| *at),
+            );
+        // A parent's revision has no meaning in its helper's journal.
+        // A same-millisecond event cannot prove it came after the change.
+        from = from.max(boundary.saturating_add(i64::from(id != m.record.agent_id)));
     }
-    true
+    Some(from)
 }
 
-fn members(app: &App, s: &Installed) -> Vec<Arc<Member>> {
+pub(super) fn visible(app: &App, m: &Member, s: &Installed, key: &str) -> bool {
+    scope(app, m, s, false)
+        .is_some_and(|floor| s.memory.times.get(key).copied().unwrap_or_default() >= floor)
+}
+
+fn members(app: &App, s: &Installed, background: bool) -> Vec<(Arc<Member>, i64)> {
     app.fleet
         .directory()
         .members
         .iter()
-        .filter(|m| permitted(app, m, &s.options))
-        .cloned()
+        .filter(|m| background || eligible(app, m, &s.options))
+        .filter_map(|m| scope(app, m, s, true).map(|from| (m.clone(), from)))
         .collect()
 }
 
-// One bounded input per refresh, matching the prior briefing's byte budget.
-// Keep the newest evidence across all sessions, including commits.
+// The first briefing favors the newest material. For a busy incremental
+// review, defer the tail to the next interval without skipping over it.
 const INPUT: usize = 165_000;
-const MESSAGE: usize = 4096;
+struct Evidence {
+    value: Value,
+    source: Source,
+    bytes: usize,
+    revision: Option<u64>,
+}
 #[derive(Default)]
 struct Recent {
-    rows: BTreeMap<(i64, String), (Value, Source, usize)>,
+    rows: BTreeMap<(i64, String), Evidence>,
     size: usize,
-    shortened: bool,
+    incremental: bool,
+    deferred: BTreeMap<String, u64>,
+    omitted: bool,
 }
 impl Recent {
-    fn add(&mut self, value: Value, source: Source) {
+    fn add(&mut self, value: Value, source: Source, revision: Option<u64>) {
         let key = (
             value["at_ms"].as_i64().unwrap_or_default(),
             value["reference"].as_str().unwrap_or_default().to_string(),
         );
         let bytes = value.to_string().len() + 1;
-        if let Some((_, _, before)) = self.rows.insert(key, (value, source, bytes)) {
-            self.size -= before;
+        if let Some(old) = self.rows.insert(
+            key,
+            Evidence {
+                value,
+                source,
+                bytes,
+                revision,
+            },
+        ) {
+            self.size -= old.bytes;
         }
         self.size += bytes;
         while self.size > INPUT {
-            let Some((_, (_, _, removed))) = self.rows.pop_first() else {
+            let Some((_, removed)) = (if self.incremental {
+                self.rows.pop_last()
+            } else {
+                self.rows.pop_first()
+            }) else {
                 break;
             };
-            self.size -= removed;
-            self.shortened = true;
+            self.size -= removed.bytes;
+            self.omitted = true;
+            if self.incremental
+                && let Some(rev) = removed.revision
+            {
+                self.deferred
+                    .entry(removed.source.conversation)
+                    .and_modify(|n| *n = (*n).min(rev))
+                    .or_insert(rev);
+            }
         }
     }
     fn finish(self, s: &mut Installed) -> Window {
-        s.memory.shortened = self.shortened;
+        if !self.incremental && self.omitted {
+            s.memory.reached = self.rows.first_key_value().map(|((at, _), _)| *at);
+        }
+        for (chat, rev) in &self.deferred {
+            if let Some(cursor) = s.memory.cursors.get_mut(chat) {
+                *cursor = (*cursor).min(rev.saturating_sub(1));
+            }
+        }
         let mut window = Window {
             messages: Vec::new(),
             commits: Vec::new(),
         };
-        for ((at, key), (value, source, _)) in self.rows.into_iter().rev() {
+        s.memory.shortened = self.incremental && self.omitted;
+        for ((at, key), row) in self.rows.into_iter().rev() {
+            if let Some(rev) = row.revision
+                && self
+                    .deferred
+                    .get(&row.source.conversation)
+                    .is_some_and(|first| rev >= *first)
+            {
+                continue;
+            }
+            s.memory.shortened |= row.value["shortened"] == true;
             s.memory.times.insert(key.clone(), at);
-            s.memory.sources.insert(key, source);
-            if value.get("subject").is_some() {
-                window.commits.push(value)
+            s.memory.sources.insert(key.clone(), row.source);
+            if row.revision.is_none() {
+                s.memory.git.insert(key, at);
+                window.commits.push(row.value);
             } else {
-                window.messages.push(value)
+                window.messages.push(row.value);
             }
         }
         window
+    }
+}
+
+fn prepare(app: &App, s: &mut Installed) -> bool {
+    let incremental = s.page.is_some() && !s.memory.rebuild && allowed(app, s);
+    let memory = &mut s.memory;
+    memory.rebuild = false;
+    if !incremental {
+        memory.cursors.clear();
+        memory.pieces.clear();
+        memory.notebook.clear();
+        memory.sources.clear();
+        memory.times.clear();
+        memory.git.clear();
+        memory.reached = None;
+        return false;
+    }
+    let directory = app.fleet.directory();
+    memory.git.retain(|_, at| *at >= s.since);
+    memory.reached = memory.reached.filter(|at| *at > s.since);
+    memory.sources.retain(|key, source| {
+        memory.times.get(key).is_some_and(|at| *at >= s.since)
+            && directory.member_by_id(&source.agent).is_some()
+    });
+    memory
+        .times
+        .retain(|key, _| memory.sources.contains_key(key));
+    if let Ok(mut items) = serde_json::from_str::<Vec<Value>>(&memory.notebook) {
+        items.retain(|item| {
+            item["reference"].as_str().is_some_and(|key| {
+                memory
+                    .sources
+                    .get(key)
+                    .is_some_and(|v| !v.message.is_empty())
+            })
+        });
+        memory.notebook = Value::Array(items).to_string();
+    }
+    true
+}
+
+fn words<'a>(
+    row: &'a clarp_actor::conversation::Versioned,
+    m: &Member,
+    background: bool,
+) -> Option<(&'a str, &'static str)> {
+    use clarp_kernel::turn::Origin;
+    if let Some(sender) = &row.coordination
+        && (!background || Some(sender) != m.record.parent_agent_id.as_ref())
+    {
+        return None;
+    }
+    if background
+        && let Origin::Agent { agent_id } = row.dashboard_origin.as_ref()?
+        && Some(agent_id) != m.record.parent_agent_id.as_ref()
+    {
+        return None;
+    }
+    match &row.entry {
+        Entry::Message(v) if v.origin.is_users_words() && v.sender.is_none() && !v.unminted => {
+            Some((&v.text, "user"))
+        }
+        Entry::Message(v) if background => Some((&v.text, "task")),
+        Entry::Reply(v) if background || v.origin.is_user_send() => Some((&v.text, "agent")),
+        _ => None,
     }
 }
 
@@ -197,28 +337,24 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
     {
         return Err(bad("Dashboards are off. No dashboard review was started."));
     }
-    if app.lockdown.is_active(app.clock.now_ms()) {
+    let now = app.clock.now_ms();
+    if app.lockdown.is_active(now) {
         return Err(bad("Dashboard paused during Lockdown"));
     }
-    let now = app.clock.now_ms();
     s.since = now.saturating_sub(i64::from(page.history_hours) * 3_600_000);
-    s.memory.cursors.clear();
-    s.memory.pieces.clear();
-    s.memory.notebook.clear();
-    s.memory.sources.clear();
-    s.memory.times.clear();
-    let mut recent = Recent::default();
+    let mut recent = Recent {
+        incremental: prepare(app, s),
+        ..Recent::default()
+    };
+    let background = b.package.access.background();
+    let which = if background {
+        Which::Dashboard
+    } else {
+        Which::Review
+    };
+    let readers = members(app, s, background);
     if page.git_commits {
-        for commit in commits(app, s).await? {
-            if let Some(source) = s
-                .memory
-                .sources
-                .remove(commit["reference"].as_str().unwrap_or_default())
-            {
-                recent.add(commit, source);
-            }
-        }
-        s.memory.times.clear();
+        commits(app, s, &readers, &mut recent).await?;
     }
     let lockdown = app.lockdown.clone();
     let start = s.since;
@@ -226,63 +362,68 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
         .await
         .map_err(store::disk)?
         .map_err(store::disk)?;
-    for member in members(app, s) {
+    for (member, from) in readers {
         let r = &member.record;
-        let (mut floor, from) = s
+        let mut floor = s
             .memory
             .read_after
             .get(&r.conversation_id)
-            .copied()
-            .unwrap_or_default();
+            .map_or(0, |(rev, _)| *rev);
         if let Some((id, position)) = &r.plugin_read_after
             && *id == r.conversation_id
         {
             floor = floor.max(*position);
         }
-        let since = start
-            .max(from)
-            .max(r.plugin_read_from_ms.unwrap_or_default());
+        let since = start.max(from);
         let hidden = |(rev, at): (u64, i64)| {
             rev <= floor || at < since || periods.iter().any(|w| w.blocks(&r.session, at))
         };
-        let mut slice = member
-            .agent
-            .tail(256, Which::Dashboard)
-            .await
-            .map_err(store::disk)?;
+        let cursor = s
+            .memory
+            .cursors
+            .get(&r.conversation_id)
+            .copied()
+            .unwrap_or_default()
+            .max(floor);
+        if recent.incremental && member.agent.view().status.head_revision <= cursor {
+            continue;
+        }
+        let mut slice = if recent.incremental {
+            member.agent.after(cursor, 256, which).await
+        } else {
+            member.agent.tail(256, which).await
+        }
+        .map_err(store::disk)?;
+        let head = slice.head_revision;
+        let mut through = head;
+        let mut position = cursor;
         loop {
-            for row in slice.entries.iter().rev() {
-                if row.live
-                    || row.prompt.is_none_or(hidden)
+            for row in &slice.entries {
+                if row.revision <= cursor || row.revision > head {
+                    continue;
+                }
+                if row.live {
+                    through = through.min(row.revision.saturating_sub(1));
+                    continue;
+                }
+                if row.prompt.is_none_or(hidden)
                     || row.joined_prompts.iter().copied().any(hidden)
                     || hidden((row.revision, row.ts_ms))
                 {
                     continue;
                 }
-                if let Some(sender) = &row.coordination
-                    && Some(sender) != r.parent_agent_id.as_ref()
-                {
+                let Some((text, role)) =
+                    words(row, &member, background).filter(|(t, _)| !t.is_empty())
+                else {
                     continue;
-                }
-                let (text, role) = match &row.entry {
-                    Entry::Message(m) if m.origin.is_users_words() && m.sender.is_none() => {
-                        (&m.text, "user")
-                    }
-                    Entry::Message(m)
-                        if !m.origin.automation_kind().is_empty() || r.is_helper_chat() =>
-                    {
-                        (&m.text, "task")
-                    }
-                    Entry::Reply(reply) => (&reply.text, "agent"),
-                    _ => continue,
                 };
-                if text.is_empty() {
-                    continue;
-                }
                 let message = row.entry.id().to_owned();
                 let key = reference(&r.conversation_id, &message);
-                let end = text.floor_char_boundary(text.len().min(MESSAGE));
-                recent.shortened |= end < text.len();
+                let limit = if role == "user" { 360 } else { 280 };
+                let end = text
+                    .char_indices()
+                    .nth(limit)
+                    .map_or(text.len(), |(at, _)| at);
                 recent.add(
                     json!({"reference":key,"at_ms":row.ts_ms,"chat":r.session,"role":role,
                     "text":&text[..end],"shortened":end<text.len()}),
@@ -293,38 +434,52 @@ pub(super) async fn review(app: &App, s: &mut Installed, b: &Bundle) -> Result<(
                         human: role == "user",
                         excerpt: String::new(),
                     },
+                    Some(row.revision),
                 );
             }
-            let Some(first) = slice.entries.first().filter(|_| slice.has_more) else {
-                break;
-            };
-            if first.ts_ms < since {
+            if !slice.has_more {
                 break;
             }
-            if recent.shortened
-                && recent
-                    .rows
-                    .first_key_value()
-                    .is_some_and(|((at, _), _)| *at > first.ts_ms)
-                && recent.size > INPUT - MESSAGE
-            {
-                recent.shortened = true;
-                break;
+            if recent.incremental {
+                if slice.latest_revision >= head {
+                    break;
+                }
+                if slice.latest_revision <= position {
+                    return Err(conflict());
+                }
+                position = slice.latest_revision;
+                slice = member
+                    .agent
+                    .after(position, 256, which)
+                    .await
+                    .map_err(store::disk)?;
+            } else {
+                let Some(first) = slice.entries.first() else {
+                    break;
+                };
+                if first.ts_ms < since || first.revision <= floor {
+                    break;
+                }
+                if recent.omitted
+                    && recent
+                        .rows
+                        .first_key_value()
+                        .is_some_and(|((at, _), _)| *at > first.ts_ms)
+                {
+                    break;
+                }
+                let Some(older) = member
+                    .agent
+                    .before(first.entry.id().to_owned(), 256, which)
+                    .await
+                    .map_err(store::disk)?
+                else {
+                    break;
+                };
+                slice = older;
             }
-            let Some(older) = member
-                .agent
-                .before(first.entry.id().to_owned(), 256, Which::Dashboard)
-                .await
-                .map_err(store::disk)?
-            else {
-                break;
-            };
-            slice = older;
         }
-        s.memory.cursors.insert(
-            r.conversation_id.clone(),
-            member.agent.view().status.head_revision,
-        );
+        s.memory.cursors.insert(r.conversation_id.clone(), through);
     }
     let window = recent.finish(s);
     review_once(app, s, b, Some(window)).await

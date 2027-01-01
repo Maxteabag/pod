@@ -400,6 +400,9 @@ impl<'a> Reader<'a> {
         if matches!(which, Which::Review | Which::Dashboard) {
             match &row.entry {
                 Entry::Message(message) => {
+                    if which == Which::Dashboard && !message.origin.is_front_desk() {
+                        row.dashboard_origin = super::anchors::dashboard_origin(message);
+                    }
                     row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
                 }
                 Entry::Reply(_) => self.review_answer(&mut row, item)?,

@@ -91,3 +91,35 @@ fn a_joint_answer_retains_the_earlier_question_too() {
         .unwrap();
     assert!(response.joined_prompts.iter().any(|(_, time)| *time == 100));
 }
+
+#[test]
+fn dashboard_uses_the_original_task_for_both_the_question_and_its_answer() {
+    for (id, allowed) in [
+        ("u-task-goal-123", true),
+        ("u-schedule-456", true),
+        ("u-clarp-admin-123", true),
+        ("u-org-asked-123", false),
+        ("u-unknown", false),
+    ] {
+        let mut recorder = open();
+        let turn = accept_from(
+            &mut recorder,
+            id,
+            100,
+            Origin::Trigger {
+                name: "automation".into(),
+            },
+        );
+        recorder.handle(Command::TurnStarted { turn }, 110).unwrap();
+        say(&mut recorder, turn, "answer", &[], &[]);
+        let page = tail(recorder.log(), &[], span(&recorder), 10, Which::Dashboard).unwrap();
+        for key in [id, "answer"] {
+            let row = page
+                .entries
+                .iter()
+                .find(|row| row.entry.id() == key)
+                .unwrap();
+            assert_eq!(row.dashboard_origin.is_some(), allowed, "{id} {key}");
+        }
+    }
+}

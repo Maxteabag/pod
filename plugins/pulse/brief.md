@@ -1,5 +1,7 @@
-Write a short personal briefing for someone returning to their work. Read the
-last 72 hours of messages and git commits. Weigh changes in later messages
+Write a short personal briefing for someone returning to their work. Update the previous
+briefing with new messages and git commits. On the first run the evidence
+covers up to 72 hours. Later runs supply only new activity. Keep earlier
+items that still matter, with their exact references, even on quiet runs. Weigh changes in later messages
 against earlier promises. Decide which events still matter, what has shipped
 and where a decision is needed. A new commit is evidence, not a reason by
 itself to interrupt. Silence is welcome when nothing calls for attention.
@@ -9,7 +11,7 @@ The notebook is a JSON array encoded as a string. For each item write a title,
 a detail in plain words, a reference copied from a message or commit, and a
 group. Use "needs_you" for decisions or requests, "moving" for work in progress,
 "shipped" for completed work and "personal" for life outside work. The keys
-are "title", "detail", "reference" and "group". Each refresh starts fresh.
+are "title", "detail", "reference" and "group". Remove an item when the new evidence resolves it.
 Include an "urgency" in plain words for each item, and a short "summary"
 of that item suitable for a 10-second briefing. Put the most useful items first.
 Use only the supplied references. Some older messages or long messages may be

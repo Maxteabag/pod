@@ -9,7 +9,7 @@ const HELP: &str = "pod-admin plugin pack FOLDER OUTPUT.podplugin
   install DIGEST REVISION [--reuse-data] [--own-dashboard]
   update|rollback ID DIGEST REVISION [--own-dashboard]
   list | show ID | source DIGEST
-  enable|disable ID REVISION
+  enable|disable|rebuild ID REVISION
   settings ID REVISION JSON
   instructions ID JANITOR REVISION FILE | restore ID JANITOR REVISION
   scheduled ID | cancel ID KEY REVISION
@@ -112,7 +112,7 @@ fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<Str
             format!("/plugins/{}/{act}", segment(id)?),
             json!({"digest":digest,"revision":revision(rev)?,"own_dashboard":args.len()==5}),
         ),
-        [act @ ("enable" | "disable"), id, rev] => post(
+        [act @ ("enable" | "disable" | "rebuild"), id, rev] => post(
             format!("/plugins/{}/{act}", segment(id)?),
             json!({"revision":revision(rev)?}),
         ),

@@ -24,6 +24,7 @@ impl Reader<'_> {
                 turn
             } else {
                 let id = id.strip_prefix("failed-").unwrap_or(id);
+                row.dashboard_origin = Some(clarp_kernel::turn::Origin::User);
                 row.prompt = super::super::anchors::original_question(self.log, id, seq)?
                     .map(|(pos, at)| (pos * REVISION_STEP, at));
                 #[derive(serde::Deserialize)]
@@ -51,6 +52,7 @@ impl Reader<'_> {
             reply.turn
         };
         let anchors = self.anchors(turn)?;
+        row.dashboard_origin = anchors.dashboard_origin.clone();
         row.prompt = anchors
             .prompt
             .filter(|(pos, _)| *pos < seq)
@@ -67,6 +69,7 @@ impl Reader<'_> {
                 r.kind == clarp_kernel::journal::kind::NATIVE_GOAL_ATTEMPT && r.seq < seq
             })
         {
+            row.dashboard_origin = Some(clarp_kernel::turn::Origin::NativeGoal);
             row.prompt = Some((start.seq * REVISION_STEP, start.ts_ms));
         }
         Ok(())

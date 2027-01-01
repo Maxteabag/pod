@@ -193,8 +193,8 @@ async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
         if let Some(choice) = preview_choice {
             if let Some(lines) = out["disclosures"].as_array_mut() {
                 lines.push(json!(format!(
-                    "Selected reader: {} · {}",
-                    choice.backend, choice.model
+                    "Selected reader: {} · {} · {}",
+                    choice.backend, choice.model, choice.effort
                 )));
             }
             out["selected_reader"] = json!(choice);
@@ -233,7 +233,7 @@ async fn change(
 ) -> Reply {
     if !matches!(
         action.as_str(),
-        "enable" | "disable" | "update" | "rollback"
+        "enable" | "disable" | "update" | "rollback" | "rebuild"
     ) {
         return Err(missing());
     }
@@ -263,6 +263,15 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let mut s = load(db, &key)?;
         check_revision(&s, &body)?;
         let b = bundle(db, &s.digest)?;
+        if action == "rebuild" {
+            if !s.enabled || b.package.dashboards.is_empty() {
+                return Err(bad("Enable this dashboard before rebuilding it"));
+            }
+            s.memory.rebuild = true;
+            s.next_ms = app.clock.now_ms();
+            save(db, &key, &mut s)?;
+            return Ok(s.describe(&b));
+        }
         let enabled = action == "enable";
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
@@ -363,7 +372,8 @@ async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Re
         let state = load(db, &id)?;
         let dashboard = bundle(db, &state.digest)
             .ok()
-            .and_then(|b| b.package.dashboards.first().map(|p| p.id.clone()));
+            .and_then(|b| b.package.dashboards.first().map(|p| p.id.clone()))
+            .or_else(|| state.page.as_ref().map(|p| p.id.clone()));
         let value = store::remove(db, &id, q.keep_data, q.revision)?;
         Ok((value, state.contact, state.page, dashboard))
     })

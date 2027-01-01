@@ -52,10 +52,12 @@ if not sections:
     sections.append({"blocks": [{"type": "hero", "title": "All caught up"}]})
 choices = [button(f"{n} hours", "window", hours=str(n)) for n in (24, 72)]
 menu = [{"label": "Refresh", "icon": "arrow.clockwise", "action": {"type": "action", "id": "refresh_now"}}]
-made = data.get("generated_at", "")[:16].replace("T", " ")
-stamp = f"Last {hours} hours · {made} UTC"
+made = data.get("generated_at", "")
+stamp = f"Last {hours} hours · {made}"
+if data.get("reached"):
+    stamp += " · History since " + data["reached"]
 if data.get("shortened"):
-    stamp += " · History shortened to fit"
+    stamp += " · Some messages shortened"
 top = {"type": "hero", "title": "10-Second Briefing",
        "subtitle": " ".join(summaries[:3]) or "All caught up"}
 counts = {"type": "actions", "items": choices}

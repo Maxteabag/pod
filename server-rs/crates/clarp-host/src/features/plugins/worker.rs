@@ -47,6 +47,14 @@ pub(super) struct Memory {
     #[serde(default)]
     pub(super) shortened: bool,
     #[serde(default)]
+    pub(super) rebuild: bool,
+    #[serde(default)]
+    pub(super) reached: Option<i64>,
+    #[serde(default)]
+    reopened: BTreeMap<String, i64>,
+    #[serde(default)]
+    git: BTreeMap<String, i64>,
+    #[serde(default)]
     withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
     pub(super) wakes: BTreeMap<String, Wake>,
@@ -166,6 +174,8 @@ impl Memory {
             }
             let conversation = &m.record.conversation_id;
             let head = m.agent.view().status.head_revision;
+            self.reopened
+                .insert(m.record.agent_id.clone(), app.clock.now_ms());
             self.cursors.insert(conversation.clone(), head);
             self.read_after
                 .insert(conversation.clone(), (head, app.clock.now_ms()));
@@ -310,13 +320,13 @@ fn quiet(app: &App, ms: i64) -> bool {
 }
 pub(super) fn allowed(app: &App, s: &Installed) -> bool {
     app.governing(None).unready().is_none()
-        && s.memory.sources.values().all(|source| {
+        && s.memory.sources.iter().all(|(key, source)| {
             app.fleet
                 .directory()
                 .member_by_id(&source.agent)
                 .is_none_or(|m| {
                     retained(m, &s.options)
-                        && (s.memory.times.is_empty() || history::permitted(app, m, &s.options))
+                        && (s.memory.times.is_empty() || history::visible(app, m, s, key))
                         && app
                             .lockdown
                             .blocked_for_session(app.clock.now_ms(), &m.record.session)
@@ -588,7 +598,14 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
     // The reader keeps the references it still needs verbatim. Keep the
     // provenance of each conversation while dropping superseded references.
     let mut provenance = BTreeMap::new();
-    for source in s.memory.sources.values() {
+    for (key, source) in &s.memory.sources {
+        if let Some(&at) = s.memory.times.get(key) {
+            s.memory
+                .times
+                .entry(format!("origin-{}", source.conversation))
+                .and_modify(|t| *t = (*t).min(at))
+                .or_insert(at);
+        }
         provenance.insert(
             format!("origin-{}", source.conversation),
             Source {
@@ -609,6 +626,9 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
                     .any(|w| w.source.message == source.message && w.source.agent == source.agent))
     });
     s.memory.sources.extend(provenance);
+    s.memory
+        .times
+        .retain(|key, _| s.memory.sources.contains_key(key));
     s.memory.notebook = plan.notebook;
     s.memory.imported = false;
 
