@@ -1,9 +1,11 @@
 use super::verdict::card;
 use super::*;
-use clarp_kernel::artifacts::{ArtifactBook, Ctx, Maker, decisions::Ask};
+use clarp_kernel::artifacts::{ArtifactBook, decisions::Ask};
 use clarp_kernel::conversation::{Entry, Message, Note, Reply};
 use clarp_kernel::turn::Origin;
 use serde_json::Map;
+
+use crate::janitors::reading::tests::{book_of, goes_by_the_id, of_somebody};
 
 fn asks(id: &str, at: i64) -> Versioned {
     let entry = Entry::Message(Message {
@@ -161,35 +163,18 @@ fn a_note_is_judged_as_a_reply_is() {
 
 #[test]
 fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
-    let mut book = ArtifactBook::new();
-    let ask = Ask {
+    let (mut book, mut made) = book_of(&Ask {
         title: "Approval".into(),
         question: json!("Ready?"),
         reference_id: "source".into(),
         ..Default::default()
-    };
-    let maker = Maker {
-        agent_id: "a",
-        session: "alice",
-        persona: "Alice",
-    };
-    let mut ctx = Ctx {
-        now_ms: 42,
-        token_hex: &mut |n| "ab".repeat(n),
-        taken: &|_| false,
-        published: &Default::default(),
-        elsewhere: &|_| false,
-        page: &|_| None,
-        body: &|_| None,
-    };
-    let mut made = book.ask(maker, &ask, &mut ctx).unwrap();
+    });
     let mut guard = DecisionGuard {
         conversation: "c".into(),
         head: 1,
         queue_revision: 0,
         shown: Vec::new(),
     };
-    book.apply(&ArtifactBook::record(&made, 42));
     assert!(guard.covered(&book, "other", 43));
     guard.shown = DecisionGuard::open_in(&book, 43);
     assert!(!guard.covered(&book, "other", 44));
@@ -214,6 +199,14 @@ fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
     assert_eq!(ended["status"], "accepted");
     assert_eq!(ended["decision_id"], Value::Null);
     assert!(open_cards::cards(&book, 51, 52, &[]).is_empty());
+}
+
+#[test]
+fn a_card_in_the_hosts_own_words_is_told_as_agents_read_it() {
+    let (book, _) = book_of(&of_somebody());
+    let told = json!(open_cards::cards(&book, 0, 44, &[]));
+    goes_by_the_id(&told.to_string());
+    assert_eq!(told[0]["context"], "usr-bob is in the room.");
 }
 
 #[test]
