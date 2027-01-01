@@ -1510,7 +1510,7 @@ Connection rules:
   not closed: it is sent the catch-up below on the same stream and goes on. A
   stream without it is closed, as always.
 
-With `live_turn_provenance` (Rust Host 356), a heartbeat carries `origin: "heartbeat"`,
+With `live_turn_provenance` (Rust Host 369), a heartbeat carries `origin: "heartbeat"`,
 `automated: true` and `automation_kind: "heartbeat"` on every `live` event and its
 `turn` (also in `GET /live`), and on its state and activity events. Clients still receive
 the turn lifecycle. Its private work is available with `include_automated=1`.

@@ -5,7 +5,7 @@ use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
     // A heartbeat names itself on live events. A settled turn names its closing log revision.
-    ("live_turn_provenance", 356),
+    ("live_turn_provenance", 369),
     // A new agent with no picture, symbol or face of its name has a robot of its tool as its
     // `avatar_url` (`/static/avatars/robots/<tool>/<file>`), the same one until it has a picture.
     ("robot_pre_avatars", 348),
