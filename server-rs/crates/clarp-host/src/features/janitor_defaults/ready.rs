@@ -59,6 +59,11 @@ where
         match ready(tool.to_owned()).await {
             Ok(()) if tool == first => return Ok(preferred.clone()),
             Ok(()) => {
+                eprintln!(
+                    "clarp-host: {} uses {tool} because {}",
+                    job.name(),
+                    missing.join(", ")
+                );
                 return Ok(JanitorDefaults {
                     backend: tool.to_owned(),
                     model: if matches!(job, Job::Proactive) && tool == proactive::DEFAULT_PROVIDER {
@@ -96,16 +101,8 @@ pub(crate) async fn for_job(
         || !stored.backend.is_empty()
         || !stored.model.is_empty();
     let preferred = super::resolve(app, tier, backend, model, effort);
-    // An explicitly selected agent adapter that manages its own sign-in
-    // still gets to answer for itself. It is never an automatic fallback.
-    if pinned
-        && matches!(job, Job::Agent)
-        && (preferred.backend == "muse" || clarp_backend::program(&preferred.backend).is_none())
-    {
-        return Ok(preferred);
-    }
     choose(job, preferred, pinned, |tool| async move {
-        crate::logins::sign_in::ready(app, &tool).await
+        crate::logins::sign_in::ready(app, &tool, pinned).await
     })
     .await
 }

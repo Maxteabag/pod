@@ -46,8 +46,8 @@ pub fn keeps(app: &App) -> bool {
 
 /// Check the local sign-in for the tool this job needs. No provider usage
 /// request is made. Keep CLI work off the async scheduler.
-pub(crate) async fn ready(app: &App, tool: &str) -> Result<(), &'static str> {
-    ready_with(&app.sign_ins, app.clock.as_ref(), &app.limits, tool).await
+pub(crate) async fn ready(app: &App, tool: &str, pinned: bool) -> Result<(), &'static str> {
+    ready_with(&app.sign_ins, app.clock.as_ref(), &app.limits, tool, pinned).await
 }
 
 pub(crate) async fn ready_with(
@@ -55,28 +55,31 @@ pub(crate) async fn ready_with(
     clock: &(dyn Clock + Send + Sync),
     limits: &Arc<crate::quota::Desk>,
     tool: &str,
+    pinned: bool,
 ) -> Result<(), &'static str> {
     let tool = clarp_backend::canonical_id(tool);
+    if pinned {
+        // A custom provider can work even when its CLI's first-party login
+        // command says signed out. Never redirect a chosen model.
+        return if clarp_backend::program(tool).is_some_and(|p| !super::installed(&p)) {
+            Err("is not installed")
+        } else {
+            Ok(())
+        };
+    }
     let program = clarp_backend::program(tool).ok_or("is unavailable")?;
     let path = clarp_child::which(&program).ok_or("is not installed")?;
     let home = crate::config::home();
     let signed = match tool {
         "claude" | "codex" => {
-            let id = tool.to_owned();
-            let limits = limits.clone();
             let now = clock.now_ms();
-            tokio::task::spawn_blocking(move || {
-                if let Some(stamp) = super::files(&home)
-                    .get(id.as_str())
-                    .and_then(|file| super::digest(file))
-                    && let Some(known) = limits.login_result(&id, stamp, now)
-                {
-                    return known;
-                }
-                crate::admin_ops::readiness::signed_in(&id, &path, &home)
-            })
-            .await
-            .map_err(|_| "sign-in could not be checked")?
+            let stamp = super::files(&home)
+                .get(tool)
+                .and_then(|file| super::digest(file));
+            if let Some(known) = stamp.and_then(|s| limits.login_result(tool, s, now)) {
+                return known.then_some(()).ok_or("needs sign-in");
+            }
+            desk.local.check(tool, path, home, stamp, now).await?
         }
         "agy-acp" => desk.agy_status.lock().await.signed_in(clock, &home).await,
         "grok" => {
@@ -92,8 +95,17 @@ pub(crate) async fn ready_with(
                 {
                     return Err("needs OpenCode 1.x");
                 }
-                // OpenCode has free models. The dedicated DeepSeek profile needs a login.
-                Ok(!deepseek || super::opencode::deepseek_ready(&home))
+                if deepseek {
+                    return Ok(super::opencode::deepseek_ready(&home));
+                }
+                let other = clarp_backend::PROGRAMS.iter().any(|(id, _, _)| {
+                    !matches!(*id, "opencode" | "deepseek")
+                        && clarp_backend::program(id)
+                            .is_some_and(|program| super::installed(&program))
+                });
+                // An unsigned OpenCode is suitable for a single-tool installation,
+                // never an implicit destination for another provider's private input.
+                Ok(!other || !super::opencode::signed_provider_ids(&home).is_empty())
             })
             .await
             .map_err(|_| "sign-in could not be checked")??
@@ -118,6 +130,7 @@ fn most_ms() -> i64 {
 /// The sign-ins of this Host's tools. Its task starts with the first thing asked of it.
 #[derive(Default)]
 pub struct Desk {
+    local: Arc<super::local_status::Cache>,
     orders: OnceLock<mpsc::UnboundedSender<Order>>,
     agy_status: tokio::sync::Mutex<super::status::AgyCache>,
     grok_status: Arc<super::status::GrokCache>,
@@ -190,6 +203,7 @@ impl Desk {
                 orders.clone(),
                 clock.clone(),
                 self.grok_status.clone(),
+                self.local.clone(),
             ));
             orders
         })
@@ -223,11 +237,18 @@ async fn own(
     orders: mpsc::UnboundedSender<Order>,
     clock: Arc<dyn Clock + Send + Sync>,
     grok_status: Arc<super::status::GrokCache>,
+    local: Arc<super::local_status::Cache>,
 ) {
     let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     let mut runs = 0_u64;
     while let Some(order) = inbox.recv().await {
         let now = clock.now_ms();
+        if matches!(
+            &order,
+            Order::Start { .. } | Order::Forget { .. } | Order::Ended { .. }
+        ) {
+            local.invalidate();
+        }
         match order {
             Order::Start {
                 tool,

@@ -500,6 +500,7 @@ pub(super) fn evaluate(
                     works.clock.as_ref(),
                     &works.limits,
                     &tool,
+                    pinned,
                 )
                 .await
             },
