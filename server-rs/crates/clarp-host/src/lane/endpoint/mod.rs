@@ -263,7 +263,7 @@ impl Endpoint {
             .connect(&Lifecycle::Inspect, bound)
             .and_then(|stream| replied::<Status>(&mut BufReader::new(stream), self.tool));
         let idle = match asked {
-            Ok(state) => state.working == Some(false) && state.claim.is_none(),
+            Ok(state) => self.is_idle(&state),
             Err(error) if gone(&error) => return self.let_go_within(until, true),
             Err(error) => return Err(error),
         };
@@ -278,6 +278,13 @@ impl Endpoint {
             Err(error) => return Err(error),
         }
         self.let_go_within(until, idle)
+    }
+
+    /// Whether a lane that says `state` may be asked to go, and be ended where it hangs on its
+    /// way out: it runs no turn and no work that would end with it. A Claude lane without a turn
+    /// says it works while the agent's background commands run; they outlive it.
+    fn is_idle(&self, state: &Status) -> bool {
+        state.claim.is_none() && (state.working == Some(false) || self.tool == Tool::Claude)
     }
 
     /// Waits until `until` for a lane on its way out to let go of its owner lock. One that has
@@ -330,7 +337,9 @@ impl Endpoint {
         // it has no scope of its own (started outside systemd), its tool's group goes first,
         // while the lane is still that group leader's parent, then the lane. Its tool also ends
         // with the lane by itself: the lane starts it with a death signal (`tool-child`).
-        let found = scope::of_process(pid);
+        // A Claude lane is always ended that second way: its scope holds the agent's background
+        // commands too, and those outlive it (#1040).
+        let found = scope::of_process(self.tool, pid);
         // The scope was read by the id: had the process ended meanwhile, the id might have
         // named a process of another lane's scope. Its handle says whether it still lives.
         if process.as_ref().is_some_and(ended) {
@@ -363,7 +372,7 @@ impl Endpoint {
                     |group| format!("its tool's process group {group}"),
                 );
                 let why = unended.map_or_else(
-                    || "it runs in no scope of its own".to_owned(),
+                    || "it has no scope that holds only it and its tool".to_owned(),
                     |unit| format!("its scope {unit} could not be ended"),
                 );
                 format!("{why}, so its process {pid} is ended, and {tool}")
@@ -510,7 +519,7 @@ impl Endpoint {
             }
         }
         let state = asked?;
-        let idle = state.working == Some(false) && state.claim.is_none();
+        let idle = self.is_idle(&state);
         // The answer to the ask to leave comes once the lane has gone (Claude's) or at once:
         // read beside the wait, which watches the lane itself.
         let (sender, answer) = std::sync::mpsc::channel();

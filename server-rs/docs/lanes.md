@@ -183,6 +183,8 @@ of them is not done.
       it runs a claim, or for Codex a turn its tool began or a goal that may continue). A lane
       that works, or does not say (an older shim), or is slow to answer, is asked to leave and
       waited for, and never ended: a busy Codex lane can take 25 s to load a long conversation.
+      A Claude lane without a turn counts as idle here even while it says `working`: that is
+      only the agent's background commands, which outlive it.
       A lane answers a retirement only once it has gone, so a lane that said it was idle and
       has neither answered nor let go by the bound is on its way out. So is one whose socket
       nobody listens on any more: a lane removes its socket as soon as it stops serving, before
@@ -196,8 +198,10 @@ of them is not done.
         --user kill --signal=SIGKILL` on it ends the lane and every process it started,
         whatever their groups, with no window in which a name means another process. The unit
         is read from the lane's process (`/proc/<pid>/cgroup`), so it is known after a Host
-        restart too; only a lane scope that is not the Host's own unit is ended;
-      - **where it has no scope** (a lane started outside systemd, as in tests): its tool's
+        restart too; only a lane scope that is not the Host's own unit is ended. **A Claude
+        lane's scope is never ended:** the agent's background commands run in it too, and they
+        outlive the lane;
+      - **a Claude lane, and where it has no scope** (started outside systemd, as in tests): its tool's
         process group, which the lane writes into its owner lock beside its own id
         (`<pid> <group>`), signalled only while that group's leader is still the lane's child,
         then the lane's process;
