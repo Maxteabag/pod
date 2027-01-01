@@ -187,8 +187,8 @@ impl State {
             "seat_id": seat.id, "room_id": room_id, "owner_user_id": seat.owner,
             "owner_display_name": self.people[&seat.owner].name, "host_id": seat.host,
             "host_managed": false, "agent_name": seat.agent, "history": seat.history,
-            "from_seq": seat.from_seq, "state": state, "created_at": seat.created_at,
-            "removed_at": null, "removed_by": null,
+            "from_seq": seat.from_seq, "from_ms": seat.from_ms, "state": state,
+            "created_at": seat.created_at, "removed_at": null, "removed_by": null,
         })
     }
 
