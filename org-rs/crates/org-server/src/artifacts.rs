@@ -14,13 +14,14 @@ use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED};
 use org_core::paging::{self, Page};
 use org_core::rooms::room_access;
-use org_core::search::Sought;
+use org_core::search::{Sought, SEARCHES};
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use org_merge::Version;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sharing::{Given, Shared, Sharing};
+use std::sync::Arc;
 
 mod change;
 mod copies;
@@ -555,10 +556,12 @@ struct ListQuery {
     limit: Option<usize>,
 }
 
-/// What somebody wants to have in a list.
-struct Wanted {
+/// A list that somebody asked for.
+struct List {
+    state: AppState,
+    session: Session,
     scope: Option<String>,
-    sought: Sought,
+    sought: Option<Sought>,
     kind: Option<String>,
     is_lean: bool,
 }
@@ -566,65 +569,131 @@ struct Wanted {
 /// Where a list goes on: when the last one before it was made, and its number in the table.
 type Place = (i64, i64);
 
-impl Wanted {
-    /// What comes after this place, as much as `page` takes, and where the list goes on after that.
-    fn read(
+/// So many bytes are read of a list, or gone through for it, before others get to the database again.
+const AT_A_TIME: usize = 1024 * 1024;
+/// What an artifact counts for at least. It is looked up in several places who may see it.
+const ROW: usize = 4 * 1024;
+
+impl List {
+    /// What the reader may do with it, if it belongs into this list.
+    fn access(
         &self,
         conn: &Connection,
         who: &Principal,
-        org_id: &str,
+        artifact: &Artifact,
+    ) -> Result<Access, ApiError> {
+        // What belongs to a room is listed for whoever asks for that room, and never among the
+        // rest: there it would be carried from one conversation into another.
+        let scope = self.scope.as_deref();
+        let wanted = match artifact.room(conn)? {
+            Some(its) => scope.and_then(|scope| scope.strip_prefix("room:")) == Some(its),
+            None => scope.is_none_or(|scope| scope == artifact.scope),
+        };
+        if !wanted || (self.kind.is_some() && self.kind != artifact.version.kind) {
+            return Ok(Access::None);
+        }
+        artifacts::seen(conn, who, &artifact.placed())
+    }
+
+    /// Hands on the rows after this place, each with its texts if there is something to look for,
+    /// for as long as `take` takes them and it is not too much at once. The answer is how far it
+    /// has come, and whether nothing comes after that.
+    fn each(
+        &self,
         mut place: Place,
-        mut page: Page<Value>,
-    ) -> Result<(Page<Value>, Place), ApiError> {
+        mut take: impl FnMut(Place, Value, [String; 3]) -> Result<bool, ApiError>,
+    ) -> Result<(Place, bool), ApiError> {
         let scope = self.scope.as_deref();
         let room = scope.and_then(|scope| scope.strip_prefix("room:"));
-        if let Some(room) = room {
-            room_access(conn, who, room)?;
-        }
-        // What may be large is only read where it is of use.
-        let is_search = !self.sought.is_empty();
-        let content = if is_search { "a.content" } else { "''" };
-        let payload = if self.is_lean {
-            "NULL"
-        } else {
-            "a.payload_json"
+        let payload = match self.is_lean {
+            true => "NULL",
+            false => "a.payload_json",
         };
         // When an artifact was made never changes, and so none moves from one page to another.
         let sql = format!(
-            "SELECT {}, a.rowid AS number FROM artifacts a
+            "SELECT {}, a.rowid AS number, coalesce(octet_length({payload}), 0) AS length
+             FROM artifacts a
              WHERE a.created_at <= ?1 AND (a.created_at < ?1 OR a.rowid < ?2) {NEWEST_FIRST}",
-            columns_with("a", content, payload)
+            columns_with("a", "''", payload)
         );
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let mut rows = stmt.query(params![place.0, place.1])?;
-        while let Some(row) = rows.next()? {
-            let artifact = Artifact::from_row(row)?;
-            // What belongs to a room is listed for whoever asks for that room, and never among
-            // the rest: there it would be carried from one conversation into another.
-            let wanted = match artifact.room(conn)? {
-                Some(its) => room == Some(its),
-                None => scope.is_none_or(|scope| scope == artifact.scope),
-            };
-            let version = &artifact.version;
-            if !wanted || (self.kind.is_some() && self.kind != version.kind) {
-                continue;
+        self.session.read(&self.state.db, |conn, who| {
+            if let Some(room) = room {
+                room_access(conn, &who, room)?;
             }
-            let access = artifacts::seen(conn, who, &artifact.placed())?;
-            if access == Access::None {
-                continue;
-            }
-            if is_search {
-                let text = [&*version.title, &version.summary, &version.content].join("\n");
-                if !self.sought.is_in(&text) {
-                    continue;
+            let mut text = conn.prepare_cached("SELECT content FROM artifacts WHERE rowid = ?1")?;
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let mut rows = stmt.query(params![place.0, place.1])?;
+            let mut read = 0;
+            while let Some(row) = rows.next()? {
+                if read >= AT_A_TIME {
+                    return Ok((place, false));
                 }
+                read += ROW + row.get::<_, usize>("length")?;
+                let artifact = Artifact::from_row(row)?;
+                let its = (artifact.created_at, row.get("number")?);
+                let access = self.access(conn, &who, &artifact)?;
+                if access > Access::None {
+                    let shared = Sharing::of(conn, &who, &artifact, access)?;
+                    let row = artifact.row(&self.state.org_id, &shared, self.is_lean);
+                    // It may be large, and is only read where it is of use.
+                    let content = match self.sought {
+                        Some(_) => text.query_row([its.1], |row| row.get(0))?,
+                        None => String::new(),
+                    };
+                    let Version { title, summary, .. } = artifact.version;
+                    let texts = [title, summary, content];
+                    read += texts.iter().map(String::len).sum::<usize>();
+                    if !take(its, row, texts)? {
+                        return Ok((place, false));
+                    }
+                }
+                place = its;
             }
-            let shared = Sharing::of(conn, who, &artifact, access)?;
-            let after = (artifact.created_at, row.get("number")?);
-            if !page.take(artifact.row(org_id, &shared, self.is_lean))? {
-                break;
+            Ok((place, true))
+        })
+    }
+
+    /// Adds to the page what comes next. The answer is how far it has come with that, and whether
+    /// nothing comes after it.
+    fn step(
+        &self,
+        mut place: Place,
+        mut page: Page<Value>,
+    ) -> Result<(Page<Value>, Place, bool), ApiError> {
+        let Some(sought) = &self.sought else {
+            let (place, is_over) = self.each(place, |_, row, _| page.take(row))?;
+            return Ok((page, place, is_over));
+        };
+        let mut read = Vec::new();
+        let (end, is_over) = self.each(place, |its, row, texts| {
+            read.push((its, row, texts));
+            Ok(true)
+        })?;
+        // Others have the database while the texts are gone through.
+        for (its, row, texts) in read {
+            if sought.is_in(&texts) && !page.take(row)? {
+                return Ok((page, place, false));
             }
-            place = after;
+            place = its;
+        }
+        Ok((page, end, is_over))
+    }
+
+    /// The next of it, as much as `page` takes, and where it goes on after that.
+    async fn part(
+        self: &Arc<Self>,
+        mut place: Place,
+        mut page: Page<Value>,
+    ) -> Result<(Page<Value>, Place), ApiError> {
+        let mut is_over = false;
+        while !is_over && !page.has_more {
+            let list = Arc::clone(self);
+            let step = move || list.step(place, page);
+            (page, place, is_over) = match self.sought {
+                Some(_) => SEARCHES.run(step).await??,
+                None => step()?,
+            };
+            tokio::task::yield_now().await;
         }
         Ok((page, place))
     }
@@ -639,36 +708,37 @@ async fn list_artifacts(
         let field = field.map(|text| text.trim().to_string());
         field.filter(|text| !text.is_empty())
     };
-    let wanted = Wanted {
-        scope: given(query.scope),
-        sought: Sought::new(&query.q.unwrap_or_default()),
-        kind: given(query.kind),
-        is_lean: is_lean(query.payload.as_deref())?,
-    };
+    let is_lean = is_lean(query.payload.as_deref())?;
     let before = query.before.as_deref();
     let before = before.map(|mark| paging::place::<(i64, String)>(mark, "before"));
     let before = before.transpose()?;
     // Whoever does not ask for a part of it gets all of it.
     let is_paged = before.is_some() || query.limit.is_some();
-    let (page, place) = session.read(&state.db, |conn, who| {
-        let from = match &before {
-            // The one that the page before ended with may be gone. Then those of its moment come
-            // once more, for it is not known which of them were there before it.
-            Some((moment, last)) => {
-                let number = conn
-                    .prepare_cached("SELECT rowid FROM artifacts WHERE id = ?1")?
-                    .query_row([last], |row| row.get(0))
-                    .optional()?;
-                (*moment, number.unwrap_or(i64::MAX))
-            }
-            None => (i64::MAX, i64::MAX),
+    let place = session.read(&state.db, |conn, _| {
+        let Some((moment, last)) = before else {
+            return Ok((i64::MAX, i64::MAX));
         };
-        let page = match is_paged {
-            true => Page::new(query.limit.unwrap_or(PAGE).clamp(1, PAGE)),
-            false => Page::piece(),
-        };
-        wanted.read(conn, &who, &state.org_id, from, page)
+        // The one that the page before ended with may be gone. Then those of its moment come once
+        // more, for it is not known which of them were there before it.
+        let number = conn
+            .prepare_cached("SELECT rowid FROM artifacts WHERE id = ?1")?
+            .query_row([last], |row| row.get(0))
+            .optional()?;
+        Ok((moment, number.unwrap_or(i64::MAX)))
     })?;
+    let list = Arc::new(List {
+        state,
+        session,
+        scope: given(query.scope),
+        sought: Sought::read(query.q.unwrap_or_default()).await?,
+        kind: given(query.kind),
+        is_lean,
+    });
+    let page = match is_paged {
+        true => Page::new(query.limit.unwrap_or(PAGE).clamp(1, PAGE)),
+        false => Page::piece(),
+    };
+    let (page, place) = list.part(place, page).await?;
     if is_paged {
         let last = page.rows.last().filter(|_| page.has_more);
         let next = last.map(|row| paging::mark(&[&row["created_at"], &row["id"]]));
@@ -684,9 +754,7 @@ async fn list_artifacts(
         answer.text(r#"{"artifacts":["#);
         while page.has_more {
             answer.rows(page.rows).await?;
-            (page, place) = session.read(&state.db, |conn, who| {
-                wanted.read(conn, &who, &state.org_id, place, Page::piece())
-            })?;
+            (page, place) = list.part(place, Page::piece()).await?;
         }
         answer.rows(page.rows).await?;
         answer.text("]}");

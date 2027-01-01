@@ -157,11 +157,11 @@ impl Profile {
     }
 }
 
-/// The active members after `after`, a name and an ID, who have this in their name. Guests are not
-/// among them.
+/// The active members after `after`, a name and an ID, and of those who have this in their name if
+/// there is something. Guests are not among them.
 pub fn page(
     conn: &Connection,
-    sought: &Sought,
+    sought: Option<&Sought>,
     after: Option<&(String, String)>,
     limit: usize,
 ) -> Result<Vec<Profile>, ApiError> {
@@ -178,7 +178,7 @@ pub fn page(
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let profile = Profile::from_row(row)?;
-        if sought.is_in(&profile.display_name) {
+        if sought.is_none_or(|sought| sought.is_in(&[&profile.display_name])) {
             found.push(profile);
         }
         if found.len() == limit {

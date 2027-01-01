@@ -195,15 +195,20 @@ async fn list(
     let limit = query.limit.unwrap_or(PAGE).clamp(1, PAGE);
     let after = query.after.as_deref();
     let after = after.map(|mark| paging::place(mark, "after")).transpose()?;
-    let sought = Sought::new(query.q.as_deref().unwrap_or_default());
-    let mut members = session.read(&state.db, |conn, principal| {
-        if principal.is_external_guest() {
+    let check = |who: &Principal| {
+        if who.is_external_guest() {
             return Err(ApiError::forbidden(
                 "guest_forbidden",
                 "external guests cannot list the members",
             ));
         }
-        people::page(conn, &sought, after.as_ref(), limit + 1)
+        Ok(())
+    };
+    session.read(&state.db, |_, who| check(&who))?;
+    let sought = Sought::read(query.q.unwrap_or_default()).await?;
+    let mut members = session.read(&state.db, |conn, who| {
+        check(&who)?;
+        people::page(conn, sought.as_ref(), after.as_ref(), limit + 1)
     })?;
     let more = members.len() > limit;
     members.truncate(limit);

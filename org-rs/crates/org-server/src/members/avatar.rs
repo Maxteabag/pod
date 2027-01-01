@@ -9,55 +9,15 @@ use axum::response::Response;
 use axum::routing::{get, put};
 use axum::Router;
 use futures_util::StreamExt;
+use org_core::aside::Aside;
 use org_core::auth::Session;
 use org_core::media::Received;
 use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde_json::json;
-use std::io;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::mpsc::{channel, Sender};
-use std::sync::{Mutex, PoisonError};
-use std::thread;
-use tokio::sync::oneshot;
 
-type Work = Box<dyn FnOnce() + Send>;
-
-/// Takes the pictures apart, one after the other. One may need a quarter of a gigabyte for that
-/// moment, and a small machine has one gigabyte for everything. They all have the same thread, for
-/// what a picture gives back may be kept for the thread that had it.
-static WORKER: Mutex<Option<Sender<Work>>> = Mutex::new(None);
-
-fn worker() -> io::Result<Sender<Work>> {
-    let mut worker = WORKER.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(worker) = &*worker {
-        return Ok(worker.clone());
-    }
-    let (sender, work) = channel::<Work>();
-    let all = move || {
-        for one in work {
-            // Whatever is wrong with one picture, the next one has its turn.
-            let _ = catch_unwind(AssertUnwindSafe(one));
-        }
-    };
-    thread::Builder::new().name("pictures".into()).spawn(all)?;
-    Ok(worker.insert(sender).clone())
-}
-
-/// The picture that the others see, made of this file when it is its turn.
-async fn portrait(file: Received) -> Result<Vec<u8>, ApiError> {
-    let (answer, answered) = oneshot::channel();
-    let work = move || {
-        // Nothing is begun for somebody who has gone.
-        if !answer.is_closed() {
-            let file = file.read().map_err(ApiError::from);
-            let _ = answer.send(file.and_then(|file| picture::portrait(&file)));
-        }
-    };
-    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
-    worker()?.send(Box::new(work)).map_err(|err| failed(&err))?;
-    answered.await.map_err(|err| failed(&err))?
-}
+/// To be taken apart, a picture may need a quarter of a gigabyte for that moment.
+static PICTURES: Aside = Aside::new("pictures");
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -129,7 +89,8 @@ async fn set(
     // all there.
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&state, &headers, body).await?;
-    let jpeg = portrait(file).await?;
+    let work = move || picture::portrait(&file.read()?);
+    let jpeg = PICTURES.run(work).await??;
     let mut upload = state.media.receive(Some(jpeg.len() as u64))?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;

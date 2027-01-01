@@ -1,5 +1,6 @@
 pub mod acts;
 pub mod artifacts;
+pub mod aside;
 pub mod audit;
 pub mod auth;
 pub mod calls;
