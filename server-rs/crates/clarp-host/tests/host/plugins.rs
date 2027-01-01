@@ -195,7 +195,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         .unwrap()["agent_id"];
     assert_eq!(
         host.ask(
-            "PATCH",
+            "PUT",
             "/proactive-settings",
             Some(&json!({"quiet_hours_start":0,"quiet_hours_end":0}))
         )
