@@ -256,6 +256,14 @@ impl Commands {
         let session = std::fs::read_to_string(&named).unwrap().parse().unwrap();
         self.sessions.borrow_mut().push(session);
         let output = std::fs::read_to_string(self.file(&format!("out-{tool}"))).unwrap();
+        self.says_it_started(tool, command, &output);
+        world.runs(&[tool]);
+        session
+    }
+
+    /// What a Claude Code writes of a command it started.
+    fn says_it_started(&self, tool: &str, command: &str, output: &str) {
+        let world = &self.world;
         let at = clarp_host::wire::iso(now_ms() + 1);
         world.append(&[
             json!({"type":"assistant","timestamp":at,"sessionId":world.native,"message":{
@@ -270,8 +278,37 @@ impl Commands {
         wait_for("the Host to find the command", || {
             world.job(tool)["can_cancel"] == true
         });
-        world.runs(&[tool]);
-        session
+    }
+
+    /// The same by a Claude Code that is none of the Host's: the user went on with the
+    /// conversation in a terminal of their own.
+    fn the_user_starts(&self, tool: &str) -> std::process::Child {
+        let tasks = self.output.join("tasks");
+        std::fs::create_dir_all(&tasks).unwrap();
+        let output = tasks.join(format!("{tool}-task.output"));
+        let file = std::fs::File::create(&output).unwrap();
+        let child = sealed_command(&self.world.place.root, "setsid")
+            .args(["bash", "-c", "exec sleep 615"])
+            .env("CLAUDE_CODE_SESSION_ID", &self.world.native)
+            .stdin(std::process::Stdio::null())
+            .stdout(file.try_clone().unwrap())
+            .stderr(file)
+            .spawn()
+            .unwrap();
+        self.sessions.borrow_mut().push(child.id());
+        self.says_it_started(tool, LONG, output.to_str().unwrap());
+        child
+    }
+
+    fn archived(&self) {
+        let away = json!({"session": SESSION, "archived": true});
+        self.world.host.post("/agent-archive", away);
+    }
+
+    fn stop_on_job(&self, tool: &str) {
+        let id = self.world.job(tool)["job_id"].as_str().unwrap().to_owned();
+        let path = format!("/background-jobs/{id}");
+        assert_eq!(self.world.host.ask("DELETE", &path, None).0, 200);
     }
 
     /// Looks until nothing of the command is left and its job says so: never the job first.
@@ -499,4 +536,95 @@ fn commands_end_when_the_agent_is_archived() {
         let away = json!({"session": SESSION, "archived": true});
         world.host.post("/agent-archive", away);
     });
+}
+
+/// Archiving ends what the agent's own processes started. What the user started in a terminal of
+/// their own, in the same conversation, goes on, until the user asks for the end of just that.
+#[test]
+fn what_the_users_own_claude_code_started_outlives_an_archived_agent() {
+    let this = Commands::new("end-not-theirs");
+    let of_agent = this.starts("linde", LONG);
+    this.world.released("two");
+    let mut child = this.the_user_starts("own");
+    let own = child.id();
+    this.archived();
+    let job = this.goes("linde", of_agent);
+    assert_eq!(job["terminal_reason"], "provider_ended_with_agent", "{job}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!of_session(own).is_empty(), "the user's own was ended");
+    let job = this.world.job("own");
+    assert!(job["terminal_at"].is_null(), "{job}");
+    assert!(job["metadata"]["ended_by"].is_null(), "{job}");
+    this.stop_on_job("own");
+    let job = this.goes("own", own);
+    assert_eq!(job["terminal_reason"], "provider_ended_by_user", "{job}");
+    let _ = child.wait();
+}
+
+/// The agent's process goes, and with it nothing of the user's: the agent is told nothing of that.
+#[test]
+fn the_agent_is_told_nothing_of_what_the_users_own_claude_code_started() {
+    let this = Commands::new("follow-not-theirs");
+    this.world.released("two");
+    let mut child = this.the_user_starts("own");
+    let lane = this.world.lane();
+    claude_code_dies(&lane);
+    lane_gone(&lane);
+    std::thread::sleep(Duration::from_secs(3));
+    let job = this.world.job("own");
+    assert!(job["terminal_at"].is_null(), "{job}");
+    assert!(job["metadata"]["followed"].is_null(), "{job}");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    this.goes("own", child.id());
+    this.whole_turn("after");
+    assert_eq!(this.told_of("own-task.output"), Vec::<String>::new());
+}
+
+/// A command ends while a terminal is open, so that nobody is woken, and the Host goes before the
+/// terminal does: the next Host wakes the agent.
+#[test]
+fn an_end_that_is_owed_is_told_by_the_next_host() {
+    let mut this = Commands::new("follow-owed");
+    let end = this.file("end-short");
+    let script = format!("until [ -e {} ]; do sleep 0.2; done", end.display());
+    let of_it = this.starts("kolibri", &script);
+    this.world.released("two");
+    logged_in(&this.world.place, "r2", "b");
+    this.whole_turn("after");
+    assert_eq!(this.told_of("kolibri").len(), 1);
+    let terminal = socket_at(&this.world.host, "", &format!("/terminal/{SESSION}")).unwrap();
+    lane_gone(&this.world.lane());
+    std::fs::write(&end, "").unwrap();
+    this.goes("kolibri", of_it);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(this.told_of("kolibri").len(), 1, "a terminal is open");
+    host_dies(&mut this.world);
+    drop(terminal);
+    this.world.host = started(&this.world.place);
+    wait_for("the agent to be woken", || {
+        this.told_of("kolibri").len() == 2
+    });
+    this.whole_turn("last");
+    assert_eq!(this.told_of("kolibri").len(), 2);
+}
+
+/// The Host goes before it has killed a command that ignores SIGTERM: the next Host does it, also
+/// for an agent that is put away and that nobody opens.
+#[test]
+fn an_archived_agents_command_ends_though_the_host_restarts() {
+    let mut this = Commands::new("end-restart");
+    let deaf = "trap '' TERM INT HUP; while true; do sleep 1; done";
+    let of_it = this.starts("eiche", deaf);
+    this.world.released("two");
+    this.archived();
+    wait_for("it to be asked to end", || {
+        this.world.job("eiche")["progress_text"] == "Asked to end"
+    });
+    host_dies(&mut this.world);
+    assert!(!of_session(of_it).is_empty(), "it ended too soon");
+    this.world.host = started(&this.world.place);
+    wait_for("the command to end", || of_session(of_it).is_empty());
+    let job = this.goes("eiche", of_it);
+    assert_eq!(job["terminal_reason"], "provider_ended_with_agent", "{job}");
 }

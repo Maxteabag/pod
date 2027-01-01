@@ -261,6 +261,11 @@ pub fn watch_lane_pressure(app: &edge::App) {
     }
 }
 
+/// Ends the background commands that the Host before this one was still ending when it went.
+pub fn end_noted_commands(run: &std::path::Path) {
+    followed::end_noted(run);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

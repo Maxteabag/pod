@@ -82,6 +82,10 @@ pub struct Place {
     pub boot: String,
     /// The file Claude Code has the command write to.
     pub output: String,
+    /// A process that the Host started for the agent started it. One of the same conversation that
+    /// is not is the user's, who went on with it in a terminal of their own.
+    #[serde(default)]
+    pub ours: bool,
 }
 /// What a look at a command found.
 #[derive(Clone, Debug, PartialEq, Eq)]

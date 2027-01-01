@@ -200,7 +200,8 @@ the output. If Claude Code says such a command "was stopped" and Pod says it run
 not start it again. `provider_task_not_followed` means Pod could not find it for certain: it may
 still run. No wake comes for a command that someone ended (your next turn says who), or while your
 queue is paused.
-Archiving, deleting or moving you to another computer ends your commands, and on a Mac so does
+Archiving, deleting or moving you to another computer ends your commands (not those the user's own
+Claude Code started in the same conversation), and on a Mac so does
 every change of the process: work that must survive those belongs in
 a durable Pod job. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by

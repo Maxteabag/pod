@@ -31,8 +31,9 @@ const TOLD_LINES: usize = 12;
 const TOLD_CHARS: usize = 1_200;
 
 /// Looks at the commands the visit names, and at those whose receipt it read. Where the
-/// processes cannot be read, nothing is said of any.
-pub(crate) fn look(visit: &mut Visit) {
+/// processes cannot be read, nothing is said of any. A process whose environment has one of
+/// `marks` was started for the agent by the Host.
+pub(crate) fn look(visit: &mut Visit, marks: &[String]) {
     for seen in &visit.actions {
         if let Event::Receipt { task, .. } = &seen.event {
             visit.tasks.entry(task.clone()).or_insert(None);
@@ -57,7 +58,7 @@ pub(crate) fn look(visit: &mut Visit) {
     for (task, place) in &visit.tasks {
         let look = match place {
             Some(place) => processes.still(task, place),
-            None => Some(processes.find(task).map_or(Look::Lost, Look::Runs)),
+            None => Some(processes.find(task, marks).map_or(Look::Lost, Look::Runs)),
         };
         if let Some(look) = look {
             visit.looks.insert(task.clone(), look);
@@ -66,8 +67,8 @@ pub(crate) fn look(visit: &mut Visit) {
 }
 
 /// Where the command of `task` runs now, where it was not looked at before.
-pub(crate) fn find(native: &str, task: &str) -> Option<Place> {
-    Processes::read(Path::new("/proc"), native)?.find(task)
+pub(crate) fn find(native: &str, task: &str, marks: &[String]) -> Option<Place> {
+    Processes::read(Path::new("/proc"), native)?.find(task, marks)
 }
 
 /// Whether the command runs.
@@ -135,6 +136,67 @@ pub(crate) fn end(native: &str, task: &str, place: &Place) -> bool {
     false
 }
 
+/// A command that is being ended. It is noted in the Host's run directory until that is done, so
+/// that one deaf to SIGTERM is ended even if the Host goes before it is killed: its agent may be
+/// put away or deleted, and nobody would look at it again.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct Ending {
+    pub native: String,
+    pub task: String,
+    pub place: Place,
+}
+
+const NOTED: &str = "command-ending-";
+
+impl Ending {
+    /// The file it is noted in. `None`: it could not be written, and the command is ended all
+    /// the same.
+    pub(crate) fn note(&self, run: &Path) -> Option<PathBuf> {
+        let file = run.join(format!("{NOTED}{}.json", self.place.session));
+        let write = || -> std::io::Result<()> {
+            let out = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&file)?;
+            serde_json::to_writer(out, self).map_err(std::io::Error::other)
+        };
+        match write() {
+            Ok(()) => Some(file),
+            Err(error) => {
+                eprintln!("claudeCommandEndNoteFail: {error}");
+                None
+            }
+        }
+    }
+}
+
+/// Goes on ending what the Host before this one had noted. What a note says is checked against
+/// the processes before each signal, as at any ending.
+pub(crate) fn end_noted(run: &Path) {
+    for entry in std::fs::read_dir(run).into_iter().flatten().flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(NOTED) {
+            continue;
+        }
+        let file = entry.path();
+        let read = std::fs::read(&file).ok();
+        let noted = read.and_then(|bytes| serde_json::from_slice::<Ending>(&bytes).ok());
+        let ending = move || {
+            if let Some(one) = noted
+                && !end(&one.native, &one.task, &one.place)
+            {
+                eprintln!("claudeCommandEndFail: task {} still runs", one.task);
+            }
+            let _ = std::fs::remove_file(file);
+        };
+        let thread = std::thread::Builder::new().name("claude-command-end".into());
+        if let Err(error) = thread.spawn(ending) {
+            eprintln!("claudeCommandEndFail: {error}");
+        }
+    }
+}
+
 /// The processes there are, for the commands of one conversation.
 struct Processes {
     proc: PathBuf,
@@ -157,7 +219,7 @@ impl Processes {
     /// Where the command of `task` runs: the session of the first process that writes to its
     /// file. A session led by a process that is none of the command's, as that of Claude Code
     /// itself is, is not the command's own.
-    fn find(&self, task: &str) -> Option<Place> {
+    fn find(&self, task: &str, marks: &[String]) -> Option<Place> {
         let (first, output) = self
             .all
             .iter()
@@ -180,6 +242,10 @@ impl Processes {
             start: leader.map(|leader| leader.start),
             boot: self.boot.clone(),
             output,
+            ours: self
+                .all
+                .iter()
+                .any(|one| one.alive && one.session == first.session && self.says(one, marks)),
         })
     }
 
@@ -268,12 +334,19 @@ impl Processes {
     /// Whether the process was started by a command of this conversation: Claude Code names the
     /// conversation in the environment of each.
     fn of_conversation(&self, process: &Process) -> bool {
-        let named = format!("CLAUDE_CODE_SESSION_ID={}", self.native);
+        self.says(
+            process,
+            &[format!("CLAUDE_CODE_SESSION_ID={}", self.native)],
+        )
+    }
+
+    /// Whether the environment of the process has one of these.
+    fn says(&self, process: &Process, any: &[String]) -> bool {
         let of = self.proc.join(process.pid.to_string()).join("environ");
         std::fs::read(of).is_ok_and(|environment| {
             environment
                 .split(|byte| *byte == 0)
-                .any(|one| one == named.as_bytes())
+                .any(|one| any.iter().any(|named| one == named.as_bytes()))
         })
     }
 }
@@ -367,7 +440,7 @@ mod tests {
             loop {
                 let found = Processes::read(Path::new("/proc"), &self.native)
                     .unwrap()
-                    .find("task");
+                    .find("task", &[]);
                 if let Some(place) = found.filter(|place| {
                     place.session.to_string() == self.child.id().to_string()
                         && place.output.starts_with(self.root.to_str().unwrap())
@@ -383,7 +456,7 @@ mod tests {
             let session = clarp_kernel::provider_tasks::Session::default();
             let mut visit = session.visit(self.native.clone());
             visit.tasks.insert("task".into(), Some(place.clone()));
-            look(&mut visit);
+            look(&mut visit, &[]);
             visit.looks.remove("task").unwrap()
         }
 
@@ -454,6 +527,45 @@ mod tests {
             !end(&command.native, "task", &taken),
             "nothing of it is ours to end"
         );
+    }
+
+    #[test]
+    fn a_command_is_the_agents_own_where_a_process_of_the_host_started_it() {
+        let command = Started::new("own", "MADE_UP_MARK=one exec sleep 30");
+        let place = command.place();
+        assert!(!place.ours);
+        let marks = |said: &str| vec!["ELSE=1".to_owned(), format!("MADE_UP_MARK={said}")];
+        let ours = |said: &str| find(&command.native, "task", &marks(said)).unwrap().ours;
+        let until = Instant::now() + Duration::from_secs(10);
+        while !ours("one") && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(ours("one") && !ours("on") && !ours("other"));
+    }
+
+    #[test]
+    fn what_was_being_ended_when_the_host_went_is_ended_by_the_next_one() {
+        let script = "trap '' TERM; touch ready; while true; do sleep 0.1; done";
+        let command = Started::new("noted", script);
+        let place = command.place();
+        let until = Instant::now() + Duration::from_secs(10);
+        while !command.root.join("ready").exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ending = Ending {
+            native: command.native.clone(),
+            task: "task".into(),
+            place: place.clone(),
+        };
+        let noted = ending.note(&command.root).unwrap();
+        std::fs::write(command.root.join(format!("{NOTED}broken.json")), "{").unwrap();
+        end_noted(&command.root);
+        let until = Instant::now() + ASKED_TO_END + Duration::from_secs(10);
+        while noted.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!noted.exists());
+        assert!(matches!(command.looked(&place), Look::Ended(_)));
     }
 
     #[test]

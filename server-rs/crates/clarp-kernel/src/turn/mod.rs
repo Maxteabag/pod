@@ -132,7 +132,8 @@ pub const COMMAND_WAKE_PREFIX: &str = "command-wake-";
 /// files under origin `automation` with the id `u-` and the wake's own id (before this rule
 /// too, and on the other Host), is [`GOAL_WAKE`], an afterthought's [`AFTERTHOUGHT_WAKE`], a
 /// note about an organization [`ORG_NOTE`], and a command's [`COMMAND_WAKE`]; any other message is
-/// its origin's ([`automation_kind`]). A person's message is never one of these, whatever id it was sent under.
+/// its origin's ([`automation_kind`]). A person's message is never one of these, whatever id it was
+/// sent under.
 pub fn message_automation_kind<'a>(origin: &'a str, id: &str) -> &'a str {
     let wake = id.strip_prefix("u-").filter(|_| origin == "automation");
     match wake {

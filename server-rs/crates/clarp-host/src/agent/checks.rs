@@ -8,12 +8,16 @@ impl Worker {
     /// When the agent's goals are to be looked at next: when the first comes due that was not
     /// due at the last look, and not while a Stop keeps them quiet. A goal that was due then and
     /// woke nobody (its owner works, or has another conversation now) waits for something to
-    /// change, and does not keep the others from their time.
+    /// change, and does not keep the others from their time. An end the agent is owed is due at
+    /// once, so a Host that starts looks at one the Host before it could not tell.
     pub(super) fn goals_due_at(&self) -> Option<i64> {
         let actor = self.actor.as_ref().filter(|a| a.moved().is_none())?;
         let status = actor.status();
         let quiet = quiet_until(status.paused, status.last.as_ref());
-        let ended = actor.owes_an_end().filter(|_| !status.paused).and(quiet);
+        let ended = actor
+            .owes_an_end()
+            .filter(|_| !status.paused)
+            .map(|_| quiet.unwrap_or(0));
         actor
             .goals()
             .dues()

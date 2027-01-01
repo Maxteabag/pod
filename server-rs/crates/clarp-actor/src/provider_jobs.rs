@@ -327,8 +327,10 @@ impl Actor {
             // Claude Code has nothing more to say of one that outlived its stop.
             let left = exited || next.followed.get(&id).is_some_and(|one| one.stopped);
             if let Some(Look::Runs(place)) = look {
-                next.follow(&id, place, exited);
-                let seen = if exited {
+                // What the user's own Claude Code started was not left by the process that went.
+                let alone = exited && place.ours;
+                next.follow(&id, place, alone);
+                let seen = if alone {
                     Observation::Alone
                 } else {
                     Observation::Found
@@ -346,10 +348,11 @@ impl Actor {
             if left && look.is_none() && visit.tasks.contains_key(task) {
                 continue;
             }
-            let mut outlived = false;
+            let followed = next.followed.get(&id);
+            let mut outlived = followed.is_some_and(|one| !one.place.ours);
             if left && let Some(gone @ (Look::Ended(_) | Look::Lost)) = look {
                 let by = serde_json::from_value(job.metadata["ended_by"].clone()).ok();
-                outlived = next.end(&id, gone, by);
+                outlived |= next.end(&id, gone, by);
             }
             // One that ended before its receipt was written cannot be found by its task.
             if left && (look == Some(&Look::Lost) || task.is_empty()) {
@@ -542,13 +545,16 @@ impl Actor {
         };
         self.commit_provider(entry, now)
     }
-    /// The commands of the conversation `native` that the process which started them still had
+    /// The commands of the conversation `native` that a process of the Host started and still had
     /// when they were last looked at: job, task, and where each runs.
     pub fn provider_held(&self, native: &str) -> Vec<(String, String, Place)> {
         let Some(session) = self.provider_sessions.get(native) else {
             return Vec::new();
         };
-        let held = session.followed.iter().filter(|(_, one)| !one.alone);
+        let held = session
+            .followed
+            .iter()
+            .filter(|(_, one)| one.place.ours && !one.alone);
         held.filter_map(|(id, one)| {
             let (_, task) = self.provider_command(id)?;
             Some((id.clone(), task, one.place.clone()))

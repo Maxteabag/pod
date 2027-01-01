@@ -756,8 +756,14 @@ id in its environment (measured with 2.1.321 and 2.1.358).
   on (measured): so it is not used where something detached hangs on the command, and a job that
   Claude Code says was stopped ends only when the command is gone. The leader's start and the boot are
   read again right before each signal; without a leader only processes that prove to be the
-  command's are signalled. Archiving, deleting and moving the agent end its commands the same way.
-  What a command detached into a session of its own is left alone.
+  command's are signalled. A command that is being ended is noted in the run directory until it is
+  gone, and a Host that starts goes on with what it finds noted there.
+- Archiving, deleting and moving the agent end its commands the same way: those that a process of
+  the Host started, which has the agent's `CLARP_PROVIDER_TURN_FILE` or `CLARP_SESSION` in its
+  environment (`Place::ours`). One that the user's own Claude Code started, in a terminal outside Pod
+  on the same conversation, is the user's: only a Stop on its job ends it, and the agent is neither
+  told of it nor woken for it.
+- What a command detached into a session of its own is left alone.
 - macOS has no `/proc`: nothing is followed there. The lane asks Claude Code with SIGTERM to end
   its commands before it goes, and after a crash the job says "can't be followed".
 

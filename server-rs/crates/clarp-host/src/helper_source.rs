@@ -241,6 +241,7 @@ impl HelperSource {
         let mut request = ProviderRead {
             helpers: true,
             parent: imported,
+            marks: Vec::new(),
             visit: Visit {
                 cursor: Cursor {
                     device: dev,
@@ -404,6 +405,8 @@ impl ProviderReader {
 }
 pub(crate) struct ProviderRead {
     pub visit: Visit,
+    /// What the environment of the agent's own processes says, for [`crate::followed::look`].
+    pub marks: Vec<String>,
 
     pub helpers: bool,
     pub parent: bool,
@@ -423,7 +426,7 @@ impl HelperSource {
         now: i64,
     ) -> io::Result<bool> {
         let changed = self.read_transcript(root, cwd, request, now)?;
-        crate::followed::look(&mut request.visit);
+        crate::followed::look(&mut request.visit, &request.marks);
         Ok(changed)
     }
 

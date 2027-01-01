@@ -161,6 +161,7 @@ impl Worker {
             helpers,
             parent: helpers && (self.helper_rows.has_imported || missed.is_some()),
             visit,
+            marks: self.setup.process_marks(),
         };
         let generation = self.helper_generation;
         let tx = self.tx.clone();
@@ -218,6 +219,7 @@ impl Worker {
             helpers: false,
             parent: false,
             visit: actor.provider_visit(&native),
+            marks: self.setup.process_marks(),
         };
         let cwd = if binding.cwd.is_empty() {
             self.setup.record.cwd.clone()
@@ -384,6 +386,7 @@ impl Worker {
                         helpers: false,
                         parent: false,
                         visit: actor.provider_visit(&session),
+                        marks: self.setup.process_marks(),
                     };
                     source
                         .read_visit(&root, &self.setup.record.cwd, &mut read, now)

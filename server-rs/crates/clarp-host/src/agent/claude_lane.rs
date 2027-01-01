@@ -135,6 +135,21 @@ impl Setup {
         Lane::of(&self.profile.run_dir, &self.record.agent_id)
     }
 
+    /// What says in its environment that a process was started for this agent by the Host: a
+    /// lane names the file of its turn, and a turn's own process its session. The user's own
+    /// Claude Code has neither, and a terminal of the agent gets neither.
+    pub(super) fn process_marks(&self) -> Vec<String> {
+        let (run, agent) = (&self.profile.run_dir, &self.record.agent_id);
+        vec![
+            format!(
+                "{}={}",
+                crate::lane::TURN_FILE_ENV,
+                crate::lane::turn_file(run, agent).display()
+            ),
+            format!("CLARP_SESSION={}", self.record.session),
+        ]
+    }
+
     /// Whether the process that owns the background tasks of the conversation `native` has
     /// ended: that of a turn with its turn, a lane's when the lane has gone.
     pub(super) fn provider_owner_ended(&self, actor: &Actor, native: &str) -> bool {
@@ -173,7 +188,8 @@ impl Worker {
     /// Ends the background command of job `id`, for whoever asks: by Claude Code where it runs
     /// it, which then asks nothing of its model, else by its processes, also where Claude Code
     /// would end what the command detached with it. The job stays as it is until nothing of the
-    /// command is left. False: no command of that job is found here.
+    /// command is left. False: no command of that job is found here, or the agent leaves and the
+    /// user's own Claude Code started it, which is none of its.
     pub(super) fn end_command(&mut self, id: &str, by: EndedBy) -> Result<bool, ActorError> {
         let now = self.now_ms();
         let lane = self.claude_lane();
@@ -185,21 +201,38 @@ impl Worker {
         };
         let Some(place) = actor
             .provider_place(&native, id)
-            .or_else(|| crate::followed::find(&native, &task))
+            .or_else(|| crate::followed::find(&native, &task, &self.setup.process_marks()))
         else {
             return Ok(false);
         };
+        if by == EndedBy::Leaving && !place.ours {
+            return Ok(false);
+        }
         let revisions = &self.setup.revisions;
         let out = actor.provider_ending(id, by, now, || revisions.next(now))?;
         self.after(out);
         let (tx, session) = (self.tx.clone(), self.setup.record.session.clone());
+        let ending = crate::followed::Ending {
+            native,
+            task,
+            place,
+        };
+        let noted = ending.note(&self.setup.profile.run_dir);
         let ending = move || {
+            let crate::followed::Ending {
+                native,
+                task,
+                place,
+            } = ending;
             let gone = !crate::followed::detached(&native, &place)
                 && lane.end_task(&task)
                 && crate::followed::gone_within(&native, &task, &place, TASK_ENDED_WITHIN)
                 || crate::followed::end(&native, &task, &place);
             if !gone {
                 eprintln!("claudeCommandEndFail: agent {session}: task {task} still runs");
+            }
+            if let Some(noted) = noted {
+                let _ = std::fs::remove_file(noted);
             }
             let _ = tx.send(WorkerAsk::VisitProvider(native));
         };
@@ -210,7 +243,8 @@ impl Worker {
         Ok(true)
     }
 
-    /// Ends all its background commands: the agent is put away, or goes to another computer.
+    /// Ends all the background commands its own processes started: the agent is put away, or goes
+    /// to another computer.
     pub(super) fn end_commands(&mut self) -> Result<(), ActorError> {
         let Some(actor) = self.actor.as_ref() else {
             return Ok(());
