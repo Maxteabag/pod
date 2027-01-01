@@ -1,12 +1,13 @@
 //! Source positions for replies in a privacy-filtered review.
-use super::{ActorError, Entry, REVISION_STEP, Reader, Seq, Versioned};
+use super::{ActorError, Entry, Item, REVISION_STEP, Reader, Versioned};
 
 impl Reader<'_> {
     pub(super) fn review_answer(
         &mut self,
         row: &mut Versioned,
-        seq: Seq,
+        item: &Item,
     ) -> Result<(), ActorError> {
+        let seq = item.seq;
         let Entry::Reply(reply) = &row.entry else {
             return Ok(());
         };
@@ -25,6 +26,25 @@ impl Reader<'_> {
                 let id = id.strip_prefix("failed-").unwrap_or(id);
                 row.prompt = super::super::anchors::original_question(self.log, id, seq)?
                     .map(|(pos, at)| (pos * REVISION_STEP, at));
+                #[derive(serde::Deserialize)]
+                struct Questions {
+                    #[serde(default)]
+                    answered_messages: Vec<String>,
+                }
+                let group: Questions = serde_json::from_slice(&item.body)
+                    .map_err(|e| super::super::corrupt(item, e))?;
+                for source in group.answered_messages {
+                    if source == id {
+                        continue;
+                    }
+                    let Some((pos, at)) =
+                        super::super::anchors::original_question(self.log, &source, seq)?
+                    else {
+                        row.prompt = None;
+                        break;
+                    };
+                    row.joined_prompts.push((pos * REVISION_STEP, at));
+                }
                 return Ok(());
             }
         } else {

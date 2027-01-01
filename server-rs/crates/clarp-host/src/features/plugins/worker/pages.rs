@@ -153,11 +153,12 @@ pub(super) async fn complete(
                 within,
             )
             .await
-            .map_err(|_| bad("The configured reader could not finish this review"))
-            .and_then(|answer| {
-                clarp_kernel::router::extract_json(&answer)
-                    .map_err(|_| bad("The model returned an unreadable plan"))
-            });
+            .map_err(|_| bad("The configured reader could not finish this review"));
+        let received = answer.is_ok();
+        let answer = answer.and_then(|answer| {
+            clarp_kernel::router::extract_json(&answer)
+                .map_err(|_| bad("The model returned an unreadable plan"))
+        });
         // If the provider cannot accept page content, finish from the original
         // chat input. Never send an overfull page again on the next interval.
         if answer.is_err() && input.get("pages").is_some() {
@@ -166,6 +167,9 @@ pub(super) async fn complete(
                 research.finish(&mut input, &mut reading);
             }
             continue;
+        }
+        if received && answer.is_err() {
+            s.memory.invalid_plan = true;
         }
         let mut object = answer?;
         if pages && let Some(page) = object.remove("read_page").filter(|v| !v.is_null()) {
@@ -182,11 +186,18 @@ pub(super) async fn complete(
                 continue;
             }
             if !research.asking {
-                // No complete plan was committed. The dispatcher keeps the
-                // previous cursors and will read the messages again next time.
-                return Err(bad(
-                    "Reader returned no plan. Messages will be reviewed again.",
-                ));
+                // Drop untrusted evidence before the final, chat-only retry.
+                // Keep the plan-only schema and disable search throughout.
+                if input
+                    .as_object_mut()
+                    .ok_or_else(conflict)?
+                    .remove("pages")
+                    .is_some()
+                {
+                    continue;
+                }
+                s.memory.invalid_plan = true;
+                return Err(bad("Reader returned no plan"));
             }
             let id = b.package.id.clone();
             let current = access(app, move |_, db| load(db, &id)).await?;
@@ -212,7 +223,10 @@ pub(super) async fn complete(
                 }
                 continue;
             }
-            Err(_) => return Err(bad("The model returned an unreadable plan")),
+            Err(_) => {
+                s.memory.invalid_plan = true;
+                return Err(bad("The model returned an unreadable plan"));
+            }
         };
         cite(&mut plan, research.sites);
         apply(app, s, b, plan)?;

@@ -402,7 +402,7 @@ impl<'a> Reader<'a> {
                 Entry::Message(message) => {
                     row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
                 }
-                Entry::Reply(_) => self.review_answer(&mut row, item.seq)?,
+                Entry::Reply(_) => self.review_answer(&mut row, item)?,
                 _ => {}
             }
         }

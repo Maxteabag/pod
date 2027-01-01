@@ -66,3 +66,28 @@ fn a_handover_keeps_the_original_send_time_across_a_privacy_change() {
     assert!(position <= mark);
     assert_eq!(at, 100);
 }
+
+#[test]
+fn a_joint_answer_retains_the_earlier_question_too() {
+    let mut recorder = open();
+    let turn = start(&mut recorder);
+    read_in(&mut recorder, turn, "u-more");
+    let reply = Entry::Reply(Reply {
+        id: front_desk::reply_id("u-more"),
+        turn: 0,
+        text: "Both".into(),
+        ..Default::default()
+    });
+    let mut item = reply.to_item(600).unwrap();
+    crate::front_desk::attach_questions(&mut item, &["u-ask".into(), "u-more".into()]).unwrap();
+    let mut batch = recorder.batch();
+    batch.item(item);
+    batch.commit().unwrap();
+    let page = tail(recorder.log(), &[], span(&recorder), 10, Which::Review).unwrap();
+    let response = page
+        .entries
+        .iter()
+        .find(|row| row.entry.id() == "director-u-more")
+        .unwrap();
+    assert!(response.joined_prompts.iter().any(|(_, time)| *time == 100));
+}

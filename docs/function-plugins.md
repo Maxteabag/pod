@@ -63,8 +63,11 @@ prefixes. Pod extracts HTML text and marks a shortened page. Reading stops at th
 raw memory budget or network timeout. The Host fits the result to the remaining
 review input. Page requests share the review's time and input budgets. A repeat
 uses the same result and asks for the final plan. If the reader still only asks
-for pages, Pod reports that the review could not finish. The next interval
-reads the same messages again. Notes, reminders and cursors stay unchanged. Reminders list the sites of pages Pod supplied in that review.
+for pages, Pod asks once more with just the chats and no search. If the
+reader still supplies no usable plan the next interval retries those messages.
+A second invalid plan leaves the previous notes and reminders in place and
+records which review was skipped. Newer messages stay queued. A connection
+or login failure never advances the cursors. Reminders list the sites Pod read.
 
 Installation leaves the janitor off. Each enable starts at the current chat
 positions, so messages sent while off and their late replies stay out. An explicit

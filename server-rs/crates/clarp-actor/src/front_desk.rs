@@ -50,6 +50,19 @@ pub(super) fn undecided_item(
     )
 }
 
+/// Store the full set of questions beside a grouped answer. Older readers
+/// ignore this extra journal field and continue to render the same reply.
+pub(crate) fn attach_questions(item: &mut NewItem, ids: &[String]) -> Result<(), ActorError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let invalid = |e: serde_json::Error| ActorError::Corrupt(e.to_string());
+    let mut body: serde_json::Value = serde_json::from_slice(&item.body).map_err(invalid)?;
+    body["answered_messages"] = serde_json::json!(ids);
+    item.body = serde_json::to_vec(&body).map_err(invalid)?;
+    Ok(())
+}
+
 impl Actor {
     /// What is still undecided once these messages are dealt with.
     pub(super) fn undecided_without(&self, decided: &[String]) -> Vec<String> {

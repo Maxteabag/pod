@@ -110,7 +110,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 
 #[test]
 fn a_repeat_or_a_reader_that_keeps_asking_for_pages_cannot_stall_the_cursor() {
-    for scenario in ["mixed", "repeat", "endless"] {
+    for scenario in ["mixed", "repeat", "page-loop", "endless", "restart"] {
         let place = Place::new("plugin-pages");
         let model = place.root.join("codex");
         let program_text = r#"#!/usr/bin/env python3
@@ -126,11 +126,11 @@ elif "CASE"=="mixed" and "pages" in data:
 elif data.get("pages_closed"):
     if "CASE"=="mixed":
         assert "pages" not in data
-    else:
+    if "CASE"=="repeat":
         assert data["pages"]=={address:None}
     with open(sys.argv[sys.argv.index("--output-schema")+1]) as f:
         assert "read_page" not in json.load(f)["properties"]
-    if "CASE"!="endless":
+    if "CASE" not in ("endless","restart") and not ("CASE"=="page-loop" and "pages" in data):
         plan={"notebook":"Finished with the repeated page","schedule":[],"cancel":[]}
 if "CASE"=="mixed":
     plan["schedule"]=[{"key":"booking","reference":data["messages"][0]["reference"],"note":"Booking","requested":False,"at":"2040-05-12T12:00:00Z"}]
@@ -161,6 +161,29 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         wait_for("reply", || {
             host.state(&session) == "done" && host.turns(&session).len() >= 2
         });
+        if scenario == "restart" {
+            wait_for("first failure recorded", || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"]
+                    .as_str()
+                    .is_some_and(|v| v.contains("no plan"))
+            });
+            drop(host);
+            let host = place.start_in(
+                OWNER,
+                &[],
+                &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
+            );
+            wait_for("reported as unreviewed after restart", || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"]
+                    .as_str()
+                    .is_some_and(|v| v.contains("not reviewed"))
+            });
+            assert_ne!(
+                host.get(&format!("{ROOT}/export"))["state"]["cursors"][&session],
+                original
+            );
+            continue;
+        }
         let state = || host.get(&format!("{ROOT}/export"));
         if scenario == "endless" {
             let outcome = || {

@@ -34,6 +34,11 @@ pub(crate) struct Wake {
     requested: bool,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
+struct Unreviewed {
+    cursors: BTreeMap<String, u64>,
+    pieces: BTreeMap<String, (u64, usize)>,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
     notebook: String,
@@ -58,6 +63,10 @@ pub(super) struct Memory {
     idle: bool,
     #[serde(default)]
     retry_refusals: bool,
+    #[serde(default)]
+    unreviewed: Option<Unreviewed>,
+    #[serde(skip)]
+    invalid_plan: bool,
 }
 fn eligible(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
     proactive::eligible(&m.record)
@@ -119,6 +128,7 @@ impl Memory {
     }
     pub(super) fn baseline(&mut self, app: &App, options: &BTreeMap<String, Value>, now: i64) {
         self.narrow(app, options);
+        self.unreviewed = None;
         self.pieces.clear();
         self.import_pause = None;
         self.read_after.clear();
@@ -144,6 +154,7 @@ impl Memory {
             self.cursors.insert(conversation.clone(), head);
             self.read_after
                 .insert(conversation.clone(), (head, app.clock.now_ms()));
+            self.unreviewed = None;
         }
     }
 

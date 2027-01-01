@@ -80,10 +80,25 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
         let status = match result {
             Ok(()) if allowed(app, &s) => {
                 let idle = s.memory.idle;
+                s.memory.unreviewed=None;
                 stored.memory = s.memory;
                 if idle { "idle" } else { "reviewed" }
             }
             Ok(()) => "Access changed while reading. Notes were not saved.",
+            Err(_) if s.memory.invalid_plan && allowed(app,&s)=>{
+                // Only advance past the first failed batch. Messages arriving
+                // during a retry still get a review of their own.
+                if let Some(first)=stored.memory.unreviewed.take(){
+                    stored.memory.cursors=first.cursors;
+                    stored.memory.pieces=first.pieces;
+                    stored.memory.retry_refusals=false;
+                    stored.memory.imported=false;
+                    "Reader returned no plan twice. These messages were not reviewed. Previous notes and reminders were kept."
+                }else{
+                    stored.memory.unreviewed=Some(Unreviewed{cursors:s.memory.cursors,pieces:s.memory.pieces});
+                    "Reader returned no plan. Messages will be reviewed again."
+                }
+            }
             Err(ref e) => e.message(),
         };
         stored
