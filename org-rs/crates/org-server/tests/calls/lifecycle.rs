@@ -411,6 +411,19 @@ async fn without_a_media_server_nobody_is_rung() {
     let body = json!({"media":"audio","client_nonce":"n"});
     let reply = without.post(&path, &s.alice, body).await;
     reply.refused(503, "calls_unavailable");
+    // No app offers any, and nobody is taken for the transcriber.
+    let card = without.get("/v1/peers/self/card", &Person::nobody()).await;
+    let can = card["capabilities"].to_string();
+    assert!(
+        can.contains("direct_messages") && !can.contains("call"),
+        "{can}"
+    );
+    let scribe = Person {
+        token: sfu::SCRIBE.to_string(),
+        ..Person::nobody()
+    };
+    let reply = without.post("/v1/scribe/jobs", &scribe, json!({})).await;
+    reply.refused(401, "invalid_token");
     // What there was stays readable.
     let calls = without.get(&path, &s.alice).await;
     assert_eq!(calls["calls"].as_array().unwrap().len(), 1);
