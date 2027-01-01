@@ -3,7 +3,7 @@
 
 use std::os::unix::process::ExitStatusExt;
 
-use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt, take_back};
+use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt, stop_task, take_back};
 use clarp_spool::{Entry, Record, ShimEvent};
 
 use super::*;
@@ -267,6 +267,13 @@ impl Lane {
         if before != now {
             self.show();
         }
+    }
+
+    pub(super) fn end_task(&mut self, task: &str) -> io::Result<()> {
+        if !self.behind.runs(task) {
+            return Err(io::Error::other("Claude Code runs no such task"));
+        }
+        self.give(&(stop_task(task) + "\n"))
     }
 
     /// Ends what only watches. Claude Code writes the end of each where the agent reads it.

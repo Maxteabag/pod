@@ -456,7 +456,7 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
     let card = library::asked_of(&f.app, keeper, data.as_object().unwrap())
         .await
         .unwrap();
-    assert!(library::decision_notice(&directory, &card, f.app.clock.now_ms()).is_none());
+    assert!(library::decision_notice(&directory, &card, None, f.app.clock.now_ms()).is_none());
     let id = card["decision"]["decision_id"].as_str().unwrap();
     let mut check = async |expected: usize| {
         let attention = f

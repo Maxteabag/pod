@@ -42,11 +42,13 @@ impl Settings {
                 return settings;
             };
             let same = clarp_backend::canonical_id(&member.record.backend) == tool;
-            settings.resolved(
-                &app.models,
-                &member.record,
-                offers.as_ref().filter(|_| same),
-            )
+            settings
+                .resolved(
+                    &app.models,
+                    &member.record,
+                    offers.as_ref().filter(|_| same),
+                )
+                .await
         };
         if selected.follow_agent
             && selected.selection.deep.is_none()
@@ -57,14 +59,37 @@ impl Settings {
         selected
     }
 
-    pub(super) async fn for_tap(app: &App, agent_id: &str) -> Self {
-        if Self::of(&app.fleet.directory()).follow_agent {
-            app.models.check_accounts().await;
+    /// When the agent's tool was selected, Deep was saved only as a
+    /// fallback for a model rejection. A login probe must not replace
+    /// the chosen provider, model or effort with that fallback.
+    pub(super) async fn ready_for_check(
+        &mut self,
+        app: &App,
+        agent: &AgentRecord,
+    ) -> Result<(), String> {
+        use crate::logins::sign_in::{self, Unavailable};
+        if self.selection.deep.is_none() {
+            self.ready(app).await?;
+            if self.follow_agent {
+                // Readiness can select a different Deep tool or restore its
+                // saved effort. Use the highest effort on the final model.
+                self.deep_effort(app).await;
+                self.explain_deep(clarp_backend::canonical_id(&agent.backend));
+            }
+            return Ok(());
         }
+        match sign_in::ready(app, &self.provider, false).await {
+            // An inconclusive probe leaves the selected CLI to answer for itself.
+            Ok(()) | Err(Unavailable::Unknown(_)) => Ok(()),
+            Err(why) => Err(format!("{} {why}", self.provider)),
+        }
+    }
+
+    pub(super) async fn for_tap(app: &App, agent_id: &str) -> Self {
         let directory = app.fleet.directory();
         let settings = Self::of(&directory);
         match directory.by_id(agent_id) {
-            Some(member) => settings.resolved(&app.models, &member.record, None),
+            Some(member) => settings.resolved(&app.models, &member.record, None).await,
             None => settings,
         }
     }
@@ -77,7 +102,7 @@ impl Settings {
         }
     }
 
-    pub(super) fn resolved(
+    pub(super) async fn resolved(
         mut self,
         models: &crate::models::Shelf,
         agent: &AgentRecord,
@@ -92,7 +117,7 @@ impl Settings {
             let offers = match live {
                 Some(list) => list,
                 None => {
-                    recent = models.recent_offers(provider);
+                    recent = models.recent_offers(provider).await;
                     &recent
                 }
             };
@@ -110,12 +135,17 @@ impl Settings {
                 return self;
             }
         }
-        let list = models.recent_offers(&self.provider);
+        let list = models.recent_offers(&self.provider).await;
         self.effort = list.at_max(&self.provider, &self.model).1;
+        self.explain_deep(provider);
+        self
+    }
+
+    fn explain_deep(&mut self, provider: &str) {
+        self.selection.fallback.clear();
         self.explain(&format!(
             "{provider} cannot run this check. I used the shared Deep setting."
         ));
-        self
     }
 
     async fn deep_effort(&mut self, app: &App) {

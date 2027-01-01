@@ -62,6 +62,10 @@ pub enum Side {
     Owner,
     /// An agent, or a program: what was written on this side alone.
     Agent,
+    /// What tells its owner of it in words of its own: the voice in a call, a janitor, a check. It
+    /// reads what an agent reads, but for what the Host asks the owner: there it finds the names
+    /// that the owner knows people by, and nothing of how they are reached.
+    Narrator,
 }
 
 /// A revision that was made in the organization, or one that was made here and has to go on top of
@@ -184,11 +188,24 @@ impl Artifact {
         })
     }
 
+    /// The artifact as a narrator reads it.
+    fn as_narrated(&self) -> Cow<'_, Self> {
+        let Some(decision) = self.decision.as_ref().and_then(Decision::for_narrators) else {
+            return Cow::Borrowed(self);
+        };
+        Cow::Owned(Self {
+            summary: decision.question.clone(),
+            decision: Some(decision),
+            ..self.clone()
+        })
+    }
+
     /// For whom it is read.
     pub fn for_side(&self, side: Side) -> Cow<'_, Self> {
         match side {
             Side::Owner => self.as_shown(),
             Side::Agent => self.as_told(),
+            Side::Narrator => self.as_narrated(),
         }
     }
 

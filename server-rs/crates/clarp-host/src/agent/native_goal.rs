@@ -295,11 +295,19 @@ impl Worker {
                 .filter(|thread| !thread.is_empty()),
         };
         let stopping = record.is_some_and(|record| record.lane == Ownership::Stopping);
+        let retry_login = self
+            .actor
+            .as_ref()
+            .is_some_and(|actor| actor.retrying_login(order.turn, order.attempt));
         let restore = record.is_some_and(|record| {
             matches!(
                 record.lane,
                 Ownership::AccountHold | Ownership::SchedulerHold
-            )
+            ) || (retry_login
+                && !stopping
+                && record.goal.as_ref().is_some_and(|goal| {
+                    matches!(goal.status, GoalStatus::Blocked | GoalStatus::Active)
+                }))
         });
         let private = self
             .actor

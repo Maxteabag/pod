@@ -362,7 +362,13 @@ impl NetworkStep {
     }
 }
 
+/// The Host alone can compare the login in use with the one at dispatch.
+/// A reattached process has no witness and follows ordinary recovery.
+type LoginCheck = dyn Fn(TurnId, u32, &str, &str, i64) -> bool + Send + Sync;
+
 pub struct Actor {
+    login_check: Option<Box<LoginCheck>>,
+    login_retry: Option<(TurnId, u32)>,
     launch_defaults: Option<LaunchDefaults>,
     turn_settings: Option<TurnSettings>,
     profile: Profile,

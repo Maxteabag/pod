@@ -40,6 +40,7 @@ mod agent;
 mod browser_handoff;
 mod capabilities;
 mod comms;
+pub(crate) mod delayed;
 mod janitor;
 mod messaging;
 mod misc;
@@ -243,7 +244,7 @@ Getting started:
   url                print this Host's address
 
 Talking to agents:
-  prompt             send a message to an agent (prompt --to NAME --text TEXT)
+  prompt             send or manage delayed messages (--to NAME --text TEXT, --list, --cancel ID)
   stop               stop an agent's running turn
   repair             restart an agent that is stuck
   model              show or change an agent's model and effort
@@ -455,7 +456,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::admin_ops::skills(app, call, rest, owner_token).await
         }
         Some((command, rest)) if command == "update" => crate::admin_ops::update(app, rest).await,
-        Some((command, _)) if command == "rollback" => crate::admin_ops::rollback(),
+        Some((command, _)) if command == "rollback" => crate::admin_ops::rollback(app).await,
         Some((command, rest)) if command == "stop" || command == "repair" => {
             messaging::control(app, call, command, rest).await
         }

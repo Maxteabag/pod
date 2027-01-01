@@ -286,6 +286,21 @@ fn frontier() -> FrontierRuntime {
 }
 
 #[test]
+fn portable_delegation_needs_a_supported_reader_instead_of_an_absent_fallback() {
+    for backend in ["muse", "grok"] {
+        let defaults = JanitorDefaults {
+            backend: backend.into(),
+            ..Default::default()
+        };
+        let chosen = resolve_frontier_runtime(&rules::Settings::default(), &defaults);
+        assert!(
+            chosen.is_err(),
+            "a chat-only fallback must not be replaced by an unverified tool"
+        );
+    }
+}
+
+#[test]
 fn portable_delegator_respects_the_antigravity_id_sent_by_phones() {
     let chosen = rules::Settings {
         provider: "agy-acp".into(),

@@ -72,13 +72,15 @@ pub(crate) async fn ensure_agent(
     override_model: &str,
     override_effort: &str,
 ) -> Result<Arc<Member>, String> {
-    let resolved = janitor_defaults::resolve(
+    let resolved = janitor_defaults::for_job(
         app,
+        janitor_defaults::Job::Agent,
         identity.tier,
         override_backend,
         override_model,
         override_effort,
-    );
+    )
+    .await?;
     if let Some(member) = find_agent(app, identity) {
         let record = &member.record;
         let there = (&record.backend, &record.model, &record.effort);
@@ -88,8 +90,8 @@ pub(crate) async fn ensure_agent(
         janitor_defaults::remember(app, record, identity.tier).await;
         if let Err(why) = super::put_on(app, &member, &resolved).await {
             eprintln!(
-                "clarp-host: janitor {} was not put on {}: {}",
-                identity.session, resolved.backend, why.0
+                "clarp-host: the tool change for {} was deferred: {}",
+                identity.session, why.0
             );
         }
         return Ok(find_agent(app, identity).unwrap_or(member));

@@ -493,6 +493,11 @@ impl GoalBook {
                              completion record. The task may still run; look at it before you go on"
                                 .to_string(),
                         )
+                    } else if job.outcome_state() == "unknown" {
+                        (
+                            "unknown",
+                            "Background job is over, its outcome unknown".to_string(),
+                        )
                     } else {
                         let status = job.status.as_str();
                         (status, format!("Background job {status}"))

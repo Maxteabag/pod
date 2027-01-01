@@ -3,6 +3,7 @@
 use clarp_backend::{agy_acp, catalogue};
 use serde_json::Value;
 
+use super::check_account::{Identity, login};
 use super::{ACP_EFFORTS, LoadedCatalogue, Shelf};
 
 #[derive(Clone, Default)]
@@ -21,44 +22,24 @@ pub(crate) struct Choice {
 
 pub(super) struct Cached {
     generation: u64,
-    login: ([u8; 32], String),
+    login: Identity,
     offers: Offers,
 }
 
-// The account can change outside the picker, including while a finding is
-// held overnight. Read only digests and keep them in memory.
-async fn login() -> Option<([u8; 32], String)> {
-    tokio::task::spawn_blocking(|| {
-        let home = crate::config::home();
-        (
-            super::logins(&home),
-            super::discovery::agy_cache_digest(&home, ""),
-        )
-    })
-    .await
-    .ok()
-}
-
 impl Shelf {
-    pub(crate) async fn check_accounts(&self) {
-        if self
+    /// Verify and read the one tool's cached offers under the same lock. A
+    /// changed or unidentified login must not inherit the previous account's menu.
+    fn cached_for(&self, tool: &str, current: Option<Identity>) -> Option<Offers> {
+        let mut saved = self
             .checks
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_empty()
-        {
-            return;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cached = saved.get(tool)?;
+        if cached.generation == self.generation() && current == Some(cached.login) {
+            return Some(cached.offers.clone());
         }
-        self.retain_for(login().await.as_ref());
-    }
-
-    fn retain_for(&self, current: Option<&([u8; 32], String)>) {
-        self.checks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, cached| {
-                cached.generation == self.generation() && current == Some(&cached.login)
-            });
+        saved.remove(tool);
+        None
     }
 
     pub(crate) async fn offers(&self, app: &crate::edge::App, tool: &str) -> Offers {
@@ -70,13 +51,14 @@ impl Shelf {
         let store = self.remote.clone();
         let dir = self.data_dir.clone();
         let remote = tokio::task::spawn_blocking(move || store.cached_sync(&dir, now));
-        let before = login().await;
+        let before = login(tool).await;
         let rows = self.check_list(tool, now).await;
-        let after = login().await;
-        self.retain_for(after.as_ref());
+        let after = login(tool).await;
+
         let remote = remote.await.ok().flatten();
         let offers = Offers::new(tool, rows, remote.as_ref());
         if generation != self.generation() || before != after {
+            let _ = self.cached_for(tool, None);
             return Offers::new(tool, Some(vec![]), None);
         }
         if !offers.rows.is_empty()
@@ -93,19 +75,25 @@ impl Shelf {
                         offers: offers.clone(),
                     },
                 );
+        } else {
+            // No list is cached without a stable identity. A temporarily empty
+            // answer should not erase a good list from the same membership.
+            let _ = self.cached_for(tool, after);
         }
         offers
     }
 
     /// Held and in-call judgments must not wait on a CLI.
-    pub(crate) fn recent_offers(&self, tool: &str) -> Offers {
-        self.checks
+    pub(crate) async fn recent_offers(&self, tool: &str) -> Offers {
+        let saved = self
+            .checks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(tool)
-            .filter(|cached| cached.generation == self.generation())
-            .map(|cached| cached.offers.clone())
-            .unwrap_or_else(|| Offers::new(tool, Some(vec![]), None))
+            .contains_key(tool);
+        if saved && let Some(list) = self.cached_for(tool, login(tool).await) {
+            return list;
+        }
+        Offers::new(tool, Some(vec![]), None)
     }
 }
 
@@ -247,28 +235,28 @@ mod tests {
     #[test]
     fn a_held_check_cannot_inherit_another_logins_model() {
         let shelf = Shelf::default();
-        let login = ([1; 32], String::new());
-        let rows = vec![serde_json::json!({"id":"sonnet","supported_efforts":["high"]})];
-        shelf.checks.lock().unwrap().insert(
-            "claude".into(),
-            Cached {
-                generation: shelf.generation(),
-                login: login.clone(),
-                offers: Offers::new("claude", Some(rows), None),
-            },
-        );
-        let selected = || {
+        for tool in ["claude", "codex"] {
+            let rows = vec![serde_json::json!({"id":"sonnet","supported_efforts":["high"]})];
+            shelf.checks.lock().unwrap().insert(
+                tool.into(),
+                Cached {
+                    generation: shelf.generation(),
+                    login: [1; 32],
+                    offers: Offers::new(tool, Some(rows), None),
+                },
+            );
+        }
+        let selected = |key| {
             shelf
-                .recent_offers("claude")
-                .strongest("claude", "")
-                .unwrap()
-                .model
+                .cached_for("claude", key)
+                .and_then(|offers| offers.strongest("claude", ""))
+                .map(|choice| choice.model)
         };
-        shelf.retain_for(Some(&login));
-        assert_eq!(selected(), "sonnet");
-        shelf.retain_for(Some(&([2; 32], String::new())));
-        assert_eq!(selected(), "");
-        shelf.retain_for(Some(&login));
-        assert_eq!(selected(), "");
+        assert_eq!(selected(Some([1; 32])).as_deref(), Some("sonnet"));
+        assert_eq!(selected(Some([2; 32])), None);
+        assert_eq!(selected(Some([1; 32])), None);
+        assert!(shelf.cached_for("codex", Some([1; 32])).is_some());
+        assert!(shelf.cached_for("codex", None).is_none());
+        assert!(shelf.cached_for("codex", Some([1; 32])).is_none());
     }
 }

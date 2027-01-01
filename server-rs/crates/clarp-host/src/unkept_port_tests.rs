@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 use axum::http::StatusCode;
 use clarp_ports::blobs::{BlobEngine, Blobs};
 use clarp_ports::clock::SystemClock;
+use clarp_ports::codec::CodecSet;
 use clarp_ports::kv::{KeyValue, KeyValueEngine, StoreError, Write};
+use clarp_ports::log::{AgentLog, Item, Kinds, LogEngine, LogError, NewItem, Seq};
 use clarp_store_mem::{MemBlobs, MemEngine, MemKeyValue};
 
 use super::Log;
@@ -17,6 +19,52 @@ use crate::owner::OwnerFile;
 use crate::telling::Telling;
 
 type Refused = Arc<Mutex<Option<String>>>;
+
+/// The agents' logs, none of which takes an item while a test holds them.
+struct Holding {
+    inner: MemEngine,
+    held: Arc<Mutex<()>>,
+}
+
+struct HeldLog {
+    inner: Box<dyn AgentLog>,
+    held: Arc<Mutex<()>>,
+}
+
+impl LogEngine for Holding {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+    fn open(&self, dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
+        Ok(Box::new(HeldLog {
+            inner: self.inner.open(dir, codecs)?,
+            held: self.held.clone(),
+        }))
+    }
+    fn read_committed(&self, dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
+        self.inner.read_committed(dir, codecs)
+    }
+}
+
+impl AgentLog for HeldLog {
+    fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
+        // A test that failed while it held them says so itself.
+        let _free = self.held.lock().unwrap_or_else(|held| held.into_inner());
+        self.inner.append(items)
+    }
+    fn last_seq(&self) -> Result<Seq, LogError> {
+        self.inner.last_seq()
+    }
+    fn read_after(&self, after: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
+        self.inner.read_after(after, kinds, limit)
+    }
+    fn read_before(&self, before: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
+        self.inner.read_before(before, kinds, limit)
+    }
+    fn find(&self, key: &str) -> Result<Option<Item>, LogError> {
+        self.inner.find(key)
+    }
+}
 
 /// The store, which refuses every write to the table it is told.
 struct Refusing {
@@ -78,6 +126,9 @@ pub(crate) struct Place {
     pub(crate) fleet: FleetHandle,
     hub: Arc<Hub>,
     refused: Refused,
+    logs_held: Arc<Mutex<()>>,
+    /// The numbers of the changes: one count for the fleet and the edge, as on a Host.
+    revisions: Arc<crate::revisions::Revisions>,
     pub(crate) said: Arc<Mutex<Vec<String>>>,
     /// The engine the fleet's store was opened from: a second handle on the same tables, to
     /// read what no desk reads (a copy set aside).
@@ -95,6 +146,11 @@ impl Place {
     /// The store does nothing that is asked of it until this is let go.
     pub(crate) fn hold_store(&self) -> std::sync::MutexGuard<'_, Option<String>> {
         self.refused.lock().unwrap()
+    }
+
+    /// No agent's log takes an item until this is let go.
+    pub(crate) fn hold_logs(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.logs_held.lock().unwrap()
     }
 
     /// One record is read as ever; whoever reads the kind whole is refused.
@@ -182,7 +238,7 @@ impl Place {
             turns: Arc::default(),
             server_id: "test-host".into(),
             previous_server_ids: Vec::new(),
-            revisions: Arc::default(),
+            revisions: self.revisions.clone(),
             android_chip: Arc::default(),
             desks: Arc::default(),
             activity: Arc::default(),
@@ -277,18 +333,23 @@ fn open_place(
     );
     let org = crate::org::Orgs::new();
     let blobs = MemBlobs::new().open(&dir).unwrap();
+    let logs_held: Arc<Mutex<()>> = Arc::default();
+    let revisions: Arc<crate::revisions::Revisions> = Arc::default();
     let works = fleet::Works {
         runtime: tokio::runtime::Handle::current(),
         opening_gate: crate::calls::opening_launch::channel().0,
         config: config.clone(),
-        engine: Arc::new(MemEngine::new()),
+        engine: Arc::new(Holding {
+            inner: MemEngine::new(),
+            held: logs_held.clone(),
+        }),
         codecs: clarp_codec::standard_set("zstd").unwrap(),
         launcher: Arc::new(
             Launcher::by_name("direct", shim.unwrap_or_else(|| dir.join("unused-shim"))).unwrap(),
         ),
         clock: clock.clone(),
         hub: hub.clone(),
-        revisions: Arc::default(),
+        revisions: revisions.clone(),
         tool_env: Vec::new(),
         pusher: crate::pusher::pusher().0,
         blobs: blobs.clone(),
@@ -332,6 +393,8 @@ fn open_place(
         fleet,
         hub,
         refused,
+        logs_held,
+        revisions,
         said,
         engine,
         blobs,

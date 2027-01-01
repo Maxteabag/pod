@@ -5,8 +5,10 @@
 //! put before the user is a fact the others are told. What to make of it is for each to judge: no
 //! janitor is held back here because another one spoke.
 
+use std::borrow::Cow;
+
 use clarp_actor::conversation::Versioned;
-use clarp_kernel::artifacts::decisions::Decision;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::artifacts::{Artifact, ArtifactBook};
 use clarp_kernel::conversation::Entry;
 use clarp_speech::markup::clean_for_display;
@@ -63,20 +65,23 @@ pub(crate) fn said(row: &Versioned) -> Option<Said<'_>> {
     })
 }
 
-/// The cards the user has open, and those that ended since, each with how it stands.
+/// The cards the user has open, and those that ended since, each with how it stands. People are in
+/// them by name, as the user is to read of them in what is made of this.
 pub(crate) fn cards(
     book: &ArtifactBook,
     since_ms: i64,
     now: i64,
-) -> impl Iterator<Item = (&Artifact, &Decision, &str)> {
+) -> impl Iterator<Item = (Cow<'_, Artifact>, &str)> {
     let kept = book.artifacts().filter(|item| item.deleted_at.is_none());
     kept.filter_map(move |item| {
         let d = item.decision.as_ref()?;
-        if d.open(now) {
-            return Some((item, d, "open"));
-        }
-        let lately = d.resolved_at.is_some_and(|at| at >= since_ms);
-        lately.then_some((item, d, d.resolved_choice.as_str()))
+        let status = if d.open(now) {
+            "open"
+        } else {
+            d.resolved_at.filter(|at| *at >= since_ms)?;
+            d.resolved_choice.as_str()
+        };
+        Some((item.for_side(Side::Narrator), status))
     })
 }
 
@@ -94,16 +99,17 @@ fn brought_at(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<(i64, Value)>
         json!({"kind": kind, "title": shown(&item.title), "says": shown(says), "minutes_ago": minutes})
     };
     let mut found: Vec<(i64, Value)> = cards(book, since_ms, now)
-        .map(|(item, d, status)| {
-            let about_a_goal = crate::keeper::question::is_card(item);
+        .filter_map(|(item, status)| {
+            let question = &item.decision.as_ref()?.question;
+            let about_a_goal = crate::keeper::question::is_card(&item);
             let kind = if about_a_goal {
                 "question about a goal"
             } else {
                 "card"
             };
-            let mut card = told(item, kind, &d.question);
+            let mut card = told(&item, kind, question);
             card["status"] = json!(status);
-            (item.created_at, card)
+            Some((item.created_at, card))
         })
         .collect();
     let stories = book.artifacts().filter(|item| {
@@ -132,4 +138,77 @@ pub(crate) fn brought_said(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<
         )
     });
     lines.collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+pub(crate) mod tests {
+    use clarp_kernel::artifacts::decisions::{Ask, ByName, CardSaid, ForAgent};
+    use clarp_kernel::artifacts::{Ctx, Maker};
+    use clarp_kernel::turn_error::Said as InBoth;
+
+    use super::*;
+
+    /// A book with this request in it, asked at 42.
+    pub(crate) fn book_of(ask: &Ask) -> (ArtifactBook, Artifact) {
+        let mut book = ArtifactBook::new();
+        let maker = Maker {
+            agent_id: "a",
+            session: "alice",
+            persona: "Alice",
+        };
+        let mut ctx = Ctx {
+            now_ms: 42,
+            token_hex: &mut |n| "ab".repeat(n),
+            taken: &|_| false,
+            published: &Default::default(),
+            elsewhere: &|_| false,
+            page: &|_| None,
+            body: &|_| None,
+        };
+        let made = book.ask(maker, ask, &mut ctx).unwrap();
+        book.apply(&ArtifactBook::record(&made, 42));
+        (book, made)
+    }
+
+    /// A request in the Host's own words. They say who somebody is and how they are reached.
+    pub(crate) fn of_somebody() -> Ask {
+        let both = |text: &str| InBoth::new(text, text);
+        let card = CardSaid {
+            key: "org.ask.change_readers".into(),
+            params: json!({}),
+            title: both("Let “Bob” read it?"),
+            question: both("“Otto” asks that “Bob” bob@example.test reads it."),
+            context: both("Now “Carol” carol@example.test reads it."),
+            yes_label: both("Change"),
+            no_label: both("Leave it"),
+        };
+        Ask {
+            by_host: true,
+            by_name: Some(ByName {
+                question: both("“Otto” asks that “Bob” reads it."),
+                context: both("Now “Carol” reads it."),
+            }),
+            ..card.ask(ForAgent {
+                question: "Let usr-bob read it?".into(),
+                context: "Now usr-carol reads it.".into(),
+            })
+        }
+    }
+
+    /// What is told of it has the names that the user knows people by, and neither their ids nor
+    /// how they are reached.
+    pub(crate) fn goes_by_name(told: &str) {
+        assert!(told.contains("“Otto” asks that “Bob” reads it."), "{told}");
+        for other in ["usr-", "example.test"] {
+            assert!(!told.contains(other), "{told}");
+        }
+    }
+
+    #[test]
+    fn what_the_user_was_asked_is_told_by_name() {
+        let (book, _) = book_of(&of_somebody());
+        goes_by_name(&json!(brought(&book, 0, 44)).to_string());
+        goes_by_name(&brought_said(&book, 0, 44).join("\n"));
+    }
 }

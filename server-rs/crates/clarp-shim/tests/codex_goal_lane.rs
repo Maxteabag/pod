@@ -275,3 +275,93 @@ read -r end || :
     assert!(lane.child.wait().unwrap().success());
     assert!(!socket.exists());
 }
+
+#[test]
+fn a_fresh_lane_keeps_the_resumed_turn_when_codex_repeats_the_old_pause() {
+    let root = std::env::temp_dir().join(format!("clarp-goal-resume-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let fake = root.join("codex");
+    fs::write(&fake, r#"#!/bin/sh
+set -eu
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r resume
+case "$resume" in (*'"method":"thread/resume"'*) ;; (*) exit 1 ;; esac
+echo '{"id":2,"result":{"thread":{"id":"same-thread"}}}'
+read -r activate
+case "$activate" in (*'"method":"thread/goal/set"'*'"status":"active"'*) ;; (*) exit 1 ;; esac
+printf '%s\n' \
+    '{"method":"thread/goal/updated","params":{"threadId":"same-thread","goal":{"status":"paused"}}}' \
+    '{"id":3,"result":{"goal":{"status":"active"}}}' \
+    '{"method":"turn/started","params":{"threadId":"same-thread","turn":{"id":"resumed"}}}' \
+    '{"method":"turn/completed","params":{"threadId":"same-thread","turn":{"id":"resumed","status":"completed"}}}'
+read -r clean
+echo '{"id":4,"result":{}}'
+read -r end || :
+"#).unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+    let options = root.join("resume.json");
+    fs::write(&options, r#"{"threadId":"same-thread"}"#).unwrap();
+    let socket = root.join("lane.sock");
+    let child = Command::new(env!("CARGO_BIN_EXE_clarp-shim"))
+        .env_clear()
+        .current_dir(&root)
+        .arg("codex-goal-lane")
+        .arg(&socket)
+        .arg(&fake)
+        .arg(options)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lane = Lane { root, child };
+    let mut ready = String::new();
+    BufReader::new(lane.child.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "ready");
+    let claim = Claim {
+        turn: 1,
+        attempt: 1,
+        spool: lane.root.join("turn.jsonl"),
+        socket: lane.root.join("turn.sock"),
+    };
+    assert_eq!(
+        ask(
+            &socket,
+            &Request::Reserve {
+                claim: claim.clone(),
+                token: None
+            }
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        ask(
+            &socket,
+            &Request::Goal {
+                action: GoalAction::Resume,
+                objective: String::new()
+            }
+        )["ok"],
+        true
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while ask(&socket, &Request::Inspect)["state"]["available"] != true {
+        assert!(std::time::Instant::now() < deadline, "turn never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let records = SpoolReader::new(&claim.spool).read_from(0).unwrap().records;
+    assert!(
+        records.iter().any(
+            |record| matches!(&record.entry,Entry::Out(line) if line.contains("turn.completed"))
+        )
+    );
+    assert!(matches!(
+        records.last().unwrap().entry,
+        Entry::Shim(ShimEvent::Exited {
+            code: Some(0),
+            signal: None
+        })
+    ));
+}

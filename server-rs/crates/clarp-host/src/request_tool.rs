@@ -25,6 +25,9 @@ use crate::goaltool::{self, Ask};
 use crate::ids;
 use crate::tools::ToolAnswer;
 
+mod settlement;
+pub(crate) use settlement::{PeerWaits, settle_failed_waits};
+
 /// How far back a conversation is read to count the updates a request has brought.
 const LOOK_BACK: usize = 2_000;
 
@@ -83,6 +86,7 @@ async fn act(
     action: &str,
     data: Value,
     caller: crate::agent::GoalCaller,
+    recipient: Option<&Member>,
 ) -> Result<(), String> {
     let ask = Ask::Act {
         plan_id: plan["plan_id"].as_str().unwrap_or("").to_string(),
@@ -90,7 +94,8 @@ async fn act(
         action: action.to_string(),
         data,
     };
-    match member.agent.goal_as(ask, caller).await {
+    let address = recipient.map(|m| m.record.agent_id.clone());
+    match member.agent.goal_with_recipient(ask, caller, address).await {
         Ok(said) if said.exit == 0 => Ok(()),
         Ok(said) => Err(goaltool::refusal(&said).to_string()),
         Err(unavailable) => Err(unavailable.0),
@@ -182,7 +187,7 @@ async fn wait_on(
             "due_at": app.clock.now_ms() + deadline_s * 1_000,
         },
     });
-    act(&owner, &plan, "checkpoint", data, caller)
+    act(&owner, &plan, "checkpoint", data, caller, Some(recipient))
         .await
         .map_err(|why| format!("goal {plan_id} changed while arming the wait ({why}); try again"))
 }
@@ -210,7 +215,7 @@ async fn abandon_wait(
         }
         let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
         let data = json!({ "key": key, "outcome": "failed", "evidence": evidence });
-        if act(&owner, &plan, "dependency", data, caller.clone())
+        if act(&owner, &plan, "dependency", data, caller.clone(), None)
             .await
             .is_ok()
         {
@@ -218,44 +223,6 @@ async fn abandon_wait(
         }
     }
     false
-}
-
-/// The scheduler settles a peer wait only from the recipient's own terminal evidence.
-pub(crate) async fn settle_failed_waits(app: &App) -> bool {
-    let mut waits = false;
-    let directory = app.fleet.directory();
-    for requester in &directory.members {
-        let view = requester.agent.view();
-        for plan in view.books.goals.watched() {
-            let Some(wake) = plan.goal.as_ref().map(|goal| &goal.continuation) else {
-                continue;
-            };
-            let Some(request_id) = wake
-                .get("dependency_key")
-                .and_then(Value::as_str)
-                .and_then(|key| key.strip_prefix("peer:"))
-                .filter(|id| requests::is_request_id(id))
-            else {
-                continue;
-            };
-            if wake.get("state").and_then(Value::as_str) != Some("waiting") {
-                continue;
-            }
-            waits = true;
-            let message_id = format!("u-{}", requests::request_client_id(request_id));
-            for recipient in &directory.members {
-                if let Ok(Some(why)) = recipient
-                    .agent
-                    .unrun_request(&message_id, &requester.record.agent_id)
-                    .await
-                {
-                    abandon_wait(app, &plan.plan_id, request_id, &why, GoalCaller::System).await;
-                    break;
-                }
-            }
-        }
-    }
-    waits
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
@@ -332,6 +299,8 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
     };
     let message = SendRequest {
         session: recipient.record.session.clone(),
+        // A session reassigned while the checkpoint committed cannot take that request.
+        if_agent_id: goal.map(|_| recipient.record.agent_id.clone()),
         text: requests::request_text(&request_id, &who(&requester), text),
         client_msg_id: Some(requests::request_client_id(&request_id)),
         synthesize_audio: Some(false),
@@ -674,7 +643,7 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
                     }
                     Err(why) => return refused(why.message().to_string()),
                 };
-                match act(&owner, &plan, "dependency", data, caller).await {
+                match act(&owner, &plan, "dependency", data, caller, None).await {
                     Ok(()) => {
                         // A helper that answers the agent that made it has reported, as a
                         // message to it would say.

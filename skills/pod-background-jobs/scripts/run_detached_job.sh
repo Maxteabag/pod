@@ -25,7 +25,7 @@
 # gets your exact environment, umask and open-file limit; the environment and
 # the arguments travel through private 0600 files, never through systemd's
 # command line or logs. When the command ends its unit ends, and so does
-# anything it left running. Without a user systemd manager the worker is
+# anything it left running. On macOS launchd owns the worker. Without either manager the worker is
 # detached in this service and is NOT restart-safe; the script says so.
 #
 # The worker heartbeats, attaches LOG, writes LOG.exit with the command's exit
@@ -164,6 +164,11 @@ spawn() {  # run "$@" as this shell's background job, in its own process group
 if [ "${1:-}" = "__worker" ]; then
   envfile=$2 argfile=$3; shift 3
   if [ -n "$argfile" ]; then  # the arguments, kept out of systemd's command line
+    if [ "$#" -gt 0 ]; then
+      mv "$argfile" "$argfile.claimed" 2>/dev/null || exit 1
+      argfile="$argfile.claimed"
+      cd "$1" || { rm -f "$argfile" "$envfile"; exit 1; }
+    fi
     args=()
     while IFS= read -r -d '' a; do args+=("$a"); done < "$argfile"
     rm -f "$argfile"
@@ -464,7 +469,7 @@ rm -f "$log.exit" "$log.unit"
 due=$(( ($(date +%s) + deadline) * 1000 ))
 set -- "${@:1:5}" "${goal:--}" "$nonce" "${@:6}"
 
-envfile="" argfile="" unit="" worker=""
+envfile="" argfile="" unit="" worker="" here=""
 cleanup() { rm -f "$envfile" "$argfile"; }
 if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
   dir=${XDG_RUNTIME_DIR:-}
@@ -484,8 +489,30 @@ if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >
     cleanup; cat "$log.worker.err" >&2; exit 1
   fi
   echo "$unit" > "$log.unit"
-else
-  echo "run_detached_job: no user systemd manager; the worker stays in this service and is NOT restart-safe" >&2
+elif command -v launchctl >/dev/null 2>&1; then
+  dir=${TMPDIR:-/tmp}
+  envfile=$(umask 077; mktemp "$dir/clarp-job-env.XXXXXXXX") || exit 1
+  argfile=$(umask 077; mktemp "$dir/clarp-job-args.XXXXXXXX") || { cleanup; exit 1; }
+  # BSD env lacks -0. Keep both arguments and the environment off launchctl's command line.
+  python3 -c 'import os, sys; sys.stdout.buffer.write(b"".join(k+b"="+v+b"\0" for k,v in os.environb.items()))' > "$envfile" || { cleanup; exit 1; }
+  printf '%s\0' "$@" > "$argfile" || { cleanup; exit 1; }
+  unit="clarp-job-$(date +%s)-$$-$RANDOM"
+  here=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0") || { cleanup; exit 1; }
+  # A failed command has its own job receipt. Remove the one-shot label
+  # even if the worker fails before registration, so launchd cannot retry it.
+  if launchctl submit -l "$unit" -e "$log.worker.err" -- /bin/sh -c \
+      '"$@"; launchctl remove "$0" >/dev/null 2>&1; exit 0' "$unit" \
+      /bin/bash "$here" __worker "$envfile" "$argfile" "$PWD"; then
+    echo "$unit" > "$log.unit"
+  else
+    # A worker that already took its private arguments must never run twice.
+    if ! rm "$argfile" 2>/dev/null; then echo "run_detached_job: launchd did not confirm dispatch" >&2; exit 1; fi
+    cleanup
+    unit="" here="" envfile="" argfile=""
+  fi
+fi
+if [ -z "$unit" ]; then
+  echo "run_detached_job: no user service manager available; the worker stays in this service and is NOT restart-safe" >&2
   if command -v setsid >/dev/null 2>&1; then
     setsid nohup "$0" __worker "" "" "$@" >/dev/null 2>"$log.worker.err" < /dev/null &
   else
@@ -504,7 +531,8 @@ for _ in $(seq $((register_for * 10))); do
 done
 if [ -z "$handle" ]; then
   # Never leave an unregistered worker to run the command unseen.
-  if [ -n "$unit" ]; then systemctl --user stop "$unit" >/dev/null 2>&1
+  if [ -n "$unit" ] && [ -n "${here:-}" ]; then launchctl remove "$unit" >/dev/null 2>&1
+  elif [ -n "$unit" ]; then systemctl --user stop "$unit" >/dev/null 2>&1
   elif [ -n "$worker" ]; then kill -TERM "$worker" 2>/dev/null; fi
   cleanup
   sleep 1

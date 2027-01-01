@@ -57,6 +57,15 @@ pub(super) enum Ask {
     },
     VisitProvider(String),
     ExpireProviderLinks(String),
+    /// Ends the background command of a job: answers the job then, or none where no command of
+    /// it is found here.
+    EndCommand {
+        id: String,
+        by: clarp_kernel::provider_tasks::EndedBy,
+        answer: Answer<Option<clarp_kernel::jobs::Job>>,
+    },
+    /// Ends every background command: the agent was put away or deleted.
+    EndCommands,
     HistoricalRead {
         source: Box<crate::helper_source::HelperSource>,
         visit: Option<clarp_kernel::provider_tasks::Visit>,
@@ -144,7 +153,7 @@ pub(super) enum Ask {
     UnrunRequest {
         message_id: String,
         requester: String,
-        answer: Answer<Option<String>>,
+        answer: Answer<(Option<String>, u64)>,
     },
     /// Where one of the agent's turns stands, by its number.
     Standing {
@@ -368,6 +377,7 @@ pub(super) enum Ask {
     Goal {
         ask: goaltool::Ask,
         caller: GoalCaller,
+        peer_recipient: Option<String>,
         answer: Answer<ToolAnswer>,
     },
     /// Something is asked of the agent's artifacts: one is made or changed, a request to
@@ -559,6 +569,8 @@ impl Ask {
             Self::Delegation { .. } => "Delegation",
             Self::VisitProvider(..) => "VisitProvider",
             Self::ExpireProviderLinks(..) => "ExpireProviderLinks",
+            Self::EndCommand { .. } => "EndCommand",
+            Self::EndCommands => "EndCommands",
             Self::HistoricalRead { .. } => "HistoricalRead",
             Self::HelperRead { .. } => "HelperRead",
             Self::Send { .. } => "Send",

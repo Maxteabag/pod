@@ -45,6 +45,7 @@ fn provider_refresh_and_final_boundary_use_the_bound_sessions_store() {
     let mut read = ProviderRead {
         helpers: false,
         parent: false,
+        marks: Vec::new(),
         visit: clarp_kernel::provider_tasks::Session::default().visit("alias".into()),
     };
     let mut source = HelperSource::default();
@@ -105,6 +106,7 @@ fn provider_refresh_follows_the_recorded_python_file_visits() {
     let mut read = ProviderRead {
         helpers: false,
         parent: false,
+        marks: Vec::new(),
         visit: clarp_kernel::provider_tasks::Session::default().visit("parent".into()),
     };
     let mut count = 0;
@@ -157,6 +159,7 @@ fn provider_refresh_resumes_at_the_first_uncommitted_action_and_byte() {
     let mut read = ProviderRead {
         helpers: false,
         parent: false,
+        marks: Vec::new(),
         visit: clarp_kernel::provider_tasks::Session::default().visit("parent".into()),
     };
     let record = |range: std::ops::Range<usize>| {

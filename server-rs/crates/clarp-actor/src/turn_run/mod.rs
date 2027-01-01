@@ -368,6 +368,13 @@ impl Actor {
                 .collect();
             self.with_the_afterthoughts(turn, prompt, &asked, now_ms)?
         };
+        // The background commands that no Claude process holds, in the conversation it goes on.
+        let commands = match backend_session.as_deref() {
+            Some(native) if !bare && opening.is_none() => {
+                self.tell_of_commands(native, turn.0, now_ms)?
+            }
+            _ => None,
+        };
         let told = self.profile.told.as_ref().filter(|_| !bare);
         let fresh_context = takeover.is_some() || lost || afresh || carried_from.is_some();
         let chat_view = self
@@ -416,6 +423,12 @@ impl Actor {
             told_view = Some(chat_view);
             chat_view.reminder_after(seen_view, &self.profile.session)
         };
+        let reminder = [Some(reminder), commands]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
         let prompt = if origin_is_user && !bare && opening.is_none() {
             let asked: Vec<&Message> = std::iter::once(&message)

@@ -602,8 +602,8 @@ pub(crate) fn decisions_of(app: &App, session: &str) -> Vec<Value> {
     artifacts::list(&shelves, Side::Owner, &listing, now)
 }
 
-/// The artifacts of one session, as `GET /artifacts?session=` answers an agent.
-pub(crate) async fn of_session(app: &App, session: &str) -> Value {
+/// The artifacts of one session, as `GET /artifacts?session=` answers who reads them.
+pub(crate) async fn of_session(app: &App, side: Side, session: &str) -> Value {
     let listing = Listing {
         session: session.trim().to_string(),
         limit: 100,
@@ -611,7 +611,7 @@ pub(crate) async fn of_session(app: &App, session: &str) -> Value {
     };
     let mut rows = {
         let fleet = Fleet::scoped(app, &listing.session, &listing.agent_id);
-        artifacts::list(&fleet.shelves(), Side::Agent, &listing, app.clock.now_ms())
+        artifacts::list(&fleet.shelves(), side, &listing, app.clock.now_ms())
     };
     for row in &mut rows {
         hydrate_plan_row(app, row).await;

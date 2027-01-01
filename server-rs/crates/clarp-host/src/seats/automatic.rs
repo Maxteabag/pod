@@ -379,6 +379,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     );
     let mut switched = false;
     let mut login_busy = false;
+    let mut superseded = false;
     if let Ok(body) = &read
         && mode == "automatic"
     {
@@ -397,11 +398,24 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             if resume::switch_wanted(tool, target).is_ok() {
                 let answer =
                     switching::perform(app, tool, target, Some((active, &run, &last))).await;
-                login_busy = answer.1["reason"] == "login_busy";
-                if login_busy || answer.1["reason"] == "superseded" {
-                    action = "noop".into();
-                } else {
-                    switched = answer.1["switched"] == true;
+                match answer.1["reason"].as_str() {
+                    Some(reason @ ("login_busy" | "switch_pending")) => {
+                        login_busy = true;
+                        action = "skip".into();
+                        let why = if reason == "switch_pending" {
+                            "another switch is pending"
+                        } else {
+                            "work is still using this login"
+                        };
+                        error = format!(
+                            "{tool}: {why}. Nothing was switched. The next scheduled check will try again."
+                        );
+                    }
+                    Some("superseded") => {
+                        superseded = true;
+                        action = "noop".into();
+                    }
+                    _ => switched = answer.1["switched"] == true,
                 }
             }
             if action == "switch" && !switched {
@@ -414,20 +428,17 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     if !current(app, &run).await {
         return;
     }
-    let superseded = action == "noop" && decision["action"] != "noop";
     let (text, normal) = seat_switch::report(tool, &decision, mode, switched);
-    let mut summary = if login_busy {
-        format!("{tool}: the login is in use. Checking again at the next scheduled check.")
+    let mut summary = if login_busy || (!error.is_empty() && text.is_empty()) {
+        error.clone()
     } else if superseded {
         format!(
             "{tool}: the default account was switched while this check ran; deciding again at the next check"
         )
-    } else if error.is_empty() || !text.is_empty() {
-        normal
     } else {
-        error.clone()
+        normal
     };
-    if !superseded && !repair_preview.is_empty() {
+    if !login_busy && !superseded && !repair_preview.is_empty() {
         summary = format!("{summary}; {repair_preview}");
     }
     let outcome = if error.is_empty() {
@@ -442,7 +453,12 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         "worked"
     };
-    let done = json!({"status":action,"summary":summary,"reason":decision["reason"].as_str().unwrap_or("")});
+    let reason = if login_busy {
+        "login_busy"
+    } else {
+        decision["reason"].as_str().unwrap_or("")
+    };
+    let done = json!({"status":action,"summary":summary,"reason":reason});
     let next = app
         .janitors
         .with(app, |book, world, at| {
@@ -475,7 +491,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         .ok()
         .flatten();
     let Some(until) = next else { return };
-    if superseded {
+    if login_busy || superseded {
         return;
     }
     let mut state = app.seats.state.lock().await;

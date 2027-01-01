@@ -9,6 +9,7 @@
 
 use clarp_kernel::artifacts::Artifact;
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_org::{Outside, OwnerRequest, Verified, audit_signals, plain_name, quoted, who};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -246,7 +247,8 @@ async fn withdraw_all(app: &App, agent_id: &str, under: &'static str, from: Valu
         };
         let path = format!("{}/withdraw", asked.decision_id);
         let session = [("session".to_string(), json!(card.session))];
-        let done = library::decide(app, &path, None, None, &session.into_iter().collect()).await;
+        let session = session.into_iter().collect();
+        let done = library::decide(app, &path, (None, Side::Agent), None, &session).await;
         if let Err(why) = done {
             eprintln!(
                 "clarp-host: a card out of an organization could not be taken back: {}",

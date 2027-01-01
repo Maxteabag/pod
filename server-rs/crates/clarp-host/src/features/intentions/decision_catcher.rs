@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::form_cards::{FORM, unanswered};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_protocol::module_policy::{Hook, JanitorConfig};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -49,6 +50,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
+    Tool(String),
     Skipped(&'static str),
     Error(&'static str),
 }
@@ -334,7 +336,8 @@ impl Chat {
         };
         let mut body = Map::new();
         body.insert("session".into(), json!(card.session));
-        let done = library::decide(app, &format!("{id}/withdraw"), None, None, &body).await;
+        let path = format!("{id}/withdraw");
+        let done = library::decide(app, &path, (None, Side::Agent), None, &body).await;
         if done.is_err() {
             let view = look.member.agent.view();
             let open = open_cards::open_in(&view.books.artifacts, app.clock.now_ms());
@@ -481,7 +484,9 @@ async fn judge(app: &App, look: &Look, spent: &mut Spent) -> Check<Value> {
     spent.latency_ms += receipt.latency_ms;
     spent.tokens = spent.tokens.zip(receipt.tokens).map(|(a, b)| a + b);
     if receipt.outcome != "completed" {
-        return Err(Failure::Error("agent_run_failed"));
+        return Err(Failure::Tool(
+            receipt.reason.unwrap_or_else(|| "agent_run_failed".into()),
+        ));
     }
     let reply = receipt.reply_text.ok_or(Failure::Error("empty_verdict"))?;
     clarp_kernel::router::extract_json(&reply)
@@ -516,11 +521,12 @@ pub(super) async fn run_chat(
         };
         let (outcome, reason) = match chat.run(&app, &mut spent).await {
             Ok(outcome) => (outcome, None),
-            Err(Failure::Skipped(reason)) => ("skipped", Some(reason)),
-            Err(Failure::Error(reason)) => ("error", Some(reason)),
+            Err(Failure::Skipped(reason)) => ("skipped", Some(reason.to_owned())),
+            Err(Failure::Error(reason)) => ("error", Some(reason.to_owned())),
+            Err(Failure::Tool(reason)) => ("error", Some(reason)),
         };
         let mut told = spent.withdrew;
-        told.splice(0..0, reason.map(str::to_owned));
+        told.splice(0..0, reason);
         record(
             &app,
             "intentions",

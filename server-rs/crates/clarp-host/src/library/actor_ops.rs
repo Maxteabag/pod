@@ -65,6 +65,7 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
             .decision
             .as_ref()
             .map_or_else(String::new, decisions::Decision::message_id);
+        let card = artifact.decision.as_ref();
         let message = Message {
             id: message_id,
             speak,
@@ -75,6 +76,7 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
             trace_id: Some(ids::hex(8)),
             sender: None,
             client: None,
+            card: card.and_then(decisions::Decision::was_asked),
             ..Message::default()
         };
         let told = [told];
@@ -301,13 +303,7 @@ pub fn carry_out(
                             == Some(*revision)
                 });
                 let said = if valid {
-                    Ok(Done {
-                        artifact: Value::Null,
-                        shown: None,
-                        changed: false,
-                        delivery_pending: false,
-                        receipt: None,
-                    })
+                    Ok(Done::default())
                 } else {
                     Err(Refused {
                         why: Why::Value,

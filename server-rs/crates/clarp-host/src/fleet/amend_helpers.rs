@@ -325,6 +325,7 @@ impl Fleet {
     ) -> Result<(), Unavailable> {
         if record.archived_at_ms.is_some() && self.members[at].record.archived_at_ms.is_none() {
             self.stop_for_roster(&record, "agent archived", None)?;
+            self.members[at].agent.end_commands();
         } else {
             self.put(&record).map_err(Unavailable::new)?;
         }

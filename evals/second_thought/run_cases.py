@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Asks whether held Second Thoughts are still worth saying, one question a case of `cases.jsonl`,
-and whether the agent itself has to act on them at once.
+and whether it leaves the next action to the user.
 
 The instructions, the schema, the prompt's shape and the default model are the Host's own
 (`proactive/release.rs`, `proactive/freshness.rs`, `proactive/wake.rs`, `proactive/mod.rs`, `claude/mod.rs`), and Claude Code is started as for
@@ -78,7 +78,7 @@ def ask(case: dict, model: str) -> dict:
     elif answer.get("later") is True:
         action = "later"
     wake = action == "speak" and answer.get("wake_agent") is True
-    right = action in case["expected"] and case.get("wake", wake) == wake
+    right = action in case["expected"] and case.get("wake", False) == wake
     return {"id": case["id"], "action": action, "wake": wake, "right": right, "answer": answer,
             "latency_ms": round((time.monotonic() - began) * 1000),
             **({} if answer else {"raw": (ran.stdout + ran.stderr)[-400:]})}

@@ -544,8 +544,8 @@ def run_whatsapp(args: argparse.Namespace) -> int:
 
 # --- Himalaya email watcher (unchanged) ---
 
-def state_default(session: str, account: str, folder: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{session}_{account}_{folder}")
+def state_default(session: str, account: str | None, folder: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"{session}_{account or ''}_{folder}")
     return f"/var/tmp/message-watch-himalaya-{safe}.json"
 
 
@@ -583,8 +583,7 @@ def list_envelopes(args: argparse.Namespace) -> list[dict[str, Any]]:
             args.himalaya_bin,
             "envelope",
             "list",
-            "--account",
-            args.account,
+            *(["--account", args.account] if args.account else []),
             "--folder",
             args.folder,
             "--page-size",
@@ -606,8 +605,7 @@ def read_email(args: argparse.Namespace, msg_id: str) -> str:
             args.himalaya_bin,
             "message",
             "read",
-            "--account",
-            args.account,
+            *(["--account", args.account] if args.account else []),
             "--folder",
             args.folder,
             msg_id,
@@ -668,14 +666,23 @@ def poll_himalaya(args: argparse.Namespace, seen: set[str], baseline: bool,
     return changed
 
 
+def initial_mail_state(args: argparse.Namespace) -> set[str]:
+    """Resume an implicit mailbox after older installations named it gmail."""
+    if not args.state:
+        args.state = state_default(args.session, args.account, args.folder)
+        if not args.account and not os.path.exists(args.state):
+            legacy = state_default(args.session, "gmail", args.folder)
+            seen_before = load_seen(legacy)
+            if seen_before:
+                save_seen(args.state, seen_before)
+    return load_seen(args.state)
+
+
 def run_himalaya(args: argparse.Namespace) -> int:
     if not args.from_ and not args.subject_keyword:
         print("error: pass at least one --from or --subject-keyword", file=sys.stderr)
         return 2
-    if not args.state:
-        args.state = state_default(args.session, args.account, args.folder)
-
-    seen = load_seen(args.state)
+    seen = initial_mail_state(args)
     baseline = not seen
     senders = parse_mapping(args.from_)
     labels = set(senders.values()) | set(args.subject_keyword)
@@ -752,7 +759,7 @@ def build_parser() -> argparse.ArgumentParser:
     himalaya = sub.add_parser("himalaya", help="Poll Himalaya for expected email replies")
     himalaya.add_argument(
         "--session", default=DEFAULT_SESSION, required=not bool(DEFAULT_SESSION))
-    himalaya.add_argument("--account", default="gmail")
+    himalaya.add_argument("--account", help="Himalaya account (defaults to the configured account)")
     himalaya.add_argument("--folder", default="INBOX")
     himalaya.add_argument("--from", dest="from_", action="append", default=[], metavar="EMAIL=Label")
     himalaya.add_argument("--subject-keyword", action="append", default=[])

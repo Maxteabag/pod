@@ -335,6 +335,7 @@ impl Fleet {
         record.deleted_at_ms = Some(asked_before.unwrap_or_else(|| self.now_ms()));
         let agent = self.members[at].agent.clone();
         if asked_before.is_none() {
+            agent.end_commands();
             self.stop_for_roster(&record, "agent deleted", Some(&agent))?;
             self.closing.insert(
                 record.agent_id.clone(),

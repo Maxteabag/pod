@@ -32,6 +32,10 @@ impl Behind {
         self.tasks.difference(&self.watchers).next().is_some()
     }
 
+    pub(super) fn runs(&self, task: &str) -> bool {
+        self.tasks.contains(task)
+    }
+
     fn watching(&self) -> impl Iterator<Item = &str> {
         self.tasks.intersection(&self.watchers).map(String::as_str)
     }

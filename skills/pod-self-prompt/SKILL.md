@@ -32,9 +32,22 @@ retains progress, evidence and next work, fences stale wakes and exposes deliver
 and recovery state. Generic scheduled prompts remain useful for reminders and
 older Hosts; do not create a competing recurring loop for an enrolled goal.
 
-Linux delayed prompts freeze a UTC calendar deadline at scheduling time, so a
-service-manager reload does not postpone them. Verify the timer's actual next
-expiry; successful scheduling alone does not prove delivery. Older installations
-may still use relative `OnActiveSec` timers. For an authorized deadline repair,
-replace only the owner's confirmed superseded timer with `OnCalendar` in explicit
-UTC, preserving its action and cooldown; never dispatch a release to test a wake.
+With `host_delayed_prompts` (contract 377), the Host saves each new delayed
+prompt with a fixed deadline and prints `id=...`. Use `pod-admin prompt --list`
+to see your pending, sending and failed IDs and `pod-admin prompt --cancel ID`
+to remove a pending prompt or clear a failure. Cancellation can be refused
+once delivery starts. A delayed message to another agent identifies the
+sending turn even without `--from`. A self-wake remains housekeeping. It delivers due prompts after a restart on Linux
+and macOS. Scheduling confirms storage. Check the recipient history for delivery.
+Linux timers armed before upgrading still call the installed tool. Leave them
+in place and do not schedule a second copy.
+
+The owner can list and cancel earlier Linux timers too. Their IDs begin with
+`clarp-prompt-`. A name on an old timer does not prove which agent set it.
+If the listing includes a warning, check the old timers before replacing
+anything. A failed delivery stays listed with its recipient, a preview and
+the reason. Check whether it arrived before sending it again.
+
+A pending prompt with a reason is waiting for the local Host to accept it.
+It retries under the same message ID until delivered or cancelled. Do not
+schedule it again. A send to another Host gets only one attempt.

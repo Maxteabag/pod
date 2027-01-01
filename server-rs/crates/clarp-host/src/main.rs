@@ -80,6 +80,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
 
     clarp_host::once::sweep_routing(&config.run_dir, std::time::SystemTime::now());
     clarp_host::once::clear_copies(&config.data_dir);
+    clarp_host::end_noted_commands(&config.run_dir);
     steps.mark("routing");
     let blobs = blob_engine(&config.blobs)
         .ok_or_else(|| format!("there is no store of files named `{}`", config.blobs))?
@@ -296,7 +297,10 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     ));
     let lockdown = clarp_host::lockdown::Desk::open(config.data_dir.join("lockdown.sqlite"))?;
     let calls = Arc::new(clarp_host::calls::Desk::default());
+    let sign_ins = Arc::new(clarp_host::logins::sign_in::Desk::default());
     to_push.run(pusher::Works {
+        sign_ins: sign_ins.clone(),
+        limits: limits.clone(),
         android: android.clone(),
         relay: relay.clone(),
         fleet: fleet.clone(),
@@ -387,7 +391,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         pools: pools.clone(),
         seats,
         models: Arc::new(clarp_host::models::Shelf::new(config.data_dir.clone())),
-        sign_ins: Arc::default(),
+        sign_ins,
         door: Arc::default(),
         connector: Arc::new(clarp_host::connector::Connector::told(&config)),
         // The index in its own folder (issue 848), made anew there once: the one beside the

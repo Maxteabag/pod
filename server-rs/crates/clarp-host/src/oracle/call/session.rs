@@ -625,7 +625,9 @@ impl Session<'_> {
             self.said.phone(webrtc::work(&rows));
         }
         let waits = looks.then(|| {
-            let listed = library::inbox(self.app, Side::Owner, true, false);
+            // The voice runs at somebody's service: it has people by name, and the card itself
+            // shows how they are reached.
+            let listed = library::inbox(self.app, Side::Narrator, true, false);
             let mut listed = listed["items"].as_array().cloned().unwrap_or_default();
             let directory = self.app.fleet.directory();
             // Dial::router_key is present on every personal call. Skip

@@ -342,12 +342,11 @@ impl Computer {
         serde_json::from_slice(&stored.body).unwrap()
     }
 
-    /// The cards that wait for the person in an agent's chat, as their app shows them.
+    /// The cards that wait for the person in an agent's chat.
     fn cards(&self, session: &str) -> Vec<Value> {
-        let waiting = self.host().get("/attention?decision_format=2");
-        let mut cards = waiting["items"].as_array().unwrap().clone();
-        cards.retain(|card| card["session"] == session);
-        cards
+        let asked = ["pod-agent-artifacts", "attention", "--session", session];
+        let waiting = self.types(&asked).done();
+        waiting["items"].as_array().unwrap().clone()
     }
 
     /// The person answers a card, in the app.

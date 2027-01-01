@@ -112,7 +112,7 @@ pub(super) async fn perform(
     let busy = || (409, json!({"reason":"login_busy"}));
     let _serial = if expected.is_some() {
         let Ok(guard) = queue.try_lock() else {
-            return busy();
+            return (409, json!({"reason":"switch_pending"}));
         };
         guard
     } else {

@@ -142,6 +142,28 @@ pub(super) fn runtime(app: &App, config: &JanitorConfig) -> Result<ArbiterRuntim
         .map_err(|_| "no tool on this computer can read it".to_owned())
 }
 
+/// The settings preview is synchronous. Before sending any recording, verify
+/// the actual reader is available and signed in.
+pub(super) async fn ready_runtime(
+    app: &App,
+    config: &JanitorConfig,
+) -> Result<ArbiterRuntime, String> {
+    let tier = match config.default_tier {
+        Some(DefaultTier::Fast) => Tier::Fast,
+        Some(DefaultTier::Deep) | None => Tier::Deep,
+    };
+    let selected = janitor_defaults::for_job(
+        app,
+        janitor_defaults::Job::Reader,
+        tier,
+        "",
+        &config.model,
+        &config.effort,
+    )
+    .await?;
+    resolve_arbiter_runtime(None, &selected, &selected).map_err(|why| why.message().to_owned())
+}
+
 /// A recording at one moment, as a model is shown it.
 pub(super) struct View<'a> {
     pub live: &'a Live,

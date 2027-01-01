@@ -16,6 +16,7 @@
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::ArtifactBook;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::spoken::Aloud;
 
 use super::call::{self, When};
@@ -35,7 +36,7 @@ two disagree. What the agent did there counts as done, whether the user asked fo
 - It is moot, already answered, fixed or done, or the user was told it already: stay silent.
 - A part of it was dealt with: say only what is left, and leave out the rest.
 - It stands exactly as you wrote it, and all of it is you talking to the user: give it back word for \
-word, and your `note_for_agent` with it.
+word. Keep only facts in `note_for_agent`, even if the earlier note gave instructions.
 - It still matters, but the conversation is somewhere else now: write it anew so that it fits there.
 That they went on to something else does not make it moot: a mistake or a risk that nobody there has \
 noticed is still worth saying.";
@@ -135,10 +136,12 @@ impl ReadNow {
     }
 }
 
-/// What the agent made for the user since, or the user decided, the oldest first.
+/// What the agent made for the user since, or the user decided, the oldest first. People are in it
+/// by name, as the user is to read of them in what is made of this.
 pub(super) fn made(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<String> {
     let mut found: Vec<(i64, String)> = Vec::new();
     for item in book.artifacts().filter(|item| item.deleted_at.is_none()) {
+        let item = item.for_side(Side::Narrator);
         let at = item
             .decision
             .as_ref()

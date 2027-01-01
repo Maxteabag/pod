@@ -13,6 +13,7 @@ use clarp_ports::log::{Item, NewItem};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::artifacts::decisions::WasAsked;
 use crate::journal::kind;
 use crate::turn::{Origin, Outcome, Settled};
 
@@ -105,6 +106,10 @@ pub struct Message {
     /// read that one again (`0`: always). The agent's conversation, as it is read, goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub afresh_above: Option<u64>,
+    /// It tells the agent how a card in the Host's own words was answered: what the one who
+    /// answered read there. `text` has that as agents are told of it, by the ids.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Box<WasAsked>>,
 }
 
 /// The key the log keeps a waiting message's send time under in its row ([`Message::sent_at_ms`]).

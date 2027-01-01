@@ -1,6 +1,9 @@
 //! What an owner is told when an agent asks that others can read an artifact: which one it is, and
 //! whom a yes lets in. What somebody has read cannot be taken back.
 
+use clarp_kernel::artifacts::decisions::ByName;
+use clarp_kernel::conversation::Entry;
+
 use super::*;
 
 impl Scene {
@@ -22,6 +25,49 @@ impl Scene {
         });
         (card, words)
     }
+
+    /// What the apps were told when this card was asked. A phone is told the same.
+    fn notified(&self, card: &Value) -> Value {
+        let (told, _) = self.host.app.hub.subscribe(None);
+        let told = told.iter().map(|event| serde_json::from_str(&event.json));
+        let asked = &card["decision"]["decision_id"];
+        let mut told = told.map(Result::<Value, _>::unwrap);
+        told.find(|event| event["type"] == "user-notification" && event["decision_id"] == *asked)
+            .unwrap()
+    }
+
+    /// The same as it is kept with the card, for a phone that hears of it later.
+    fn kept_by_name(&self, card: &Value) -> Option<ByName> {
+        let view = self.host.app.member(HERS).unwrap().agent.view();
+        let asked = card["decision"]["decision_id"].as_str().unwrap();
+        let card = view.books.artifacts.of_decision(asked).unwrap();
+        card.decision.as_ref().unwrap().told_by_name()
+    }
+
+    /// What was asked with this card, as it stays with the message that told the agent of the
+    /// answer.
+    async fn stays_with_the_answer(&self, card: &Value) -> Value {
+        let agent = self.host.app.member(HERS).unwrap().agent.clone();
+        let asked = card["decision"]["decision_id"].as_str().unwrap();
+        let told = format!("u-decision-{asked}");
+        until("the agent to be told of the answer", async || {
+            agent.row(told.clone()).await.unwrap().is_some()
+        })
+        .await;
+        match agent.row(told).await.unwrap().unwrap().entry {
+            Entry::Message(message) => json!(message.card),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// It names nobody, and tells how nobody is reached.
+fn goes_by_the_ids(read: &Value) {
+    let read = read.to_string();
+    for theirs in ["example.test", "“", "«"] {
+        assert!(!read.contains(theirs), "{read}");
+    }
+    assert!(read.contains("usr-bob (reads and changes it)"), "{read}");
 }
 
 /// One that its owner shared from another computer of theirs is called what it is called there. One
@@ -150,4 +196,104 @@ async fn a_card_calls_an_artifact_what_its_owner_sees_it_called() {
     assert_eq!(ends.exit, 0, "{ends:?}");
     let card = scene.cards(HERS).pop().unwrap();
     assert_eq!(card["title"], "Stop sharing “Wages”?");
+}
+
+/// A notification goes through the service of a phone's maker: it names people, and never tells how
+/// somebody is reached. Nobody is named there by a name that two of them have.
+#[tokio::test]
+async fn a_notification_names_people_and_tells_no_address() {
+    let scene = Scene::new("readers-notified").await;
+    for (person, name) in [("carol", "Carol"), ("dave", "carol"), ("erin", "Erin")] {
+        scene.org.person(person, "member");
+        scene.org.called(&format!("usr-{person}"), name);
+    }
+    let id = scene.writes(HERS, "One.").await;
+    scene.shares(&id).await;
+    for (person, called) in [("carol", "a colleague"), ("erin", "“Erin”")] {
+        let with = format!("usr-{person}:edit");
+        let asks = ["--scope", "private", "--with", &with];
+        let (card, [en, _]) = scene.asks_for_readers(&id, &asks).await;
+        assert!(en.contains(&format!("{person}@example.test")), "{en}");
+        let told = scene.notified(&card);
+        let asked = told["preview"].as_str().unwrap();
+        let whom = format!(" is for: {called} (can read and change it).");
+        assert!(asked.ends_with(&whom), "{told}");
+        assert!(!told.to_string().contains("example.test"), "{told}");
+        let kept = scene.kept_by_name(&card).unwrap();
+        assert_eq!(kept.question.en, asked);
+        assert!(!card.to_string().contains("by_name"), "{card}");
+        assert_eq!(scene.answers("", &card, "rejected").await, 200);
+        let stays = scene.stays_with_the_answer(&card).await;
+        assert_eq!(stays["question"]["en"], asked);
+        assert_eq!(stays["title"], card["decision"]["said"]["title"]);
+        assert!(!stays.to_string().contains("example.test"), "{stays}");
+    }
+}
+
+/// Whoever does something with a card is answered with the card as they read it: its owner with the
+/// names and addresses, and an agent with the ids.
+#[tokio::test]
+async fn what_is_done_with_a_card_is_answered_by_who_did_it() {
+    let scene = Scene::new("readers-answered").await;
+    let id = scene.writes(HERS, "One.").await;
+    scene.shares(&id).await;
+    let asks = ["--scope", "private", "--with", "usr-bob:edit"];
+    let (card, _) = scene.asks_for_readers(&id, &asks).await;
+    let asked = card["decision"]["decision_id"].as_str().unwrap();
+    let artifact = card["artifact_id"].as_str().unwrap();
+    let mut revision = String::new();
+    for (act, body) in [
+        (
+            format!("/decisions/{asked}/snooze"),
+            json!({ "duration_secs": 60 }),
+        ),
+        (
+            format!("/artifacts/{artifact}/pin"),
+            json!({ "pinned": true }),
+        ),
+    ] {
+        let said = scene.host.asks(Method::POST, &act, body.clone()).await;
+        let said = done(said)["artifact"].to_string();
+        assert!(said.contains("“Bob” bob@example.test"), "{act}: {said}");
+        let said = scene.host.agent_asks(HERS, Method::POST, &act, body).await;
+        let said = &done(said)["artifact"];
+        goes_by_the_ids(said);
+        revision = said["decision"]["revision"].to_string();
+    }
+    // Another agent that works there may say no for them, and one of the owner's alone may not.
+    let no = r#"{"choice": "rejected"}"#;
+    let another = scene.host.agent("agent-alice-two", Some("org-alpha")).await;
+    let on_behalf = async |agent: &str| {
+        let line = ["answer-on-behalf", agent, asked, &revision, no];
+        scene.host.tool(agent, "pod-agent-artifacts", &line).await
+    };
+    let refused = on_behalf(OWN).await;
+    assert_eq!(refused.exit, 77, "{refused:?}");
+    let said = on_behalf(&another.session).await;
+    assert_eq!(said.exit, 0, "{said:?}");
+    goes_by_the_ids(&said.out);
+
+    let (card, _) = scene.asks_for_readers(&id, &asks).await;
+    let asked = card["decision"]["decision_id"].as_str().unwrap();
+    let line = ["withdraw", HERS, asked];
+    let said = scene.host.tool(HERS, "pod-agent-artifacts", &line).await;
+    assert_eq!(said.exit, 0, "{said:?}");
+    goes_by_the_ids(&said.out);
+}
+
+/// The command agents read cards with answers its owner, who types it, with what an app shows them.
+#[tokio::test]
+async fn the_artifact_tool_names_people_to_its_owner_alone() {
+    let scene = Scene::new("readers-typed").await;
+    let id = scene.writes(HERS, "One.").await;
+    scene.shares(&id).await;
+    let asks = ["--scope", "private", "--with", "usr-bob:edit"];
+    scene.asks_for_readers(&id, &asks).await;
+    for line in [&["attention", "--session", HERS][..], &["list", HERS]] {
+        let typed = scene.host.tool("", "pod-agent-artifacts", line).await;
+        assert!(typed.said.contains("“Bob” bob@example.test"), "{typed:?}");
+        let read = scene.host.tool(HERS, "pod-agent-artifacts", line).await;
+        assert_eq!((typed.exit, read.exit), (0, 0), "{read:?}");
+        goes_by_the_ids(&read.out);
+    }
 }

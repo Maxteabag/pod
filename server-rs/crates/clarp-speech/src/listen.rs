@@ -12,6 +12,35 @@ use std::time::Duration;
 mod provider;
 pub(crate) use provider::shared_http_agent;
 
+/// The first byte of a batch answer can come long after the upload.
+/// Size is available even for compressed clips without duration metadata.
+/// Allow 30 s for a short note, then one second per additional 16 KiB,
+/// up to the phones' ten-minute wait for a long recording.
+pub fn response_wait(bytes: usize) -> Duration {
+    let extra = bytes
+        .saturating_sub(128 * 1024)
+        .div_ceil(16 * 1024)
+        .min(570);
+    Duration::from_secs(30 + extra as u64)
+}
+
+/// Bound an abandoned phase without limiting the total time of a moving upload.
+/// Keep the caller's HTTP agent, including its resolver, proxy and redirect policy.
+pub fn batch_request(
+    request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+    wait: Duration,
+) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
+    request
+        .config()
+        .timeout_global(None)
+        .timeout_resolve(Some(Duration::from_secs(10)))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_per_write(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(wait))
+        .timeout_recv_body(Some(Duration::from_secs(60)))
+        .build()
+}
+
 /// A clip of speech as an app recorded it.
 #[derive(Debug, Clone, Copy)]
 pub struct Clip<'a> {

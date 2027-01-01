@@ -10,7 +10,9 @@ use clarp_protocol::requests::CreateAgentRequest;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
+mod card_tests;
 mod history_tests;
+mod ownership_tests;
 mod slow_store_tests;
 mod transcript_tests;
 
@@ -664,80 +666,4 @@ async fn takeover_does_not_wait_for_an_unconfirmed_tool() {
     })
     .await
     .unwrap();
-}
-
-mod ownership_tests;
-
-#[tokio::test]
-async fn personal_call_leaves_janitor_questions_in_updates_but_announces_ordinary_ones() {
-    let place = crate::unkept::at_the_port::place("oracle-quiet-janitor");
-    let app = place.app().await;
-    crate::janitors::install(&app, &[clarp_kernel::goals::keeper::ROLE.into()])
-        .await
-        .unwrap();
-    let worker = app
-        .fleet
-        .create(CreateAgentRequest {
-            name: "Worker".into(),
-            backend: Some("scripted".into()),
-            ..CreateAgentRequest::default()
-        })
-        .await
-        .unwrap()
-        .unwrap();
-    let directory = app.fleet.directory();
-    let janitor = directory.janitor("clarp-goal-keeper").unwrap();
-    let request = json!({"question":"QUIET-QUESTION"});
-    library::asked_of(&app, janitor, request.as_object().unwrap())
-        .await
-        .unwrap();
-    assert_eq!(
-        library::inbox(&app, Side::Owner, true, false)["items"][0]["question"],
-        "QUIET-QUESTION"
-    );
-
-    // Resume between turns, when the call may announce a waiting question.
-    let mut call = call_for("delegate_to_agent", &worker.session);
-    call.key = Some("fixture".into());
-    let (prior, _) = open(&app, &call).await;
-    let at = app.clock.now_ms();
-    with_memory(&app, |memory| {
-        memory.save(prior.opened(), &json!({"call_active_ms":at}), at)
-    })
-    .await
-    .unwrap()
-    .unwrap();
-    drop(prior);
-    call.token = "resumed".into();
-    let (mut session, _events) = open(&app, &call).await;
-    assert!(session.machine.opening_answered());
-    session.began -= Duration::from_secs(10);
-    session.ticked().await;
-    assert!(
-        !session
-            .said
-            .0
-            .iter()
-            .any(|event| matches!(event, Output::Voice(_)))
-    );
-
-    let ordinary = json!({"session":worker.session, "question":"ORDINARY-QUESTION"});
-    library::request(&app, ordinary.as_object().unwrap())
-        .await
-        .unwrap();
-    session.began -= Duration::from_secs(10);
-    session.ticked().await;
-    let voice = session
-        .said
-        .0
-        .iter()
-        .filter_map(|event| match event {
-            Output::Voice(value) => Some(value.to_string()),
-            _ => None,
-        })
-        .collect::<String>();
-    assert!(
-        voice.contains("ORDINARY-QUESTION") && !voice.contains("QUIET-QUESTION"),
-        "{voice}"
-    );
 }

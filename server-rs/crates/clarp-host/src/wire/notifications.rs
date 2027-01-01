@@ -158,6 +158,13 @@ fn put_locs(told: &mut Value, title: Option<&notify_events::Loc>, body: &notify_
     told["body_loc_args"] = json!(body.args);
 }
 
+/// Whether the turn was the Host's own wake for a background command that ended: what the agent
+/// says then stands in the chat, and notifies nobody.
+fn wakes_for_a_command(origin: &str, message_id: &str) -> bool {
+    clarp_kernel::turn::message_automation_kind(origin, message_id)
+        == clarp_kernel::turn::COMMAND_WAKE
+}
+
 /// What the Host knows of a failed turn beyond how it ended: what [`failed_notification`]
 /// explains it from, as the agent's state explains it (`turn_error::explained`).
 #[derive(Debug, Clone, Copy, Default)]
@@ -200,6 +207,7 @@ pub fn failed_notification(
         || record.is_helper()
         || record.is_quiet()
         || !notify::tells_failure(origin)
+        || wakes_for_a_command(origin, turn.message_id)
     {
         return None;
     }
@@ -334,6 +342,9 @@ pub fn user_notification(
     let Entry::Reply(said) = &reply.entry else {
         return None;
     };
+    if wakes_for_a_command(said.origin.name(), asked.message_id) {
+        return None;
+    }
     let (preview, kind) = notification_preview(&said.text).unzip();
     let parts = notification_parts(&said.text, kind, preview.as_deref().unwrap_or(""));
     let turn = notify::Completed {

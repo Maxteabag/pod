@@ -66,6 +66,7 @@ pub(crate) fn automated_prompt(kind: &str) -> Option<&'static str> {
         clarp_kernel::turn::AFTERTHOUGHT_WAKE => Some("Acting on an afterthought"),
         clarp_kernel::turn::ORG_NOTE => Some("Note about an organization"),
         clarp_kernel::turn::LINK_NOTE => Some("Note about a link"),
+        clarp_kernel::turn::COMMAND_WAKE => Some("A background command ended"),
         _ => None,
     }
 }

@@ -119,6 +119,8 @@ mod client_control;
 mod codex_chat_lane;
 #[path = "host/codex_counts.rs"]
 mod codex_counts;
+#[path = "host/codex_login_recovery.rs"]
+mod codex_login_recovery;
 #[path = "host/codex_own_provider.rs"]
 mod codex_own_provider;
 #[path = "host/compact_resume.rs"]
@@ -6783,7 +6785,9 @@ fn an_agent_rings_its_owner_and_the_answer_starts_a_call_with_its_opening_line_f
     let lines = place.root.join("lines");
     let claude = place.root.join("claude");
     let script = [
-        "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--no-session-persistence\" ]; then exit 1; fi\ndone\nread -r message\n",
+        "#!/bin/sh\n",
+        "if [ \"$1\" = auth ] && [ \"$2\" = status ]; then echo '{\"loggedIn\":true}'; exit 0; fi\n",
+        "for arg in \"$@\"; do\n  if [ \"$arg\" = \"--no-session-persistence\" ]; then exit 1; fi\ndone\nread -r message\n",
         &format!("printf '%s\\n' \"$message\" >> \"{}\"\n", lines.display()),
         &STAND_IN_ANSWERS.replace("on it", "<speak>Reply from the call.</speak>"),
     ]
@@ -14406,6 +14410,9 @@ fn routing_model(place: &Place, rules: &Value) -> (PathBuf, PathBuf, PathBuf) {
     let script = format!(
         r#"#!/usr/bin/env python3
 import json, sys
+if sys.argv[1:] in (["auth", "status"], ["login", "status"]):
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 question = sys.stdin.read()
 packet, _ = json.JSONDecoder().raw_decode(question.split("INPUT:\n", 1)[1])
 rules = json.loads({rules})

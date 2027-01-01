@@ -238,6 +238,30 @@ pub struct Goal {
 }
 
 impl Goal {
+    // A local delivery address, kept in the same journal delta as the wait. It is neither
+    // part of the goal document nor transferable to another Host.
+    const PEER_ADDRESS: &str = "_local_peer_address";
+
+    pub fn address_peer_wait(&mut self, recipient: &str) {
+        if let Some(key) = self.continuation.get("dependency_key") {
+            self.fields.insert(
+                Self::PEER_ADDRESS.into(),
+                json!({"key": key, "agent_id": recipient}),
+            );
+        }
+    }
+
+    pub fn peer_recipient(&self) -> Option<&str> {
+        let address = self.fields.get(Self::PEER_ADDRESS)?;
+        if address.get("key")? != self.continuation.get("dependency_key")? {
+            return None;
+        }
+        address
+            .get("agent_id")?
+            .as_str()
+            .filter(|id| !id.is_empty())
+    }
+
     fn bound(&mut self) {
         if self.history.len() > GOAL_HISTORY_LIMIT {
             let excess = self.history.len() - GOAL_HISTORY_LIMIT;
@@ -294,6 +318,7 @@ impl Goal {
     /// the entries written whole before that was so.
     pub fn document(&self) -> Value {
         let mut whole = self.fields.clone();
+        whole.shift_remove(Self::PEER_ADDRESS);
         if let Some(summary) = &self.history_summary {
             whole.insert(
                 "history_omitted".to_string(),

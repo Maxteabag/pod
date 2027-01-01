@@ -74,7 +74,12 @@ impl Worker {
                 requester,
                 answer,
             } => {
-                read(actor.unrun_request(&message_id, &requester), answer)?;
+                // Stamp the answer here. A view sampled after the reply could already
+                // include a failed launch that this read did not see.
+                let checked = actor
+                    .unrun_request(&message_id, &requester)
+                    .map(|why| (why, actor.head_revision()));
+                read(checked, answer)?;
                 return Ok(None);
             }
             Ask::Standing { turn, answer } => {
@@ -125,6 +130,16 @@ impl Worker {
                 if actor.expire_provider_links(&native, now)? {
                     self.publish_view();
                 }
+                return Ok(None);
+            }
+            Ask::EndCommand { id, by, answer } => {
+                let found = self.end_command(&id, by)?;
+                let job = self.actor.as_ref().filter(|_| found);
+                let _ = answer.send(Ok(job.and_then(|actor| actor.jobs().get(&id)).cloned()));
+                return Ok(None);
+            }
+            Ask::EndCommands => {
+                self.end_commands()?;
                 return Ok(None);
             }
             Ask::HistoricalRead {

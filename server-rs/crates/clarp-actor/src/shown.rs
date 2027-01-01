@@ -563,6 +563,11 @@ impl Actor {
             {
                 "Pod's note about a link".to_owned()
             }
+            None if clarp_kernel::turn::message_automation_kind(cut.name(), &message.id)
+                == clarp_kernel::turn::COMMAND_WAKE =>
+            {
+                "a background command's wake".to_owned()
+            }
             None => format!("the {} message", cut.name()),
         };
         let answer = whom.map_or_else(String::new, |whom| {

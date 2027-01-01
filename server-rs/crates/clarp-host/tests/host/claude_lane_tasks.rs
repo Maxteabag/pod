@@ -187,7 +187,8 @@ fn claude_code_dies(lane: &std::path::Path) {
     assert!(killed.success());
 }
 
-const GONE: &str = "provider_turn_exited_without_result";
+/// No process is the command's: it is in the transcript alone.
+const GONE: &str = "provider_task_not_followed";
 
 #[test]
 fn a_command_runs_on_after_its_turn_and_ends_with_its_notice_or_its_process() {
@@ -315,3 +316,6 @@ fn a_refreshed_token_leaves_a_process_with_a_command_and_another_login_ends_it()
 
 #[path = "claude_lane_again.rs"]
 mod claude_lane_again;
+
+#[path = "claude_lane_follows.rs"]
+mod claude_lane_follows;

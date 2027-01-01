@@ -121,9 +121,12 @@ pub(super) async fn ask_sharing_of(
     let called = app.org.called(org);
     let of = |sharing| Readers { sharing, people };
     let (now, then) = (of(now), of(next));
-    let words = says::changes_readers(&persona, about.title, called.as_deref(), (&now, &then));
+    let called = called.as_deref();
+    let words = says::changes_readers(&persona, about.title, called, (&now, &then));
+    let by_name = says::changes_readers_by_name(&persona, about.title, called, (&now, &then));
     let card = Ask {
         by_host: true,
+        by_name: Some(by_name),
         ..words.ask(told)
     };
     let change = Change::Sharing {

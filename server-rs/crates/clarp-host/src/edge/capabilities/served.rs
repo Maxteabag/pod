@@ -8,6 +8,8 @@ pub(super) const SERVED: &[Feature] = &[
     // `/artifacts/{id}/links` and `/received`: an artifact is sent to anybody with a link that
     // carries its key, and what such a link leads to is filed in the library `received`.
     ("share_links", 380),
+    ("host_delayed_prompts", 377),
+    ("janitor_job_readiness", 376),
     ("hotseat_switching", 375),
     ("janitor_provider_catalog", 372),
     ("pulse_lab_installed_tiers", 372),

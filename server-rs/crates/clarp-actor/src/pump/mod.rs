@@ -331,6 +331,25 @@ impl Actor {
                                     },
                                     accounts,
                                 ) {
+                                    recovery::Next::Fail
+                                    | recovery::Next::Pool { .. }
+                                    | recovery::Next::Account { .. }
+                                        if (kind != failures::USAGE_LIMIT
+                                            || accounts == recovery::Accounts::Select)
+                                            && (nothing_done
+                                                || batch.agent().backend_session().is_some())
+                                            && self.login_check.as_ref().is_some_and(|check| {
+                                                check(turn, live.attempt, kind, reason, now_ms)
+                                            }) =>
+                                    {
+                                        // A refusal of the previous login says nothing about
+                                        // the current one or the other agents using it.
+                                        self.login_retry = Some((turn, live.attempt + 1));
+                                        Some(Wait::Retry {
+                                            until_ms: t,
+                                            resume: !nothing_done,
+                                        })
+                                    }
                                     recovery::Next::Retry { after_ms, resume } => {
                                         Some(Wait::Retry {
                                             until_ms: t + after_ms,
@@ -345,22 +364,6 @@ impl Actor {
                                     // is new, and nothing is known of it yet.
                                     recovery::Next::Network { until_ms, resume } => {
                                         Some(Wait::Network { until_ms, resume })
-                                    }
-                                    recovery::Next::Pool { .. }
-                                        if kind == failures::USAGE_LIMIT
-                                            && self.pool.as_ref().is_some_and(|pool| {
-                                                pool.login_changed_since_dispatch(
-                                                    turn,
-                                                    live.attempt,
-                                                )
-                                            }) =>
-                                    {
-                                        // This attempt crossed a login change. Try its turn on
-                                        // the current login before stopping the rest of the pool.
-                                        Some(Wait::Retry {
-                                            until_ms: t,
-                                            resume: !nothing_done,
-                                        })
                                     }
                                     recovery::Next::Pool { plan } => {
                                         let pool = self.pool.as_ref();

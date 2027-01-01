@@ -412,7 +412,7 @@ impl JanitorsPort for App {
     }
 
     fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>> {
-        Box::pin(async move { Ok(janitor_defaults::told(self)) })
+        Box::pin(async move { Ok(janitor_defaults::with_readiness(self).await) })
     }
 
     fn set_defaults(
@@ -426,7 +426,7 @@ impl JanitorsPort for App {
                     if deep_changed {
                         crate::proactive::runtime_changed(self);
                     }
-                    Ok(Ok(janitor_defaults::told(self)))
+                    Ok(Ok(janitor_defaults::with_readiness(self).await))
                 }
                 Err((status, msg)) => Ok(Err(Refused::new(
                     status.as_u16(),

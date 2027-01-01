@@ -384,6 +384,8 @@ pub fn pusher() -> (Pusher, Waiting) {
 /// What the pusher's thread works with.
 #[derive(Clone)]
 pub struct Works {
+    pub sign_ins: Arc<crate::logins::sign_in::Desk>,
+    pub limits: Arc<crate::quota::Desk>,
     pub android: Arc<crate::fcm::Sender>,
     /// The way to the phones. `None`: this Host pushes nothing.
     pub relay: Option<Arc<Relay>>,

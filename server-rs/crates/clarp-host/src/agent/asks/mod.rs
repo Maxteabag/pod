@@ -154,6 +154,8 @@ impl Worker {
             | Ask::TakeUp { .. }
             | Ask::RefreshTelling
             | Ask::ExpireProviderLinks(_)
+            | Ask::EndCommand { .. }
+            | Ask::EndCommands
             | Ask::HistoricalRead { .. }
             | Ask::HelperRead { .. }
             | Ask::Tail { .. }
@@ -375,8 +377,9 @@ impl Worker {
             Ask::Goal {
                 ask,
                 caller,
+                peer_recipient,
                 answer,
-            } => ControlFlow::Break(self.handle_goal(&ask, caller, answer)),
+            } => ControlFlow::Break(self.handle_goal(&ask, caller, peer_recipient, answer)),
             Ask::Amended { record, taken } => {
                 self.amended(*record);
                 // What it last finished is told by the name it now has.

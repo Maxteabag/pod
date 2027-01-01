@@ -191,6 +191,7 @@ fn people(known: &[(&str, &str, Option<&str>)]) -> People {
         let person = Person {
             name: Some((*name).to_owned()),
             address: address.map(str::to_owned),
+            namesake: false,
         };
         ((*id).to_owned(), person)
     });
@@ -285,6 +286,47 @@ fn what_people_are_called_cannot_pass_for_what_the_card_says() {
     let begins = |line: &&str| line.starts_with("Now it is for:");
     assert_eq!(beside.lines().filter(begins).count(), 1, "{beside}");
     assert_eq!(question.lines().count(), 1);
+}
+
+/// Elsewhere than on the card people are named, and nothing says how they are reached: not an
+/// address that stands as a name, nor an id. Nobody is named by a name that another has too.
+#[test]
+fn elsewhere_than_on_the_card_whoever_has_a_name_of_their_own_is_named() {
+    let mut people = people(&[
+        ("usr-bob", "Bob", Some("bob@example.test")),
+        ("usr-carol", "Carol", Some("carol@example.test")),
+        ("usr-dave", " carol ", Some("dave@example.test")),
+        ("usr-erin", "erin@example.test", Some("erin@example.test")),
+        ("usr-frank", "Frank", Some("frank@example.test")),
+    ]);
+    people.get_mut("usr-frank").unwrap().namesake = true;
+    let may = ["bob", "carol", "erin", "frank", "grace"].map(|who| format!("usr-{who}"));
+    let may: Vec<(&str, &str)> = may.iter().map(|who| (who.as_str(), "view")).collect();
+    let next = sharing("private", &may);
+    let next = Readers {
+        sharing: &next,
+        people: &people,
+    };
+    let now = sharing("private", &[("usr-bob", "edit"), ("usr-heidi", "view")]);
+    let now = Readers {
+        sharing: &now,
+        people: &people,
+    };
+    let told = changes_readers_by_name("Otto", "Plan", Some("Acme"), (&now, &next));
+    assert_eq!(
+        told.question.en,
+        "Otto asks that “Plan” in Acme is for: “Bob” (can read it), a colleague (can read it), a \
+         colleague (can read it), a colleague (can read it), a colleague (can read it)."
+    );
+    let bob = "Otto ber om at «Plan» i Acme skal være for: «Bob» (kan lese), en kollega";
+    assert!(told.question.nb.starts_with(bob), "{}", told.question.nb);
+    // What stands beside it says no more of them.
+    let beside = "Now it is for: “Bob” (can read and change it), a colleague (can read it).\nNo \
+                  longer named: a colleague.\n";
+    assert!(told.context.en.starts_with(beside), "{}", told.context.en);
+    let beside = "Nå er det for: «Bob» (kan lese og endre), en kollega (kan lese).\nIkke lenger \
+                  nevnt: en kollega.\n";
+    assert!(told.context.nb.starts_with(beside), "{}", told.context.nb);
 }
 
 #[test]

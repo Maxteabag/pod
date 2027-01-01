@@ -48,6 +48,14 @@ fn what_came_since_is_told_whole_with_the_work_nobody_asked_for() {
     assert!(!checked.contains("topped"), "{checked}");
 }
 
+/// The user reads what the model makes of a card, so it reads there whom the card is about by name.
+#[test]
+fn a_card_in_the_hosts_own_words_is_told_by_name() {
+    use crate::janitors::reading::tests::{book_of, goes_by_name, of_somebody};
+    let (book, _) = book_of(&of_somebody());
+    goes_by_name(&crate::proactive::freshness::made(&book, 0, 44).join("\n"));
+}
+
 /// The front desk answers beside the agent's turns, in its name: that is an answer as any, and what
 /// it answered is not told as open.
 #[test]

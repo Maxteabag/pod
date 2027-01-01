@@ -44,6 +44,9 @@ pub fn keeps(app: &App) -> bool {
     app.config.accounts != Accounts::Follow
 }
 
+mod readiness;
+pub(crate) use readiness::{Unavailable, ready, ready_with};
+
 /// How long a sign-in may run here, in milliseconds: the reference's ten minutes, or what
 /// `CLARP_SIGN_IN_MOST_MS` says (for the Host's tests, which cannot wait ten minutes).
 fn most_ms() -> i64 {
@@ -59,6 +62,7 @@ fn most_ms() -> i64 {
 /// The sign-ins of this Host's tools. Its task starts with the first thing asked of it.
 #[derive(Default)]
 pub struct Desk {
+    local: Arc<super::local_status::Cache>,
     orders: OnceLock<mpsc::UnboundedSender<Order>>,
     agy_status: tokio::sync::Mutex<super::status::AgyCache>,
     grok_status: Arc<super::status::GrokCache>,
@@ -131,6 +135,7 @@ impl Desk {
                 orders.clone(),
                 clock.clone(),
                 self.grok_status.clone(),
+                self.local.clone(),
             ));
             orders
         })
@@ -164,11 +169,18 @@ async fn own(
     orders: mpsc::UnboundedSender<Order>,
     clock: Arc<dyn Clock + Send + Sync>,
     grok_status: Arc<super::status::GrokCache>,
+    local: Arc<super::local_status::Cache>,
 ) {
     let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     let mut runs = 0_u64;
     while let Some(order) = inbox.recv().await {
         let now = clock.now_ms();
+        if matches!(
+            &order,
+            Order::Start { .. } | Order::Forget { .. } | Order::Ended { .. }
+        ) {
+            local.invalidate();
+        }
         match order {
             Order::Start {
                 tool,

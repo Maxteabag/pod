@@ -6,6 +6,7 @@ pub struct Process {
     pub pid: i32,
     pub parent: i32,
     pub group: i32,
+    pub session: i32,
     pub start: u64,
     pub alive: bool,
 }
@@ -18,11 +19,13 @@ impl Process {
         let alive = !matches!(fields.next()?, "Z" | "X");
         let parent = fields.next()?.parse().ok()?;
         let group = fields.next()?.parse().ok()?;
-        let start = fields.nth(16)?.parse().ok()?;
+        let session = fields.next()?.parse().ok()?;
+        let start = fields.nth(15)?.parse().ok()?;
         Some(Self {
             pid,
             parent,
             group,
+            session,
             start,
             alive,
         })

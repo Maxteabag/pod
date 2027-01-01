@@ -48,6 +48,11 @@ pub struct Desk {
     told: std::sync::RwLock<Arc<Told>>,
     /// When the next message is to be sent again (`crate::turn_retry`).
     pub(crate) retries: crate::turn_retry::Next,
+    /// One-shot prompts can involve peer I/O and must not stall cron or retries.
+    pub(crate) prompt_wake: tokio::sync::Notify,
+    /// The one running delivery, serialized with cancellation but never
+    /// holding the gate while contacting a peer.
+    pub(crate) prompt_claim: tokio::sync::Mutex<Option<String>>,
 }
 
 /// The longest the runner sleeps while nothing is due sooner: a timer stands still while the
@@ -289,6 +294,7 @@ pub async fn at_start(app: &App) {
 /// immediately when one is created, updated, or toggled. While a goal waits for another agent's
 /// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
+    crate::admin_tool::delayed::start(app);
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(
         app.config.schedules_checked_every_ms,
@@ -296,12 +302,13 @@ pub fn run(app: &App) {
     tokio::spawn(async move {
         let desk = app.schedules.clone();
         let mut wait = every;
+        let mut peers = crate::request_tool::PeerWaits::default();
         loop {
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = desk.wake.notified() => {}
             }
-            let waits = crate::request_tool::settle_failed_waits(&app).await;
+            let waits = crate::request_tool::settle_failed_waits(&app, &mut peers).await;
             desk.run(&app).await;
             crate::turn_retry::run_due(&app).await;
             let (schedule, retry) = (desk.next_due().await, desk.retries.at());
@@ -529,7 +536,10 @@ pub(crate) fn routes_for<P: SchedulesPort>() -> Router<P> {
 }
 
 pub fn routes() -> Router<App> {
+    use crate::admin_tool::delayed::http;
     routes_for::<App>()
+        .route("/agent-schedules/one-offs", get(http::list))
+        .route("/agent-schedules/one-offs/cancel", post(http::cancel))
 }
 
 #[cfg(test)]
