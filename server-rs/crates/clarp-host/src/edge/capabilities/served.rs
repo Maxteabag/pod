@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // Agent model selection and effort in proactive settings and audit entries.
+    ("proactive_agent_model", 371),
     ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.

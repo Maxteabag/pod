@@ -187,6 +187,10 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     assert!(!json!(rows).to_string().contains("/srv/"), "{rows:#?}");
     assert_eq!(woke["text"], "Acting on an afterthought", "{woke}");
     assert_eq!(woke["automated"], true, "{woke}");
+    // The woken turn may finish before the check that sent it writes its audit entry.
+    wait_for("the check's audit entry", || {
+        !kept(&host, "spoke").is_empty()
+    });
     let spoke = kept(&host, "spoke");
     assert_eq!(spoke.len(), 1, "{spoke:?}");
     let note = spoke[0]["private_note"].as_str().unwrap();

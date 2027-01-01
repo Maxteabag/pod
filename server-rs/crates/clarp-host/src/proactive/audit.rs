@@ -56,6 +56,11 @@ pub(crate) struct Entry {
     pub freshness: String,
     pub provider: String,
     pub model: String,
+    /// Absent on older entries. An empty string leaves the choice to the provider.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fallback: String,
     pub duration_ms: u64,
     /// What it looked at and thought on the way, in order; empty where no model ran for it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -117,6 +122,8 @@ impl Entry {
             freshness: verdict.freshness.to_owned(),
             provider: settings.provider.clone(),
             model: settings.model.clone(),
+            effort: Some(settings.effort.clone()),
+            fallback: kept(&settings.selection.fallback, MOST_NOTE),
             duration_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
             steps: verdict.steps.kept.clone(),
             steps_left_out: verdict.steps.left_out,
@@ -144,6 +151,12 @@ static FILE: Mutex<()> = Mutex::new(());
 
 /// Keeps `entry` if the owner has the trail on now, whatever it was when the check began.
 pub(super) fn record(app: &App, entry: &Entry) {
+    if !entry.fallback.is_empty() {
+        eprintln!(
+            "clarp-host: {} for {} ({}): {}",
+            entry.track, entry.session, entry.outcome, entry.fallback
+        );
+    }
     let on = Settings::of(&app.fleet.directory()).audit_log;
     if let Err(why) = keep(&app.config.data_dir, on, entry) {
         eprintln!("clarp-host: a proactive audit entry was not written: {why}");
