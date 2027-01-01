@@ -48,7 +48,8 @@ time and do not see here did not arrive).{left_out} Use the `pod-sessions` skill
 What is worth telling them can come from their work, like a mistake or a loose end nobody noticed. It \
 can as well come from their life: something they love, where they are and what day it is may meet in \
 something real, such as an event this weekend, a release, an opportunity, or a link between two things \
-they said months apart. Look for that in their past conversations and, if available, on the web.
+they said months apart. You are free to go and look for that in their past conversations \
+and, where available, on the web.
 
 Silence is the default; the user already gets plenty of messages, and on most days there is nothing. \
 Tap them on the shoulder only if something is genuinely worth it now. A tap lands on their phone, so \
@@ -453,22 +454,29 @@ impl Answer {
     }
 }
 
-#[test]
-fn portable_history_instructions_only_recommend_shipped_skills() {
-    let instructions = PROMPT.replace("{reach}", super::REACH);
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../../skills/manifest.json")).unwrap();
-    for name in instructions.split('`').skip(1).step_by(2).filter(|word| {
-        word.ends_with("-memory") || word.ends_with("-sessions") || word.ends_with("-agents")
-    }) {
-        assert!(
-            manifest["skills"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|item| item["id"] == name),
-            "unavailable skill {name}"
-        );
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod portable_tests {
+    use super::PROMPT;
+    use crate::proactive::REACH;
+
+    #[test]
+    fn portable_history_instructions_only_recommend_shipped_skills() {
+        let instructions = PROMPT.replace("{reach}", REACH);
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../skills/manifest.json")).unwrap();
+        for name in instructions.split('`').skip(1).step_by(2).filter(|word| {
+            word.ends_with("-memory") || word.ends_with("-sessions") || word.ends_with("-agents")
+        }) {
+            assert!(
+                manifest["skills"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["id"] == name),
+                "unavailable skill {name}"
+            );
+        }
+        assert!(instructions.contains("pod-admin search"));
     }
-    assert!(instructions.contains("pod-admin search"));
 }
