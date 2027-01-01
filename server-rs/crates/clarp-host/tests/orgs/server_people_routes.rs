@@ -12,6 +12,7 @@ pub(super) fn routes() -> Router<Arc<World>> {
     Router::new()
         .route("/v1/me", patch(change_me))
         .route("/v1/me/avatar", put(picture).delete(no_picture))
+        .route("/v1/users", get(users))
         .route("/v1/members", get(members))
         .route("/v1/members/{id}", get(member))
         .route("/v1/dms", get(chats).post(open_chat))
@@ -106,6 +107,24 @@ async fn members(
     let last = found.last().filter(|_| more).map(|person| &person.id);
     let rows: Vec<Value> = found.iter().map(|person| person.told()).collect();
     done(200, json!({ "members": rows, "next_after": last }))
+}
+
+/// The older list of everybody. It alone has what nobody there chooses for themselves: the address
+/// each was let in by.
+async fn users(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
+    let who = person(&world, &headers)?;
+    let state = world.state();
+    if state.people[&who].role == "guest" {
+        return Err(refused(403, "forbidden"));
+    }
+    let everybody = state.people.values().map(|person| {
+        let named = person.id.trim_start_matches("usr-");
+        json!({
+            "id": person.id, "email": format!("{named}@example.test"),
+            "display_name": person.name, "role": person.role, "active": true,
+        })
+    });
+    done(200, json!({ "users": everybody.collect::<Vec<_>>() }))
 }
 
 /// Somebody in the organization, as the others are told of them.

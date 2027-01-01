@@ -216,6 +216,7 @@ impl Actor {
                 text: notice.to_string(),
                 trace_id: None,
                 kind: None,
+                said: None,
             });
             batch.item(written(&said, now_ms)?);
         }

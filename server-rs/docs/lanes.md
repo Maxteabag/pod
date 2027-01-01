@@ -521,7 +521,9 @@ and all output to that attempt's spool. Only a completed prompt with no open
 tools or requests can release a reusable connection. The next matching claim
 can skip initialize, session open and configuration. The lane gives each
 request a unique id and routes the matching reply back to the claiming driver.
-The turn identity exists only during the claim and changes for every attempt.
+The turn identity changes for every attempt. Its file stays between them, as every
+lane's does, so that what a turn left running can still show whose it is; a start
+ahead of a turn leaves it as it was.
 
 The lane compares Host generation, agent, native conversation, program, cwd,
 launch environment, profile and settings, model, effort, instructions and

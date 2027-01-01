@@ -320,6 +320,11 @@ pub struct Notice {
     /// Host keeps none, and on a row written before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// On a quiet word of the Host's: the same in each language that it speaks, with what kind of
+    /// thing it is and the names in it, for an app that says it in its user's language (feature
+    /// `host_words`). Absent where it has `text` alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Value>,
 }
 
 impl Notice {
@@ -632,9 +637,9 @@ impl Entry {
         }
     }
 
-    /// Whether this is a wake, a goal's or an afterthought's: the Host's own message, never a
-    /// person's words (contract 163), written here or brought from another Host. Whoever reads
-    /// what a person said, a model included, leaves it out.
+    /// Whether this is a wake, a goal's or an afterthought's, or a note about an organization: the
+    /// Host's own message, never a person's words (contract 163), written here or brought from
+    /// another Host. Whoever reads what a person said, a model included, leaves it out.
     pub fn is_wake(&self) -> bool {
         let (origin, id) = match self {
             Self::Message(message) => (message.origin.name(), message.id.as_str()),

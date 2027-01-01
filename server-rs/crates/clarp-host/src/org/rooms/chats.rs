@@ -35,11 +35,11 @@ const ASKS_FOR_ALL: &str = "It reads the whole chat then, from before it came to
                             people wrote and sent, and what was said in their calls. Its owner can \
                             choose in the app that it reads only what comes from then on.";
 
-/// The same where the agent asked for less. The owner's app has them choose, and does not say
-/// which of the two was asked for.
+/// The same where the agent asked for less. The owner's app has them choose, and not every one of
+/// them says which of the two was asked for.
 const ASKS_FOR_NEW: &str = "It asked to read only what comes from then on. Its owner chooses that \
-                            with the yes. The app offers both and does not say which was asked \
-                            for, so the owner has to be told.";
+                            with the yes. An older app offers both and does not say which was \
+                            asked for, so tell the owner to choose new messages only.";
 
 /// What is said of one that sits there already, where somebody asks that it read more of the chat
 /// than it does, or less.

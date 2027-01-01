@@ -13,6 +13,8 @@ pub(super) enum What {
         revision: u64,
         /// Who made which revision since the agent was shown it.
         made: Vec<(u64, By)>,
+        /// How many changes in a row by agents there are to be.
+        max_hops: u64,
     },
     Call {
         id: String,
@@ -22,16 +24,18 @@ pub(super) enum What {
 }
 
 impl What {
-    pub(super) fn wakes(&self, memory: &mut Following, max_hops: u64) -> Wakes {
+    pub(super) fn wakes(&self, memory: &mut Following) -> Wakes {
         match self {
-            Self::Artifact { id, made, .. } => memory.counts(id, made, max_hops),
+            Self::Artifact {
+                id, made, max_hops, ..
+            } => memory.counts(id, made, *max_hops),
             Self::Call { .. } => Wakes::Yes,
         }
     }
 
     /// It is not looked at any more, and the agent was not shown it.
-    pub(super) fn is_past(&self, memory: &mut Following, max_hops: u64) {
-        self.wakes(memory, max_hops);
+    pub(super) fn is_past(&self, memory: &mut Following) {
+        self.wakes(memory);
         match self {
             Self::Artifact { id, revision, .. } => memory.is_past(id, *revision),
             Self::Call { id, .. } => memory.is_past_call(id),
@@ -39,8 +43,8 @@ impl What {
     }
 
     /// The agent was shown it. What people said to each other is a person's doing.
-    fn is_shown(&self, memory: &mut Following, max_hops: u64) {
-        self.wakes(memory, max_hops);
+    fn is_shown(&self, memory: &mut Following) {
+        self.wakes(memory);
         match self {
             Self::Artifact { id, revision, .. } => memory.saw(id, *revision),
             Self::Call {
@@ -62,8 +66,6 @@ pub(in crate::org) struct Shown<'a> {
     app: &'a App,
     /// The subscription that it is shown for.
     of: &'a str,
-    /// How often agents may have it woken in turns.
-    max_hops: u64,
     what: What,
     kept: Option<Kept>,
 }
@@ -79,11 +81,10 @@ enum Kept {
 }
 
 impl<'a> Shown<'a> {
-    pub(super) fn new(app: &'a App, of: &'a str, max_hops: u64, what: What) -> Self {
+    pub(super) fn new(app: &'a App, of: &'a str, what: What) -> Self {
         Self {
             app,
             of,
-            max_hops,
             what,
             kept: None,
         }
@@ -94,9 +95,9 @@ impl<'a> Shown<'a> {
         let kept = match self.kept {
             Some(kept) => kept,
             None => {
-                let (what, max_hops) = (&self.what, self.max_hops);
+                let what = &self.what;
                 let shown = |of: &mut Subscription| {
-                    what.is_shown(&mut of.memory, max_hops);
+                    what.is_shown(&mut of.memory);
                     of.memory.hops()
                 };
                 let hops = change(self.app, self.of, shown).await?;
@@ -127,11 +128,8 @@ impl<'a> Shown<'a> {
         if self.kept.is_some() {
             return Ok(());
         }
-        let (what, max_hops) = (&self.what, self.max_hops);
-        change(self.app, self.of, |of| {
-            what.is_past(&mut of.memory, max_hops)
-        })
-        .await?;
+        let what = &self.what;
+        change(self.app, self.of, |of| what.is_past(&mut of.memory)).await?;
         self.kept = Some(Kept::Past);
         Ok(())
     }

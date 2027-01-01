@@ -5,7 +5,8 @@
 //! of this computer's stands in the artifact, and what an agent wrote into one of somebody else's
 //! is kept with the reason it did not get there. What an agent wrote that has no part in the
 //! organization any more becomes its owner's own. The owner is told on a card in the agent's chat
-//! ([`Card`]): what the organization's server said, and what others wrote, is for them alone.
+//! ([`Card`]): what the organization's server said, and what others wrote, is for them alone. They
+//! read what the artifact and the organization are called, and the agent reads the ids.
 
 use std::sync::Arc;
 
@@ -15,7 +16,6 @@ use clarp_kernel::artifacts::shared::Says;
 use clarp_org::{LinkState as State, OrgLink, plain_name, quoted, sha256_hex};
 use serde_json::{Map, Value, json};
 
-use super::cards;
 use super::settle::{Now, Work};
 use super::theirs::{Edit, Theirs, local_id};
 use super::unshare::{Missing, do_without};
@@ -23,6 +23,8 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::Want;
 use crate::org::card::Card;
+use crate::org::routes::{beside, org_of};
+use crate::org::says::{in_quotes, named};
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
 /// What such a card is known by begins with this.
@@ -113,27 +115,50 @@ struct Told {
     then: String,
 }
 
-/// `knows`: this computer belongs to the organization.
-fn told(now: &Now, knows: bool) -> Option<Told> {
-    let called = format!("\"{}\"", plain_name(&now.shown.title));
-    let org_id = &now.link.org_id;
+/// What the owner knows an organization by.
+fn org_called(app: &App, org_id: &str) -> String {
+    let called = app.org.called(org_id);
+    called.map_or_else(|| "an organization".to_owned(), |name| plain_name(&name))
+}
+
+/// For whom something was to be shared. Only the ids of those who were named are known here, and
+/// they say nothing to the owner: how many there are does.
+fn for_whom(org: &str, sharing: &Value) -> String {
+    let scope = sharing["scope"].as_str().unwrap_or_default();
+    let mut all = match scope.strip_prefix("group:") {
+        Some(group) => vec![format!("everybody in the group {}", plain_name(group))],
+        None if scope == "org" => vec![format!("everybody in {org}")],
+        None => Vec::new(),
+    };
+    match named(sharing).count() {
+        0 => {}
+        1 => all.push("one person by name".to_owned()),
+        many => all.push(format!("{many} people by name")),
+    }
+    match all.is_empty() {
+        true => "you alone".to_owned(),
+        false => all.join(" and "),
+    }
+}
+
+/// `org`: what the organization is called. `knows`: this computer belongs to it.
+fn told(now: &Now, org: &str, knows: bool) -> Option<Told> {
+    let called = in_quotes(&now.shown.title).en;
     if now.link.is_closed() {
-        let id = &now.artifact.artifact_id;
         let then = match knows {
-            true => format!(
-                "It lies there for you alone, and that is tried again by itself. {}",
-                do_without(id)
-            ),
+            true => "It lies there for you alone, and that is tried again by itself. Tell the \
+                     agent in this chat if it is to be removed there without what cannot be saved."
+                .to_owned(),
             false => format!(
-                "It lies there for you alone. That goes on once this computer belongs to {org_id} \
-                 again. To leave it there for good: pod-admin org artifact sync {id} --over."
+                "It lies there for you alone. That goes on once this computer belongs to {org} \
+                 again. Tell the agent in this chat if it is to be left there for good."
             ),
         };
         return Some(Told {
-            title: format!("{called} is not removed from {org_id} yet"),
+            title: format!("{called} is not removed from {org} yet"),
             about: format!(
-                "Nobody else can read {called} in the organization {org_id} any more. What is left \
-                 of it there is still to be saved here and removed. That did not work:"
+                "Nobody else can read {called} in {org} any more. What is left of it there is \
+                 still to be saved here and removed. That did not work:"
             ),
             then,
         });
@@ -141,10 +166,7 @@ fn told(now: &Now, knows: bool) -> Option<Told> {
     let (title, about, then) = match &now.link.state {
         State::Beginning(begun) if begun.ends => (
             format!("{called} may be shared still"),
-            format!(
-                "{called} was to be shared with the organization {org_id} no more. That was \
-                 refused:"
-            ),
+            format!("{called} was to be shared with {org} no more. That was refused:"),
             "Whether it had got there before is not known here.",
         ),
         State::Beginning(begun) => {
@@ -153,15 +175,12 @@ fn told(now: &Now, knows: bool) -> Option<Told> {
                 .iter()
                 .any(|key| readers.get(key).is_some());
             let readers = match named {
-                true => format!(", for {}", cards::readers(org_id, &readers)),
+                true => format!(", for {}", for_whom(org, &readers)),
                 false => String::new(),
             };
             (
                 format!("{called} is not shared"),
-                format!(
-                    "{called} was to be shared with the organization {org_id}{readers}. That was \
-                     refused:"
-                ),
+                format!("{called} was to be shared with {org}{readers}. That was refused:"),
                 "Nothing of it is there. It waits as you wanted it, and is not tried again until \
                  you share it once more, with the same readers or with others. Or take it back: \
                  share it no more.",
@@ -169,19 +188,13 @@ fn told(now: &Now, knows: bool) -> Option<Told> {
         }
         State::Sending(_) => (
             format!("A change of {called} is not sent"),
-            format!(
-                "{called} was changed here, and the organization {org_id} does not have that. It \
-                 was refused:"
-            ),
+            format!("{called} was changed here, and {org} does not have that. It was refused:"),
             "The others there see what it said before. Here it is as you changed it, and that \
              goes on waiting.",
         ),
         State::Stopping { .. } => (
             format!("{called} is still shared"),
-            format!(
-                "{called} was to be shared with the organization {org_id} no more. That was \
-                 refused:"
-            ),
+            format!("{called} was to be shared with {org} no more. That was refused:"),
             "Others there can still read it.",
         ),
         State::Live | State::Conflict(..) | State::Revoked | State::Uncompared { .. } => {
@@ -225,23 +238,24 @@ impl Work {
             return;
         };
         let (id, org_id) = (&self.artifact_id, &now.link.org_id);
-        let called = format!("\"{}\"", plain_name(&now.shown.title));
-        let over = format!("is shared with the organization {org_id} no more");
+        let called = in_quotes(&now.shown.title).en;
+        let org = org_called(&self.app, org_id);
         let card = Card {
             neutral: document(
                 format!("Not all saved from {org_id}"),
                 format!("About the artifact {id}."),
                 &format!(
-                    "The artifact {id} {over}. Something that others had made of it there could \
-                     not be saved here. What that is, is for your owner to read."
+                    "The artifact {id} is shared with the organization {org_id} no more. Something \
+                     that others had made of it there could not be saved here. What that is, is \
+                     for your owner to read."
                 ),
             ),
             owners: document(
                 format!("Not all of {called} is here"),
-                format!("{org_id}: it is shared there no more."),
+                format!("It is no longer shared with {org}."),
                 &format!(
-                    "{called} {over}, and nothing of it is left there. {words} Where a version \
-                     here shows such a file, it leads nowhere."
+                    "{called} is no longer shared with {org}, and nothing of it is left there. \
+                     {words} Where a version here shows such a file, it leads nowhere."
                 ),
             ),
             by: Author::Unknown,
@@ -275,7 +289,8 @@ impl Work {
             true => now.link.told_of.is_some(),
             false => now.link.told_of.as_ref() == Some(&why.code),
         };
-        let Some(told) = told(&now, self.knows(&now)).filter(|_| !heard) else {
+        let (org, knows) = (org_called(&self.app, &now.link.org_id), self.knows(&now));
+        let Some(told) = told(&now, &org, knows).filter(|_| !heard) else {
             return Ok(());
         };
         let since = match &now.link.state {
@@ -294,8 +309,14 @@ impl Work {
                     &format!(
                         "Nobody else can read the artifact {id} in the organization {org_id} any \
                          more. What is left of it there could not be saved here yet ({word}), and \
-                         is removed once it is. That is tried again by itself. {}",
-                        do_without(id)
+                         is removed once it is. {}",
+                        match knows {
+                            true => format!("That is tried again by itself. {}", do_without(id)),
+                            false => format!(
+                                "That goes on once this computer belongs to {org_id} again. To \
+                                 leave it there for good: pod-admin org artifact sync {id} --over."
+                            ),
+                        }
                     ),
                 ),
                 false => document(
@@ -320,7 +341,7 @@ impl Work {
                 neutral,
                 owners: document(
                     told.title,
-                    format!("{org_id}: {word}."),
+                    format!("{org}: {word}."),
                     &format!("{}\n\n{}\n\n{}", told.about, said(why), told.then),
                 ),
                 by: Author::Unknown,
@@ -387,6 +408,17 @@ fn persona(app: &App, agent_id: &str) -> String {
     here.or_else(gone).unwrap_or_else(|| "An agent".to_owned())
 }
 
+/// What an artifact of somebody else's is called, as its server says now.
+async fn called_there(app: &App, org_id: &str, id: &str) -> String {
+    let server = org_of(app, org_id).map(|org| org.server());
+    let path = format!("/v1/artifacts/{id}");
+    let there = beside(move || server?.get(&path)).await;
+    let title = there
+        .ok()
+        .and_then(|there| Some(there["title"].as_str()?.to_owned()));
+    title.map_or_else(|| "an artifact".to_owned(), |title| in_quotes(&title).en)
+}
+
 /// What an agent wrote into an artifact of somebody else's was refused. It goes on waiting, and its
 /// owner is told once for each reason. Answers the change as it waits from then on.
 pub(super) async fn tells_of(
@@ -402,17 +434,21 @@ pub(super) async fn tells_of(
     }
     let (local, word) = (local_id(org_id, id), why.word());
     let who = plain_name(&persona(app, &edit.agent_id));
-    let (then, choose) = match edit.conflict {
+    let (then, choose, yours) = match edit.conflict {
         Some(_) => (
             "Both are kept. What it wrote goes over what stands there with --over, and is given up \
              with --theirs:",
             format!("pod-admin org artifact sync {local} --over (or --theirs)"),
+            "Both are kept. Tell the agent in this chat which of the two is to stand there.",
         ),
         None => (
             "It goes on waiting. It is given up with:",
             format!("pod-admin org artifact sync {local} --theirs"),
+            "It goes on waiting. Tell the agent in this chat if it is to be given up.",
         ),
     };
+    let org = org_called(app, org_id);
+    let called = called_there(app, org_id, id).await;
     let card = Card {
         neutral: document(
             format!("Not sent to {org_id}"),
@@ -425,10 +461,10 @@ pub(super) async fn tells_of(
         ),
         owners: document(
             format!("What {who} wrote is not sent"),
-            format!("{org_id}: {word}."),
+            format!("{org}: {word}."),
             &format!(
-                "What {who} wrote into the artifact {id} of the organization {org_id} is not \
-                 there. It was refused:\n\n{}\n\n{who} had written:\n\n{}\n\n{then} `{choose}`.",
+                "What {who} wrote into {called} in {org} is not there. It was refused:\n\n{}\n\n\
+                 {who} had written:\n\n{}\n\n{yours}",
                 said(why),
                 plain(&words_of(&edit)),
             ),
@@ -467,7 +503,8 @@ pub(super) async fn stays_its_own(
             kind: "document".to_owned(),
             title: title_of(edit),
             summary: format!(
-                "Written for an artifact in {org_id} that is no longer shared with you."
+                "Written for an artifact in {} that is no longer shared with you.",
+                org_called(app, org_id)
             ),
             status: "ready".to_owned(),
             payload: Some(json!({ "content": words_of(edit) })),
@@ -503,9 +540,9 @@ pub(super) async fn is_the_owners(
         owners: document(
             title_of(edit),
             format!(
-                "Written by {} for the artifact {id} of the organization {org_id}. It was not \
-                 sent: {why}",
-                plain_name(&persona)
+                "Written by {} for an artifact in {}. It was not sent: {why}",
+                plain_name(&persona),
+                org_called(app, org_id)
             ),
             &words_of(edit),
         ),
@@ -525,8 +562,8 @@ pub(in crate::org) async fn keeps_what_waits(app: &App, org_id: &str) -> Result<
     };
     for id in theirs.ids() {
         if let Some(edit) = theirs.get(&id).waits {
-            let why = format!("this computer left {org_id} before it could be.");
-            let kept = is_the_owners(app, org_id, &id, &edit, &why).await;
+            let why = "this computer left the organization before it could be.";
+            let kept = is_the_owners(app, org_id, &id, &edit, why).await;
             kept.map_err(|refused| {
                 let message = format!(
                     "{org_id} is not left: what {} wrote for the artifact {id} there is not sent \

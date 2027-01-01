@@ -459,6 +459,7 @@ fn lingering_reads_the_taps_that_were_delivered_and_whose_they_were() {
             text: text.into(),
             trace_id: None,
             kind: None,
+            said: None,
         })
     };
     let rows = numbered(vec![
@@ -495,6 +496,7 @@ fn what_came_after_a_checked_turn_is_the_exchanges_and_taps_since() {
             text: text.into(),
             trace_id: None,
             kind: None,
+            said: None,
         })
     };
     let tap = notice("proactive-lingering-a-ff", "Worth a look: the README.");

@@ -114,7 +114,8 @@ fn redact_token_word(word: &str) -> String {
                 || kl.contains("secret")
                 || kl.contains("password")
                 || kl.contains("authorization")
-                || kl.contains("x-clarp-turn"))
+                || kl.contains("x-clarp-turn")
+                || kl.contains("x-pod-turn"))
     });
     let signed_turn = is_signed_turn_token(trimmed);
     if prefix_secret || url_userinfo || signed_turn {

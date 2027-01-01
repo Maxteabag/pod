@@ -290,7 +290,7 @@ impl<'a> Parts<'a> {
             };
             those(&|word| self.names.is_in(word.name, &part.whose))
                 .or_else(|| those(&|word| !word.is_number))
-                .or_else(|| those(&|_| true))
+                .or_else(|| those(&|_| self.names.numbers_tell))
                 .unwrap_or_default()
         });
         let tells: Vec<HashSet<u32>> = tells.collect();

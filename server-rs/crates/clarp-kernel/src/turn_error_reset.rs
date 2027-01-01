@@ -1,21 +1,24 @@
+use serde::{Deserialize, Serialize};
+
 use super::*;
 
 /// One text in both languages.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Said {
     pub en: String,
     pub nb: String,
 }
 
 impl Said {
-    pub(crate) fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
+    pub fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
         Self {
             en: en.into(),
             nb: nb.into(),
         }
     }
 
-    pub(super) fn json(&self) -> Value {
+    /// As the apps are given it.
+    pub fn json(&self) -> Value {
         json!({"en": self.en, "nb": self.nb})
     }
 }

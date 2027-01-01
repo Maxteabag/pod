@@ -217,7 +217,8 @@ async fn live(
         OrgRefusal::new(404, "agent_not_found", why)
     })?;
     if !crate::bound_privacy::may_prompt(&asker.0, &agent.record) {
-        return Err(crate::bound_privacy::other_org(&agent.record.persona));
+        let persona = &agent.record.persona;
+        return Err(crate::bound_privacy::other_org(&asker.0, persona));
     }
     rooms::may_sit(app, &agent.record, org_id)?;
     let (tries, of) = (app.org.tries(), cases.len());

@@ -254,7 +254,30 @@ impl AgentHandle {
     /// agent was asked into a call, put on hold, that the call ended. Answers whether it was
     /// written now.
     pub async fn note(&self, id: String, text: String) -> Result<bool, Unavailable> {
-        self.ask(|answer| Ask::Note { id, text, answer }).await
+        let said = None;
+        self.ask(|answer| Ask::Note {
+            id,
+            text,
+            said,
+            answer,
+        })
+        .await
+    }
+
+    /// [`AgentHandle::note`] of something that the Host says in both languages that it speaks.
+    pub(crate) async fn note_line(
+        &self,
+        id: String,
+        line: crate::org::says::Line,
+    ) -> Result<bool, Unavailable> {
+        let (text, said) = (line.text().to_owned(), Some(line.said()));
+        self.ask(|answer| Ask::Note {
+            id,
+            text,
+            said,
+            answer,
+        })
+        .await
     }
 
     /// Writes a tap of the Host's checks into the conversation, once under its id, unless it is

@@ -25,7 +25,7 @@ moved-away entries, and reads queue, background-job and attention facts over
 loopback. It presents the token of the agents' tools, never the owner's: its turn's
 `CLARP_TOOL_TOKEN`, else `tools.toml` beside the Host's `config.toml`, else that token
 made from `config.toml` as the Host makes it. The Host answers it through bound privacy
-as the turn it presents (`X-Pod-Turn`), so a bound agent it may not read is refused.
+as the turn it presents (`X-Clarp-Turn`), so a bound agent it may not read is refused.
 These reads need a Rust Host with `tools_owner_free` (contract 193). If the
 agent still lives on the local Python Host, the script uses the existing Python
 path.
@@ -103,7 +103,7 @@ approval policy `never`, and shell, plugins and configured MCP tools disabled.
 - Agent-written timestamps can be wrong. Trust the fact sheet's times.
 - An agent bound to a model provider of its own (Rust Host contract 179, feature
   `bound_privacy`): run from an agent's turn, the script presents that turn
-  (`X-Pod-Turn`), and where the Host answers the bound agent's row with
+  (`X-Clarp-Turn`), and where the Host answers the bound agent's row with
   `words_withheld: true` it stops and launches nothing ("refused, nothing launched: <name>
   is bound to a model provider of its own …"). That is the answer: you are not one of the
   agents its owner lets read it, so do not relay its status. Ask for access with

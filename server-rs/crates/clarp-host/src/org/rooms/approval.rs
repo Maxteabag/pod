@@ -8,7 +8,7 @@
 //! yes ([`is_rooms`]).
 
 use clarp_kernel::artifacts::Artifact;
-use clarp_kernel::artifacts::decisions::Ask;
+use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{Outside, OwnerRequest, Verified, audit_signals, plain_name, quoted, who};
 use futures_util::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -18,6 +18,7 @@ use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::{self, Want};
 use crate::org::audit::{self, Entry};
+use crate::org::says::{Came, LOOK_TWICE, came_up};
 
 /// What the payload of a card says under it that came out of a room: where from.
 pub(crate) const ROOM: &str = "org_room";
@@ -38,10 +39,13 @@ pub(in crate::org) struct Cause<'a> {
     /// Which fields of that two causes have in common of which only one may have the owner asked at
     /// a time: the owner's inbox is not theirs to fill.
     pub same: &'static [&'static str],
-    pub title: String,
-    /// The question that stands before what is wanted.
+    /// What came up in the turn, as the owner reads of it ([`came_up`]).
+    pub came: Came<'a>,
+    /// Whether the words behind it look like an attack.
+    pub suspect: bool,
+    /// The same as the agent is told it with a yes, by the ids: the question that stands before
+    /// what is wanted, and what stands beside that.
     pub question: String,
-    /// What stands beside the question.
     pub context: String,
     pub reference_id: String,
     pub entry: Entry,
@@ -54,7 +58,7 @@ impl<'a> Cause<'a> {
     pub(super) fn message(
         seat: &'a Seat,
         agent: &'a Member,
-        message: &Verified,
+        message: &'a Verified,
         from: Outside,
     ) -> Self {
         let (persona, room) = (&agent.record.persona, plain_name(&seat.room_name));
@@ -85,7 +89,12 @@ impl<'a> Cause<'a> {
             agent,
             from: (ROOM, named),
             same: &["org_id", "room_id", "from_user_id", "from_agent"],
-            title: format!("{writer} asks {persona} for something in {room}"),
+            came: Came::Message {
+                message,
+                room: &seat.room_name,
+                between_two: seat.dm,
+            },
+            suspect: !signals.is_empty(),
             question: format!("Have {persona} do this for {writer}?"),
             context,
             reference_id: message.id.clone(),
@@ -104,23 +113,23 @@ impl<'a> Cause<'a> {
     }
 
     /// The card. What others wrote stands in the question alone, quoted; everything else on it is
-    /// the Host's own.
-    fn card(&self, request: &OwnerRequest) -> Ask {
+    /// the Host's own. `org`: what the organization is called.
+    fn card(&self, org: Option<&str>, request: &OwnerRequest) -> Ask {
         let wanted = match request.detail.as_str() {
             "" => quoted(&request.tool),
             detail => quoted(&format!("{}\n{detail}", request.tool)),
         };
         let (under, named) = &self.from;
+        let persona = &self.agent.record.persona;
+        let told = ForAgent {
+            question: format!("{}\n\n{wanted}", self.question),
+            context: self.context.clone(),
+        };
         Ask {
-            title: self.title.clone(),
-            question: json!(format!("{}\n\n{wanted}", self.question)),
-            context: json!(self.context),
-            yes_label: json!("Allow once"),
-            no_label: json!("No"),
             payload: Some(Map::from_iter([((*under).to_string(), named.clone())]).into()),
             reference_id: self.reference_id.clone(),
             from_room: true,
-            ..Ask::default()
+            ..came_up(persona, org, &self.came, &wanted, self.suspect).ask(told)
         }
     }
 
@@ -144,10 +153,6 @@ impl<'a> Cause<'a> {
         format!("[{tool}]\n{what}{not_said}")
     }
 }
-
-/// What a card says of words that look like an attack.
-pub(in crate::org) const LOOK_TWICE: &str =
-    " The words behind it read like known attempts to take over an agent: look twice.";
 
 /// The cards of this kind that wait for the owner, among an agent's.
 fn waiting(agent: &Member, now: i64) -> Vec<Artifact> {
@@ -183,7 +188,7 @@ pub(super) async fn ask(app: &App, cause: &Cause<'_>, request: &OwnerRequest) ->
         );
         return cause.told(tool, &why);
     }
-    let card = cause.card(request);
+    let card = cause.card(app.org.called(cause.org_id).as_deref(), request);
     match library::publish_request(app, cause.agent, Want::Request(Box::new(card), None)).await {
         Ok(_) => {
             audit::note(app, cause.org_id, entry.detail(tool)).await;

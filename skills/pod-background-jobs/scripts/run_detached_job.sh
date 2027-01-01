@@ -315,6 +315,17 @@ cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.H
 headers = {"Accept": "text/event-stream"}
 if token:
     headers["Authorization"] = f"Bearer {token}"
+# The proof of the turn that started this job. The Host tells of the jobs of an agent that works
+# for an organization only to who shows that it is theirs.
+turn = os.environ.get("CLARP_PROVIDER_TURN", "").strip()
+if not turn and os.environ.get("CLARP_PROVIDER_TURN_FILE"):
+    try:
+        with open(os.environ["CLARP_PROVIDER_TURN_FILE"]) as kept:
+            turn = kept.read(4096).strip()
+    except (OSError, ValueError):
+        turn = ""
+if turn and not any(c.isspace() for c in turn):
+    headers["X-Clarp-Turn"] = turn
 threading.Thread(target=watch_child, daemon=True).start()
 deadline = time.monotonic() + wait_sec
 conn = None

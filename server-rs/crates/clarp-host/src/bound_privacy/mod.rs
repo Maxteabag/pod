@@ -13,8 +13,8 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 pub use clarp_privacy::{
-    AgentPrivacy, AsAgentPrivacy, OTHER_ORG, REFUSED, Reader, Withheld, other_org_words,
-    refusal_words,
+    AgentPrivacy, AsAgentPrivacy, OTHER_ORG, REFUSED, Reader, Withheld, across_words,
+    other_org_words, refusal_words,
 };
 
 use crate::edge::{App, Principal};
@@ -202,9 +202,9 @@ pub(crate) fn words_refused(persona: &str) -> crate::edge::ApiError {
 }
 
 /// The refusal of anything that would cross the line between two organizations, or between one
-/// and the owner's own agents.
-pub(crate) fn other_org(persona: &str) -> crate::edge::ApiError {
-    across(other_org_words(persona))
+/// and the owner's own agents. Who showed no turn hears how to show it.
+pub(crate) fn other_org(reader: &Reader, persona: &str) -> crate::edge::ApiError {
+    across(across_words(reader, persona))
 }
 
 /// The same where it is a thing that is across it, made by the owner or by who knows whom.

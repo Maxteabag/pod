@@ -165,7 +165,7 @@ fn a_goals_wake_is_filed_as_the_hosts_own_whatever_its_origin() {
         AFTERTHOUGHT_WAKE
     );
     assert_eq!(message_automation_kind("user", &afterthought), "");
-    assert!(is_wake_kind(GOAL_WAKE) && is_wake_kind(AFTERTHOUGHT_WAKE));
+    assert!(WAKE_KINDS.into_iter().all(is_wake_kind));
     assert!(!is_wake_kind("") && !is_wake_kind("heartbeat"));
     assert!(names_a_goal_wake("task-goal-0123"));
     assert!(names_a_goal_wake("u-task-goal-0123"));
@@ -176,6 +176,16 @@ fn a_goals_wake_is_filed_as_the_hosts_own_whatever_its_origin() {
         "",
         "a wake's id is the message's"
     );
+}
+
+#[test]
+fn what_the_host_tells_an_agent_of_an_organization_is_never_the_owners_words() {
+    for id in ["u-org-let-in-room-alice-bob-7", "u-org-asked-decision-1"] {
+        assert_eq!(message_automation_kind("automation", id), ORG_NOTE);
+        assert!(is_wake_kind(message_automation_kind("automation", id)));
+        assert_eq!(message_automation_kind("user", id), "");
+    }
+    assert_eq!(message_automation_kind("automation", "u-org-1"), "");
 }
 
 fn accepted() -> (Queued, TurnEvent) {

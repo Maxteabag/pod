@@ -112,6 +112,7 @@ impl AcpInterpreter {
             text,
             trace_id: None,
             kind: None,
+            said: None,
         }));
     }
 

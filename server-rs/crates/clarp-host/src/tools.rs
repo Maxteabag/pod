@@ -211,7 +211,8 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     }
     let withheld = crate::bound_privacy::withheld_of(app, &reader);
     if let Some(withheld) = &withheld
-        && let Some(refused) = crate::bound_privacy::tool_refused(app, call, withheld).await
+        && let Some(refused) =
+            crate::bound_privacy::tool_refused(app, call, &reader, withheld).await
     {
         return refused;
     }

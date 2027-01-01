@@ -357,6 +357,18 @@ def _host_sse_config() -> tuple[str, str] | None:
     return url.rstrip("/"), token
 
 
+def _turn_token() -> str:
+    """The proof of the turn that started this, where there is one. The Host tells of a helper of
+    an agent that works for an organization only to who shows that it is theirs."""
+    token = os.environ.get("CLARP_PROVIDER_TURN", "").strip()
+    if not token and (path := os.environ.get("CLARP_PROVIDER_TURN_FILE")):
+        try:
+            token = pathlib.Path(path).read_text()[:4096].strip()
+        except (OSError, ValueError):
+            token = ""
+    return token if token and not any(c.isspace() for c in token) else ""
+
+
 def _wait_helper_event(helper: str, timeout_sec: float) -> bool:
     """Wait on Host SSE `/events?compact=1` for a roster/helper change on `helper`, up to
     `timeout_sec`. Returns True if an event arrived or the quiet interval elapsed cleanly, or
@@ -378,6 +390,8 @@ def _wait_helper_event(helper: str, timeout_sec: float) -> bool:
     headers = {"Accept": "text/event-stream"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if turn := _turn_token():
+        headers["X-Clarp-Turn"] = turn
     deadline = time.monotonic() + max(1.0, timeout_sec)
     conn = None
     try:
