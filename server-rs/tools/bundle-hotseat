@@ -12,7 +12,7 @@ case "$3" in
     aarch64) arch=arm64 ;;
     *) echo "Hotseat is not bundled for $3" >&2; exit 1 ;;
 esac
-version=0.3.3
+version=0.3.4
 pin="$(dirname "$0")/hotseat.sha256"
 [ -s "$pin" ] || { echo "Hotseat $version has no approved checksum" >&2; exit 1; }
 digest="$(cat "$pin")"
