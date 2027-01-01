@@ -219,7 +219,7 @@ pub(crate) async fn speech_changed(app: &App) {
     wake(app);
 }
 
-pub(in crate::features) fn wake(app: &App) {
+pub(crate) fn wake(app: &App) {
     if let Some(library) = app.features.service::<store::Library>() {
         library.review.notify_one();
     }
