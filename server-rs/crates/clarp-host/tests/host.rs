@@ -12504,10 +12504,16 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             first["templates"].as_array().unwrap().len(),
             first["triggers"].as_array().unwrap().len(),
             &first["runtime_available"],
-            &first["providers"],
         ),
-        (6, 8, &json!(true), &json!([]))
+        (6, 8, &json!(true))
     );
+    let providers = first["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(providers, PICKED);
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
         assert_eq!(

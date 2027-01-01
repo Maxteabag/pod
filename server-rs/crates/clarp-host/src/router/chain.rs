@@ -19,8 +19,11 @@ pub(super) struct Chain {
     run: Option<String>,
 }
 
-fn known_tool(provider: &str) -> bool {
-    TOOLS.iter().any(|(tool, _)| *tool == provider)
+pub(super) fn known_tool(provider: &str) -> bool {
+    let id = clarp_backend::canonical_id(provider);
+    TOOLS
+        .iter()
+        .any(|(tool, _)| clarp_backend::canonical_id(tool) == id)
 }
 
 /// `None` where the delegator has a model of its own, or inherits only tools of this Host
