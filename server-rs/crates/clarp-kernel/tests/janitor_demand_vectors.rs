@@ -320,6 +320,29 @@ fn a_run_of_the_goal_keeper_is_out_for_as_long_as_its_turns_may_take() {
         .to_string();
     assert!(book.claim_run(&run, &host, T0));
 
+    // The worker that owns a demand run does not survive a Host restart.
+    // Keep its request identity, but admit another request immediately.
+    let mut restarted = book.clone();
+    restarted.recover_interrupted_demand(T0 + 1);
+    assert_eq!(restarted.runs[&run].claim_finished_at, Some(T0 + 1));
+    assert!(!restarted.claim_run(&run, &host, T0 + 2));
+    assert_eq!(
+        restarted
+            .request_run(role, &json!("goals"))
+            .unwrap()
+            .unwrap()["status"],
+        "failed"
+    );
+    let settled = restarted.clone();
+    restarted.recover_interrupted_demand(T0 + 3);
+    assert_eq!(restarted, settled);
+    assert!(
+        restarted
+            .begin_run(role, &json!("more"), None, None, &host, T0 + 4)
+            .unwrap()
+            .is_some()
+    );
+
     let turn_over = T0 + demand::TURN_WITHIN_MS;
     assert_eq!(book.recover_expired(turn_over), 0);
     assert!(book.is_current(&run, &host, turn_over));

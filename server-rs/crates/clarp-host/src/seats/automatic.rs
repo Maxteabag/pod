@@ -324,6 +324,11 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     };
     let read = app.seats.run_command(args, seconds, None, false).await;
     drop(command);
+    // Draining a reading at shutdown is not permission to act on it.
+    // Leave the unfinished claim for the next Host to settle.
+    if *app.seats.stopping.borrow() {
+        return;
+    }
     // A failure hides the corresponding actions only until the next
     // successful read. It must not suppress the scheduler's next attempt.
     app.seats.record_read(

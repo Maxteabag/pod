@@ -199,6 +199,8 @@ mod helper_reports;
 mod hotseat_auto_repair;
 #[path = "host/hotseat_demand.rs"]
 mod hotseat_demand;
+#[path = "host/hotseat_restart.rs"]
+mod hotseat_restart;
 #[path = "host/import_devices.rs"]
 mod import_devices;
 #[path = "host/import_jobs.rs"]
