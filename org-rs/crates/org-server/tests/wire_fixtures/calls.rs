@@ -201,7 +201,7 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     }
     wire.pushed("push-call-alert").await;
     wire.exchange("call-decline").await;
-    wire.calls("call_third", "audio").await;
+    wire.exchange("call-start-by-agent").await;
     wire.exchange("call-cancel").await;
     wire.pushed("push-call-missed").await;
     wire.calls("call_fourth", "audio").await;

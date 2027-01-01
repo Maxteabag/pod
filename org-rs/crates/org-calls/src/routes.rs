@@ -16,7 +16,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::calls::Calls;
-use org_core::people::Profile;
+use org_core::people::{agent_name, Profile};
 use org_core::rooms::{person_in, require_open, room_access, Since};
 use org_core::{now_ms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -211,10 +211,13 @@ pub(crate) async fn open(calls: &Calls, call_id: &str) -> Result<(), ApiError> {
 struct StartRequest {
     media: String,
     client_nonce: String,
+    /// The agent of the caller that asked this app to call.
+    started_by_agent: Option<String>,
 }
 
 impl StartRequest {
-    fn check(&self) -> Result<Media, ApiError> {
+    /// What kind of call it is, and the agent that asked for it.
+    fn check(&self) -> Result<(Media, Option<String>), ApiError> {
         let media = Media::parse(&self.media)
             .ok_or_else(|| ApiError::bad_request("invalid_media", "media is 'audio' or 'video'"))?;
         let nonce = &self.client_nonce;
@@ -224,7 +227,8 @@ impl StartRequest {
                 "client_nonce has 1 to 128 visible characters",
             ));
         }
-        Ok(media)
+        let agent = self.started_by_agent.as_deref().map(agent_name);
+        Ok((media, agent.transpose()?))
     }
 }
 
@@ -279,7 +283,7 @@ fn attempt(
     if state.calls.is_none() {
         return Err(no_calls());
     }
-    let media = req.check()?;
+    let (media, agent) = req.check()?;
     let now = now_ms();
     if let Some(mut kept) = store::by_nonce(conn, &who.user_id, &req.client_nonce)? {
         if kept.call.room_id != room_id {
@@ -357,7 +361,7 @@ fn attempt(
         .query_row([room_id, &peer.user_id], |row| row.get::<_, String>(0))
         .optional()?
         .is_some_and(|calls| calls == "silent");
-    let kept = store::begin(conn, state, call, &req.client_nonce, now)?;
+    let kept = store::begin(conn, state, call, agent, &req.client_nonce, now)?;
     Ok(Some(Started {
         who,
         kept,

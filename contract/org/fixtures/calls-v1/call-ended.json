@@ -17,6 +17,7 @@
         "ring": false,
         "caller_user_id": "usr_alice",
         "callee_user_id": "usr_bob",
+        "started_by_agent": null,
         "created_at": 1767225600000,
         "expires_at": 1767225645000,
         "answered_at": 1767225600000,

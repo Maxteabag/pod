@@ -574,6 +574,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     crate::rooms::migrate(&tx)?;
     tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
+    // The agent of the caller that asked an app of theirs to call.
+    add_columns(&tx, &["ALTER TABLE calls ADD COLUMN started_by_agent TEXT"])?;
     tx.commit()?;
     Ok(())
 }
