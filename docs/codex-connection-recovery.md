@@ -45,3 +45,27 @@ confirmed exhaustion, missing model quota, partial tool activity, unchanged thre
 and admitted message identity, active sibling turns, changed credentials, and
 cancellation. They use no live credentials or paid provider requests. These tests
 prove the recovery mechanism, not a particular provider-side root cause.
+
+### Codex turns and a changed login
+
+When a user switches Codex accounts during a turn, the old attempt can fail after the new
+login is in place. For an unbound chat the Host compares the workspace and user at dispatch
+with the current login. On a sign-in refusal or the specific Codex refresh and network policy
+errors observed across a switch, a changed membership and a different, unexpired access token
+allow that turn to continue on its original thread. Other agents keep running. Without evidence
+of the change, including after reattaching to an attempt across a Host restart, the ordinary
+failure rules apply.
+
+On a Host managing its accounts, an actual usage limit can stop the other Codex turns and
+release their shared login locks. A pending switch can then acquire the exclusive lock if no
+other holder remains and its wait has not ended. The switch prompts another selector check.
+The pool resumes the turns whose models the selector confirms. A switch by itself does not
+confirm that an account serves a model. Without a configured selector, or without an answer
+qualifying the model, a turn can remain parked until its normal retry or reset.
+
+Two Codex processes can also try to renew the same login at once. If one gets a sign-in
+refusal after the other has saved a newer generation, Pod first retries the affected turn
+once on that generation. This requires the same workspace and user, a later refresh time,
+a changed renewal token and a different access token that has not expired. Only fingerprints
+and times are compared in memory. A quota limit still requires a different membership.
+If the new generation is not yet on disk, normal account recovery still applies.

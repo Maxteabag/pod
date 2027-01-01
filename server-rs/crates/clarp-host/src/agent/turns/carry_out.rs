@@ -90,6 +90,22 @@ impl Worker {
             }
             other => other,
         };
+        if let Action::Launch(order) = &action
+            && self.setup.record.backend == "codex"
+            && !self.setup.record.bound()
+            && let Some(actor) = self.actor.as_mut()
+        {
+            let before = crate::logins::CodexLogin::current();
+            actor.watch_login(
+                order.turn,
+                order.attempt,
+                move |kind, reason, now, first| {
+                    before
+                        .as_ref()
+                        .is_some_and(|login| login.replaced(kind, reason, now, first))
+                },
+            );
+        }
         let action = match action {
             // An opening turn keeps its own gated launch.
             Action::Launch(order)

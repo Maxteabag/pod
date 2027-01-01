@@ -119,6 +119,8 @@ mod client_control;
 mod codex_chat_lane;
 #[path = "host/codex_counts.rs"]
 mod codex_counts;
+#[path = "host/codex_login_recovery.rs"]
+mod codex_login_recovery;
 #[path = "host/codex_own_provider.rs"]
 mod codex_own_provider;
 #[path = "host/compact_resume.rs"]

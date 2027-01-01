@@ -364,12 +364,6 @@ impl Worker {
                     self.held = Some(order);
                     return None;
                 }
-                if let (Some(pool), Some(actor)) = (self.setup.pool(), self.actor.as_mut()) {
-                    actor.pooled(pool.of(
-                        &self.setup.record.agent_id,
-                        Some((order.turn, order.attempt)),
-                    ));
-                }
                 Action::Launch(order)
             }
             // A turn that ran on while the Host was down is the pool's as well. Where the

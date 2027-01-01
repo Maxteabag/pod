@@ -285,6 +285,13 @@ def held(turn_id, word, stopped):
     with state:
         if running.pop(turn_id, None) is None:
             return
+    refusal = root / ("refuse-" + word)
+    if refusal.exists():
+        reason = refusal.read_text()
+        refusal.unlink()
+        notify("turn/completed", turn={"id": turn_id, "status": "failed",
+                                       "error": {"message": reason}})
+        return
     finish(turn_id, word)
 
 for line in sys.stdin:
@@ -314,6 +321,8 @@ for line in sys.stdin:
     elif method == "turn/start":
         text = params["input"][0]["text"]
         word = re.search(r"\b(?:ask|hold)-[a-z0-9]+", text).group(0)
+        if (root / "trace-login").exists():
+            note("attempts", f"{word} {thread} {os.getpid()}")
         count += 1
         turn_id = f"t{count}"
         note("turns", word)

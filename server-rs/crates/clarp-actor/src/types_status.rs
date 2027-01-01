@@ -245,10 +245,6 @@ pub trait Pooled: Send + Sync {
         false
     }
 
-    fn login_changed_since_dispatch(&self, _turn: TurnId, _attempt: u32) -> bool {
-        false
-    }
-
     /// An attempt of the agent's turn failed on its account. Whether the turn waits for
     /// another account: where it does not, it ends on that failure. `plan`: the provider
     /// said that the account does not offer the turn's model. `resets_at_ms`: when the

@@ -546,6 +546,8 @@ impl Actor {
             turn_settings,
             delegation,
             listener_heartbeat: None,
+            login_check: None,
+            login_retry: None,
             pool: None,
             stopped_for_pool: None,
             pool_asked: false,
