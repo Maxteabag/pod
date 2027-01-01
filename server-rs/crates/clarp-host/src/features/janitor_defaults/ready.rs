@@ -10,6 +10,9 @@ use crate::proactive;
 pub(crate) enum Job {
     Agent,
     Reader,
+    /// Restrict automatic selection for private input. An explicit tool
+    /// still uses the ordinary read-only capability check.
+    ReaderFrom(&'static [&'static str]),
     Attention,
     Proactive,
 }
@@ -18,7 +21,7 @@ impl Job {
     fn accepts(self, tool: &str) -> bool {
         match self {
             Self::Agent => clarp_backend::by_id(tool).is_some(),
-            Self::Reader => crate::once::supports_read_only(tool),
+            Self::Reader | Self::ReaderFrom(_) => crate::once::supports_read_only(tool),
             Self::Attention => {
                 crate::pusher::attention_arbiter::supported_read_backend(tool).is_some()
             }
@@ -29,7 +32,7 @@ impl Job {
     fn name(self) -> &'static str {
         match self {
             Self::Agent => "janitor turn",
-            Self::Reader | Self::Attention => "read-only question",
+            Self::Reader | Self::ReaderFrom(_) | Self::Attention => "read-only question",
             Self::Proactive => "proactive check",
         }
     }
@@ -53,6 +56,12 @@ where
         .chain(["deepseek"])
         .filter(|id| !pinned && *id != first);
     for tool in std::iter::once(first).chain(alternatives) {
+        if !pinned
+            && let Job::ReaderFrom(allowed) = job
+            && !allowed.contains(&tool)
+        {
+            continue;
+        }
         if !job.accepts(tool) {
             missing.push(format!("{tool} cannot do this job"));
             continue;
@@ -60,6 +69,11 @@ where
         match ready(tool.to_owned()).await {
             // An inconclusive check neither justifies moving the input away
             // from the original tool nor establishes a new destination.
+            Err(Unavailable::Unknown(why))
+                if tool == first && !pinned && matches!(job, Job::ReaderFrom(_)) =>
+            {
+                return Err(format!("{tool} {why}"));
+            }
             Ok(()) | Err(Unavailable::Unknown(_)) if tool == first => return Ok(preferred.clone()),
             Ok(()) => {
                 eprintln!(
@@ -104,6 +118,16 @@ pub(crate) async fn for_job(
         || !stored.backend.is_empty()
         || !stored.model.is_empty();
     let preferred = super::resolve(app, tier, backend, model, effort);
+    // A model name alone must not authorize a different, implicitly
+    // discovered program. Keep the pin, including its model and effort.
+    let implicit_tool = backend.is_empty() && stored.backend.is_empty();
+    if let Job::ReaderFrom(allowed) = job
+        && implicit_tool
+        && pinned
+        && !allowed.contains(&preferred.backend.as_str())
+    {
+        return Err("Choose a tool for this reader".into());
+    }
     choose(job, preferred, pinned, |tool| async move {
         crate::logins::sign_in::ready(app, &tool, pinned).await
     })
@@ -115,6 +139,51 @@ pub(crate) async fn for_job(
 mod tests {
     use super::*;
     use Unavailable::{NotReady, Unknown};
+
+    #[tokio::test]
+    async fn scoped_reader_checks_the_preferred_tool_and_every_automatic_alternative() {
+        let job = Job::ReaderFrom(&proactive::PROVIDERS);
+        let prefer = |id: &str| JanitorDefaults {
+            backend: id.into(),
+            ..Default::default()
+        };
+        for name in ["claude", "opencode", "deepseek"] {
+            let result = choose(job, prefer(name), false, |tool| async move {
+                assert!(proactive::PROVIDERS.contains(&tool.as_str()));
+                Err(Unavailable::SignedOut)
+            })
+            .await;
+            assert!(result.is_err());
+        }
+        for name in ["claude", "codex", "agy-acp"] {
+            let selected = choose(job, prefer("claude"), false, |tool| async move {
+                if tool == name {
+                    Ok(())
+                } else {
+                    Err(Unavailable::SignedOut)
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(selected.backend, name);
+        }
+        assert!(
+            choose(job, prefer("claude"), false, |_| std::future::ready(Err(
+                Unknown("unknown")
+            )))
+            .await
+            .is_err()
+        );
+        for name in ["opencode", "deepseek"] {
+            assert_eq!(
+                choose(job, prefer(name), true, |_| std::future::ready(Ok(())))
+                    .await
+                    .unwrap()
+                    .backend,
+                name
+            );
+        }
+    }
 
     #[tokio::test]
     async fn portable_unknown_login_never_moves_input_between_providers() {

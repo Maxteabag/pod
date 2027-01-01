@@ -18,6 +18,11 @@ reversible work. The model reads a personal voice note as the owner's intent
 unless the words, conversation or speaker evidence suggest otherwise.
 It asks when unsure. With `always_ask` every request waits.
 
+If the owner has chosen no reader, automatic review uses a signed-in Claude,
+Codex or Antigravity. Other readers require an explicit choice for this
+Janitor or its Deep default. If no default sign-in can be confirmed, the
+Janitor keeps the text and tells the owner where to choose a reader.
+
 Requests involving outside contact, spending or deletion always wait for an
 answer. Sending a request to an agent never approves these actions. The agent
 must get separate approval for the exact action, including recipients and
@@ -109,9 +114,11 @@ an ordinary question about the unverified reading. Keep retrying the
 transcript while the service is unavailable. A successful recheck leaves
 open questions under their original IDs. A corrected handoff revises the
 same question. Only an answer to the new revision authorizes it, including
-when the owner answered while the comparison was running. A delayed
-automatic delivery waits for verification. A request missing from the
-better hearing is withdrawn. The reader sees earlier refusals and the
+when the owner answered while the comparison was running. If the better
+hearing omits the request, the Janitor withdraws the open question or asks
+again on the same card if the owner had approved it. A delayed automatic
+delivery waits for verification. An approved delivery retries as soon as
+the block ends, even if transcription is still offline. The reader sees earlier refusals and the
 owner’s answers. Any unmatched request alongside an open or refused
 question requires a decision.
 

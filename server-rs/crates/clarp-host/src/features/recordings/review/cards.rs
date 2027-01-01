@@ -271,13 +271,36 @@ pub(super) async fn advance(
             continue;
         }
         if row.card_change == CardChange::Withdraw {
-            if let Some(card) = lookup(&member, row)
-                && card.status == "pending"
-            {
-                withdraw(app, &member, &card.decision_id).await?;
+            let card = lookup(&member, row);
+            let reconfirm = card.as_ref().is_some_and(|d| {
+                (d.status == "answered"
+                    && d.resolved_by == "user"
+                    && d.answer["option_id"] != "skip")
+                    || (d.status == "pending" && row.confirmed)
+            });
+            if reconfirm {
+                // Commit the change of intent before touching the actor. If
+                // the Host restarts after publication, replay revises rather
+                // than withdrawing the owner's new question.
+                row.confirmed = false;
+                row.follow_up = None;
+                row.card_change = CardChange::Revise;
+                row.delivery_issue = Some(
+                    "I didn’t hear this request in the second transcription. Do you still want me to send it?".into()
+                );
+            } else {
+                // An answer racing this withdrawal wins in the actor.
+                // Reload it instead of discarding that answer.
+                if let Some(card) = card
+                    && card.status == "pending"
+                    && withdraw(app, &member, &card.decision_id).await.is_err()
+                {
+                    delay = Some(now + 1000);
+                    continue;
+                }
+                row.card_change = CardChange::None;
+                row.status = Delivery::Dismissed;
             }
-            row.card_change = CardChange::None;
-            row.status = Delivery::Dismissed;
             changed_state = true;
             break;
         }
@@ -294,20 +317,12 @@ pub(super) async fn advance(
             break;
         };
         if row.card_change == CardChange::Revise {
-            ask(
-                app,
-                &member,
-                row,
-                title,
-                &job.id,
-                "The transcript changed. Who should handle the corrected request?",
-            )
-            .await?;
+            ask(app, &member, row, title, &job.id, question).await?;
             row.card_change = CardChange::None;
             changed_state = true;
             break;
         }
-        if !awaiting_primary && let Some(due) = row.deliver_after {
+        if let Some(due) = row.retry_at(awaiting_primary) {
             let withdrawn = card.status == "cancelled" && card.resolved_choice == "withdrawn";
             if card.status == "pending" || withdrawn {
                 if !withdrawn && due > now {
@@ -336,6 +351,16 @@ pub(super) async fn advance(
             continue;
         }
         if let Err(reason) = answer(app, prefs, row, &card).await {
+            if let Some(notice) = model::setup_notice(Some(reason)) {
+                member
+                    .agent
+                    .note(
+                        format!("review-wait:{}:{reason}", job.id),
+                        format!("{title} · {notice}"),
+                    )
+                    .await
+                    .map_err(|e| disk(e.0))?;
+            }
             job.error = Some(reason.into());
             delay = Some(now + 60_000);
             continue;

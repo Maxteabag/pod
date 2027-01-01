@@ -40,6 +40,28 @@ impl Backup {
 /// judge each provisional request without waiting for a service to recover.
 const VERIFICATION_MS: i64 = 60 * 60 * 1000;
 
+impl Request {
+    /// The configured primary may now be the same engine as the backup.
+    /// A second pass cannot independently confirm an automatic handoff.
+    pub(super) fn same_engine(&mut self) {
+        if self.confirmed || self.card_change == CardChange::Withdraw {
+            return;
+        }
+        if self.status == Delivery::Pending {
+            self.status = Delivery::Ask;
+        } else if self.status == Delivery::Ask && self.deliver_after.take().is_some() {
+            self.card_change = CardChange::Revise;
+        }
+        if self.status == Delivery::Ask
+            && (self.decision_id.is_none() || self.card_change == CardChange::Revise)
+        {
+            self.delivery_issue=Some(
+                "The same speech service heard this twice. I couldn’t check it independently. Is this request right?".into()
+            );
+        }
+    }
+}
+
 impl Review {
     pub(super) fn verification_deadline(&self) -> Option<i64> {
         if self.needs_recheck()
@@ -81,7 +103,11 @@ impl Review {
         }
         let terminal = !self.needs_recheck();
         for row in &mut self.requests {
-            if terminal && row.status == Delivery::Ask && row.deliver_after.take().is_some() {
+            if terminal
+                && !row.confirmed
+                && row.status == Delivery::Ask
+                && row.deliver_after.take().is_some()
+            {
                 row.delivery_issue = None;
                 row.card_change = CardChange::Revise;
             }
@@ -190,13 +216,25 @@ pub(super) fn reconcile(
                     && old.agent_id == row.agent_id
                     && old.requires_approval == row.requires_approval
                     && old.owner_certain == row.owner_certain;
-                if unchanged && (old.deliver_after.is_none() || row.status == Delivery::Pending) {
+                if unchanged
+                    && (old.confirmed
+                        || old.deliver_after.is_none()
+                        || row.status == Delivery::Pending)
+                {
                     *row = old.clone();
                 } else {
                     row.status = Delivery::Ask;
                     row.round = old.round;
                     row.decision_id.clone_from(&old.decision_id);
                     row.card_change = CardChange::Revise;
+                    row.delivery_issue = Some(
+                        if old.text != row.text || old.excerpt != row.excerpt {
+                            "The transcript changed. Who should handle the corrected request?"
+                        } else {
+                            "Please review this request again before I send it."
+                        }
+                        .into(),
+                    );
                 }
             }
             _ => return Err("already_dispatched"),
@@ -242,9 +280,8 @@ pub(super) fn reconcile(
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_second_plan_must_account_for_each_receipt_once_and_cannot_reuse_it_as_work() {
-        let row = |id: &str, status: Delivery| Request {
+    fn row(id: &str, status: Delivery) -> Request {
+        Request {
             id: id.into(),
             agent_id: "original".into(),
             conversation_id: "original-chat".into(),
@@ -264,7 +301,51 @@ mod tests {
             card_change: CardChange::None,
             owner_answer: None,
             corrects: None,
-        };
+        }
+    }
+
+    #[test]
+    fn a_repeat_hearing_preserves_only_approved_retries_and_checks_corrections() {
+        let mut plan = Review::default();
+        for (id, confirmed) in [("approved", true), ("auto", false)] {
+            let mut request = row(id, Delivery::Ask);
+            request.decision_id = Some(format!("card-{id}"));
+            request.confirmed = confirmed;
+            request.deliver_after = Some(12_000);
+            plan.requests.push(request);
+        }
+        let mut next = vec![
+            row("approved", Delivery::Ask),
+            row("auto", Delivery::Pending),
+        ];
+        assert!(reconcile(&plan, &mut next, Some(vec![])).is_ok());
+        let mut correction = row("correction", Delivery::Pending);
+        correction.corrects = Some("earlier".into());
+        next.push(correction);
+        for request in &mut next {
+            request.same_engine();
+        }
+        assert_eq!(next[0].retry_at(true), Some(12_000));
+        assert!(next[0].confirmed && next[0].card_change == CardChange::None);
+        assert_eq!(next[1].retry_at(false), None);
+        assert!(next[1].card_change == CardChange::Revise);
+        assert!(
+            next[1]
+                .delivery_issue
+                .as_deref()
+                .is_some_and(|s| s.contains("same speech service"))
+        );
+        assert!(next[2].status == Delivery::Ask);
+        for phase in [Phase::Missing, Phase::Unsupported] {
+            plan.cannot_verify(phase, "unavailable");
+            assert_eq!(plan.requests[0].retry_at(false), Some(12_000));
+            assert_eq!(plan.requests[1].retry_at(false), None);
+            assert!(plan.requests[1].card_change == CardChange::Revise);
+        }
+    }
+
+    #[test]
+    fn a_second_plan_must_account_for_each_receipt_once_and_cannot_reuse_it_as_work() {
         let mut sent = row("a", Delivery::Sent);
         sent.confirmed = true;
         sent.decision_id = Some("approved-earlier".into());

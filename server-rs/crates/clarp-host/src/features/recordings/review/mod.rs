@@ -68,31 +68,24 @@ impl Settings {
     async fn reader(&self, app: &App) -> Result<janitor_defaults::JanitorDefaults, &'static str> {
         janitor_defaults::for_job(
             app,
-            janitor_defaults::Job::Reader,
+            janitor_defaults::Job::ReaderFrom(&crate::proactive::PROVIDERS),
             janitor_defaults::Tier::Deep,
             &self.own.backend,
             &self.own.model,
             &self.own.effort,
         )
         .await
-        .map_err(|_| "no_reader")
-    }
-
-    /// A pinned reader may use a custom account. Only diagnose its local
-    /// login after the read itself failed. Never redirect a pinned job.
-    async fn missing_login(&self, app: &App) -> Option<&'static str> {
-        use crate::logins::sign_in::{Unavailable, ready};
-        let selected = self.reader(app).await;
-        let tool = selected.as_ref().unwrap_or(&self.runtime).backend.as_str();
-        if !matches!(ready(app, tool, false).await, Err(Unavailable::SignedOut)) {
-            return None;
-        }
-        match tool {
-            "claude" => Some("Claude"),
-            "codex" => Some("Codex"),
-            "agy-acp" => Some("Antigravity"),
-            _ => None,
-        }
+        .map_err(|_| {
+            if self.own.backend.is_empty()
+                && crate::proactive::Settings::stored_runtime(&app.fleet.directory())
+                    .backend
+                    .is_empty()
+            {
+                "no_default_reader"
+            } else {
+                "no_reader"
+            }
+        })
     }
 }
 
@@ -275,8 +268,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         .chain(
             job.requests
                 .iter()
-                .filter(|r| r.status == Delivery::Ask && !job.awaiting_primary())
-                .filter_map(|r| r.deliver_after),
+                .filter_map(|r| r.retry_at(job.awaiting_primary())),
         )
         .min();
     db.execute(

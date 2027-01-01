@@ -2951,6 +2951,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         &probe,
         r#"#!/bin/sh
 if [ "$1 $2" = "auth status" ]; then
+  echo called >> "$(dirname "$0")/auth-checks"
   echo '{"loggedIn":false}'
 fi
 exit 1
@@ -2993,6 +2994,14 @@ exit 1
     // The selected tool needs its own sign-in, even while Codex is available.
     let (url, _) = scribe_stand_in(r#"{"text":"Test."}"#);
     host.kill();
+    // What looks renewable on disk may have been revoked at the provider.
+    std::fs::write(
+        claude.join(".credentials.json"),
+        r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"revoked"}}"#,
+    )
+    .unwrap();
+    let checks = place.root.join("auth-checks");
+    std::fs::write(&checks, "").unwrap();
     let host = place.start_in(
         OWNER,
         &["--transcription-engine", "elevenlabs:scribe_v3"],
@@ -3009,6 +3018,47 @@ exit 1
     wait_for("sign-in failure", || {
         host.get(&log).to_string().contains("Sign in to Claude")
     });
+    assert_eq!(std::fs::read_to_string(checks).unwrap(), "called\n");
+}
+
+#[test]
+fn recording_review_without_a_default_sign_in_offers_a_choice() {
+    let place = Place::new("no-default-reader");
+    let probe = place.root.join("signed-out");
+    program(
+        &probe,
+        r#"#!/bin/sh
+echo '{"loggedIn":false}'
+exit 1
+"#,
+    );
+    let (url, _) = scribe_stand_in(r#"{"text":"Keep this private."}"#);
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ("CLARP_AGY_PROGRAM", "/bin/false"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("ELEVEN_API_KEY", "fixture"),
+        ],
+    );
+    let path = save_for_review(&host, "no-sign-in", false);
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait_for("model sign-in choices", || {
+        let log = host
+            .get(&format!("/log?session={who}&limit=100"))
+            .to_string();
+        log.contains("Claude, Codex or Antigravity")
+            && log.contains("Settings")
+            && log.contains("Janitors")
+    });
+    assert_eq!(host.get(&path)["status"], "waiting_model");
+    assert_eq!(host.get(&path)["raw"], "Keep this private.");
 }
 
 #[test]
@@ -3030,6 +3080,16 @@ fn recording_review_refusal_prevents_automatic_rephrased_work() {
 #[test]
 fn recording_review_blocked_retry_cannot_outrun_the_chosen_service() {
     check_question_after_recovery("delayed");
+}
+
+#[test]
+fn recording_review_reopens_an_answer_when_the_better_hearing_lacks_the_request() {
+    check_question_after_recovery("gone");
+}
+
+#[test]
+fn recording_review_approved_retry_does_not_wait_for_transcription() {
+    check_question_after_recovery("approved");
 }
 
 fn check_question_after_recovery(case: &str) {
@@ -3088,7 +3148,7 @@ from pathlib import Path
 import time
 root=Path(__file__).parent
 case=(root/"scenario").read_text()
-if case=="during":
+if case in ("during","gone"):
     (root/"started").touch()
     for i in range(500):
         if (root/"resume").exists(): break
@@ -3099,8 +3159,8 @@ if refused: assert row["owner_answer"]["option_id"]=="skip"
 updated=dict(previous_id="" if refused else row["id"],agent_id=row["agent_id"],text=clip["raw"],excerpt=clip["raw"],
              clear=True,owner_certain=case!="same",requires_approval=case=="same")
 answer=dict(mended=clip["raw"],requests=[updated],settled=[dict(id=row["id"],correction="")] if refused else [])
-if case=="delayed":
-    assert row["delivery_issue"]=="Lockdown"
+if case in ("delayed","gone"):
+    if case=="delayed": assert row["delivery_issue"]=="Lockdown"
     answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
@@ -3114,7 +3174,9 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
                 ("503 Service Unavailable", "{}"),
                 (
                     "200 OK",
-                    if case == "same" {
+                    if case == "gone" {
+                        r#"{"text":"Only the wind."}"#
+                    } else if case == "same" {
                         r#"{"text":"Send the itinerary."}"#
                     } else {
                         r#"{"text":"Send the itinerary tomorrow."}"#
@@ -3205,6 +3267,30 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             .unwrap();
         serde_json::from_str::<Value>(&body).unwrap()["requests"][0].clone()
     };
+    if case == "approved" {
+        host.post(
+            "/lockdown/start",
+            json!({"duration_seconds":5,"label":"temporary"}),
+        );
+        assert_eq!(resolve(1, "send"), 200);
+        wait_for(
+            "approved retry is visible while the chosen service is unavailable",
+            || {
+                let row = current();
+                row["confirmed"] == true
+                    && row["deliver_after"].is_number()
+                    && row["delivery_issue"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("Lockdown"))
+            },
+        );
+        wait_for("approval retries immediately after Lockdown", || {
+            current()["status"] == "sent"
+        });
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
+        return;
+    }
     if case == "refused" {
         assert_eq!(resolve(1, "skip"), 200);
         wait_for("refused request recorded", || {
@@ -3212,7 +3298,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         });
     }
     host.post(&format!("{path}/retry"), json!({}));
-    if case == "during" {
+    if matches!(case, "during" | "gone") {
         wait_for("comparison in flight", || {
             place.root.join("started").exists()
         });
@@ -3233,9 +3319,16 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         let revised = || host.get(&cards)["artifacts"][0]["decision"].clone();
         if case != "same" {
             wait_for("revised card under the same ID", || {
-                revised()["context"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("tomorrow"))
+                let card = revised();
+                if case == "gone" {
+                    card["question"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("didn’t hear this request"))
+                } else {
+                    card["context"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("tomorrow"))
+                }
             });
             assert_ne!(resolve(1, "send"), 200);
         }
@@ -3248,7 +3341,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             revision,
             match case {
                 "same" => 1,
-                "during" => 3,
+                "during" | "gone" => 3,
                 _ => 2,
             }
         );

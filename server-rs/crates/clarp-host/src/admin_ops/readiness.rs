@@ -221,6 +221,12 @@ pub(crate) fn local_login(id: &str, program: &Path, home: &Path) -> Option<bool>
             return Some(true);
         }
     }
+    cli_login(id, program)
+}
+
+/// A failed read may be the first sign that a renewable login was revoked.
+/// Ask the tool itself without consulting the credential file again.
+pub(crate) fn cli_login(id: &str, program: &Path) -> Option<bool> {
     let args: &[&str] = if id == "claude" {
         &["auth", "status"]
     } else {

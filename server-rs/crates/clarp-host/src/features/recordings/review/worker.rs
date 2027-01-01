@@ -65,17 +65,19 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         } else if job.raw.is_none() {
             "Waiting for transcription. The recording is saved. I’ll retry automatically."
                 .to_owned()
-        } else if let Some(tool) = prefs.missing_login(app).await {
-            format!(
-                "Sign in to {tool} on this computer to review the recording. The text is saved."
-            )
+        } else if let Some(notice) = model::setup_notice(job.error.as_deref()) {
+            notice.to_owned()
         } else {
             "Waiting for the model. The recording is saved. I’ll retry automatically.".to_owned()
         };
         member
             .agent
             .note(
-                format!("review-wait:{}:{}", job.id, job.status),
+                format!(
+                    "review-wait:{}:{}",
+                    job.id,
+                    job.error.as_deref().unwrap_or(&job.status)
+                ),
                 format!("{} · {state}", recording.title),
             )
             .await
@@ -125,20 +127,17 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     } else {
         model::plan(app, &mut job, &prefs, recording.duration_ms).await
     };
+    let changed_error = job.error.as_deref() != result.err();
     job.error = result.err().map(str::to_owned);
-    let missing_setup = result.is_err()
-        && if listening {
-            !app.ears.available()
-        } else {
-            matches!(
-                job.error.as_deref(),
-                Some("no_reader" | "reader_unavailable")
-            ) && prefs.missing_login(app).await.is_some()
-        };
+    let missing_setup = if listening {
+        !app.ears.available()
+    } else {
+        model::setup_notice(job.error.as_deref()).is_some()
+    };
     job.waiting_notice = result.is_err()
         && !rechecking
         && (if missing_setup {
-            job.attempts == 0
+            changed_error || job.attempts == 0
         } else {
             job.attempts == 1
         });
@@ -260,6 +259,13 @@ async fn listen(
 }
 
 impl Request {
+    /// Only automatic work depends on the second hearing. A refusal to
+    /// deliver cannot turn the owner's own approval back into a question.
+    pub(super) fn retry_at(&self, awaiting_primary: bool) -> Option<i64> {
+        self.deliver_after
+            .filter(|_| self.status == Delivery::Ask && (self.confirmed || !awaiting_primary))
+    }
+
     /// Publish the next ordinary Decision under a new round, keeping the
     /// original handoff ID. A timed retry does not require fresh approval.
     pub(super) fn reopen(&mut self, reason: String, when: Option<i64>) {
@@ -422,7 +428,7 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
                     request.delivery_issue = None;
                     request.deliver_after = None;
                 }
-                Some((_, Some(when))) if waiting => request.reopen(
+                Some((_, Some(when))) if waiting && !request.confirmed => request.reopen(
                     format!("Delivery to {name} is on hold. I’ll check the recording with your chosen service before retrying."),
                     Some(when),
                 ),

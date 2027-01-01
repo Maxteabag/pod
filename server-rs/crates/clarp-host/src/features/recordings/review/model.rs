@@ -46,6 +46,57 @@ pub(super) fn eligible(app: &App, record: &crate::fleet::AgentRecord) -> bool {
             .is_none()
 }
 
+pub(super) fn setup_notice(error: Option<&str>) -> Option<&'static str> {
+    match error? {
+        "no_default_reader" => Some(
+            "I couldn’t confirm a sign-in for Claude, Codex or Antigravity. Sign in to one of them or choose another tool in Settings → Janitors → Recordings. The text is saved.",
+        ),
+        "claude_signed_out" => {
+            Some("Sign in to Claude on this computer to review the recording. The text is saved.")
+        }
+        "codex_signed_out" => {
+            Some("Sign in to Codex on this computer to review the recording. The text is saved.")
+        }
+        "agy_signed_out" => Some(
+            "Sign in to Antigravity on this computer to review the recording. The text is saved.",
+        ),
+        _ => None,
+    }
+}
+
+/// Diagnose only the attempted reader. Never resend private text to a
+/// different tool after a failed read or include it in the local probe.
+async fn read(app: &App, tool: &str, reading: &Reading) -> Result<String, &'static str> {
+    if let Ok(reply) = crate::once::read_on(app, tool, reading, Duration::from_secs(300)).await {
+        return Ok(reply);
+    }
+    if tool == "claude" {
+        let signed = tokio::task::spawn_blocking(|| {
+            let program = clarp_backend::program("claude")?;
+            let path = clarp_child::which(&program)?;
+            crate::admin_ops::readiness::cli_login("claude", &path)
+        })
+        .await
+        .ok()
+        .flatten();
+        if signed == Some(false) {
+            return Err("claude_signed_out");
+        }
+    } else if matches!(tool, "codex" | "agy-acp")
+        && matches!(
+            crate::logins::sign_in::ready(app, tool, false).await,
+            Err(crate::logins::sign_in::Unavailable::SignedOut)
+        )
+    {
+        return Err(if tool == "codex" {
+            "codex_signed_out"
+        } else {
+            "agy_signed_out"
+        });
+    }
+    Err("reader_unavailable")
+}
+
 pub(super) async fn plan(
     app: &App,
     job: &mut Review,
@@ -117,9 +168,7 @@ pub(super) async fn plan(
         effort: (!runtime.effort.is_empty()).then(|| runtime.effort.clone()),
         read_dir: None,
     };
-    let reply = crate::once::read_on(app, &runtime.backend, &reading, Duration::from_secs(300))
-        .await
-        .map_err(|_| "reader_unavailable")?;
+    let reply = read(app, &runtime.backend, &reading).await?;
     let object = clarp_kernel::router::extract_json(&reply).map_err(|_| "invalid_answer")?;
     let answer: Plan =
         serde_json::from_value(Value::Object(object)).map_err(|_| "invalid_answer")?;
@@ -234,13 +283,7 @@ pub(super) async fn plan(
         backup::reconcile(job, &mut requests, answer.settled)?;
         if same_engine {
             for request in &mut requests {
-                if request.status == Delivery::Pending {
-                    request.status = Delivery::Ask;
-                } else if request.status == Delivery::Ask && request.deliver_after.take().is_some()
-                {
-                    request.delivery_issue = None;
-                    request.card_change = CardChange::Revise;
-                }
+                request.same_engine();
             }
         }
         job.announced = false;
@@ -296,9 +339,7 @@ pub(super) async fn interpret(
         model:(!runtime.model.is_empty()).then(||runtime.model.clone()),
         effort:(!runtime.effort.is_empty()).then(||runtime.effort.clone()), read_dir:None,
     };
-    let reply = crate::once::read_on(app, &runtime.backend, &reading, Duration::from_secs(300))
-        .await
-        .map_err(|_| "reader_unavailable")?;
+    let reply = read(app, &runtime.backend, &reading).await?;
     let found =
         Value::Object(clarp_kernel::router::extract_json(&reply).map_err(|_| "invalid_answer")?);
     match found["action"].as_str() {
