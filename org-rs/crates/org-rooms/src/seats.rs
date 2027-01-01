@@ -540,17 +540,19 @@ async fn remove(
     Path((room_id, seat_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let seat = session.write(&state.db, |conn, who| {
-        if room_access(conn, &who, &room_id)?.kind != Kind::Dm {
-            return Err(dm_required());
-        }
         let own = |seat: &Seat| match &who.host_id {
             Some(host) => seat.host_id == *host && seat.owner_user_id == who.user_id,
             None => seat.owner_user_id == who.user_id,
         };
+        let found = Seat::load(conn, &room_id, &seat_id)?;
+        // A Host takes back what its agent asked for, although nothing has let it in yet.
+        let is_hosts_own = who.host_id.is_some() && found.as_ref().is_some_and(own);
+        if !is_hosts_own && room_access(conn, &who, &room_id)?.kind != Kind::Dm {
+            return Err(dm_required());
+        }
         // Of a request nobody knows but its owner.
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
-        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(seen);
-        let seat = seat.ok_or_else(not_found)?;
+        let seat = found.filter(seen).ok_or_else(not_found)?;
         if !seat.is_active() && !seat.is_requested() {
             return Ok(seat);
         }

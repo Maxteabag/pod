@@ -120,6 +120,7 @@ pub async fn nobody_else_does(wire: &mut Wire) {
             "app-update-required",
             "person-required",
             "dms-open-by-host",
+            "agent-take-back",
             "dms-open-by-host-unnamed",
             "rooms-dm-needs-two-people",
             "rooms-dm-group-forbidden",

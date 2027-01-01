@@ -358,7 +358,7 @@ async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
     let host = org.host(alice).await;
     let other = org.host(alice).await;
     two.seat(alice, &other, "agent-alice", "all").await;
-    for (n, who) in [alice, bob, &host].into_iter().enumerate() {
+    for who in [alice, bob, &host] {
         let seat = two.seat(alice, &host, "agent-alice", "all").await;
         // Another Host of the same owner has no say in it.
         remove(&two, &other, &seat)
@@ -369,14 +369,38 @@ async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
             (&gone["state"], &gone["removed_by"]),
             (&json!("removed"), &json!(who.id))
         );
-        if n < 2 {
-            assert_eq!(remove(&two, who, &seat).await.is(200), gone);
-        }
+        assert_eq!(remove(&two, who, &seat).await.is(200), gone);
         org.read(&two.path("/history"), &host)
             .await
             .refused(403, "room_forbidden");
     }
     assert_eq!(agents(&two, bob).await.len(), 1);
+}
+
+/// Otherwise the owner would go on being asked by an agent that does not want to come any more.
+#[tokio::test]
+async fn a_host_takes_back_what_its_agent_asked_for() {
+    let two = Two::new().await;
+    let Two { org, alice, .. } = &two;
+    let (host, other) = (org.host(alice).await, org.host(alice).await);
+    let asked = ask(&two, &host, json!({})).await.is(201);
+    // Another Host of hers has no say in it, and nothing in the room either.
+    let refused = remove(&two, &other, &asked).await;
+    refused.refused(403, "room_forbidden");
+    let mut hers = org.listen(EVENTS, alice, "").await;
+    let gone = remove(&two, &host, &asked).await.is(200);
+    assert_eq!(
+        (&gone["state"], &gone["removed_by"]),
+        (&json!("removed"), &json!(alice.id))
+    );
+    assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(agents(&two, alice).await, Vec::<Value>::new());
+    let late = answer(&two, alice, &asked, json!({"answer":"yes"})).await;
+    late.refused(409, "seat_answered");
+    let history = org.read(&two.path("/history"), &host).await;
+    history.refused(403, "room_forbidden");
+    // It may ask again.
+    ask(&two, &host, json!({})).await.is(201);
 }
 
 #[tokio::test]
