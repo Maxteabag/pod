@@ -204,6 +204,8 @@ class Teammate:
     def __init__(self, sandbox, box, alice):
         self.sandbox, self.box, self.alice = sandbox, box, alice
         self.room, self.call_id, self.mark = box.dm(box.alice, box.bob), "", 0
+        # The call in which something was said, and when each line began.
+        self.spoken_in, self.began = "", {}
         self.lines = json.loads((sandbox.SPEECH / "speech.json").read_text())["lines"]
 
     def does(self, what, ask):
@@ -235,7 +237,9 @@ class Teammate:
             return bob.tell(what, on=ask["on"])
         if what == "says":
             # Each says a line, and the other one is quiet meanwhile.
+            self.spoken_in = self.call_id
             for line in ask["lines"]:
+                self.began[line] = time.time_ns() // 1_000_000
                 if line.startswith("bob"):
                     bob.tell("speak", line=line)
                     time.sleep(self.lines[line]["ms"] / 1000 + 1.6)
@@ -261,6 +265,17 @@ class Teammate:
     def meddle(self, command):
         return self.sandbox.docker("run", "--rm", "--network", f"container:{self.alice}", "--cap-add", "NET_ADMIN",
                                    f"{self.box.images}-stand-ins", "sh", "-euc", command)
+
+    def was_written(self):
+        """What the organization has of it, line by line, beside what was said."""
+        status, text = self.box.bob.ask("GET", f"/v1/calls/{self.spoken_in}/transcript")
+        if status != 200:
+            return dict(status=status)
+        names = {one.user_id: one.person for one in (self.box.alice, self.box.bob)}
+        return dict(
+            said=[[line, at - text["started_at"], self.lines[line]["ms"]] for line, at in self.began.items()],
+            written=[[names.get(part["speaker"]), part["start_ms"], part["text"]] for part in text["segments"]],
+            gaps=text["gaps"])
 
     def answer(self, shared, number):
         asked = json.loads((shared / "asks" / f"{number}.json").read_text())
@@ -323,6 +338,9 @@ def outside(args):
         log = (shared / "app.log").read_text(errors="replace")
         (out / "calls_real.log").write_text(log)
         print("\n".join(line for line in log.splitlines() if line.startswith(("ok", "FAIL", "     ", "stuck", "E2E_"))))
+        if teammate.spoken_in:
+            for what, lines in teammate.was_written().items():
+                print(f"     {what}:", *(lines if isinstance(lines, list) else [lines]), sep="\n       ")
         for name, text in box.logs().items():
             (out / f"{name}.log").write_text(text)
         failed = app.poll() != 0 or "E2E_PASS" not in log

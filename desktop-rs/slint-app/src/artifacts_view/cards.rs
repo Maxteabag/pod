@@ -406,8 +406,8 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
     if item.newer {
         hints.push(CardHint {
             key: card_key("newer-version", overrides).into(),
-            // i18n: key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
-            label: tr!("Show new version").into(),
+            // i18n: key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (noun, short: five hints share a line)
+            label: tr!("New version").into(),
             action: "newer".into(),
             chosen: false,
         });

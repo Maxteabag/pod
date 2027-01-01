@@ -141,7 +141,10 @@ fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
                 && has_bob("call", json!({}))["transcript_state"] == "recording"
         }, move |_, _| {
             shot(&out, "real-call");
-            has_bob_begin(&later, "says", json!({"lines": ["alice-01", "bob-01", "alice-02"]}));
+            // Whoever is called speaks first. What takes the echo out of a
+            // call learns in its first seconds, and takes quiet words of
+            // alice along until then.
+            has_bob_begin(&later, "says", json!({"lines": ["bob-01", "alice-01", "alice-02"]}));
         }),
         when("both have said their lines", move |_, _| {
             let done = is_done(&lines);
@@ -185,6 +188,8 @@ fn is_cut_off(said: &Rc<RefCell<Value>>) -> Vec<Stage> {
     let (said, cut, gone, later) = (said.clone(), Later::default(), Later::default(), Later::default());
     let (back, there, lines) = (cut.clone(), gone.clone(), later.clone());
     vec![
+        // Who was not heard since the microphone went on is not missed.
+        when("alice is heard for a moment", after(Duration::from_millis(1_500)), |_, _| {}),
         when("the network goes", |_, window| talks(window), move |_, _| has_bob_begin(&cut, "cut", json!({"seconds": 8}))),
         when("that the line broke is said", |_, window| bridge(window).get_status() == "Reconnecting…", |_, _| {}),
         when("it is there again", move |_, _| is_done(&back).is_some(), |_, _| {}),

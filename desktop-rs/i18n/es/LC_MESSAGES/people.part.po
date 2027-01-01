@@ -538,6 +538,7 @@ msgid "New messages only"
 msgstr "Solo los mensajes nuevos"
 
 #. beside something shared that is being read or played, when a newer version of it came (noun)
+#. key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (noun, short: five hints share a line)
 msgid "New version"
 msgstr "Versión nueva"
 
@@ -972,7 +973,6 @@ msgstr "Mostrar más personas"
 
 #. accessible name and tooltip of the button beside "New version" (verb phrase)
 #. button under a shared text that somebody else changed while it is being read: shows the newest version (verb phrase)
-#. key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `newer-version`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)
 #. Keys (artifact side panel): shows the version that came while an older one is open (verb phrase)
