@@ -1,5 +1,6 @@
 //! Read public text pages for providers whose page requests run on the Host.
 //! The HTTP client connects to the exact addresses checked by this resolver.
+use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -29,22 +30,49 @@ fn public(ip: IpAddr) -> bool {
         }
     }
 }
-fn local_addresses() -> Result<Vec<IpAddr>, ureq::Error> {
-    let interfaces = nix::ifaddrs::getifaddrs().map_err(|_| ureq::Error::HostNotFound)?;
-    Ok(interfaces
-        .filter_map(|interface| {
-            let addr = interface.address?;
-            addr.as_sockaddr_in()
-                .map(|v| IpAddr::V4(v.ip()))
-                .or_else(|| addr.as_sockaddr_in6().map(|v| IpAddr::V6(v.ip())))
-        })
-        .collect())
+struct Network {
+    ip: IpAddr,
+    mask: Option<IpAddr>,
 }
-fn permitted(addresses: &[SocketAddr], local: &[IpAddr]) -> bool {
+impl Network {
+    fn new(ip: IpAddr, mask: Option<IpAddr>) -> Self {
+        Self { ip, mask }
+    }
+    fn contains(&self, other: IpAddr) -> bool {
+        match (self.ip, self.mask, other) {
+            (IpAddr::V4(ip), Some(IpAddr::V4(mask)), IpAddr::V4(v)) => {
+                (u32::from(ip) ^ u32::from(v)) & u32::from(mask) == 0
+            }
+            (IpAddr::V6(ip), Some(IpAddr::V6(mask)), IpAddr::V6(v)) => {
+                (u128::from(ip) ^ u128::from(v)) & u128::from(mask) == 0
+            }
+            _ => self.ip == other,
+        }
+    }
+}
+fn local_addresses() -> Result<Vec<Network>, ureq::Error> {
+    let interfaces = nix::ifaddrs::getifaddrs().map_err(|_| ureq::Error::HostNotFound)?;
+    let ip = |addr: nix::sys::socket::SockaddrStorage| {
+        addr.as_sockaddr_in()
+            .map(|v| IpAddr::V4(v.ip()))
+            .or_else(|| addr.as_sockaddr_in6().map(|v| IpAddr::V6(v.ip())))
+    };
+    let mut local = Vec::new();
+    for interface in interfaces {
+        if let Some(addr) = interface.address.and_then(ip) {
+            local.push(Network::new(addr, interface.netmask.and_then(ip)));
+        }
+        if let Some(peer) = interface.destination.and_then(ip) {
+            local.push(Network::new(peer, None));
+        }
+    }
+    Ok(local)
+}
+fn permitted(addresses: &[SocketAddr], local: &[Network]) -> bool {
     !addresses.is_empty()
         && addresses
             .iter()
-            .all(|addr| public(addr.ip()) && !local.contains(&addr.ip()))
+            .all(|addr| public(addr.ip()) && !local.iter().any(|net| net.contains(addr.ip())))
 }
 #[derive(Debug)]
 struct Public<R>(R);
@@ -92,7 +120,64 @@ fn page_url(value: &str) -> Option<Url> {
 fn redirect(base: &Url, location: &str) -> Option<Url> {
     page_url(base.join(location).ok()?.as_str())
 }
-fn page(value: &str) -> Option<String> {
+pub(super) struct Page {
+    pub site: String,
+    pub text: String,
+    pub cut: bool,
+}
+
+fn visible(html: &[u8]) -> String {
+    use html5gum::{DefaultEmitter, Token, Tokenizer};
+    let mut emitter = DefaultEmitter::<()>::default();
+    emitter.naively_switch_states(true);
+    let mut hidden = None;
+    let mut out = String::new();
+    for token in Tokenizer::new_with_emitter(html, emitter).flatten() {
+        match token {
+            Token::StartTag(t)
+                if hidden.is_none()
+                    && matches!(
+                        t.name.as_slice(),
+                        b"script" | b"style" | b"noscript" | b"template"
+                    ) =>
+            {
+                hidden = Some(t.name)
+            }
+            Token::EndTag(t) if hidden.as_ref() == Some(&t.name) => hidden = None,
+            Token::String(text) if hidden.is_none() => {
+                for word in String::from_utf8_lossy(&text.value).split_whitespace() {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(word);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn body(input: impl Read, html: bool) -> Option<(String, bool)> {
+    // Bound the raw allocation before parsing, separately from the reader's
+    // remaining context. Retain a prefix even for a stream without an end.
+    const MEMORY: usize = 16 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    let read = input.take((MEMORY + 1) as u64).read_to_end(&mut bytes);
+    if read.is_err() && bytes.is_empty() {
+        return None;
+    }
+    let cut = read.is_err() || bytes.len() > MEMORY;
+    bytes.truncate(MEMORY);
+    let text = if html {
+        visible(&bytes)
+    } else {
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    Some((text, cut))
+}
+
+fn page(value: &str) -> Option<Page> {
     let mut url = page_url(value)?;
     for _ in 0..=8 {
         let mut response = agent(DefaultResolver::default())
@@ -119,17 +204,18 @@ fn page(value: &str) -> Option<String> {
         {
             return None;
         }
-        return response
-            .body_mut()
-            .with_config()
-            .limit(128 * 1024)
-            .read_to_string()
-            .ok();
+        let html = matches!(kind, "text/html" | "application/xhtml+xml");
+        let (text, cut) = body(response.body_mut().as_reader(), html)?;
+        return Some(Page {
+            site: url.host_str()?.to_owned(),
+            text,
+            cut,
+        });
     }
     None
 }
 
-pub(super) async fn read(value: String) -> Option<String> {
+pub(super) async fn read(value: String) -> Option<Page> {
     tokio::task::spawn_blocking(move || page(&value))
         .await
         .ok()

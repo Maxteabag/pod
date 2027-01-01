@@ -4603,6 +4603,7 @@ mod follow_by_revision {
         fn name(&self) -> String {
             let which = match self.which {
                 Which::All => "all",
+                Which::Review => "review",
                 Which::WithoutAutomated => "without automated",
                 Which::WithoutCoordination => "without coordination",
                 Which::WithoutAutomatedOrCoordination => "without automated or coordination",

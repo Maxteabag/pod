@@ -174,6 +174,9 @@ pub struct AgentRecord {
     /// The last revision of the private period, committed with the permission change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_read_after: Option<(String, u64)>,
+    /// A queued message may get its first revision after access is restored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_read_from_ms: Option<i64>,
     /// The agents (by id) the owner lets read the words of this agent while it is bound to a
     /// provider of its own or to an organization, beside itself and the agents bound as it is
     /// ([`crate::bound_privacy`]). Kept when a provider's binding is let go, and of no use until

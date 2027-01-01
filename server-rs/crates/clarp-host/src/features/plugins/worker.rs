@@ -45,7 +45,7 @@ pub(super) struct Memory {
     legacy: Value,
     pub(super) imported: bool,
     #[serde(default)]
-    denied: BTreeSet<String>,
+    read_after: BTreeMap<String, (u64, i64)>,
     #[serde(default)]
     pieces: BTreeMap<String, (u64, usize)>,
     #[serde(default)]
@@ -68,15 +68,17 @@ fn eligible(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
 }
 fn retained(m: &Member, options: &BTreeMap<String, Value>) -> bool {
     let r = &m.record;
-    !r.kept_apart()
-        && r.speaks_to_cloud()
-        && !options
-            .get("excluded_chats")
-            .and_then(Value::as_array)
-            .is_some_and(|ids| {
-                ids.iter()
-                    .any(|id| id == &r.agent_id || id == &r.conversation_id)
-            })
+    !r.kept_apart() && r.speaks_to_cloud() && !excluded(m, options)
+}
+fn excluded(m: &Member, options: &BTreeMap<String, Value>) -> bool {
+    let r = &m.record;
+    options
+        .get("excluded_chats")
+        .and_then(Value::as_array)
+        .is_some_and(|ids| {
+            ids.iter()
+                .any(|id| id == &r.agent_id || id == &r.conversation_id)
+        })
 }
 fn chats(app: &App, options: &BTreeMap<String, Value>) -> Vec<Arc<Member>> {
     app.fleet
@@ -118,19 +120,29 @@ impl Memory {
             );
         }
     }
+    pub(super) fn readmitted(
+        &mut self,
+        app: &App,
+        previous: &BTreeMap<String, Value>,
+        options: &BTreeMap<String, Value>,
+    ) {
+        for m in &app.fleet.directory().members {
+            if !excluded(m, previous) || excluded(m, options) {
+                continue;
+            }
+            let conversation = &m.record.conversation_id;
+            let head = m.agent.view().status.head_revision;
+            self.cursors.insert(conversation.clone(), head);
+            self.read_after
+                .insert(conversation.clone(), (head, app.clock.now_ms()));
+        }
+    }
+
     pub(super) fn narrow(&mut self, app: &App, options: &BTreeMap<String, Value>) {
         let directory = app.fleet.directory();
         for m in &directory.members {
-            let r = &m.record;
             if !retained(m, options) {
-                self.denied.insert(r.agent_id.clone());
-                self.pieces.remove(&r.conversation_id);
-            } else if self.denied.remove(&r.agent_id) {
-                // Even chats created after enable get an explicit re-entry watermark.
-                self.cursors.insert(
-                    r.conversation_id.clone(),
-                    m.agent.view().status.head_revision,
-                );
+                self.pieces.remove(&m.record.conversation_id);
             }
         }
         let permitted = |id: &str| {
@@ -294,16 +306,27 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
             .cursors
             .entry(r.conversation_id.clone())
             .or_default();
+        let (mut floor, from) = s
+            .memory
+            .read_after
+            .get(&r.conversation_id)
+            .copied()
+            .unwrap_or_default();
+        let since = s
+            .since
+            .max(from)
+            .max(r.plugin_read_from_ms.unwrap_or_default());
         if let Some((conversation, after)) = &r.plugin_read_after
             && conversation == &r.conversation_id
         {
-            *cursor = (*cursor).max(*after);
+            floor = floor.max(*after);
         }
+        *cursor = (*cursor).max(floor);
         let head = m.agent.view().status.head_revision;
         while *cursor < head {
             let page = m
                 .agent
-                .after(*cursor, 500, Which::WithoutAutomatedOrCoordination)
+                .after(*cursor, 500, Which::Review)
                 .await
                 .map_err(store::disk)?;
             let before = *cursor;
@@ -320,9 +343,16 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 }
                 let previous = *cursor;
                 *cursor = (*cursor).max(row.revision);
-                if row.ts_ms < s.since
+                let Some((prompt, sent)) = row.prompt else {
+                    continue;
+                };
+                if prompt <= floor
+                    || sent < since
+                    || row.ts_ms < since
                     || row.coordination.is_some()
-                    || periods.iter().any(|w| w.blocks(&r.session, row.ts_ms))
+                    || periods
+                        .iter()
+                        .any(|w| w.blocks(&r.session, sent) || w.blocks(&r.session, row.ts_ms))
                 {
                     continue;
                 }
@@ -555,7 +585,6 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         s.memory.idle = true;
         return Ok(());
     }
-    let retrying = messages.is_empty() && s.memory.retry_refusals;
     let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
     app.routing_of(None)
         .selection(&runtime.backend, &runtime.model)
@@ -595,10 +624,7 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
         "closed":s.memory.closed, "legacy":legacy,"refusals":s.memory.refusals
     });
-    let web = b.package.access.web;
-    let pages = web && reader.host_reads_pages();
-    let mut input = input;
-    let mut reading = clarp_backend::Reading {
+    let reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),
         asked: String::new(),
         schema: SCHEMA.into(),
@@ -606,60 +632,9 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         effort: (!runtime.effort.is_empty()).then_some(runtime.effort),
         read_dir: None,
     };
-    if pages {
-        reading.instructions.push_str(include_str!("pages.txt"));
-        let mut schema: Value = serde_json::from_str(SCHEMA).map_err(store::disk)?;
-        schema["properties"]["read_page"] = json!({"type":["string","null"]});
-        schema["required"]
-            .as_array_mut()
-            .ok_or_else(|| bad("Invalid reader schema"))?
-            .push(json!("read_page"));
-        reading.schema = schema.to_string();
-    }
-    let mut seen = BTreeSet::new();
-    loop {
-        reading.asked = input.to_string();
-        if reading.asked.len() + reading.instructions.len() > 512 * 1024 {
-            return Err(bad(
-                "Review input is too large. Export and shorten the notebook.",
-            ));
-        }
-        let answer = reader
-            .ask_plugin(app, &reading, web, Duration::from_secs(300))
-            .await
-            .map_err(|_| bad("The configured reader could not finish this review"))?;
-        let mut object = clarp_kernel::router::extract_json(&answer)
-            .map_err(|_| bad("The model returned an unreadable plan"))?;
-        if pages && let Some(page) = object.remove("read_page").filter(|v| !v.is_null()) {
-            let url = page.as_str().ok_or_else(|| bad("Invalid page address"))?;
-            if object.get("schedule").is_some_and(|a| a != &json!([]))
-                || object.get("cancel").is_some_and(|a| a != &json!([]))
-            {
-                return Err(bad("Read a page before submitting reminders"));
-            }
-            let id = b.package.id.clone();
-            let current = access(app, move |_, db| load(db, &id)).await?;
-            if !current.enabled
-                || current.revision != s.revision
-                || !allowed(app, s)
-                || !seen.insert(url.to_owned())
-            {
-                return Err(bad("Page request repeated or access changed"));
-            }
-            let text = web::read(url.to_owned()).await;
-            input["pages"][url] = json!(text);
-            if !allowed(app, s) {
-                return Err(bad("Chat access changed"));
-            }
-            continue;
-        }
-        let plan = serde_json::from_value(Value::Object(object))
-            .map_err(|_| bad("The model returned an unreadable plan"))?;
-        apply(app, s, b, plan)?;
-        s.memory.retry_refusals = !retrying && !s.memory.refusals.is_empty();
-        return Ok(());
-    }
+    pages::complete(app, s, b, &reader, input, reading).await
 }
 
 mod dispatch;
+mod pages;
 pub(crate) use dispatch::{due, start};

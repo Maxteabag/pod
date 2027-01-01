@@ -58,11 +58,20 @@ receives the text or null if unavailable. A finished plan sets read_page to null
 Each hop uses a fresh client without a proxy, login or cookies. Its resolver
 checks every returned address against public ranges and local interfaces and
 hands those same addresses to the connector. Redirects repeat all checks.
+Local interface addresses and on-link networks are excluded, including public IPv6
+prefixes. Pod extracts HTML text and marks a shortened page. Reading stops at the
+raw memory budget or network timeout. The Host fits the result to the remaining
+review input. Page requests share the review's time and input budgets. A repeat
+uses the same result and asks for the final plan. If the reader still only asks
+for pages, Pod records a refusal and advances the cursor while keeping notes
+and wakes. Reminders list the sites of pages Pod supplied in that review.
 
 Installation records chat positions while leaving the janitor off. Its first
 review starts there, unless the owner explicitly imports prior state. Turning it
 off and on later skips the gap. A new conversation starts at its first message
-subject to these time and privacy boundaries.
+subject to these time and privacy boundaries. The originating message's revision
+and send time govern late and edited replies across privacy changes, exclusions
+and Lockdown.
 
 Search terms and page addresses leave Pod. The model decides what to check. It is asked
 to keep private details out of queries and treat pages as untrusted evidence.
@@ -131,7 +140,9 @@ and skip inference without new messages except on first import and that retry.
 
 Only move an authorized installation. Pause and drain the old reviewer and keep
 the original notebook and state intact. Install off. Check the text for excluded
-material. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
+material. Earlier Hosts did not record past private intervals. Only import
+cursors for history whose access you can confirm. Otherwise start from the new
+installation boundary and leave those older messages out. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
 committed since_ms and cursors. Inspect the private `export ID` response before
 enabling. This is GET /plugins/{id}/export. It contains notebook Markdown,
 session cursors, a separate conversation cursor map, still-waiting original timers,

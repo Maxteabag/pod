@@ -240,6 +240,7 @@ impl Fleet {
             && !record.kept_apart()
             && record.speaks_to_cloud()
         {
+            record.plugin_read_from_ms = Some(self.now_ms());
             record.plugin_read_after = Some((
                 record.conversation_id.clone(),
                 self.members[at].agent.view().status.head_revision,

@@ -385,10 +385,11 @@ fn owner_only_export_and_compatible_inspection_include_install_history() {
     assert!(preview["disclosures"].as_array().unwrap().iter().any(|s| s
         == "Can read your chats and open web pages, so it could send what it reads to others."));
     for copy in [
-        "Your Claude or Codex reads your messages and the replies. Private, organization and skipped chats are left out.",
-        "Every 30 minutes it checks for new messages and updates its private notes as needed.",
-        "Claude searches the web. Codex searches a saved index. Pod opens public pages for both. Pages can influence the notes.",
-        "It can write to one of your agents, also with words from other chats. That agent can use all its tools.",
+        "Stays off until you turn it on.",
+        "Your Claude or Codex reads your messages and the replies, but not private, organization or excluded chats.",
+        "Every 30 minutes it updates its own private notes.",
+        "Claude searches the web. Codex searches a saved index. Pod opens public pages for both.",
+        "It can write to one of your agents, and that agent can use all its tools. Web pages and other chats can influence what it writes.",
     ] {
         assert!(
             preview["disclosures"]
@@ -951,3 +952,6 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     });
     assert!(note().contains("public again"));
 }
+
+#[path = "plugins_review.rs"]
+mod review;

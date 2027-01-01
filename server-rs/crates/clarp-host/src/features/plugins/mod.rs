@@ -269,6 +269,7 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
             options::check_runtime(app, &s, &b)?;
         }
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
+            s.memory.readmitted(app, &previous, &s.options);
             s.memory.narrow(app, &s.options);
         }
         if body.get("interval_seconds").is_some() {

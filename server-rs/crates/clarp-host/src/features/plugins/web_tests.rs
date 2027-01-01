@@ -58,8 +58,8 @@ fn a_public_address_assigned_to_this_computer_is_not_a_page_destination() {
         .unwrap();
     let both = [first, second];
     assert!(permitted(&both, &[]));
-    assert!(!permitted(&both, &[first.ip()]));
-    assert!(!permitted(&both, &[second.ip()]));
+    assert!(!permitted(&both, &[Network::new(first.ip(), None)]));
+    assert!(!permitted(&both, &[Network::new(second.ip(), None)]));
     for bad in [
         "[::ffff:192.168.1.1]:443",
         "[fd7a:115c:a1e0::1]:80",
@@ -87,4 +87,47 @@ fn every_redirect_uses_the_same_url_policy() {
     ] {
         assert!(redirect(&start, target).is_none());
     }
+}
+
+#[test]
+fn rejects_own_public_prefixes_and_transition_addresses() {
+    let local = [
+        Network::new(
+            "93.184.216.34".parse().unwrap(),
+            Some("255.255.255.0".parse().unwrap()),
+        ),
+        Network::new(
+            "2606:2800:220:1::2".parse().unwrap(),
+            Some("ffff:ffff:ffff:ffff::".parse().unwrap()),
+        ),
+    ];
+    for ip in [
+        "93.184.216.1:80",
+        "[2606:2800:220:1::1]:80",
+        "[2002:7f00:1::1]:80",
+        "[64:ff9b:1::1]:80",
+    ] {
+        assert!(!permitted(&[ip.parse().unwrap()], &local));
+    }
+    assert!(permitted(
+        &["[2606:2800:220:2::1]:80".parse().unwrap()],
+        &local
+    ));
+}
+
+#[test]
+fn a_large_html_page_returns_decoded_text_and_an_endless_body_returns_a_marked_prefix() {
+    let markup = format!(
+        "<script>{}</script><style>not text</style><p>Doors &amp; seats <b>18:35</b></p>",
+        "let x = 1;".repeat(180_000)
+    );
+    let (text, cut) = body(markup.as_bytes(), true).unwrap();
+    assert!(!cut);
+    assert_eq!(text, "Doors & seats 18:35");
+    let (text, cut) = body(std::io::repeat(b'x'), false).unwrap();
+    assert!(cut);
+    assert!(!text.is_empty());
+    let (text, cut) = body("ø".repeat(100_000).as_bytes(), false).unwrap();
+    assert_eq!(text.len(), 200_000);
+    assert!(!cut);
 }

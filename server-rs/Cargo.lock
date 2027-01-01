@@ -442,6 +442,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "h2",
+ "html5gum",
  "http",
  "httpdate",
  "image",
@@ -1142,6 +1143,12 @@ checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest",
 ]
+
+[[package]]
+name = "html5gum"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba6fbe46e93059ce8ee19fbefdb0c7699cc7197fcaac048f2c3593f3e5da845f"
 
 [[package]]
 name = "http"
