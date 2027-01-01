@@ -20,8 +20,12 @@ codex)
     if [ -f "$here/switched" ]; then
         echo '{"accounts":[{"alias":"backup","is_active":true,"usage":{"usable":true,"worst_used":0.1}}]}'
     else
-        touch "$here/read"
-        echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"usable":false,"worst_used":1.0}},{"alias":"backup","usage":{"worst_used":0.1}}]}'
+        # Keep the scheduled reading open while the limit starts recovery.
+        if [ "$2" = --json ] && [ ! -f "$here/read" ]; then
+            touch "$here/read"
+            while [ ! -f "$here/finish-read" ]; do kill -0 "$PPID" || exit 1; sleep 0.05; done
+        fi
+        echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"usable":false,"worst_used":1.0,"windows":[{"label":"codex primary weekly","used":1.0}]}},{"alias":"backup","usage":{"worst_used":0.1}}]}'
     fi ;;
 codex-account)
     [ "$3" = backup ] || exit 1
@@ -72,6 +76,19 @@ esac
     )
     .unwrap();
     mark("release-limited");
+    wait_for("the account limit during the reading", || {
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| {
+                matches!(a["session"].as_str(), Some("limited" | "peer"))
+                    && a["live_activity"]["state"] == "limited"
+            })
+            .count()
+            == 2
+    });
+    mark("finish-read");
     wait_for("the switch after the turns stop", || {
         place.root.join("switched").exists()
     });

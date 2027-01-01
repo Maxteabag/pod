@@ -1,7 +1,7 @@
 //! When the Host has no selector, only a confirmed change of login or a
 //! reset followed by a fresh reading can release waiting Codex work.
 use super::*;
-use crate::seat_switch;
+use crate::seats::codex_kind;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Hotseat {
@@ -26,25 +26,33 @@ impl Pool {
         if self.pass != Some(Pass::Asking) {
             return self.answered(Verdict::NoAnswer, now);
         }
-        // The caller holds the switch queue from before this reading
+        // The caller holds the credential command lock from before this reading
         // through delivery. It already includes any intervening switch.
         self.login_changed_while_asking = false;
-        let Some((seat, usage)) = body.and_then(active) else {
+        let Some((alias, usage)) = body.and_then(active) else {
             return self.answered(Verdict::NoAnswer, now);
         };
         if self
             .hotseat
             .target
             .as_ref()
-            .is_some_and(|target| target != &seat.alias)
+            .is_some_and(|target| target != alias)
         {
             return self.answered(Verdict::NoAnswer, now);
         }
-        if seat.remaining == Some(0) {
+        let Some(full) = exhausted(usage) else {
+            return self.answered(Verdict::NoAnswer, now);
+        };
+        if full {
             if let Some(reset) = exhausted_until(usage, now) {
                 self.hotseat.reset = Some(reset);
                 for attempt in self.attempts.iter_mut().filter(|a| a.parked && a.owned) {
-                    attempt.resets_until_ms = Some(reset);
+                    // A quota estimate must never extend a reset Codex
+                    // already gave this turn or another turn of its model.
+                    let told = attempt
+                        .resets_until_ms
+                        .or_else(|| self.resets_by_model.get(&attempt.model).copied());
+                    attempt.resets_until_ms = Some(told.map_or(reset, |at| at.min(reset)));
                 }
             }
             return self.answered(Verdict::NoAccount, now);
@@ -58,12 +66,11 @@ impl Pool {
             .checked_models
             .iter()
             .filter(|model| {
-                seat.serves(model)
-                    && !usage["blocked_models"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(model)))
+                !usage["blocked_models"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(model)))
                     && (usage["models"].is_null()
                         || usage["models"]
                             .as_array()
@@ -80,7 +87,7 @@ impl Pool {
     }
 }
 
-fn active(body: &Value) -> Option<(seat_switch::Seat, &Value)> {
+fn active(body: &Value) -> Option<(&str, &Value)> {
     if body["error"].is_string() || body["quota_read"] == false {
         return None;
     }
@@ -92,17 +99,40 @@ fn active(body: &Value) -> Option<(seat_switch::Seat, &Value)> {
     if active.next().is_some() || row["error"].is_string() {
         return None;
     }
-    if !row["usage"]["worst_used"]
-        .as_f64()
-        .is_some_and(|used| (0.0..=1.0).contains(&used))
-    {
-        return None;
-    }
-    let seat = seat_switch::parse("codex", body)
+    let alias = row["alias"].as_str().filter(|s| !s.is_empty())?;
+    let usage = &row["usage"];
+    (!crate::python::truthy(&usage["error"])).then_some((alias, usage))
+}
+
+// A separate limit for another model may dominate worst_used and reset.
+// Only the account's own five-hour and weekly windows apply to every turn.
+fn main_windows(usage: &Value) -> impl Iterator<Item = &Value> {
+    usage["windows"]
+        .as_array()
         .into_iter()
-        .find(|s| s.active && row["alias"] == s.alias)?;
-    seat.remaining?;
-    Some((seat, &row["usage"]))
+        .flatten()
+        .filter(|w| {
+            w["label"]
+                .as_str()
+                .and_then(|label| codex_kind("codex", label))
+                .is_some_and(|(kind, _)| matches!(kind.as_str(), "5h" | "7d"))
+        })
+}
+
+fn exhausted(usage: &Value) -> Option<bool> {
+    let fraction = |v: &Value| v.as_f64().filter(|n| (0.0..=1.0).contains(n));
+    let used = if usage["windows"].as_array().is_some_and(|ws| !ws.is_empty()) {
+        let mut windows = main_windows(usage);
+        let first = fraction(&windows.next()?["used"])?;
+        windows.try_fold(first, |worst, w| Some(worst.max(fraction(&w["used"])?)))?
+    } else {
+        fraction(&usage["worst_used"])?
+    };
+    if usage["blocked"] == true || used == 1.0 {
+        Some(true)
+    } else {
+        (usage["usable"] != false).then_some(false)
+    }
 }
 
 fn exhausted_until(usage: &Value, now: i64) -> Option<i64> {
@@ -112,14 +142,14 @@ fn exhausted_until(usage: &Value, now: i64) -> Option<i64> {
     {
         return None;
     }
-    let last = usage["windows"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|w| w["used"].as_f64().is_some_and(|v| v >= 1.0))
-        .filter_map(|w| w["reset"].as_f64())
-        .max_by(f64::total_cmp)
-        .or_else(|| usage["reset"].as_f64())?;
+    let last = if usage["windows"].as_array().is_some_and(|ws| !ws.is_empty()) {
+        main_windows(usage)
+            .filter(|w| w["used"].as_f64() == Some(1.0))
+            .filter_map(|w| w["reset"].as_f64())
+            .max_by(f64::total_cmp)?
+    } else {
+        usage["reset"].as_f64()?
+    };
     let at = (last * 1000.0) as i64;
     (at > now && at <= now.saturating_add(crate::recovery::RESET_FURTHEST_MS)).then_some(at)
 }

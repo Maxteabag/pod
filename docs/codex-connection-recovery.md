@@ -62,7 +62,8 @@ release their shared login locks. A pending switch can then acquire the exclusiv
 other holder remains and its wait has not ended. With an owner selector the switch prompts another selector
 check. Otherwise the Host asks Hotseat for fresh quota on the newly active login. A turn
 resumes when that reading confirms the selected account has room for its model. Without
-a free account the Host checks again at the reset of the last exhausted window. A failed
+a free account the Host checks again when the exhausted account-wide windows reset.
+Another model’s separate limit cannot extend a reset Codex gave the turn. A failed
 switch or an unreadable quota cannot by itself release waiting turns.
 
 Two Codex processes can also try to renew the same login at once. If one gets a sign-in

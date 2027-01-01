@@ -5,14 +5,15 @@ use tokio::io::AsyncReadExt as _;
 
 impl Desk {
     pub(crate) async fn codex_for_waiters(&self, answer: impl FnOnce(Option<&Value>)) {
-        // A queued switch may still own the login. Read only after it has
-        // published its result and dropped the lock, on the same command queue.
-        let _queue = self.switches[1].lock().await;
+        // A reading must not take the switch slot: the very switch that
+        // will release the waiters would see another switch as pending.
+        // Serialize the reading and its delivery with the credential change.
+        let _command = self.credential_command.lock().await;
         if !self.selected() || !self.supports("codex") || !self.available() {
             return answer(None);
         }
         let body = self
-            .command(&["codex", "--json"], reading_seconds(), None, false)
+            .run_command(&["codex", "--json"], reading_seconds(), None, false)
             .await
             .ok();
         answer(body.as_ref());

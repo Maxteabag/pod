@@ -687,7 +687,9 @@ fn codex_seat_wake_rechecks_at_the_last_exhausted_window_reset() {
     let ask = pool.fired(Timer::Recovery, 2);
     let full = json!({"accounts":[{"alias":"current","is_active":true,
     "usage":{"worst_used":1.0,"usable":false,"windows":[
-        {"used":1.0,"reset":12},{"used":1.0,"reset":21},{"used":0.5,"reset":35}
+        {"label":"codex primary 5-hour","used":1.0,"reset":12},
+        {"label":"codex primary weekly","used":1.0,"reset":21},
+        {"label":"codex_other primary weekly","used":1.0,"reset":432000}
     ]}}]});
     let more = pool.hotseat_answer(Some(&full), 3);
     assert_eq!(
@@ -698,7 +700,27 @@ fn codex_seat_wake_rechecks_at_the_last_exhausted_window_reset() {
         }]
     );
     assert_eq!(pool.fired(Timer::Recovery, 21000), ask);
-    let fresh =
-        json!({"accounts":[{"alias":"current","is_active":true,"usage":{"worst_used":0.2}}]});
+    let fresh = json!({"accounts":[{"alias":"current","is_active":true,"usage":{
+    "worst_used":1.0,"usable":true,"windows":[
+        {"label":"codex primary weekly","used":0.2},
+        {"label":"codex_other primary weekly","used":1.0,"reset":432000}
+    ]}}]});
     assert_eq!(pool.hotseat_answer(Some(&fresh), 21001), [resume("a")]);
+}
+
+#[test]
+fn codex_seat_wake_does_not_postpone_a_reset_codex_named() {
+    let mut pool = Pool::for_codex();
+    pool.carry_turn(starting("a", "1"), 0, false, Some(7_200_000), 1);
+    pool.fired(Timer::Recovery, 2);
+    let full = json!({"accounts":[{"alias":"current","is_active":true,
+    "usage":{"worst_used":1.0,"windows":[
+        {"label":"codex primary weekly","used":1.0,"reset":432000}
+    ]}}]});
+    pool.hotseat_answer(Some(&full), 3);
+    pool.fired(Timer::Recovery, 7_260_000);
+    assert!(
+        pool.hotseat_answer(Some(&full), 7_260_000)
+            .contains(&resume("a"))
+    );
 }

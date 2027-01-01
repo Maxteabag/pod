@@ -193,11 +193,7 @@ impl Service {
     }
 
     pub(crate) fn switched_to(self: &Arc<Self>, alias: &str) {
-        if self.hotseat.get().is_some() {
-            self.told(|pool, now| ((), pool.hotseat_switched(alias, now)));
-        } else {
-            self.available(true, |_| true);
-        }
+        self.told(|pool, now| ((), pool.hotseat_switched(alias, now)));
     }
 
     /// Gives the pool the way to the agents.

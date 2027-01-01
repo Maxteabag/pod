@@ -6,7 +6,11 @@ fn login(place: &Place, member: &str, generation: u8) {
     let path = sealed::home(&place.root).join(".codex");
     std::fs::create_dir_all(&path).unwrap();
     // The second membership needs renewal when Codex first runs on it.
-    let expires = if member == "second" { 1 } else { 4102444800_i64 };
+    let expires = if member == "second" {
+        1
+    } else {
+        4102444800_i64
+    };
     let claims = json!({"sub":member,"exp":expires,"iat":generation,
         "https://api.openai.com/auth":{"chatgpt_user_id":member,"chatgpt_account_id":"workspace"}});
     let data = clarp_kernel::python::b64encode(claims.to_string().as_bytes());

@@ -218,6 +218,10 @@ pub(super) async fn perform(
             }
         }
     };
+    if state == "switched" && tool == "codex" && !pool.has_selector() {
+        // Publish the new target before any queued reading can answer.
+        pool.switched_to(target);
+    }
     drop(command);
     let at = app.clock.now_ms();
     record["state"] = json!(state);
@@ -246,8 +250,10 @@ pub(super) async fn perform(
         // Another account, and another seat beside it.
         crate::quota::look_again(app).await;
     }
-    if state == "switched" && (tool == "codex" || expected.is_none()) {
-        pool.switched_to(target);
+    if state == "switched"
+        && ((tool == "codex" && pool.has_selector()) || (tool != "codex" && expected.is_none()))
+    {
+        pool.available(true, |_| true);
     }
     answer
 }
