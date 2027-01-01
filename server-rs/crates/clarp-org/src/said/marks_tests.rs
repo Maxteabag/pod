@@ -270,24 +270,19 @@ impl Dice {
     }
 }
 
-/// A number that whoever runs the tests may choose.
-fn chosen(name: &str, otherwise: u64) -> u64 {
-    let given = std::env::var(name).ok();
-    given.and_then(|it| it.parse().ok()).unwrap_or(otherwise)
-}
+/// So many texts are made up each time. For a longer look, let it be more for once.
+const TEXTS: u64 = 1_000;
 
-/// Whatever somebody does to a text, no address stands beside another name than it did. A thousand
-/// texts are made up here. For a longer look: `TEXTS=30000 FROM=5000 cargo test no_address_comes`.
+/// Whatever somebody does to a text, no address stands beside another name than it did.
 #[test]
 fn no_address_comes_to_stand_beside_another_name() {
-    let (from, texts) = (chosen("FROM", 1), chosen("TEXTS", 1_000));
     // Each of these was wrong once.
     let once = [939, 3_764, 5_652, 8_751, 11_897, 15_822, 20_481, 33_084];
     let once = once
         .into_iter()
         .chain([34_025, 45_020, 63_478, 71_076, 80_457, 87_834, 89_350])
         .chain([2_012_887, 4_009_575]);
-    for seed in once.chain(from..from + texts) {
+    for seed in once.chain(1..=TEXTS) {
         let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let own: Vec<String> = (0..3 + dice.below(5)).map(|nth| dice.line(nth)).collect();
         let between = ["\n", "\n\n"][dice.below(2)];
