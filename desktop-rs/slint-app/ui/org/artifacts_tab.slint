@@ -358,13 +358,14 @@ export component OrgArtifactsTab inherits Rectangle {
                                 wrap: word-wrap;
                             }
                             if root.selected && OrgBridge.organizations.length > 1: OrgTag { tag-id: "artifact-organization"; }
-                            if OrgBridge.selected-artifact-meta != "": HorizontalLayout {
-                                // Nothing moves once it is known what the person can do about it.
+                            if OrgBridge.selected-artifact-meta != "": FlexboxLayout {
+                                // Where both fit, nothing moves once it is known what the
+                                // person can do about it.
                                 min-height: Grid.u16;
+                                alignment: space-between;
                                 spacing: Space.normal;
                                 cross-axis-alignment: center;
                                 Text {
-                                    horizontal-stretch: 1;
                                     min-width: 0px;
                                     text: OrgBridge.selected-artifact-meta;
                                     color: Palette.muted;
@@ -429,7 +430,7 @@ export component OrgArtifactsTab inherits Rectangle {
                             }
                         }
                     }
-                    if root.selected: HorizontalLayout {
+                    if root.selected: FlexboxLayout {
                         alignment: end;
                         spacing: Space.normal;
                         if OrgBridge.selected-artifact-newer: KeyButton {

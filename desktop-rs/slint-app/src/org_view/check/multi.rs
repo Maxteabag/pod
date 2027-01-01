@@ -70,6 +70,22 @@ fn in_menu(w: &AppWindow, id: &str) -> Option<(f32, f32)> {
     })
 }
 
+/// The buttons of the artifact on the page lie whole in its frame, however
+/// narrow the page is.
+fn buttons_fit(w: &AppWindow, ids: &[&str]) {
+    let area = |id: &str| {
+        let item = item(w, id).unwrap_or_else(|| panic!("missing {id}"));
+        let (area, at) = (item.geometry(), item.map_to_window(item.geometry().origin));
+        (at.x, at.y, at.x + area.size.width, at.y + area.size.height)
+    };
+    let frame = area("pub-detail");
+    for id in ids {
+        let button = area(id);
+        let fits = button.0 >= frame.0 && button.1 >= frame.1 && button.2 <= frame.2 && button.3 <= frame.3;
+        assert!(fits, "{id} at {button:?} sticks out of {frame:?}");
+    }
+}
+
 fn label(w: &AppWindow, id: &str) -> String {
     item(w, id)
         .and_then(|item| item.accessible_string_property(Property::Label))
@@ -275,6 +291,7 @@ impl Walk {
                         assert_eq!((alpha.unseen, organization(&b, "Org Beta").unseen), (1, 0));
                         nothing_of(w, "alpha");
                         self.shot("newer");
+                        buttons_fit(w, &["pub-newer", "pub-inspect"]);
                         click(w, "pub-newer");
                     }
                     return false;
@@ -338,8 +355,9 @@ impl Walk {
                 let folder = self.control.join("Downloads");
                 let saved: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name()).collect();
                 if saved.is_empty() {
-                    if item(w, "pub-download").is_some() && !self.asked("download") {
+                    if item(w, "pub-download").is_some() && item(w, "pub-share").is_some() && !self.asked("download") {
                         self.shot("file");
+                        buttons_fit(w, &["pub-share", "pub-download", "pub-inspect"]);
                         click(w, "pub-download");
                         self.ask("download");
                     }
