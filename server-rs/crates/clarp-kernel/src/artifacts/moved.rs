@@ -100,6 +100,7 @@ impl Decision {
             from_room: truth(shown, "from_room"),
             // What the Host before this one was to do itself, this one was never asked for.
             by_host: false,
+            host_managed_answer: false,
         })
     }
 }

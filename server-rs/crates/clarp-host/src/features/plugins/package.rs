@@ -15,13 +15,16 @@ pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct Package {
     pub schema: u32,
+    // Reserved for a future verified envelope. Never accept an unverified signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
     pub id: String,
     pub name: String,
     pub version: String,
     pub description: String,
     pub icon: String,
     pub access: Access,
-    pub janitors: [Job; 1],
+    pub janitors: Vec<Job>,
 }
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +33,8 @@ pub(super) struct Access {
     pub read: Vec<String>,
     #[serde(default)]
     pub wake: Vec<String>,
+    #[serde(default)]
+    pub web: bool,
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -60,14 +65,31 @@ fn valid_path(name: &str) -> bool {
         })
 }
 fn plain(bytes: &[u8]) -> Option<&str> {
-    std::str::from_utf8(bytes).ok().filter(|s| {
-        !s.chars().any(|c| {
-            (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-                || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+    static INVISIBLE: std::sync::OnceLock<std::result::Result<regex::Regex, regex::Error>> =
+        std::sync::OnceLock::new();
+    let pattern = INVISIBLE
+        .get_or_init(|| {
+            regex::Regex::new(
+                r"[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}&&[^\n\r\t\u{200C}\u{200D}]]",
+            )
         })
-    })
+        .as_ref()
+        .ok()?;
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|s| !pattern.is_match(s))
 }
-fn picture(name: &str, bytes: &[u8]) -> bool {
+fn readable(value: &Value) -> bool {
+    match value {
+        Value::String(v) => plain(v.as_bytes()).is_some(),
+        Value::Object(m) => m
+            .iter()
+            .all(|(k, v)| plain(k.as_bytes()).is_some() && readable(v)),
+        Value::Array(a) => a.iter().all(readable),
+        _ => true,
+    }
+}
+fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
     let Some(format) = image::ImageFormat::from_path(name).ok() else {
         return false;
     };
@@ -78,6 +100,15 @@ fn picture(name: &str, bytes: &[u8]) -> bool {
     {
         return false;
     }
+    let Ok((width, height)) =
+        image::ImageReader::with_format(Cursor::new(bytes), format).into_dimensions()
+    else {
+        return false;
+    };
+    let Some(left) = remaining.checked_sub(u64::from(width) * u64::from(height)) else {
+        return false;
+    };
+    *remaining = left;
     let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(64 * 1024 * 1024);
@@ -97,9 +128,23 @@ fn extract(files: &Files, key: &str) -> Result<String> {
 }
 impl Bundle {
     pub fn parse(files: Files) -> Result<Self> {
+        Self::inspect(files, true)
+    }
+    pub fn inspect(files: Files, validate_assets: bool) -> Result<Self> {
+        let text = extract(&files, ROOT)?;
         let package: Package =
-            toml::from_str(&extract(&files, ROOT)?).map_err(|_| bad("invalid_manifest"))?;
-        let j = &package.janitors[0];
+            toml::from_str(&text).map_err(|e| bad(&format!("Invalid pod-plugin.toml: {e}")))?;
+        if !readable(&json!(package)) {
+            return Err(bad("The manifest contains invisible text"));
+        }
+        if package.signature.is_some() {
+            return Err(bad("This Pod cannot verify signatures"));
+        }
+        // V1 understands one scheduled janitor. Future package parts can share
+        // the file review and access diff, but unknown parts never install.
+        let [j] = package.janitors.as_slice() else {
+            return Err(bad("unsupported_janitors"));
+        };
         let valid = |s: &str| {
             !s.is_empty()
                 && s.bytes()
@@ -112,9 +157,15 @@ impl Bundle {
             || package.name.trim().is_empty()
             || package.name.chars().any(char::is_control)
             || package.version.trim().is_empty()
+            || package.version.chars().any(char::is_control)
+            || package.access.read.is_empty()
             || j.hook != "interval"
             || j.default_tier != "deep"
-            || !(60..=86400).contains(&j.interval_seconds)
+            || j.interval_seconds == 0
+            || i64::try_from(j.interval_seconds)
+                .ok()
+                .and_then(|v| v.checked_mul(1000))
+                .is_none()
             || !j.prompt_file.ends_with(".md")
             || package
                 .access
@@ -136,6 +187,8 @@ impl Bundle {
         }
         let mut hash = Sha256::new();
         let mut total = 0;
+        // The same aggregate decoded RGBA budget as a single image.
+        let mut pixels = 64 * 1024 * 1024 / 4u64;
         let mut names = std::collections::BTreeSet::new();
         for (name, encoded) in &files {
             let bytes = decode(encoded)?;
@@ -145,7 +198,8 @@ impl Bundle {
             }
             if name != ROOT
                 && name != &j.prompt_file
-                && !(name.starts_with("assets/") && picture(name, &bytes))
+                && !(name.starts_with("assets/")
+                    && (!validate_assets || picture(name, &bytes, &mut pixels)))
             {
                 return Err(bad("unsupported_file"));
             }
@@ -170,7 +224,16 @@ impl Bundle {
                 Some((name, plain(&bytes)?.to_owned()))
             })
             .collect();
-        json!({"digest":self.digest,"files":self.files,"text":text})
+        let visible: BTreeMap<_, _> = text
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k,
+                    v.replace('\u{200c}', "[ZWNJ]").replace('\u{200d}', "[ZWJ]"),
+                )
+            })
+            .collect();
+        json!({"digest":self.digest,"files":self.files,"text":text,"visible_text":visible})
     }
     pub fn preview(&self, previous: Option<&Bundle>) -> Value {
         let mut changes = Vec::new();
@@ -190,6 +253,11 @@ impl Bundle {
         }
         let access = &self.package.access;
         let mut grants = Vec::new();
+        if access.web && previous.is_none_or(|b| !b.package.access.web) {
+            grants.push(
+                "Search the web and read public pages. Queries and page addresses leave Pod.",
+            );
+        }
         if !access.read.is_empty() && previous.is_none_or(|b| b.package.access.read.is_empty()) {
             grants
                 .push("Read new personal messages except private, organization and excluded chats");
@@ -197,7 +265,45 @@ impl Bundle {
         if !access.wake.is_empty() && previous.is_none_or(|b| b.package.access.wake.is_empty()) {
             grants.push("Wake your agent in the original chat during allowed hours");
         }
-        json!({"digest":self.digest,"manifest":self.package,"new_access":grants,"changes":changes,"files":self.files,"installed_digest":previous.map(|b|&b.digest),"text":self.source()["text"],"previous_text":previous.map(|b|b.source()["text"].clone())})
+        let mut disclosures=vec![
+            "The author is unverified. Anyone can write this name and ID.".to_string(),
+            "Your chosen provider receives messages and replies from allowed personal chats. Pod keeps private notes.".to_string(),
+            format!("Reviews new messages every {} seconds using Deep. Requires Claude or Codex.",self.package.janitors[0].interval_seconds)
+        ];
+        if access.web && !access.read.is_empty() {
+            disclosures.push(
+                "Can read your chats and open web pages, so it could send what it reads to others."
+                    .into(),
+            );
+        }
+        if !access.wake.is_empty() {
+            disclosures.push("Its model can write a note from multiple chats to your agent, which can run commands and use all its usual tools.".into());
+        }
+        let source = self.source();
+        let change = previous.map(|old| {
+            let version = |v: &str| {
+                v.split('.')
+                    .map(str::parse::<u64>)
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            };
+            match (
+                version(&self.package.version),
+                version(&old.package.version),
+            ) {
+                (Ok(next), Ok(last)) if next < last => "Older version",
+                (Ok(next), Ok(last)) if next == last => "Same version",
+                (Ok(_), Ok(_)) => "Newer version",
+                _ => "Compare version labels",
+            }
+        });
+        json!({
+            "disclosures":disclosures, "author_verified":false, "version_change":change,"installed_version":previous.map(|v|&v.package.version),
+            "visible_text":source["visible_text"],
+            "digest":self.digest, "manifest":self.package, "new_access":grants,
+            "ui_surfaces":[], "changes":changes, "files":self.files,
+            "installed_digest":previous.map(|b|&b.digest), "text":source["text"],
+            "previous_text":previous.map(|b|b.source()["text"].clone())
+        })
     }
 }
 fn archive_error(_: impl std::fmt::Display) -> ApiError {

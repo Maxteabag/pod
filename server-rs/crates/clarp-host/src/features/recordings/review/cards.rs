@@ -4,18 +4,24 @@ use super::*;
 use crate::library::{DecisionRequest, asked_of};
 use clarp_kernel::artifacts::{Artifact, decisions::Decision};
 
-pub(crate) fn ours(card: &Artifact) -> bool {
+fn ours(card: &Artifact) -> bool {
     card.agent_id == identity()
         && card.reference_id.starts_with("recording-request:")
-        && card.decision.as_ref().is_some_and(|d| d.by_host)
+        && card
+            .decision
+            .as_ref()
+            .is_some_and(|d| d.host_managed_answer)
 }
 
-pub(crate) async fn recover(app: &App) {
+pub(super) async fn recover(app: &App) {
     if let Err(why) = store::access(app, |_, db| {
         db.execute(
-            "UPDATE recording_reviews SET due=0 WHERE EXISTS (
-          SELECT 1 FROM json_each(recording_reviews.body,'$.requests') r
-          WHERE json_extract(r.value,'$.status')='ask')",
+            "UPDATE recording_reviews SET due=0
+             WHERE (json_extract(body,'$.mended') IS NOT NULL
+                       AND NOT coalesce(json_extract(body,'$.announced'),0))
+                OR EXISTS (
+                    SELECT 1 FROM json_each(recording_reviews.body,'$.requests') r
+                    WHERE json_extract(r.value,'$.status')='ask')",
             [],
         )?;
         Ok(())
@@ -80,7 +86,7 @@ async fn ask(
     let request = DecisionRequest {
         fields: fields.as_object().ok_or_else(missing)?,
         guard: None,
-        by_host: true,
+        host_managed_answer: true,
     };
     let result = asked_of(app, member, request)
         .await
@@ -270,7 +276,7 @@ pub(super) async fn advance(
                 SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
             changed(app,&job);
         }else{
-            db.execute("UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",params![delay,job.id])?;
+            db.execute("UPDATE recording_reviews SET due=? WHERE id=?",params![delay,job.id])?;
         }
         Ok(false)
     }).await?;

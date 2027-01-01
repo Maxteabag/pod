@@ -524,6 +524,15 @@ async fn settle(app: &App, key: &str) -> Result<(), Unavailable> {
 /// under the id and the session name it has on every Host, paused. Run when the Host
 /// starts; what is installed already is left as its owner set it.
 pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
+    install_enabled(app, roles, false).await
+}
+
+/// The owning module chooses the initial state only on first installation.
+pub(crate) async fn install_enabled(
+    app: &App,
+    roles: &[String],
+    enabled: bool,
+) -> Result<(), Unavailable> {
     let mut held = app.janitors.held(app).await?;
     let Some(book) = held.as_mut() else {
         return Ok(());
@@ -588,7 +597,7 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         // The fleet write can survive a crash before the janitors' book commit.
         let existing = directory
             .janitor(agent_id)
-            .filter(|m| m.record.agent_id == agent_id && rules::recording_janitor(agent_id));
+            .filter(|m| m.record.agent_id == agent_id && m.record.is_janitor);
         let made = match if let Some(existing) = existing {
             Ok(Ok(existing.record.clone()))
         } else {
@@ -618,8 +627,7 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         let options = clarp_janitors::builtin_default_options(role, job);
         let config = Config {
             template_id: role.clone(),
-            enabled: role == rules::RECORDING_REVIEW
-                && crate::features::recordings::review::new_library(app).await,
+            enabled,
             revision: 1,
             generation: 1,
             execution,

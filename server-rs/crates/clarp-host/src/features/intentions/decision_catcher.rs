@@ -433,7 +433,7 @@ impl Chat {
             let request = DecisionRequest {
                 fields: &fields,
                 guard: Some(look.guard.clone()),
-                by_host: false,
+                host_managed_answer: false,
             };
             let said = asked_of(app, &look.member, request).await;
             if said.is_ok() {

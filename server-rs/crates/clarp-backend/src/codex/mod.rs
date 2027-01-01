@@ -180,6 +180,86 @@ fn setting(key: &str, value: &str) -> String {
     format!("{key}={}", Value::String(value.to_string()))
 }
 
+impl Codex {
+    fn isolated(&self, reading: &Reading, web: bool) -> Apart {
+        let mut args: Vec<String> = [
+            "exec",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "--json",
+            "--color",
+            "never",
+            "--output-schema",
+            "{dir}/schema.json",
+        ]
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+        let given = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
+        if let Some(model) = given(&reading.model) {
+            args.push("--model".to_string());
+            args.push(model);
+        }
+        let mut settings = vec![
+            QUIET_EXIT.to_string(),
+            setting("approval_policy", "never"),
+            setting("web_search", if web { "live" } else { "disabled" }),
+            "project_doc_max_bytes=0".to_string(),
+            "mcp_servers={}".to_string(),
+            setting("model_instructions_file", "{dir}/instructions.txt"),
+        ];
+        settings.extend(NOT_TOLD.map(str::to_string));
+        if let Some(effort) = given(&reading.effort) {
+            settings.push(setting("model_reasoning_effort", &effort));
+        }
+        let mut links = Vec::new();
+        let home = if let Some(own) = &self.own {
+            // The provider definition lives in the admitted home. Pin the provider
+            // just as for a turn while keeping the read-only sandbox and tool bans.
+            args.retain(|arg| arg != "--ignore-user-config");
+            settings.push(setting("model_provider", &own.provider));
+            own.home.display().to_string()
+        } else {
+            let users = users_own(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
+            links.extend(LINKED.map(|name| (format!(".codex/{name}"), users.join(name))));
+            HOME_APART.to_owned()
+        };
+        for setting in settings {
+            args.push("-c".to_string());
+            args.push(setting);
+        }
+        for feature in NOTHING_TO_ACT_WITH {
+            args.push("--disable".to_string());
+            args.push(feature.to_string());
+        }
+        for arg in ["--enable", "skip_host_skill_discovery", "-"] {
+            args.push(arg.to_string());
+        }
+        Apart {
+            launch: Launch {
+                prompt_as_file: false,
+                before_stop: None,
+                program: self.program.clone(),
+                args,
+                env: [(CODEX_HOME, home.as_str()), NO_PLACE]
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .to_vec(),
+                stdin: reading.asked.replace('$', NO_SKILL).into_bytes(),
+            },
+            files: vec![
+                ("schema.json".to_string(), reading.schema.clone()),
+                ("instructions.txt".to_string(), reading.instructions.clone()),
+            ],
+            links,
+            keeps: KEPT_APART.to_vec(),
+        }
+    }
+}
+
 impl Backend for Codex {
     fn id(&self) -> &'static str {
         "codex"
@@ -376,81 +456,11 @@ impl Backend for Codex {
     /// place to act in ([`NO_PLACE`]) and in a home of its own ([`HOME_APART`]): its model is told
     /// of nothing that is its user's.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
-        let mut args: Vec<String> = [
-            "exec",
-            "--ignore-user-config",
-            "--ignore-rules",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "--json",
-            "--color",
-            "never",
-            "--output-schema",
-            "{dir}/schema.json",
-        ]
-        .iter()
-        .map(|arg| (*arg).to_string())
-        .collect();
-        let given = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
-        if let Some(model) = given(&reading.model) {
-            args.push("--model".to_string());
-            args.push(model);
-        }
-        let mut settings = vec![
-            QUIET_EXIT.to_string(),
-            setting("approval_policy", "never"),
-            setting("web_search", "disabled"),
-            "project_doc_max_bytes=0".to_string(),
-            "mcp_servers={}".to_string(),
-            setting("model_instructions_file", "{dir}/instructions.txt"),
-        ];
-        settings.extend(NOT_TOLD.map(str::to_string));
-        if let Some(effort) = given(&reading.effort) {
-            settings.push(setting("model_reasoning_effort", &effort));
-        }
-        let mut links = Vec::new();
-        let home = if let Some(own) = &self.own {
-            // The provider definition lives in the admitted home. Pin the provider
-            // just as for a turn while keeping the read-only sandbox and tool bans.
-            args.retain(|arg| arg != "--ignore-user-config");
-            settings.push(setting("model_provider", &own.provider));
-            own.home.display().to_string()
-        } else {
-            let users = users_own(Path::new(&std::env::var_os("HOME").unwrap_or_default()));
-            links.extend(LINKED.map(|name| (format!(".codex/{name}"), users.join(name))));
-            HOME_APART.to_owned()
-        };
-        for setting in settings {
-            args.push("-c".to_string());
-            args.push(setting);
-        }
-        for feature in NOTHING_TO_ACT_WITH {
-            args.push("--disable".to_string());
-            args.push(feature.to_string());
-        }
-        for arg in ["--enable", "skip_host_skill_discovery", "-"] {
-            args.push(arg.to_string());
-        }
-        Some(Apart {
-            launch: Launch {
-                prompt_as_file: false,
-                before_stop: None,
-                program: self.program.clone(),
-                args,
-                env: [(CODEX_HOME, home.as_str()), NO_PLACE]
-                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
-                    .to_vec(),
-                stdin: reading.asked.replace('$', NO_SKILL).into_bytes(),
-            },
-            files: vec![
-                ("schema.json".to_string(), reading.schema.clone()),
-                ("instructions.txt".to_string(), reading.instructions.clone()),
-            ],
-            links,
-            keeps: KEPT_APART.to_vec(),
-        })
+        Some(self.isolated(reading, false))
+    }
+
+    fn reads_web(&self, reading: &Reading) -> Option<Apart> {
+        (reading.read_dir.is_none() && self.reads_bare()).then(|| self.isolated(reading, true))
     }
 
     /// It has no place to act in ([`NO_PLACE`]), every feature that acts is off

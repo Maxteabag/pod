@@ -171,6 +171,13 @@ pub(super) fn select_inbox_page(
             let book = &view.books.artifacts;
             let asked = book.forms_asked(now_ms);
             book.artifacts().filter_map(move |artifact| {
+                if member.record.is_janitor
+                    && !(side == Side::Owner
+                        && artifact.kind == "release"
+                        && artifact.reference_id.starts_with("plugin-install:"))
+                {
+                    return None;
+                }
                 let asked = asked.contains(artifact.artifact_id.as_str());
                 let bucket = updates::bucket(artifact, asked, now_ms)?;
                 Some((member, view, artifact.for_side(side), bucket))

@@ -15,7 +15,11 @@ Use `list`, `show ID`, `source DIGEST`, `enable ID REVISION` or
 backend, model, effort or a map under options. Use `instructions ID KEY REVISION FILE`
 or `restore ID KEY REVISION` for the prompt alone. On conflict read the current
 revision and review again. `update ID DIGEST REVISION` and `rollback ID DIGEST REVISION`
-change only the package. Off suspends queued wakes. Removal requires
+change only the package. The Host shows a release entry in Updates with name,
+version and digest after install, update and rollback. No package is signed or
+verified as belonging to a particular author. Off suspends queued wakes. Show
+`pending_count` before removal. Removal cancels those wakes and returns the
+number in `cancelled`. Removal requires
 `remove ID REVISION --keep-data` or `--delete-data`. Retained data is private
 until the owner explicitly reinstalls with `--reuse-data`.
 
@@ -25,8 +29,7 @@ GET /functions and /functions/{id} combine existing modules and installed functi
 The Host assigns origin. Draw common controls once, using current_config, default_config
 and the hooks. Render ordered options by type. Use display_value and “Update Pod to
 change this” for unknown kinds. Use the advertised settings_route. The existing janitor configure route takes POST with expected_revision and an options map. Restore its instructions by passing default_config.prompt as options.instructions. Follow-up's
-chat_exclusions picker accepts stable personal agent IDs. Use ordinary Decision cards
-in the janitor's chat for a request requiring approval. A package cannot supply a form,
+chat_exclusions picker accepts stable personal agent IDs. Ordinary Decision cards appear in the janitor’s own conversation and Updates. There is no separate contact for questions. A package cannot supply a form,
 grant access or issue an external action. The first reader offers only notebook and
 scheduled-message output.
 
@@ -40,15 +43,99 @@ GET {id}/scheduled lists pending messages. DELETE {id}/scheduled/{key} requires 
 
 ## Follow-up
 
-The Host uses the scheduled janitor's Deep subscription model in an empty workspace
-with tools disabled. Unsupported readers fail closed. The Host filters by personal
+The Host starts a fresh session of the scheduled janitor’s Deep subscription
+model in an empty workspace. Only an installed `[access]` grant of `web = true` permits web
+search and reading public pages. It defaults off. Follow-up requests it. The
+owner sees new access before accepting the package digest. The verified version
+selects the tools on every run, including after a rollback. Custom instructions
+cannot add a grant. Claude gets only WebSearch and WebFetch. Codex gets its
+provider's live web search with shell, MCP, workspace tools and skills disabled.
+Unsupported readers fail closed.
+
+Search terms and page addresses leave Pod. The model decides what to check. It is asked
+to keep private details out of queries and treat pages as untrusted evidence.
+Pod cannot guarantee the content of a model-generated query. Pod enforces which tools are
+available and which chats the model receives. The Host filters by personal
 chat, privacy, organization, exclusions, Lockdown and proactive quiet hours. It commits
 the private notebook, cursors and scheduled messages together in plugins.db. A delayed
 wake references an original message and quotes the model's short note. The receiving
 agent decides whether it still helps. A quote cannot guarantee what an agent will say.
 
-For a separately authorized migration pause and drain the previous reviewer. Check
-the private notebook and state are in scope. While the replacement is off use
-`import ID REVISION NOTEBOOK STATE --paused --allowed-only` once. Enable it only after
-verifying the import. The first reading sees legacy timers. Existing timers keep
-their original sender. Nothing imports them as new scheduled messages.
+## Authoring a local package
+
+Use this manifest and the [Follow-up prompt](../plugins/follow-up/review.md) as an example.
+
+```toml
+schema = 1
+id = "pod.follow-up"
+name = "Follow-up"
+version = "1.0.0"
+description = "Keeps track of promises and loose ends."
+icon = "chat-clock"
+[access]
+web = true
+read = ["personal_chat_messages"]
+wake = ["source_agent"]
+[[janitors]]
+id = "review"
+hook = "interval"
+interval_seconds = 1800
+default_tier = "deep"
+prompt_file = "review.md"
+[[janitors.options]]
+key = "excluded_chats"
+label = "Excluded chats"
+description = "Keep these chats out of this janitor’s reviews."
+type = "chat_exclusions"
+default = []
+```
+
+Schema 1 describes the package ID, display name, version, summary and icon.
+Keep a unique dotted ID across versions. The optional signature field is reserved
+until verification exists. This Host accepts a single interval janitor with a
+stable ID, a positive interval in seconds, the Deep default and a Markdown file.
+Additional package sections are rejected until supported. The reader requires
+personal_chat_messages. source_agent enables wakes in those chats. Web access
+defaults off. The app shows every file, using visible_text to expose joiners.
+The package input budget is 16 MiB plus an aggregate 16,777,216 decoded pixels.
+Uninstalled previews expire after a day.
+
+Each option uses key, label, description, type and default. Use boolean, number,
+integer, string, text or choice. Choices are pairs of value and label. Optional
+bounds are min, max, step and max_length. The reserved excluded_chats setting has
+type chat_exclusions. Model, instructions, enabled and interval are shared controls.
+
+The model sees local zoned time, quiet hours, the web flag, settings, new messages
+and replies with references, its notebook, pending and closed keys, old timers and
+refusals. The [output schema](../server-rs/crates/clarp-host/src/features/plugins/result.json)
+requires notebook text, a schedule list and a list of keys to cancel. A wake contains
+a stable key, source reference, at timestamp with UTC offset, note and requested
+flag. A person’s explicit request may ring during quiet hours. The model classifies
+the request. The Host also requires a user message reference. Other wakes wait.
+Invalid items return reasons and leave valid items intact. Reviews run independently
+and skip inference without new messages except on first import.
+
+## Moving a previous reviewer
+
+Only move an authorized installation. Pause and drain the old reviewer and keep
+the original notebook and state intact. Install off. Check the text for excluded
+material. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
+committed since_ms and cursors. Inspect the private `export ID` response before
+enabling. This is GET /plugins/{id}/export. It contains notebook Markdown,
+session cursors, a separate conversation cursor map, still-waiting original timers,
+plugin-owned wakes and withheld notes. Keep it private. Export never arms a timer.
+
+The first prompt and subsequent reviews receive original timers until due.
+The Host reserves original keys and rejects a new key targeting the same chat
+in the same scheduled minute. It cannot prove that a differently timed reminder
+with different wording means the same thing. The original scheduler remains the
+only sender for each old timer. An old cancellation must be made there.
+
+For rollback, disable the plugin, export and reconcile plugin-owned wakes against
+actual delivery receipts. Keep the plugin off. Restore the exported notebook
+and state to the paused original reviewer, leaving original timers alone. Confirm
+a single sender for each pending wake before restarting either reviewer. Never
+convert pending_wakes to original timers automatically. A downgrade to an older
+Host leaves plugins.db dormant until support returns. Overdue deliveries state
+their intended time. If a source permission is lost, inspect withheld_notebooks
+and return only approved text with `release-notes ID REVISION INDEX APPROVED_FILE`.

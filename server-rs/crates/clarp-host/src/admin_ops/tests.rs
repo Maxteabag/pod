@@ -550,3 +550,21 @@ fn apns_doctor_summary_matches_documented_modes() {
     );
     assert!(relay_ok["line"].as_str().unwrap().contains("fallback"));
 }
+
+#[test]
+fn plugin_data_and_a_pending_wake_survive_offline_restore() {
+    let root = temp_dir("plugins-backup");
+    let data = root.join("data");
+    let snap = root.join("snapshot");
+    seed_kv_db(&data.join("fleet.db"), "contact", "reader");
+    let plugin = data.join("plugins.db");
+    let entry = r#"{"notebook":"a promise","wakes":{"permit":{"due_ms":2200000000000}}}"#;
+    seed_kv_db(&plugin, "test.reader", entry);
+    seed_kv_db(&data.join("modules.db"), "setting", "chosen");
+    create_backup(&data, &snap, "reader-test", 1700000000000).unwrap();
+    seed_kv_db(&plugin, "test.reader", "changed");
+    restore_backup(&snap, &data, 1700000010000).unwrap();
+    assert_eq!(read_kv_db(&plugin, "test.reader"), entry);
+    assert_eq!(read_kv_db(&data.join("modules.db"), "setting"), "chosen");
+    std::fs::remove_dir_all(root).unwrap();
+}

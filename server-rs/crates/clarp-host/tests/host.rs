@@ -12480,7 +12480,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     );
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
-        let review = role == clarp_kernel::janitors::RECORDING_REVIEW;
+        let review = role == "recording-review";
         assert_eq!(
             (
                 own["agent_id"].as_str(),

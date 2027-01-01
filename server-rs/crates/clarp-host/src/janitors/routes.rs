@@ -192,6 +192,15 @@ async fn more<P: JanitorsPort>(
         };
     }
     match port.get_janitor(key.clone()).await {
+        Ok(Ok(row))
+            if what == "runs"
+                && row["template_id"] == "plugin"
+                && row["function_id"].is_string() =>
+        {
+            // Older inspectors require this endpoint, but plugin activity is
+            // returned in the owner-only function description.
+            return Json(json!({"runs":[]})).into_response();
+        }
         Ok(Ok(_)) => {}
         Ok(Err(refused)) => return refusal(&refused),
         Err(why) => return unavailable(&why),

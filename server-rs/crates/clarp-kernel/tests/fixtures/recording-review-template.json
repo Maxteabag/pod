@@ -1,6 +1,8 @@
 {
   "id": "recording-review",
   "function_id": "recordings",
+  "host_worker": true,
+  "default_tier": "deep",
   "versioned_instructions": true,
   "name": "Recordings",
   "description": "Find requests in new recordings and save both versions of the text.",
@@ -38,7 +40,7 @@
       "type": "text",
       "label": "Instructions",
       "description": "How Pod corrects text and identifies requests for your agents.",
-      "default": "Make a faithful, readable version of this recording. Preserve its language, meaning and uncertainty. Mend transcription mistakes where the evidence supports it. Keep distinct speakers separate where labels exist. Do not attribute words to the owner.\n\nIdentify genuine requests for the person's own Pod agents. Consider the whole recording, including corrections and changes of mind. Group each request once and choose one suitable listed agent. When nothing is asked or no listed agent fits, return no request for it. Give each agent enough context without unrelated private material. Set clear only for an unambiguous, complete request. Set owner_certain only when the evidence establishes the owner's intent and nobody else might have made that request. Mark external if it involves contacting anyone outside Pod.\n",
+      "default": "Make a faithful, readable version of this recording. Preserve its language, meaning and uncertainty. The recording may be old. Keep relative dates and times as spoken in both the text and requests. Mend transcription mistakes where the evidence supports it. Keep distinct speakers separate where labels exist. Do not attribute words to the owner.\n\nIdentify genuine requests for the person's own Pod agents. Consider the whole recording, including corrections and changes of mind. Group each request once and choose one suitable listed agent. When nothing is asked or no listed agent fits, return no request for it. Give each agent enough context without unrelated private material. Set clear only for an unambiguous, complete request. Set owner_certain only when the evidence establishes the owner's intent and nobody else might have made that request. Mark external if it involves contacting anyone outside Pod.\n",
       "max_length": 16384
     }
   ]

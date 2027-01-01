@@ -5,6 +5,7 @@ version = "1.0.0"
 description = "Keeps track of promises and loose ends."
 icon = "chat-clock"
 [access]
+web = true
 read = ["personal_chat_messages"]
 wake = ["source_agent"]
 [[janitors]]

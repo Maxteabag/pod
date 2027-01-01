@@ -1420,3 +1420,24 @@ fn a_question_it_may_act_on_has_no_sandbox_and_keeps_no_thread() {
     );
     assert_eq!(acting.files, [schema]);
 }
+
+#[test]
+fn web_grant_only_changes_the_isolated_readers_search_setting() {
+    let reader = Codex::with_program("fixture");
+    let mut reading = Reading::default();
+    let mut bare = reader.reads(&reading).unwrap();
+    let mut web = reader.reads_web(&reading).unwrap();
+    let setting = |args: &mut Vec<String>| {
+        let i = args
+            .iter()
+            .position(|a| a.starts_with("web_search="))
+            .unwrap();
+        args.remove(i)
+    };
+    assert_eq!(setting(&mut web.launch.args), r#"web_search="live""#);
+    assert_eq!(setting(&mut bare.launch.args), r#"web_search="disabled""#);
+    assert_eq!(web.launch.args, bare.launch.args);
+    assert_eq!(web.launch.env, bare.launch.env);
+    reading.read_dir = Some("workspace".into());
+    assert!(reader.reads_web(&reading).is_none());
+}

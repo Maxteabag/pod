@@ -478,5 +478,8 @@ install the exact reviewed digest and revision. This requires explicit owner
 credentials. An agent can prepare a folder or run `pod-admin plugin pack FOLDER OUT.podplugin`
 locally. Never install with a turn credential or read private notes to prepare a package.
 The Host exposes /functions and /plugins. Native app support is separate.
+Follow-up asks to search and read the web. Explain that queries and page addresses
+leave Pod. Only the installed manifest can grant web access. A janitor uses its own
+conversation for ordinary Decision cards. Never create a separate contact for them.
 Installation is off until enabled. The owner's `pod-admin plugin --help` shows
 settings, instruction restore, scheduled messages, version and removal commands.

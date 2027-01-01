@@ -211,6 +211,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/functions/{id}", OwnerOnly(Nobody)),
     ("/plugins/source/{digest}", OwnerOnly(Nobody)),
     ("/plugins/{id}/scheduled", OwnerOnly(Nobody)),
+    ("/plugins/{id}/export", OwnerOnly(Nobody)),
     ("/modules", Rows),
     ("/modules/{id}", Rows),
     ("/manifest.json", NoWords),

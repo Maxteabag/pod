@@ -1542,3 +1542,27 @@ fn an_answer_ends_with_its_result() {
         Some(Err("usage limit reached".to_owned()))
     );
 }
+
+#[test]
+fn web_grant_leaves_only_search_and_fetch_and_cannot_include_a_directory() {
+    let reader = Claude::with_program("fixture");
+    let mut reading = crate::Reading::default();
+    let web = reader.reads_web(&reading).unwrap();
+    let args = &web.launch.args;
+    for option in ["--tools", "--allowedTools"] {
+        assert!(args.windows(2).any(|p| p == [option, "WebSearch,WebFetch"]));
+    }
+    assert!(args.iter().any(|a| a == "--strict-mcp-config"));
+    assert!(args.iter().any(|a| a == "--disable-slash-commands"));
+    assert!(
+        reader
+            .reads(&reading)
+            .unwrap()
+            .launch
+            .args
+            .windows(2)
+            .any(|p| p == ["--tools", ""])
+    );
+    reading.read_dir = Some("workspace".into());
+    assert!(reader.reads_web(&reading).is_none());
+}

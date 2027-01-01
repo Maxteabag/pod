@@ -161,6 +161,13 @@ pub trait PodHostFeature: Send + Sync {
     /// its agents.
     fn start_workers(&self, _ctx: &FeatureContext<'_>) {}
 
+    /// A Janitor's settings or decision have committed. Notify its worker
+    /// without doing I/O on the writer's task.
+    fn janitor_changed(&self, _agent_id: &str) {}
+
+    /// A new speech configuration may unblock a feature waiting for an engine.
+    fn speech_changed(&self) {}
+
     /// Whether the feature wants [`PodHostFeature::on_event`]; asked after its workers started.
     /// When no feature listens, no dispatcher task runs.
     fn listens(&self) -> bool {
@@ -564,6 +571,12 @@ impl HostFeatureRegistry {
         let ctx = FeatureContext { app };
         for part in &self.shared {
             part.at_door(&ctx).await;
+        }
+    }
+
+    pub(crate) fn janitor_changed(&self, agent_id: &str) {
+        for feature in &self.features {
+            feature.janitor_changed(agent_id);
         }
     }
 

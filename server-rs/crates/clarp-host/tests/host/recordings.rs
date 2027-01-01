@@ -1695,6 +1695,39 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 }
 
 #[test]
+fn recording_review_restarts_between_the_final_receipt_and_the_activity_note() {
+    let place = Place::new("review-note");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "saved", true);
+    let id = path.split('/').nth(2).unwrap();
+    host.kill();
+    // No remaining question or delivery can wake this review. Simulate a stop
+    // after reading a finished plan, before the activity note was committed.
+    let body = json!({
+        "id":id, "status":"ready", "attempts":0, "raw":"Waves.",
+        "speakers":"speakers not told apart", "mended":"Waves.",
+        "requests":[], "announced":false
+    });
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews(id,due,body) VALUES(?,NULL,?)",
+        [id, &body.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    let worker = host.get(JANITOR)["janitor"].clone();
+    let log = format!(
+        "/log?session={}&limit=100",
+        worker["session"].as_str().unwrap()
+    );
+    wait_for("activity note after restart", || {
+        host.get(&log).to_string().contains("No requests found")
+    });
+    assert_eq!(host.get(&path)["mended"], "Waves.");
+}
+
+#[test]
 fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() {
     let place = Place::new("review-upgrade");
     let old_place = Place::new("old-audio-only");
@@ -1906,4 +1939,91 @@ fn recording_review_preflight_keeps_failed_segments_and_wakes_only_after_save() 
     enable(true);
     assert_eq!(recover().0, 200);
     assert!(!armed());
+}
+
+/// An app cannot disable answer delivery by sending a field reserved for Host workers.
+#[test]
+fn recording_review_host_delivery_is_not_settable_in_a_request_body() {
+    let place = Place::new("decision-delivery-boundary");
+    let host = place.start_with_token(OWNER);
+    let session = host.new_agent("Tides");
+    let ask = json!({
+        "session": session, "title": "Tides", "question": "Look up high tide?",
+        "reference_id": "recording-request:example:0", "host_managed_answer":true,
+        "by_host":true, "payload":{"host_managed_answer":true}
+    });
+    let (status, created) = host.ask("POST", "/decisions", Some(&ask));
+    assert_eq!(status, 201, "{created}");
+    let decision = &created["artifact"]["decision"];
+    let id = decision["decision_id"].as_str().unwrap();
+    host.post(
+        &format!("/decisions/{id}/resolve"),
+        json!({"choice":"accepted","expected_revision":decision["revision"]}),
+    );
+    wait_for("ordinary answer to reach the agent", || {
+        host.conversation(&session)
+            .iter()
+            .any(|(_, text)| text.contains(id) && text.contains("Look up high tide?"))
+    });
+}
+
+#[test]
+fn recording_review_borrows_the_janitors_speech_policy_without_a_second_cloud_attempt() {
+    let place = Place::new("review-janitor-hearing");
+    let (primary, first) = scribe_stand_in(r#"{"error":"outage"}"#);
+    let (secondary, second) = scribe_stand_in(r#"{"text":"not authorized as a fallback"}"#);
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &primary),
+            ("OPENROUTER_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &secondary),
+            ("ELEVEN_API_KEY", "test"),
+        ],
+    );
+    assert_eq!(host.get("/peers"), json!([]));
+    let agent = host.get(JANITOR)["janitor"].clone();
+    let session = agent["session"].as_str().unwrap();
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "transcription",
+            "agent",
+            "--session",
+            session,
+            "--engines",
+            "openrouter:microsoft/mai-transcribe-2.5,elevenlabs:scribe_v3",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let path = save_for_review(&host, "shared-hearing", false);
+    wait_for("chosen service failed", || {
+        host.get(&path)["status"] == "waiting_transcription"
+    });
+    assert_eq!(first.lock().unwrap().len(), 1);
+    let response = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Transcription-Session", session),
+        ],
+        b"synthetic clip",
+    );
+    assert!(response.status >= 400, "{}", response.text());
+    assert_eq!(first.lock().unwrap().len(), 2);
+    assert!(second.lock().unwrap().is_empty());
+    assert!(!host.get("/voice-events").to_string().contains(session));
+    assert_eq!(
+        std::fs::read_dir(place.root.join("data/heard"))
+            .map(|rows| rows.count())
+            .unwrap_or_default(),
+        0
+    );
 }

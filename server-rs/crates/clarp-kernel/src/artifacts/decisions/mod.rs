@@ -77,6 +77,10 @@ pub struct Decision {
     /// beside the question is for the user alone: the agent is not told it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub by_host: bool,
+    /// Only the owner can answer. A Host worker consumes the durable answer
+    /// after the undo window without starting a conversation turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub host_managed_answer: bool,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -140,6 +144,8 @@ pub struct Ask {
     pub from_room: bool,
     /// Set by the Host alone, for what it does itself ([`Decision::by_host`]).
     pub by_host: bool,
+    /// Internal only, never accepted from the network.
+    pub host_managed_answer: bool,
 }
 
 impl Default for Ask {
@@ -165,6 +171,7 @@ impl Default for Ask {
             input_hint: None,
             from_room: false,
             by_host: false,
+            host_managed_answer: false,
         }
     }
 }
@@ -376,7 +383,8 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         delivery: None,
         undone: 0,
         from_room: ask.from_room,
-        by_host: ask.by_host,
+        by_host: ask.by_host || ask.host_managed_answer,
+        host_managed_answer: ask.host_managed_answer,
     };
     Ok((decision, payload))
 }

@@ -438,6 +438,48 @@ pub(crate) async fn publish_widget(
     Ok(json!({"artifact": saved.artifact}))
 }
 
+/// Owner-visible lifecycle notices use the ordinary release artifact and
+/// the janitor's journal. Replaying an outbox row after a crash is harmless.
+pub(crate) async fn plugin_notice(
+    member: &Member,
+    reference: &str,
+    title: String,
+    id: &str,
+    version: &str,
+    digest: &str,
+) -> Result<(), ApiError> {
+    if member
+        .agent
+        .view()
+        .books
+        .artifacts
+        .artifacts()
+        .any(|a| a.reference_id == reference)
+    {
+        return Ok(());
+    }
+    let new = New {
+        kind: "release".into(),
+        status: "ready".into(),
+        title,
+        summary: format!("Version {version} · {id}"),
+        reference_id: reference.to_owned(),
+        payload: Some(json!({"version":version,"plugin_id":id,"digest":digest})),
+        ..New::default()
+    };
+    ask_agent(
+        member,
+        Want::Create {
+            new,
+            by: Author::Unknown,
+            taken_elsewhere: false,
+            live_elsewhere: false,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// What waits for the user, as `GET /attention` answers it.
 pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) -> Value {
     let fleet = Fleet::of(app);

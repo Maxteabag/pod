@@ -17,11 +17,17 @@ pub(in crate::features::recordings) async fn run(app: App) {
                 Some(60_000)
             }
         };
-        match delay {
-            Some(ms) => {
-                tokio::select! {_=library.review.notified()=>{},_=tokio::time::sleep(Duration::from_millis(ms))=>{}}
+        let timer = async {
+            match delay {
+                Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
+                None => std::future::pending::<()>().await,
             }
-            None => library.review.notified().await,
+        };
+        tokio::select! {
+            _=library.review.notified()=>{},
+            _=library.decisions.notified()=>cards::recover(&app).await,
+            _=library.speech.notified()=>speech_changed(&app).await,
+            _=timer=>{},
         }
     }
 }
@@ -30,7 +36,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     let Some(prefs) = settings(app).filter(|s| s.enabled) else {
         return Ok(None);
     };
-    let work = store::access(app, |app, db| {
+    let work = store::access(app, |_, db| {
         let row: Option<(String, i64)> = db.query_row(
             "SELECT id,due FROM recording_reviews WHERE due IS NOT NULL ORDER BY due,rowid LIMIT 1",
             [], |r| Ok((r.get(0)?,r.get(1)?))
@@ -39,12 +45,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             return Ok(None);
         };
         let job = load(db, &id)?.ok_or_else(missing)?;
-        if job.mended.is_some()
-            && due <= app.clock.now_ms()
-            && !job.requests.iter().any(|r| r.status == Delivery::Pending)
-        {
-            db.execute("UPDATE recording_reviews SET due=NULL WHERE id=?", [&id])?;
-        }
+        // One worker owns the queue. Leave the wake durable until its effect commits.
         Ok(Some((job, due, store::find(db, &id)?)))
     })
     .await?;
@@ -93,7 +94,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         if advanced.is_err() {
             store::access(app, move |app, db| {
                 db.execute(
-                    "UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",
+                    "UPDATE recording_reviews SET due=? WHERE id=?",
                     params![app.clock.now_ms() + 60_000, id],
                 )?;
                 Ok(())
@@ -153,7 +154,8 @@ async fn listen(app: &App, job: &mut Review, recording: &Recording) -> Result<()
         .await
         .map_err(|_| "audio_unavailable")?;
     let (engine, text, speakers) =
-        crate::heard::recording(app, audio.into(), &recording.mime_type).await?;
+        crate::heard::transcribe_for_janitor(app, identity(), audio.into(), &recording.mime_type)
+            .await?;
     job.raw = Some(text);
     job.engine = Some(engine);
     job.speakers = if speakers.is_empty() {

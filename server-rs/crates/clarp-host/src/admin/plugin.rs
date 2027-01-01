@@ -13,6 +13,7 @@ const HELP: &str = "pod-admin plugin pack FOLDER OUTPUT.podplugin
   settings ID REVISION JSON
   instructions ID JANITOR REVISION FILE | restore ID JANITOR REVISION
   scheduled ID | cancel ID KEY REVISION
+  export ID | release-notes ID REVISION INDEX APPROVED_FILE
   import ID REVISION NOTEBOOK STATE --paused --allowed-only
   remove ID REVISION --keep-data|--delete-data";
 pub(super) fn run(address: &str, token: &str, owner: bool, args: &[String]) -> ToolOutcome {
@@ -121,6 +122,11 @@ fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<Str
                 Some(json!({"revision":revision(rev)?,"prompt":prompt})),
             )
         }
+        ["export", id] => call("GET", format!("/plugins/{}/export", segment(id)?), None),
+        ["release-notes", id, rev, index, file] => post(
+            format!("/plugins/{}/release-notes", segment(id)?),
+            json!({"revision":revision(rev)?,"index":revision(index)?,"approved":read(file)?}),
+        ),
         ["scheduled", id] => call("GET", format!("/plugins/{}/scheduled", segment(id)?), None),
         ["cancel", id, key, rev] => call(
             "DELETE",

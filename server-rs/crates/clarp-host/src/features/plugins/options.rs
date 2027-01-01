@@ -150,7 +150,7 @@ pub(super) fn patch(state: &mut Installed, b: &Bundle, body: &Value) -> Result<(
                 state.interval = Some(
                     value
                         .as_u64()
-                        .filter(|n| (60..=86400).contains(n))
+                        .filter(|n| *n > 0 && *n <= (i64::MAX / 1000) as u64)
                         .ok_or_else(|| bad("interval_seconds"))?,
                 )
             }
@@ -203,6 +203,26 @@ pub(super) fn builtins(app: &App, parent: &Value, rows: &mut Vec<Value>) -> Resu
      "prompt_customized":config.instructions_base.is_some(),
      "new_default_available":config.instructions_base.is_some_and(|base|base!=revision)
  }));
+    }
+    Ok(())
+}
+
+pub(super) fn check_runtime(app: &App, s: &Installed, b: &Bundle) -> Result<()> {
+    use crate::features::janitor_defaults::{Tier, resolve};
+    let r = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
+    let compatible = clarp_backend::by_id(&r.backend).is_some_and(|tool| {
+        let reading = clarp_backend::Reading::default();
+        tool.reads_bare()
+            && if b.package.access.web {
+                tool.reads_web(&reading).is_some()
+            } else {
+                tool.reads(&reading).is_some()
+            }
+    });
+    if !compatible {
+        return Err(bad(
+            "Choose a Deep model that supports this access. Claude and Codex currently do.",
+        ));
     }
     Ok(())
 }

@@ -94,12 +94,26 @@ pub(in crate::library) async fn updates_page(
             };
         }
     }
-    let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
+    let (mut fleet, miss_books) = if let Some((directory, _)) = &cache_state {
         let (fleet, books) = Fleet::with_books(directory);
         (fleet, Some(books))
     } else {
         (Fleet::of(&app), None)
     };
+    // Only include the janitor's precise release rows in Updates. Its
+    // other private artifacts do not become part of the owner's general library.
+    if owner_reader && !limited {
+        for member in &app.fleet.directory().janitors {
+            if member.record.session.starts_with("plugin-")
+                && !fleet
+                    .0
+                    .iter()
+                    .any(|(m, _)| m.record.agent_id == member.record.agent_id)
+            {
+                fleet.0.push((member.clone(), member.agent.view()));
+            }
+        }
+    }
     let side = if owner_reader {
         Side::Owner
     } else {

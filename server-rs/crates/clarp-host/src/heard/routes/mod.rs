@@ -324,30 +324,17 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                 .map_err(failed)?;
         (said, Some(report), id, None)
     } else {
-        let (own, language) = spoken_to(&directory, recorded_for, &ears.language);
-        let long = if own.is_empty() {
-            ears.long_model(&directory, &audio, &content_type).await
-        } else {
-            ""
-        };
-        let plan = ears.order(&requested, &own, &directory, long);
-        let selected = &plan.order.model;
-        let (audit, id) = crate::vocabulary::compile(app, session, selected, Some(&trace))
-            .await
-            .unwrap_or_default();
-        let local_only = recorded_for.is_some_and(|member| !member.record.speaks_to_cloud());
-        let (said, fallback) = hear_chat(
+        let (result, id) = hear_session(
             app,
-            &ears,
-            (&plan, local_only),
-            session,
-            &language,
-            audit["payload"].as_str().unwrap_or(""),
+            &directory,
+            recorded_for,
+            &requested,
+            Some(&trace),
             (&audio, &content_type),
         )
         .await
         .map_err(failed)?;
-        (said, None, id, fallback)
+        (result.said, None, id, result.fallback)
     };
     let model_used = engine_fallback
         .as_ref()
@@ -485,17 +472,28 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     Ok(answer)
 }
 
-/// Use one upload and the ordinary kernel plan. R152 only takes over after the last
-/// planned attempt refuses the language set, including when a prior provider failed.
+struct SessionResult {
+    said: Heard,
+    engine: String,
+    speakers: Vec<(usize, String)>,
+    fallback: Option<Value>,
+}
+
+mod saved;
+use saved::hear_session;
+pub(crate) use saved::transcribe_for_janitor;
+
+/// Use one upload and the ordinary kernel plan. Language-set recovery is
+/// available to chat after the last planned attempt refuses the language set.
 async fn hear_chat(
     app: &App,
     ears: &Arc<Ears>,
-    (plan, local_only): (&ChatPlan, bool),
+    (plan, local_only, janitor): (&ChatPlan, bool, bool),
     session: &str,
     language: &str,
     listen_for: &str,
     clip: (&axum::body::Bytes, &str),
-) -> Result<(Heard, Option<Value>), Told> {
+) -> Result<SessionResult, Told> {
     let own = ears.own_id();
     let (mut order, repeats) = plan.order.chat_order(own.as_deref());
     // A recording for an agent whose conversation stays off cloud speech is heard by this
@@ -516,7 +514,19 @@ async fn hear_chat(
         let (result, observed) =
             chat_attempt(app, ears, model, language, listen_for, clip, has_fallback).await;
         let error = match result {
-            Ok(heard) => return Ok((heard, None)),
+            Ok(said) => {
+                let engine = if model.is_empty() {
+                    own.as_deref().unwrap_or("local")
+                } else {
+                    model
+                };
+                return Ok(SessionResult {
+                    said,
+                    engine: engine.to_owned(),
+                    speakers: observed.speaker_segments,
+                    fallback: None,
+                });
+            }
             Err(error) => error,
         };
         let failure = order.failed(model, observed.sent());
@@ -528,14 +538,26 @@ async fn hear_chat(
         }
         let more = failure.has_fallback;
         match error {
-            AttemptError::LanguageSet if !more => {
+            AttemptError::LanguageSet if !more && !janitor => {
                 let fallback = SetFallback {
                     from: model,
                     selected: &plan.selected,
                     attempted: &attempted,
                     own: own.as_deref(),
                 };
-                return hear_language_set(app, ears, fallback, language, listen_for, clip).await;
+                let (said, fallback) =
+                    hear_language_set(app, ears, fallback, language, listen_for, clip).await?;
+                let engine = fallback
+                    .as_ref()
+                    .and_then(|r| r["to"].as_str())
+                    .unwrap_or(model)
+                    .to_owned();
+                return Ok(SessionResult {
+                    said,
+                    engine,
+                    speakers: Vec::new(),
+                    fallback,
+                });
             }
             error => {
                 if !more {
@@ -706,6 +728,3 @@ pub fn routes() -> Router<App> {
         )
         .merge(super::port::settings_routes_for::<App>())
 }
-
-mod saved;
-pub(crate) use saved::recording;

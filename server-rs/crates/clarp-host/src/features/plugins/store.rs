@@ -20,6 +20,8 @@ pub(super) struct Installed {
     pub next_ms: i64,
     pub since: i64,
     pub runs: Vec<Value>,
+    #[serde(default)]
+    pub installed_digests: Vec<String>,
 }
 impl Installed {
     pub fn interval(&self, b: &Bundle) -> u64 {
@@ -64,7 +66,7 @@ impl Installed {
                 "version":p.version, "revision":self.revision, "digest":self.digest,
                 "previous_digest":self.previous, "access":p.access, "enabled":self.enabled,
                 "default_enabled":false, "restart_required":false, "desired_enabled":self.enabled,
-                "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
+                "held_notebooks":self.memory.held_count(),"pending_count":self.memory.wakes.len(), "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
             }),
             FunctionOrigin::Plugin,
         )
@@ -100,6 +102,8 @@ fn open(data: &Path) -> Result<Connection> {
     db.execute_batch("PRAGMA secure_delete=ON;
  CREATE TABLE IF NOT EXISTS versions(digest TEXT PRIMARY KEY,plugin TEXT NOT NULL, files TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS installs(id TEXT PRIMARY KEY,state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS notices(ref TEXT PRIMARY KEY, session TEXT, title TEXT, plugin TEXT, version TEXT, digest TEXT);
+ CREATE TABLE IF NOT EXISTS previews(digest TEXT PRIMARY KEY,expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS generations(number INTEGER PRIMARY KEY AUTOINCREMENT);
  ").map_err(disk)?;
     Ok(db)
@@ -134,9 +138,14 @@ pub(super) fn all(db: &Connection) -> Result<Vec<(String, Installed)>> {
         .map_err(disk)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(disk)?;
-    ids.into_iter()
-        .map(|id| load(db, &id).map(|s| (id, s)))
-        .collect()
+    let mut rows = Vec::new();
+    for id in ids {
+        match load(db, &id) {
+            Ok(row) => rows.push((id, row)),
+            Err(_) => eprintln!("clarp-host: plugin state unavailable for {id}"),
+        }
+    }
+    Ok(rows)
 }
 pub(super) fn bundle(db: &Connection, digest: &str) -> Result<Bundle> {
     let bytes: String = db
@@ -146,17 +155,20 @@ pub(super) fn bundle(db: &Connection, digest: &str) -> Result<Bundle> {
         .optional()
         .map_err(disk)?
         .ok_or_else(missing)?;
-    let data = Bundle::parse(serde_json::from_str(&bytes).map_err(disk)?)?;
+    let data = Bundle::inspect(serde_json::from_str(&bytes).map_err(disk)?, false)?;
     if data.digest != digest {
         return Err(conflict());
     }
     Ok(data)
 }
-pub(super) fn preview(db: &Connection, b: Bundle) -> Result<Value> {
+pub(super) fn preview(db: &Connection, b: Bundle, now: i64) -> Result<Value> {
+    prune(db, now)?;
     let state = load(db, &b.package.id)?;
-    let old = (!state.digest.is_empty())
-        .then(|| bundle(db, &state.digest))
-        .transpose()?;
+    let old = if state.digest.is_empty() {
+        None
+    } else {
+        Some(bundle(db, &state.digest)?)
+    };
     let mut output = b.preview(old.as_ref());
     output["revision"] = json!(state.revision);
     output["retained_data"] = json!(old.is_none() && state.revision != 0);
@@ -165,9 +177,30 @@ pub(super) fn preview(db: &Connection, b: Bundle) -> Result<Value> {
         params![b.digest, b.package.id, json!(b.files).to_string()],
     )
     .map_err(disk)?;
+    if state.digest != b.digest
+        && state.previous.as_ref() != Some(&b.digest)
+        && !state.installed_digests.contains(&b.digest)
+    {
+        db.execute(
+            "INSERT OR REPLACE INTO previews VALUES(?,?)",
+            params![b.digest, now.saturating_add(86400000)],
+        )
+        .map_err(disk)?;
+    }
     Ok(output)
 }
+pub(super) fn prune(db: &Connection, now: i64) -> Result<()> {
+    db.execute(
+        "DELETE FROM versions WHERE digest IN (SELECT digest FROM previews WHERE expires<=?)",
+        [now],
+    )
+    .map_err(disk)?;
+    db.execute("DELETE FROM previews WHERE expires<=?", [now])
+        .map_err(disk)?;
+    Ok(())
+}
 pub(super) fn switch(
+    app: &App,
     db: &Connection,
     id: Option<&str>,
     action: &str,
@@ -205,16 +238,36 @@ pub(super) fn switch(
         _ => return Err(conflict()),
     }
     options::check(&b.package.janitors[0].options, &s.options)?;
-    // Declining a grant on upgrade suspends the associated work. Rollback
-    // still has the original notebook and keys available.
-    if b.package.access.read.is_empty() {
-        s.enabled = false;
+    if s.enabled {
+        options::check_runtime(app, &s, &b)?;
     }
     if !s.digest.is_empty() {
         s.previous = Some(s.digest.clone())
     }
+    db.execute("DELETE FROM previews WHERE digest=?", [&b.digest])
+        .map_err(disk)?;
+    if !s.installed_digests.contains(&b.digest) {
+        s.installed_digests.push(b.digest.clone());
+    }
     s.digest = b.digest.clone();
     save(db, key, &mut s)?;
+    let verb = match action {
+        "install" => "Installed",
+        "rollback" => "Restored",
+        _ => "Updated",
+    };
+    db.execute(
+        "INSERT INTO notices VALUES(?,?,?,?,?,?)",
+        params![
+            format!("plugin-install:{}:{}", s.contact, s.revision),
+            s.contact,
+            format!("{verb} {}", b.package.name),
+            key,
+            b.package.version,
+            b.digest
+        ],
+    )
+    .map_err(disk)?;
     Ok(s.describe(&b))
 }
 pub(super) fn check_revision(s: &Installed, body: &Value) -> Result<()> {
@@ -230,7 +283,9 @@ pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Re
     }
     db.execute("DELETE FROM versions WHERE plugin=?", [id])
         .map_err(disk)?;
+    let cancelled = s.memory.wakes.len();
     if keep {
+        s.installed_digests.clear();
         s.enabled = false;
         s.digest.clear();
         s.previous = None;
@@ -240,5 +295,5 @@ pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Re
         db.execute("DELETE FROM installs WHERE id=?", [id])
             .map_err(disk)?;
     }
-    Ok(json!({"removed":true,"retained_data":keep}))
+    Ok(json!({"removed":true,"retained_data":keep,"cancelled":cancelled}))
 }

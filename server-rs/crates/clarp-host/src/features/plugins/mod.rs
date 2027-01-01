@@ -3,6 +3,7 @@ pub(crate) mod contacts;
 pub(super) mod options;
 pub(crate) mod package;
 mod store;
+mod transfer;
 pub(crate) mod worker;
 
 use super::package_control;
@@ -61,6 +62,8 @@ pub(crate) fn routes() -> Router<App> {
         .route("/plugins/{id}/settings", patch(settings))
         .route("/plugins/{id}/janitors/{key}", patch(edit))
         .route("/plugins/{id}/import", post(import))
+        .route("/plugins/{id}/export", get(transfer::export))
+        .route("/plugins/{id}/release-notes", post(transfer::release))
         .route("/plugins/{id}/scheduled", get(scheduled))
         .route("/plugins/{id}/scheduled/{key}", delete(cancel))
         .route("/plugins/{id}/{action}", post(change))
@@ -102,11 +105,15 @@ async fn list(Owner(app, who): Owner) -> Reply {
     }
     rows.extend(
         access(&app, |_, db| {
-            store::all(db)?
+            Ok(store::all(db)?
                 .into_iter()
                 .filter(|(_, s)| !s.digest.is_empty())
-                .map(|(_, s)| Ok(s.describe(&bundle(db, &s.digest)?)))
-                .collect::<Result<Vec<_>>>()
+                .map(|(id,s)| match bundle(db,&s.digest) {
+                    Ok(b)=>s.describe(&b),
+                    Err(_)=>json!({"origin":"plugin","id":id,"unavailable":true,"enabled":false,
+                        "reason":"This package is damaged or needs a newer Pod.","revision":s.revision,
+                        "can_remove":true,"pending_count":s.memory.wakes.len()})
+                }).collect::<Vec<_>>())
         })
         .await?,
     );
@@ -131,15 +138,21 @@ enum Upload {
     Archive { archive: String },
 }
 async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
-    access(&app, move |_, db| {
+    let b = tokio::task::spawn_blocking(move || {
         let files = match input {
             Upload::Folder { files } => files,
             Upload::Archive { archive } => package::unzip(&archive)?,
         };
-        store::preview(db, Bundle::parse(files)?)
+        Bundle::parse(files)
     })
     .await
-    .map(Json)
+    .map_err(store::disk)??;
+    let result = access(&app, move |app, db| {
+        store::preview(db, b, app.clock.now_ms())
+    })
+    .await?;
+    app.schedules.plugin_wake.notify_one();
+    Ok(Json(result))
 }
 async fn source(Owner(app, _): Owner, Path(digest): Path<String>) -> Reply {
     access(&app, move |_, db| {
@@ -166,10 +179,24 @@ async fn change(
     change_inner(&app, Some(id), action, body).await
 }
 async fn change_inner(app: &App, id: Option<String>, action: String, body: Value) -> Reply {
+    if matches!(action.as_str(), "install" | "update" | "rollback") {
+        let digest = body["digest"]
+            .as_str()
+            .ok_or_else(|| bad("digest_required"))?
+            .to_owned();
+        let files = access(app, move |app, db| {
+            store::prune(db, app.clock.now_ms())?;
+            Ok(bundle(db, &digest)?.files)
+        })
+        .await?;
+        tokio::task::spawn_blocking(move || Bundle::parse(files))
+            .await
+            .map_err(store::disk)??;
+    }
     let _guard = app.schedules.plugin_gate.lock().await;
-    let result = access(app, move |app, db| {
+    let mut result = access(app, move |app, db| {
         if matches!(action.as_str(), "install" | "update" | "rollback") {
-            return store::switch(db, id.as_deref(), &action, &body);
+            return store::switch(app, db, id.as_deref(), &action, &body);
         }
         let key = id.ok_or_else(missing)?;
         let mut s = load(db, &key)?;
@@ -177,25 +204,30 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let b = bundle(db, &s.digest)?;
         let enabled = action == "enable";
         if enabled && !s.enabled {
+            options::check_runtime(app, &s, &b)?;
             if !s.memory.imported {
                 s.since = app.clock.now_ms();
                 s.memory.baseline(app, &s.options);
             }
-            s.next_ms = app.clock.now_ms()
-                + if s.memory.imported {
-                    0
-                } else {
-                    s.interval(&b) as i64 * 1000
-                };
+            s.next_ms = app.clock.now_ms().saturating_add(if s.memory.imported {
+                0
+            } else {
+                s.interval(&b) as i64 * 1000
+            });
         }
         s.enabled = enabled;
         save(db, &key, &mut s)?;
         Ok(s.describe(&b))
     })
     .await?;
-    if let Some(name) = result["janitors"][0]["contact_session"].as_str() {
-        contacts::ensure(app, name, result["name"].as_str().unwrap_or_default()).await?;
+    if let Some(name) = result["janitors"][0]["contact_session"].as_str()
+        && contacts::ensure(app, name, result["name"].as_str().unwrap_or_default())
+            .await
+            .is_err()
+    {
+        result["warning"] = json!("Package saved. Janitor setup and notification are pending.");
     }
+    contacts::publish(app).await;
     notify(app);
     Ok(Json(result))
 }
@@ -224,11 +256,17 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         }
         let previous = s.options.clone();
         options::patch(&mut s, &b, &body)?;
+        if s.enabled || body.get("backend").is_some() {
+            options::check_runtime(app, &s, &b)?;
+        }
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.narrow(app, &s.options);
         }
         if body.get("interval_seconds").is_some() {
-            s.next_ms = app.clock.now_ms() + s.interval(&b) as i64 * 1000
+            s.next_ms = app
+                .clock
+                .now_ms()
+                .saturating_add(s.interval(&b) as i64 * 1000)
         }
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
@@ -274,7 +312,9 @@ async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<V
             return Err(conflict());
         }
         s.memory.import(app, &s.options, &body)?;
-        s.since = body["state"]["since_ms"].as_i64().unwrap_or(0);
+        s.since = body["state"]["since_ms"]
+            .as_i64()
+            .ok_or_else(|| bad("Missing since_ms"))?;
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })

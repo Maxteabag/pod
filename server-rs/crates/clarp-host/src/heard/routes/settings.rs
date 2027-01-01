@@ -320,7 +320,9 @@ pub(in crate::heard) async fn set_providers_map(
     });
     app.fleet.set(settings).await?;
     if change {
-        crate::features::recordings::speech_changed(app).await;
+        for feature in app.features.features() {
+            feature.speech_changed();
+        }
     }
     // Every agent's hearing may have changed: open apps re-read the agents.
     app.hub

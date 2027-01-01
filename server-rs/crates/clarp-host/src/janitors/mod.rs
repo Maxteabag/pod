@@ -115,7 +115,11 @@ async fn keep(
             .changes
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         app.janitors.mirror(after);
-        crate::features::recordings::review::wake(app);
+        for (id, config) in &after.configs {
+            if before.and_then(|b| b.configs.get(id)) != Some(config) {
+                app.features.janitor_changed(id);
+            }
+        }
         app.janitors.wake();
         if raised > 0 {
             // The apps read the janitors again, as the Python Host tells them.
@@ -561,6 +565,7 @@ mod runner;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use port::install_enabled;
 pub(crate) use port::put_on;
 pub use port::{install, jobs};
 pub use routes::routes;

@@ -164,14 +164,7 @@ pub fn demand_roles() -> impl Iterator<Item = &'static String> {
 /// The jobs whose janitor runs on every Rust Host when it is turned on: a scheduled task, the
 /// router of spoken messages, the Goal keeper, and the audio bookkeeper. Every other janitor
 /// is made, set, paused, removed and shown, and nothing starts it.
-pub const RECORDING_REVIEW: &str = "recording-review";
-
-pub fn recording_janitor(id: &str) -> bool {
-    own_id(RECORDING_REVIEW) == Some(id)
-}
-
-pub const RUN_HERE: [&str; 5] = [
-    RECORDING_REVIEW,
+pub const RUN_HERE: [&str; 4] = [
     runs::SCHEDULED_TASK,
     crate::router::JOB,
     crate::goals::keeper::ROLE,
@@ -185,7 +178,9 @@ pub const SEATS_JOB: &str = "account-hotseat";
 /// Whether a janitor with this job runs on a Host, as it is set up: `seats` where it keeps
 /// the logins itself and was told the owner's tool for the seats.
 pub fn runs_here(job: &str, seats: bool) -> bool {
-    RUN_HERE.contains(&job) || (seats && job == SEATS_JOB)
+    RUN_HERE.contains(&job)
+        || (seats && job == SEATS_JOB)
+        || template(job).is_ok_and(|spec| spec["host_worker"] == true)
 }
 
 /// What an app is told when it turns on a janitor whose job does not run on this Host: the

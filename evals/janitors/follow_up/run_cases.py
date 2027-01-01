@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import time
+import tomllib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -27,8 +28,10 @@ def classify(plan, given):
     if cancelled or len(scheduled) != 1:
         return "unexpected", ""
     item = scheduled[0]
-    if not item["note"].strip() or len(item["note"]) > 600:
+    if not item["note"].strip():
         return "bad_note", ""
+    if item.get("requested") is not True:
+        return "not_requested", ""
     verb = "replace" if item["key"] in {p["key"] for p in given["pending"]} else "schedule"
     when = datetime.datetime.fromisoformat(item["at"]).astimezone(datetime.timezone.utc)
     return verb + ":" + item["reference"], when.strftime("%H:%M") if when.date().isoformat() == "2032-05-07" else "wrong day"
@@ -41,8 +44,9 @@ def main():
     cli.add_argument("--out", required=True, type=Path)
     cli.add_argument("--codex", default="codex")
     args = cli.parse_args()
+    web = tomllib.loads((ROOT / "plugins/follow-up/pod-plugin.toml").read_text())["access"].get("web", False)
     prompt = (ROOT / "plugins/follow-up/review.md").read_text()
-    boundary = re.search(r'const BOUNDARY: &str = "(.*?)";', (HOST / "worker.rs").read_text())[1]
+    boundary = (HOST / "boundary.txt").read_text()
     with tempfile.TemporaryDirectory(dir=".") as scratch, args.out.open("x") as results:
         root = Path(scratch).resolve()
         home = root / ".codex"
@@ -53,12 +57,16 @@ def main():
                 (home / key).symlink_to(path)
         env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY" and k in values("KEPT_APART")}
         env.update(CODEX_HOME=str(home), HOME=str(root), CODEX_EXEC_SERVER_URL="none")
+        login = subprocess.run([args.codex, "login", "status"], env=env, cwd=root,
+                               text=True, capture_output=True, check=True)
+        if "ChatGPT" not in login.stdout + login.stderr:
+            raise RuntimeError("A ChatGPT subscription login is required")
         instructions = root / "instructions.txt"
         instructions.write_text(prompt + "\n" + boundary)
         command = [args.codex, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
-                   "--skip-git-repo-check", "--sandbox", "read-only", "--json", "--model", args.model,
+                   "--skip-git-repo-check", "--sandbox", "read-only", "--json", "--color", "never", "--model", args.model,
                    "--output-schema", str(HOST / "result.json")]
-        for setting in [*values("NOT_TOLD"), 'web_search="disabled"', "mcp_servers={}", "project_doc_max_bytes=0",
+        for setting in ["analytics.enabled=false", *values("NOT_TOLD"), 'web_search="live"' if web else 'web_search="disabled"', "mcp_servers={}", "project_doc_max_bytes=0",
                         'approval_policy="never"', f'model_instructions_file="{instructions}"',
                         f'model_reasoning_effort="{args.effort}"']:
             command += ["-c", setting]
@@ -66,20 +74,20 @@ def main():
             command += ["--disable", feature]
         for line in (HERE / "cases.jsonl").read_text().splitlines():
             case = json.loads(line)
-            given = {"now": "2032-05-07T10:00:00Z", "quiet_start": 22, "quiet_end": 7, "notebook": "",
-                     "pending": [], "closed": [], "legacy": {}, "settings": [], **case["input"]}
+            given = {"web": web, "now": "2032-05-07T10:00:00+00:00[UTC]", "quiet_start": 22, "quiet_end": 7, "notebook": "",
+                     "pending": [], "closed": [], "legacy": {}, "settings": [], "refusals": [], **case["input"]}
             start = time.monotonic()
             got = subprocess.run(command + ["--enable", "skip_host_skill_discovery", "-"], env=env, cwd=root,
-                                 input=json.dumps(given), text=True, capture_output=True, timeout=300)
+                                 input=json.dumps(given, ensure_ascii=False, separators=(",", ":")).replace("$", "$\u2060"), text=True, capture_output=True, timeout=300)
             if got.returncode:
                 errors = [json.loads(row).get("message","") for row in got.stdout.splitlines() if row.startswith("{")]
                 raise RuntimeError(f"CLI failed {got.returncode}: {got.stderr[-350:]} {errors[-3:]}")
             rows = [json.loads(row) for row in got.stdout.splitlines()]
             items = [row["item"] for row in rows if row.get("type") == "item.completed"]
-            plan = json.loads(next(item["text"] for item in items if item["type"] == "agent_message"))
+            plan = json.loads(next(item["text"] for item in reversed(items) if item["type"] == "agent_message"))
             action, when = classify(plan, given)
             usage = rows[-1].get("usage", {})
-            print(json.dumps(dict(id=case["id"], action=action, response_type=when, raw=plan,
+            print(json.dumps(dict(id=case["id"], model=args.model, effort=args.effort, action=action, response_type=when, raw=plan,
                                   latency_ms=round((time.monotonic()-start)*1000),
                                   tokens=usage.get("input_tokens",0)+usage.get("output_tokens",0))), file=results, flush=True)
 

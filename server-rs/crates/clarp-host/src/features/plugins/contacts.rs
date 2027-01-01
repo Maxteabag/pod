@@ -1,4 +1,5 @@
-//! A plugin contact appears in the existing Janitors list. The list is also
+//! One janitor identity supplies both the Janitors row and its conversation.
+//! No separate contact is created for questions. The list is also
 //! available to tools, so it never includes prompts, notes or excluded IDs.
 use super::*;
 use crate::agent::Unavailable;
@@ -16,26 +17,30 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
         return Ok(Vec::new());
     }
     access(app, |app,db|{
-        let mut out=Vec::new();
-        for (id,s) in store::all(db)?{
-            if s.digest.is_empty(){continue}
-            let Some(contact)=app.anyone(&s.contact) else {continue};
-            let r=&contact.record;
-            if !r.is_janitor || r.archived_at_ms.is_some() || r.agent_id!=s.contact.trim_start_matches("plugin-"){ continue }
-            let runtime=resolve(app,Tier::Deep,&s.backend,&s.model,&s.effort);
-            let last=s.runs.first();
-            let error=last.and_then(|v|v["outcome"].as_str()).filter(|v|*v!="reviewed").unwrap_or_default();
-            let health=if !s.enabled{"paused"}else if !error.is_empty(){"needs_attention"}else{"ready"};
-            let avatar=app.faces.janitor(clarp_kernel::janitors::portrait("scheduled-prompt"));
+        let mut out = Vec::new();
+        for (id, s) in store::all(db)? {
+            if s.digest.is_empty() { continue }
+            let Some(contact) = app.anyone(&s.contact) else { continue };
+            let r = &contact.record;
+            if !r.is_janitor || r.archived_at_ms.is_some()
+                || r.agent_id != s.contact.trim_start_matches("plugin-") { continue }
+            let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
+            let last = s.runs.first();
+            let error = last.and_then(|v| v["outcome"].as_str())
+                .filter(|v| !matches!(*v,"reviewed" | "idle")).unwrap_or_default();
+            let health = if !s.enabled { "paused" } else if !error.is_empty() {
+                "needs_attention"
+            } else { "ready" };
+            let avatar = app.faces.janitor(clarp_kernel::janitors::portrait("scheduled-prompt"));
             out.push(json!({
-                "agent_id":r.agent_id, "session":s.contact, "name":r.persona, "is_janitor":true,
+                "agent_id":r.agent_id, "session":s.contact, "name":format!("{} (plugin)",r.persona), "is_janitor":true,
                 "function_id":id, "settings_route":format!("/functions/{id}"),
-                "template_id":"plugin", "execution":"reader", "options":{}, "configured_option_keys":[],
+                "template_id":"plugin", "execution":{"executor":"reader"}, "options":{}, "configured_option_keys":[],
                 "avatar_url":avatar, "scope":{},
                 "capabilities":{"can_change_template":false,"can_remove":false,"can_release":false},
                 "enabled":s.enabled, "health":health, "revision":s.revision, "generation":s.revision,
                 "model":runtime.model, "effort":runtime.effort, "backend":runtime.backend,
-                "attachments":[], "supported_trigger_ids":[], "cadence":{"next_run_at":s.next_ms},
+                "attachments":[], "supported_trigger_ids":[], "cadence":[{"lane":"plugin","next_run_at":s.enabled.then_some(s.next_ms)}],
                 "cancellation_pending":false, "last_error":error, "last_run_at":last.map(|v|&v["timestamp_ms"])
             }));
         }
@@ -76,4 +81,68 @@ pub(super) async fn ensure(app: &App, session: &str, name: &str) -> Result<()> {
         .map_err(store::disk)?
         .map_err(|_| conflict())?;
     Ok(())
+}
+
+pub(super) async fn publish(app: &App) {
+    let Ok(rows) = access(app, |_, db| {
+        let mut q = db
+            .prepare("SELECT ref,session,title,plugin,version,digest FROM notices ORDER BY rowid")
+            .map_err(store::disk)?;
+        let rows = q
+            .query_map([], |r| {
+                Ok([
+                    r.get::<_, String>(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ])
+            })
+            .map_err(store::disk)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(store::disk)
+    })
+    .await
+    else {
+        return;
+    };
+    for [reference, session, title, id, version, digest] in rows {
+        let Some(member) = app.fleet.directory().janitor(&session).cloned() else {
+            continue;
+        };
+        if crate::library::plugin_notice(&member, &reference, title, &id, &version, &digest)
+            .await
+            .is_ok()
+        {
+            let _ = access(app, move |_, db| {
+                db.execute("DELETE FROM notices WHERE ref=?", [reference])
+                    .map_err(store::disk)?;
+                Ok(())
+            })
+            .await;
+        }
+    }
+}
+
+pub(super) async fn recover(app: &App) {
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let active = access(app, |_, db| {
+        Ok(store::all(db)?
+            .into_iter()
+            .filter_map(|(_, s)| {
+                let b = bundle(db, &s.digest).ok()?;
+                Some((s.contact, b.package.name))
+            })
+            .collect::<Vec<_>>())
+    })
+    .await;
+    if let Ok(active) = active {
+        for (session, name) in active {
+            if app.anyone(&session).is_none() {
+                let _ = ensure(app, &session, &name).await;
+            }
+        }
+        publish(app).await;
+    }
 }

@@ -93,6 +93,42 @@ impl Default for Claude {
     }
 }
 
+impl Claude {
+    fn isolated(&self, reading: &Reading, web: bool) -> Apart {
+        let tools_arg = if web {
+            "WebSearch,WebFetch"
+        } else if reading.read_dir.is_some() {
+            "Read,Glob,Grep"
+        } else {
+            ""
+        };
+        let (system, prompt) = if reading.schema.is_empty() {
+            (reading.instructions.as_str(), reading.asked.clone())
+        } else {
+            let prompt = format!(
+                "{}\n{}\nReturn only the assistant answer as one JSON object matching this \
+                 exact schema: {}",
+                reading.instructions, reading.asked, reading.schema
+            );
+            (READ_SYSTEM_PROMPT, prompt)
+        };
+        let mut args = apart(tools_arg, ["--system-prompt", system]);
+        if reading.read_dir.is_some() {
+            args.extend(["--permission-mode", "plan"].map(str::to_owned));
+        }
+        if web {
+            args.extend(["--allowedTools", tools_arg].map(str::to_owned));
+        }
+        args.extend(chosen(reading));
+        Apart {
+            launch: self.launched(args, prompt.into_bytes()),
+            files: Vec::new(),
+            links: Vec::new(),
+            keeps: KEPT_APART.to_vec(),
+        }
+    }
+}
+
 impl Backend for Claude {
     fn id(&self) -> &'static str {
         "claude"
@@ -391,32 +427,11 @@ impl Backend for Claude {
     /// frontier model. When `reading.read_dir` is set, enables strictly read-only workspace
     /// inspection (`Read,Glob,Grep` in `plan` permission mode); otherwise disables all tools.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
-        let tools_arg = if reading.read_dir.is_some() {
-            "Read,Glob,Grep"
-        } else {
-            ""
-        };
-        let (system, prompt) = if reading.schema.is_empty() {
-            (reading.instructions.as_str(), reading.asked.clone())
-        } else {
-            let prompt = format!(
-                "{}\n{}\nReturn only the assistant answer as one JSON object matching this \
-                 exact schema: {}",
-                reading.instructions, reading.asked, reading.schema
-            );
-            (READ_SYSTEM_PROMPT, prompt)
-        };
-        let mut args = apart(tools_arg, ["--system-prompt", system]);
-        if reading.read_dir.is_some() {
-            args.extend(["--permission-mode", "plan"].map(str::to_owned));
-        }
-        args.extend(chosen(reading));
-        Some(Apart {
-            launch: self.launched(args, prompt.into_bytes()),
-            files: Vec::new(),
-            links: Vec::new(),
-            keeps: KEPT_APART.to_vec(),
-        })
+        Some(self.isolated(reading, false))
+    }
+
+    fn reads_web(&self, reading: &Reading) -> Option<Apart> {
+        (reading.read_dir.is_none() && self.reads_bare()).then(|| self.isolated(reading, true))
     }
 
     /// `--tools ""`, with no MCP server, no command and no setting of the user's.
