@@ -133,7 +133,7 @@ def test_optional_features_keep_their_introduction_contract():
         350: {"agent_profile_edit"},
         358: {"recording_janitor", "recording_upload_options"},
         362: {"host_delayed_prompts"},
-        364: {"function_plugins"},
+        378: {"function_plugins"},
         349: {
             "artifact_history",
             "org_artifact_refs",

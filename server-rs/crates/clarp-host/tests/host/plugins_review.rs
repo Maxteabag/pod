@@ -34,6 +34,8 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     let m = host.post("/agents", json!({"name":"Amber","backend":"claude"}));
     let session = m["session"].as_str().unwrap();
     let id = &m["agent"]["agent_id"];
+    host.send(session, "HOLDREPLY before setup", "before-install");
+    wait_for("the pre-install turn to begin", || held.exists());
     let preview = host.post("/plugins/preview", folder("1.0.0", "Keep messages."));
     let installed = approve(&host, "/plugins/install", &preview);
     let (code, edited) = host.ask(
@@ -46,6 +48,12 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         &format!("{ROOT}/enable"),
         json!({"revision":edited["revision"]}),
     );
+    std::fs::remove_file(&held).unwrap();
+    wait_for("late pre-install answer", || host.state(session) == "done");
+    host.send(session, "after setup", "after-setup");
+    let setup = || host.get(&format!("{ROOT}/export"))["notebook"].to_string();
+    wait_for("post-enable message", || setup().contains("after setup"));
+    assert!(!setup().contains("hidden answer"));
     let change = |exclude: bool, hide: bool| {
         if exclude {
             let current = host.get(&format!("{ROOT}/export"));
@@ -102,7 +110,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 
 #[test]
 fn a_repeat_or_a_reader_that_keeps_asking_for_pages_cannot_stall_the_cursor() {
-    for endless in [false, true] {
+    for scenario in ["mixed", "repeat", "endless"] {
         let place = Place::new("plugin-pages");
         let model = place.root.join("codex");
         let program_text = r#"#!/usr/bin/env python3
@@ -110,19 +118,23 @@ import json,sys
 data=json.load(sys.stdin)
 address="http://127.0.0.1/fixture"
 plan={"notebook":"","schedule":[],"cancel":[],"read_page":address}
-if data.get("pages_closed"):
-    assert data["pages"]=={address:None}
+if "CASE"=="mixed" and "pages" in data:
+    plan={"notebook":"The partial plan caused a fetch","schedule":[],"cancel":[]}
+elif data.get("pages_closed"):
+    if "CASE"=="mixed":
+        assert "pages" not in data
+    else:
+        assert data["pages"]=={address:None}
     with open(sys.argv[sys.argv.index("--output-schema")+1]) as f:
         assert "read_page" not in json.load(f)["properties"]
-    if not ENDLESS:
+    if "CASE"!="endless":
         plan={"notebook":"Finished with the repeated page","schedule":[],"cancel":[]}
+if "CASE"=="mixed":
+    plan["schedule"]=[{"key":"booking","reference":data["messages"][0]["reference"],"note":"Booking","requested":False,"at":"2040-05-12T12:00:00Z"}]
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#;
-        program(
-            &model,
-            &program_text.replace("ENDLESS", if endless { "True" } else { "False" }),
-        );
+        program(&model, &program_text.replace("CASE", scenario));
         let host = place.start_in(
             OWNER,
             &[],
@@ -131,10 +143,6 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         let session = host.new_agent("Page");
         let preview = host.post("/plugins/preview", folder("1.0.0", "Check a page."));
         let installed = approve(&host, "/plugins/install", &preview);
-        host.send(&session, "Check the list", "public-demo");
-        wait_for("reply", || {
-            host.state(&session) == "done" && host.turns(&session).len() >= 2
-        });
         let (code, edited) = host.ask(
             "PATCH",
             &format!("{ROOT}/settings"),
@@ -145,13 +153,20 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             &format!("{ROOT}/enable"),
             json!({"revision":edited["revision"]}),
         );
+        host.send(&session, "Check the list", "public-demo");
+        wait_for("reply", || {
+            host.state(&session) == "done" && host.turns(&session).len() >= 2
+        });
         let state = || host.get(&format!("{ROOT}/export"));
         wait_for("cursor saved", || {
             state()["state"]["cursors"][&session]
                 .as_u64()
                 .is_some_and(|c| c > 0)
         });
-        if endless {
+        if scenario == "mixed" {
+            assert_eq!(state()["pending_wakes"]["booking"]["note"], "Booking");
+        }
+        if scenario == "endless" {
             assert!(!state()["refusals"].as_array().unwrap().is_empty());
         } else {
             assert_eq!(state()["notebook"], "Finished with the repeated page");

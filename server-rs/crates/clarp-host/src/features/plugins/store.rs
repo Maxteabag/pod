@@ -19,8 +19,6 @@ pub(super) struct Installed {
     pub memory: worker::Memory,
     pub next_ms: i64,
     pub since: i64,
-    #[serde(default)]
-    pub installed_at_ms: Option<i64>,
     pub runs: Vec<Value>,
     #[serde(default)]
     pub installed_digests: Vec<String>,
@@ -226,9 +224,6 @@ pub(super) fn switch(
                 return Err(conflict());
             }
             s.enabled = false;
-            // Record the install boundary without asking a model or reading any messages.
-            s.installed_at_ms = Some(app.clock.now_ms());
-            s.memory.baseline(app, &s.options);
             if s.contact.is_empty() {
                 s.contact = format!("plugin-{}", crate::ids::hex(8))
             }

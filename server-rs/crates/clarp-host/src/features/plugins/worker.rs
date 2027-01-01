@@ -45,6 +45,8 @@ pub(super) struct Memory {
     legacy: Value,
     pub(super) imported: bool,
     #[serde(default)]
+    import_pause: Option<(i64, i64)>,
+    #[serde(default)]
     read_after: BTreeMap<String, (u64, i64)>,
     #[serde(default)]
     pieces: BTreeMap<String, (u64, usize)>,
@@ -110,14 +112,21 @@ impl Memory {
     pub(super) fn held_count(&self) -> usize {
         self.withheld_notebooks.len()
     }
-    pub(super) fn baseline(&mut self, app: &App, options: &BTreeMap<String, Value>) {
+    pub(super) fn finish_import(&mut self, now: i64) {
+        if let Some((_, end)) = &mut self.import_pause {
+            *end = now;
+        }
+    }
+    pub(super) fn baseline(&mut self, app: &App, options: &BTreeMap<String, Value>, now: i64) {
         self.narrow(app, options);
         self.pieces.clear();
+        self.import_pause = None;
+        self.read_after.clear();
         for m in chats(app, options) {
-            self.cursors.insert(
-                m.record.conversation_id.clone(),
-                m.agent.view().status.head_revision,
-            );
+            let id = &m.record.conversation_id;
+            let head = m.agent.view().status.head_revision;
+            self.cursors.insert(id.clone(), head);
+            self.read_after.insert(id.clone(), (head, now));
         }
     }
     pub(super) fn readmitted(
@@ -252,6 +261,7 @@ impl Memory {
                 .entry(m.record.conversation_id.clone())
                 .or_insert_with(|| m.agent.view().status.head_revision);
         }
+        self.import_pause = Some((app.clock.now_ms(), i64::MAX));
         self.imported = true;
         Ok(())
     }
@@ -348,6 +358,9 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 };
                 if prompt <= floor
                     || sent < since
+                    || s.memory
+                        .import_pause
+                        .is_some_and(|(start, end)| (start..end).contains(&sent))
                     || row.ts_ms < since
                     || row.coordination.is_some()
                     || periods

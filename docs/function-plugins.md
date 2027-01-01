@@ -1,4 +1,4 @@
-# Installed functions · contract 364
+# Installed functions · contract 378
 
 The owner can preview a local folder or zipped .podplugin with
 `pod-admin plugin preview PATH`. `pack FOLDER OUT.podplugin` makes the file.
@@ -66,9 +66,10 @@ uses the same result and asks for the final plan. If the reader still only asks
 for pages, Pod records a refusal and advances the cursor while keeping notes
 and wakes. Reminders list the sites of pages Pod supplied in that review.
 
-Installation records chat positions while leaving the janitor off. Its first
-review starts there, unless the owner explicitly imports prior state. Turning it
-off and on later skips the gap. A new conversation starts at its first message
+Installation leaves the janitor off. Each enable starts at the current chat
+positions, so messages sent while off and their late replies stay out. An explicit
+migration also admits the owner-approved history up to the import. Messages
+between import and first activation stay out. A new conversation starts at its first message
 subject to these time and privacy boundaries. The originating message's revision
 and send time govern late and edited replies across privacy changes, exclusions
 and Lockdown.

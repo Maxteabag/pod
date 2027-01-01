@@ -273,12 +273,16 @@ impl Bundle {
             n => format!("{n} seconds"),
         };
         let mut disclosures=vec![
-            "The author is unverified. Anyone can write this name and ID.".to_string(),
+            if previous.is_none(){ format!("{} · Unverified · Starts off",self.package.version) }
+            else {format!("{} · Unverified",self.package.version)},
             "Your Claude or Codex reads your messages and the replies, but not private, organization or excluded chats.".to_string(),
-            format!("Every {cadence} it updates its own private notes."),
+            format!("Every {cadence} it looks for new messages and updates its private notes."),
         ];
         if access.web {
-            disclosures.push("Claude searches the web. Codex searches a saved index. Pod opens public pages for both.".into());
+            disclosures.push(
+                "It can search the web and open pages. What they say can influence its notes."
+                    .into(),
+            );
         }
         if access.web && !access.read.is_empty() {
             disclosures.push(
@@ -292,9 +296,6 @@ impl Bundle {
             }else{
                 "It can write to one of your agents, and that agent can use all its tools. Other chats can influence what it writes."
             }.into());
-        }
-        if previous.is_none() {
-            disclosures.push("Stays off until you turn it on.".into());
         }
         let source = self.source();
         let change = previous.map(|old| {

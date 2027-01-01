@@ -210,19 +210,23 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         let enabled = action == "enable";
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
-            if !s.memory.imported {
-                if let Some(at) = s.installed_at_ms.take() {
-                    s.since = at;
-                } else {
-                    s.since = app.clock.now_ms();
-                    s.memory.baseline(app, &s.options);
-                }
+            let now = app.clock.now_ms();
+            if s.memory.imported {
+                s.memory.finish_import(now);
+            } else {
+                s.since = now;
+                s.memory.baseline(app, &s.options, now);
             }
             s.next_ms = app.clock.now_ms().saturating_add(if s.memory.imported {
                 0
             } else {
                 s.interval(&b) as i64 * 1000
             });
+        }
+        if !enabled && s.enabled {
+            // Stopping during the first imported review must not leave a
+            // permanent exemption from the next activation boundary.
+            s.memory.imported = false;
         }
         s.enabled = enabled;
         save(db, &key, &mut s)?;
@@ -322,7 +326,6 @@ async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<V
             return Err(conflict());
         }
         s.memory.import(app, &s.options, &body)?;
-        s.installed_at_ms = None;
         s.since = body["state"]["since_ms"]
             .as_i64()
             .ok_or_else(|| bad("Missing since_ms"))?;

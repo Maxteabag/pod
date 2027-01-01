@@ -12,7 +12,7 @@ use served::SERVED;
 use told::TOLD;
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 366;
+pub const HOST_CONTRACT: u64 = 378;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
