@@ -45,6 +45,7 @@ pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str
     app.seats.discover();
     let seats = app.seats.told() && !crate::seats::turned_off(app);
     let actions = app.seats.selected() && app.seats.available() && seats;
+    let enroll = crate::seats::enroll::available(app);
     let chip = app.chip.pushes();
     let fcm = app.android.configured();
     let skills = crate::managed_skills::keeps(&app.config);
@@ -53,6 +54,8 @@ pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str
         (*feature != CHIP || chip)
             && (!matches!(*feature, SEATS | "hotseat_desk_read_status") || seats)
             && (*feature != "hotseat_desk_actions" || actions)
+            && (*feature != "hotseat_enrollment" || enroll)
+            && (*feature != "hotseat_claude_enrollment" || (enroll && cfg!(target_os = "linux")))
             && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)

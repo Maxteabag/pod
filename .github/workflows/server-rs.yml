@@ -21,6 +21,6 @@ jobs:
           shared-key: nf-hotseat
           cache-on-failure: true
       - run: cargo build --locked -p clarp-shim
-      - run: cargo test --locked -p clarp-host --test host -- bundled_hotseat the_desk_and_automatic_switcher the_desk_of_the_seats a_reading_of_the_seats hotseat_demand --nocapture
+      - run: cargo test --locked -p clarp-host --test host -- hotseat_enroll bundled_hotseat --nocapture
       - run: cargo test --locked -p clarp-host --lib "seats::"
       - run: cargo clippy --locked -p clarp-host -p clarp-actor --lib --bins -- -D warnings

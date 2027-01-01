@@ -36,6 +36,7 @@ use std::collections::BTreeMap;
 use std::process::Stdio;
 pub(crate) mod automatic;
 pub(crate) mod bundled;
+pub(crate) mod enroll;
 use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) mod repair;
 mod reset;
@@ -136,6 +137,7 @@ pub struct Desk {
     renews: AtomicBool,
     bundled: bool,
     multi: AtomicBool,
+    enroll: enroll::Sessions,
     failed: AtomicBool,
     state: tokio::sync::Mutex<State>,
     switches: [tokio::sync::Mutex<()>; 2],
@@ -152,6 +154,7 @@ impl Desk {
             renews: AtomicBool::new(renews),
             bundled: false,
             multi: AtomicBool::new(false),
+            enroll: enroll::Sessions::default(),
             failed: AtomicBool::new(false),
             state: tokio::sync::Mutex::default(),
             switches: Default::default(),
@@ -443,6 +446,12 @@ pub async fn switch(app: &App, asked: &Value) -> resume::Answer {
         Ok(wanted) => wanted,
         Err(refusal) => return refusal,
     };
+    if cfg!(target_os = "macos") {
+        return (
+            409,
+            json!({"ok":false, "error":"hotseat_read_only", "message":bundled::MAC_READ_ONLY}),
+        );
+    }
     if app.seats.selected() {
         if !app.seats.supports(&tool) || !app.seats.available() {
             return switching::unavailable(&tool, &alias);

@@ -8,16 +8,19 @@ use axum::{Extension, Json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
+pub(super) const MAC_READ_ONLY: &str =
+    "Account switching is unavailable on this Mac. Claude supports only one Keychain sign-in.";
+
 pub(crate) const SELECT: &str = "hotseat.switching";
 
-fn executable(tool: &str) -> bool {
+pub(super) fn executable(tool: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     clarp_child::which(tool)
         .and_then(|p| p.metadata().ok())
         .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-fn root(variable: &str, default: &str) -> PathBuf {
+pub(super) fn root(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
         .filter(|p| !p.is_empty())
         .map_or_else(|| crate::config::home().join(default), PathBuf::from)
@@ -58,7 +61,8 @@ pub(super) fn multiple() -> BTreeMap<&'static str, usize> {
 
 impl Desk {
     pub fn configured(config: &crate::config::Config, fleet: &crate::fleet::FleetHandle) -> Self {
-        let selected = !config.seats_read_only
+        let selected = !cfg!(target_os = "macos")
+            && !config.seats_read_only
             && config.accounts != Accounts::Follow
             && ((!config.bundled_seats && config.accounts == Accounts::Select)
                 || (!config.seats_tool.is_empty()
@@ -98,7 +102,9 @@ impl Desk {
 }
 
 pub(crate) fn reason(app: &App) -> Option<&'static str> {
-    if app.config.accounts == Accounts::Follow || app.config.seats_read_only {
+    if cfg!(target_os = "macos") {
+        Some(MAC_READ_ONLY)
+    } else if app.config.accounts == Accounts::Follow || app.config.seats_read_only {
         Some("Another Host manages sign-ins on this computer.")
     } else if app.seats.tool.is_empty() || turned_off(app) {
         Some("Hotseat is not configured on this Host.")
@@ -125,8 +131,10 @@ pub(crate) fn details(app: &App) -> Value {
         app.seats.multi.store(!counts.is_empty(), Ordering::Release);
     }
     let available = app.seats.available();
-    let allowed =
-        available && !app.config.seats_read_only && app.config.accounts != Accounts::Follow;
+    let allowed = !cfg!(target_os = "macos")
+        && available
+        && !app.config.seats_read_only
+        && app.config.accounts != Accounts::Follow;
     json!({
         "saved": counts,
         "enabled": allowed && app.seats.selected(),
