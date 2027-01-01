@@ -292,7 +292,7 @@ impl Start {
         let file = self
             .run
             .join(format!("agy-lane-{}.json", crate::ids::hex(8)));
-        let result = self.start(launcher, order, endpoint.socket(), &file, digest, idle);
+        let result = self.start(launcher, order, endpoint, &file, digest, idle);
         let _ = fs::remove_file(file);
         result
     }
@@ -301,12 +301,12 @@ impl Start {
         &self,
         launcher: &Launcher,
         order: &ShimOrder,
-        socket: &Path,
+        endpoint: &Endpoint,
         file: &Path,
         digest: &str,
         idle: u64,
     ) -> io::Result<()> {
-        let turn_file = socket.with_extension("turn");
+        let (socket, turn_file) = (endpoint.socket(), endpoint.turn_file(&self.run));
         let options = json!({
             key::TURN_FILE: turn_file,
             key::IDLE_MS: idle,
