@@ -1510,6 +1510,19 @@ Connection rules:
   not closed: it is sent the catch-up below on the same stream and goes on. A
   stream without it is closed, as always.
 
+With `live_turn_provenance` (Rust Host 356), a heartbeat carries `origin: "heartbeat"`,
+`automated: true` and `automation_kind: "heartbeat"` on every `live` event and its
+`turn` (also in `GET /live`), and on its state and activity events. Clients still receive
+the turn lifecycle. Its private work is available with `include_automated=1`.
+Once the provider confirms it read a user's message, new answers to the user
+are shown live and filed as user-facing replies. Earlier items stay private. An ordinary reply that mentions the acknowledgement in a
+sentence is still an ordinary reply.
+
+When known, a settled live `turn` of any origin carries `head_revision`, the revision
+that closed the turn. A filtered transcript for the same `conv` that has reached that
+revision can retire unmatched live replies of that turn. Neither the live sequence
+number nor elapsed time establishes this. A transcript update can cover multiple turns.
+
 Event types and payloads:
 
 | `type` | Fields | Client action |

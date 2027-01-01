@@ -64,7 +64,15 @@ fn a_goals_wake_waits_in_the_queue_as_a_check_in() {
     assert_eq!(
         queue_item(&watched, &directory)["text"],
         "poll the queue",
-        "only a goal's wake waits under another name"
+        "an ordinary watcher keeps its text"
+    );
+    let mut check = waiting("u-check", clarp_kernel::heartbeat::PROMPT);
+    check.origin = Origin::Trigger {
+        name: "heartbeat".into(),
+    };
+    assert_eq!(
+        queue_item(&check, &directory)["text"],
+        "Automated heartbeat check"
     );
 }
 
@@ -1636,6 +1644,9 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
             None,
         )
     };
+    let typed = asked(Origin::User, "HEARTBEAT_OK");
+    assert_eq!(row(&typed)["text"], "HEARTBEAT_OK");
+    assert_eq!(preview(&typed), "You: HEARTBEAT_OK");
     let event = row(&asked(from("watcher"), "poll the synthetic queue"));
     assert_eq!(
         (

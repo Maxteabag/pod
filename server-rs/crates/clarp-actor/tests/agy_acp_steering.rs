@@ -465,6 +465,55 @@ fn still_an_answer(world: &mut World, actor: &mut Actor, text: &str) {
 }
 
 #[test]
+fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() {
+    let mut world = World::new("heartbeat-read");
+    let mut actor = world.open();
+    let primary = Message {
+        id: "u-1".into(),
+        text: clarp_kernel::heartbeat::PROMPT.into(),
+        origin: Origin::Trigger {
+            name: "heartbeat".into(),
+        },
+        trace_id: Some("trace-1".into()),
+        ..Message::default()
+    };
+    let (_, out) = actor
+        .send(&primary, Admission::Queue, world.tick())
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(1, &bound());
+    world.says(1, &chunk("Checking the plan."));
+    world.hint(&mut actor);
+    world.send_while_running(&mut actor, "2", "Is the package ready?");
+    assert_eq!(actor.shown_whole(world.tick())["items"], json!([]));
+    let second = takeover::prompt_uuid("trace-2").unwrap();
+    world.says(1, &echo(&second));
+    world.says(1, &chunk("Here"));
+    world.hint(&mut actor);
+    assert_eq!(
+        live_phase(&mut world, &mut actor, "Here").as_deref(),
+        Some("final")
+    );
+    let first = world.primary(1);
+    world.says(1, &chunk(" it is."));
+    world.says(1, &prompted());
+    world.says(1, &result(&[&first, &second]));
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    still_an_answer(&mut world, &mut actor, "Here it is.");
+    let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+    let words: Vec<_> = page
+        .entries
+        .iter()
+        .filter_map(|row| match &row.entry {
+            Entry::Reply(reply) => Some(reply.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(words, ["Here it is."]);
+}
+
+#[test]
 fn a_message_read_before_the_first_answer_joins_the_running_turn() {
     let mut world = World::new("joined");
     let mut actor = running(&mut world);

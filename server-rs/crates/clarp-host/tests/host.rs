@@ -26195,7 +26195,9 @@ echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
     let made = host.post("/agents", json!({"name":"Cody","backend":"codex"}));
     let agent = made["session"].as_str().unwrap();
     let stream = host.listen_at(&format!("/events?live={agent}&rows=1&rows_automated=0"));
-    wait_for("the live subscription", || !stream.lock().unwrap().is_empty());
+    wait_for("the live subscription", || {
+        !stream.lock().unwrap().is_empty()
+    });
     host.post(
         "/send",
         json!({"session":agent, "text":clarp_kernel::heartbeat::PROMPT,
@@ -26208,8 +26210,12 @@ echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
     let last = snapshot();
     wait_for("the last live event and the end of the turn", || {
         let events = stream.lock().unwrap();
-        events.iter().any(|e| e["type"] == "live" && e["lseq"] == last["lseq"])
-            && events.iter().any(|e| e["type"] == "agent-state" && e["kind"] == "done")
+        events
+            .iter()
+            .any(|e| e["type"] == "live" && e["lseq"] == last["lseq"])
+            && events
+                .iter()
+                .any(|e| e["type"] == "agent-state" && e["kind"] == "done")
     });
     let rows = host.turns(agent);
     let answer = rows.last().unwrap();
@@ -26221,7 +26227,10 @@ echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
     let events = stream.lock().unwrap();
     for event in events.iter().chain([&last]) {
         assert!(!event.to_string().contains("HEART"), "{event}");
-        assert!(!matches!(event["type"].as_str(), Some("audio" | "user-notification")));
+        assert!(!matches!(
+            event["type"].as_str(),
+            Some("audio" | "user-notification")
+        ));
     }
     let live: Vec<_> = events.iter().filter(|e| e["type"] == "live").collect();
     assert_eq!(live.len() as i64, last["lseq"].as_i64().unwrap());
@@ -26230,7 +26239,16 @@ echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
         assert_eq!(event["origin"], "heartbeat", "{event}");
         assert_eq!(event["automated"], true, "{event}");
     }
-    assert_eq!(last["turn"]["head_revision"], visible["latest_revision"]);
+    for event in events.iter().filter(|e| {
+        e["session"] == agent
+            && matches!(e["kind"].as_str(), Some("thinking" | "tool" | "done"))
+            && matches!(e["type"].as_str(), Some("agent-state" | "agent-activity"))
+    }) {
+        assert_eq!(event["origin"], "heartbeat", "{event}");
+        assert_eq!(event["automated"], true, "{event}");
+    }
+    let closing = last["turn"]["head_revision"].as_u64().unwrap();
+    assert!(closing > 0 && closing <= visible["latest_revision"].as_u64().unwrap());
 }
 
 #[test]

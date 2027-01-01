@@ -35,6 +35,18 @@ pub fn transcript_updated(record: &AgentRecord, status: &Status) -> Value {
     })
 }
 
+// State and activity describe either the running turn or the one that just ended.
+fn mark_heartbeat(event: &mut Value, status: &Status) {
+    let origin = status
+        .live
+        .as_ref()
+        .map(|live| &live.origin)
+        .or_else(|| status.last.as_ref().map(|last| &last.origin));
+    if origin.is_some_and(|origin| origin.name() == "heartbeat") {
+        clarp_kernel::heartbeat::mark_live(event);
+    }
+}
+
 /// A message was handed to the agent and its turn began: the answer to a send, for every
 /// client that did not send it.
 pub fn dispatched(
@@ -55,6 +67,9 @@ pub fn dispatched(
         "audience": coordination::USER,
     });
     with.tell(&mut told);
+    if live.origin.name() == "heartbeat" {
+        clarp_kernel::heartbeat::mark_live(&mut told);
+    }
     if with.audience() == coordination::AGENTS {
         // A live dispatch names the prompt's place before the client reads the log row.
         told["view"] = json!(clarp_kernel::chat_view::View::Session);
@@ -410,7 +425,7 @@ pub fn state(
         }
         (None, None) => json!({ "session": record.session }),
     };
-    json!({
+    let mut event = json!({
         "type": "agent-state",
         "agent_id": record.agent_id,
         "session": record.session,
@@ -419,7 +434,9 @@ pub fn state(
         "ts": state_stamp(record, status),
         "detail": detail,
         "status_text": status.label,
-    })
+    });
+    mark_heartbeat(&mut event, status);
+    event
 }
 
 /// What is told of an agent that was removed, after the roster's own word that it is gone:
@@ -669,6 +686,7 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
     if activity.get("stop_actor").is_some() {
         activity["stop_text"] = json!(control::STOP_TEXT);
     }
+    mark_heartbeat(&mut activity, status);
     activity
 }
 

@@ -178,9 +178,14 @@ impl Actor {
         let conversation = self.shown_conversation();
         let session = self.profile.session.clone();
         let audience = self.audience_of(turn)?;
-        let _ = self
-            .shown
-            .begin_turn(&session, &conversation, &name, Some(began), audience, began);
+        let _ = self.shown.begin_turn_from(
+            &session,
+            &conversation,
+            &name,
+            Some(began),
+            (audience, message.origin.name()),
+            began,
+        );
         self.shown_turn = Some((turn, name.clone()));
         let stopped_at = self.recorder.agent().stopping_since_ms();
         let mut counted_calls: HashSet<String> = HashSet::new();

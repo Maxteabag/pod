@@ -75,11 +75,63 @@ fn a_possible_acknowledgement_waits_until_it_is_a_sentence() {
         let text = &crate::heartbeat::OK[..end];
         let events = hub.show(&message(text), Some("turn"), 10);
         let (snapshot, flushed) = hub.snapshot(100).unwrap();
-        assert!(events.is_empty() && flushed.is_empty(), "{events:?} {flushed:?}");
+        assert!(
+            events.is_empty() && flushed.is_empty(),
+            "{events:?} {flushed:?}"
+        );
         assert_eq!(snapshot["items"], json!([]));
     }
     let sentence = "HEARTBEAT_OK means the check found no work.";
     hub.show(&message(sentence), Some("turn"), 120);
     hub.end_turn("completed", None, 130);
     assert_eq!(hub.snapshot(140).unwrap().0["items"][0]["text"], sentence);
+}
+
+#[test]
+fn a_private_check_cannot_label_or_hide_the_turn_after_it() {
+    let mut hub = Hub::new("epoch", "agent", "session").growing();
+    hub.begin_turn_from("session", "conv", "check", None, ("user", "heartbeat"), 1);
+    let words = Glimpse::Message {
+        id: "m".into(),
+        text: "Checking the plan.\nHEARTBEAT_OK".into(),
+        row: Some("reply".into()),
+    };
+    assert!(hub.show(&words, Some("check"), 2).is_empty());
+    assert_eq!(hub.snapshot(3).unwrap().0["items"], json!([]));
+    let change = hub.begin_turn_from("session", "conv", "next", None, ("user", "user"), 4);
+    assert_eq!(change.first().unwrap()["origin"], "heartbeat");
+    assert_ne!(change.last().unwrap()["automated"], true);
+    assert!(hub.show(&words, Some("check"), 5).is_empty());
+    let explanation = Glimpse::Message {
+        id: "m".into(),
+        text: "The word HEARTBEAT_OK is a control reply.".into(),
+        row: Some("reply".into()),
+    };
+    hub.show(&explanation, Some("next"), 6);
+    assert_eq!(
+        hub.snapshot(7).unwrap().0["items"][0]["text"],
+        "The word HEARTBEAT_OK is a control reply."
+    );
+}
+
+#[test]
+fn ordinary_text_is_sent_on_the_first_distinguishing_piece_with_its_row() {
+    // The lanes send cumulative text. A block can name its log row on its first piece only.
+    for (first, next) in [
+        ("Here", None),
+        ("H", Some("Hi")),
+        (" HEART", Some(" HEART rate")),
+    ] {
+        let mut hub = Hub::new("e", "a", "s").growing();
+        hub.begin_turn("s", "c", "t", None, "user", 1);
+        let first_events = hub.message_text("m", first, (None, Some("r")), Some("t"), 2);
+        let events = if let Some(next) = next {
+            assert!(first_events.is_empty());
+            hub.message_text("m", next, (None, None), Some("t"), 3)
+        } else {
+            first_events
+        };
+        assert_eq!(events[0]["ops"][0]["item"]["text"], next.unwrap_or(first));
+        assert_eq!(events[0]["ops"][0]["item"]["row_id"], "r");
+    }
 }

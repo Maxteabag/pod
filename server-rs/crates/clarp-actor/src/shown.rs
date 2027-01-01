@@ -78,8 +78,8 @@ impl Actor {
             .collect()
     }
 
-    /// How many tool calls the conversation kept of a turn that ended: what its end says.
-    pub(super) fn kept_tools(&self, turn: TurnId) -> Option<u64> {
+    /// The number of calls and the revision that closed the turn in the conversation.
+    fn kept_end(&self, turn: TurnId) -> Option<(u64, u64)> {
         let stored = self
             .recorder
             .log()
@@ -87,7 +87,7 @@ impl Actor {
             .ok()
             .flatten()?;
         match Entry::from_item(&stored).ok().flatten()? {
-            Entry::TurnEnd(end) => Some(u64::from(end.tool_count)),
+            Entry::TurnEnd(end) => Some((u64::from(end.tool_count), stored.seq * REVISION_STEP)),
             _ => None,
         }
     }
@@ -178,7 +178,7 @@ impl Actor {
         if shown != held.map(|(turn, _)| turn) {
             if let Some(turn) = shown {
                 let (status, error) = self.ended_as(turn);
-                let kept = self.kept_tools(turn);
+                let kept = self.kept_end(turn);
                 let events = self
                     .shown
                     .end_turn_kept(status, error.as_ref(), kept, now_ms);
@@ -196,12 +196,12 @@ impl Actor {
                     .audience_of(turn)
                     .unwrap_or(clarp_kernel::coordination::USER);
                 let started_at_ms = self.shown_start(started_at_ms, &live.message_id);
-                let events = self.shown.begin_turn(
+                let events = self.shown.begin_turn_from(
                     &self.profile.session,
                     &conversation,
                     &name,
                     Some(started_at_ms),
-                    audience,
+                    (audience, live.origin.name()),
                     now_ms,
                 );
                 self.shown_events.extend(events);

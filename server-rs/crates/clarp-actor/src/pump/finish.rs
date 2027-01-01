@@ -103,7 +103,16 @@ pub(super) fn apply_reply_signal(
 ) -> Result<Entry, ActorError> {
     live.drafts.retain(|draft| draft.id != reply.id);
     reply.trace_id = live.trace_id.clone();
-    reply.origin = live.origin.clone();
+    // A joined user message can be answered in the original heartbeat turn.
+    // File the new reply where a filtered log will find it after live handoff.
+    reply.origin = if live.origin.name() == "heartbeat"
+        && shown.heartbeat_answer_to_user(&reply.id)
+        && !clarp_kernel::heartbeat::only_the_word(&reply.text)
+    {
+        Origin::User
+    } else {
+        live.origin.clone()
+    };
     reply.backend_session = batch.agent().backend_session().map(str::to_owned);
     let (speak, in_call) = if let Some(separate) = &live.steering.separate {
         reply.turn = separate.turn.0;

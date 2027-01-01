@@ -383,9 +383,13 @@ pub(super) fn show(
     live: LiveReply,
     ts_ms: i64,
 ) {
-    let text = kept(live.text, origin);
-    // An answer that is no answer is not shown while it is written.
-    if text.is_empty() || text == clarp_kernel::heartbeat::NOTHING_TO_DO {
+    // Drafts can also travel in transcript-updated with rows enabled.
+    let text = live.text;
+    if origin.name() == "heartbeat"
+        || clarp_kernel::heartbeat::could_be_acknowledgement(&text)
+        || text.is_empty()
+        || text == clarp_kernel::heartbeat::NOTHING_TO_DO
+    {
         drafts.retain(|draft| draft.id != live.id);
         return;
     }

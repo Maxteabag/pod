@@ -73,11 +73,11 @@ pub fn visible_preview(text: &str) -> String {
 /// nothing is left for the user in it: a heartbeat's marker, an automated check that found
 /// nothing to do.
 pub fn visible_part(text: &str) -> Option<Part> {
-    let mut written = text.to_string();
-    for marker in ["HEARTBEAT_OK", "LEADER_NOOP"] {
-        written = written.replace(marker, "");
-    }
+    let written = text.replace("LEADER_NOOP", "");
     let cleaned = markup::clean_for_display(&written, true);
+    if clarp_kernel::heartbeat::only_the_word(&cleaned) {
+        return None;
+    }
     if cleaned.is_empty() || NOTHING_TO_DO.contains(&cleaned.to_lowercase().as_str()) {
         return None;
     }
