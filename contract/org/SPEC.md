@@ -328,7 +328,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Avatars
 
-- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 25 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
+- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 25 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large` with `max_bytes` and `max_pixels`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
 - `DELETE /v1/me/avatar` -> the profile without one.
 - `GET /v1/members/:id/avatar` -> the image, with `ETag` and `Cache-Control: private, max-age=86400`, for whoever may see the member. `404 avatar_not_found` where there is none. `avatar_url` changes with the picture.
 

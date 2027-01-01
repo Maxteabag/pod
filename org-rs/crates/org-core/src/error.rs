@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fmt;
 
 #[derive(Debug, Clone)]
@@ -9,6 +9,8 @@ pub struct ApiError {
     pub status: StatusCode,
     pub code: String,
     pub message: String,
+    /// What a program goes by beside the code.
+    more: Vec<(&'static str, Value)>,
 }
 
 impl ApiError {
@@ -17,7 +19,14 @@ impl ApiError {
             status,
             code: code.into(),
             message: message.into(),
+            more: Vec::new(),
         }
+    }
+
+    /// Answers with this field too.
+    pub fn with(mut self, field: &'static str, value: impl Into<Value>) -> Self {
+        self.more.push((field, value.into()));
+        self
     }
 
     pub fn bad_request(code: impl Into<String>, message: impl Into<String>) -> Self {
@@ -59,14 +68,11 @@ impl std::error::Error for ApiError {}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(json!({
-                "error": self.code,
-                "message": self.message,
-            })),
-        )
-            .into_response()
+        let mut said = json!({"error": self.code, "message": self.message});
+        for (field, value) in self.more {
+            said[field] = value;
+        }
+        (self.status, Json(said)).into_response()
     }
 }
 
