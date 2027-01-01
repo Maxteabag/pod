@@ -96,6 +96,8 @@ struct Kept {
     #[serde(default)]
     reset_ledger_unreadable: bool,
     #[serde(default)]
+    reset_pause_until_ms: Option<i64>,
+    #[serde(default)]
     seats: Seats,
     #[serde(default)]
     desk: desk::Desk,
@@ -151,11 +153,6 @@ impl State {
                 crate::kept::Found::Unfit => read_desk(true, None),
                 crate::kept::Found::Absent => Kept::default(),
             };
-            if kept.reset_ledger_unreadable {
-                eprintln!(
-                    "clarp-host: the banked reset ledger is unreadable. Automatic resets are off. Ordinary account switching remains available."
-                );
-            }
             // Whose reading a kept reading is, is told by a digest under a key of this
             // Host's own, drawn once.
             if !kept.seats.has_salt() {
@@ -163,7 +160,14 @@ impl State {
             }
             self.kept = Some(kept);
         }
-        self.kept.as_mut()
+        let kept = self.kept.as_mut()?;
+        if let Some(message) = kept.update_reset_pause(app.clock.now_ms()) {
+            if let Ok(data) = serde_json::to_vec(kept) {
+                app.fleet.keep_said(KIND, KEPT.into(), Some(data)).await;
+            }
+            eprintln!("clarp-host: {message}");
+        }
+        Some(kept)
     }
 }
 

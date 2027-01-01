@@ -153,6 +153,32 @@ impl Drop for Claim {
     }
 }
 
+impl Kept {
+    // By the end of a week every quota window that the unreadable
+    // ledger could have covered has turned over. Never restart the clock.
+    pub(super) fn update_reset_pause(&mut self, now: i64) -> Option<&'static str> {
+        if !self.reset_ledger_unreadable {
+            return None;
+        }
+        match self.reset_pause_until_ms {
+            None => {
+                self.reset_pause_until_ms = Some(now.saturating_add(7 * 24 * 60 * 60 * 1000));
+                Some(
+                    "the unreadable ledger was set aside. Automatic resets are off for seven days. Account switching remains available.",
+                )
+            }
+            Some(until) if now >= until => {
+                self.reset_pause_until_ms = None;
+                self.reset_ledger_unreadable = false;
+                Some(
+                    "seven days have passed since the damaged ledger was set aside. Automatic resets may run again.",
+                )
+            }
+            Some(_) => None,
+        }
+    }
+}
+
 async fn ledger(app: &App, tool: &str) -> Option<Ledger> {
     let mut state = app.seats.state.lock().await;
     let kept = state.kept(app).await?;

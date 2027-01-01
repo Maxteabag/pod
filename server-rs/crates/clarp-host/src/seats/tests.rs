@@ -220,3 +220,17 @@ fn unreadable_desk_disables_spending_even_after_a_regular_desk_write() {
     }
     assert!(!read_desk(false, None).reset_ledger_unreadable);
 }
+
+#[test]
+fn a_restart_neither_cuts_short_nor_extends_the_reset_pause() {
+    let mut kept = read_desk(true, None);
+    let week = 7 * 24 * 60 * 60 * 1000;
+    assert!(kept.update_reset_pause(10).is_some());
+    let data = serde_json::to_vec(&kept).unwrap();
+    let mut again = read_desk(false, Some(&data));
+    assert!(again.update_reset_pause(10 + week - 1).is_none());
+    assert!(again.reset_ledger_unreadable);
+    assert!(again.update_reset_pause(10 + week).is_some());
+    assert!(!again.reset_ledger_unreadable);
+    assert!(again.update_reset_pause(11 + week).is_none());
+}
