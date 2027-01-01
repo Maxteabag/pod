@@ -118,7 +118,9 @@ import json,sys
 data=json.load(sys.stdin)
 address="http://127.0.0.1/fixture"
 plan={"notebook":"","schedule":[],"cancel":[],"read_page":address}
-if data.get("pages_closed"):
+if "CASE"=="mixed" and "pages" in data:
+    plan={"notebook":"The partial plan caused a fetch","schedule":[],"cancel":[]}
+elif data.get("pages_closed"):
     if "CASE"=="mixed":
         assert "pages" not in data
     else:
