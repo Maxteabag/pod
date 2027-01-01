@@ -11,11 +11,14 @@ use crate::{App, AppWindow};
 /// page that is open; the scope's whole page takes its place.
 pub(super) fn sync_categories(window: &AppWindow) {
     let scope = SettingScope::from_wire(&window.get_settings_scope());
-    let categories = settings_layout::categories(
+    let mut categories = settings_layout::categories(
         scope,
         window.global::<crate::PulseLabBridge>().get_offered(),
         window.global::<crate::ProviderBridge>().get_offered(),
     );
+    if scope.wire() == "host" && window.global::<crate::ProviderBridge>().get_accounts_offered() {
+        categories.push(("accounts", "Accounts".to_string()));
+    }
     let category = window.get_settings_category();
     let index = categories
         .iter()
@@ -143,6 +146,9 @@ pub fn category_chosen(app: &App, window: &AppWindow, category: &str) {
         crate::modules_view::enter(app, window);
     } else if crate::pulse_lab_view::visible(window) {
         crate::pulse_lab_view::enter(app, window);
+    } else if crate::provider_view::accounts_visible(window) {
+        app.engine.borrow_mut().account_action("refresh","","","");
+        crate::provider_view::show(app,window);
     } else if crate::provider_view::visible(window) {
         crate::provider_view::enter(app, window);
     }

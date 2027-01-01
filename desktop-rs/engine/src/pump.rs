@@ -69,6 +69,7 @@ impl Engine {
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
                 Message::IntentionsDue => self.intentions_due(),
+                Message::AccountPoll(ticket) => self.account_poll(ticket),
                 Message::SignInReadDue(backend) => self.sign_in_read_due(&backend),
                 Message::PortraitRetry(tag) => self.retry_portrait(&tag),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),

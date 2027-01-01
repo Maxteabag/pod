@@ -451,6 +451,7 @@ ProfileBridge set_second_thought void int
 ProfileBridge set_tool_activity void int
 ProfileBridge transit_back void -
 ProfileBridge voice void -
+ProviderBridge account_action void string,string,string,string
 ProviderBridge connect_connector void string
 ProviderBridge disconnect_connector void string
 ProviderBridge discover_provider void string
