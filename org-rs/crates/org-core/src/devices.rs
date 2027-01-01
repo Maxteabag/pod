@@ -151,9 +151,14 @@ pub struct SignedOut {
     pub hosts: Vec<String>,
 }
 
-/// Signs a device out. The Hosts that were approved on it stay in, unless it is `stolen`: whoever
-/// has it could have approved one, and that one would keep the member's access for a year. What the
-/// app on it was given for itself goes in any case.
+/// Signs a device out. A Host that was approved on it stays in: an old phone is given away, and the
+/// computer goes on. It goes
+/// - with a device that is `stolen` or was never let in. Whoever has that could have approved one,
+///   which would keep the member's access for a year.
+/// - with one that has not said that it is an app. A computer that joins approves itself on a device
+///   of its own.
+///
+/// What the app on it was given for itself goes in any case.
 pub fn sign_out(
     conn: &Connection,
     user_id: &str,
@@ -172,7 +177,9 @@ pub fn sign_out(
     let mut stmt = conn.prepare_cached(
         "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
          AND approved_by_device_id = ?2
-         AND (?3 OR host_id IN (SELECT id FROM managed_hosts WHERE host_token_enc = ''))
+         AND (?3 OR EXISTS (SELECT 1 FROM devices WHERE id = ?2
+                            AND (kind != 'app' OR private_from_ms IS NULL))
+              OR host_id IN (SELECT id FROM managed_hosts WHERE host_token_enc = ''))
          RETURNING host_id",
     )?;
     let gone = stmt.query_map(params![user_id, device_id, stolen], |row| row.get(0))?;

@@ -72,11 +72,13 @@ async fn a_host_token_cannot_govern_for_the_administrator_who_approved_it() {
 async fn only_a_stolen_device_takes_along_the_hosts_it_approved() {
     let s = Server::memory().await;
     let (_, owner) = s.account("owner", Role::OrgOwner);
-    let (_, kept) = s.account("member", Role::Member);
     let (_, colleague) = s.account("colleague", Role::Member);
-    let phone = s
-        .join(&s.invite(&owner, "member", "member", &[]).await, 200)
-        .await;
+    let mut join = join_body(&s.invite(&owner, "member", "member", &[]).await);
+    join["device_kind"] = json!("app");
+    let phone = s.expect(Method::POST, "/v1/auth/join", "", join, 200).await;
+    let other = s.invite(&owner, "member", "member", &[]).await;
+    let other = s.join(&other, 200).await;
+    let kept = other["access_token"].as_str().unwrap().to_string();
     let device = format!("/v1/devices/{}", phone["device_id"].as_str().unwrap());
     let (of_kept, _) = authorize_host(&s, &kept).await;
     let (of_phone, _) = authorize_host(&s, phone["access_token"].as_str().unwrap()).await;

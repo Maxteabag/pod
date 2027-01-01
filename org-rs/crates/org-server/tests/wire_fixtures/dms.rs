@@ -175,6 +175,16 @@ pub async fn a_phone_is_stolen(wire: &mut Wire) {
     wire.org.post(FRESH, &new, json!({})).await.is(200);
     wire.exchange("dms-list-new-device").await;
     wire.heard("event-dm-updated-device").await;
+
+    // A computer of hers leaves by itself, and is a device of its own.
+    let carol = wire.person("carol").clone();
+    let computer = wire.org.again(&carol, "alice", "alice computer", "host");
+    let computer = computer.await;
+    wire.sign_in("alice-computer", &computer);
+    wire.name("dev_alice_computer", &computer.device);
+    let host = wire.org.host(&computer).await;
+    wire.name("hst_alice_computer", &host.device);
+    wire.exchange("me-device-sign-out-host").await;
 }
 
 pub async fn one_of_them_leaves(wire: &mut Wire) {

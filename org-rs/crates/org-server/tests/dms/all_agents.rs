@@ -215,6 +215,50 @@ async fn a_host_reads_on_after_the_phone_on_which_it_was_approved_is_signed_out(
     }
 }
 
+/// A computer that joins is a device of its own, and approves its Host with that. It is out when
+/// this device is, whoever signs it out. One from before has not said that it is a Host.
+#[tokio::test]
+async fn a_computer_that_leaves_takes_its_host_along() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    for (n, kind) in ["host", "host", "host", "", "", ""].into_iter().enumerate() {
+        let name = format!("dave-{n}");
+        let code = org.code(&carol, &name, json!({})).await;
+        let computer = org.redeem(&code, "computer", kind).await;
+        let computer = signed_in(&computer.is(200));
+        let phone = org.again(&carol, &name, "phone", "app").await;
+        let host = org.host(&computer).await;
+        org.get(ME, &host).await;
+
+        let by = [&computer, &phone, &carol][n % 3];
+        let path = format!("/v1/devices/{}", computer.device);
+        let out = org.ask("DELETE", &path, by).send("").await.is(200);
+        assert_eq!(out["revoked_host_ids"], json!([host.device]), "{n}");
+        let gone = org.read(ME, &host).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+}
+
+/// Somebody got in with a code for alice, and approved a Host. They do not keep that when they are
+/// sent away, or go by themselves.
+#[tokio::test]
+async fn a_host_that_a_waiting_device_approved_goes_with_it() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    for sent_away in [true, false] {
+        let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+        let strange = org.host(&tablet).await;
+        let by = if sent_away { alice } else { &tablet };
+        let path = format!("/v1/devices/{}", tablet.device);
+        let out = org.ask("DELETE", &path, by).send("").await.is(200);
+        assert_eq!(out["revoked_host_ids"], json!([strange.device]));
+        let gone = org.read(ME, &strange).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+}
+
 /// Somebody has a copy of what alice's phone keeps, and approved a Host with it. When that comes
 /// out the phone is signed out, and the Host too, whatever was said of it.
 #[tokio::test]
