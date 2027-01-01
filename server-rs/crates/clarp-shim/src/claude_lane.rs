@@ -113,6 +113,9 @@ pub enum Request {
         model: Option<String>,
         effort: Option<String>,
     },
+    /// Have Claude Code end this background task, and no other, at any time. Answered once it
+    /// was asked; refused where it runs none of that id.
+    EndTask { task: String },
     /// Leave once no claim is held; refused while one is.
     Retire,
 }

@@ -3487,7 +3487,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
     };
     let mut visit=Visit{native:"fixture".into(),bound_at:90,owner:Some(owner),expected:0,cursor:Cursor{device:1,inode:2,offset:256,..Default::default()},
         final_read:None,actions:vec![serde_json::from_value(json!({"tool":"tool","at":100,"state":"launching","title":"Read","project":"fixture"})).unwrap(),
-        serde_json::from_value(json!({"tool":"tool","at":101,"state":"running","task":"child"})).unwrap()],eof:true};
+        serde_json::from_value(json!({"tool":"tool","at":101,"state":"running","task":"child"})).unwrap()],eof:true,tasks:Default::default(),held:Default::default(),looks:Default::default()};
     let revision = std::cell::Cell::new(500);
     let next = || {
         revision.set(revision.get() + 1);
@@ -3740,11 +3740,20 @@ mod background_command {
     }
     /// One read to the end of the transcript, which found `records` new.
     pub fn read(actor: &mut Actor, records: &[Value], now: i64) {
-        let mut visit = actor
+        let visit = actor
             .provider_session(NATIVE)
             .cloned()
             .unwrap_or_default()
             .visit(NATIVE.into());
+        apply(actor, visit, records, now);
+    }
+    /// The same as the Host does it, which then looks at the commands themselves.
+    pub fn look(actor: &mut Actor, records: &[Value], looks: &[(String, rules::Look)], now: i64) {
+        let mut visit = actor.provider_visit(NATIVE);
+        visit.looks = looks.iter().cloned().collect();
+        apply(actor, visit, records, now);
+    }
+    fn apply(actor: &mut Actor, mut visit: rules::Visit, records: &[Value], now: i64) {
         visit.bound_at = START;
         visit.cursor.offset += records.len() as u64;
         visit.eof = true;
@@ -3981,6 +3990,133 @@ fn a_kept_process_owns_the_tasks_of_all_its_turns_until_it_ends() {
         assert!(session(&actor).following.is_empty());
     }
     assert!(session(&actor).owner_ended(None, |_| true));
+}
+
+/// Issue 1040. The process of two commands has gone, and the Host looks after them by itself: a
+/// notice that one was stopped ends nothing while it runs, each ends when nothing of it is left,
+/// and the agent is owed a word of each that ran on alone, once, whatever the Host went through.
+#[test]
+fn commands_that_outlive_their_process_are_followed_and_told_once() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::{Attempt, EndedBy, Look, Place};
+    let mut world = World::new("followed-commands");
+    let mut actor = world.open();
+    let turn = |turn| Attempt { turn, attempt: 1 };
+    let place = |session| Place {
+        session,
+        start: Some(7),
+        boot: "boot".into(),
+        output: format!("/made-up/{session}.output"),
+    };
+    let tools = [("first", 11), ("second", 12), ("third", 13), ("fourth", 14)];
+    let runs = |tools: &[(&str, i32)]| -> Vec<(String, Look)> {
+        let look = |(tool, session): &(&str, i32)| (tool.to_string(), Look::Runs(place(*session)));
+        tools.iter().map(look).collect()
+    };
+    actor
+        .provider_boundary(NATIVE, Some(turn(1)), Some(70), (0, 0, 0), START)
+        .unwrap();
+    read(&mut actor, &[], START);
+    let records: Vec<_> = tools
+        .iter()
+        .flat_map(|(tool, _)| [launch(tool, 0), receipt(tool, tool, 40)])
+        .collect();
+    look(&mut actor, &records, &runs(&tools), START + 1_000);
+    for (tool, _) in tools {
+        assert_eq!(job(&actor, tool).unwrap().metadata["found"], true);
+    }
+    // The agent ends two more, and one does not heed it: that runs until nothing of it is left.
+    let deaf = [("fifth", 15), ("sixth", 16)];
+    let records: Vec<_> = deaf
+        .iter()
+        .flat_map(|(tool, _)| [launch(tool, 1), receipt(tool, tool, 41)])
+        .collect();
+    look(&mut actor, &records, &runs(&deaf), START + 1_200);
+    look(
+        &mut actor,
+        &[stopped("fifth", 1_300), stopped("sixth", 1_300)],
+        &[
+            runs(&deaf[..1]),
+            vec![("sixth".into(), Look::Ended(String::new()))],
+        ]
+        .concat(),
+        START + 1_400,
+    );
+    assert_eq!(job(&actor, "fifth").unwrap().status, JobStatus::Running);
+    assert_eq!(job(&actor, "sixth").unwrap().status, JobStatus::Cancelled);
+    let visit = actor.provider_visit(NATIVE);
+    assert_eq!(visit.tasks.keys().collect::<Vec<_>>(), ["fifth"]);
+    assert!(visit.held.contains_key("first") && !visit.held.contains_key("fifth"));
+    let gone = ("fifth".to_owned(), Look::Ended(String::new()));
+    look(&mut actor, &[], &[gone], START + 1_600);
+    let fifth = job(&actor, "fifth").unwrap();
+    assert_eq!(fifth.status, JobStatus::Cancelled);
+    assert_eq!(fifth.terminal_reason, "provider_ended_by_agent");
+    assert_eq!(fifth.terminal_at_ms, Some(START + 1_600));
+    // The process ends with the fourth: that one is no news. The others run on.
+    actor
+        .provider_boundary(NATIVE, None, None, (0, 0, 0), START + 2_000)
+        .unwrap();
+    let mut looks = runs(&tools[..3]);
+    looks.push(("fourth".into(), Look::Ended(String::new())));
+    look(&mut actor, &[], &looks, START + 2_500);
+    assert_eq!(actor.provider_session(NATIVE).unwrap().ends, []);
+    let job_of = |actor: &Actor, tool: &str| job(actor, tool).unwrap();
+    assert_eq!(job_of(&actor, "fourth").terminal_at_ms, Some(START + 2_000));
+    // A resumed process says of a command it does not know that it was stopped.
+    let notice = json!({"type":"queue-operation","operation":"enqueue",
+        "timestamp":"2026-01-01T00:00:03.000Z","content":"<task-notification><task-id>first</task-id>\
+        <tool-use-id>first</tool-use-id><status>stopped</status></task-notification>"});
+    look(&mut actor, &[notice], &runs(&tools[..3]), START + 3_500);
+    // Nothing is said of a command that could not be looked at.
+    look(&mut actor, &[], &[], START + 4_000);
+    for tool in ["first", "second", "third"] {
+        assert_eq!(job_of(&actor, tool).status, JobStatus::Running, "{tool}");
+        assert_eq!(job_of(&actor, tool).metadata["followed"], true, "{tool}");
+    }
+    // The user ends the third. The first ends by itself, and the second is lost sight of.
+    let third = job_of(&actor, "third").id;
+    actor
+        .provider_ending(&third, EndedBy::User, START + 5_000, || 1)
+        .unwrap();
+    drop(actor);
+    let mut actor = world.open();
+    let ended = [
+        ("first".to_owned(), Look::Ended("the last".to_owned())),
+        ("second".to_owned(), Look::Lost),
+        ("third".to_owned(), Look::Ended(String::new())),
+    ];
+    look(&mut actor, &[], &ended, START + 6_000);
+    let first = job_of(&actor, "first");
+    assert_eq!(first.terminal_reason, "provider_turn_exited_without_result");
+    assert_eq!(first.terminal_at_ms, Some(START + 6_000));
+    assert_eq!(
+        job_of(&actor, "second").terminal_reason,
+        "provider_task_not_followed"
+    );
+    let third = job_of(&actor, "third");
+    assert_eq!(third.terminal_reason, "provider_ended_by_user");
+    assert_eq!(third.status, JobStatus::Cancelled);
+    drop(actor);
+    let actor = world.open();
+    let mut session = actor.provider_session(NATIVE).unwrap().clone();
+    assert!(session.followed.is_empty());
+    let mut owed: Vec<_> = session.ends.iter().map(|end| end.job.clone()).collect();
+    let mut ended = vec![first.id, job_of(&actor, "second").id];
+    owed.sort();
+    ended.sort();
+    assert_eq!(owed, ended);
+    let told = session.tell(5, |_| "Check".to_owned()).unwrap();
+    assert!(
+        told.contains("outcome and exit code unknown: Check"),
+        "{told}"
+    );
+    assert!(told.contains("the last it wrote:\nthe last"), "{told}");
+    assert!(told.contains("Can no longer be followed"), "{told}");
+    // The next attempt of that turn is told the same, and no later turn is.
+    assert_eq!(session.tell(5, |_| "Check".to_owned()), Some(told));
+    assert_eq!(session.tell(6, |_| "Check".to_owned()), None);
 }
 
 #[test]

@@ -28,7 +28,7 @@ pub(super) fn of_process(tool: Tool, pid: u32) -> Option<String> {
 
 /// The scope [`of`] finds, where everything in it may end with the lane. A Claude lane's scope
 /// also holds the background commands its agent started, which outlive the lane
-/// (#1040): it is never ended.
+/// ([`crate::followed`]): it is never ended.
 fn to_end(tool: Tool, cgroup: &str, own: &str) -> Option<String> {
     (tool != Tool::Claude).then(|| of(cgroup, own)).flatten()
 }

@@ -172,6 +172,19 @@ impl AgentHandle {
         self.send_if_running(Ask::VisitProvider(native.to_owned()));
     }
 
+    /// Ends the background command of a job of its tool. None: it is not found here.
+    pub(crate) async fn end_command(
+        &self,
+        id: String,
+        by: clarp_kernel::provider_tasks::EndedBy,
+    ) -> Result<Option<clarp_kernel::jobs::Job>, Unavailable> {
+        self.ask(|answer| Ask::EndCommand { id, by, answer }).await
+    }
+    /// Ends every background command of its tool. One that is dormant has none.
+    pub(crate) fn end_commands(&self) {
+        self.send_if_running(Ask::EndCommands);
+    }
+
     /// What is read of an agent that is still being opened, read from its glance (issue 935):
     /// `None` once it is open (or failed to open), or where it has no glance, and the agent's
     /// own thread answers. A read that comes before the glance is decided waits for it, not for

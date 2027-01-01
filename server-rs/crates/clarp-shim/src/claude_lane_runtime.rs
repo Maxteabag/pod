@@ -21,11 +21,11 @@
 //! ended in an error (a usage limit among them: the pool takes it from there as today) and after
 //! a compaction (the next turn starts a new process on the shortened conversation).
 //!
-//! A background command may outlive the process that runs it, but then nobody hears of its end.
-//! So while one runs the lane is not idle, and of those reasons only a retirement, another login and Claude Code's exit still end
-//! it: the others wait for the last command, and turns go on running on it meanwhile. A watcher,
-//! which has the model asked at each line it reads, keeps nothing: it is ended at Claude Code's
-//! first answer of its own, and when the lane leaves.
+//! How a background command ends is heard only by the process that started it. So while one runs
+//! the lane is not idle, and of those reasons only a retirement, another login and Claude Code's
+//! exit still end the process: the others wait for the last command, and turns go on running on
+//! it meanwhile. A watcher, which has the model asked at each line it reads, keeps nothing: it is
+//! ended at Claude Code's first answer of its own, and when the lane leaves.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -507,6 +507,7 @@ impl Lane {
                 return self.leaves();
             }
             Request::Prompt { claim, text, token } => self.prompt(claim, &text, token.as_deref()),
+            Request::EndTask { task } => self.end_task(&task),
             Request::Retire if self.turn.is_none() => {
                 self.retire_reply = Some(stream);
                 return true;
@@ -541,6 +542,17 @@ impl Lane {
     fn leave(&mut self) -> Option<UnixStream> {
         self.end_watchers();
         drop(self.stdin.take());
+        // Without `/proc` the Host cannot follow a command that outlives this process. Asked
+        // so, Claude Code ends its commands and writes their ends before it goes.
+        if !cfg!(target_os = "linux")
+            && self.behind.commands()
+            && let Ok(pid) = i32::try_from(self.child.id())
+        {
+            let _ = nix::sys::signal::kill(
+                nix::unistd::Pid::from_raw(pid),
+                nix::sys::signal::Signal::SIGTERM,
+            );
+        }
         let until = Instant::now() + EXIT_LIMIT;
         loop {
             match self.child.try_wait() {

@@ -242,19 +242,13 @@ impl HelperSource {
             helpers: true,
             parent: imported,
             visit: Visit {
-                native: session.into(),
-                expected: 0,
-                bound_at: 0,
-                owner: None,
-                final_read: None,
-                actions: Vec::new(),
-                eof: false,
                 cursor: Cursor {
                     device: dev,
                     inode: ino,
                     offset: end,
                     ..Default::default()
                 },
+                ..clarp_kernel::provider_tasks::Session::default().visit(session.into())
             },
         };
         self.read_visit(root, cwd, &mut request, 0).unwrap_or(false)
@@ -419,9 +413,23 @@ impl HelperSource {
         self.provider.consumed > cursor.offset || self.provider.pending.is_some()
     }
 
+    /// Reads what the transcript says since the last visit, and then looks at the commands the
+    /// visit names: what is found running after the read had no end to read.
+    pub(crate) fn read_visit(
+        &mut self,
+        root: &Path,
+        cwd: &str,
+        request: &mut ProviderRead,
+        now: i64,
+    ) -> io::Result<bool> {
+        let changed = self.read_transcript(root, cwd, request, now)?;
+        crate::followed::look(&mut request.visit);
+        Ok(changed)
+    }
+
     /// The on-disk position may lag the in-memory reader by a partial line.
     /// Read only the missing window and hand its shared slice to each cursor.
-    pub(crate) fn read_visit(
+    fn read_transcript(
         &mut self,
         root: &Path,
         cwd: &str,

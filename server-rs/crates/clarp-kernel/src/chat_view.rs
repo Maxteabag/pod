@@ -136,6 +136,17 @@ pub fn prompt_with_reminder(text: &str, reminder: &str) -> String {
     format!("{OPEN}\n{reminder}\n{CLOSE}\n\n{text}")
 }
 
+/// A prompt with `more` in its reminder, whether it has one already or not.
+pub fn with_more_reminder(text: &str, more: &str) -> String {
+    match text
+        .strip_prefix(OPEN)
+        .and_then(|rest| rest.strip_prefix('\n'))
+    {
+        Some(rest) => format!("{OPEN}\n{more}\n\n{rest}"),
+        None => prompt_with_reminder(text, more),
+    }
+}
+
 /// A text that did not come from this Host, as it may stand in a reminder: it cannot end it.
 pub fn quoted_in_reminder(text: &str) -> String {
     text.replace(OPEN, "(team context)")

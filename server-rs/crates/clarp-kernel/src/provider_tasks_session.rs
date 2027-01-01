@@ -49,6 +49,12 @@ pub struct Session {
     /// that attempt's until this process ends, whatever turns it runs after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<u32>,
+    /// Where the running commands are, by job.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub followed: std::collections::BTreeMap<String, Followed>,
+    /// The ends the Host saw by itself, of commands no Claude process held any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ends: Vec<End>,
 }
 /// An end notice that stands in the transcript before the receipt of its task, as that of a
 /// command that fails at once can. It waits here for the receipt, across a restart too: the
@@ -64,6 +70,53 @@ pub struct JournalEntry {
     pub session: Session,
     pub records: Vec<crate::jobs::JobRecord>,
 }
+/// Where a background command runs. Claude Code starts each in a session of its own, so the
+/// session holds all of it but what was detached from it on purpose.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Place {
+    /// The session's number: the process id of its leader, whether that still runs or not.
+    pub session: i32,
+    /// When its leader started, where it still ran at the first look.
+    pub start: Option<u64>,
+    /// The boot of the computer the numbers are of.
+    pub boot: String,
+    /// The file Claude Code has the command write to.
+    pub output: String,
+}
+/// What a look at a command found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Look {
+    Runs(Place),
+    /// Nothing of it is left. With the last it wrote.
+    Ended(String),
+    /// Nothing says for certain which processes are its.
+    Lost,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Followed {
+    pub place: Place,
+    /// Its Claude process has ended, and the Host alone looks after it.
+    #[serde(default)]
+    pub alone: bool,
+    /// Claude Code said it was stopped while it still ran: its end is for the Host to see.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
+    /// The turn that was told that it runs on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<u64>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct End {
+    pub job: String,
+    pub output: String,
+    /// The last it wrote.
+    pub last: String,
+    /// It was lost sight of: whether it ended is not known.
+    pub lost: bool,
+    /// The turn that was told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<u64>,
+}
 #[derive(Clone, Debug)]
 pub struct Visit {
     pub native: String,
@@ -74,6 +127,12 @@ pub struct Visit {
     pub final_read: Option<FinalRead>,
     pub actions: Vec<Evidence>,
     pub eof: bool,
+    /// The tasks to look at, with where each was seen last.
+    pub tasks: std::collections::BTreeMap<String, Option<Place>>,
+    /// Where the others run: each is looked at where the visit reads that it was stopped.
+    pub held: std::collections::BTreeMap<String, Place>,
+    /// What the look at each found.
+    pub looks: std::collections::BTreeMap<String, Look>,
 }
 
 impl Session {
@@ -87,7 +146,114 @@ impl Session {
             final_read: self.final_read.clone(),
             actions: vec![],
             eof: false,
+            tasks: Default::default(),
+            held: Default::default(),
+            looks: Default::default(),
         }
+    }
+    /// What turn `turn` is told of the commands that no Claude process holds: which run on, and
+    /// which ended. Each is told to one turn, again to that turn's next attempt.
+    pub fn tell(&mut self, turn: u64, title: impl Fn(&str) -> String) -> Option<String> {
+        let title = |job: &str| crate::chat_view::quoted_in_reminder(&title(job));
+        let mine = |told: Option<u64>| told.is_none_or(|told| told == turn);
+        self.ends.retain(|end| mine(end.told));
+        let mut lines = Vec::new();
+        for (job, followed) in &mut self.followed {
+            if followed.alone && mine(followed.told) {
+                followed.told = Some(turn);
+                lines.push(format!(
+                    "- Still running: {}. It writes to {}",
+                    title(job),
+                    followed.place.output
+                ));
+            }
+        }
+        for end in &mut self.ends {
+            end.told = Some(turn);
+            let how = if end.lost {
+                "Can no longer be followed (it may have ended or still run)"
+            } else {
+                "Ended, outcome and exit code unknown"
+            };
+            let wrote = if end.last.is_empty() {
+                "nothing it wrote is there".to_owned()
+            } else {
+                let last = crate::chat_view::quoted_in_reminder(&end.last);
+                format!("the last it wrote:\n{last}")
+            };
+            lines.push(format!(
+                "- {how}: {}. {}; {wrote}",
+                title(&end.job),
+                end.output
+            ));
+        }
+        (!lines.is_empty()).then(|| {
+            format!(
+                "Pod: the Claude process that started these background commands has gone, and \
+                 the commands were not ended with it. Pod follows them by itself, and tells you \
+                 when one ends. A notice that says they were stopped is wrong where Pod says \
+                 one runs: do not start it again beside itself.\n{}",
+                lines.join("\n")
+            )
+        })
+    }
+    /// A look found the command of `job`.
+    pub fn follow(&mut self, job: &str, place: &Place, alone: bool) {
+        let one = self
+            .followed
+            .entry(job.to_owned())
+            .or_insert_with(|| Followed {
+                place: place.clone(),
+                alone,
+                stopped: false,
+                told: None,
+            });
+        one.place.clone_from(place);
+        one.alone |= alone;
+    }
+    /// Claude Code says it stopped the command of `job`, which was seen to run at `place` after
+    /// that.
+    pub fn outlived_its_stop(&mut self, job: &str, place: &Place) {
+        self.follow(job, place, false);
+        if let Some(one) = self.followed.get_mut(job) {
+            one.stopped = true;
+        }
+    }
+    /// These commands run on after the process that started them: the Host alone looks after
+    /// them from here on.
+    pub fn run_alone(&mut self, jobs: &[String]) {
+        for (job, one) in &mut self.followed {
+            one.alone |= jobs.contains(job);
+        }
+    }
+    /// A look did not find the command of `job` any more. The agent is owed a word of it where
+    /// it was seen to run on alone (then this is true): one that ended with its process is no news.
+    pub fn end(&mut self, job: &str, look: &Look, owed: bool) -> bool {
+        let Some(one) = self.followed.remove(job).filter(|one| one.alone) else {
+            return false;
+        };
+        if !owed {
+            return true;
+        }
+        self.ends.push(End {
+            job: job.to_owned(),
+            output: one.place.output,
+            last: match look {
+                Look::Ended(last) => last.clone(),
+                _ => String::new(),
+            },
+            lost: *look == Look::Lost,
+            told: None,
+        });
+        true
+    }
+    /// Lets go of the links of attempts that ended long ago, but for a command that runs on.
+    pub fn let_links_go(&mut self, now: i64) {
+        let followed = &self.followed;
+        self.links.retain(|job, link| {
+            followed.contains_key(job)
+                || !link.exited_at.is_some_and(|at| turn_link_expired(at, now))
+        });
     }
     /// Keeps an end notice whose task has no receipt yet. `job` is that of its tool, if any. A
     /// notice older than the binding can have no job here.

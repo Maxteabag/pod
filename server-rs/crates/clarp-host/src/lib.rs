@@ -62,6 +62,7 @@ pub mod fcm;
 pub mod features;
 pub mod files;
 pub mod fleet;
+mod followed;
 pub mod forks;
 pub mod gallery;
 pub mod goal_listener;
