@@ -19,6 +19,7 @@
       "from_ms": 0,
       "state": "removed",
       "created_at": 1767225600000,
+      "joined_at": 1767225600000,
       "removed_at": 1767225600000,
       "removed_by": "usr_bob"
     }

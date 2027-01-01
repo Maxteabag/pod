@@ -401,6 +401,52 @@ async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
     assert_eq!(agents(&two, bob).await.len(), 1);
 }
 
+/// Whoever reads the conversation later sees who was in it, from when until when.
+#[tokio::test]
+async fn an_agent_that_has_left_is_a_line_in_the_conversation() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "the first line").await;
+    let host = org.host(alice).await;
+    let invited = two.seat(alice, &host, "agent-alice", "all").await;
+    let asks = async |name: &str| {
+        let wish = json!({"agent_name":name,"history":"new"});
+        ask(&two, &host, wish).await.is(201)
+    };
+    let (asked, never) = (asks("agent-two").await, asks("agent-three").await);
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let yes = json!({"answer":"yes"});
+    let answered = answer(&two, alice, &asked, yes).await.is(200);
+    assert!(answered["joined_at"].as_i64() > asked["created_at"].as_i64());
+    assert_eq!(asked["joined_at"], Value::Null);
+
+    // It was in the conversation at no time, and only alice knows that it asked.
+    remove(&two, &host, &never).await.is(200);
+    let mut lines = Vec::new();
+    for (who, seat) in [(bob, &invited), (alice, &answered)] {
+        let gone = remove(&two, who, seat).await.is(200);
+        let line = json!({"type":"agent_left","user_id":alice.id,"seat_id":seat["seat_id"],
+            "agent_name":seat["agent_name"],"history":seat["history"],
+            "joined_at_ms":seat["joined_at"],"ts_ms":gone["removed_at"]});
+        lines.push(line);
+        for who in [alice, bob] {
+            assert_eq!(two.listed(who).await["notices"], json!(lines));
+        }
+    }
+    // Whoever leaves the organization takes their agents along.
+    two.seat(alice, &host, "agent-alice", "all").await;
+    org.sql(&format!(
+        "UPDATE users SET active = 0 WHERE id = '{}'",
+        alice.id
+    ));
+    let listed = two.listed(bob).await;
+    let names = listed["notices"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|line| text(&line["agent_name"])).collect();
+    assert_eq!(names, ["agent-alice", "agent-two", "agent-alice"]);
+}
+
 /// Otherwise the owner would go on being asked by an agent that does not want to come any more.
 #[tokio::test]
 async fn a_host_takes_back_what_its_agent_asked_for() {

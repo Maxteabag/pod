@@ -2,6 +2,7 @@
 //! asks here: its messages and events, its files and artifacts, its agents and its calls. A direct
 //! message has a rule of its own, in which neither a role nor a group has any say.
 use crate::auth::{app_update_required, device_not_approved, Session};
+use crate::db::add_columns;
 use crate::devices::DeviceKind;
 use crate::{get_meta_conn, now_ms, set_meta_conn, settings, ApiError, Principal};
 use axum::http::StatusCode;
@@ -329,6 +330,15 @@ const HOPS_RAISED: &str = "room_hops_raised";
 /// kind of room would open it to more.
 pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
     conn.execute_batch(include_str!("rooms.sql"))?;
+    add_columns(
+        conn,
+        &[
+            // What a line in a direct message says beside whom it is about.
+            "ALTER TABLE dm_notices ADD COLUMN said_json TEXT",
+            // When the agent was let in. NULL: not yet, or before this was written down.
+            "ALTER TABLE room_agents ADD COLUMN joined_at INTEGER",
+        ],
+    )?;
     if get_meta_conn(conn, PAIRED)?.is_none() {
         conn.execute_batch(
             "UPDATE rooms SET group_slug = NULL WHERE kind = 'dm' AND group_slug IS NOT NULL;

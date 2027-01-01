@@ -419,7 +419,7 @@ fn prepare(conn: &Connection) -> Result<(), ApiError> {
     crate::group_slug::migrate(conn)
 }
 
-fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
+pub(crate) fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
     for sql in alters {
         match conn.execute(sql, []) {
             Ok(_) => {}
@@ -574,8 +574,6 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("settings.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
-    // What a line in a direct message says beside whom it is about.
-    add_columns(&tx, &["ALTER TABLE dm_notices ADD COLUMN said_json TEXT"])?;
     tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
     // The agent of the caller that asked an app of theirs to call.

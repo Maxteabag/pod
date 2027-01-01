@@ -23,6 +23,15 @@ BEGIN SELECT RAISE(ABORT, 'dm_members_fixed'); END;
 CREATE TRIGGER IF NOT EXISTS dm_pair_changed BEFORE UPDATE ON dm_pairs
 BEGIN SELECT RAISE(ABORT, 'dm_members_fixed'); END;
 
+-- An agent that has left stays in the conversation as a line, whoever sent it away.
+CREATE TRIGGER IF NOT EXISTS dm_agent_left AFTER UPDATE OF state ON room_agents
+WHEN OLD.state = 'active' AND NEW.state = 'removed'
+BEGIN
+    INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
+    VALUES (NEW.room_id, NEW.owner_user_id, 'agent_left', NEW.removed_at, json_object(
+        'seat_id', NEW.id, 'agent_name', NEW.agent_name, 'history', NEW.history,
+        'joined_at_ms', coalesce(NEW.joined_at, NEW.created_at)));
+END;
 -- Whoever leaves takes their agents along, and the other one is told.
 CREATE TRIGGER IF NOT EXISTS dm_person_left AFTER DELETE ON room_members
 WHEN (SELECT kind FROM rooms WHERE id = OLD.room_id) = 'dm'

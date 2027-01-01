@@ -38,6 +38,7 @@ pub(crate) struct Seat {
     from_ms: i64,
     state: String,
     created_at: i64,
+    joined_at: Option<i64>,
     removed_at: Option<i64>,
     removed_by: Option<String>,
 }
@@ -46,7 +47,7 @@ pub(crate) struct Seat {
 const COLUMNS: &str = "s.id, s.room_id, s.owner_user_id,
     (SELECT display_name FROM users WHERE id = s.owner_user_id), s.host_id,
     EXISTS (SELECT 1 FROM managed_hosts WHERE id = s.host_id), s.agent_name, s.history,
-    s.from_seq, s.from_ms, s.state, s.created_at, s.removed_at, s.removed_by";
+    s.from_seq, s.from_ms, s.state, s.created_at, s.joined_at, s.removed_at, s.removed_by";
 
 impl Seat {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -63,8 +64,9 @@ impl Seat {
             from_ms: row.get(9)?,
             state: row.get(10)?,
             created_at: row.get(11)?,
-            removed_at: row.get(12)?,
-            removed_by: row.get(13)?,
+            joined_at: row.get(12)?,
+            removed_at: row.get(13)?,
+            removed_by: row.get(14)?,
         })
     }
 
@@ -113,6 +115,7 @@ impl Seat {
             "from_ms": self.from_ms,
             "state": self.state,
             "created_at": self.created_at,
+            "joined_at": self.joined_at,
             "removed_at": self.removed_at,
             "removed_by": self.removed_by,
         })
@@ -290,9 +293,16 @@ impl Start {
 /// Lets the agent of a request in.
 fn activate(conn: &Connection, seat_id: &str, start: &Start) -> Result<(), ApiError> {
     conn.execute(
-        "UPDATE room_agents SET state = 'active', history = ?2, from_seq = ?3, from_ms = ?4
+        "UPDATE room_agents SET state = 'active', history = ?2, from_seq = ?3, from_ms = ?4,
+                                joined_at = ?5
          WHERE id = ?1",
-        params![seat_id, start.history.as_str(), start.seq, start.ms],
+        params![
+            seat_id,
+            start.history.as_str(),
+            start.seq,
+            start.ms,
+            now_ms()
+        ],
     )?;
     Ok(())
 }
@@ -309,8 +319,8 @@ fn insert(
     let id = format!("seat_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
         "INSERT INTO room_agents (id, room_id, owner_user_id, host_id, agent_name, history,
-                                  from_seq, from_ms, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                  from_seq, from_ms, state, created_at, joined_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, iif(?9 = 'active', ?10, NULL))",
         params![
             id,
             room_id,
