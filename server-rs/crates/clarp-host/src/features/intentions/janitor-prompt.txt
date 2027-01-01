@@ -11,7 +11,7 @@ Available tools:
 - `pod-admin intention merge --sources <id1,id2,...> --target <parent_id>` (batch-merges sub-requirements into parent and appends bullets automatically; omit `--summary` unless rewriting the full summary)
 - `pod-admin intention close <id> --reason "<why superseded or dropped>"`
 - `pod-admin intention update <id> [--title ...] [--summary ...] [--status ...] [--note ...]`
-- `pod-status-fork <session_slug> --question "<question>"`
+- `pod-status-fork <session_slug> --question "<question>"` for Claude or Codex. Where a fork is unavailable, inspect the permitted history, job and goal receipts. Leave unresolved work open when evidence is missing.
 - `pod-sub-agent start <name> <cwd> <prompt-file> --clarp-agent`
 - Shell / `git` / file inspection inside the owning agent's workspace (`cwd`).
 

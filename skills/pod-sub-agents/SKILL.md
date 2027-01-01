@@ -190,6 +190,10 @@ start, and the command exits 1.
      --clarp-agent --backend codex --title "Refactor stream A"
    ```
 
+   Without `--backend`, a new helper uses the parent session's tool. A reused
+   helper keeps its tool. Use `--pod-agent` for tools other than Claude and
+   Codex. Outside a session, name a raw worker's tool explicitly.
+
    Without `--model`, a helper gets the Host's default model for its tool, the
    owner's `[agents] <tool>_model` (a plain worker without `--clarp-agent` reads
    the same setting). Pass `--model` only to choose another.
@@ -200,7 +204,7 @@ start, and the command exits 1.
    <helper>`, and starts a small watcher unit that holds the background job
    until the helper reports (job finished) or fails or is abandoned (job
    failed). Any Pod backend works (`claude`, `codex`, `grok`, `agy-acp`,
-   `opencode`, `deepseek`), except under an agent bound to a model provider of
+   `opencode`, `deepseek`, `muse`), except under an agent bound to a model provider of
    its own (`codex_provider` or `agy_provider` on its row): its helpers must
    match its bound backend (`--backend codex` or `--backend agy-acp`), and are
    bound to its home and provider (another backend is refused, 409
