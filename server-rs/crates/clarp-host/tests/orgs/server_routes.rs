@@ -53,7 +53,10 @@ pub(super) fn served(world: Arc<World>) -> Router {
         .route("/v1/rooms/{id}/stop", post(stop))
         .route("/v1/rooms/{id}/resume", post(resume))
         .route("/v1/rooms/{id}/agents", get(agents))
-        .route("/v1/rooms/{id}/agents/{seat}", delete(agent_gone))
+        .route(
+            "/v1/rooms/{id}/agents/{seat}",
+            get(agent_asked_for).delete(agent_gone),
+        )
         .merge(people_routes::routes())
         .merge(artifact_routes::routes())
         .layer(middleware::from_fn_with_state(world.clone(), kept))
@@ -437,6 +440,17 @@ async fn agents(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Head
     let who = asks(&world, &headers)?;
     let agents = world.state().agents(who.by(), &id)?;
     done(200, json!({ "agents": agents }))
+}
+
+/// How a place stands that an agent asked for. It changes nothing.
+async fn agent_asked_for(
+    In(world): In<Arc<World>>,
+    Path((id, seat)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let who = asks(&world, &headers)?;
+    let place = world.state().place(who.by(), &id, &seat)?;
+    done(200, place)
 }
 
 async fn agent_gone(

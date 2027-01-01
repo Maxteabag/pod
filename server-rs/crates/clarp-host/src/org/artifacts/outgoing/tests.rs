@@ -12,6 +12,7 @@ use super::*;
 const NOW: Card = Card {
     refs: true,
     dms: true,
+    seat_requests: true,
     people: true,
     calls: true,
     media_bytes: 1024,

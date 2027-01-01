@@ -12,7 +12,14 @@ pub(super) const OUTSIDE: &str = "agent-outside";
 
 /// Alice's Host, which hears what happens in the organization, and her chat with Bob.
 pub(super) async fn between_two(name: &str) -> Scene {
+    between_two_where(name, |_| {}).await
+}
+
+/// The same where the organization's server is one that this was done to, before the Host asks it
+/// what it can do.
+pub(super) async fn between_two_where(name: &str, server: impl Fn(&OrgServer)) -> Scene {
     let scene = Scene::new(name).await;
+    server(&scene.org);
     crate::org::artifacts::start(&scene.host.app);
     crate::org::listener::start(&scene.host.app);
     for name in [LATE, OUTSIDE] {

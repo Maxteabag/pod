@@ -11,6 +11,7 @@ pub(super) mod acts;
 pub(crate) mod approval;
 mod calls;
 mod chats;
+mod ended;
 mod files;
 mod history;
 pub(super) mod mind;
@@ -32,6 +33,7 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) use ended::End;
 pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
@@ -57,6 +59,7 @@ const SEATS: &str = "org-room-seats";
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
     crate::kept::Kind::book(SEATS, crate::kept::Key::Plain, crate::kept::fits::<Seat>).when_read(),
     sit::KEPT,
+    ended::KEPT,
     places::KEPT,
 ];
 
@@ -317,6 +320,7 @@ async fn unseat(
 /// or follows anything there.
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     sit::stop_asking(app, |wish| wish.org_id == org_id).await?;
+    ended::forget(app, |ended| ended.org_id == org_id).await?;
     unseat(app, Goes::Away, |seat| seat.org_id == org_id).await?;
     places::forget(app, org_id).await?;
     follow::left(app, org_id).await?;
@@ -341,6 +345,7 @@ pub(crate) async fn deleted(app: &App, agent_id: &str) -> Result<(), Unavailable
 async fn leaves(app: &App, agent_id: &str, of: impl Fn(&str) -> bool) -> Result<(), Unavailable> {
     let asked = sit::stop_asking(app, |wish| wish.agent_id == agent_id && of(&wish.org_id));
     let asked = asked.await?.into_iter().map(|wish| wish.org_id);
+    ended::forget(app, |ended| ended.agent_id == agent_id && of(&ended.org_id)).await?;
     let sat = unseat(app, Goes::Away, |seat| {
         seat.agent_id == agent_id && of(&seat.org_id)
     });

@@ -240,14 +240,60 @@ impl State {
         let is_it = |seat: &Seat| seat.id == seat_id && (!by.host || Some(&seat.host) == host);
         let places = [&mut self.seats, &mut self.asked];
         let places = places.into_iter().filter_map(|all| all.get_mut(room_id));
-        let gone: usize = places
-            .map(|all| all.extract_if(.., |it| is_it(it)).count())
-            .sum();
-        if gone == 0 {
+        let gone = places.flat_map(|all| all.extract_if(.., |it| is_it(it)).collect::<Vec<_>>());
+        let gone: Vec<Seat> = gone.collect();
+        if gone.is_empty() {
             return Err(refused(404, "seat_not_found"));
         }
         self.chat_changed(room_id, "agents");
+        if !self.before_answers {
+            self.are_gone(room_id, gone, "removed");
+        }
         Ok(())
+    }
+
+    /// The requests of these agents wait for no answer any more.
+    pub(super) fn ends(
+        &mut self,
+        room_id: &str,
+        which: impl Fn(&str) -> bool,
+        state: &'static str,
+    ) {
+        let asked = self.asked.entry(room_id.to_owned()).or_default();
+        let gone: Vec<Seat> = asked.extract_if(.., |seat| which(&seat.agent)).collect();
+        self.are_gone(room_id, gone, state);
+    }
+
+    /// These places are nobody's any more. Whose they were is told that, and so is their Host, which
+    /// may have nothing else in that chat.
+    fn are_gone(&mut self, room_id: &str, gone: Vec<Seat>, state: &'static str) {
+        for seat in gone {
+            let data = json!({ "org_id": self.org_id, "room_id": room_id, "change": "agents" });
+            self.tells("dm_updated", data, To::Owner(seat.owner.clone()));
+            self.ended.push((room_id.to_owned(), seat, state));
+        }
+    }
+
+    /// How a place stands that the Host of whoever asks asked for. It needs no agent in that chat
+    /// for that, and is told nothing else of it. Nobody else is told that there is one.
+    pub(super) fn place(&self, by: By<'_>, room_id: &str, seat_id: &str) -> Result<Value, Refused> {
+        if self.before_chats || self.before_answers {
+            return Err(refused(405, "method_not_allowed"));
+        }
+        let here = |all: &'_ BTreeMap<String, Vec<Seat>>, state| {
+            let seats = all.get(room_id).into_iter().flatten();
+            seats.map(|seat| (seat.clone(), state)).collect::<Vec<_>>()
+        };
+        let ended = self.ended.iter().filter(|(room, ..)| room == room_id);
+        let ended = ended.map(|(_, seat, state)| (seat.clone(), *state));
+        let places = here(&self.seats, "active").into_iter();
+        let mut places = places.chain(here(&self.asked, "requested")).chain(ended);
+        let host = self.host_ids.get(by.person).filter(|_| by.host);
+        let place = places.find(|(seat, _)| seat.id == seat_id && Some(&seat.host) == host);
+        let (seat, state) = place.ok_or_else(|| refused(404, "seat_not_found"))?;
+        Ok(json!({
+            "seat_id": seat.id, "room_id": room_id, "agent_name": seat.agent, "state": state,
+        }))
     }
 
     pub(super) fn chat_changed(&mut self, room_id: &str, change: &str) {
