@@ -82,7 +82,7 @@ With `recording_janitor` (358) the Recordings module includes
 saves. Inspect `GET /modules/recordings` for its prompt, customization,
 newer defaults and runs. To restore only the instructions when requested,
 patch `/modules/recordings/janitors/after_recording` with `{"prompt":null}`.
-The owner chooses handoffs and upgrade consent in the app. A scheduled
+By default Pod sends clear requests to the owner's own agents. It asks when unsure or if someone else may have spoken. The owner can choose Always ask. Outside contact always requires separate approval. Existing audio libraries get one opt-in question. A scheduled
 capture task on the same library could duplicate work. Reconcile old
 receipts and stop the old consumer before enabling its replacement.
 

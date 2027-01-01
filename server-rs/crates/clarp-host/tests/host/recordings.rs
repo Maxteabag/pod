@@ -1362,6 +1362,8 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
     let host = place.start_with_token(OWNER);
     assert_eq!(host.get("/peers"), json!([]));
     assert_eq!(host.get(SETTINGS)["enabled"], true);
+    assert_eq!(host.get(SETTINGS)["handoff"], "send_clear");
+    assert!(host.get(SETTINGS)["upgrade_question"].is_null());
     let path = save_for_review(&host, "new", false);
     wait_for("waiting for speech", || {
         host.get(&path)["status"] == "waiting_transcription"
@@ -1460,12 +1462,15 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         .0,
         200
     );
-    for (n, mode) in ["always_ask", "send_clear"].iter().enumerate() {
-        assert_eq!(
-            host.ask("PATCH", SETTINGS, Some(&json!({"handoff":mode})))
-                .0,
-            200
-        );
+    for (n, mode) in ["send_clear", "always_ask"].iter().enumerate() {
+        if n == 1 {
+            assert_eq!(
+                host.ask("PATCH", SETTINGS, Some(&json!({"handoff":mode})))
+                    .0,
+                200
+            );
+        }
+        assert_eq!(host.get(SETTINGS)["handoff"], *mode);
         let path = save_for_review(&host, mode, false);
         wait_for("plan", || {
             host.get(&path)["requests"]
@@ -1482,7 +1487,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             "{path}/requests/{}/confirm",
             plan["requests"][0]["id"].as_str().unwrap()
         );
-        if n == 0 {
+        if n == 1 {
             assert_eq!(plan["requests"][0]["status"], "ask");
             assert_eq!(
                 host.ask_as(&clarp_host::tool_token(OWNER), "POST", &confirm, None)
@@ -1507,13 +1512,14 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     assert_eq!(next.lock().unwrap().len(), 2);
     // Crash window after journal acceptance and before the review receipt.
     // Restore just that unfinished outbox row while the Host is down.
-    let path = save_for_review(&host, "send_clear", false);
+    let path = save_for_review(&host, "always_ask", false);
     let plan = host.get(&path);
     host.kill();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
     assert_eq!(db.execute("UPDATE recording_reviews SET due=0,body=json_set(body,'$.requests[0].status','pending','$.requests[0].sent_at_ms',null) WHERE id=?",[plan["id"].as_str().unwrap()]).unwrap(),1);
     drop(db);
     let host = place.start_with_token(OWNER);
+    assert_eq!(host.get(SETTINGS)["handoff"], "always_ask");
     wait_for("recovery of the lost receipt", || {
         host.get(&path)["requests"][0]["status"] == "sent"
     });
@@ -1541,7 +1547,15 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
         .unwrap();
     drop(db);
     let host = place.start_with_token(OWNER);
-    assert_eq!(host.get(SETTINGS)["enabled"], Value::Null);
+    let question = host.get(SETTINGS);
+    assert_eq!(question["enabled"], Value::Null);
+    assert_eq!(question["handoff"], "send_clear");
+    let notice = question["upgrade_question"].as_str().unwrap();
+    assert!(
+        notice.contains("clear requests")
+            && notice.contains("someone else")
+            && notice.contains("approval")
+    );
     let before = save_for_review(&host, "before", false);
     assert_eq!(
         host.ask("PATCH", SETTINGS, Some(&json!({"enabled":true})))
@@ -1551,6 +1565,7 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
     host.kill();
     let host = place.start_with_token(OWNER);
     assert_eq!(host.get(SETTINGS)["enabled"], true);
+    assert!(host.get(SETTINGS)["upgrade_question"].is_null());
     for path in [before, old] {
         assert_eq!(host.get(&path)["status"], "audio_only");
     }
