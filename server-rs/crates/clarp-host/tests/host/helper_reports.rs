@@ -181,3 +181,113 @@ fn a_helper_that_reports_mid_turn_reads_running_until_the_turn_is_over() {
     let_go();
     assert_eq!(state(), "done");
 }
+
+/// A model whose every turn writes down its prompt and runs until the test lets that turn go.
+const HELD_TURNS: &str = r#"#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+if "-p" not in sys.argv:
+    sys.exit(0)
+root = pathlib.Path(__file__).resolve().parent
+me = os.environ["CLARP_SESSION"]
+turn = 1
+while (root / f"{me}-{turn}.prompt").exists():
+    turn += 1
+written = root / f"{me}-{turn}.part"
+written.write_text(sys.argv[sys.argv.index("-p") + 1])
+written.rename(root / f"{me}-{turn}.prompt")
+end = time.monotonic() + 60
+while not (root / f"{me}-{turn}.go").exists():
+    if time.monotonic() > end:
+        sys.exit("the test never let this turn go")
+    time.sleep(0.01)
+print(json.dumps({"type": "text", "data": "on it"}))
+print(json.dumps({"type": "end"}))
+"#;
+
+#[test]
+fn two_workers_that_report_at_once_reach_the_top_as_one_report_of_their_coordinator() {
+    let place = Place::new("nested-reports");
+    let grok = place.root.join("grok");
+    program(&grok, HELD_TURNS);
+    let host = place.start_in(
+        "",
+        &["--helpers-checked-every-ms", "50"],
+        &[("CLARP_GROK_PROGRAM", grok.to_str().unwrap())],
+    );
+    host.post(
+        "/agents",
+        json!({"name": "Boss", "session": "boss", "backend": "grok"}),
+    );
+    for (session, parent) in [("cora", "boss"), ("wren", "cora"), ("wolf", "cora")] {
+        host.post(
+            "/agents",
+            json!({"name": session, "session": session, "backend": "grok",
+                   "role": "helper", "parent": parent}),
+        );
+    }
+    let prompt = |session: &str, turn: u32| {
+        std::fs::read_to_string(place.root.join(format!("{session}-{turn}.prompt"))).ok()
+    };
+    let let_go = |session: &str, turn: u32| {
+        std::fs::write(place.root.join(format!("{session}-{turn}.go")), b"").unwrap();
+    };
+    let tell = |to: &str, from: &str, text: &str| {
+        let sent = host.post(
+            "/send",
+            json!({"session": to, "text": text, "origin": "agent", "sender": from,
+                   "client_msg_id": format!("{from}-{text}")}),
+        );
+        assert_eq!(sent["ok"], true, "{sent}");
+    };
+    let state = || host.get("/agent-helper-state?session=cora")["helper_state"].clone();
+    // The one at the top answers whatever it is told at once.
+    for turn in 1..=4 {
+        let_go("boss", turn);
+    }
+
+    tell("cora", "boss", "the task");
+    wait_for("the coordinator's first turn", || {
+        prompt("cora", 1).is_some()
+    });
+    // Its interim word marks it reported, and both its workers end while it is in this turn.
+    tell("boss", "cora", "interim word");
+    std::thread::scope(|scope| {
+        scope.spawn(|| tell("cora", "wren", "result one"));
+        scope.spawn(|| tell("cora", "wolf", "result two"));
+    });
+    assert_eq!(state(), "running");
+    let_go("cora", 1);
+    wait_for("the coordinator to be given the reports", || {
+        // Between its two turns nothing below it works, and it is not finished.
+        assert_eq!(state(), "running");
+        prompt("cora", 2).is_some()
+    });
+    let given = prompt("cora", 2).unwrap();
+    for result in ["result one", "result two"] {
+        assert_eq!(given.matches(result).count(), 1, "{given}");
+    }
+    tell("boss", "cora", "final with both");
+    assert_eq!(state(), "running");
+    let_go("cora", 2);
+    wait_for("the coordinator to be finished", || state() == "reported");
+
+    let rests = |session: &str| {
+        host.state(session) == "done"
+            && host.get(&format!("/turn-queue?session={session}"))["items"] == json!([])
+    };
+    wait_for("both to rest", || rests("boss") && rests("cora"));
+    let told: String = (1..=4).filter_map(|turn| prompt("boss", turn)).collect();
+    for word in ["interim word", "final with both"] {
+        assert_eq!(told.matches(word).count(), 1, "{told}");
+    }
+    // The workers' own words stay with their coordinator, and the top has no turn for them.
+    for result in ["result one", "result two"] {
+        assert!(!told.contains(result), "{told}");
+    }
+    assert_eq!(
+        prompt("boss", 3),
+        None,
+        "the top was started once too often"
+    );
+    assert_eq!(prompt("cora", 3), None, "no report starts it again");
+}
