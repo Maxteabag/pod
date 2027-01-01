@@ -145,10 +145,13 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
 /// The devices of the caller that are signed in, the newest last.
 pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, name, kind, private_from_ms, created_at FROM devices
-         WHERE user_id = ?1 AND revoked = 0 ORDER BY created_at, rowid",
+        "SELECT id, name, kind, private_from_ms, created_at FROM devices d
+         WHERE user_id = ?1 AND revoked = 0
+           AND EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = d.id AND t.revoked = 0
+                       AND t.expires_at > ?2)
+         ORDER BY created_at, rowid",
     )?;
-    let devices = stmt.query_map([&principal.user_id], |row| {
+    let devices = stmt.query_map(params![principal.user_id, now_ms()], |row| {
         let id: String = row.get(0)?;
         let kind = DeviceKind::from_column(&row.get::<_, String>(2)?);
         let private_from_ms = kind.reads_from(row.get(3)?);

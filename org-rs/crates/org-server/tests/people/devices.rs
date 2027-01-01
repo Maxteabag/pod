@@ -146,9 +146,10 @@ async fn without_another_device_a_member_starts_fresh() {
     }
 }
 
-/// A phone that was lost a long time ago cannot approve anything any more.
+/// A phone that was lost a long time ago cannot approve anything any more, and is not listed as one
+/// that reads their messages.
 #[tokio::test]
-async fn a_device_whose_sign_in_ran_out_does_not_stand_in_the_way() {
+async fn a_device_whose_sign_in_ran_out_is_none_of_theirs_any_more() {
     let org = Org::memory();
     let carol = org.found("carol").await;
     let alice = org.join(&carol, "alice", json!({})).await;
@@ -158,6 +159,7 @@ async fn a_device_whose_sign_in_ran_out_does_not_stand_in_the_way() {
         alice.device
     ));
     org.post(FRESH, &new, json!({})).await.is(200);
+    assert_eq!(device(&org, &new, &alice.device).await, Value::Null);
 }
 
 #[tokio::test]
