@@ -52,6 +52,44 @@ pub(super) struct TurnAnchors {
     pub(super) joined_prompts: Vec<(Seq, i64)>,
 }
 
+/// Look up the actual question. A later handover or front-desk answer
+/// cannot make a question from an earlier privacy interval visible.
+pub(super) fn original_question(
+    log: &dyn AgentLog,
+    id: &str,
+    before: Seq,
+) -> Result<Option<(Seq, i64)>, ActorError> {
+    let Some(item) = log
+        .find(id)?
+        .filter(|item| item.seq < before && item.kind == kind::MESSAGE)
+    else {
+        return Ok(None);
+    };
+    let Some(Entry::Message(message)) =
+        Entry::from_item(&item).map_err(|why| corrupt(&item, why))?
+    else {
+        return Ok(None);
+    };
+    Ok(
+        (message.origin.is_users_words() && message.sender.is_none())
+            .then_some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms))),
+    )
+}
+
+fn source_position(
+    log: &dyn AgentLog,
+    item: &Item,
+    message: &clarp_kernel::conversation::Message,
+) -> Result<Option<(Seq, i64)>, ActorError> {
+    if message.origin.is_front_desk() {
+        return match clarp_kernel::front_desk::handed_over(&message.id) {
+            Some(id) => original_question(log, id, item.seq),
+            None => Ok(None),
+        };
+    }
+    Ok(Some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms))))
+}
+
 impl TurnAnchors {
     pub(super) fn of(&self, id: &str) -> Option<&Anchor> {
         self.anchors.iter().find(|anchor| anchor.id == id)
@@ -208,9 +246,10 @@ impl Walk {
                 if join.is_some_and(|(into, _)| into == turn)
                     && let Entry::Message(m) = &entry
                 {
+                    // An unresolved join cannot authorize its reply.
                     self.decided
                         .joined_prompts
-                        .push((item.seq, m.sent_at_ms.unwrap_or(item.ts_ms)));
+                        .push(source_position(log, item, m)?.unwrap_or_default());
                 }
                 let at = join.map_or(ReadAt::Steer, |(_, at)| at);
                 self.call = None;
@@ -228,7 +267,7 @@ impl Walk {
         if let Entry::Message(message) = &entry
             && self.decided.turn_id.is_none()
         {
-            self.decided.prompt = Some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms)));
+            self.decided.prompt = source_position(log, item, message)?;
             self.decided.turn_id =
                 Some(crate::shown_name(message.trace_id.as_deref(), &message.id));
         }

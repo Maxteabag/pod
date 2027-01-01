@@ -954,7 +954,7 @@ fn a_review_attributes_a_late_reply_to_the_original_prompt_even_on_another_page(
 }
 
 #[test]
-fn a_review_knows_when_a_steer_was_sent_and_keeps_standalone_replies() {
+fn a_review_knows_when_a_steer_was_sent_and_skips_unattributed_replies() {
     let mut recorder = open();
     let turn = start(&mut recorder);
     read_in(&mut recorder, turn, "u-more");
@@ -972,8 +972,8 @@ fn a_review_knows_when_a_steer_was_sent_and_keeps_standalone_replies() {
         row("late").joined_prompts,
         vec![row("u-more").prompt.unwrap()]
     );
-    assert_eq!(
-        row("desk").prompt,
-        Some((row("desk").revision, row("desk").ts_ms))
-    );
+    assert!(row("desk").prompt.is_none());
 }
+
+#[path = "review_boundaries_tests.rs"]
+mod review_boundaries_tests;

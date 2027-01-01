@@ -391,6 +391,44 @@ impl<'a> Reader<'a> {
         entry.map_or(Ok(true), |entry| self.allows(item, entry, which))
     }
 
+    fn review_answer(&mut self, row: &mut Versioned, seq: Seq) -> Result<(), ActorError> {
+        let Entry::Reply(reply) = &row.entry else {
+            return Ok(());
+        };
+        let turn = if reply.turn == 0 {
+            let Some(id) = clarp_kernel::front_desk::answers(&reply.id) else {
+                return Ok(());
+            };
+            if let Some((turn, revision)) =
+                id.strip_prefix("progress-").and_then(|v| v.split_once('-'))
+            {
+                let (Ok(turn), Ok(_)) = (turn.parse::<u64>(), revision.parse::<u64>()) else {
+                    return Ok(());
+                };
+                turn
+            } else {
+                let id = id.strip_prefix("failed-").unwrap_or(id);
+                row.prompt = super::anchors::original_question(self.log, id, seq)?
+                    .map(|(pos, at)| (pos * REVISION_STEP, at));
+                return Ok(());
+            }
+        } else {
+            reply.turn
+        };
+        let anchors = self.anchors(turn)?;
+        row.prompt = anchors
+            .prompt
+            .filter(|(pos, _)| *pos < seq)
+            .map(|(pos, at)| (pos * REVISION_STEP, at));
+        row.joined_prompts = anchors
+            .joined_prompts
+            .iter()
+            .filter(|(pos, _)| *pos <= seq)
+            .map(|(pos, at)| (pos * REVISION_STEP, *at))
+            .collect();
+        Ok(())
+    }
+
     /// The row this item is, as it is now.
     fn row(&mut self, item: &Item, entry: Entry, which: Which) -> Result<Versioned, ActorError> {
         let mut row = Versioned {
@@ -402,27 +440,7 @@ impl<'a> Reader<'a> {
                 Entry::Message(message) => {
                     row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
                 }
-                Entry::Reply(reply) => {
-                    let anchors = self.anchors(reply.turn)?;
-                    row.prompt = anchors.prompt.map(|(seq, at)| (seq * REVISION_STEP, at));
-                    row.joined_prompts = anchors
-                        .joined_prompts
-                        .iter()
-                        .filter(|(seq, _)| *seq <= item.seq)
-                        .map(|(seq, at)| (seq * REVISION_STEP, *at))
-                        .collect();
-                    // A front desk or native goal can speak without a prompt.
-                    // Do not grant this fallback to a replaced or missing turn.
-                    if row.prompt.is_none()
-                        && (reply.turn == 0
-                            || self
-                                .log
-                                .find(&format!("native-goal-{}", reply.turn))?
-                                .is_some_and(|item| item.kind == kind::NATIVE_GOAL_ATTEMPT))
-                    {
-                        row.prompt = Some((row.revision, item.ts_ms));
-                    }
-                }
+                Entry::Reply(_) => self.review_answer(&mut row, item.seq)?,
                 _ => {}
             }
         }
