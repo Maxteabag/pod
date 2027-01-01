@@ -38,23 +38,31 @@ Host tries available local models within speech policy. If those fail, the
 Janitor writes a waiting notice in its conversation and retries with backoff.
 A second provider's credentials never grant permission to send it the audio.
 
-## Long recordings and gaps
+## Whole recordings and repairs
 
-For personal Scribe v3 recordings, the Host decodes supported files with
-Symphonia. It looks for pauses and includes up to 540 ms of context on each
-side of the cut. Each interval owns words whose midpoint lies in it. Times
-are relative to the original recording, and speaker numbers from separate
-responses are kept distinct. The Host keeps each completed piece and
-plans requests once over the joined text. A restart can reuse completed
-pieces. Managed speech, other engines, dedicated long-form selections and
-formats the decoder cannot open keep the existing whole-file path.
+Send the original recording once. Scribe can process a saved recording for
+longer than 30 seconds, including before it returns the first byte. There
+is no fixed total deadline for these requests. A failed connection or a
+provider refusal still ends the attempt. Interactive dictation keeps its
+existing deadline.
 
-If speech is detected but a piece has no words, the Host hears it once more.
-For partial text the model compares the words with the acoustic evidence
-and the surrounding text. There is no minimum number of words. The Host
-records a retry before making it. When a gap remains, `unheard_ms` in the
-review contains the affected intervals as pairs of millisecond offsets.
-Show “Part of this recording couldn’t be heard” even when the text is empty.
+For personal Scribe recordings with provider times, the Host uses Symphonia
+to measure local speech activity without uploading pieces. The model reads
+the complete transcript and compares it with activity throughout the file.
+When it identifies a gap, only the affected interval is heard once more,
+with context on each side. A word belongs to the interval containing its
+midpoint. The Janitor sees the joined text before planning any handoff.
+When the service refuses the whole upload for size or time, the Host instead
+uses overlapping pieces cut at pauses. Managed speech, dedicated long-form
+selections and other engines keep their normal service routes.
+
+A completed whole response and each repair are saved before the next step.
+An interrupted whole upload without a receipt stops for the owner. The status
+is `transcription_interrupted`. Retrying through the owner route may incur
+a charge. An interrupted repair does not trigger another automatic purchase.
+On a persistent gap, `unheard_ms` contains pairs of millisecond offsets. A
+zero-width final range indicates an unknown end. Show “Part of this
+recording couldn’t be heard” even when the text is empty.
 
 ## Checking a local backup
 
@@ -108,7 +116,10 @@ Fetch `GET /recordings/{id}/review` on open and after
 `recording.review_updated`. Show the player and text only. Offer the original
 `raw` and corrected `mended` versions when available. `speaker_segments`
 contains pairs of anonymous number and text from the engine. Omit speaker
-labels when absent. A voice label does not establish identity.
+labels when absent. A voice label does not establish identity. Only the whole
+reply supplies speaker labels. In a labeled transcript, zero marks an
+unassigned repair. Render that text without a speaker heading. Never reuse
+the surrounding speaker or a number from the independent repair.
 
 Where an adapter provides word or segment times, `timed_segments` retains
 each `[start_seconds, end_seconds, text]` independently of speaker labels.

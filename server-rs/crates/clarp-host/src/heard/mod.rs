@@ -521,6 +521,7 @@ impl Ears {
         };
         let (engine, listen_for) = (chosen.engine, listen_for.to_string());
         let (audio, kind) = (clip.0.clone(), clip.1.to_string());
+        let mut captured = std::mem::take(observed);
         let said = tokio::task::spawn_blocking(move || {
             let clip = Clip {
                 audio: &audio,
@@ -531,7 +532,6 @@ impl Ears {
                 language: handed.as_deref(),
                 wait: WAITS,
             };
-            let mut captured = Observation::default();
             let result = engine.hear_observed(clip, asked, &mut captured);
             let mut selection = selection;
             if let Some(slot) = selection.as_mut()

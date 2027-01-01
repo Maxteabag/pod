@@ -20739,8 +20739,18 @@ fn speech_replies(
     status: &'static str,
     answers: Vec<&'static str>,
 ) -> (String, Arc<Mutex<Vec<String>>>) {
+    scripted_speech(
+        answers.into_iter().map(|body| (status, body)).collect(),
+        Duration::ZERO,
+    )
+}
+
+fn scripted_speech(
+    answers: Vec<(&'static str, &'static str)>,
+    delay: Duration,
+) -> (String, Arc<Mutex<Vec<String>>>) {
     let mut replies = answers.into_iter();
-    let mut answer = replies.next().unwrap();
+    let mut reply_pair = replies.next().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!(
         "http://{}/v1/speech-to-text",
@@ -20783,6 +20793,8 @@ fn speech_replies(
                 .lock()
                 .unwrap()
                 .push(String::from_utf8_lossy(&seen).to_string());
+            std::thread::sleep(delay);
+            let (status, answer) = reply_pair;
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
                  Connection: close\r\n\r\n{answer}",
@@ -20790,7 +20802,7 @@ fn speech_replies(
             );
             let _ = stream.write_all(reply.as_bytes());
             if let Some(next) = replies.next() {
-                answer = next;
+                reply_pair = next;
             }
         }
     });

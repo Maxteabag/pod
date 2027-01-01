@@ -109,7 +109,6 @@ impl Track {
             .flat_map(|x| x.to_le_bytes())
             .collect();
         send(Audio {
-            whole: self.offset == 0 && cut == self.activity.len(),
             window,
             bytes: clarp_speech::gemini_transcribe::wav_16k_mono(&pcm).into(),
         })

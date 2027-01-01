@@ -139,6 +139,8 @@ struct Request {
 #[derive(Serialize, Deserialize, Default)]
 struct Review {
     #[serde(default)]
+    source: Option<pieces::Source>,
+    #[serde(default)]
     pieces: Vec<pieces::Piece>,
     #[serde(default)]
     backup: Option<backup::Backup>,
@@ -192,7 +194,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         || (job.mended.is_some() && !job.announced)
     {
         Some(0)
-    } else if job.status == UNSUPPORTED {
+    } else if matches!(job.status.as_str(), UNSUPPORTED | pieces::UNKNOWN) {
         None
     } else if job.mended.is_none() || job.needs_recheck() {
         Some(job.retry_at_ms.unwrap_or(0))
@@ -393,7 +395,11 @@ async fn retry(
     require(&app, &who, &headers)?;
     store::access(&app, move |app, db| {
         let mut job = load(db, &id)?.ok_or_else(missing)?;
-        if job.retry_at_ms.take().is_none() {
+        if job.status == pieces::UNKNOWN && job.raw.is_none() {
+            // An explicit owner retry is the only way to repeat an upload
+            // whose result did not survive a restart.
+            job.source = None;
+        } else if job.retry_at_ms.take().is_none() {
             return Err(conflict(json!({"error":"not_waiting"})));
         }
         job.status = "queued".into();

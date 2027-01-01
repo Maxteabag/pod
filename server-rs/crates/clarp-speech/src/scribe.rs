@@ -117,6 +117,14 @@ fn heard(answer: &Value) -> Result<Heard, Deaf> {
     Ok(Heard::text(text, ends.unwrap_or(0.0)))
 }
 
+fn failed(observed: &mut Observation, error: ureq::Error) -> Deaf {
+    observed.retry_smaller |= matches!(
+        &error,
+        ureq::Error::Timeout(_) | ureq::Error::BodyExceedsLimit(_)
+    ) || matches!(&error, ureq::Error::Io(e) if e.kind()==std::io::ErrorKind::TimedOut);
+    Deaf::Failed(format!("ElevenLabs request failed: {error}"))
+}
+
 impl Listener for Scribe {
     fn hear_observed(
         &self,
@@ -156,9 +164,13 @@ impl Listener for Scribe {
             .send_http(|| request.send(&body[..]))
             // How it failed, and nothing of what was sent: the error of a transport can
             // name the address, never the key or the clip.
-            .map_err(|error| Deaf::Failed(format!("ElevenLabs request failed: {error}")))?;
+            .map_err(|error| failed(observed, error))?;
         let status = response.status().as_u16();
-        let said = response.body_mut().read_to_string().unwrap_or_default();
+        observed.retry_smaller = matches!(status, 408 | 413 | 504);
+        let said = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| failed(observed, error))?;
         if !(200..300).contains(&status) {
             return Err(Deaf::Failed(refused(status, &said)));
         }

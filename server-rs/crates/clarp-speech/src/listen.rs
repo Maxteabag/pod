@@ -77,6 +77,10 @@ pub enum Deaf {
 /// whether it got any of the recording are independent facts.
 #[derive(Default)]
 pub struct Observation {
+    /// Batch transcription can wait silently for the entire recording to be processed.
+    pub saved_recording: bool,
+    /// The provider refused this batch for its size or duration.
+    pub retry_smaller: bool,
     pub handed: Option<String>,
     /// Anonymous labels returned by the selected adapter. Never a speaker identity.
     pub speaker_segments: Vec<(usize, String)>,

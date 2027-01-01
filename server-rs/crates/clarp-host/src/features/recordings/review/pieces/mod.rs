@@ -1,5 +1,5 @@
 //! A saved recording gets one request plan, regardless of how many audio
-//! uploads it took. The overlap is context, not a second set of words.
+//! uploads it took. A whole reply is authoritative outside verified repairs.
 use super::*;
 use crate::heard::JanitorTranscript;
 use bytes::Bytes;
@@ -26,7 +26,6 @@ impl Window {
 }
 
 struct Audio {
-    whole: bool,
     window: Window,
     bytes: Bytes,
 }
@@ -45,6 +44,50 @@ pub(super) struct Piece {
 }
 
 impl Piece {
+    /// The interval is in the original recording's time base. Keep original
+    /// speaker numbers when projecting its words onto local analysis windows.
+    fn project(window: Window, whole: &JanitorTranscript) -> Self {
+        let offset = window.offset;
+        let mut part = Self {
+            window: Window {
+                offset: 0,
+                ..window
+            },
+            raw: whole.raw.clone(),
+            engine: whole.engine.clone(),
+            speakers: whole.speakers.clone(),
+            times: whole.times.clone(),
+            ..Self::default()
+        }
+        .trimmed();
+        part.window.offset = offset;
+        part
+    }
+
+    fn reserved(window: Window) -> Self {
+        Self {
+            window,
+            unheard: true,
+            repeated: true,
+            ..Self::default()
+        }
+    }
+
+    /// A fresh response's label is local to that response. There is no
+    /// identity evidence connecting it to a voice in the original recording.
+    fn replacement(window: Window, answer: JanitorTranscript, repeated: bool) -> Self {
+        Self {
+            window,
+            engine: answer.engine,
+            backup_for: answer.backup_for,
+            times: answer.times,
+            raw: answer.raw,
+            repeated,
+            ..Self::default()
+        }
+        .trimmed()
+    }
+
     fn trimmed(mut self) -> Self {
         if self.times.is_empty() {
             return self;
@@ -128,20 +171,23 @@ fn join(parts: &[Piece]) -> JanitorTranscript {
     let mut raw = String::new();
     let mut speakers = Vec::new();
     let mut times = Vec::new();
-    let mut next = 0;
+    let labeled = parts.iter().any(|p| !p.speakers.is_empty());
     for part in parts {
         if !raw.is_empty() && !part.raw.is_empty() {
             raw.push('\n');
         }
         raw.push_str(&part.raw);
         times.extend(part.times.iter().cloned());
-        // Anonymous numbers are local to one provider response.
-        speakers.extend(part.speakers.iter().map(|(n, t)| (n + next, t.clone())));
-        next += part.speakers.iter().map(|(n, _)| *n).max().unwrap_or(0);
+        if labeled && part.speakers.is_empty() && !part.raw.is_empty() {
+            speakers.push((0, part.raw.clone()));
+        } else {
+            speakers.extend(part.speakers.iter().cloned());
+        }
     }
     let source = parts
         .iter()
         .find(|p| p.backup_for.is_some())
+        .or_else(|| parts.iter().find(|p| !p.engine.is_empty()))
         .unwrap_or(&parts[0]);
     JanitorTranscript {
         raw,
@@ -152,10 +198,32 @@ fn join(parts: &[Piece]) -> JanitorTranscript {
     }
 }
 
-async fn checkpoint(app: &App, job: &Review, index: usize) -> Result<(), &'static str> {
+pub(super) const UNKNOWN: &str = "transcription_interrupted";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Source {
+    Started,
+    Complete(JanitorTranscript),
+    Split,
+}
+
+impl Source {
+    fn needs_upload(&self, verify: bool) -> bool {
+        matches!(self,Self::Complete(heard) if verify && heard.backup_for.is_some())
+    }
+}
+
+async fn checkpoint(app: &App, job: &Review, index: Option<usize>) -> Result<(), &'static str> {
     let id = job.id.clone();
-    let path = format!("$.pieces[{index}]");
-    let data = serde_json::to_string(&job.pieces[index]).map_err(|_| "recording_storage")?;
+    let (path, data) = match index {
+        Some(i) => (
+            format!("$.pieces[{i}]"),
+            serde_json::to_string(&job.pieces[i]),
+        ),
+        None => ("$.source".to_string(), serde_json::to_string(&job.source)),
+    };
+    let data = data.map_err(|_| "recording_storage")?;
     let updated = store::access(app, move |_, db| {
         Ok(db.execute(
             "UPDATE recording_reviews SET body=json_set(body,?,json(?)) WHERE id=?",
@@ -170,118 +238,187 @@ async fn checkpoint(app: &App, job: &Review, index: usize) -> Result<(), &'stati
     Ok(())
 }
 
-/// Decode with backpressure. Each completed response is committed separately.
-/// A restart can decode the source again without buying its transcript twice.
+/// Record the reservation before network I/O and the receipt before analysis.
+/// An interrupted, unacknowledged upload requires an explicit owner retry.
+async fn original(
+    app: &App,
+    job: &mut Review,
+    bytes: &Bytes,
+    kind: &str,
+    verify: bool,
+    can_split: bool,
+) -> Result<(), &'static str> {
+    // Resume a previously committed piece plan without submitting the whole file.
+    if job.source.is_none() && !job.pieces.is_empty() {
+        job.source = Some(Source::Split);
+    }
+    if matches!(job.source, Some(Source::Started)) {
+        return Err(UNKNOWN);
+    }
+    if job.source.as_ref().is_some_and(|s| !s.needs_upload(verify)) {
+        return Ok(());
+    }
+    let previous = job.source.replace(Source::Started);
+    checkpoint(app, job, None).await?;
+    job.source = match crate::heard::transcribe_for_janitor(
+        app,
+        identity(),
+        bytes.clone(),
+        kind,
+        verify,
+        can_split,
+    )
+    .await
+    {
+        Ok(heard) => Some(Source::Complete(heard)),
+        Err("retry_smaller") if can_split => Some(Source::Split),
+        Err(error) => {
+            job.source = previous;
+            return Err(error);
+        }
+    };
+    checkpoint(app, job, None).await
+}
+
+/// Only an interval requested by the reader, a provisional local interval
+/// awaiting verification, or an unprocessed part of a rejected upload crosses
+/// the network. Split responses never acquire the whole recording's labels.
+async fn request(
+    app: &App,
+    job: &mut Review,
+    index: usize,
+    audio: Audio,
+    verify: bool,
+) -> Result<(), &'static str> {
+    let inserted = index == job.pieces.len();
+    if inserted {
+        job.pieces.push(Piece::reserved(audio.window.clone()));
+    }
+    loop {
+        let previous = &mut job.pieces[index];
+        let retry = previous.retry;
+        if !settings(app).is_some_and(|s| s.enabled)
+            || !crate::heard::split_for_janitor(app, identity())
+        {
+            if inserted && !retry {
+                job.pieces.pop();
+            }
+            return Err("speech_settings_changed");
+        }
+        let was_backup = previous.backup_for.take();
+        let was_unheard = previous.unheard;
+        let was_repeated = previous.repeated;
+        previous.retry = false;
+        previous.unheard = true;
+        previous.repeated = true;
+        checkpoint(app, job, Some(index)).await?;
+        let answer = match crate::heard::transcribe_for_janitor(
+            app,
+            identity(),
+            audio.bytes.clone(),
+            "audio/wav",
+            verify || retry,
+            false,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(_) if retry => return Ok(()),
+            Err(error) => {
+                if inserted {
+                    job.pieces.pop();
+                } else {
+                    let previous = &mut job.pieces[index];
+                    previous.backup_for = was_backup;
+                    previous.repeated = was_repeated;
+                    previous.unheard = was_unheard;
+                }
+                return Err(error);
+            }
+        };
+        let mut part = Piece::replacement(audio.window.clone(), answer, retry);
+        let empty = part.raw.trim().is_empty() && !part.window.speech.is_empty();
+        if retry && empty {
+            return Ok(());
+        }
+        part.retry = empty && part.backup_for.is_none();
+        part.unheard = empty && !part.retry;
+        job.pieces[index] = part;
+        checkpoint(app, job, Some(index)).await?;
+        if !job.pieces[index].retry {
+            return Ok(());
+        }
+    }
+}
+
+/// A successful whole hearing is analyzed locally. Its text and voices remain
+/// unchanged unless the model identifies an interval needing another hearing.
 pub(super) async fn hear(
     app: &App,
     job: &mut Review,
     bytes: Bytes,
     kind: &str,
     verify: bool,
+    duration_ms: u64,
 ) -> Result<JanitorTranscript, &'static str> {
-    let direct =
-        || crate::heard::transcribe_for_janitor(app, identity(), bytes.clone(), kind, verify);
-    if !crate::heard::split_for_janitor(app, identity()) {
-        let result = direct().await?;
-        job.pieces.clear();
-        return Ok(result);
+    let can_split = crate::heard::split_for_janitor(app, identity());
+    original(app, job, &bytes, kind, verify, can_split).await?;
+    let whole = match &job.source {
+        Some(Source::Complete(answer)) => Some(answer.clone()),
+        Some(Source::Split) => None,
+        _ => return Err(UNKNOWN),
+    };
+    if let Some(answer) = &whole
+        && (!can_split
+            || answer.backup_for.is_some()
+            || (answer.times.is_empty() && !answer.raw.is_empty()))
+    {
+        return Ok(answer.clone());
     }
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-    let encoded = bytes.clone();
     let decoder = tokio::task::spawn_blocking(move || {
-        audio::decode(encoded, |item| tx.blocking_send(item).is_ok())
+        audio::decode(bytes, |item| tx.blocking_send(item).is_ok())
     });
-    let mut n = 0;
+    let mut count = 0;
     while let Some(audio) = rx.recv().await {
-        let i = n;
-        n += 1;
-        let old = job.pieces.get(i);
-        if let Some(part) = old {
+        let i = count;
+        count += 1;
+        if let Some(part) = job.pieces.get(i) {
             if part.window.from != audio.window.from || part.window.to != audio.window.to {
                 return Err("changed_audio");
             }
             if !(part.retry || verify && part.backup_for.is_some()) {
                 continue;
             }
+        } else if let Some(original) = &whole {
+            job.pieces.push(Piece::project(audio.window, original));
+            continue;
         }
-        loop {
-            if !settings(app).is_some_and(|p| p.enabled)
-                || !crate::heard::split_for_janitor(app, identity())
-            {
-                return Err("speech_settings_changed");
-            }
-            let repeated = job.pieces.get(i).is_some_and(|p| p.retry);
-            if repeated {
-                // Keep the original words and a visible gap until the new
-                // hearing commits. A crash cannot buy another quality retry.
-                let prior = &mut job.pieces[i];
-                prior.retry = false;
-                prior.repeated = true;
-                prior.unheard = true;
-                checkpoint(app, job, i).await?;
-            } else {
-                let id = job.id.clone();
-                let present = store::access(app, move |_, db| {
-                    Ok(db.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM recording_reviews WHERE id=?)",
-                        [id],
-                        |row| row.get::<_, bool>(0),
-                    )?)
-                })
-                .await
-                .map_err(|_| "recording_storage")?;
-                if !present {
-                    return Err("recording_removed");
-                }
-            }
-            let (payload, mime) = if audio.whole {
-                (bytes.clone(), kind)
-            } else {
-                (audio.bytes.clone(), "audio/wav")
-            };
-            let answer =
-                match crate::heard::transcribe_for_janitor(app, identity(), payload, mime, verify)
-                    .await
-                {
-                    Ok(value) => value,
-                    Err(_) if repeated => break,
-                    Err(error) => return Err(error),
-                };
-            let mut part = Piece {
-                window: audio.window.clone(),
-                engine: answer.engine,
-                backup_for: answer.backup_for,
-                times: answer.times,
-                speakers: answer.speakers,
-                raw: answer.raw,
-                repeated,
-                ..Default::default()
-            }
-            .trimmed();
-            let empty = part.raw.trim().is_empty() && !part.window.speech.is_empty();
-            if repeated && empty {
-                // A second, empty result cannot replace useful partial text.
-                break;
-            }
-            part.retry = empty && part.backup_for.is_none();
-            part.unheard = empty && !part.retry;
-            if i == job.pieces.len() {
-                job.pieces.push(part);
-            } else {
-                job.pieces[i] = part;
-            }
-            checkpoint(app, job, i).await?;
-            if !job.pieces[i].retry {
-                break;
-            }
-        }
+        request(app, job, i, audio, verify).await?;
     }
     let complete = decoder.await.ok().flatten().is_some();
-    if n == 0 && job.pieces.is_empty() {
-        return direct().await;
+    if !complete || count == 0 || count != job.pieces.len() {
+        if let Some(original) = whole {
+            job.pieces.clear();
+            return Ok(original);
+        }
+        // The whole request was refused and the decoder could not
+        // finish. Keep the completed prefix and make the gap explicit.
+        // A zero-width final interval denotes an unknown end.
+        if count == job.pieces.len() {
+            let from = job.pieces.last().map_or(0, |p| p.window.to);
+            job.pieces.push(Piece::reserved(Window {
+                from,
+                to: duration_ms.max(from),
+                offset: from,
+                speech: Vec::new(),
+            }));
+        }
     }
-    if n != job.pieces.len() || !complete {
-        return Err("incomplete_decode");
+    if let Some(answer) = whole
+        && !job.pieces.iter().any(|p| p.repeated && !p.unheard)
+    {
+        return Ok(answer);
     }
     Ok(join(&job.pieces))
 }

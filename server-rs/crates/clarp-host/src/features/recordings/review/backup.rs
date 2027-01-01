@@ -10,6 +10,7 @@ pub(super) enum Phase {
     Checked,
     Missing,
     Unsupported,
+    Interrupted,
 }
 
 #[derive(Serialize, Deserialize)]

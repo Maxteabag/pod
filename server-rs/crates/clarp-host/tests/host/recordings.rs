@@ -1813,7 +1813,6 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
 #[test]
 fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_is_unavailable() {
     let place = Place::new("review-speakers");
-    // Scribe v2 retains the single-upload path.
     // A real forty-minute M4A with tones only at either end. The provider is
     // a stand-in, so this tests transport and evidence retention, not accuracy.
     let file = place.root.join("long.m4a");
@@ -1845,7 +1844,7 @@ fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_i
     );
     let host = place.start_in(
         OWNER,
-        &["--transcription-engine", "elevenlabs:scribe_v2"],
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
         &[
             ("ELEVEN_API_KEY", "fixture"),
             ("CLARP_SCRIBE_ENDPOINT", &url),
@@ -2408,8 +2407,31 @@ fn recording_review_without_a_compatible_engine_wakes_on_changed_languages() {
 }
 
 #[test]
-fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_repeated() {
-    let place = Place::new("recording-pause");
+fn recording_review_waits_for_a_late_batch_response_without_resending() {
+    let place = Place::new("late-recording");
+    let (url, requests) = scripted_speech(
+        vec![("200 OK", r#"{"text":"Arrived.","words":[]}"#)],
+        Duration::from_secs(31),
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let path = save_for_review(&host, "slow", false);
+    wait_within(
+        "reply after a 31 second silent wait",
+        Duration::from_secs(60),
+        || host.get(&path)["raw"] == "Arrived.",
+    );
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+fn seam_fixture() -> Vec<u8> {
     let pcm: Vec<_> = (0..(36 * 16_000))
         .flat_map(|i| {
             let amp = if (18 * 16_000..20 * 16_000).contains(&i) {
@@ -2422,12 +2444,68 @@ fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_rep
             amp.to_le_bytes()
         })
         .collect();
-    let wav = clarp_speech::gemini_transcribe::wav_16k_mono(&pcm);
+    clarp_speech::gemini_transcribe::wav_16k_mono(&pcm)
+}
+
+#[test]
+fn recording_review_splits_only_on_size_or_provider_timeout_and_keeps_piece_speakers_separate() {
+    for rejection in ["413 Payload Too Large", "504 Gateway Timeout"] {
+        let place = Place::new("recording-rejected");
+        let (url, requests) = scripted_speech(
+            vec![
+                (rejection, r#"{"error":"retry smaller"}"#),
+                (
+                    "200 OK",
+                    r#"{"text":"Scout, find","words":[{"speaker_id":"a","text":"Scout,","start":16.5,"end":16.8},{"speaker_id":"a","text":"find","start":17.0,"end":17.3}]}"#,
+                ),
+                (
+                    "200 OK",
+                    r#"{"text":"a map.","words":[{"speaker_id":"a","text":"a","start":2.0,"end":2.1},{"speaker_id":"a","text":"map.","start":2.2,"end":2.5}]}"#,
+                ),
+            ],
+            Duration::ZERO,
+        );
+        let host = place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &url),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        );
+        let wave = seam_fixture();
+        let saved = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/recordings",
+            &[("Content-Type", "audio/wav")],
+            &wave,
+        );
+        let row: Value = serde_json::from_slice(&saved.body).unwrap();
+        let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
+        wait_for("joined pieces after whole-file refusal", || {
+            host.get(&path)["status"] == "waiting_model"
+        });
+        let review = host.get(&path);
+        assert_eq!(review["raw"], "Scout, find\na map.");
+        assert_eq!(review["speaker_segments"], json!([]));
+        let uploads = requests.lock().unwrap();
+        assert_eq!(uploads.len(), 3);
+        assert!(uploads[0].contains(String::from_utf8_lossy(&wave).as_ref()));
+    }
+}
+
+#[test]
+fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_repeated() {
+    let place = Place::new("recording-pause");
+    let wav = seam_fixture();
     let (url, requests) = speech_replies(
         "200 OK",
         vec![
-            r#"{"text":"Scout, find","words":[{"text":"Scout,","start":16.5,"end":16.8},{"text":"find","start":17.0,"end":17.3}]}"#,
-            r#"{"text":"a map.","words":[{"text":"a","start":2.0,"end":2.1},{"text":"map.","start":2.2,"end":2.5}]}"#,
+            r#"{"text":"Scout, find a map.","words":[{"speaker_id":"first","text":"Scout,","start":16.5,"end":16.8},{"speaker_id":"first","text":"find","start":17.0,"end":17.3},{"speaker_id":"second","text":"a","start":20.5,"end":20.6},{"speaker_id":"second","text":"map.","start":20.7,"end":21.0}]}"#,
+            r#"{"text":"a map.","words":[{"speaker_id":"first","text":"a","start":2.0,"end":2.1},{"speaker_id":"first","text":"map.","start":2.2,"end":2.5}]}"#,
         ],
     );
     let model = place.root.join("codex");
@@ -2436,7 +2514,12 @@ fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_rep
         r#"#!/usr/bin/env python3
 import json,sys
 clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
-assert clip["raw"]=="Scout, find\na map.",clip["raw"]
+assert clip["raw"].split()==["Scout,","find","a","map."],clip["raw"]
+assert clip["speaker_segments"][0]==[1,"Scout,"]
+if clip["pieces"][1]["repeated"]:
+    assert clip["speaker_segments"]==[[1,"Scout,"],[1,"find"],[0,"a map."]]
+else:
+    assert clip["speaker_segments"][2]==[2,"a"]
 assert len(clip["pieces"])==2
 assert not clip["pieces"][0]["repeated"]
 row=dict(agent_id=clip["agents"][0]["agent_id"],text="Find a map.",excerpt=clip["raw"],clear=True,owner_certain=True,requires_approval=False)
@@ -2487,7 +2570,12 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     assert_eq!(review["mended"], "Scout, find a map.");
     assert_eq!(review["unheard_ms"].as_array().unwrap().len(), 1);
     let received = requests.lock().unwrap();
-    assert_eq!(received.len(), 3);
+    assert_eq!(
+        review["speaker_segments"],
+        json!([[1, "Scout,"], [1, "find"], [0, "a map."]])
+    );
+    assert_eq!(received.len(), 2);
+    assert!(received[0].contains(String::from_utf8_lossy(&wav).as_ref()));
     let payload = |idx: usize| {
         received[idx]
             .split_once("RIFF")
@@ -2498,6 +2586,52 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             .unwrap()
     };
     assert_ne!(payload(0), payload(1));
-    assert_eq!(payload(1), payload(2));
+    assert!(payload(1).len() < payload(0).len());
     assert_eq!(host.get(&queue)["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn recording_review_restart_reuses_a_whole_receipt_and_does_not_repay_an_unconfirmed_upload() {
+    let place = Place::new("review-receipts");
+    let (endpoint, calls) = scribe_stand_in(r#"{"text":"Kept.","words":[]}"#);
+    let start = || {
+        place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &endpoint),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        )
+    };
+    let host = start();
+    let kept = save_for_review(&host, "receipt", false);
+    wait_for("durable transcript before the reader", || {
+        host.get(&kept)["status"] == "waiting_model"
+    });
+    let uncertain = save_for_review(&host, "interrupted", true);
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    let known = kept.split('/').nth(2).unwrap();
+    let unknown = uncertain.split('/').nth(2).unwrap();
+    // Simulate a crash immediately after capturing the response, and a
+    // different one immediately before the response was committed.
+    db.execute(
+        "UPDATE recording_reviews SET due=0,body=json_set(body,'$.raw',null,'$.status','queued',
+        '$.retry_at_ms',null,'$.waiting_notice',json('false')) WHERE id=?",
+        [known],
+    )
+    .unwrap();
+    db.execute("INSERT INTO recording_reviews(id,due,body) SELECT ?,0,json_set(body,'$.id',?,'$.source','started') FROM recording_reviews WHERE id=?",[unknown,unknown,known]).unwrap();
+    drop(db);
+    let host = start();
+    wait_for("receipt recovered without another upload", || {
+        host.get(&kept)["raw"] == "Kept."
+    });
+    wait_for("unknown charge left for the owner", || {
+        host.get(&uncertain)["status"] == "transcription_interrupted"
+    });
+    assert!(host.get(&uncertain)["retry_at_ms"].is_null());
+    assert_eq!(calls.lock().unwrap().len(), 1);
 }

@@ -77,3 +77,64 @@ fn pause_windows_are_contiguous_and_the_last_frame_survives() {
     assert!(windows[1].offset < windows[1].from);
     assert_eq!(windows[1].to, 43_020);
 }
+
+#[test]
+fn one_repair_cannot_reassign_the_whole_recordings_speakers() {
+    let complete = JanitorTranscript {
+        raw: "One. Gap. Three.".into(),
+        engine: "elevenlabs:scribe_v3".into(),
+        backup_for: None,
+        speakers: vec![(1, "One.".into()), (2, "Gap.".into()), (1, "Three.".into())],
+        times: vec![
+            (1., 2., "One.".into()),
+            (11., 12., "Gap.".into()),
+            (21., 22., "Three.".into()),
+        ],
+    };
+    let mut pieces: Vec<_> = (0..3)
+        .map(|i| {
+            Piece::project(
+                Window {
+                    from: i * 10000,
+                    to: (i + 1) * 10000,
+                    offset: (i * 10000).saturating_sub(500),
+                    ..Default::default()
+                },
+                &complete,
+            )
+        })
+        .collect();
+    assert_eq!(join(&pieces).speakers, complete.speakers);
+    let repair = JanitorTranscript {
+        raw: "Two.".into(),
+        engine: complete.engine.clone(),
+        backup_for: None,
+        speakers: vec![(1, "Two.".into())],
+        times: vec![(1.5, 2.5, "Two.".into())],
+    };
+    pieces[1] = Piece::replacement(pieces[1].window.clone(), repair, true);
+    let checked = join(&pieces);
+    assert_eq!(checked.raw, "One.\nTwo.\nThree.");
+    assert_eq!(checked.times[1], (11., 12., "Two.".into()));
+    assert_eq!(
+        checked.speakers,
+        vec![
+            (1, "One.".to_string()),
+            (0, "Two.".to_string()),
+            (1, "Three.".to_string())
+        ]
+    );
+}
+
+#[test]
+fn interrupted_whole_and_fragment_submissions_are_not_automatically_reissued() {
+    let reserved = Source::Started;
+    assert!(!reserved.needs_upload(false));
+    assert!(!reserved.needs_upload(true));
+    let split = Source::Split;
+    assert!(!split.needs_upload(false));
+    let fragment = Piece::reserved(Window::default());
+    assert!(fragment.unheard && fragment.repeated && !fragment.retry);
+    let mut rows = vec![fragment];
+    assert!(!check(&mut rows, &[0]).unwrap_or(true));
+}

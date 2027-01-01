@@ -349,7 +349,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             recorded_for,
             &requested,
             Some(&trace),
-            false,
+            None,
             (&audio, &content_type),
         )
         .await
@@ -508,6 +508,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     Ok(answer)
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct JanitorTranscript {
     pub engine: String,
     pub raw: String,
@@ -515,6 +516,12 @@ pub(crate) struct JanitorTranscript {
     pub times: Vec<(f64, f64, String)>,
     /// The first permitted engine, when a later local engine heard this clip.
     pub backup_for: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct Saved {
+    primary_only: bool,
+    allow_split: bool,
 }
 
 struct SessionResult {
@@ -534,7 +541,7 @@ async fn hear_session(
     member: Option<&Arc<crate::fleet::Member>>,
     requested: &str,
     trace: Option<&str>,
-    primary_only: bool,
+    saved: Option<Saved>,
     clip: (&axum::body::Bytes, &str),
 ) -> Result<(SessionResult, i64), Told> {
     let ears = &app.ears;
@@ -547,7 +554,7 @@ async fn hear_session(
         ""
     };
     let mut plan = ears.order(requested, &own, directory, long);
-    if primary_only {
+    if saved.is_some_and(|s| s.primary_only) {
         // A second hearing may use only the owner's current choice. Running
         // the same backup again cannot independently verify its own words.
         plan.order.fallbacks.clear();
@@ -589,7 +596,7 @@ async fn hear_session(
     let result = hear_chat(
         app,
         ears,
-        (&plan, local_only, janitor),
+        (&plan, local_only, janitor, saved),
         session,
         &language,
         audit["payload"].as_str().unwrap_or(""),
@@ -600,7 +607,7 @@ async fn hear_session(
 }
 
 /// Preserve the original service selection for managed, local-only and
-/// dedicated long-form routes. Only Scribe v3 was measured on pause cuts.
+/// dedicated long-form routes. Both Scribe adapters share the batch transport.
 pub(crate) fn split_for_janitor(app: &App, agent_id: &str) -> bool {
     let directory = app.fleet.directory();
     let Some(member) = directory
@@ -625,7 +632,14 @@ pub(crate) fn split_for_janitor(app: &App, agent_id: &str) -> bool {
     {
         return false;
     }
-    app.ears.order("", &own, &directory, "").order.model == "elevenlabs:scribe_v3"
+    matches!(
+        app.ears
+            .order("", &own, &directory, "")
+            .order
+            .model
+            .as_str(),
+        SCRIBE | SCRIBE_V3
+    )
 }
 
 /// A stored file already belongs to a specific Janitor. It has no request
@@ -636,6 +650,7 @@ pub(crate) async fn transcribe_for_janitor(
     audio: axum::body::Bytes,
     kind: &str,
     primary_only: bool,
+    allow_split: bool,
 ) -> Result<JanitorTranscript, &'static str> {
     let directory = app.fleet.directory();
     let member = directory
@@ -667,7 +682,10 @@ pub(crate) async fn transcribe_for_janitor(
         Some(member),
         "",
         None,
-        primary_only,
+        Some(Saved {
+            primary_only,
+            allow_split,
+        }),
         (&audio, kind),
     )
     .await
@@ -675,6 +693,8 @@ pub(crate) async fn transcribe_for_janitor(
         if status == StatusCode::UNPROCESSABLE_ENTITY && body["error"] == language_set::UNSUPPORTED
         {
             language_set::UNSUPPORTED
+        } else if status == StatusCode::PAYLOAD_TOO_LARGE && body["error"] == "retry_smaller" {
+            "retry_smaller"
         } else {
             "speech_unavailable"
         }
@@ -693,7 +713,7 @@ pub(crate) async fn transcribe_for_janitor(
 async fn hear_chat(
     app: &App,
     ears: &Arc<Ears>,
-    (plan, local_only, janitor): (&ChatPlan, bool, bool),
+    (plan, local_only, janitor, saved): (&ChatPlan, bool, bool, Option<Saved>),
     session: &str,
     language: &str,
     listen_for: &str,
@@ -718,8 +738,20 @@ async fn hear_chat(
     let mut attempted = Vec::new();
     let mut language_refusal = None;
     while let Some((model, has_fallback)) = order.attempt() {
-        let (result, observed) =
-            chat_attempt(app, ears, model, language, listen_for, clip, has_fallback).await;
+        let (result, observed) = chat_attempt(
+            app,
+            ears,
+            model,
+            language,
+            listen_for,
+            clip,
+            (has_fallback, janitor || saved.is_some()),
+        )
+        .await;
+        if observed.retry_smaller && saved.is_some_and(|s| s.allow_split) {
+            // Try smaller pieces on the chosen service before using a backup.
+            return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "retry_smaller"));
+        }
         let error = match result {
             Ok(said) => {
                 let engine = if model.is_empty() {
@@ -813,7 +845,7 @@ async fn chat_attempt(
     language: &str,
     listen_for: &str,
     clip: (&axum::body::Bytes, &str),
-    more: bool,
+    (more, saved): (bool, bool),
 ) -> (Result<Heard, AttemptError>, Observation) {
     let started = app
         .capture
@@ -821,6 +853,7 @@ async fn chat_attempt(
         .allows("transcript")
         .then(std::time::Instant::now);
     let mut observed = Observation::default();
+    observed.saved_recording = saved;
     let result = ears
         .try_hearing(model, language, listen_for, clip, &mut observed, more)
         .await;
@@ -880,8 +913,16 @@ async fn hear_language_set(
     let rejected = language_set::identity(plan.from, plan.own);
     match language_set::fallback(rejected, selected, plan.attempted, own, &codes) {
         language_set::Fallback::Hosted(target) => {
-            let (result, observed) =
-                chat_attempt(app, ears, target, language, listen_for, clip, false).await;
+            let (result, observed) = chat_attempt(
+                app,
+                ears,
+                target,
+                language,
+                listen_for,
+                clip,
+                (false, false),
+            )
+            .await;
             let heard = result.map_err(AttemptError::told)?;
             Ok((
                 heard,
@@ -894,8 +935,16 @@ async fn hear_language_set(
         }
         language_set::Fallback::Own(mut reasons) => {
             let target = "server-default";
-            let (result, _) =
-                chat_attempt(app, ears, target, language, listen_for, clip, false).await;
+            let (result, _) = chat_attempt(
+                app,
+                ears,
+                target,
+                language,
+                listen_for,
+                clip,
+                (false, false),
+            )
+            .await;
             match result.map_err(AttemptError::told) {
                 Ok(heard) => Ok((heard, Some(language_set::receipt(plan.from, target, None)))),
                 Err((status, body))
