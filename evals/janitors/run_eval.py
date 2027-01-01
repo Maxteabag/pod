@@ -16,7 +16,7 @@ from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parent
 JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions", "vocabulary_curator",
-            "attention_arbiter", "live_agent")
+            "attention_arbiter", "live_agent", "after_recording")
 FINISHED = ("done", "verified_done", "closed")
 SHIP_GATE_ACCURACY = 0.95
 
