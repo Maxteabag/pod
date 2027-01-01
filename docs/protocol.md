@@ -4556,9 +4556,10 @@ at this computer themselves reads what an app shows them.
 
 A notification of it goes through the service of a phone's maker. The push, and the
 `user-notification` event beside it, name people without the address they were let in with, and say
-"a colleague" of somebody whose name another one there has too. What tells the owner of the card in
-words of its own is given the same, with what stands beside the question: the voice in a call, the
-janitors, the Decision Catcher and Second Thought.
+"a colleague" of somebody whose name another one there has too. Where that is less than the card says
+it offers no answers (no `options`, an empty `response_type`), and a tap opens the card. What tells
+the owner of the card in words of its own is given the same as the notification, with what stands
+beside the question: the voice in a call, the janitors, the Decision Catcher and Second Thought.
 
 The agent that asked is told of the answer with the ids instead, which its commands need. In the
 list of chats (`last_message` and `last_message_preview`) the answer stands beside the card's
