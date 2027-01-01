@@ -100,6 +100,35 @@ async fn only_an_app_that_reads_the_messages_decides() {
     assert_eq!(settings["new_devices"], "ask");
 }
 
+/// Their address may be somebody else's by the time that it is let in again.
+#[tokio::test]
+async fn whoever_leaves_leaves_nothing_open_for_the_next() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let bob = org.join(&carol, "bob", json!({})).await;
+    let open =
+        json!({"new_devices":"open","agents_read_chats":"all","agents_may":{"write":"always"}});
+    decide(&org, &alice, open).await.is(200);
+    let with_bob = json!({"user_id":bob.id});
+    let chat = org.post("/v1/dms", &alice, with_bob.clone()).await.is(201);
+    let path = format!("/v1/rooms/{}/settings", text(&chat["room_id"]));
+    let set = json!({"transcribe":"always","calls":"silent","notify":"none","muted_until":1});
+    org.ask("PATCH", &path, &alice).json(set).await.is(200);
+    org.offboard(&carol, &alice).await;
+    let path = format!("/v1/users/{}", alice.id);
+    let back = json!({"active":true});
+    org.ask("PATCH", &path, &carol).json(back).await.is(200);
+    let new = org.again(&carol, "alice", "alice tablet", "app").await;
+    assert_eq!(new.id, alice.id);
+    assert_eq!(devices::opens_from(&org, &new), Value::Null);
+    let settings = &org.get(ME, &new).await["settings"];
+    assert_eq!(settings, &org.get(ME, &bob).await["settings"]);
+    org.post(FRESH, &new, json!({})).await.is(200);
+    let again = org.post("/v1/dms", &new, with_bob).await.is(200);
+    assert_eq!(again["settings"], chat["settings"]);
+}
+
 /// The next that is told to somebody of their own settings and devices, or the change to another
 /// member that the test ends with.
 async fn told(events: &mut Events) -> String {

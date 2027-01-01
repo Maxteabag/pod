@@ -350,7 +350,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Settings
 
-What a member decides for themselves. Nobody else does, and no administrator is told of it.
+What a member decides for themselves. Nobody else does, and no administrator is told of it. It ends with the membership, and with it what they set each [direct message](#messages-reading-and-settings) to: whoever is let in again begins as everybody does, for the address may be somebody else's by then.
 
 - `PATCH /v1/me/settings` takes any of them and answers `{"settings":{...}}` with all. What is left out stays as it is. Only an app that may read the member's direct messages changes them (`403 person_required`, `app_update_required`, `device_not_approved`). `400 invalid_settings`, `empty_patch`.
 - Their Hosts read them in `GET /v1/me`, and so know beforehand what an agent may do. Where one is missing the server is older and does not have it.

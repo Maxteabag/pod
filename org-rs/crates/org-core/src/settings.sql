@@ -37,3 +37,15 @@ CREATE TABLE IF NOT EXISTS member_hosts (
     -- From when on the app reads on which they said that it does.
     from_ms INTEGER
 );
+
+-- All of this ends with the membership. Whoever is let in again decides anew, for by then the
+-- address may be somebody else's. What a chat was set to goes with it, a yes to transcription too.
+CREATE TRIGGER IF NOT EXISTS settings_of_person_away AFTER UPDATE OF active, role ON users
+WHEN NEW.active = 0 OR NEW.role = 'external_guest'
+BEGIN
+    DELETE FROM member_settings WHERE user_id = NEW.id;
+    DELETE FROM member_hosts WHERE user_id = NEW.id;
+    UPDATE room_prefs SET muted_until = NULL, notify = 'all', calls = 'ring',
+        transcribe = 'default', transcribe_text_version = NULL, transcribe_locality = NULL
+    WHERE user_id = NEW.id;
+END;
