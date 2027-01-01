@@ -381,6 +381,43 @@ async fn a_device_that_waits_gets_no_managed_host_that_reads_chats() {
     }
 }
 
+/// The version before left a waiting device what it had been given of such a Host.
+#[tokio::test]
+async fn what_a_waiting_device_had_of_such_a_host_ends_at_the_upgrade() {
+    let disk = Disk::new();
+    let two = Two::of(disk.open()).await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+        "host_url":"https://host.example.test"});
+    org.post("/v1/managed-hosts", carol, made).await.is(201);
+    let given = async |who: &Person| {
+        let given = org.post("/v1/me/host", who, json!({})).await.is(200);
+        Person {
+            device: text(&given["host_id"]),
+            token: text(&given["session_token"]),
+            ..alice.clone()
+        }
+    };
+    let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+    let (hers, waiting) = (given(alice).await, given(&tablet).await);
+    // One of its own reads as little as the tablet.
+    let own = org.host(&tablet).await;
+    // The Host reads nothing yet.
+    disk.open().get(ME, &waiting).await;
+
+    two.seat(alice, &hers, "agent-alice", "all").await;
+    org.sql("UPDATE tokens SET revoked = 0 WHERE kind = 'host'");
+    org.get(&two.path("/history"), &waiting).await;
+    let org = disk.open();
+    let gone = org.read(ME, &waiting).await;
+    gone.refused(401, "token_revoked_or_expired");
+    for host in [&hers, &own] {
+        org.get(ME, host).await;
+    }
+}
+
 /// One that they do not know, or do not want any more, goes by itself.
 #[tokio::test]
 async fn a_member_signs_out_one_of_their_hosts() {

@@ -141,7 +141,9 @@ pub fn reads_chats(conn: &Connection, user_id: &str, host_id: &str) -> Result<bo
 }
 
 /// Ends what devices of the member that still wait were given for a Host of the organization. To be
-/// called when it begins to read direct messages.
+/// called when it begins to read direct messages. A Host may have a key of its own, which every
+/// device gets and which is no token of this server. Whoever got that one before keeps it, until an
+/// administrator registers the Host with another.
 pub fn leave_waiting(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
     conn.execute(
         "UPDATE tokens SET revoked = 1
@@ -151,6 +153,23 @@ pub fn leave_waiting(conn: &Connection, user_id: &str, host_id: &str) -> Result<
                                          WHERE user_id = ?2 AND private_from_ms IS NULL)",
         [host_id, user_id],
     )?;
+    Ok(())
+}
+
+/// Ends it for each Host that reads direct messages already. A version before this one left the
+/// devices what they had.
+pub(crate) fn leave_all_waiting(conn: &Connection) -> Result<(), ApiError> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT t.user_id, t.host_id FROM tokens t
+         JOIN devices d ON d.id = t.approved_by_device_id AND d.private_from_ms IS NULL
+         WHERE t.kind = 'host' AND t.revoked = 0",
+    )?;
+    let given = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    for (user, host) in given.collect::<Result<Vec<(String, String)>, _>>()? {
+        if reads_chats(conn, &user, &host)? {
+            leave_waiting(conn, &user, &host)?;
+        }
+    }
     Ok(())
 }
 
