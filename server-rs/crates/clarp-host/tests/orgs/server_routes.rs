@@ -14,7 +14,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, Request, State as In};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::stream;
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::artifacts::By;
 use super::{
-    Invitation, Received, Refused, SignIn, Told, World, artifacts, named, random, refused,
+    Invitation, Received, Refused, SignIn, State, Told, World, artifacts, named, random, refused,
 };
 
 type Answer = Result<Response, Refused>;
@@ -126,8 +126,15 @@ fn signed_in(world: &World, headers: &HeaderMap) -> Result<(SignIn, bool), Refus
         return Ok((who.clone(), true));
     }
     let host = state.hosts.get(token).cloned();
-    host.map(|who| (who, false))
-        .ok_or_else(|| refused(401, "unauthorized"))
+    host.map(|who| (who, false)).ok_or_else(|| {
+        let was_good = state.taken_back.contains(token);
+        let why = if was_good {
+            "token_revoked_or_expired"
+        } else {
+            "invalid_token"
+        };
+        refused(401, why)
+    })
 }
 
 /// Who asks, and whether by a Host.
@@ -267,12 +274,7 @@ async fn device_gone(
     headers: HeaderMap,
 ) -> Answer {
     themselves(&world, &headers)?;
-    let mut state = world.state();
-    let before = state.hosts.len();
-    state.access.retain(|_, who| who.device != id);
-    state.refresh.retain(|_, who| who.device != id);
-    state.hosts.retain(|_, who| who.device != id);
-    let gone = before - state.hosts.len();
+    let gone = world.state().takes_back(|who| who.device == id);
     done(
         200,
         json!({ "ok": true, "revoked_host_ids": vec!["host"; gone] }),

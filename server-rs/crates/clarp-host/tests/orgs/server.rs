@@ -96,6 +96,8 @@ struct State {
     /// Computers that ask to be a Host: their user code, and who approved them.
     asking: HashMap<String, (String, Option<SignIn>)>,
     hosts: HashMap<String, SignIn>,
+    /// The sign-ins that were good once and were taken back.
+    taken_back: BTreeSet<String>,
     /// What the Host of each person is known by. It is the last one they signed in.
     host_ids: BTreeMap<String, String>,
     policy: Map<String, Value>,
@@ -129,6 +131,10 @@ struct State {
     then_held: Option<String>,
     /// It is from before a room could be read from its end.
     older: bool,
+    /// So many rows stand on a page of a list, where more than that are asked for.
+    page_most: usize,
+    /// It is from before a list could be read in parts.
+    before_pages: bool,
     /// It is from before artifacts were shared by reference.
     before_refs: bool,
     /// It is from before two people had a chat of their own.
@@ -229,6 +235,7 @@ impl OrgServer {
             refresh: HashMap::new(),
             asking: HashMap::new(),
             hosts: HashMap::new(),
+            taken_back: BTreeSet::new(),
             host_ids: BTreeMap::new(),
             policy: first_policy(org_id),
             rooms: BTreeMap::new(),
@@ -250,6 +257,8 @@ impl OrgServer {
             lost: None,
             then_held: None,
             older: false,
+            page_most: 200,
+            before_pages: false,
             before_refs: false,
             before_chats: false,
             before_people: false,
@@ -324,10 +333,14 @@ impl OrgServer {
 
     /// Takes back every sign-in of this person's.
     pub fn sign_out(&self, person: &str) {
+        self.state().takes_back(|who| who.person == person);
+    }
+
+    /// Has it know nothing of any sign-in of this person's, as one does that was set up anew.
+    pub fn never_signed_in(&self, person: &str) {
         let mut state = self.state();
-        state.access.retain(|_, who| who.person != person);
-        state.refresh.retain(|_, who| who.person != person);
-        state.hosts.retain(|_, who| who.person != person);
+        state.takes_back(|who| who.person == person);
+        state.taken_back.clear();
     }
 
     /// An invitation's link, for somebody who does not belong to it yet.
@@ -604,6 +617,18 @@ impl State {
         json!({
             "user": user, "device_id": device, "access_token": access, "refresh_token": refresh,
         })
+    }
+
+    /// Takes back the sign-ins that `whose` names, and answers how many of them were Hosts'.
+    fn takes_back(&mut self, whose: impl Fn(&SignIn) -> bool) -> usize {
+        let before = self.hosts.len();
+        for signed_in in [&mut self.access, &mut self.hosts] {
+            let gone = signed_in.iter().filter(|(_, who)| whose(who));
+            self.taken_back.extend(gone.map(|(token, _)| token.clone()));
+            signed_in.retain(|_, who| !whose(who));
+        }
+        self.refresh.retain(|_, who| !whose(who));
+        before - self.hosts.len()
     }
 
     fn shown(&self, person: &Person) -> Value {

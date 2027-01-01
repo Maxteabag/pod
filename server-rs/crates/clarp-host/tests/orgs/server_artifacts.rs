@@ -52,8 +52,8 @@ pub(super) struct File {
     pub(super) kind: String,
     pub(super) bytes: Vec<u8>,
     by: String,
-    /// The room it was brought to: nobody else opens it, and nothing else shows it.
-    room: Option<String>,
+    /// The room it was brought to: nobody else opens it.
+    pub(super) room: Option<String>,
 }
 
 /// How a file is answered that something is wrong with.
@@ -240,9 +240,18 @@ impl State {
         if !asked["updated_by_agent"].is_null() && !by.host || long("updated_by_agent", 80) {
             return Err(refused(400, "agent_name_not_allowed"));
         }
-        for media_id in named_files(&Value::Object(fields.clone())) {
-            let file = self.file(by, &media_id);
-            let file = file.map_err(|_| refused(400, "media_not_readable"))?;
+        // A text may name whatever it likes: that opens it to nobody, and it is not looked at.
+        let own = asked["media_id"].as_str().map(str::to_owned);
+        let shown = named_files(&asked["payload"]);
+        for (media_id, is_own) in own
+            .into_iter()
+            .map(|id| (id, true))
+            .chain(shown.into_iter().map(|id| (id, false)))
+        {
+            let file = match self.file(by, &media_id) {
+                Err(why) if is_own => return Err(why),
+                file => file.map_err(|_| refused(400, "media_not_readable"))?,
+            };
             let of_room = file.room.as_ref();
             if of_room.is_some_and(|room| scope != format!("room:{room}")) {
                 return Err(refused(400, "dm_scope_required"));
@@ -786,6 +795,12 @@ impl OrgServer {
         made["media_id"].as_str().unwrap().to_owned()
     }
 
+    /// Has somebody bring a file to a room.
+    pub fn brings_to(&self, person: &str, kind: &str, bytes: &[u8], room: &str) -> String {
+        let made = self.state().brought(person, kind, bytes, Some(room));
+        made["media_id"].as_str().unwrap().to_owned()
+    }
+
     /// The room a file was brought to, where it was brought to one.
     pub fn room_of(&self, media_id: &str) -> Option<String> {
         self.state().media[media_id].room.clone()
@@ -810,6 +825,16 @@ impl OrgServer {
             Some(broken) => state.broken.insert(media_id.to_owned(), broken),
             None => state.broken.remove(media_id),
         };
+    }
+
+    /// Has a page of a list end after so many rows, whatever is asked for.
+    pub fn pages_of(&self, rows: usize) {
+        self.state().page_most = rows;
+    }
+
+    /// Has it be a server from before a list could be read in parts, or one of after that.
+    pub fn before_pages(&self, is: bool) {
+        self.state().before_pages = is;
     }
 
     /// Has it be a server from before artifacts were shared by reference.

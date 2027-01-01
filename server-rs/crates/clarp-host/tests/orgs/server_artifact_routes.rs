@@ -3,6 +3,12 @@
 use super::artifacts::{Broken, File};
 use super::*;
 
+/// At most so many rows stand on a page of a list, and it ends where it has come to so many bytes.
+const ROWS_MOST: usize = 200;
+const FULL: usize = 4 * 1024 * 1024;
+/// Names the room a file belongs to.
+const ROOM: &str = "pod-room-id";
+
 pub(super) fn routes() -> Router<Arc<World>> {
     Router::new()
         .route("/v1/peers/self/card", get(card))
@@ -140,8 +146,62 @@ async fn listed(
             found.push(state.row(&who.person, artifact));
         }
     }
-    found.sort_by_key(|row| std::cmp::Reverse(row["created_at"].as_i64()));
-    done(200, json!({ "artifacts": found }))
+    found.sort_by_key(place);
+    in_parts(&state, found, &asked)
+}
+
+/// Where a row stands in the list: the last one made comes first.
+fn place(row: &Value) -> (std::cmp::Reverse<i64>, String) {
+    let made = row["created_at"].as_i64().unwrap();
+    (std::cmp::Reverse(made), text(row, "id").to_owned())
+}
+
+/// The list as it is asked for: without the payloads, and a page of it.
+fn in_parts(state: &State, mut found: Vec<Value>, asked: &Asked) -> Answer {
+    if state.before_pages || state.before_refs {
+        // It takes no notice of what it does not know.
+        return done(200, json!({ "artifacts": found }));
+    }
+    match asked.get("payload").map(String::as_str) {
+        None => {}
+        Some("none") => {
+            for row in &mut found {
+                row.as_object_mut().unwrap().remove("payload");
+                row["payload_left_out"] = json!(true);
+            }
+        }
+        Some(_) => return Err(refused(400, "invalid_payload")),
+    }
+    let (limit, before) = (asked.get("limit"), asked.get("before"));
+    if limit.is_none() && before.is_none() {
+        return done(200, json!({ "artifacts": found }));
+    }
+    if let Some(mark) = before {
+        let last = || {
+            let (made, id) = mark.strip_prefix("after &")?.split_once('+')?;
+            Some((std::cmp::Reverse(made.parse().ok()?), id.to_owned()))
+        };
+        let last = last().ok_or_else(|| refused(400, "invalid_paging"))?;
+        found.retain(|row| place(row) > last);
+    }
+    let limit = limit.map_or(ROWS_MOST, |limit| limit.parse().unwrap());
+    let limit = limit.clamp(1, ROWS_MOST).min(state.page_most);
+    let (mut rows, mut bytes) = (Vec::new(), 0);
+    let mut found = found.into_iter().peekable();
+    while rows.len() < limit && bytes < FULL {
+        let Some(row) = found.next() else { break };
+        bytes += row.to_string().len();
+        rows.push(row);
+    }
+    let next = rows.last().filter(|_| found.peek().is_some()).map(|last| {
+        // Nobody else knows what it means, and whoever sends it back has to send all of it.
+        let (made, id) = place(last);
+        format!("after &{}+{id}", made.0)
+    });
+    done(
+        200,
+        json!({ "artifacts": rows, "has_more": next.is_some(), "next": next }),
+    )
 }
 
 async fn publish(
@@ -331,13 +391,16 @@ fn part(headers: &HeaderMap, etag: &str, most: usize) -> Option<Result<(usize, u
 async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let (file, broken) = world.state().opened_file(who.by(), &id)?;
-    let File { kind, bytes, .. } = file;
+    let File {
+        kind, bytes, room, ..
+    } = file;
     let etag = format!("\"{}\"", clarp_org::sha256_hex(&bytes));
     let named = [
         (header::CONTENT_TYPE, kind),
         (header::ETAG, etag.clone()),
         (header::ACCEPT_RANGES, "bytes".to_owned()),
     ];
+    let named = (named, AppendHeaders(room.map(|room| (ROOM, room))));
     match broken {
         Some(Broken::Other) => {
             let other: Vec<u8> = bytes.iter().map(|byte| byte ^ 1).collect();
@@ -366,11 +429,8 @@ async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Header
             Ok((StatusCode::PARTIAL_CONTENT, named, place, some).into_response())
         }
         Some(Err(())) => {
-            let place = [
-                (header::ACCEPT_RANGES, "bytes".to_owned()),
-                (header::CONTENT_RANGE, format!("bytes */{}", bytes.len())),
-            ];
-            Ok((place, refused(416, "range_not_satisfiable")).into_response())
+            let place = [(header::CONTENT_RANGE, format!("bytes */{}", bytes.len()))];
+            Ok((named, place, refused(416, "range_not_satisfiable")).into_response())
         }
     }
 }
