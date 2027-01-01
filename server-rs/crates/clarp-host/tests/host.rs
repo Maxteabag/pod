@@ -14845,7 +14845,12 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     assert_eq!(askings.len(), 1, "{askings:?}");
     let first = &askings[0];
     // It only reads: in the sandbox, with none of its user's own additions.
-    let read_only = json!(["acp", "--sandbox", "--include-default-customizations=false"]);
+    let read_only = json!([
+        "acp",
+        "--sandbox",
+        "--include-default-customizations=false",
+        "--disable-telemetry"
+    ]);
     assert_eq!(first["args"], read_only);
     assert_eq!(first["utterance"], "the notes, please");
     assert_eq!(first["model"], "gemini-4-carbon-high");
@@ -29170,7 +29175,11 @@ fn an_agent_on_antigravity_runs_its_turns_and_continues_its_conversation() {
         .expect("the managed ACP launch");
     assert_eq!(
         launch["argv"],
-        json!(["acp", "--dangerously-skip-permissions"])
+        json!([
+            "acp",
+            "--dangerously-skip-permissions",
+            "--disable-telemetry"
+        ])
     );
     assert!(agy_acp::prompt_text(&place, 0).contains("list what is here"));
     let rows = host.turns(&agent);
