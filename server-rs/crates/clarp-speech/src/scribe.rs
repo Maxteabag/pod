@@ -168,6 +168,7 @@ impl Listener for Scribe {
         }
         let answer: Value = serde_json::from_str(&said)
             .map_err(|error| Deaf::Failed(format!("ElevenLabs request failed: {error}")))?;
+        observed.speakers(&answer["words"], "speaker_id", "text");
         heard(&answer)
     }
 }

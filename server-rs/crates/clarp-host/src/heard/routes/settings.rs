@@ -2,7 +2,7 @@ use super::*;
 
 /// The engines of the contract's providers as an app lists them, each with whether it can
 /// be used on this Host.
-fn cloud_models(ears: &Ears) -> Vec<Value> {
+pub(super) fn cloud_models(ears: &Ears) -> Vec<Value> {
     let mut rows = Vec::new();
     for provider in &PROVIDERS {
         let available = ears.has(provider.id);
@@ -312,7 +312,16 @@ pub(in crate::heard) async fn set_providers_map(
             settings.push((key.into(), v));
         }
     }
+    let change = settings.iter().any(|(k, _)| {
+        matches!(
+            k.as_str(),
+            ENGINE_KEY | LONG_FORM_MODEL_KEY | languages::LANGUAGE_KEY
+        )
+    });
     app.fleet.set(settings).await?;
+    if change {
+        crate::features::recordings::speech_changed(app).await;
+    }
     // Every agent's hearing may have changed: open apps re-read the agents.
     app.hub
         .publish(crate::profile::changed_for_all(), app.clock.now_ms());

@@ -11,6 +11,7 @@ use tokio::{
 
 #[derive(Default, Deserialize)]
 struct Create {
+    auto_transcribe: Option<bool>,
     upload_id: Option<String>,
     client_id: Option<String>,
     path: Option<PathBuf>,
@@ -38,6 +39,8 @@ fn headers(h: &HeaderMap) -> Answer<Create> {
     let tags = read("x-recording-tags")
         .map(|s| serde_json::from_str(&s).unwrap_or_else(|_| cli::tags(&s)));
     Ok(Create {
+        auto_transcribe: read("x-recording-auto-transcribe")
+            .map(|v| v.eq_ignore_ascii_case("true")),
         upload_id: read("x-upload-id"),
         client_id: read("x-client-id"),
         filename: read("x-filename").or_else(|| read("x-file-name")),
@@ -254,7 +257,16 @@ pub(super) async fn create(
         call: None,
         id,
     };
-    store::publish(&app, r, tmp, c.upload_id, c.client_id, out).await
+    store::publish(
+        &app,
+        r,
+        tmp,
+        c.auto_transcribe != Some(false),
+        c.upload_id,
+        c.client_id,
+        out,
+    )
+    .await
 }
 
 pub(super) async fn play(
