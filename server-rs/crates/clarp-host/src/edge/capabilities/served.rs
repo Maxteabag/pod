@@ -6,6 +6,7 @@ use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
     ("recording_janitor", 358),
+    ("recording_upload_options", 358),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.
     ("artifact_history", 349),

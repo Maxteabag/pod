@@ -9,6 +9,7 @@ pub(super) mod review;
 pub(crate) use review::speech_changed;
 mod sessions;
 mod store;
+pub(crate) mod upload_options;
 
 use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::{
@@ -36,6 +37,7 @@ pub const CAPABILITIES: &[&str] = &[
     "recordings",
     "recordings_audio_only",
     "recording_janitor",
+    "recording_upload_options",
     "recordings_chunked",
     "recording_session_discard",
     calls::CAPABILITY,
@@ -80,6 +82,10 @@ impl PodHostFeature for Recordings {
     fn routes(&self) -> Router<App> {
         Router::new()
             .route("/recordings", get(list).post(audio::create))
+            .route(
+                "/recordings/upload-options",
+                get(upload_options::get_options),
+            )
             .route(
                 "/recordings/sessions",
                 get(sessions::list).post(sessions::create),
