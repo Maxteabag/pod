@@ -170,3 +170,29 @@ impl Engine {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn enrollment_does_not_follow_a_reconnection_or_start_a_switch() {
+        let mut engine = crate::connection::forget_order::idle_engine("https://synthetic.invalid");
+        engine.note_accounts(
+            &serde_json::from_value(json!({"capabilities":{"features":["hotseat_enrollment"]}}))
+                .unwrap(),
+        );
+        engine.account_action("start", "claude", "", "");
+        assert!(!engine.accounts_page.busy);
+        engine.account_action("start", "codex", "", "");
+        let tag = engine.accounts_page.request.clone();
+        assert!(tag.starts_with("accounts:start:"));
+        let response =
+            serde_json::from_value(json!({"status":"running","user_code":"TEST-12345"})).unwrap();
+        assert!(engine.accounts_reply(&tag, Some(&response)));
+        assert_eq!(engine.accounts_page.challenge["user_code"], "TEST-12345");
+        engine.settle_unanswered();
+        engine.accounts_reply(&tag, Some(&response));
+        assert!(engine.accounts_page.challenge.is_null());
+        assert!(engine.accounts_page.ticket.is_empty());
+    }
+}
