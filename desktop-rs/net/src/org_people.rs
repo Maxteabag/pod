@@ -146,6 +146,15 @@ impl OrgHttpClient {
         read(org_client::parse_device(&self.asked(self.api.start_fresh()).await?))
     }
 
+    /// `stolen`: the computers that were allowed on it go too.
+    pub async fn sign_out_device(&self, device: &str, stolen: bool) -> Answer<()> {
+        self.asked(self.api.sign_out_device(device, stolen)).await.map(drop)
+    }
+
+    pub async fn sign_out_host(&self, host: &str) -> Answer<()> {
+        self.asked(self.api.sign_out_host(host)).await.map(drop)
+    }
+
     // ---- chats
 
     pub async fn direct_chats(&self) -> Answer<Vec<DirectChat>> {

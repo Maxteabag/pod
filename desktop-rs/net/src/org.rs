@@ -249,11 +249,6 @@ impl OrgHttpClient {
         Ok(org_client::parse_auth_session(&obj))
     }
 
-    pub async fn revoke_device(&self, device_id: &str) -> Result<(), String> {
-        let _ = self.send_object(self.api.revoke_device(device_id)).await?;
-        Ok(())
-    }
-
     pub async fn device_start(
         &self,
         host_name: &str,

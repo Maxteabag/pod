@@ -28,10 +28,10 @@ DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
                 "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
-                "calls", "call_transcripts", "artifact_copies"]
+                "calls", "call_transcripts", "artifact_copies", "stolen_devices"]
 # What came with them, and what an older server lacks.
 RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts",
-          "artifact_copies")
+          "artifact_copies", "stolen_devices")
 
 
 def png(size, color):
@@ -74,7 +74,7 @@ class Org(Artifacts, Calls, Own):
         self.given = {}
         self.events, self.streams, self.ended = [], 0, 0
         self.faults, self.held, self.late, self.away, self.dismissed = [], set(), set(), False, False
-        self.hosts = {"hst_alice": dict(owner=me, managed=False)}
+        self.hosts = {"hst_alice": dict(owner=me, managed=False, let_in_by=("dev_phone", "alice phone"))}
         # Who may come in with which code. Each counts once.
         self.invites = {f"invite-{self.word}": me}
         # A computer asks, and no person: it may say which agent did it.
@@ -262,7 +262,8 @@ class Org(Artifacts, Calls, Own):
                 self.change_profile(me, headers, body)
             return 200, dict(self.profile(me), **self.own_settings()), {"ETag": f'"{self.members[me]["revision"]}"'}
         if parts[:2] == ["v1", "me"] and parts[2] in ("settings", "hosts"):
-            return 200, self.own_route(method, parts[2:], body), {}
+            answer = self.own_route(method, parts[2:], body)
+            return (204, b"", {}) if answer is None else (200, answer, {})
         if path == "/v1/me/avatar":
             self.set_picture(me, body if method == "PUT" else None, headers.get("Content-Type", ""))
             return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
@@ -271,10 +272,12 @@ class Org(Artifacts, Calls, Own):
         if parts[:3] == ["v1", "me", "devices"]:
             return 200, self.device_route(method, parts[3:]), {}
         if (method, parts[:2]) == ("DELETE", ["v1", "devices"]) and len(parts) == 3:
-            if self.devices.pop(parts[2], None) is None:
+            device = self.devices.pop(parts[2], None)
+            if device is None:
                 raise Refused(404, "device_not_found", "device not found")
+            gone = self.leave_with(parts[2], device, query.get("stolen") == "true")
             self.own_changed("devices")
-            return 200, dict(ok=True), {}
+            return 200, dict(ok=True, revoked_host_ids=gone), {}
         if parts[:2] == ["v1", "members"]:
             return self.member_route(parts[2:], query)
         if parts[:2] == ["v1", "dms"]:
@@ -652,7 +655,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in {"Content-Type": "application/json", **(headers or {})}.items():
             self.send_header(name, value)
-        self.send_header("Content-Length", str(len(raw)))
+        if status != 204:
+            self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
 

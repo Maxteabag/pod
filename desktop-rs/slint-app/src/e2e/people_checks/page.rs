@@ -76,7 +76,11 @@ pub(super) fn tab_to(place: impl Fn(&AppWindow, Rect) -> bool + 'static) -> impl
 
 /// The keyboard is on this control, or on the row that has it.
 pub(super) fn at(control: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
-    move |_, row| drawn(control).is_some_and(|it| {
+    move |_, row| is_on(control, row)
+}
+
+pub(super) fn is_on(control: &str, row: Rect) -> bool {
+    drawn(control).is_some_and(|it| {
         row.0 <= it.0 + 1.0 && row.0 + row.2 >= it.0 + it.2 - 1.0 && row.1 <= it.1 + 1.0 && row.1 + row.3 >= it.1 + it.3 - 1.0 && row.3 < 3.0 * it.3
     })
 }

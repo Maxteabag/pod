@@ -804,6 +804,7 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     crate::native_ui::wire(window);
     org_view::wire(window);
     org_view::know_connections(state);
+    org_view::goodbyes::go_on(state);
     chat_menu::wire(window);
     triage::wire(window);
     table_fit::wire(window);

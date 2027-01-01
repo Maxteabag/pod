@@ -80,6 +80,16 @@ impl OrgFailure {
         }
     }
 
+    /// Whether the organization itself has answered, and would answer the same
+    /// again. What stands between here and there has no word of its own.
+    pub fn is_decided(&self) -> bool {
+        match self {
+            Self::Unreachable => false,
+            Self::SignedOut => true,
+            Self::Refused { code, .. } => !self.passes() && !code.is_empty(),
+        }
+    }
+
     /// Whether the organization has taken this person out. Nothing of it stays
     /// on this computer then.
     pub fn removes_member(&self) -> bool {

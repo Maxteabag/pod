@@ -262,7 +262,7 @@ fn it_says_who_can_read_the_chat() {
 #[test]
 fn before_a_chat_has_begun_nothing_is_promised_for_the_other_one() {
     let own = |all: bool| Some(OwnSettings::default().with(OwnSetting::AgentsRead(all)));
-    let host = |managed, for_owner| ActingHost { id: "hst_desk".into(), name: "desk".into(), managed, for_owner };
+    let host = |managed, for_owner| ActingHost { id: "hst_desk".into(), name: "desk".into(), managed, for_owner, let_in_by: None };
     let said = |own, hosts: &[ActingHost]| readers(None, own, hosts, &user("alice"), "bob");
     let either_way = "Your organization stores it. Administrators can see that you talk, and what you say only if a computer they run reads along.";
     let invited = format!("Only the two of you and agents you allow can read this in Pod. {either_way}");

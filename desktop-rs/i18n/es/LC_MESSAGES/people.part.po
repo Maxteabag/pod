@@ -14,10 +14,6 @@ msgstr "Falta un archivo de este contenido, así que no se puede compartir."
 msgid "A name has 1 to 80 visible characters."
 msgstr "Un nombre tiene entre 1 y 80 caracteres visibles."
 
-#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
-msgid "A question about transcribing"
-msgstr "Una pregunta sobre la transcripción"
-
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -230,6 +226,14 @@ msgstr "Elige una imagen"
 msgid "Compared with what others read"
 msgstr "En comparación con lo que leen los demás"
 
+#. Account page, added to the question whether a device of yours is to be signed out; "it" is that device
+msgid "Computers that were allowed on it are signed out too."
+msgstr "También se cierra la sesión de los equipos que se permitieron en él."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer
+msgid "Computers that you allowed here are signed out too."
+msgstr "También se cierra la sesión de los equipos que permitiste aquí."
+
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "Continuar sin los mensajes anteriores"
@@ -365,6 +369,11 @@ msgstr "Los invitados pueden leer esto, pero no cambiarlo."
 msgid "Guests can’t write to people in this organization."
 msgstr "Los invitados no pueden escribir a personas de esta organización."
 
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "If it’s lost or stolen, what was allowed on it is signed out too: {0}."
+msgstr ""
+"Si se perdió o lo robaron, también se cierra la sesión de lo que se permitió en él: {0}."
+
 #. chat list, a teammate's row, in place of the last message while you talk with that person
 msgid "In a call with you"
 msgstr "En llamada contigo"
@@ -381,6 +390,10 @@ msgstr "Invitar a uno de tus agentes"
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "Necesita una actualización para que puedas tener un perfil allí."
+
+#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
+msgid "Its agents then can’t read or write in {} any more."
+msgstr "Sus agentes ya no podrán leer ni escribir en {}."
 
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
@@ -442,6 +455,10 @@ msgstr "Ver primero"
 #. sharing an artifact, while people to share it with are being looked up
 msgid "Looking for people…"
 msgstr "Buscando personas…"
+
+#. Account page, button beside "Sign out": somebody else may have this device, so what was allowed on it is signed out too (adjectives)
+msgid "Lost or stolen"
+msgstr "Perdido o robado"
 
 #. your change was saved together with somebody else's, and nobody knows whose
 msgid "Merged with newer changes"
@@ -531,6 +548,10 @@ msgstr "Aún no hay nadie más en tus organizaciones"
 #. sharing an artifact, search for people to add: nobody in the organization has such a name
 msgid "Nobody found"
 msgstr "No se encontró a nadie"
+
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "Nobody knows where these were allowed, so they stay signed in: {0}."
+msgstr "No se sabe dónde se permitieron estos, así que su sesión sigue abierta: {0}."
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -772,6 +793,14 @@ msgstr "Sonar cuando llame"
 msgid "Ringing…"
 msgstr "Sonando…"
 
+#. Account page, under the name of one of your computers
+msgid "Runs your agents"
+msgstr "Ejecuta tus agentes"
+
+#. Account page, under the name of one of your computers; {} is the device on which you allowed it
+msgid "Runs your agents. Allowed on {}."
+msgstr "Ejecuta tus agentes. Permitido en {}."
+
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
 msgstr "Guardar versión"
@@ -913,6 +942,26 @@ msgstr "Vuelve a iniciar sesión en {} para cambiar tu perfil."
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "Vuelve a iniciar sesión en {} para enviar mensajes."
+
+#. Account page, question before one of your devices or computers that has no name is signed out
+msgid "Sign it out?"
+msgstr "¿Cerrar su sesión?"
+
+#. Account page, button beside "Allow": signs the new device out, after a question (verb phrase)
+msgid "Sign it out…"
+msgstr "Cerrar su sesión…"
+
+#. Account page, question before one of your devices or computers is signed out; {} is its name
+msgid "Sign out {}?"
+msgstr "¿Cerrar la sesión de {}?"
+
+#. Account page, button beside one of your devices or computers: signs it out, after a question (verb)
+msgid "Sign out…"
+msgstr "Cerrar sesión…"
+
+#. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
+msgid "Signed in {0} at {1}"
+msgstr "Inició sesión el {0} a las {1}"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1321,6 +1370,18 @@ msgstr "Qué pueden hacer"
 msgid "What this means has changed. Update Pod to read it and turn it on."
 msgstr "Lo que esto significa ha cambiado. Actualiza Pod para leerlo y activarlo."
 
+#. Account page, added to the question whether one of your devices or computers is to be signed out; "it" is that one, {0} a list of your computers
+msgid "What was allowed on it is signed out too: {0}."
+msgstr "También se cierra la sesión de lo que se permitió en él: {0}."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here is signed out too: {0}."
+msgstr "También se cierra la sesión de lo que permitiste aquí: {0}."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here stays signed in: {0}."
+msgstr "Lo que permitiste aquí mantiene su sesión abierta: {0}."
+
 #. Organization, heading over switches and choices about your own agents in this organization
 msgid "What your agents may do"
 msgstr "Qué pueden hacer tus agentes"
@@ -1350,6 +1411,10 @@ msgstr ""
 #. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
 msgid "Who can read “{}”"
 msgstr "Quién puede leer «{}»"
+
+#. Account page, in place of the name of one of your devices or computers that has none
+msgid "Without a name"
+msgstr "Sin nombre"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -1433,6 +1498,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "Tu copia se queda contigo. Las demás personas pierden el acceso ahora. Lo que ya hayan guardado o leído no se puede retirar."
+
+#. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
+msgid "Your devices"
+msgstr "Tus dispositivos"
 
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
@@ -1573,10 +1642,6 @@ msgstr "rutas de tu equipo"
 #. what was left out of a shared version, without a number; part of a list
 msgid "phone numbers"
 msgstr "números de teléfono"
-
-#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
-msgid "signed in {0} at {1}"
-msgstr "inició sesión el {0} a las {1}"
 
 #. Account, Transcription: the person's calls are not turned into text (a state)
 #. colleague's profile, Transcription: calls in this chat do not become text (a state)

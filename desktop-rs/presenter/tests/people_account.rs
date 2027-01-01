@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use clarp_core::org_client::OrgDevice;
+use clarp_core::org_client::{ActingHost, LetInBy, OrgDevice};
 use clarp_engine::people::{Account, Link};
-use clarp_presenter::people::{Outcome, belongs, leaving, new_devices, outcome, profile_note, starts_fresh, waiting};
+use clarp_presenter::people::{Outcome, belongs, leaving, outcome, profile_note, starts_fresh, waiting};
 
 const LONG: Duration = Duration::from_secs(60);
 const BRIEF: Duration = Duration::from_secs(1);
@@ -61,7 +61,7 @@ fn a_profile_can_be_changed_where_the_organization_answers() {
 fn leaving_says_what_goes_and_what_cannot_come_back() {
     let (desktop, phone) = (device("desktop", "app", true, true), device("phone", "app", false, true));
     let host = device("workstation", "host", false, true);
-    let said = |link, devices: &[OrgDevice]| leaving("org-alpha", link, devices);
+    let said = |link, devices: &[OrgDevice]| leaving("org-alpha", link, devices, &[], true);
     let usual = said(Link::Connected, &[desktop.clone(), phone.clone()]);
     assert_eq!(usual, "This signs you out of org-alpha on this computer and removes your chats and drafts there from it. You stay a member.");
     let last = said(Link::Connected, &[desktop.clone(), host.clone()]);
@@ -70,6 +70,31 @@ fn leaving_says_what_goes_and_what_cannot_come_back() {
     assert_eq!(said(Link::Connected, &[waits, host]), usual, "it never could open them");
     assert_eq!(said(Link::Offline, &[]), usual, "nobody knows");
     assert_eq!(said(Link::Removed, &[desktop]), "This takes org-alpha off this computer.");
+}
+
+/// What was allowed on this computer goes on reading and writing there. An
+/// older organization ends it with this computer's sign-in.
+#[test]
+fn leaving_says_what_becomes_of_the_computers() {
+    let mine = [device("desktop", "app", true, true), device("phone", "app", false, true)];
+    let computer = |name: &str, by: &str| ActingHost {
+        id: format!("hst_{name}"),
+        name: name.into(),
+        managed: false,
+        for_owner: true,
+        let_in_by: Some(LetInBy { device: by.into(), name: format!("{by} name") }),
+    };
+    let computers = [computer("laptop", "desktop"), computer("studio", "phone"), computer("workstation", "desktop")];
+    let said = |computers: &[ActingHost], spares| leaving("org-alpha", Link::Connected, &mine, computers, spares);
+    let usual = said(&[], true);
+    assert_eq!(said(&computers, true), format!("{usual} What you allowed here stays signed in: laptop, workstation."));
+    assert_eq!(said(&computers[1..2], true), usual, "it was allowed elsewhere");
+    for computers in [&computers[..], &[]] {
+        assert_eq!(said(computers, false), format!("{usual} Computers that you allowed here are signed out too."));
+    }
+    let waiting = [device("desktop", "app", true, false), device("phone", "app", false, true)];
+    let gone = leaving("org-alpha", Link::Connected, &waiting, &computers, true);
+    assert_eq!(gone, format!("{usual} What you allowed here is signed out too: laptop, workstation."), "nobody let this one in");
 }
 
 // ---- one profile in all of them
@@ -100,17 +125,6 @@ fn device(id: &str, kind: &str, current: bool, approved: bool) -> OrgDevice {
         private_from_ms: approved.then_some(0),
         created_at: 1_767_225_600_000,
     }
-}
-
-#[test]
-fn a_new_device_is_asked_about_on_one_that_is_allowed() {
-    let phone = device("phone", "app", false, false);
-    let host = device("workstation", "host", false, false);
-    let listed = new_devices(&[device("desktop", "app", true, true), phone.clone(), host.clone()]);
-    assert_eq!(listed.len(), 1, "a computer that only runs agents is let into a chat with one of them");
-    assert_eq!((listed[0].id.as_str(), listed[0].name.as_str()), ("phone", "phone name"));
-    assert!(!listed[0].note.is_empty(), "and since when");
-    assert!(new_devices(&[device("desktop", "app", true, false), phone]).is_empty(), "this one has to wait itself");
 }
 
 /// The organization refuses it while there is a device that could say yes.

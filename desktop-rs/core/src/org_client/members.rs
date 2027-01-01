@@ -29,6 +29,9 @@ pub struct OrgAbilities {
     pub artifact_refs: bool,
     /// A copy of something from a chat can be given to others.
     pub artifact_copies: bool,
+    /// A computer stays in when the device on which it was allowed is signed
+    /// out, unless that one is lost or stolen.
+    pub spares_computers: bool,
     /// The largest file it takes, where it says so.
     pub media_bytes: Option<u64>,
     /// How many characters somebody can say about themselves, where it says
@@ -52,6 +55,7 @@ impl OrgPeerCard {
             transcripts: can("call_transcripts"),
             artifact_refs: can("artifact_refs"),
             artifact_copies: can("artifact_copies"),
+            spares_computers: can("stolen_devices"),
             media_bytes: self.media_bytes,
             bio_chars: self.bio_chars.and_then(|most| usize::try_from(most).ok()),
         }
@@ -360,6 +364,13 @@ impl OrgApiBuilder {
     /// other device that could allow it to read them all.
     pub fn start_fresh(&self) -> OrgApiRequest {
         self.send("POST", "/v1/me/devices/start-fresh", Some(json!({})))
+    }
+
+    /// Ends a device's sign-in. The computers that were allowed on it stay in,
+    /// unless it is `stolen`: whoever has it could have allowed one.
+    pub fn sign_out_device(&self, device: &str, stolen: bool) -> OrgApiRequest {
+        let why = if stolen { "?stolen=true" } else { "" };
+        self.send("DELETE", &format!("/v1/devices/{}{why}", encode_segment(device)), None)
     }
 }
 

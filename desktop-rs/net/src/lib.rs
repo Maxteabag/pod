@@ -21,6 +21,7 @@ pub mod org_console;
 pub mod org_credentials;
 mod org_enterprise;
 mod org_events;
+pub mod org_goodbyes;
 mod org_line;
 pub mod org_media;
 pub mod org_people;

@@ -5,12 +5,11 @@
 use std::rc::Rc;
 
 use clarp_core::org_client::{OrgConnection, OrgKey};
-use clarp_net::org::OrgHttpClient;
 use clarp_presenter::org_governance::role_name;
 use slint::{Color, ComponentHandle};
 
 use super::rooms::stop_room_stream;
-use super::{STATE, credentials, know_connections, live, load_page, open, show_connection, show_tab, switcher};
+use super::{STATE, credentials, goodbyes, know_connections, live, load_page, open, show_connection, show_tab, switcher};
 use crate::{App, AppWindow, OrgBridge, people_view};
 
 /// One organization the member belongs to.
@@ -99,7 +98,7 @@ pub(crate) fn leave(app: &Rc<App>, window: &AppWindow, key: &OrgKey) {
     });
     let Some(left) = left else { return };
     credentials::forget(app, &left);
-    end_there(left);
+    goodbyes::say(app, &left);
     app.engine.borrow_mut().forget_drafts_of(key);
     people_view::list::forget(app, key);
     if shown {
@@ -109,22 +108,4 @@ pub(crate) fn leave(app: &Rc<App>, window: &AppWindow, key: &OrgKey) {
     switcher::sync(window);
     // Its chats go when the others are told of again.
     live::sync(window);
-}
-
-/// Ends this computer's sign-in at the organization too, if it can be reached.
-/// One that stayed would count as a device that can allow the next one, and
-/// nobody has it any more.
-pub(super) fn end_there(left: OrgConnection) {
-    if left.device_id.is_empty() || !left.has_session() {
-        return;
-    }
-    crate::platform::runtime::handle().spawn(async move {
-        let at = |access: &str| OrgHttpClient::new(left.effective_base_url(), access);
-        if at(&left.access_token).revoke_device(&left.device_id).await.is_err()
-            && let Ok(renewed) = at("").renew(&left.refresh_token).await
-        {
-            // Access lasts an hour. There is nobody else left to renew it.
-            let _ = at(&renewed.access_token).revoke_device(&left.device_id).await;
-        }
-    });
 }

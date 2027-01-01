@@ -52,8 +52,10 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   has to be on screen, so that nothing goes to another one by mistake: open
   the `organization` route and use `org.switch` first. The receipt means that it
   was sent; `organization_page` says how it went.
-- `org.account.open` opens the member's own page with their picture, name and
-  organizations. `ui.dialog` is `account` while it is open.
+- `org.account.open` opens the member's own page with their picture, name,
+  devices and organizations. `ui.dialog` is `account` while it is open. Nobody
+  but the member signs a device out there, unless they let their agents use
+  this app for them.
 - `org.profile.set` with `org_id` and `name`, `bio` or both changes what the
   member is called in that organization. An empty `bio` clears it. The receipt
   means that it was asked for; `profile` in `organizations` says how it went.

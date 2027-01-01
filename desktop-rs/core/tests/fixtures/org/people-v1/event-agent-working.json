@@ -1,0 +1,16 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "agent_working",
+  "data": {
+    "org_id": "org_alpha",
+    "room_id": "room_alice_bob",
+    "seat_id": "seat_asked",
+    "working": true,
+    "until_ms": 1767225630000,
+    "ts_ms": 1767225600000
+  }
+}

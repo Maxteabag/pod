@@ -156,10 +156,16 @@ fn each_of_the_members_computers_acts_for_them_or_not() {
         ("hst_new".into(), "front desk".into(), true, false),
     ];
     assert_eq!(acts(said.as_object().unwrap()), wanted, "also one that the organization runs, where the member says so");
+    let let_in = |answer: &Object| parse_acting_hosts(answer).into_iter().map(|host| host.let_in_by.map(|by| (by.device, by.name))).collect::<Vec<_>>();
+    assert_eq!(let_in(&example("me-hosts")), [Some(("dev_alice_phone".into(), "alice phone".into()))], "on this device the member said yes to it");
+    let unknown = json!({"hosts": [{"host_id": "hst_old", "let_in_by": null}, {"host_id": "hst_older"}, {"host_id": "hst_odd", "let_in_by": {"name": "a phone"}}]});
+    assert_eq!(let_in(unknown.as_object().unwrap()), [None, None, None], "nobody knows where");
     let asked = api().acting_hosts();
     assert_eq!((asked.method, asked.url.as_str()), ("GET", "https://org.example.test/v1/me/hosts"));
     let told = api().let_host_act("hst/a", false);
     assert_eq!((told.method, told.url.as_str(), told.body.unwrap()), ("PATCH", "https://org.example.test/v1/me/hosts/hst%2Fa", json!({"for_owner": false})));
+    let ended = api().sign_out_host("hst/a");
+    assert_eq!((ended.method, ended.url.as_str(), ended.body), ("DELETE", "https://org.example.test/v1/me/hosts/hst%2Fa", None));
 }
 
 /// The other person is told whose agents read along without being let in.

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::ProfileChange;
-use clarp_engine::people::{Link, NewFile};
+use clarp_engine::people::{Link, NewFile, People, SignOut};
 use desk::{Desk, connection, everything_in, on_server, org, rows, say, words};
 use serde_json::json;
 
@@ -235,6 +235,74 @@ fn another_device_of_mine_can_be_allowed_from_here() {
     desk.people.approve_device(&key, "dev_tablet");
     desk.until("it is allowed", |people| people.organizations()[0].devices.iter().all(|device| !device.waits()));
     assert_eq!(org.requests("POST", "/v1/me/devices/dev_tablet/approve").len(), 1);
+}
+
+/// A phone that is given away leaves the computers alone that were allowed on
+/// it. Whoever stole one could have allowed them.
+#[test]
+fn a_device_takes_its_computers_along_only_when_it_is_stolen() {
+    let org = org("account-sign-out", &[]);
+    org.control("/__control/own", json!({}));
+    org.control("/__control/device", json!({"id": "dev_tablet", "name": "alice tablet", "set": {"private_from_ms": 0}}));
+    org.control("/__control/host", json!({"host_id": "hst_laptop", "name": "laptop", "let_in_by": "dev_tablet"}));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    let devices = |people: &People| people.organizations()[0].devices.iter().map(|device| device.id.clone()).collect::<Vec<_>>();
+    let computers = |people: &People| people.acting_hosts(&key).into_iter().map(|host| host.id).collect::<Vec<_>>();
+    desk.until("all of them are known", |people| devices(people).len() == 3 && computers(people) == ["hst_alice", "hst_laptop"]);
+
+    desk.people.sign_out(&key, SignOut::Device { id: "dev_phone".into(), stolen: false });
+    desk.until("the phone is out", |people| devices(people) == ["dev_desktop", "dev_tablet"]);
+    desk.settle(Duration::from_millis(200));
+    assert_eq!(computers(&desk.people), ["hst_alice", "hst_laptop"], "what was allowed on it stays");
+
+    desk.people.sign_out(&key, SignOut::Device { id: "dev_tablet".into(), stolen: true });
+    desk.until("the tablet and its laptop", |people| devices(people) == ["dev_desktop"] && computers(people) == ["hst_alice"]);
+    desk.people.sign_out(&key, SignOut::Computer("hst_alice".into()));
+    desk.until("and the last one by itself", |people| computers(people).is_empty());
+    let asked = |path: &str| org.requests("DELETE", path).iter().map(|asked| asked["query"].clone()).collect::<Vec<_>>();
+    assert_eq!(asked("/v1/devices/dev_phone"), [json!({})]);
+    assert_eq!(asked("/v1/devices/dev_tablet"), [json!({"stolen": "true"})]);
+    assert_eq!(asked("/v1/me/hosts/hst_alice").len(), 1);
+
+    let before = org.requests("GET", "/v1/me/hosts").len();
+    desk.people.look_at_account(&key);
+    desk.until("whoever opens the page sees the ones of today", |_| org.requests("GET", "/v1/me/hosts").len() > before);
+}
+
+/// An organization that does not know the word takes every computer along. It
+/// is not told something it would pass over.
+#[test]
+fn an_older_organization_is_not_told_that_a_device_is_stolen() {
+    let org = org("account-sign-out-older", &[]);
+    org.control("/__control/capabilities", json!({"without": ["stolen_devices"]}));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the phone is known", |people| people.organizations()[0].devices.len() == 2);
+    desk.people.sign_out(&key, SignOut::Device { id: "dev_phone".into(), stolen: true });
+    desk.until("it is out", |people| people.organizations()[0].devices.len() == 1);
+    assert_eq!(org.requests("DELETE", "/v1/devices/dev_phone")[0]["query"], json!({}));
+}
+
+#[test]
+fn what_cannot_be_signed_out_says_why() {
+    let org = org("account-sign-out-refused", &[]);
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the phone is known", |people| people.organizations()[0].devices.len() == 2);
+    let phone = || SignOut::Device { id: "dev_phone".into(), stolen: false };
+    let problem = |people: &People| people.organizations()[0].account.device_problem.clone();
+    org.control("/__control/fail", json!({"method": "DELETE", "path": "/v1/devices/dev_phone", "status": 503, "error": "unavailable"}));
+    desk.people.sign_out(&key, phone());
+    desk.until("it is still there", |people| problem(people).is_some());
+    assert_eq!(desk.people.organizations()[0].devices.len(), 2);
+
+    // Somebody else was faster, and it is out all the same.
+    org.control("/__control/forget_device", json!({"id": "dev_phone"}));
+    desk.people.sign_out(&key, phone());
+    desk.until("it is gone", |people| people.organizations()[0].devices.len() == 1);
+    desk.settle(Duration::from_millis(200));
+    assert_eq!(problem(&desk.people), None);
 }
 
 #[test]

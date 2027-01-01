@@ -3,6 +3,7 @@
 
 use slint::ComponentHandle;
 
+use super::account::heard_goodbye;
 use super::*;
 use crate::{HostDownBridge, LaunchHub};
 
@@ -30,8 +31,11 @@ pub(super) fn away(out: &str) -> Vec<Stage> {
             shot(&out, "people-away");
             org_does("alpha", "online", json!({}));
         }),
-        when("the message goes when the organization is back", move |_, window| sent() == 1 && saying(window, "written while away").is_some_and(|row| !row.pending), |_, _| {
-            check(!asked("beta").iter().any(|entry| entry["path"] != "/v1/peers/self/card"), "org-beta, which was left, is not asked for anything");
+        when("the message goes when the organization is back", move |_, window| sent() == 1 && saying(window, "written while away").is_some_and(|row| !row.pending), |_, _| {}),
+        // It could not be reached when alice left it.
+        when("org-beta hears that alice has left", |app, _| heard_goodbye() == 1 && app.engine.borrow().settings().get("org/goodbyes").is_none(), |_, _| {
+            let other: Vec<_> = asked("beta").into_iter().filter(|entry| entry["method"] != "DELETE" && entry["path"] != "/v1/peers/self/card").collect();
+            check(other.is_empty(), &format!("and is asked for nothing: {other:?}"));
         }),
     ]
 }

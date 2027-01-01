@@ -147,7 +147,7 @@ fn end_session(window: &AppWindow, known: bool) {
     credentials::forget(&app, &left);
     app.engine.borrow_mut().forget_texts_of(&left.key());
     if !known {
-        super::account::end_there(left);
+        super::goodbyes::say(&app, &left);
     }
     show_connection(window);
     live::sync(window);
@@ -234,7 +234,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         set_busy(&window, true);
         let generation = console::epoch();
         runtime.spawn(async move {
-            let res = client.revoke_device(&org.device_id).await;
+            // What the member allowed here goes on without this computer.
+            let res = client.sign_out_device(&org.device_id, false).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
                 if generation != console::epoch() { return; }
@@ -246,7 +247,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             clarp_core::tr!("This computer no longer has access.")
                         });
                     }
-                    Err(err) => set_error(&window, err),
+                    Err(failure) => set_error(&window, failure.sentence()),
                 }
             });
         });

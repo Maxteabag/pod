@@ -208,11 +208,11 @@ export component OrgView inherits GlassPage {
 
             if root.asks-sign-out == OrgBridge.visit && OrgBridge.signed-in: RowQuestion {
                 vertical-stretch: 0;
-                question: OrgBridge.org-name != ""
+                question: OrgBridge.with-computers(OrgBridge.org-name != ""
                     // i18n: Organization, question before ending this computer's session; {} is the organization's name
                     ? @tr("Sign out of {}? Shared rooms and rules stop working on this computer.", OrgBridge.org-name)
                     // i18n: Organization, question before ending this computer's session, when its name is not known
-                    : @tr("Sign out of your organization? Shared rooms and rules stop working on this computer.");
+                    : @tr("Sign out of your organization? Shared rooms and rules stop working on this computer."));
                 // i18n: Organization, button that ends this computer's session after the question
                 action: @tr("Sign out");
                 action-id: "org-sign-out-confirm";

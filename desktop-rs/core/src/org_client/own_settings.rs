@@ -171,11 +171,27 @@ pub struct ActingHost {
     pub managed: bool,
     /// Its agents may do what the member allows their agents.
     pub for_owner: bool,
+    /// Where the member said yes to it. None where nobody knows.
+    pub let_in_by: Option<LetInBy>,
+}
+
+/// A device of the member's. It may be signed out by now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LetInBy {
+    pub device: String,
+    pub name: String,
 }
 
 pub fn parse_acting_hosts(obj: &Object) -> Vec<ActingHost> {
     let host = |row: &Object| {
-        Some(ActingHost { id: opt_string(row, "host_id")?, name: string(row, "name"), managed: boolean(row, "managed"), for_owner: boolean(row, "for_owner") })
+        let by = object(row, "let_in_by");
+        Some(ActingHost {
+            id: opt_string(row, "host_id")?,
+            name: string(row, "name"),
+            managed: boolean(row, "managed"),
+            for_owner: boolean(row, "for_owner"),
+            let_in_by: opt_string(&by, "device_id").map(|device| LetInBy { device, name: string(&by, "name") }),
+        })
     };
     array(obj, "hosts").iter().filter_map(|row| host(row.as_object()?)).collect()
 }
@@ -192,5 +208,10 @@ impl OrgApiBuilder {
 
     pub fn let_host_act(&self, host: &str, for_owner: bool) -> OrgApiRequest {
         self.send("PATCH", &format!("/v1/me/hosts/{}", encode_segment(host)), Some(json!({"for_owner": for_owner})))
+    }
+
+    /// Ends the sign-in of one of the member's computers.
+    pub fn sign_out_host(&self, host: &str) -> OrgApiRequest {
+        self.send("DELETE", &format!("/v1/me/hosts/{}", encode_segment(host)), None)
     }
 }

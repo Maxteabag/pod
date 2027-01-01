@@ -169,15 +169,6 @@ impl OrgApiBuilder {
         }
     }
 
-    pub fn revoke_device(&self, device_id: &str) -> OrgApiRequest {
-        OrgApiRequest {
-            method: "DELETE",
-            url: self.endpoint(&format!("/v1/devices/{}", encode_segment(device_id))),
-            headers: self.bearer_headers(None),
-            body: None,
-        }
-    }
-
     pub fn device_start(
         &self,
         host_name: &str,

@@ -14,10 +14,6 @@ msgstr "其中一个文件已不存在，因此无法共享。"
 msgid "A name has 1 to 80 visible characters."
 msgstr "名称应包含 1 到 80 个可见字符。"
 
-#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
-msgid "A question about transcribing"
-msgstr "关于转写的问题"
-
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -225,6 +221,14 @@ msgstr "选择图片"
 msgid "Compared with what others read"
 msgstr "与其他人读到的内容相比"
 
+#. Account page, added to the question whether a device of yours is to be signed out; "it" is that device
+msgid "Computers that were allowed on it are signed out too."
+msgstr "在该设备上允许的电脑也会退出登录。"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer
+msgid "Computers that you allowed here are signed out too."
+msgstr "你在此处允许的电脑也会退出登录。"
+
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "继续（不含旧消息）"
@@ -358,6 +362,10 @@ msgstr "访客可以阅读此内容，但不能更改。"
 msgid "Guests can’t write to people in this organization."
 msgstr "访客不能给此组织中的人发消息。"
 
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "If it’s lost or stolen, what was allowed on it is signed out too: {0}."
+msgstr "如果它丢失或被盗，在它上面允许的电脑也会退出登录：{0}。"
+
 #. chat list, a teammate's row, in place of the last message while you talk with that person
 msgid "In a call with you"
 msgstr "正在与你通话"
@@ -374,6 +382,10 @@ msgstr "邀请你的一个智能体"
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "它需要更新后，你才能在那里拥有个人资料。"
+
+#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
+msgid "Its agents then can’t read or write in {} any more."
+msgstr "之后，其中的智能体将无法再在 {} 中读取或写入。"
 
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
@@ -435,6 +447,10 @@ msgstr "先查看"
 #. sharing an artifact, while people to share it with are being looked up
 msgid "Looking for people…"
 msgstr "正在查找人员…"
+
+#. Account page, button beside "Sign out": somebody else may have this device, so what was allowed on it is signed out too (adjectives)
+msgid "Lost or stolen"
+msgstr "丢失或被盗"
 
 #. your change was saved together with somebody else's, and nobody knows whose
 msgid "Merged with newer changes"
@@ -522,6 +538,10 @@ msgstr "你的组织中还没有其他人"
 #. sharing an artifact, search for people to add: nobody in the organization has such a name
 msgid "Nobody found"
 msgstr "未找到任何人"
+
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "Nobody knows where these were allowed, so they stay signed in: {0}."
+msgstr "不清楚这些电脑是在哪里被允许的，因此它们会保持登录：{0}。"
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -759,6 +779,14 @@ msgstr "对方来电时响铃"
 msgid "Ringing…"
 msgstr "正在响铃…"
 
+#. Account page, under the name of one of your computers
+msgid "Runs your agents"
+msgstr "运行你的智能体"
+
+#. Account page, under the name of one of your computers; {} is the device on which you allowed it
+msgid "Runs your agents. Allowed on {}."
+msgstr "运行你的智能体。在 {} 上允许。"
+
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
 msgstr "保存版本"
@@ -898,6 +926,26 @@ msgstr "请重新登录 {}，然后更改个人资料。"
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "请重新登录 {}，然后发送消息。"
+
+#. Account page, question before one of your devices or computers that has no name is signed out
+msgid "Sign it out?"
+msgstr "要让它退出登录吗？"
+
+#. Account page, button beside "Allow": signs the new device out, after a question (verb phrase)
+msgid "Sign it out…"
+msgstr "让它退出登录…"
+
+#. Account page, question before one of your devices or computers is signed out; {} is its name
+msgid "Sign out {}?"
+msgstr "要让 {} 退出登录吗？"
+
+#. Account page, button beside one of your devices or computers: signs it out, after a question (verb)
+msgid "Sign out…"
+msgstr "退出登录…"
+
+#. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
+msgid "Signed in {0} at {1}"
+msgstr "{0} {1} 登录"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1294,6 +1342,18 @@ msgstr "他们可以做什么"
 msgid "What this means has changed. Update Pod to read it and turn it on."
 msgstr "相关含义已更改。请更新 Pod 以阅读并开启。"
 
+#. Account page, added to the question whether one of your devices or computers is to be signed out; "it" is that one, {0} a list of your computers
+msgid "What was allowed on it is signed out too: {0}."
+msgstr "在它上面允许的电脑也会退出登录：{0}。"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here is signed out too: {0}."
+msgstr "你在此处允许的电脑也会退出登录：{0}。"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here stays signed in: {0}."
+msgstr "你在此处允许的电脑会保持登录：{0}。"
+
 #. Organization, heading over switches and choices about your own agents in this organization
 msgid "What your agents may do"
 msgstr "你的智能体可以做什么"
@@ -1322,6 +1382,10 @@ msgstr "可阅读此内容的人同时被更改了。你的选择仍然保留。
 #. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
 msgid "Who can read “{}”"
 msgstr "谁可以阅读“{}”"
+
+#. Account page, in place of the name of one of your devices or computers that has none
+msgid "Without a name"
+msgstr "未命名"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -1404,6 +1468,10 @@ msgstr "已放弃你的更改"
 msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr "你的副本会保留。其他人将立即失去访问权限。他们已保存或读过的内容无法收回。"
+
+#. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
+msgid "Your devices"
+msgstr "你的设备"
 
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
@@ -1539,10 +1607,6 @@ msgstr "你电脑上的路径"
 #. what was left out of a shared version, without a number; part of a list
 msgid "phone numbers"
 msgstr "电话号码"
-
-#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
-msgid "signed in {0} at {1}"
-msgstr "{0} {1} 登录"
 
 #. Account, Transcription: the person's calls are not turned into text (a state)
 #. colleague's profile, Transcription: calls in this chat do not become text (a state)

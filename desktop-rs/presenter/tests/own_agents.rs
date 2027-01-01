@@ -39,7 +39,7 @@ fn each_choice_asks_for_what_it_says() {
 /// organization runs they are told who reads along then.
 #[test]
 fn a_computer_that_the_organization_runs_says_who_reads_along() {
-    let of = |managed, for_owner| host(&ActingHost { id: "hst_alice".into(), name: "workstation".into(), managed, for_owner }, "org-alpha");
+    let of = |managed, for_owner| host(&ActingHost { id: "hst_alice".into(), name: "workstation".into(), managed, for_owner, let_in_by: None }, "org-alpha");
     assert_eq!((of(false, true).value, of(true, true).value, of(true, false).value), (Value::On(true), Value::On(true), Value::On(false)));
     assert_eq!(of(false, true).note, "They may then do what you allow above.");
     assert_eq!(of(true, false).note, "They may then do what you allow above. org-alpha runs this computer, so its administrators can read what it reads.");

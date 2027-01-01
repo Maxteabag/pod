@@ -3,15 +3,22 @@
 
 use slint::ComponentHandle;
 
+use super::page::{at, focused, is_on, tab_to};
 use super::things::is_open;
 use super::versions::{copies_are_gone, copy, given, open_elsewhere};
 use super::*;
-use crate::{AccountBridge, people_view};
+use crate::{AccountBridge, AccountDevice, people_view};
 
 const GATE: &str = "Meet me at the **north** gate.";
+const GOODBYE: &str = "/v1/devices/dev_desktop";
+
+/// How often org-beta was told that the person has signed out here.
+pub(super) fn heard_goodbye() -> usize {
+    with_method("beta", "DELETE", GOODBYE).len()
+}
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    [opened(out), written(), everywhere(), picture(out), device(), beside(), left(out)].into_iter().flatten().collect()
+    [opened(out), written(), everywhere(), picture(out), device(), lost(out), beside(), left(out)].into_iter().flatten().collect()
 }
 
 fn organization(window: &AppWindow, name: &str) -> Option<crate::AccountOrganization> {
@@ -118,20 +125,85 @@ fn picture(out: &str) -> Vec<Stage> {
     ]
 }
 
-/// A new device waits until the person here lets it in.
+/// How a device was signed out, each time.
+fn signed_out(device: &str) -> Vec<Value> {
+    with_method("alpha", "DELETE", &format!("/v1/devices/{device}")).iter().map(|entry| entry["query"].clone()).collect()
+}
+
+/// A new device waits until the person here lets it in, or sends it away.
 fn device() -> Vec<Stage> {
-    let waiting = |window: &AppWindow| window.global::<AccountBridge>().get_devices().iter().map(|row| (row.id.to_string(), row.name.to_string())).collect::<Vec<_>>();
+    let waiting = |window: &AppWindow, name: &str| window.global::<AccountBridge>().get_devices().iter().find(|row| row.name == name).map(|row| row.id.to_string());
+    let refuse = move |window: &AppWindow| format!("account-device-refuse:{}", waiting(window, "a kiosk").unwrap_or_default());
+    let names_stall = |window: &AppWindow| window.global::<AccountBridge>().get_devices().iter().any(|row| row.question.contains("stall"));
+    let has_stall = |window: &AppWindow| window.global::<AccountBridge>().get_own_devices().iter().any(|row| row.name == "stall");
     vec![
         when("a tablet signs in as alice", |_, _| true, |app, window| {
+            // Then the organization says which computers they have there.
+            org_does("alpha", "own", json!({}));
             org_does("alpha", "device", json!({"id": "dev_tablet", "name": "alice tablet"}));
             crate::account_view::close(app, window);
             crate::account_view::open(app, window);
         }),
-        when("it waits for a yes", move |_, window| waiting(window).iter().any(|(_, name)| name == "alice tablet"), move |_, window| {
-            let id = waiting(window).into_iter().find(|(_, name)| name == "alice tablet").map(|(id, _)| id).unwrap_or_default();
-            check(click(&format!("account-device-allow:{id}")), "Allow takes the click");
+        when("it waits for a yes", move |_, window| waiting(window, "alice tablet").is_some(), move |_, window| {
+            check(click(&format!("account-device-allow:{}", waiting(window, "alice tablet").unwrap_or_default())), "Allow takes the click");
         }),
-        when("and is let in", move |_, window| waiting(window).is_empty() && posted("alpha", "/v1/me/devices/dev_tablet/approve").len() == 1, |_, _| {}),
+        when("and is let in", move |_, window| waiting(window, "alice tablet").is_none() && posted("alpha", "/v1/me/devices/dev_tablet/approve").len() == 1, |_, _| {
+            org_does("alpha", "device", json!({"id": "dev_kiosk", "name": "a kiosk"}));
+            org_does("alpha", "host", json!({"host_id": "hst_stall", "name": "stall", "let_in_by": "dev_kiosk"}));
+        }),
+        when("nobody knows the next one", move |_, window| drawn(&refuse(window)).is_some() && names_stall(window), move |_, window| {
+            check(click(&refuse(window)), "the button that sends it away takes the click");
+        }),
+        when("that is asked first", |_, _| drawn("account-sign-out-yes").is_some(), move |_, window| {
+            check(has_stall(window) && signed_out("dev_kiosk").is_empty(), "nothing has happened yet");
+            check(drawn("account-sign-out-stolen").is_none(), "one answer is enough: what was allowed on it goes in any case");
+            click("account-sign-out-yes");
+        }),
+        when("and it is out, with its computer", move |_, window| waiting(window, "a kiosk").is_none() && !has_stall(window), |_, window| {
+            check(signed_out("dev_kiosk") == [json!({})], &format!("in the ordinary way: {:?}", signed_out("dev_kiosk")));
+            check(window.global::<AccountBridge>().get_device_problem().is_empty(), "without a problem");
+        }),
+    ]
+}
+
+/// The person's computers that run agents stand with their devices. What was
+/// allowed on one that is lost goes with it.
+fn lost(out: &str) -> Vec<Stage> {
+    let (out, later) = (out.to_owned(), out.to_owned());
+    let all = |window: &AppWindow| window.global::<AccountBridge>().get_own_devices().iter().collect::<Vec<AccountDevice>>();
+    let names = move |window: &AppWindow| all(window).into_iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
+    let tablet = move |window: &AppWindow| all(window).into_iter().find(|row| row.name == "alice tablet").unwrap_or_default();
+    let button = move |window: &AppWindow| format!("account-device-sign-out:{}", tablet(window).id);
+    let asks = |window: &AppWindow| !window.global::<AccountBridge>().get_signing_out().is_empty() && drawn("account-sign-out-stolen").is_some();
+    vec![
+        when("the tablet stands with the others", move |_, window| names(window).contains(&"alice tablet".to_owned()), |_, _| {
+            org_does("alpha", "host", json!({"host_id": "hst_shed", "name": "shed", "let_in_by": "dev_tablet"}));
+        }),
+        when("and so do the computers", move |_, window| names(window) == ["alice desktop", "alice phone", "alice tablet", "workstation", "shed"], |_, _| {}),
+        when("Tab goes to the tablet", tab_to(move |window, row| is_on(&button(window), row)), move |_, _| {
+            shot(&out, "people-account-devices");
+            press(Key::Return);
+        }),
+        when("it says what goes along", move |_, window| asks(window), move |_, window| {
+            let tablet = tablet(window);
+            check(tablet.question.contains("shed") && !tablet.question.contains("workstation"), &format!("{:?}", tablet.question));
+            shot(&later, "people-account-sign-out");
+            let done = commanded("ui.account.sign_out_device", json!({"arg0": tablet.id.as_str(), "arg1": true}));
+            check(is_refused(&done) && asks(window), &format!("no agent answers that: {done:?}"));
+            press(Key::Return);
+        }),
+        when("Enter keeps it, and the keyboard is where it was", move |_, window| !asks(window) && is_on(&button(window), focused(window)), |_, _| {
+            check(signed_out("dev_tablet").is_empty(), "nothing has happened yet");
+            press(Key::Return);
+        }),
+        when("it is asked again", move |_, window| asks(window) && at("account-sign-out-no")(window, focused(window)), |_, _| {
+            press_with(&[Key::Shift], Key::Backtab);
+        }),
+        when("it is lost", |_, window| at("account-sign-out-stolen")(window, focused(window)), |_, _| press(Key::Return)),
+        when("the tablet and its computer are out", move |_, window| names(window) == ["alice desktop", "alice phone", "workstation"], move |_, window| {
+            check(signed_out("dev_tablet") == [json!({"stolen": "true"})], &format!("as a lost one: {:?}", signed_out("dev_tablet")));
+            check(!asks(window), "nothing is asked any more");
+        }),
     ]
 }
 
@@ -159,12 +231,14 @@ fn beside() -> Vec<Stage> {
     steps
 }
 
-/// Leaving asks first, and then nothing of that organization is left here.
+/// Leaving asks first, and then nothing of that organization is left here. It
+/// can't be reached at that moment, and hears of it after the next start.
 fn left(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let beta = |window: &AppWindow| organization(window, "org-beta").map(|row| row.id.to_string()).unwrap_or_default();
     vec![
         when("org-beta is to be left", move |_, window| !beta(window).is_empty(), move |_, window| {
+            org_does("beta", "offline", json!({}));
             check(click(&format!("account-org-leave:{}", beta(window))), "Leave takes the click");
         }),
         when("it is asked first", |_, _| drawn("account-leaving").is_some(), move |_, window| {
@@ -174,7 +248,10 @@ fn left(out: &str) -> Vec<Stage> {
         }),
         when("nothing of it is left", |_, window| organization(window, "org-beta").is_none() && window.get_chats().iter().filter(|row| row.name == "bob").count() == 1, |_, _| {}),
         when("nor a copy of what was said there", |_, window| !is_open(window) && copies_are_gone(1), |_, _| {}),
-        when("and the sign-in there is over", |_, _| with_method("beta", "DELETE", "/v1/devices/dev_desktop").len() == 1, |_, _| press(Key::Escape)),
+        when("it was told, and did not hear it", |_, _| asked("beta").iter().any(|entry| entry["method"] == "DELETE" && entry["path"] == GOODBYE && entry["away"] == true), |_, _| {
+            check(heard_goodbye() == 0, "the sign-in there is not over yet");
+            press(Key::Escape);
+        }),
         when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
     ]
 }

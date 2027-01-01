@@ -14,10 +14,6 @@ msgstr "Un fichier de cet élément n’existe plus, il ne peut donc pas être p
 msgid "A name has 1 to 80 visible characters."
 msgstr "Un nom comporte de 1 à 80 caractères visibles."
 
-#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
-msgid "A question about transcribing"
-msgstr "Une question sur la transcription"
-
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -232,6 +228,14 @@ msgstr "Choisir une image"
 msgid "Compared with what others read"
 msgstr "Par rapport à ce que lisent les autres"
 
+#. Account page, added to the question whether a device of yours is to be signed out; "it" is that device
+msgid "Computers that were allowed on it are signed out too."
+msgstr "Les ordinateurs autorisés depuis cet appareil sont aussi déconnectés."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer
+msgid "Computers that you allowed here are signed out too."
+msgstr "Les ordinateurs que vous avez autorisés ici sont aussi déconnectés."
+
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "Continuer sans les anciens messages"
@@ -266,7 +270,7 @@ msgstr "Supprimer seulement ici"
 msgid ""
 "Delete this transcript? It goes for both of you. Backups and copies made earlier are not deleted."
 msgstr ""
-"Supprimer cette transcription ? Elle disparaît pour vous deux. Les sauvegardes et les copies faites auparavant ne sont pas supprimées."
+"Supprimer cette transcription ? Elle disparaît pour vous deux. Les sauvegardes et les copies faites auparavant ne sont pas supprimées."
 
 #. answer to the question whether what was said in a call is deleted (verb phrase)
 msgid "Delete transcript"
@@ -307,7 +311,7 @@ msgstr "Terminer ou refuser l’appel"
 
 #. call with a colleague, why it is over: somebody else came in under the name of one of the two
 msgid "Ended for security: the call was opened twice"
-msgstr "Terminé par sécurité : l’appel a été ouvert deux fois"
+msgstr "Terminé par sécurité : l’appel a été ouvert deux fois"
 
 #. sharing an artifact, search for people to add: everybody with such a name was added before
 msgid "Everybody with this name can read this already"
@@ -368,6 +372,11 @@ msgstr "Les invités peuvent lire ceci, mais pas le modifier."
 msgid "Guests can’t write to people in this organization."
 msgstr "Les invités ne peuvent pas écrire aux personnes de cette organisation."
 
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "If it’s lost or stolen, what was allowed on it is signed out too: {0}."
+msgstr ""
+"S’il est perdu ou volé, ce qui a été autorisé depuis cet appareil est aussi déconnecté : {0}."
+
 #. chat list, a teammate's row, in place of the last message while you talk with that person
 msgid "In a call with you"
 msgstr "En appel avec vous"
@@ -384,6 +393,10 @@ msgstr "Inviter l’un de vos agents"
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "Elle doit être mise à jour avant que vous puissiez y avoir un profil."
+
+#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
+msgid "Its agents then can’t read or write in {} any more."
+msgstr "Ses agents ne pourront alors plus lire ni écrire dans {}."
 
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
@@ -446,6 +459,10 @@ msgstr "Voir d’abord"
 msgid "Looking for people…"
 msgstr "Recherche de personnes…"
 
+#. Account page, button beside "Sign out": somebody else may have this device, so what was allowed on it is signed out too (adjectives)
+msgid "Lost or stolen"
+msgstr "Perdu ou volé"
+
 #. your change was saved together with somebody else's, and nobody knows whose
 msgid "Merged with newer changes"
 msgstr "Fusionné avec des modifications plus récentes"
@@ -482,7 +499,7 @@ msgstr "Mise à jour nécessaire"
 #. Account page, question about a new device that is signed in as you
 msgid "New device signed in as you. Allow it to see your direct messages?"
 msgstr ""
-"Un nouvel appareil s’est connecté à votre compte. L’autoriser à voir vos messages directs ?"
+"Un nouvel appareil s’est connecté à votre compte. L’autoriser à voir vos messages directs ?"
 
 #. Account page, section title (noun, plural): what a new device of yours may read
 msgid "New devices"
@@ -534,6 +551,11 @@ msgstr "Il n’y a encore personne d’autre dans vos organisations"
 #. sharing an artifact, search for people to add: nobody in the organization has such a name
 msgid "Nobody found"
 msgstr "Personne n’a été trouvé"
+
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "Nobody knows where these were allowed, so they stay signed in: {0}."
+msgstr ""
+"On ne sait pas où ceux-ci ont été autorisés, ils restent donc connectés : {0}."
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -685,7 +707,7 @@ msgstr "Organisations"
 
 #. Updates page, question in the row before an artifact is deleted that other people can read too
 msgid "Others keep it. Delete it only here?"
-msgstr "Les autres le gardent. Le supprimer seulement ici ?"
+msgstr "Les autres le gardent. Le supprimer seulement ici ?"
 
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
@@ -777,6 +799,14 @@ msgstr "Sonner quand cette personne appelle"
 msgid "Ringing…"
 msgstr "Ça sonne…"
 
+#. Account page, under the name of one of your computers
+msgid "Runs your agents"
+msgstr "Fait tourner vos agents"
+
+#. Account page, under the name of one of your computers; {} is the device on which you allowed it
+msgid "Runs your agents. Allowed on {}."
+msgstr "Fait tourner vos agents. Autorisé depuis {}."
+
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
 msgstr "Enregistrer la version"
@@ -821,7 +851,7 @@ msgstr "Partager une copie"
 
 #. title of the sheet where you give others a copy of something from a chat; {} is what it is called
 msgid "Share a copy of “{}”"
-msgstr "Partager une copie de « {} »"
+msgstr "Partager une copie de « {} »"
 
 #. menu of something that was sent in a chat with a teammate: opens the sheet where you give others a copy of it (verb)
 msgid "Share a copy…"
@@ -839,7 +869,7 @@ msgstr "Partager depuis vos discussions"
 
 #. title of the sheet where you share an artifact; {} is the artifact's title
 msgid "Share “{}”"
-msgstr "Partager « {} »"
+msgstr "Partager « {} »"
 
 #. sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
 msgid "Shared by {0} in {1}"
@@ -918,6 +948,26 @@ msgstr "Reconnectez-vous à {} pour modifier votre profil."
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "Reconnectez-vous à {} pour envoyer des messages."
+
+#. Account page, question before one of your devices or computers that has no name is signed out
+msgid "Sign it out?"
+msgstr "Déconnecter cet appareil ?"
+
+#. Account page, button beside "Allow": signs the new device out, after a question (verb phrase)
+msgid "Sign it out…"
+msgstr "Le déconnecter…"
+
+#. Account page, question before one of your devices or computers is signed out; {} is its name
+msgid "Sign out {}?"
+msgstr "Déconnecter {} ?"
+
+#. Account page, button beside one of your devices or computers: signs it out, after a question (verb)
+msgid "Sign out…"
+msgstr "Déconnecter…"
+
+#. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
+msgid "Signed in {0} at {1}"
+msgstr "Connecté le {0} à {1}"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1034,7 +1084,7 @@ msgstr ""
 
 #. under a call in the chat: making text of it did not work
 msgid "There is no transcript: it could not be written"
-msgstr "Il n’y a pas de transcription : elle n’a pas pu être rédigée"
+msgstr "Il n’y a pas de transcription : elle n’a pas pu être rédigée"
 
 #. Organization, under the choice "Let agents into your chats"; "they" are your agents
 msgid "They can also answer an agent that asks, and take one out."
@@ -1102,7 +1152,7 @@ msgstr ""
 #. one's own artifact was to be shared no more, and was opened to others again from another device
 msgid "This is still shared: it was shared again from another device just now."
 msgstr ""
-"Ceci est toujours partagé : le partage vient d’être rétabli depuis un autre appareil."
+"Ceci est toujours partagé : le partage vient d’être rétabli depuis un autre appareil."
 
 #. others and you changed an artifact at the same time, and you let theirs stand
 msgid "This is the other version now"
@@ -1192,11 +1242,11 @@ msgstr "Ceci ne sera pas partagé."
 
 #. Organization, question to somebody who joined before there were calls, and has not decided about it yet
 msgid "Transcribe calls with teammates?"
-msgstr "Transcrire les appels avec vos collègues ?"
+msgstr "Transcrire les appels avec vos collègues ?"
 
 #. call with a colleague, question with the answers Yes and No, for this call alone
 msgid "Transcribe this call?"
-msgstr "Transcrire cet appel ?"
+msgstr "Transcrire cet appel ?"
 
 #. call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
 #. chat list, a teammate's row, while the call with that person is turned into text. The same word as in the call
@@ -1314,7 +1364,7 @@ msgstr "En attente d’un oui"
 
 #. colleague's profile, menu: how much of the chat the invited agent may read (question)
 msgid "What can it read?"
-msgstr "Que peut-il lire ?"
+msgstr "Que peut-il lire ?"
 
 #. over the text of an artifact as the others have it, beside your own
 msgid "What others read"
@@ -1327,6 +1377,18 @@ msgstr "Ce que ces personnes peuvent faire"
 #. Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
 msgid "What this means has changed. Update Pod to read it and turn it on."
 msgstr "Ce que cela signifie a changé. Mettez Pod à jour pour le lire et l’activer."
+
+#. Account page, added to the question whether one of your devices or computers is to be signed out; "it" is that one, {0} a list of your computers
+msgid "What was allowed on it is signed out too: {0}."
+msgstr "Ce qui a été autorisé depuis cet appareil est aussi déconnecté : {0}."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here is signed out too: {0}."
+msgstr "Ce que vous avez autorisé ici est aussi déconnecté : {0}."
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here stays signed in: {0}."
+msgstr "Ce que vous avez autorisé ici reste connecté : {0}."
 
 #. Organization, heading over switches and choices about your own agents in this organization
 msgid "What your agents may do"
@@ -1342,7 +1404,7 @@ msgstr "Qui peut lire ceci"
 
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
-msgstr "Qui peut lire cette discussion ?"
+msgstr "Qui peut lire cette discussion ?"
 
 #. sharing an artifact, somebody else changed who can read it at the same time
 msgid "Who can read this was changed at the same time."
@@ -1356,7 +1418,11 @@ msgstr ""
 
 #. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
 msgid "Who can read “{}”"
-msgstr "Qui peut lire « {} »"
+msgstr "Qui peut lire « {} »"
+
+#. Account page, in place of the name of one of your devices or computers that has none
+msgid "Without a name"
+msgstr "Sans nom"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -1440,6 +1506,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "Vous gardez votre copie. Les autres perdent l’accès maintenant. Ce qui a déjà été enregistré ou lu ne peut pas être repris."
+
+#. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
+msgid "Your devices"
+msgstr "Vos appareils"
 
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
@@ -1581,10 +1651,6 @@ msgstr "chemins de votre ordinateur"
 msgid "phone numbers"
 msgstr "numéros de téléphone"
 
-#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
-msgid "signed in {0} at {1}"
-msgstr "connecté le {0} à {1}"
-
 #. Account, Transcription: the person's calls are not turned into text (a state)
 #. colleague's profile, Transcription: calls in this chat do not become text (a state)
 msgctxt "transcription"
@@ -1636,7 +1702,7 @@ msgstr "{0} a aussi modifié ceci. Les autres lisent la version de {0}."
 
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
 msgid "{0} couldn’t bring {1} into the chat: {2}"
-msgstr "{0} n’a pas pu faire entrer {1} dans la discussion : {2}"
+msgstr "{0} n’a pas pu faire entrer {1} dans la discussion : {2}"
 
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name
 msgid "{0} didn’t answer, so {1} isn’t in the chat. Try again in a while."
@@ -1649,13 +1715,13 @@ msgstr "{0} a quitté {1}."
 
 #. a line in the chat with a teammate: nobody else can read the copy so far; {0} is a person or an agent with its owner's name, {1} the name of a file or a page
 msgid "{0} made a private copy of “{1}” from this chat."
-msgstr "{0} a fait une copie privée de « {1} » de cette discussion."
+msgstr "{0} a fait une copie privée de « {1} » de cette discussion."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid ""
 "{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
 msgstr ""
-"{0} s’exécute sur {1}. Il lit tout ce qui est dans cette discussion : messages, fichiers et transcriptions d’appels, y compris ce que {2} a écrit auparavant."
+"{0} s’exécute sur {1}. Il lit tout ce qui est dans cette discussion : messages, fichiers et transcriptions d’appels, y compris ce que {2} a écrit auparavant."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
@@ -1673,12 +1739,12 @@ msgstr "{0} a enregistré la version {1} pendant que vous écriviez."
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} the organization
 msgid "{0} shared a copy of “{1}” from this chat with everybody in {2}."
 msgstr ""
-"{0} a partagé une copie de « {1} » de cette discussion avec tout le monde dans {2}."
+"{0} a partagé une copie de « {1} » de cette discussion avec tout le monde dans {2}."
 
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page. Others: people that one of the two chose
 msgid "{0} shared a copy of “{1}” from this chat with others."
 msgstr ""
-"{0} a partagé une copie de « {1} » de cette discussion avec d’autres personnes."
+"{0} a partagé une copie de « {1} » de cette discussion avec d’autres personnes."
 
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people, {n} how many others were named besides
 msgid ""
@@ -1686,19 +1752,19 @@ msgid ""
 msgid_plural ""
 "{0} shared a copy of “{1}” from this chat with the group {2} and {n} more people."
 msgstr[0] ""
-"{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2} et {n} autre personne."
+"{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2} et {n} autre personne."
 msgstr[1] ""
-"{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2} et {n} autres personnes."
+"{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2} et {n} autres personnes."
 
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
 msgid "{0} shared a copy of “{1}” from this chat with the group {2}."
-msgstr "{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2}."
+msgstr "{0} a partagé une copie de « {1} » de cette discussion avec le groupe {2}."
 
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {n} how many people one of the two chose
 msgid "{0} shared a copy of “{1}” from this chat with {n} person."
 msgid_plural "{0} shared a copy of “{1}” from this chat with {n} people."
-msgstr[0] "{0} a partagé une copie de « {1} » de cette discussion avec {n} personne."
-msgstr[1] "{0} a partagé une copie de « {1} » de cette discussion avec {n} personnes."
+msgstr[0] "{0} a partagé une copie de « {1} » de cette discussion avec {n} personne."
+msgstr[1] "{0} a partagé une copie de « {1} » de cette discussion avec {n} personnes."
 
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"
@@ -1710,7 +1776,7 @@ msgstr "{0}, version {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"
-msgstr "Agent « {1} » de {0}"
+msgstr "Agent « {1} » de {0}"
 
 #. file card, the size of a very small file; {n} is how many bytes
 msgid "{n} byte"
@@ -1763,8 +1829,8 @@ msgstr[1] "{n} informations privées n’apparaissent pas dans la version partag
 #. after sharing an artifact; {n} is how many keys, addresses and the like were taken out, {} names them, such as "email addresses and keys"
 msgid "{n} private detail was left out of the shared version: {}."
 msgid_plural "{n} private details were left out of the shared version: {}."
-msgstr[0] "{n} information privée n’apparaît pas dans la version partagée : {}."
-msgstr[1] "{n} informations privées n’apparaissent pas dans la version partagée : {}."
+msgstr[0] "{n} information privée n’apparaît pas dans la version partagée : {}."
+msgstr[1] "{n} informations privées n’apparaissent pas dans la version partagée : {}."
 
 #. call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
 msgid "{} asked for this call"
@@ -1868,22 +1934,22 @@ msgstr "Agent de {}"
 
 #. colleague's profile, under one's own agent that wants to come into the chat. The words in quotation marks are the button below it; {} is the colleague's name
 msgid "“Allow everything” includes what {} wrote before."
-msgstr "« Tout autoriser » comprend aussi ce que {} a écrit auparavant."
+msgstr "« Tout autoriser » comprend aussi ce que {} a écrit auparavant."
 
 #. Organization, below choices about your own agents: explains the answer "When you ask"
 msgid ""
 "“When you ask” means in your own chat with the agent, not when somebody else writes to it."
 msgstr ""
-"« À votre demande » désigne votre propre discussion avec l’agent, pas les messages que quelqu’un d’autre lui envoie."
+"« À votre demande » désigne votre propre discussion avec l’agent, pas les messages que quelqu’un d’autre lui envoie."
 
 #. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
 msgid "“{0}” wrote this in {1}’s name"
-msgstr "« {0} » a écrit ceci au nom de {1}"
+msgstr "« {0} » a écrit ceci au nom de {1}"
 
 #. call with a colleague: your agent of this name had the app call them
 msgid "“{}” asked for this call"
-msgstr "« {} » a demandé cet appel"
+msgstr "« {} » a demandé cet appel"
 
 #. a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
 msgid "“{}” wrote this in your name"
-msgstr "« {} » a écrit ceci en votre nom"
+msgstr "« {} » a écrit ceci en votre nom"

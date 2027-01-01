@@ -1,7 +1,8 @@
 //! The Account page: the member's picture, name and a few words, which every
 //! organization keeps for itself, the organizations on this computer, and the
-//! member's new devices.
+//! member's devices.
 
+mod devices;
 mod picture;
 
 use crate::control::bindings::*;
@@ -16,8 +17,8 @@ use slint::ComponentHandle;
 use crate::model_sync::{sync_model_rc, sync_strings};
 use crate::org_view::account::{self as organizations, Belongs, Page as Place};
 use crate::{
-    AccountBridge, AccountDevice, AccountOrganization, AccountResult, App, AppWindow, SettingRow, avatar_view,
-    commands, control, people_view, settings_view, view,
+    AccountBridge, AccountOrganization, AccountResult, App, AppWindow, SettingRow, avatar_view, commands, control,
+    people_view, settings_view, view,
 };
 
 pub(crate) use picture::{dropped, hovered, paste, pasted};
@@ -50,6 +51,8 @@ struct Page {
     no_picture: String,
     /// The organization the person was asked about.
     leaving: Option<OrgKey>,
+    /// The device they were asked about, by the name that the window has for it.
+    signing_out: Option<String>,
 }
 
 thread_local! {
@@ -135,11 +138,12 @@ fn fill(app: &Rc<App>, window: &AppWindow) {
     page.leaving = page.leaving.filter(belongs);
     let bridge = window.global::<AccountBridge>();
     list(app, &bridge, &mine, &page);
+    devices::fill(app, &bridge, &mine, &mut page);
     profile(app, &bridge, &mine, &mut page);
     PAGE.set(page);
 }
 
-/// The organizations, and the devices that wait in them.
+/// The organizations, and what is asked before one of them is left.
 fn list(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &Page) {
     let people = app.people.borrow();
     let row = |org: &Belongs| {
@@ -166,16 +170,6 @@ fn list(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &Page
     sync_model_rc(&bridge.get_organizations(), mine.iter().map(row).collect(), |model| bridge.set_organizations(model));
 
     let known = || mine.iter().filter_map(|org| people.organization(&org.key).map(|known| (org, known)));
-    let device = |org: &Belongs, device: presenter::NewDevice| AccountDevice {
-        id: device_id(&org.key, &device.id).into(),
-        name: device.name.into(),
-        note: [if mine.len() > 1 { org.name.as_str() } else { "" }, &device.note].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ").into(),
-    };
-    let devices = known().flat_map(|(org, known)| presenter::new_devices(&known.devices).into_iter().map(move |new| device(org, new)));
-    sync_model_rc(&bridge.get_devices(), devices.collect(), |model| bridge.set_devices(model));
-    let refused = known().find_map(|(_, known)| known.account.device_problem.clone());
-    bridge.set_device_problem(refused.unwrap_or_default().into());
-
     let results = known().filter(|_| page.everywhere).map(|(org, known)| {
         let outcome = presenter::outcome(&org.name, &known.account);
         AccountResult { organization: org.name.as_str().into(), text: outcome.text.into(), failed: outcome.failed }
@@ -184,12 +178,11 @@ fn list(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &Page
 
     let asked = page.leaving.as_ref().and_then(|key| known().find(|(org, _)| org.key == *key));
     bridge.set_leaving(asked.map(|(org, _)| org.key.to_string()).unwrap_or_default().into());
-    bridge.set_leaving_note(asked.map(|(org, known)| presenter::leaving(&org.name, known.link, &known.devices)).unwrap_or_default().into());
-}
-
-/// The name of a device that no other organization's has.
-fn device_id(key: &OrgKey, device: &str) -> String {
-    format!("{key} {device}")
+    let note = asked.map(|(org, known)| {
+        let computers = people.acting_hosts(&org.key);
+        presenter::leaving(&org.name, known.link, &known.devices, &computers, known.abilities.spares_computers)
+    });
+    bridge.set_leaving_note(note.unwrap_or_default().into());
 }
 
 /// The copy of the profile that is shown.
@@ -387,17 +380,7 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_choose_picture(picture::choose);
     bridge.bind_paste_picture(picture::paste);
     bridge.bind_remove_picture(|| act(|app, key| app.people.borrow_mut().remove_picture(key)));
-    bridge.bind_approve_device(|id| act(|app, _| {
-        let found = organizations::mine(app).into_iter().find_map(|org| {
-            let device = id.strip_prefix(&format!("{} ", org.key))?.to_owned();
-            Some((org.key, device))
-        });
-        // It can wait in another organization than the one whose profile is
-        // shown, and there the member lets others do other things.
-        if let Some((key, device)) = found.filter(|(key, _)| control::may(app, key, Act::Decide)) {
-            app.people.borrow_mut().approve_device(&key, &device);
-        }
-    }));
+    devices::wire(&bridge);
     bridge.bind_start_fresh(|| by_the_member(|app, key| app.people.borrow_mut().start_fresh(key)));
     bridge.bind_open_organization(|id| go(Some(&id), Place::Last));
     bridge.bind_sign_in(|id| go(Some(&id), Place::SignIn));
@@ -440,11 +423,5 @@ mod tests {
         let changed = change(&words("alice a.", "Release planning"), &saved);
         assert_eq!((changed.name.as_deref(), changed.bio), (Some("alice a."), None), "the phone may have changed the rest");
         assert_eq!(change(&words("alice", ""), &saved).bio.as_deref(), Some(""), "it can be taken away");
-    }
-
-    #[test]
-    fn devices_of_two_organizations_are_never_taken_for_each_other() {
-        let (alpha, beta) = (OrgKey::new("org-alpha", "https://alpha.example.test"), OrgKey::new("org-beta", "https://beta.example.test"));
-        assert_ne!(device_id(&alpha, "dev_phone"), device_id(&beta, "dev_phone"));
     }
 }

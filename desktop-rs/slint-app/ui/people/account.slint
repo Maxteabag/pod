@@ -196,9 +196,79 @@ component ProfilePart inherits VerticalLayout {
     }
 }
 
+// What is asked before a device or a computer of the member's is signed out.
+component SignOutQuestion inherits VerticalLayout {
+    in property <AccountDevice> device;
+    spacing: Space.small;
+    Note { text: root.device.question; accessible-id: "account-sign-out-question"; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.small;
+        KeyButton {
+            button-id: "account-sign-out-yes";
+            // i18n: Account page, button that answers the question whether one of your devices or computers is to be signed out (verb)
+            text: @tr("Sign out");
+            danger: true;
+            clicked => { AccountBridge.sign-out-device(root.device.id, false); }
+        }
+        if root.device.can-be-stolen: KeyButton {
+            button-id: "account-sign-out-stolen";
+            // i18n: Account page, button beside "Sign out": somebody else may have this device, so what was allowed on it is signed out too (adjectives)
+            text: @tr("Lost or stolen");
+            danger: true;
+            clicked => { AccountBridge.sign-out-device(root.device.id, true); }
+        }
+        KeyButton {
+            button-id: "account-sign-out-no";
+            // i18n: Account page, button that leaves a device or computer signed in after all (verb: cancel)
+            text: @tr("Cancel");
+            init => { self.focus(); }
+            clicked => { AccountBridge.ask-sign-out(""); }
+        }
+    }
+}
+
+component DeviceRow inherits VerticalLayout {
+    in property <AccountDevice> device;
+    property <bool> asking: AccountBridge.signing-out == root.device.id;
+    // Whoever keeps it goes on where they were.
+    changed asking => { if (!root.asking) { sign-out.focus(); } }
+    SettingRow {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: Space.pin;
+            Text {
+                text: root.device.name;
+                min-width: 0px;
+                overflow: elide;
+                color: Palette.text;
+                font-size: ChromeText.hint;
+                font-weight: 500;
+                accessible-id: "account-own-device:" + root.device.id;
+                accessible-label: root.device.name;
+                accessible-description: root.device.note;
+            }
+            Note { text: root.device.note; font-size: ChromeText.note; }
+        }
+        sign-out := KeyButton {
+            visible: !root.device.current;
+            enabled: !root.device.current;
+            button-id: "account-device-sign-out:" + root.device.id;
+            // i18n: Account page, button beside one of your devices or computers: signs it out, after a question (verb)
+            text: @tr("Sign out…");
+            plain: true;
+            clicked => { AccountBridge.ask-sign-out(root.asking ? "" : root.device.id); }
+        }
+    }
+    if root.asking: SignOutQuestion { device: root.device; padding-bottom: Space.room; }
+}
+
 component OrganizationRow inherits VerticalLayout {
     in property <AccountOrganization> org;
     property <bool> asking: AccountBridge.leaving == root.org.id;
+    // Whoever stays goes on where they were.
+    changed asking => { if (!root.asking) { leave.focus(); } }
     SettingRow {
         OrgEmblem { letters: root.org.letter; tint: root.org.color; }
         VerticalLayout {
@@ -237,7 +307,7 @@ component OrganizationRow inherits VerticalLayout {
             text: @tr("Open");
             clicked => { AccountBridge.open-organization(root.org.id); }
         }
-        KeyButton {
+        leave := KeyButton {
             button-id: "account-org-leave:" + root.org.id;
             // i18n: Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
             text: @tr("Leave…");
@@ -278,6 +348,10 @@ export component AccountDialog inherits Modal {
     card-height: Grid.u390;
     dismissed => { AccountBridge.close(); }
     property <length> label-width: Math.min(Grid.u95, label.preferred-width);
+    // There is another one than this computer.
+    property <bool> lists-devices: AccountBridge.own-devices.length > 1;
+    // It stands where the member has just pressed something.
+    property <bool> problem-on-top: !root.lists-devices || AccountBridge.devices.length > 0 || AccountBridge.waiting != "";
     label := RowLabel {
         visible: false;
         // i18n: colleague's profile and Account, row label (noun): whether what is said in calls becomes text
@@ -325,16 +399,28 @@ export component AccountDialog inherits Modal {
                     font-weight: 500;
                     wrap: word-wrap;
                 }
-                Note { text: device.note != "" ? device.name + ", " + device.note : device.name; accessible-id: "account-device:" + device.id; }
-                HorizontalLayout {
+                VerticalLayout {
+                    Note { text: device.name; accessible-id: "account-device:" + device.id; }
+                    if device.note != "": Note { text: device.note; font-size: ChromeText.note; }
+                }
+                if AccountBridge.signing-out != device.id: HorizontalLayout {
                     alignment: start;
+                    spacing: Space.small;
                     KeyButton {
                         button-id: "account-device-allow:" + device.id;
                         // i18n: Account page, button that lets a new device of yours read your direct messages (verb)
                         text: @tr("Allow");
                         clicked => { AccountBridge.approve-device(device.id); }
                     }
+                    KeyButton {
+                        button-id: "account-device-refuse:" + device.id;
+                        // i18n: Account page, button beside "Allow": signs the new device out, after a question (verb phrase)
+                        text: @tr("Sign it out…");
+                        plain: true;
+                        clicked => { AccountBridge.ask-sign-out(device.id); }
+                    }
                 }
+                if AccountBridge.signing-out == device.id: SignOutQuestion { device: device; }
             }
             if AccountBridge.waiting != "": VerticalLayout {
                 spacing: Space.small;
@@ -349,7 +435,7 @@ export component AccountDialog inherits Modal {
                     }
                 }
             }
-            if AccountBridge.device-problem != "": Note { text: AccountBridge.device-problem; color: Palette.danger; accessible-id: "account-device-problem"; }
+            if AccountBridge.device-problem != "" && root.problem-on-top: Note { text: AccountBridge.device-problem; color: Palette.danger; accessible-id: "account-device-problem"; }
             if AccountBridge.has-profile: ProfilePart { }
             if AccountBridge.profile-note != "": Note { text: AccountBridge.profile-note; accessible-id: "account-note"; }
             if AccountBridge.transcripts-offered: SettingSection {
@@ -400,6 +486,12 @@ export component AccountDialog inherits Modal {
                     color: Palette.danger;
                     accessible-id: "account-devices-problem";
                 }
+            }
+            if root.lists-devices: SettingSection {
+                // i18n: Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
+                title: @tr("Your devices");
+                for device in AccountBridge.own-devices: DeviceRow { device: device; }
+                if AccountBridge.device-problem != "" && !root.problem-on-top: Note { text: AccountBridge.device-problem; color: Palette.danger; accessible-id: "account-device-problem"; }
             }
             SettingSection {
                 // i18n: Account page, section title (noun): the organizations you are a member of

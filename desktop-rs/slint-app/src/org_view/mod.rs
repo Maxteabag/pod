@@ -19,6 +19,7 @@ mod credentials;
 #[cfg(feature = "e2e")]
 pub(crate) mod check;
 mod enterprise_gov;
+pub(crate) mod goodbyes;
 mod governance;
 mod groups;
 mod live;
@@ -249,6 +250,9 @@ fn show_connection(window: &AppWindow) {
     sync_governance_roles(window, "", &[]);
     if org.scim_token.is_empty() || bridge.get_scim_token().is_empty() {
         bridge.set_scim_token(org.scim_token.into());
+    }
+    if let Some(app) = crate::app() {
+        computers::say_what_becomes_of_them(&app, window);
     }
     picks::sync_skills(window);
     switcher::sync(window);

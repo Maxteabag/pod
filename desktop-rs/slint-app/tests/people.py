@@ -271,13 +271,20 @@ class Scene:
         settings = self.settings.read_text()
         for secret in ("access-", "refresh-", *PRIVATE):
             self.check(secret not in settings.replace('"usr_alice"', ""), f"the settings hold no {secret}")
-        saved = self.credentials.read_text()
-        self.check("org_beta" not in saved and "org_alpha" in saved, "the sign-in of org-beta is gone, that of org-alpha is there")
+        saved = [name for name in json.loads(self.credentials.read_text()) if name.startswith("org.org_beta.")]
+        self.check(len(saved) == 1 and saved[0].startswith("org.org_beta.goodbye.dev_desktop@"), f"of the sign-in of org-beta only what it takes to end it there: {saved}")
+        self.check([line["device"] for line in json.loads(settings).get("org/goodbyes", [])] == ["dev_desktop"], "which waits until org-beta can be reached")
         kept = b"".join(path.read_bytes() for path in (self.scratch / "people").rglob("*") if path.is_file())
         self.check(b"hello from beta" not in kept and b"only for beta" not in kept, "nothing org-beta sent is left on this computer")
         self.check(b"after the storm" in kept, "what org-alpha sent is there for the next start")
         modes = {oct(path.stat().st_mode & 0o777) for path in (self.scratch / "people").rglob("*") if path.is_file()}
         self.check(modes <= {"0o600"}, f"and only the member can read it: {modes}")
+
+    def told_goodbye(self):
+        """Org-beta heard after the next start that the member had left it."""
+        saved = self.credentials.read_text()
+        self.check("org_beta" not in saved and "org_alpha" in saved, "the sign-in of org-beta is gone, that of org-alpha is there")
+        self.check("org/goodbyes" not in self.settings.read_text(), "and org-beta has nothing left to hear")
 
     def picture(self):
         """The photo was cut to a square, and says nothing of where it was taken."""
@@ -320,12 +327,15 @@ def people_alone(scene):
     scene.told_the_organizations()
     scene.left_behind()
     scene.picture()
-    # The app starts again while the organization is away.
+    # The app starts again while org-alpha is away. Org-beta, which was left while it was, can be reached now.
     scene.forget_requests()
     with scene.alpha.changed:
         scene.alpha.away = True
         scene.alpha.changed.notify_all()
+    with scene.beta.changed:
+        scene.beta.away = False
     scene.run("again")
+    scene.told_goodbye()
     # And once more without a Host. A walk that ended early left it away.
     with scene.alpha.changed:
         scene.alpha.away = False

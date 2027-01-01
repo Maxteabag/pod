@@ -29,7 +29,7 @@ fn behind<T>(look: impl FnOnce(&mut BTreeSet<OrgKey>) -> T) -> T {
 }
 
 /// `None` keeps every session in memory only.
-fn backend(app: &Rc<App>) -> Option<Backend> {
+pub(super) fn backend(app: &Rc<App>) -> Option<Backend> {
     let off = std::env::var("CLARP_KEYRING").is_ok_and(|v| v == "off");
     (!off).then(|| Backend::from_settings(app.engine.borrow().settings()))
 }
@@ -59,6 +59,20 @@ pub(super) fn keep(app: &Rc<App>, org: &OrgConnection) {
         }
         behind(|keys| if stored.is_ok() { keys.remove(&org.key()) } else { keys.insert(org.key()) });
     });
+}
+
+/// Keeps one more secret, and tells whether the store took it. None without
+/// a store.
+pub(super) fn put(app: &Rc<App>, name: String, secret: String) -> Option<JoinHandle<bool>> {
+    let backend = backend(app)?;
+    let runtime = app.engine.borrow().runtime();
+    Some(queue(&runtime, async move {
+        let stored = backend.store(&name, &secret).await;
+        if let Err(error) = &stored {
+            eprintln!("Organization: a secret could not be stored: {error}");
+        }
+        stored.is_ok()
+    }))
 }
 
 /// Forgets a session that ended.

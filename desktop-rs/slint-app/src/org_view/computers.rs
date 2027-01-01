@@ -10,6 +10,7 @@ use clarp_core::own_choices::Matter;
 use clarp_engine::people::{OwnChoices, People, PeopleChange};
 use clarp_presenter::own_agents::{self, About, Value};
 use clarp_presenter::own_choices::{heading, switches};
+use clarp_presenter::people::computers_then;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{STATE, switcher};
@@ -62,8 +63,22 @@ pub(crate) fn load(app: &App, window: &AppWindow) {
     draw(app, window);
 }
 
+/// What becomes of them when the member signs out here. As long as nobody
+/// knows, they may all go.
+pub(super) fn say_what_becomes_of_them(app: &App, window: &AppWindow) {
+    let org = STATE.with_borrow(|st| st.orgs.active.key());
+    let people = app.people.borrow();
+    let known = people.organization(&org);
+    let devices = known.map(|known| known.devices.as_slice()).unwrap_or_default();
+    let spares = known.is_some_and(|known| known.abilities.spares_computers);
+    window.global::<OrgBridge>().set_computers_then(computers_then(devices, &people.acting_hosts(&org), spares).into());
+}
+
 pub(crate) fn people_changed(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
     let org = STATE.with_borrow(|st| st.orgs.active.key());
+    if changes.contains(&PeopleChange::Account) {
+        say_what_becomes_of_them(app, window);
+    }
     let concerned = |change: &PeopleChange| match change {
         PeopleChange::OwnChoices(of) => *of == org,
         PeopleChange::Account => is_shown(window),

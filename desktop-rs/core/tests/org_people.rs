@@ -103,6 +103,8 @@ fn every_request_is_one_the_server_knows() {
     same("me-devices", &api.my_devices());
     same("me-device-approve", &api.approve_device("dev_alice_desktop"));
     same("me-start-fresh", &api.start_fresh());
+    same("me-device-sign-out", &api.sign_out_device("dev_alice_phone", false));
+    same("me-device-stolen", &api.sign_out_device("dev_alice_phone", true));
 
     same("dms-list", &api.direct_chats());
     same("dms-open", &api.open_direct(&bob));
@@ -250,6 +252,16 @@ fn devices_say_which_may_read_direct_messages() {
     let approved = parse_device(&answer("me-device-approve")).unwrap();
     assert_eq!((approved.id.as_str(), approved.approved, approved.waits()), ("dev_alice_desktop", true, false));
     assert_eq!(parse_device(&answer("me-start-fresh")).unwrap().private_from_ms, Some(THEN));
+}
+
+/// Signing a phone out is no reason for a computer to go, where the
+/// organization can tell that from a phone that was stolen.
+#[test]
+fn an_organization_says_whether_it_spares_the_computers() {
+    let mut card = answer("peer-card");
+    assert!(parse_peer_card(&card).abilities().spares_computers);
+    card.insert("capabilities".into(), json!(["member_profiles", "direct_messages"]));
+    assert!(!parse_peer_card(&card).abilities().spares_computers, "an older one signs them out with the device");
 }
 
 #[test]

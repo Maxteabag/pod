@@ -586,6 +586,8 @@ AccountBridge choose_picture void -
 AccountBridge paste_picture void -
 AccountBridge remove_picture void -
 AccountBridge approve_device void string
+AccountBridge ask_sign_out void string
+AccountBridge sign_out_device void string,bool
 AccountBridge start_fresh void -
 AccountBridge open_organization void string
 AccountBridge sign_in void string

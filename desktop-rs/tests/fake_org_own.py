@@ -85,16 +85,39 @@ class Own:
             return self.own_settings()
         if (method, what) == ("GET", ["hosts"]):
             return dict(hosts=[self.own_host(host_id) for host_id, host in self.hosts.items() if host["owner"] == self.me])
-        if method == "PATCH" and what[:1] == ["hosts"]:
+        if method in ("PATCH", "DELETE") and what[:1] == ["hosts"]:
             if self.hosts.get(what[1], {}).get("owner") != self.me:
                 self.refuse(404, "host_not_found", "you have no such Host")
+            if method == "DELETE":
+                del self.hosts[what[1]]
+                self.own_changed("hosts")
+                return None
             self.acts_for_owner(what[1], body["for_owner"])
             return dict(host=self.own_host(what[1]))
         self.refuse(404, "not_found", "no such route")
 
     def own_host(self, host_id):
         host = self.hosts[host_id]
-        return dict(host_id=host_id, name=host.get("name", "workstation"), managed=host["managed"], for_owner=host_id not in self.away_for)
+        shown = dict(host_id=host_id, name=host.get("name", "workstation"), managed=host["managed"], for_owner=host_id not in self.away_for)
+        if "stolen_devices" in self.capabilities:
+            by = host.get("let_in_by")
+            shown["let_in_by"] = by and dict(device_id=by[0], name=by[1])
+        return shown
+
+    def leave_with(self, device_id, device, stolen):
+        """The computers that are signed out with a device: a stolen one, one that nobody let in, or a computer's own. An
+        organization from before it could tell a stolen one takes them each time, and those of which it does not know where
+        they were allowed."""
+        spares = "stolen_devices" in self.capabilities
+        if spares and not stolen and device["kind"] == "app" and device["private_from_ms"] is not None:
+            return []
+        def goes(host):
+            by = host.get("let_in_by")
+            return by[0] == device_id if by else not spares
+        gone = [host_id for host_id, host in self.hosts.items() if host["owner"] == self.me and goes(host)]
+        for host_id in gone:
+            del self.hosts[host_id]
+        return gone
 
     def acts_for_owner(self, host_id, acts):
         (self.away_for.discard if acts else self.away_for.add)(host_id)
@@ -116,8 +139,10 @@ class Own:
             self.reads_all(ask["user"], ask["on"])
         elif what == "host":
             # One more computer of somebody's own, or one that the organization runs for them, which does not act for them by itself.
-            managed = ask.get("managed", False)
-            self.hosts[ask["host_id"]] = dict(owner=ask.get("owner", self.me), managed=managed, name=ask.get("name", "workstation"))
+            # "let_in_by": the device on which it was allowed.
+            managed, by = ask.get("managed", False), ask.get("let_in_by")
+            self.hosts[ask["host_id"]] = dict(owner=ask.get("owner", self.me), managed=managed, name=ask.get("name", "workstation"),
+                                              let_in_by=by and (by, self.devices[by]["name"]))
             self.acts_for_owner(ask["host_id"], ask.get("for_owner", not managed))
         else:
             return None

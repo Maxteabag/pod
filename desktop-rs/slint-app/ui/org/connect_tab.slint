@@ -164,7 +164,7 @@ component ServerSection inherits VerticalLayout {
     }
     if root.asking && OrgBridge.signed-in: RowQuestion {
         // i18n: Organization connection, question before ending this computer's access to the organization
-        question: @tr("Remove this computer’s access? To come back you’ll need a new invite, or to sign in through work again.");
+        question: OrgBridge.with-computers(@tr("Remove this computer’s access? To come back you’ll need a new invite, or to sign in through work again."));
         // i18n: Organization connection, button that ends this computer's access (verb phrase)
         action: @tr("Remove access");
         action-id: "overview-revoke-confirm";

@@ -284,15 +284,6 @@ component PersonBar inherits Pane {
             }
         }
         if StageBridge.sign: TranscribingSign { place: "bar"; }
-        if StageBridge.question != "": HorizontalLayout {
-            alignment: start;
-            KeyButton {
-                // i18n: the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
-                text: @tr("A question about transcribing");
-                button-id: "call-bar-question";
-                clicked => { StageBridge.stage-action("open", ""); }
-            }
-        }
     }
 }
 

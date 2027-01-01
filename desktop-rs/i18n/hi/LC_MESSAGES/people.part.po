@@ -14,10 +14,6 @@ msgstr "इसकी एक फ़ाइल अब मौजूद नहीं 
 msgid "A name has 1 to 80 visible characters."
 msgstr "नाम में 1 से 80 दिखने वाले अक्षर होते हैं।"
 
-#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
-msgid "A question about transcribing"
-msgstr "लिखने के बारे में एक सवाल"
-
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -230,6 +226,14 @@ msgstr "तस्वीर चुनें"
 msgid "Compared with what others read"
 msgstr "दूसरे लोग जो पढ़ते हैं उसकी तुलना में"
 
+#. Account page, added to the question whether a device of yours is to be signed out; "it" is that device
+msgid "Computers that were allowed on it are signed out too."
+msgstr "इस पर जिन कंप्यूटरों को अनुमति दी गई थी, वे भी साइन आउट हो जाएँगे।"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer
+msgid "Computers that you allowed here are signed out too."
+msgstr "आपने यहाँ जिन कंप्यूटरों को अनुमति दी थी, वे भी साइन आउट हो जाएँगे।"
+
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "पुराने मैसेज के बिना जारी रखें"
@@ -365,6 +369,11 @@ msgstr "मेहमान इसे पढ़ सकते हैं, लेक
 msgid "Guests can’t write to people in this organization."
 msgstr "मेहमान इस संगठन के लोगों को मैसेज नहीं लिख सकते।"
 
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "If it’s lost or stolen, what was allowed on it is signed out too: {0}."
+msgstr ""
+"अगर यह खो गया है या चोरी हुआ है, तो इस पर जिन्हें अनुमति दी गई थी, वे भी साइन आउट हो जाएँगे: {0}।"
+
 #. chat list, a teammate's row, in place of the last message while you talk with that person
 msgid "In a call with you"
 msgstr "आपके साथ कॉल पर"
@@ -381,6 +390,10 @@ msgstr "अपने किसी एजेंट को आमंत्रि�
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "वहाँ आपकी प्रोफ़ाइल बनने से पहले उसे अपडेट की ज़रूरत है।"
+
+#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
+msgid "Its agents then can’t read or write in {} any more."
+msgstr "इसके बाद इसके एजेंट {} में पढ़ या लिख नहीं सकेंगे।"
 
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
@@ -442,6 +455,10 @@ msgstr "पहले देखें"
 #. sharing an artifact, while people to share it with are being looked up
 msgid "Looking for people…"
 msgstr "लोगों को खोजा जा रहा है…"
+
+#. Account page, button beside "Sign out": somebody else may have this device, so what was allowed on it is signed out too (adjectives)
+msgid "Lost or stolen"
+msgstr "खोया या चोरी हुआ"
 
 #. your change was saved together with somebody else's, and nobody knows whose
 msgid "Merged with newer changes"
@@ -531,6 +548,10 @@ msgstr "आपके संगठनों में अभी कोई और 
 #. sharing an artifact, search for people to add: nobody in the organization has such a name
 msgid "Nobody found"
 msgstr "कोई नहीं मिला"
+
+#. Account page, added to the question whether a device of yours is to be signed out; {0} is a list of your computers
+msgid "Nobody knows where these were allowed, so they stay signed in: {0}."
+msgstr "इन्हें कहाँ अनुमति दी गई थी, यह पता नहीं है, इसलिए ये साइन इन रहेंगे: {0}।"
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -773,6 +794,14 @@ msgstr "उनके कॉल पर घंटी बजे"
 msgid "Ringing…"
 msgstr "घंटी बज रही है…"
 
+#. Account page, under the name of one of your computers
+msgid "Runs your agents"
+msgstr "आपके एजेंट चलाता है"
+
+#. Account page, under the name of one of your computers; {} is the device on which you allowed it
+msgid "Runs your agents. Allowed on {}."
+msgstr "आपके एजेंट चलाता है। {} पर अनुमति दी गई।"
+
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
 msgstr "वर्शन सेव करें"
@@ -914,6 +943,26 @@ msgstr "अपनी प्रोफ़ाइल बदलने के लि�
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "मैसेज भेजने के लिए {} में फिर से साइन इन करें।"
+
+#. Account page, question before one of your devices or computers that has no name is signed out
+msgid "Sign it out?"
+msgstr "इसे साइन आउट करें?"
+
+#. Account page, button beside "Allow": signs the new device out, after a question (verb phrase)
+msgid "Sign it out…"
+msgstr "इसे साइन आउट करें…"
+
+#. Account page, question before one of your devices or computers is signed out; {} is its name
+msgid "Sign out {}?"
+msgstr "{} को साइन आउट करें?"
+
+#. Account page, button beside one of your devices or computers: signs it out, after a question (verb)
+msgid "Sign out…"
+msgstr "साइन आउट करें…"
+
+#. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
+msgid "Signed in {0} at {1}"
+msgstr "{0} को {1} पर साइन इन हुआ"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1320,6 +1369,18 @@ msgstr "वे क्या कर सकते हैं"
 msgid "What this means has changed. Update Pod to read it and turn it on."
 msgstr "इसका मतलब बदल गया है। इसे पढ़ने और चालू करने के लिए Pod अपडेट करें।"
 
+#. Account page, added to the question whether one of your devices or computers is to be signed out; "it" is that one, {0} a list of your computers
+msgid "What was allowed on it is signed out too: {0}."
+msgstr "इस पर जिन्हें अनुमति दी गई थी, वे भी साइन आउट हो जाएँगे: {0}।"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here is signed out too: {0}."
+msgstr "आपने यहाँ जिन्हें अनुमति दी थी, वे भी साइन आउट हो जाएँगे: {0}।"
+
+#. Account page and Organization, added to the question whether you want to sign out on this computer; {0} is a list of your computers
+msgid "What you allowed here stays signed in: {0}."
+msgstr "आपने यहाँ जिन्हें अनुमति दी थी, वे साइन इन रहेंगे: {0}।"
+
 #. Organization, heading over switches and choices about your own agents in this organization
 msgid "What your agents may do"
 msgstr "आपके एजेंट क्या कर सकते हैं"
@@ -1348,6 +1409,10 @@ msgstr "इसे कौन पढ़ सकता है, यह उसी स�
 #. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
 msgid "Who can read “{}”"
 msgstr "“{}” कौन पढ़ सकता है"
+
+#. Account page, in place of the name of one of your devices or computers that has none
+msgid "Without a name"
+msgstr "बिना नाम का"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -1431,6 +1496,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "आपकी कॉपी आपके पास रहती है। दूसरों का ऐक्सेस अभी हट जाता है। जो वे पहले ही सेव कर चुके या पढ़ चुके हैं, उसे वापस नहीं लिया जा सकता।"
+
+#. Account page, section title (noun, plural): where you are signed in to this organization, and your computers that run agents there
+msgid "Your devices"
+msgstr "आपके डिवाइस"
 
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
@@ -1571,10 +1640,6 @@ msgstr "आपके कंप्यूटर के पाथ"
 #. what was left out of a shared version, without a number; part of a list
 msgid "phone numbers"
 msgstr "फ़ोन नंबर"
-
-#. Account page, beside a new device of yours; {0} is a date, {1} a clock time
-msgid "signed in {0} at {1}"
-msgstr "{0} को {1} पर साइन इन हुआ"
 
 #. Account, Transcription: the person's calls are not turned into text (a state)
 #. colleague's profile, Transcription: calls in this chat do not become text (a state)

@@ -123,10 +123,18 @@ export struct AccountOrganization {
     signed-out: bool,
 }
 
+// A device that the member is signed in on, or a computer of theirs that runs
+// agents.
 export struct AccountDevice {
     id: string,
     name: string,
     note: string,
+    // The one they sit at. It is left the way the organization is.
+    current: bool,
+    // What they are asked before it is signed out.
+    question: string,
+    // Also whether somebody else may have it.
+    can-be-stolen: bool,
 }
 
 // What became of one organization's copy of the profile.
@@ -169,6 +177,13 @@ export global AccountBridge {
     in property <string> waiting;
     in property <bool> fresh-offered;
     in property <string> device-problem;
+    // All of them in the organization whose profile is shown, this one first.
+    in property <[AccountDevice]> own-devices;
+    // The one that a press on Sign out asks about ("" none).
+    in property <string> signing-out;
+    callback ask-sign-out(string);
+    // With `true` it is lost or stolen.
+    callback sign-out-device(string, bool);
     // The organization a press on Leave asks about ("" none), and what it says.
     in property <string> leaving;
     in property <string> leaving-note;

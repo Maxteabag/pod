@@ -19,6 +19,16 @@ pub struct Account {
     pub device_problem: Option<String>,
 }
 
+/// What is to end somewhere else. This computer leaves another way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignOut {
+    /// `stolen`: somebody else may have it, and so the computers that were
+    /// allowed on it.
+    Device { id: String, stolen: bool },
+    /// One of the person's own that runs agents.
+    Computer(String),
+}
+
 /// What is being asked about the person themselves.
 #[derive(Default)]
 pub(super) struct Asked {
@@ -46,6 +56,7 @@ impl People {
         if org.link == Link::Connected && org.abilities.profiles {
             self.read_profile(at);
             self.read_my_devices(at);
+            self.read_acting_hosts(at);
         }
         self.tell(PeopleChange::Account);
     }
@@ -254,6 +265,36 @@ impl People {
     /// is left that could allow it to read everything.
     pub fn start_fresh(&mut self, key: &OrgKey) {
         self.ask_about_devices(key, |client| async move { client.start_fresh().await });
+    }
+
+    /// Signs another device of the person's out, or one of their computers.
+    pub fn sign_out(&mut self, key: &OrgKey, what: SignOut) {
+        let Some(at) = self.at(key) else { return };
+        let tells_stolen = self.orgs[at].abilities.spares_computers;
+        self.orgs[at].account.device_problem = None;
+        let request = |client: clarp_net::org::OrgHttpClient| async move {
+            match what {
+                SignOut::Device { id, stolen } => client.sign_out_device(&id, stolen && tells_stolen).await,
+                SignOut::Computer(id) => client.sign_out_host(&id).await,
+            }
+        };
+        let asked = self.ask(at, request, |people, at, answer| {
+            match answer {
+                // It may be out already.
+                Err(failure) if !["device_not_found", "host_not_found"].iter().any(|code| failure.is(code)) => {
+                    people.orgs[at].account.device_problem = Some(failure.sentence());
+                }
+                _ => {
+                    people.read_my_devices(at);
+                    people.read_acting_hosts(at);
+                }
+            }
+            people.tell(PeopleChange::Account);
+        });
+        if !asked {
+            self.orgs[at].account.device_problem = Some(OrgFailure::SignedOut.sentence());
+        }
+        self.tell(PeopleChange::Account);
     }
 
     fn ask_about_devices<F: Future<Output = Result<OrgDevice, OrgFailure>> + Send + 'static>(
