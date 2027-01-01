@@ -611,7 +611,12 @@ fn recording(out: &str) -> Vec<Stage> {
             press(Key::Return);
         }),
         when("the first take is looked at", |_, window| line(window)[0].starts_with("v1, version 1,") && line(window)[1] == "Restore", |_, _| type_text("r")),
-        when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, move |_, window| {
+        when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, |app, _| {
+            // A card that was out of sight for a moment is not the chosen one any more.
+            *app.artifact_cursor.borrow_mut() = TALK_ID.to_owned();
+            app.refresh(&[clarp_engine::Change::Updates]);
+        }),
+        when("its card in the chat is chosen", |_, window| window.window().size().width < 800 || !own_keys(window, TALK).is_empty(), move |_, window| {
             let (before, now) = (beside.borrow(), own_keys(window, TALK));
             let whole = before.len() == now.len() && before.iter().zip(&now).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() <= 1);
             check(whole || window.window().size().width < 800, &format!("beside the panel the keys of its card keep their words: {before:?} {now:?}"));
