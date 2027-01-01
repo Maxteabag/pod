@@ -129,8 +129,9 @@ pub(in crate::edge) struct CachedOneAgent {
 
 pub(in crate::edge) struct CachedBackgroundJobs {
     pub(in crate::edge) limited: bool,
-    pub(in crate::edge) snapshot_revision: u64,
     pub(in crate::edge) directory: std::sync::Weak<Directory>,
+    pub(in crate::edge) views: Vec<std::sync::Weak<crate::agent::View>>,
+    pub(in crate::edge) computer: std::sync::Weak<Vec<Job>>,
     pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,

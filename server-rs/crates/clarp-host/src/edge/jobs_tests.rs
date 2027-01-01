@@ -1,0 +1,91 @@
+//! The list of jobs while a change is on its way: it has its number already, and the list does
+//! not show it yet.
+use super::*;
+use crate::unkept::at_the_port::place;
+use clarp_kernel::jobs::Worker;
+use futures_util::FutureExt as _;
+use std::time::Instant;
+
+fn register(id: &str) -> JobCommand {
+    JobCommand::Register {
+        id: id.into(),
+        queued: false,
+        kind: "fixture".into(),
+        title: "A command".into(),
+        detail: String::new(),
+        worker: Worker::none(),
+        restart_cancelled: false,
+        started_trace_id: String::new(),
+        heartbeat_timeout_ms: None,
+        metadata: json!({}),
+    }
+}
+
+/// The ids `GET /background-jobs` lists for the owner. It waits for nobody.
+fn listed(app: &App) -> Vec<String> {
+    let asked = background_jobs(
+        State(app.clone()),
+        Extension(Principal::Administrator),
+        Query(BackgroundJobsQuery::default()),
+        HeaderMap::new(),
+    );
+    let answer = asked.now_or_never().expect("the list waits for nobody");
+    let body = axum::body::to_bytes(answer.unwrap().into_body(), usize::MAX);
+    let body = body.now_or_never().unwrap().unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    let jobs = body["jobs"].as_array().unwrap().iter();
+    jobs.map(|job| job["job_id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Lets a change get its number while `held` keeps it from being written, asks for the list in
+/// between, and lets the change go on.
+async fn asked_in_between<T>(app: &App, held: impl Sized, change: impl Future<Output = T>) -> T {
+    let mut change = std::pin::pin!(change);
+    let before = app.revisions.latest();
+    {
+        let _held = held;
+        assert!(change.as_mut().now_or_never().is_none());
+        let since = Instant::now();
+        while app.revisions.latest() == before {
+            assert!(since.elapsed() < Duration::from_secs(60), "no number");
+            std::thread::yield_now();
+        }
+        assert!(listed(app).is_empty());
+    }
+    change.await
+}
+
+/// Issue 1063: the list that was made in between was kept under the new number, and a command
+/// that had just started was missing from it for 15 seconds.
+#[tokio::test]
+async fn a_list_asked_for_while_an_agents_job_is_written_does_not_hide_the_job() {
+    let place = place("job-list-agent");
+    let app = place.app().await;
+    let asked = CreateAgentRequest {
+        name: "Worker".into(),
+        backend: Some("scripted".into()),
+        ..Default::default()
+    };
+    let made = app.fleet.create(asked).await.unwrap().unwrap();
+    let member = app.member(&made.session).unwrap();
+    // Its thread has opened it once it answers.
+    let none = member.agent.job_record("none".into()).await.unwrap();
+    assert!(none.is_none());
+
+    let change = member.agent.job(register("command-1"));
+    let change = asked_in_between(&app, place.hold_logs(), change).await;
+    change.unwrap().unwrap();
+    assert_eq!(listed(&app), ["command-1"]);
+}
+
+/// The same for a job of the computer, which the fleet's thread writes.
+#[tokio::test]
+async fn a_list_asked_for_while_a_job_of_the_computer_is_written_does_not_hide_the_job() {
+    let place = place("job-list-computer");
+    let app = place.app().await;
+    let change = app.fleet.change_computer_job(register("install-1"));
+    let change = asked_in_between(&app, place.hold_store(), change).await;
+    change.unwrap().unwrap();
+    assert_eq!(listed(&app), ["install-1"]);
+}

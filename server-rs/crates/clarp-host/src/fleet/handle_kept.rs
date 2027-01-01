@@ -388,7 +388,7 @@ impl FleetHandle {
     }
 
     /// The jobs as last committed, without waiting for what the fleet's thread is writing.
-    fn listed_computer_jobs(&self) -> Result<Arc<Vec<Job>>, Unavailable> {
+    pub(crate) fn listed_computer_jobs(&self) -> Result<Arc<Vec<Job>>, Unavailable> {
         // The fleet's thread holds the sender: none is left once the fleet is closed.
         if self.computer_jobs.has_changed().is_err() {
             return Err(Unavailable::new("the fleet is closed".to_string()));
