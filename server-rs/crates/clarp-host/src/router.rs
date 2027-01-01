@@ -512,6 +512,7 @@ mod decided;
 mod routes;
 mod verdict;
 use decided::Decided;
+pub(crate) use routes::providers;
 pub use routes::routes;
 use verdict::{Told, Verdict, invalid, parse_verdict};
 

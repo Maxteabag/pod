@@ -139,15 +139,30 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
     )
 }
 
+/// Phones match the supported IDs against their model catalogue. Keep the old
+/// spelling for existing records and offer the installed ACP backend as well.
+fn templates() -> Vec<Value> {
+    let mut templates = rules::templates().to_vec();
+    for template in &mut templates {
+        if let Some(ids) = template["supported_providers"].as_array_mut()
+            && ids.iter().any(|id| id == clarp_backend::LEGACY_AGY)
+            && !ids.iter().any(|id| id == clarp_backend::agy_acp::ID)
+        {
+            ids.push(json!(clarp_backend::agy_acp::ID));
+        }
+    }
+    templates
+}
+
 /// `GET /janitors`: the janitors of this Host, and what a Host offers.
 async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
         Ok(janitors) => Json(json!({
             "janitors": janitors,
-            "templates": rules::templates(),
+            "templates": templates(),
             "triggers": rules::triggers(),
             "runtime_available": true,
-            "providers": [],
+            "providers": crate::router::providers(true),
         }))
         .into_response(),
         Err(why) => unavailable(&why),
@@ -395,4 +410,44 @@ pub(crate) fn routes_for<P: JanitorsPort>() -> Router<P> {
 
 pub fn routes() -> Router<App> {
     routes_for::<App>()
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+    use tower::ServiceExt as _;
+
+    async fn catalog(name: &str) -> Value {
+        let place = crate::unkept::at_the_port::place(name);
+        let response = routes()
+            .with_state(place.app().await)
+            .oneshot(Request::get("/janitors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn portable_demand_picker_gets_providers_and_installation_state() {
+        let list = catalog("provider-picker").await;
+        let providers = list["providers"].as_array().unwrap();
+        for id in ["claude", "codex", "opencode", "agy-acp"] {
+            let row = providers
+                .iter()
+                .find(|p| p["id"] == id)
+                .unwrap_or_else(|| panic!("missing {id}"));
+            assert!(row["installed"].is_boolean());
+            assert_eq!(row["catalog_backend"], id);
+            assert!(list["templates"].as_array().unwrap().iter().any(|t| {
+                t["id"] == "message-delegator"
+                    && t["supported_providers"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!(id))
+            }));
+        }
+    }
 }
