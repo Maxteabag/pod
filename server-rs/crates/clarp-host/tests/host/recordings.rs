@@ -1427,9 +1427,13 @@ fn recording_review_falls_back_and_hands_off_once_in_both_modes() {
         r#"#!/usr/bin/env python3
 import json,sys
 clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
-assert clip["raw"]=="count boats"
-request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","clear":True,"owner_certain":True,"external":False}
-answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
+if "answer" in clip:
+    assert clip["answer"]=="Forget this request."
+    answer={"action":"skip","agent_id":"","question":""}
+else:
+    assert clip["raw"]=="count boats"
+    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","clear":True,"owner_certain":True,"external":False}
+    answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
@@ -1537,6 +1541,36 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             n + 1
         );
     }
+    // A route change asks the owner for the intended agent, then sends the
+    // actual typed answer to the reader. A withdrawal there forwards nothing.
+    let path = save_for_review(&host, "always_ask", false);
+    wait_for("third request card", || {
+        host.get(&path)["requests"][2]["decision_id"].is_string()
+    });
+    let ask = host.get(&path)["requests"][2]["decision_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.post(
+        &format!("/decisions/{ask}/resolve"),
+        json!({"expected_revision":1,"answer":{"option_id":"another"}}),
+    );
+    wait_for("another agent question", || {
+        host.get(&path)["requests"][2]["decision_id"]
+            .as_str()
+            .is_some_and(|next| next != ask)
+    });
+    let follow = host.get(&path)["requests"][2]["decision_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.post(
+        &format!("/decisions/{follow}/resolve"),
+        json!({"expected_revision":1,"answer":{"text":"Forget this request."}}),
+    );
+    wait_for("custom reply interpreted", || {
+        host.get(&path)["requests"][2]["status"] == "dismissed"
+    });
     assert_eq!(first.lock().unwrap().len(), 2);
     assert_eq!(next.lock().unwrap().len(), 2);
     // Crash window after journal acceptance and before the review receipt.
