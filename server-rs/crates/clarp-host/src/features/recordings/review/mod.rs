@@ -40,7 +40,7 @@ impl Settings {
                 Handoff::AlwaysAsk => "Pod asks before sending any request to your agents.",
             };
             body["upgrade_question"] = json!(format!(
-                "Review new recordings? Pod uses your speech service and Deep model to save the original and corrected text. {handoff} Contacting other people always needs your approval. Existing recordings stay as they are."
+                "Find requests in new recordings? The recording goes to the speech service you chose, and the text to the model you chose for careful janitors. Both versions are kept on your computer. {handoff} Contacting other people always needs your approval. Existing recordings stay as they are."
             ));
         }
         Json(body)
@@ -194,9 +194,9 @@ pub(in crate::features) fn wake(app: &App) {
     }
 }
 
-fn changed(app: &App, id: &str) {
+fn changed(app: &App, job: &Review) {
     app.hub.publish(
-        json!({"type":"recording.review_updated","recording_id":id,"id":id}),
+        json!({"type":"recording.review_updated","recording_id":job.id,"id":job.id,"status":job.status}),
         app.clock.now_ms(),
     );
     wake(app);
@@ -315,7 +315,7 @@ async fn retry(
         }
         job.status = "queued".into();
         save(db, &job)?;
-        changed(app, &id);
+        changed(app, &job);
         Ok(Json(json!(job)))
     })
     .await
@@ -347,7 +347,7 @@ async fn answer(
             _ => return Err(bad("unknown decision")),
         };
         save(db, &job)?;
-        changed(app, &id);
+        changed(app, &job);
         Ok(Json(json!(job)))
     })
     .await
