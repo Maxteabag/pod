@@ -200,6 +200,23 @@ async fn group_membership_and_owner_acceptance_are_required_for_every_question()
     assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
 }
 
+#[tokio::test]
+async fn a_question_reaches_the_owner_as_it_was_asked_if_the_member_wants_that() {
+    let s = Server::memory().await;
+    let (uid, owner) = s.person("curator", "ops", true);
+    let (member_id, member) = s.person("member", "ops", false);
+    s.register(&owner, &uid).await;
+    let question = json!({"question":WITH_KEY,"escalate":true});
+    let refused = s.post(ASK, &member, question.clone(), 400).await;
+    assert_eq!(refused["error"], "redaction_required");
+    assert_eq!(s.count("SELECT count(*) FROM desk_approvals"), 0);
+    s.before_sharing(&member, "keep").await;
+    // Their Host asks in their name.
+    let asked = s.post(ASK, &s.enrolled(&member_id), question, 200).await;
+    let card = &asked["escalation"]["decision_card"];
+    assert_eq!(card["question"], WITH_KEY);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_owner_card_survives_restart_and_concurrent_retries_without_chat_or_tool_side_effects()
 {

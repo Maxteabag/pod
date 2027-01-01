@@ -107,8 +107,10 @@ async fn whoever_leaves_leaves_nothing_open_for_the_next() {
     let carol = org.found("carol").await;
     let alice = org.join(&carol, "alice", json!({})).await;
     let bob = org.join(&carol, "bob", json!({})).await;
-    let open =
-        json!({"new_devices":"open","agents_read_chats":"all","agents_may":{"write":"always"}});
+    let open = json!({
+        "new_devices":"open","agents_read_chats":"all","before_sharing":"keep",
+        "agents_may":{"write":"always"}
+    });
     decide(&org, &alice, open).await.is(200);
     let with_bob = json!({"user_id":bob.id});
     let chat = org.post("/v1/dms", &alice, with_bob.clone()).await.is(201);

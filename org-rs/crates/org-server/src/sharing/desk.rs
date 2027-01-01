@@ -2,7 +2,7 @@
 //! destination, agent, query language, conversation or credential.
 mod publications;
 mod registration;
-use super::{check_text, member, Input};
+use super::{author_keeps, is_clean, member, Input};
 use axum::extract::{Path, State};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -77,7 +77,9 @@ async fn ask(
     if input.escalate.unwrap_or(judgment) {
         return state.db.write(|conn| {
             let p = requester(conn, &session, &desk)?;
-            check_text(question)?;
+            if !is_clean(question)? {
+                author_keeps(conn, &p, &[question])?;
+            }
             let card = desk_cards::open(conn, &desk, &p.user_id, question)?;
             Ok(Json(json!({
                 "status":"approval_required", "desk_id":desk,

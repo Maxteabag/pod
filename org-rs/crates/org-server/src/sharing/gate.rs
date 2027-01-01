@@ -1,6 +1,7 @@
 //! Local preview and server admission use exactly the same scanner. A hit
-//! always requires another human review. Never log the original or return it
-//! in an error, even for malformed front matter.
+//! always requires another human review, unless the member wants it to stay
+//! where it is. Never log the original or return it in an error, even for
+//! malformed front matter.
 use org_core::ApiError;
 use regex::Regex;
 use std::sync::OnceLock;
@@ -39,23 +40,47 @@ const RULES: &[&str] = &[
     r"(?i)\b(?:contact|customer|patient|employee|username|e-?mail|phone|address|owner|author|manager|user|assistant|system)\s*[:=]\s*[^\r\n]+",
     r"\b\p{Lu}\p{Ll}+(?:[-']\p{L}+)?[ \t]+(?:\p{Lu}\.[ \t]+)?\p{Lu}\p{Ll}+(?:[-']\p{L}+)?\b",
     r"(?i)(?:%[0-9a-f]{2}|&#(?:x[0-9a-f]+|\d+);?|&(?:commat|period);|\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}))",
-    r"[\p{Cf}\p{Co}\p{Zl}\p{Zp}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]",
+    HIDDEN,
 ];
 
-fn rules() -> Result<&'static [Regex], ApiError> {
-    static SCANNER: OnceLock<Result<Vec<Regex>, regex::Error>> = OnceLock::new();
-    SCANNER
-        .get_or_init(|| RULES.iter().map(|r| Regex::new(r)).collect())
+// Nobody sees these who reads the text and decides about it.
+const HIDDEN: &str = r"[\p{Cf}\p{Co}\p{Zl}\p{Zp}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]";
+
+// What the organization's rule on contact details is about: an email address and a number that
+// somebody can call.
+const CONTACT: &[&str] = &[
+    r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",
+    r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
+];
+
+type Scanner = OnceLock<Result<Vec<Regex>, regex::Error>>;
+
+fn compiled(scanner: &'static Scanner, rules: &[&str]) -> Result<&'static [Regex], ApiError> {
+    scanner
+        .get_or_init(|| rules.iter().map(|r| Regex::new(r)).collect())
         .as_deref()
         .map_err(|_| ApiError::internal("sharing scanner unavailable"))
+}
+
+pub(super) fn has_contact_details(text: &str) -> Result<bool, ApiError> {
+    static SCANNER: Scanner = OnceLock::new();
+    let rules = compiled(&SCANNER, CONTACT)?;
+    Ok(rules.iter().any(|rule| rule.is_match(text)))
+}
+
+pub(super) fn has_hidden_characters(text: &str) -> Result<bool, ApiError> {
+    static SCANNER: Scanner = OnceLock::new();
+    let rules = compiled(&SCANNER, &[HIDDEN])?;
+    Ok(rules.iter().any(|rule| rule.is_match(text)))
 }
 
 /// Offline help for preparing a new candidate. Masks recognized values. The author
 /// must still review every line before submitting anything.
 pub fn redact_text(text: &str) -> Result<String, ApiError> {
+    static SCANNER: Scanner = OnceLock::new();
     let (scrubbed, _) = org_agents::scrub_text(text);
     let mut output = scrubbed;
-    for rule in rules()? {
+    for rule in compiled(&SCANNER, RULES)? {
         if rule.is_match(&output) {
             output = rule.replace_all(&output, MASK).into_owned();
         }
@@ -80,14 +105,17 @@ pub fn redact_text(text: &str) -> Result<String, ApiError> {
     Ok(masked)
 }
 
-pub fn check_text(text: &str) -> Result<(), ApiError> {
-    if redact_text(text)? != text {
-        return Err(ApiError::bad_request(
-            "redaction_required",
-            "remove personal data, credentials and internal identifiers before sharing",
-        ));
-    }
-    Ok(())
+/// Whether the scanner finds nothing in it.
+pub fn is_clean(text: &str) -> Result<bool, ApiError> {
+    Ok(redact_text(text)? == text)
+}
+
+pub fn not_clean() -> ApiError {
+    ApiError::bad_request(
+        "redaction_required",
+        "remove personal data, credentials and internal identifiers before sharing, or set \
+         before_sharing to keep",
+    )
 }
 
 #[cfg(test)]
@@ -141,10 +169,8 @@ mod tests {
             "workspace\u{200b}hidden",
             "user: hello",
         ] {
-            let err = check_text(input).expect_err(input);
-            assert_eq!(err.code, "redaction_required", "{input}");
-            assert!(!err.message.contains(input));
-            assert_ne!(redact_text(input).unwrap(), input);
+            assert!(!is_clean(input).unwrap(), "{input}");
+            assert!(!redact_text(input).unwrap().contains(input));
         }
     }
 
@@ -157,7 +183,7 @@ mod tests {
             "Run the test suite on the isolated worker.",
             "Review the team's changes before merging.",
         ] {
-            check_text(input).unwrap();
+            assert!(is_clean(input).unwrap(), "{input}");
         }
     }
 }

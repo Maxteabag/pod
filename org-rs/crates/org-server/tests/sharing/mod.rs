@@ -8,6 +8,8 @@ mod promotion;
 
 const PROPOSALS: &str = "/v1/skills/proposals";
 const SUBSCRIPTIONS: &str = "/v1/skills/subscriptions";
+/// It holds a path, a key and two words that look like somebody's name.
+const WITH_KEY: &str = "Open a Pull Request from /home/alice/notes with ghp_1234567890abcdef1234";
 
 impl Server {
     fn person(&self, name: &str, group: &str, admin: bool) -> (String, String) {
@@ -67,6 +69,13 @@ impl Server {
         .await;
     }
 
+    /// Whether the member wants things taken out of what they share.
+    async fn before_sharing(&self, user: &str, word: &str) {
+        let settings = json!({"before_sharing":word});
+        self.expect(Method::PATCH, "/v1/me/settings", user, settings, 200)
+            .await;
+    }
+
     async fn bundle(&self, user: &str) -> Value {
         let mut bundle = self.get("/v1/bundle", user).await;
         let sig = bundle.as_object_mut().unwrap().remove("signature").unwrap();
@@ -86,6 +95,12 @@ impl Server {
 fn draft(scope: &str) -> Value {
     json!({"consent":true,"scope":scope,"name":"release-check","version":"1.0.0",
            "content":"Check the release log and verify the build."})
+}
+
+fn draft_of(content: &str) -> Value {
+    let mut draft = draft("group:ops");
+    draft["content"] = json!(content);
+    draft
 }
 
 fn review(proposal: &Value, kind: &str) -> String {

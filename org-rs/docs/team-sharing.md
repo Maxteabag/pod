@@ -47,6 +47,13 @@ conservative and can flag ordinary title case or numbers. It cannot identify
 every person, confidential fact, language or encoding. The author and reviewer
 must read the whole document, including any instructions it contains.
 
+A member who wants nothing held back sets `before_sharing` to `keep` in their
+settings on the Org Host. On a match, the client then asks the Org Host for
+that word and submits the draft as it is. The reviewer sees `"checked":false`
+beside it. Email addresses and phone numbers are still refused where the
+organization's `contact_details` rule is `scrub`, and so is any character that
+the reviewer could not see. The same word holds for a question to a front desk.
+
 ## Review and receive
 
 ```sh

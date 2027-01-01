@@ -210,7 +210,7 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
 }
 
 /// The organization's own policy as it is stored.
-fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
+pub(crate) fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
     let stored = get_meta_conn(conn, "org_policy")?;
     let policy = stored.map(|raw| parse_stored(&raw)).transpose()?;
     Ok(policy.unwrap_or_default())

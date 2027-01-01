@@ -57,6 +57,62 @@ async fn unconsented_sensitive_and_malformed_drafts_never_enter_storage_or_error
 }
 
 #[tokio::test]
+async fn a_draft_stays_as_it_is_if_its_author_wants_that_and_the_reviewer_is_told() {
+    let s = Server::memory().await;
+    let (_, author) = s.person("author", "ops", false);
+    let (_, reviewer) = s.person("reviewer", "ops", true);
+    // What somebody else wants for what they share is another matter.
+    s.before_sharing(&reviewer, "keep").await;
+    let refused = s.post(PROPOSALS, &author, draft_of(WITH_KEY), 400).await;
+    assert_eq!(refused["error"], "redaction_required");
+
+    s.before_sharing(&author, "keep").await;
+    let sent = s.post(PROPOSALS, &author, draft_of(WITH_KEY), 201).await;
+    assert!(sent["content"].as_str().unwrap().ends_with(WITH_KEY));
+    s.post(PROPOSALS, &author, draft("group:ops"), 201).await;
+    let queue = s.get(PROPOSALS, &reviewer).await;
+    let queue = queue["proposals"].as_array().unwrap();
+    assert_eq!(queue.len(), 2);
+    for proposal in queue {
+        assert_eq!(proposal["checked"], proposal["id"] != sent["id"]);
+    }
+    // What the reviewer cannot see is not for its author to leave in.
+    let hidden = draft_of("Check the \u{200b}release log.");
+    s.post(PROPOSALS, &author, hidden, 400).await;
+    // It holds for what they send from now on, and the reviewer decides on the rest.
+    s.before_sharing(&author, "clean").await;
+    s.post(PROPOSALS, &author, draft_of("Call +1 555 123 9876"), 400)
+        .await;
+    s.post(&review(&sent, "approve"), &reviewer, json!({}), 200)
+        .await;
+}
+
+/// That is the organization's rule, and no member lifts it for themselves.
+#[tokio::test]
+async fn contact_details_stay_in_a_draft_only_where_the_organization_leaves_that_to_members() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let (_, author) = s.person("author", "ops", false);
+    let rule = async |word: &str| {
+        let policy = json!({"contact_details":word});
+        s.expect(Method::PUT, "/v1/policies/org", &owner, policy, 200)
+            .await;
+    };
+    s.before_sharing(&author, "keep").await;
+    for contact in ["Write to help@example.test", "Call +1 555 123 9876"] {
+        let refused = s.post(PROPOSALS, &author, draft_of(contact), 400).await;
+        assert_eq!(refused["error"], "redaction_required");
+        rule("owner_decides").await;
+        let sent = s.post(PROPOSALS, &author, draft_of(contact), 201).await;
+        // By the time that somebody reviews it, the organization may have decided otherwise.
+        rule("scrub").await;
+        let approve = review(&sent, "approve");
+        s.post(&approve, &owner, json!({}), 400).await;
+    }
+    assert_eq!(s.count("SELECT count(*) FROM skills"), 0);
+}
+
+#[tokio::test]
 async fn signed_bundle_requires_both_active_group_membership_and_explicit_opt_in() {
     let s = Server::memory().await;
     let (_, author) = s.person("author", "ops", false);

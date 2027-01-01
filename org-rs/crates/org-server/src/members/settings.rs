@@ -4,7 +4,7 @@ use axum::routing::patch;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::settings::{self, Setting, ACTS, AGENTS_READ_CHATS, NEW_DEVICES};
+use org_core::settings::{self, Setting, ACTS, AGENTS_READ_CHATS, BEFORE_SHARING, NEW_DEVICES};
 use org_core::{devices, record_audit, ApiError, AppState};
 use org_rooms::telling_of_agents;
 use serde::Deserialize;
@@ -21,6 +21,7 @@ pub(super) fn router() -> Router<AppState> {
 struct SettingsPatch {
     new_devices: Option<String>,
     agents_read_chats: Option<String>,
+    before_sharing: Option<String>,
     #[serde(default)]
     agents_may: BTreeMap<String, String>,
 }
@@ -30,6 +31,7 @@ impl SettingsPatch {
         let all = [
             (&NEW_DEVICES, &self.new_devices),
             (&AGENTS_READ_CHATS, &self.agents_read_chats),
+            (&BEFORE_SHARING, &self.before_sharing),
         ];
         let named = all.into_iter();
         let named = named.filter_map(|(setting, word)| Some((setting, word.as_deref()?)));

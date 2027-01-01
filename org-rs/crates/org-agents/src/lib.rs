@@ -3,9 +3,9 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
+use org_core::{now_ms, record_audit, settings, ApiError, AppState, Principal};
 use regex::Regex;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::OnceLock;
@@ -55,6 +55,8 @@ pub struct SharedAgentView {
     pub transcript: Vec<TranscriptEntry>,
     pub redactions_count: usize,
     pub redacted_fields: Vec<String>,
+    /// `false`: something in it looks like a key or a path, and was left there on purpose.
+    pub checked: bool,
     pub created_by: String,
     pub created_at: i64,
 }
@@ -185,23 +187,33 @@ fn may_use_group(principal: &Principal, group_slug: &str) -> Result<(), ApiError
     Ok(())
 }
 
-/// Scrubs each text of a list, and notes the ones that held something.
-fn scrub_list(
-    field: &str,
-    texts: &[String],
-    total: &mut usize,
-    noted: &mut Vec<String>,
-) -> Vec<String> {
-    let mut clean = Vec::with_capacity(texts.len());
-    for (idx, text) in texts.iter().enumerate() {
-        let (text, n) = scrub_text(text);
-        if n > 0 {
-            *total += n;
-            noted.push(format!("{field}[{idx}]"));
+/// Goes through the texts of an agent, and notes the ones that held something.
+#[derive(Default)]
+struct Scrubber {
+    /// Whether what it finds stays where it is.
+    keeps: bool,
+    found: usize,
+    fields: Vec<String>,
+}
+
+impl Scrubber {
+    fn text(&mut self, field: impl Into<String>, text: &str) -> String {
+        let (clean, found) = scrub_text(text);
+        if found > 0 {
+            self.found += found;
+            self.fields.push(field.into());
         }
-        clean.push(text);
+        match self.keeps {
+            true => text.to_string(),
+            false => clean,
+        }
     }
-    clean
+
+    fn list(&mut self, field: &str, texts: &[String]) -> Vec<String> {
+        let texts = texts.iter().enumerate();
+        let one = |(at, text): (usize, &String)| self.text(format!("{field}[{at}]"), text);
+        texts.map(one).collect()
+    }
 }
 
 async fn transfer_agent(
@@ -230,50 +242,34 @@ async fn transfer_agent(
     }
     may_use_group(&principal, &req.group_slug)?;
 
-    let mut total_redactions = 0usize;
-    let mut redacted_fields = Vec::new();
-
-    let (scrubbed_name, name_redactions) = scrub_text(&req.name);
-    if name_redactions > 0 {
-        total_redactions += name_redactions;
-        redacted_fields.push("name".to_string());
-    }
-
-    let (scrubbed_summary, summary_redactions) = scrub_text(&req.summary);
-    if summary_redactions > 0 {
-        total_redactions += summary_redactions;
-        redacted_fields.push("summary".to_string());
-    }
-
-    let (total, noted) = (&mut total_redactions, &mut redacted_fields);
-    let skills = scrub_list("skills", &req.skills, total, noted);
-    let artifacts = scrub_list("artifacts", &req.artifacts, total, noted);
-
-    let mut scrubbed_transcript = Vec::new();
+    let keeps = |conn: &Connection| settings::shares_as_it_is(conn, &principal.user_id);
+    let mut scrubber = Scrubber {
+        keeps: state.db.with_conn(keeps)?,
+        ..Scrubber::default()
+    };
+    let name = scrubber.text("name", &req.name);
+    let summary = scrubber.text("summary", &req.summary);
+    let skills = scrubber.list("skills", &req.skills);
+    let artifacts = scrubber.list("artifacts", &req.artifacts);
+    let mut transcript = Vec::new();
     for (idx, entry) in req.transcript.iter().enumerate() {
-        let (clean_text, n) = scrub_text(&entry.text);
-        if n > 0 {
-            total_redactions += n;
-            redacted_fields.push(format!("transcript[{idx}].text"));
-        }
-        let (role, n) = scrub_text(&entry.role);
-        if n > 0 {
-            total_redactions += n;
-            redacted_fields.push(format!("transcript[{idx}].role"));
-        }
+        let text = scrubber.text(format!("transcript[{idx}].text"), &entry.text);
+        let role = scrubber.text(format!("transcript[{idx}].role"), &entry.role);
         if req.mode == "scrubbed_history" {
-            scrubbed_transcript.push(TranscriptEntry {
-                role,
-                text: clean_text,
-            });
+            transcript.push(TranscriptEntry { role, text });
         }
     }
+    let checked = !scrubber.keeps || scrubber.found == 0;
+    let (redactions_count, redacted_fields) = match checked {
+        true => (scrubber.found, scrubber.fields),
+        false => (0, Vec::new()),
+    };
 
     let agent_id = format!("agt_{}", uuid::Uuid::new_v4().simple());
     let now = now_ms();
     let skills_json = serde_json::to_string(&skills)?;
     let artifacts_json = serde_json::to_string(&artifacts)?;
-    let transcript_json = serde_json::to_string(&scrubbed_transcript)?;
+    let transcript_json = serde_json::to_string(&transcript)?;
     let redacted_fields_json = serde_json::to_string(&redacted_fields)?;
 
     // The body may have been long in coming: who is asking is checked again as it is written.
@@ -282,21 +278,23 @@ async fn transfer_agent(
         conn.execute(
             "INSERT INTO shared_agents (
                 id, name, group_slug, mode, summary, skills_json, artifacts_json,
-                transcript_json, redactions_count, redacted_fields_json, created_by, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                transcript_json, redactions_count, redacted_fields_json, created_by, created_at,
+                checked
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 agent_id,
-                scrubbed_name,
+                name,
                 req.group_slug,
                 req.mode,
-                scrubbed_summary,
+                summary,
                 skills_json,
                 artifacts_json,
                 transcript_json,
-                total_redactions as i64,
+                redactions_count as i64,
                 redacted_fields_json,
                 principal.user_id,
-                now
+                now,
+                checked
             ],
         )?;
         record_audit(
@@ -309,8 +307,9 @@ async fn transfer_agent(
                 "agent_id": agent_id,
                 "group_slug": req.group_slug,
                 "mode": req.mode,
-                "redactions_count": total_redactions,
+                "redactions_count": redactions_count,
                 "redacted_fields": redacted_fields,
+                "checked": checked,
             }),
         )?;
         Ok(())
@@ -320,12 +319,13 @@ async fn transfer_agent(
         StatusCode::CREATED,
         Json(json!({
             "agent_id": agent_id,
-            "name": scrubbed_name,
+            "name": name,
             "group_slug": req.group_slug,
             "mode": req.mode,
-            "summary": scrubbed_summary,
-            "redactions_count": total_redactions,
+            "summary": summary,
+            "redactions_count": redactions_count,
             "redacted_fields": redacted_fields,
+            "checked": checked,
             "created_at": now,
         })),
     ))
@@ -355,7 +355,8 @@ async fn list_agents(
     let agents = state.db.with_conn(|conn| {
         let mut stmt = conn.prepare(
             "SELECT id, name, group_slug, mode, summary, skills_json, artifacts_json,
-                    transcript_json, redactions_count, redacted_fields_json, created_by, created_at
+                    transcript_json, redactions_count, redacted_fields_json, created_by, created_at,
+                    checked
              FROM shared_agents
              ORDER BY created_at ASC, id ASC",
         )?;
@@ -389,6 +390,7 @@ async fn list_agents(
                 redacted_fields: serde_json::from_str(&redacted_fields_json).unwrap_or_default(),
                 created_by: r.get(10)?,
                 created_at: r.get(11)?,
+                checked: r.get(12)?,
             });
         }
         Ok(out)
@@ -481,7 +483,8 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::http::Request;
-    use org_core::{create_test_user_and_token, verify_audit_chain, Role};
+    use org_core::settings::BEFORE_SHARING;
+    use org_core::{authenticate_token, create_test_user_and_token, verify_audit_chain, Role};
     use tower::ServiceExt;
 
     async fn send_json(
@@ -570,6 +573,46 @@ mod tests {
             "Open pod://pair and type the code in.",
         ] {
             assert_eq!(scrub_text(plain), (plain.to_string(), 0));
+        }
+    }
+
+    #[tokio::test]
+    async fn an_agent_is_handed_over_as_it_is_if_the_member_wants_that() {
+        let state = AppState::new_in_memory("Example").unwrap();
+        let person = |name: &str| {
+            let email = format!("{name}@example.test");
+            create_test_user_and_token(&state, &email, name, Role::Member, &["ops"], &[])
+        };
+        let (_, alice) = person("alice").unwrap();
+        let (_, bob) = person("bob").unwrap();
+        let app = router().with_state(state.clone());
+        let keep = |conn: &rusqlite::Connection| {
+            let who = authenticate_token(conn, &alice)?;
+            BEFORE_SHARING.decide(conn, &who, "keep")
+        };
+        state.db.with_conn(keep).unwrap();
+        for (path, left_in) in [("/home/alice/plan.md", true), ("plan.md", false)] {
+            let text = format!("It is in {path}");
+            let agent = json!({
+                "name":"Helper","group_slug":"ops","mode":"scrubbed_history","summary":text,
+                "artifacts":[text],"transcript":[{"role":"user","text":text}]
+            });
+            let send = send_json(&app, "POST", "/v1/agents/transfer", &alice, Some(agent));
+            let (status, handed) = send.await;
+            assert_eq!(status, StatusCode::CREATED);
+            let (_, listed) = send_json(&app, "GET", "/v1/agents", &bob, None).await;
+            let agents = listed["agents"].as_array().unwrap();
+            let is_it = |agent: &&Value| agent["agent_id"] == handed["agent_id"];
+            let listed = agents.iter().find(is_it).unwrap();
+            assert_eq!(listed["summary"], text);
+            assert_eq!(listed["artifacts"], json!([text]));
+            assert_eq!(listed["transcript"][0]["text"], text);
+            // Nothing was taken out, and whoever reads it knows whether something could have been.
+            for said in [&handed, listed] {
+                assert_eq!(said["redactions_count"], 0);
+                assert_eq!(said["redacted_fields"], json!([]));
+                assert_eq!(said["checked"], !left_in);
+            }
         }
     }
 

@@ -24,6 +24,13 @@ pub const AGENTS_READ_CHATS: Setting = Setting {
     words: &["invited", "all"],
 };
 
+/// Whether something is taken out of what the member shares where it looks like a key, a password
+/// or a path, or it stays as it is.
+pub const BEFORE_SHARING: Setting = Setting {
+    name: "before_sharing",
+    words: &["clean", "keep"],
+};
+
 /// What the member leaves to their agents: to let an agent into a direct message of theirs, or take
 /// one out.
 pub const SEAT: Setting = Setting::of_act("seat", &["asked", "never", "always"]);
@@ -172,6 +179,11 @@ pub fn open_to_agents(conn: &Connection, user_id: &str) -> Result<Option<OpenToA
     }))
 }
 
+/// Whether the member wants nothing taken out of what they share.
+pub fn shares_as_it_is(conn: &Connection, user_id: &str) -> Result<bool, ApiError> {
+    Ok(BEFORE_SHARING.opened(conn, user_id, "keep")?.is_some())
+}
+
 /// All of them, as the member is told and a Host of theirs.
 pub fn described(conn: &Connection, user_id: &str) -> Result<Value, ApiError> {
     let mut acts = json!({});
@@ -181,6 +193,7 @@ pub fn described(conn: &Connection, user_id: &str) -> Result<Value, ApiError> {
     Ok(json!({
         "new_devices": NEW_DEVICES.word(conn, user_id)?,
         "agents_read_chats": AGENTS_READ_CHATS.word(conn, user_id)?,
+        "before_sharing": BEFORE_SHARING.word(conn, user_id)?,
         "agents_may": acts,
     }))
 }

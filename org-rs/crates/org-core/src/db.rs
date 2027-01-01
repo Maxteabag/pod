@@ -567,6 +567,9 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE media_blobs ADD COLUMN shown INTEGER NOT NULL DEFAULT 0",
             // For devices.private_from_ms of a device that signs in by this issuer.
             "ALTER TABLE login_issuers ADD COLUMN private_from_ms INTEGER DEFAULT 0",
+            // 0: something in it looks like a key or a path, and whoever shared it left it there.
+            "ALTER TABLE shared_agents ADD COLUMN checked INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE skill_proposals ADD COLUMN checked INTEGER NOT NULL DEFAULT 1",
         ],
     )?;
     tx.execute_batch(include_str!("artifact_access.sql"))?;
