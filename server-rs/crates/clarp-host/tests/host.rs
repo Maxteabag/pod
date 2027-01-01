@@ -12441,6 +12441,35 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
 }
 
 #[test]
+fn portable_stale_pulse_setting_can_be_cleared_without_a_timer() {
+    let place = Place::new("stale-pulse");
+    let dir = place.root.join("data");
+    let dashboard = dir.join("dashboards/fluid-pulse");
+    std::fs::create_dir_all(&dashboard).unwrap();
+    std::fs::write(
+        dashboard.join("dashboard.json"),
+        r#"{"action_command":"true"}"#,
+    )
+    .unwrap();
+    let store = dir.join("pulse_lab.json");
+    std::fs::write(&store, r#"{"tiers":{"fluid":{"enabled":true}}}"#).unwrap();
+    let host = place.start();
+    let lab = host.get("/pulse-lab");
+    assert_eq!(lab["tiers"][0]["enabled"], false);
+    let patch = |enabled| {
+        host.ask(
+            "PATCH",
+            "/pulse-lab",
+            Some(&json!({"tier":"fluid","enabled":enabled})),
+        )
+    };
+    assert_eq!(patch(false).0, 200);
+    assert_eq!(patch(true).0, 503);
+    let saved: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(saved["tiers"]["fluid"]["enabled"], false);
+}
+
+#[test]
 fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let place = Place::new("janitors");
     let host = place.start();
