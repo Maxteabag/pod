@@ -143,6 +143,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             .json(json!({"body":WORD,"from_agent":"agent-alice"})),
         in_room("PUT", "/v1/rooms/{id}/read", [200, 200, 403]).json(json!({"seq":1})),
         in_room("PATCH", "/v1/rooms/{id}/settings", [200, 200, 403]).json(json!({"notify":"none"})),
+        in_room("PATCH", "/v1/rooms/{id}", [200, 200, 403]).json(json!({"max_hops":5})),
         in_room("POST", "/v1/rooms/{id}/stop", [200; 3]),
         in_room("POST", "/v1/rooms/{id}/resume", [200, 200, 403]),
         in_room("GET", "/v1/rooms/{id}/agents", [200; 3]),

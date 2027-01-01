@@ -32,6 +32,7 @@
         "stolen_devices",
         "direct_messages",
         "agent_working",
+        "room_max_hops",
         "room_scope",
         "seat_requests",
         "device_codes",

@@ -214,6 +214,96 @@ async fn a_stop_halts_the_agents_and_not_the_people() {
     two.post(&host, agent(0)).await.is(201);
 }
 
+async fn allow_hops(org: &Org, room: &str, who: &Person, hops: i64) -> Reply {
+    let ask = org.ask("PATCH", &format!("/v1/rooms/{room}"), who);
+    ask.json(json!({ "max_hops": hops })).await
+}
+
+#[tokio::test]
+async fn either_of_the_two_says_how_long_agents_go_on_and_both_see_who_did() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        room,
+    } = &two;
+    two.say(alice, "hello").await;
+    let host = org.host(alice).await;
+    two.seat(alice, &host, "agent-alice", "new").await;
+    let agent = |hops: i64| json!({"body":"x","from_agent":"agent-alice","hop_count":hops});
+    let mut told = org.listen(EVENTS, alice, "").await;
+    let changed = allow_hops(org, room, bob, 1).await.is(200);
+    assert_eq!(changed["max_hops"], 1);
+    assert_eq!(told.next("dm_updated").await.data["change"], "max_hops");
+    two.post(&host, agent(1)).await.is(201);
+    let refused = two.post(&host, agent(2)).await;
+    refused.refused(409, "hop_limit_exceeded");
+    // What is so already needs no line.
+    allow_hops(org, room, alice, 1).await.is(200);
+    // An agent in her app does it only where she leaves to it what she decides herself.
+    let by_agent = async || {
+        let ask = org.ask("PATCH", &two.path(""), alice);
+        let ask = ask.header("pod-by-agent", "agent-alice-2");
+        ask.json(json!({"max_hops":30})).await
+    };
+    by_agent().await.refused(403, "agents_may_not");
+    let leaves = json!({"agents_may":{"decide":"always"}});
+    let decided = org.ask("PATCH", "/v1/me/settings", alice).json(leaves);
+    decided.await.is(200);
+    by_agent().await.is(200);
+    two.post(&host, agent(30)).await.is(201);
+    for who in [alice, bob] {
+        let listed = two.listed(who).await;
+        assert_eq!(listed["max_hops"], 30);
+        let lines = listed["notices"].as_array().unwrap().iter();
+        let lines: Vec<_> = lines
+            .map(|line| {
+                json!([
+                    line["type"],
+                    line["user_id"],
+                    line["by_agent"],
+                    line["max_hops"]
+                ])
+            })
+            .collect();
+        let by_bob = json!(["max_hops", bob.id, null, 1]);
+        let for_alice = json!(["max_hops", alice.id, "agent-alice-2", 30]);
+        assert_eq!(lines, [by_bob, for_alice]);
+    }
+    let wrong = allow_hops(org, room, alice, -1).await;
+    wrong.refused(400, "invalid_max_hops");
+    let itself = allow_hops(org, room, &host, 100).await;
+    itself.refused(403, "person_required");
+    let stranger = allow_hops(org, room, carol, 100).await;
+    stranger.refused(403, "room_forbidden");
+}
+
+/// It has no list of its own in which the line could be, as a direct message has.
+#[tokio::test]
+async fn everybody_in_a_room_of_several_sees_who_said_how_long_agents_go_on() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let made = json!({"name":"Release","member_user_ids":[alice.id],"max_hops":2});
+    let made = org.post("/v1/rooms", &carol, made).await.is(201);
+    assert_eq!(made["notices"], json!([]));
+    let mut told = org.listen(EVENTS, &carol, "").await;
+    let room = text(&made["room_id"]);
+    let changed = allow_hops(&org, &room, &alice, 0).await.is(200);
+    assert_eq!(told.next("room_notice").await.data["notice"], "max_hops");
+    let listed = &org.get("/v1/rooms", &carol).await["rooms"][0];
+    assert_eq!(listed, &changed);
+    let line = json!({"type":"max_hops","user_id":alice.id,"by_agent":null,"max_hops":0,
+        "ts_ms":listed["notices"][0]["ts_ms"]});
+    assert_eq!(listed["notices"], json!([line]));
+    let answer = json!({"body":"x","from_agent":"agent-alice","hop_count":1});
+    let path = format!("/v1/rooms/{room}/messages");
+    let refused = org.post(&path, &alice, answer).await;
+    refused.refused(409, "hop_limit_exceeded");
+}
+
 #[tokio::test]
 async fn a_stream_goes_on_where_it_was_left() {
     let two = Two::new().await;

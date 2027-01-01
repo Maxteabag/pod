@@ -247,10 +247,14 @@ pub async fn something_is_shared_from_it(wire: &mut Wire) {
             "artifact-copy-may-not",
             "artifact-copy-for-owner",
             "dms-list-shared",
+            "room-max-hops",
+            "room-max-hops-invalid",
+            "dms-list-max-hops",
         ],
     )
     .await;
     wire.heard("event-dm-updated-shared").await;
+    wire.heard("event-dm-updated-max-hops").await;
 }
 
 /// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.

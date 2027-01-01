@@ -58,6 +58,7 @@ async fn get_peer_card(
         "stolen_devices",
         "direct_messages",
         "agent_working",
+        "room_max_hops",
         "room_scope",
         "seat_requests",
     ];

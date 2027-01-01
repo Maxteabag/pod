@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_alice_bob",
+    "body": {
+      "max_hops": -1
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_max_hops",
+      "message": "max_hops must be non-negative"
+    }
+  }
+}

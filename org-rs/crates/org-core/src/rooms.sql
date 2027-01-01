@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS artifact_room_media (
 );
 CREATE INDEX IF NOT EXISTS room_media_of_artifact ON artifact_room_media(artifact_id);
 
--- Lines in a direct message that the server itself has to say about one of the two.
+-- Lines that the server itself has to say about somebody in a room, most of them in a direct message.
 CREATE TABLE IF NOT EXISTS dm_notices (
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
