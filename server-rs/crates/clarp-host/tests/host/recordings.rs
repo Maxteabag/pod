@@ -3231,20 +3231,24 @@ echo '{"loggedIn":true}'
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    let check = || {
+    let check = |expected: &str| {
         let defaults = host.get("/janitors/defaults");
         assert_eq!(defaults["deep"]["backend"], "claude");
         for kind in ["deep", "deep_reader", "proactive"] {
             assert_eq!(
-                defaults["readiness"][kind]["selected"]["backend"], "claude",
+                defaults["readiness"][kind]["selected"]["backend"], expected,
                 "{kind}: {defaults}"
             );
         }
     };
-    check();
+    check("claude");
+    // When renewal also expired and the tool confirms sign-out, allow
+    // the ready alternative. The stored preference remains unchanged.
+    std::fs::write(&file,r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"old","refreshTokenExpiresAt":1}}"#).unwrap();
+    check("codex");
     std::fs::remove_file(file).unwrap();
-    check();
-    check();
+    check("claude");
+    check("claude");
     assert_eq!(
         std::fs::read_to_string(claude.join("checks")).unwrap(),
         "called\n"

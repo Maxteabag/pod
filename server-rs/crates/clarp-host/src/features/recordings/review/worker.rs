@@ -65,9 +65,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         } else if job.raw.is_none() {
             "Waiting for transcription. The recording is saved. I’ll retry automatically."
                 .to_owned()
-        } else if let Some(tool) =
-            janitor_defaults::missing_login(app, &prefs.runtime, &prefs.own).await
-        {
+        } else if let Some(tool) = prefs.missing_login(app).await {
             format!(
                 "Sign in to {tool} on this computer to review the recording. The text is saved."
             )
@@ -135,9 +133,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             matches!(
                 job.error.as_deref(),
                 Some("no_reader" | "reader_unavailable")
-            ) && janitor_defaults::missing_login(app, &prefs.runtime, &prefs.own)
-                .await
-                .is_some()
+            ) && prefs.missing_login(app).await.is_some()
         };
     job.waiting_notice = result.is_err()
         && !rechecking

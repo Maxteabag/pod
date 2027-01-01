@@ -667,32 +667,3 @@ async fn sign_out(app: &App, tool: &str) -> Result<Value, ApiError> {
         .and_then(|rows| rows.iter().find(|row| row["id"] == tool).cloned());
     row.ok_or_else(|| ApiError::new(StatusCode::CONFLICT, sign_in::not_installed(tool)))
 }
-
-/// Use the same local evidence as the Host's other sign-in checks. A
-/// missing file is inconclusive on systems with a credential store.
-pub(crate) async fn signed_in(app: &App, tool: &str) -> Option<bool> {
-    let desk = &app.sign_ins;
-    let home = crate::config::home();
-    let program = clarp_backend::program(tool)?;
-    let path = clarp_child::which(&program)?;
-    match tool {
-        "claude" | "codex" => {
-            let now = app.clock.now_ms();
-            let stamp = super::files(&home)
-                .get(tool)
-                .and_then(|file| super::digest(file));
-            if let Some(known) = stamp.and_then(|s| app.limits.login_result(tool, s, now)) {
-                return Some(known);
-            }
-            desk.local.check(tool, path, home, stamp, now).await.ok()
-        }
-        "agy-acp" => {
-            desk.agy_status
-                .lock()
-                .await
-                .signed_in(app.clock.as_ref(), &home)
-                .await
-        }
-        _ => None,
-    }
-}

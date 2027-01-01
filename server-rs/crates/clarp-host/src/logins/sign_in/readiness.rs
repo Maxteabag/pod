@@ -1,8 +1,9 @@
 use super::{App, Arc, Clock, Desk, json};
-use Unavailable::{NotReady, Unknown};
+use Unavailable::{NotReady, SignedOut, Unknown};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Unavailable {
+    SignedOut,
     NotReady(&'static str),
     Unknown(&'static str),
 }
@@ -10,6 +11,7 @@ pub(crate) enum Unavailable {
 impl std::fmt::Display for Unavailable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            SignedOut => f.write_str("needs sign-in"),
             NotReady(reason) | Unknown(reason) => f.write_str(reason),
         }
     }
@@ -44,11 +46,20 @@ pub(crate) async fn ready_with(
     let signed = match tool {
         "claude" | "codex" => {
             let now = clock.now_ms();
-            let stamp = crate::logins::files(&home)
-                .get(tool)
-                .and_then(|file| crate::logins::digest(file));
+            let files = crate::logins::files(&home);
+            let file = files.get(tool);
+            let stamp = file.and_then(|file| crate::logins::digest(file));
             if let Some(known) = stamp.and_then(|s| limits.login_result(tool, s, now)) {
-                return known.then_some(()).ok_or(NotReady("needs sign-in"));
+                // A failed usage refresh can reflect an expired access token.
+                // Allow the shared local check to recognize a renewable login.
+                if known {
+                    return Ok(());
+                }
+                if tool != "claude"
+                    || !file.is_some_and(|path| crate::logins::renewable_claude(path, now))
+                {
+                    return Err(SignedOut);
+                }
             }
             desk.local
                 .check(tool, path, home, stamp, now)
@@ -100,5 +111,5 @@ pub(crate) async fn ready_with(
             ));
         }
     };
-    signed.then_some(()).ok_or(NotReady("needs sign-in"))
+    signed.then_some(()).ok_or(SignedOut)
 }

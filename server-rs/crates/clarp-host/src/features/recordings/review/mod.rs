@@ -64,6 +64,38 @@ struct Settings {
     prompt: String,
 }
 
+impl Settings {
+    async fn reader(&self, app: &App) -> Result<janitor_defaults::JanitorDefaults, &'static str> {
+        janitor_defaults::for_job(
+            app,
+            janitor_defaults::Job::Reader,
+            janitor_defaults::Tier::Deep,
+            &self.own.backend,
+            &self.own.model,
+            &self.own.effort,
+        )
+        .await
+        .map_err(|_| "no_reader")
+    }
+
+    /// A pinned reader may use a custom account. Only diagnose its local
+    /// login after the read itself failed. Never redirect a pinned job.
+    async fn missing_login(&self, app: &App) -> Option<&'static str> {
+        use crate::logins::sign_in::{Unavailable, ready};
+        let selected = self.reader(app).await;
+        let tool = selected.as_ref().unwrap_or(&self.runtime).backend.as_str();
+        if !matches!(ready(app, tool, false).await, Err(Unavailable::SignedOut)) {
+            return None;
+        }
+        match tool {
+            "claude" => Some("Claude"),
+            "codex" => Some("Codex"),
+            "agy-acp" => Some("Antigravity"),
+            _ => None,
+        }
+    }
+}
+
 fn settings(app: &App) -> Option<Settings> {
     if !app.features.has(Module::Janitors.key()) {
         return None;

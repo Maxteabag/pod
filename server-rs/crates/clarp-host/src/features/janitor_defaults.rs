@@ -95,50 +95,6 @@ pub(crate) fn read_fast(data_dir: &Path) -> JanitorDefaults {
     }
 }
 
-/// Only a confirmed sign-out permits moving an implicit Deep job to a
-/// different tool. Probing happens at use, never during library transactions.
-pub(crate) async fn deep_reader(
-    app: &App,
-    preferred: &JanitorDefaults,
-    own: &JanitorDefaults,
-) -> JanitorDefaults {
-    if own.backend.is_empty()
-        && own.model.is_empty()
-        && proactive::Settings::stored_runtime(&app.fleet.directory()) == JanitorDefaults::default()
-        && crate::logins::sign_in::signed_in(app, &preferred.backend).await == Some(false)
-    {
-        for tool in proactive::PROVIDERS {
-            if tool != preferred.backend
-                && crate::logins::sign_in::signed_in(app, tool).await == Some(true)
-            {
-                return JanitorDefaults {
-                    backend: tool.to_owned(),
-                    ..Default::default()
-                };
-            }
-        }
-    }
-    preferred.clone()
-}
-
-pub(crate) async fn missing_login(
-    app: &App,
-    preferred: &JanitorDefaults,
-    own: &JanitorDefaults,
-) -> Option<&'static str> {
-    let runtime = deep_reader(app, preferred, own).await;
-    let tool = runtime.backend.as_str();
-    if crate::logins::sign_in::signed_in(app, tool).await != Some(false) {
-        return None;
-    }
-    match tool {
-        "claude" => Some("Claude"),
-        "codex" => Some("Codex"),
-        "agy-acp" => Some("Antigravity"),
-        _ => None,
-    }
-}
-
 /// What a tier is set to.
 pub(crate) fn read(app: &App, tier: Tier) -> JanitorDefaults {
     match tier {
