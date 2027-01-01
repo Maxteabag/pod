@@ -312,12 +312,22 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 #[test]
 fn a_janitors_question_and_install_notice_have_independent_visibility() {
     let place = Place::new("plugin-inbox-scope");
-    let host = place.start_with_token(OWNER);
+    let claude = place.root.join("claude");
+    program(&claude, &format!("#!/bin/sh\n{STAND_IN_ANSWERS}"));
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
     let (phone, _) = pair(&host, "Owner device", "full");
     let (limited, _) = pair(&host, "Limited device", "limited");
     // Seed the ordinary journal before conversion, since the public API
     // does not let a caller speak on a janitor's behalf.
-    let session = host.new_agent("Plugin Example");
+    let made = host.post(
+        "/agents",
+        json!({"name":"Plugin Example","backend":"claude"}),
+    );
+    let session = made["session"].as_str().unwrap();
     assert!(session.starts_with("plugin-"));
     let question =
         json!({"session":session,"title":"Use this draft?","question":"Use this draft?"});
@@ -335,7 +345,7 @@ fn a_janitors_question_and_install_notice_have_independent_visibility() {
         let (status, answer) = host.ask("POST", "/artifacts", Some(&body));
         assert_eq!(status, 201, "{answer}");
     }
-    let (status, reply) = host.ask("POST", "/janitors", Some(&every_minute(&session, 120)));
+    let (status, reply) = host.ask("POST", "/janitors", Some(&every_minute(session, 120)));
     assert_eq!(status, 200, "{reply}");
     let read = |token: &str| {
         let (status, page) = host.ask_as(token, "GET", "/attention/inbox", None);
