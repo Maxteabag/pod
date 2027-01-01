@@ -544,12 +544,20 @@ async fn a_text_that_goes_with_a_message_stays_with_the_two() {
     );
     assert!(!org.knows(KEY));
 
-    // Where it got there and the message did not, whoever sent it is told what to name.
-    org.loses(&format!("POST /v1/rooms/{CHAT}/messages"));
+    // Where it got there and nobody knows whether the message did, whoever sent it is told what to
+    // name instead. Sent again that way, both are there once.
+    org.loses_then_is_away(&format!("POST /v1/rooms/{CHAT}/messages"));
     let (status, lost) = scene.writes(HERS, words(json!({}))).await;
     assert!(status >= 500, "{lost}");
     let id = lost["artifact_id"].as_str().unwrap();
     assert_eq!(org.artifact(id).unwrap()["title"], "plan.md");
+    org.away(false);
+    let again = json!({ "user_id": "usr-bob", "text": "The plan.", "artifacts": [id] });
+    let (status, said) = scene.writes(HERS, again).await;
+    assert_eq!(status, 201, "{said}");
+    let there = scene.between(HERS);
+    let with_it = there.iter().filter(|one| one["artifacts"] == json!([id]));
+    assert_eq!((there.len(), with_it.count()), (2, 1), "{there:?}");
 }
 
 /// The last message that an agent is told of is one that it may read.

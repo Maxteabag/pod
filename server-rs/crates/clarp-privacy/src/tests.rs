@@ -299,6 +299,21 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
     let decoded: Asked = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, asked);
 
+    // A card that an older Host put there asks for what it asked for then.
+    let before = json!({ "kind": "unshare", "artifact_id": "artifact-1" });
+    for without in [false, true] {
+        let change = Change::Unshare {
+            artifact_id: "artifact-1".into(),
+            without,
+        };
+        let mut kept = before.clone();
+        if without {
+            kept["without"] = json!(true);
+        }
+        assert_eq!(serde_json::to_value(&change).unwrap(), kept);
+        assert_eq!(serde_json::from_value::<Change>(kept).unwrap(), change);
+    }
+
     let updated = apply_reader_list(&["a".into(), "b".into()], &["b", "c"], true);
     assert_eq!(updated, vec!["a", "b", "c"]);
     let removed = apply_reader_list(&updated, &["b"], false);

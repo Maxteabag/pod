@@ -45,7 +45,7 @@ use std::time::Duration;
 
 const MAX_STATE: u64 = 8 * 1024 * 1024;
 // A first mutation may wait for thread/resume and its own result.
-const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a lane's tools find the identity of its running turn in, in the lane's environment
 /// only. A tool reads it where `CLARP_PROVIDER_TURN` is not set.
 pub(crate) const TURN_FILE_ENV: &str = "CLARP_PROVIDER_TURN_FILE";

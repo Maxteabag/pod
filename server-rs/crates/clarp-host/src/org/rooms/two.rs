@@ -59,6 +59,10 @@ pub(crate) struct LetIn {
     /// What whoever let it in chose. The two above are what comes of it.
     #[serde(default = "History::unsaid")]
     pub history: History,
+    /// When somebody asked for its place, by the server's clock: no later than the yes to that,
+    /// which the server tells only of one that reads from then on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at_ms: Option<i64>,
 }
 
 impl LetIn {
@@ -74,6 +78,7 @@ impl LetIn {
             after_seq: seat["from_seq"].as_u64()?,
             since_ms: seat["from_ms"].as_i64().or(from)?,
             history,
+            asked_at_ms: seat["created_at"].as_i64(),
         })
     }
 }

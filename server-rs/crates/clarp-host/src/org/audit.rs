@@ -32,7 +32,7 @@ pub(crate) struct Entry {
     /// `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
     /// `resumed` or `failed`.
     pub kind: String,
-    /// The room it was in. Empty where it was in none.
+    /// The room it was in, or whose artifact it was about. Empty where it was in none.
     pub room_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub agent_id: String,
@@ -54,6 +54,11 @@ pub(crate) struct Entry {
     /// How often it happened in a row, where more than once.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub again: u64,
+    /// When what it is about was written or made, by the clock of the organization's server, where
+    /// it is about such a thing. An agent that reads a chat from where it was let in is told of
+    /// what came since. Nobody is told this itself ([`Entry::told`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_at_ms: Option<i64>,
 }
 
 fn is_zero(count: &u64) -> bool {
@@ -70,6 +75,7 @@ impl Entry {
             from: clarp_org::who(message),
             tier: TrustTier::of_room(&message.trust_tier).as_str().to_string(),
             signals: signals.into_iter().map(str::to_string).collect(),
+            made_at_ms: Some(message.ts_ms),
             ..Self::default()
         }
     }
@@ -116,9 +122,23 @@ impl Entry {
         let of = |entry: &Self| Self {
             at_ms: 0,
             again: 0,
+            made_at_ms: None,
             ..entry.clone()
         };
         of(self) == of(other)
+    }
+
+    /// When it was, for whoever reads what came since some moment.
+    pub(crate) fn was_at(&self) -> i64 {
+        self.made_at_ms.unwrap_or(self.at_ms)
+    }
+
+    /// It as it is told.
+    pub(crate) fn told(self) -> Self {
+        Self {
+            made_at_ms: None,
+            ..self
+        }
     }
 }
 
@@ -131,6 +151,7 @@ pub(crate) async fn note(app: &App, org_id: &str, mut entry: Entry) {
             match log.last_mut().filter(|last| last.same(&entry)) {
                 Some(last) => {
                     last.at_ms = entry.at_ms;
+                    last.made_at_ms = entry.made_at_ms;
                     last.again += 1;
                 }
                 None => log.push(entry),

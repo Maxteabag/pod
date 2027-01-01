@@ -351,6 +351,32 @@ fn an_end_is_told_as_far_as_it_came() {
     assert_eq!(with(State::Stopping { private: true }), Value::Null);
 }
 
+/// What is thrown away here is asked about there only where there is something of it.
+#[test]
+fn what_an_organization_may_have_is_known_by_how_far_it_came() {
+    let never_sent = State::Beginning(Begun {
+        sent: None,
+        ..begun()
+    });
+    let closed = State::Stopping { private: true };
+    for (state, is_there, is_shared, is_closed) in [
+        (never_sent, false, true, false),
+        (State::Beginning(begun()), true, true, false),
+        (State::Live, true, true, false),
+        (State::Stopping { private: false }, true, true, false),
+        (closed, true, false, true),
+        (State::Revoked, false, false, false),
+    ] {
+        let link = OrgLink { state, ..shared() };
+        assert_eq!(
+            (link.is_there(), link.is_shared(), link.is_closed()),
+            (is_there, is_shared, is_closed),
+            "{:?}",
+            link.state
+        );
+    }
+}
+
 /// What the Host before this one wrote.
 #[test]
 fn a_link_of_an_older_host_is_one_that_was_never_compared() {

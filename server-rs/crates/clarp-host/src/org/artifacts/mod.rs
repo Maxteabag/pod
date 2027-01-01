@@ -31,9 +31,10 @@ mod signed;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 mod theirs;
+mod thrown_away;
 mod unshare;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -56,6 +57,7 @@ pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
 pub(super) use signed::told_as;
 use theirs::Theirs;
+pub(crate) use thrown_away::throws_away;
 
 use super::Orgs;
 use super::listener::News;
@@ -191,7 +193,7 @@ pub fn start(app: &App) {
     });
 }
 
-/// Every artifact of this computer that is shared, with where.
+/// Every artifact of this computer that is shared, with where. One that was thrown away is none.
 pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
     let mut found = Vec::new();
     for member in &app.fleet.directory().members {
@@ -200,6 +202,7 @@ pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
             .books
             .artifacts
             .artifacts()
+            .filter(|artifact| artifact.deleted_at.is_none())
             .filter_map(|artifact| Some((artifact.artifact_id.clone(), link_of(artifact)?)));
         found.extend(links);
     }
@@ -270,7 +273,7 @@ pub(super) async fn caught_up(
     for (id, known) in &kept {
         // What is on no list may be closed to this member by now.
         let missing = !there.contains_key(id) && !known.gone;
-        if missing || known.waits.is_some() {
+        if missing || known.is_waiting() {
             desk.hears(&theirs::local_id(&org_id, id), ANY);
         }
     }
@@ -326,10 +329,11 @@ fn closed(orgs: &Orgs, org: &Membership, id: &str) -> Result<(), OrgRefusal> {
 async fn keep_up(app: &App, artifact_id: &str, at_once: &Notify) {
     let desk = app.org.desk();
     let mut wait = AGAIN_FIRST;
+    let mut again = false;
     loop {
         let heard = desk.takes_heard(artifact_id);
-        let done = by_itself(app, artifact_id, heard).await;
-        let again = done.is_err_and(|why| why.passing());
+        let done = by_itself(app, artifact_id, heard, again).await;
+        again = done.is_err_and(|why| why.passing());
         if again {
             if let Some(heard) = heard {
                 desk.heard_again(artifact_id, heard);
@@ -347,7 +351,13 @@ async fn keep_up(app: &App, artifact_id: &str, at_once: &Notify) {
 
 /// Brings an artifact and the organization's record of it together, where there is a reason to:
 /// something waits here, or something was heard from there. The server is asked for no other.
-async fn by_itself(app: &App, artifact_id: &str, heard: Option<u64>) -> Result<(), OrgRefusal> {
+/// `again`: a moment ago it did not get through.
+async fn by_itself(
+    app: &App,
+    artifact_id: &str,
+    heard: Option<u64>,
+    again: bool,
+) -> Result<(), OrgRefusal> {
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let Some(shared) = Shared::find(app, artifact_id) else {
         return theirs::by_itself(app, artifact_id, heard, one).await;
@@ -362,9 +372,13 @@ async fn by_itself(app: &App, artifact_id: &str, heard: Option<u64>) -> Result<(
         return Ok(());
     }
     let work = shared.work(app);
-    let settled = work.on_its_own(one, |work| {
+    let left = link.is_closed() && again;
+    let settled = work.on_its_own(one, move |work| {
         let settled = work.settle(Asking::Itself);
-        settled.inspect_err(|why| work.tells(why, false))
+        settled.inspect_err(|why| match left {
+            true => work.tells_of_the_rest(why),
+            false => work.tells(why, false),
+        })
     });
     settled.await.map(|_| ())
 }
@@ -413,6 +427,7 @@ impl Shared {
             holder: self.member.clone(),
             artifact_id: self.artifact.artifact_id.clone(),
             made: RefCell::default(),
+            missing: Cell::default(),
         }
     }
 
