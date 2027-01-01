@@ -217,6 +217,7 @@ impl Desk {
         app: &App,
         (named, name, cron, prompt): (&str, &str, &str, &str),
         enabled: bool,
+        new_id: String,
     ) -> Result<Result<Value, String>, Unavailable> {
         let directory = app.fleet.directory();
         let by_id = || {
@@ -238,7 +239,6 @@ impl Desk {
             prompt,
             enabled,
         };
-        let new_id = ids::hex(16);
         self.ask(app, |schedules, now| {
             let made = schedules.create(&made, &new_id, now);
             made.map(|schedule| json!(schedule))
@@ -373,6 +373,7 @@ impl SchedulesPort for App {
                 self,
                 (&input.session, &input.name, &input.cron, &input.prompt),
                 input.enabled,
+                ids::hex(16),
             )
             .await
         })

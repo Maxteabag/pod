@@ -19,9 +19,8 @@ use crate::bound_privacy::{OTHER_ORG, Reader, may_prompt, other_org_words};
 use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
-use crate::ids;
 use crate::peer_waits::{abandon_wait, takes_result};
-use crate::tools::ToolAnswer;
+use crate::tools::{ToolAnswer, ToolCall};
 
 /// How far back a conversation is read to count the updates a request has brought.
 const LOOK_BACK: usize = 2_000;
@@ -188,7 +187,11 @@ async fn wait_on(
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
-pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAnswer {
+pub async fn request(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
+    let token = call
+        .env
+        .get(crate::turn_identity::TURN_ENV)
+        .map(String::as_str);
     let valued = ["--to", "--from", "--text", "--goal", "--deadline"];
     let parsed = match parse(args, &valued, &[], &[]) {
         Ok(parsed) => parsed,
@@ -222,7 +225,8 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
         parsed.option("--from").unwrap_or_default(),
         parsed.option("--text").unwrap_or_default(),
     );
-    let request_id = requests::request_id(&ids::hex(6));
+    // The same request each time the tool asks for it, also of a Host that started anew.
+    let request_id = requests::request_id(&call.name_of("request", from.trim(), 6));
     // Everything that can refuse is asked before anything is sent.
     let prepared = async {
         if deadline.is_some() && goal.is_none() {
@@ -240,6 +244,12 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
                 .await
                 .map_err(|e| e.message().to_owned())?
                 .map(|who| who.record.agent_id.clone());
+            // Asked for again, and sent the first time: the goal was set to wait before that,
+            // and may have its answer by now.
+            let sent = format!("u-{}", requests::request_client_id(&request_id));
+            if message(&recipient, &sent).await.is_some() {
+                return Ok((requester, recipient, turn));
+            }
             wait_on(
                 app,
                 &requester,

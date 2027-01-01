@@ -173,6 +173,8 @@ pub(crate) struct Making {
     pub branched_by: Option<BranchedBy>,
     /// A copy that is nobody's child, whoever has the session it is copied from.
     pub on_top: bool,
+    /// The id it is to have: asked for again under the same one, it is the agent made before.
+    pub agent_id: Option<String>,
 }
 
 impl Default for Making {
@@ -181,6 +183,7 @@ impl Default for Making {
             reader: Reader::Unknown,
             branched_by: None,
             on_top: false,
+            agent_id: None,
         }
     }
 }
@@ -226,6 +229,7 @@ pub(crate) async fn make_agent_as(
     }
     let mut request = CreateAgentRequest {
         name: plain("name").unwrap_or_default(),
+        agent_id: making.agent_id.clone(),
         test: match asked.get("test") {
             None => None,
             Some(Value::Bool(test)) => Some(*test),
@@ -656,6 +660,7 @@ pub(super) async fn create_agent(
         reader,
         branched_by,
         on_top: false,
+        agent_id: None,
     };
     match make_agent_as(&app, asked, &making).await {
         Ok(made) => {

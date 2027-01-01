@@ -138,6 +138,7 @@ pub(super) async fn agent_create(
     };
     let making = edge::Making {
         reader,
+        agent_id: Some(call.name_of("agent", parsed.option("--parent").unwrap_or_default(), 8)),
         ..edge::Making::default()
     };
     match edge::make_agent_as(app, &asked, &making).await {

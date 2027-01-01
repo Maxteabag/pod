@@ -417,14 +417,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::heard::hearing::discover(app, rest).await
         }
         Some((command, rest)) if command == "request" => {
-            request_tool::request(
-                app,
-                rest,
-                call.env
-                    .get(crate::turn_identity::TURN_ENV)
-                    .map(String::as_str),
-            )
-            .await
+            request_tool::request(app, call, rest).await
         }
         Some((command, rest)) if command == "reply" => {
             request_tool::reply(
