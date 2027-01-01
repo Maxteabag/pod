@@ -287,7 +287,8 @@ pod-admin persona edit "Nora" --personality "..."   # also --name, --voice-id, -
 pod-admin persona delete "Nora"                     # refused while a chat uses it
 ```
 
-An edit keeps what you do not name. Of a built-in persona only the symbol can be changed, and none can
+An edit keeps what you do not name. Of a built-in persona only the symbol can be changed (another
+name, voice or personality is refused from contract 350 on; an older Host ignored it), and none can
 be deleted. Delete a persona only when the user asked for it.
 
 An edit also changes the agent that goes by the persona's name, archived or not: personality, voices,
@@ -299,6 +300,9 @@ is needed. Three things do not change:
   persona again, conversation kept, with `POST /agent-assign`
   `{"session": "...", "mode": "choose", "name": "<persona>"}`. That replaces its own personality,
   voice and picture too.
+  With the feature `agent_profile_edit` (contract 350), `POST /agent-profile`
+  `{"session": "...", "personality": "..."}` changes the personality of that one agent, and
+  `GET /agent-profile?session=` reads it.
 - The agent's name. After `--name`, rename the agent as well (`pod-admin agent rename`), or later
   edits do not reach it.
 - A private agent whose words you may not read. Only the user's own edit reaches it.

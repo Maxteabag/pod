@@ -309,6 +309,7 @@ pub(super) fn served(app: &App) -> Router<App> {
         .merge(crate::privacy_e2e::device_key_routes())
         .merge(crate::local_bridge::routes())
         .merge(crate::personas::routes())
+        .merge(crate::agent_profile::routes())
         .merge(crate::portrait_generation::routes())
         .merge(crate::managed_skills::routes())
         .merge(crate::loaded_skills::routes())

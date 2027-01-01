@@ -7,7 +7,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use clarp_kernel::personas::{Book, Owner, Wanted, archetype, builtins, named, personality, tier};
+use clarp_kernel::personas::{
+    Book, Owner, Wanted, archetype, built_in_keeps, builtins, named, personality, tier,
+};
 use clarp_kernel::{
     said::{self, Voices},
     voice_names::Snapshot,
@@ -107,7 +109,7 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
     let vectors = vectors();
     let rooms = vectors["own"].as_array().unwrap();
     assert!(rooms.len() >= 2);
-    let (mut made, mut refused_steps, mut pictures) = (0, 0, 0);
+    let (mut made, mut refused_steps, mut pictures, mut corrected) = (0, 0, 0, 0);
     for room in rooms {
         let room_name = room["room"]["name"].as_str().unwrap();
         let file = &room["room"]["owner"];
@@ -183,6 +185,7 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
                 picture: said("avatar_base64"),
             };
             let about = format!("{room_name}, step {at}: {what} {given}");
+            let before = book.listed(&owner);
             let changed = match what.as_str() {
                 // The id is the Python Host's own draw: taken from what it answered.
                 "create" => {
@@ -192,6 +195,29 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
                 }
                 "update" => Some(book.update(&owner, original, &wanted, "")),
                 _ => None,
+            };
+            // The Python Host answered a built-in persona as changed and kept no more than its look.
+            // This Host refuses such a change whole (contract 350), and keeps the look asked alone.
+            let changed = match changed {
+                Some(Err(why)) if refused.is_none() => {
+                    let held = answered["name"].as_str().unwrap();
+                    let mut whats = ["name", "voice", "personality"].iter();
+                    assert!(
+                        answered["builtin"] == true
+                            && whats.any(|what| why == built_in_keeps(held, what)),
+                        "{about}: {why}"
+                    );
+                    assert_eq!(book.listed(&owner), before, "{about}: nothing is kept");
+                    corrected += 1;
+                    let look = Wanted {
+                        name: "",
+                        voice_id: "",
+                        personality: "",
+                        ..wanted
+                    };
+                    Some(book.update(&owner, original, &look, ""))
+                }
+                changed => changed,
             };
             match changed {
                 Some(Ok(change)) => {
@@ -248,6 +274,7 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
         made >= 12 && refused_steps >= 7 && pictures >= 3,
         "{made}, {refused_steps}, {pictures}"
     );
+    assert_eq!(corrected, 3);
 }
 
 #[test]

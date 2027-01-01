@@ -4,7 +4,8 @@
 //! picture. A Host has many built in; the owner makes more (`POST /personas`), changes them
 //! (`POST /personas/update`) and removes them (`DELETE /personas/<name>`), and an app shows
 //! a persona's own picture (`GET /persona-avatars/<id>`). Of a persona that is built in
-//! only the look can be changed.
+//! only the look can be changed; a request for more is refused, and nothing of it is kept.
+//! What is one agent's own is changed by [`crate::agent_profile`].
 //!
 //! The rules are in [`clarp_kernel::personas`]. The change itself is the fleet's
 //! ([`crate::fleet::FleetHandle::persona_write`]): one writer for who an agent can be. The
@@ -267,7 +268,7 @@ async fn agent_avatar(
 
 /// The picture an agent wears, as a portrait can hold it: its digest, and what kind of
 /// picture its bytes begin as.
-fn worn(app: &App, record: &AgentRecord) -> Option<(String, &'static str)> {
+pub(crate) fn worn(app: &App, record: &AgentRecord) -> Option<(String, &'static str)> {
     let digest = record.avatar.as_deref()?;
     let begins = app.blobs.read(&picture_name(digest), 0, 12).ok()?;
     kept::picture_kind(&begins).map(|kind| (digest.to_string(), kind))
@@ -275,7 +276,7 @@ fn worn(app: &App, record: &AgentRecord) -> Option<(String, &'static str)> {
 
 /// Whether a portrait's bytes are kept. Every portrait's are kept under the name a picture
 /// of an agent is kept by, whatever file it was chosen from.
-fn there(app: &App) -> impl Fn(&Portrait) -> bool + '_ {
+pub(crate) fn there(app: &App) -> impl Fn(&Portrait) -> bool + '_ {
     |portrait| matches!(app.blobs.len(&picture_name(&portrait.sha256)), Ok(Some(_)))
 }
 
@@ -313,7 +314,7 @@ fn told(app: &App, record: &AgentRecord, portraits: &[Portrait]) -> Value {
     kept::told(whose, portraits, digest, there(app))
 }
 
-fn declined(why: kept::Refused) -> ApiError {
+pub(crate) fn declined(why: kept::Refused) -> ApiError {
     let status = StatusCode::from_u16(why.status).unwrap_or(StatusCode::BAD_REQUEST);
     ApiError::new(status, why.why)
 }

@@ -19,6 +19,7 @@ fn body_fields_read_as_text_reject_truthy_non_text() {
         ("/compact", "session"),
         ("/agent-llm", "session"),
         ("/agent-rename", "session"),
+        ("/agent-profile", "session"),
         ("/agent-mute", "session"),
         ("/agent-voice-verbosity", "session"),
         ("/agent-heartbeat", "session"),
