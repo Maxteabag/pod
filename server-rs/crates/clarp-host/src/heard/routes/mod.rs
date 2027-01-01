@@ -644,3 +644,7 @@ pub fn routes() -> Router<App> {
         )
         .merge(super::port::settings_routes_for::<App>())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod batch_tests;

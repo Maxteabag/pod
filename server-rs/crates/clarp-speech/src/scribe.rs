@@ -5,6 +5,7 @@
 //! Host's (`server/lib/eleven_stt.py`), and so are the words it fails with.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -24,6 +25,7 @@ pub struct Scribe {
     /// The model, by ElevenLabs' own name (`scribe_v3`, `scribe_v2`).
     model: String,
     endpoint: String,
+    response_ceiling: Duration,
     forms: AtomicU64,
 }
 
@@ -33,6 +35,7 @@ impl Scribe {
             key,
             model: model.into(),
             endpoint: ENDPOINT.to_string(),
+            response_ceiling: Duration::from_secs(600),
             forms: AtomicU64::new(0),
         }
     }
@@ -40,6 +43,12 @@ impl Scribe {
     /// The same engine at another address: a stand-in that answers as ElevenLabs does.
     pub fn at(mut self, endpoint: impl Into<String>) -> Self {
         self.endpoint = endpoint.into();
+        self
+    }
+
+    /// Shorten the maximum silent wait after the upload, independently of sending.
+    pub fn with_response_ceiling(mut self, ceiling: Duration) -> Self {
+        self.response_ceiling = ceiling;
         self
     }
 
@@ -155,10 +164,8 @@ impl Listener for Scribe {
             content_type,
             clip.audio,
         );
-        // Scribe can process an entire recording before it sends the first
-        // response byte. Let a transport failure or a refusal end the wait.
-        let request = shared_http_agent()
-            .post(&self.endpoint)
+        let wait = crate::listen::response_wait(clip.audio.len()).min(self.response_ceiling);
+        let request = crate::listen::batch_request(shared_http_agent().post(&self.endpoint), wait)
             .header("xi-api-key", key.as_str())
             .header(
                 "Content-Type",
@@ -191,7 +198,6 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     use serde_json::json;
 
@@ -292,13 +298,14 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
     /// A stand-in for ElevenLabs on the loopback: takes one request, hands what it was sent
     /// to the test, and answers with what the test gave it.
     fn stand_in(status: &'static str, answer: &'static str) -> (String, mpsc::Receiver<String>) {
-        delayed_reply(status, answer, Duration::ZERO)
+        delayed_reply(status, answer, Duration::ZERO, Duration::ZERO)
     }
 
     fn delayed_reply(
         status: &'static str,
         answer: &'static str,
         delay: Duration,
+        pace: Duration,
     ) -> (String, mpsc::Receiver<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!(
@@ -328,7 +335,12 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
                 }
                 assert!(read > 0, "the request ended before its head did");
             };
+            let mut paced = 0;
             while seen.len() < head_end + length {
+                if !pace.is_zero() && seen.len() >= paced {
+                    std::thread::sleep(pace);
+                    paced += 256 * 1024;
+                }
                 let read = stream.read(&mut buffer).unwrap();
                 assert!(read > 0, "the request ended before its body did");
                 seen.extend_from_slice(&buffer[..read]);
@@ -341,7 +353,7 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
                  Connection: close\r\n\r\n{answer}",
                 answer.len()
             );
-            stream.write_all(reply.as_bytes()).unwrap();
+            let _ = stream.write_all(reply.as_bytes());
         });
         (address, received)
     }
@@ -351,9 +363,12 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         let (address, received) = delayed_reply(
             "200 OK",
             r#"{"text":"Still here.","words":[]}"#,
-            Duration::from_secs(31),
+            Duration::from_millis(310),
+            Duration::ZERO,
         );
-        let scribe = Scribe::new("scribe_v3", with_key()).at(address);
+        let scribe = Scribe::new("scribe_v3", with_key())
+            .at(address)
+            .with_response_ceiling(Duration::from_secs(2));
         let clip = Clip {
             audio: b"made-up recording",
             content_type: "audio/mp4",
@@ -361,6 +376,68 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         let result = scribe.hear(clip, asked("", None)).unwrap();
         assert_eq!(result, Heard::text("Still here.", 0.0));
         assert!(received.recv().unwrap().contains("made-up recording"));
+    }
+
+    #[test]
+    fn scribe_gives_up_on_silence_after_a_complete_upload() {
+        let (address, received) = delayed_reply(
+            "200 OK",
+            r#"{"text":"Too late."}"#,
+            Duration::from_millis(800),
+            Duration::ZERO,
+        );
+        let scribe = Scribe::new("scribe_v3", with_key())
+            .at(address)
+            .with_response_ceiling(Duration::from_millis(150));
+        let clip = Clip {
+            audio: b"complete clip",
+            content_type: "audio/mp4",
+        };
+        assert!(matches!(
+            scribe.hear(clip, asked("", None)),
+            Err(Deaf::Failed(_))
+        ));
+        assert!(received.recv().unwrap().contains("complete clip"));
+    }
+
+    #[test]
+    fn the_silent_wait_starts_after_a_slow_moving_upload() {
+        // A request larger than the socket buffers. Sending it takes longer
+        // than the response budget, but the reply after the last byte is quick.
+        let (address, received) = delayed_reply(
+            "200 OK",
+            r#"{"text":"Complete."}"#,
+            Duration::ZERO,
+            Duration::from_millis(32),
+        );
+        let scribe = Scribe::new("scribe_v3", with_key())
+            .at(address)
+            .with_response_ceiling(Duration::from_millis(650));
+        let audio = vec![42; 12 * 1024 * 1024];
+        let clip = Clip {
+            audio: &audio,
+            content_type: "audio/mp4",
+        };
+        let start = std::time::Instant::now();
+        assert_eq!(
+            scribe.hear(clip, asked("", None)).unwrap().segments[0].text,
+            "Complete."
+        );
+        assert!(start.elapsed() > Duration::from_millis(650));
+        assert!(received.recv().unwrap().len() > audio.len());
+    }
+
+    #[test]
+    fn the_response_budget_scales_with_the_original_audio() {
+        assert_eq!(
+            crate::listen::response_wait(120_000),
+            Duration::from_secs(30)
+        );
+        assert!(crate::listen::response_wait(10_446_128) > Duration::from_secs(31));
+        assert_eq!(
+            crate::listen::response_wait(usize::MAX),
+            Duration::from_secs(600)
+        );
     }
 
     #[test]
