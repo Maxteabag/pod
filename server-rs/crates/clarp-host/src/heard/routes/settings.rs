@@ -2,7 +2,7 @@ use super::*;
 
 /// The engines of the contract's providers as an app lists them, each with whether it can
 /// be used on this Host.
-pub(super) fn cloud_models(ears: &Ears) -> Vec<Value> {
+fn cloud_models(ears: &Ears) -> Vec<Value> {
     let mut rows = Vec::new();
     for provider in &PROVIDERS {
         let available = ears.has(provider.id);

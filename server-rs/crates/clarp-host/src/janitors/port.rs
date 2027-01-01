@@ -576,7 +576,15 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
             model: word("recommended_model", &copy(&defaults.model)),
             effort: word("recommended_effort", &copy(&defaults.effort)),
         };
-        let made = match app.fleet.make_janitor(seed).await {
+        // The fleet write can survive a crash before the janitors' book commit.
+        let existing = directory
+            .by_id(agent_id)
+            .filter(|_| rules::recording_contact(agent_id));
+        let made = match if let Some(existing) = existing {
+            Ok(Ok(existing.record.clone()))
+        } else {
+            app.fleet.make_janitor(seed).await
+        } {
             Ok(made) => made,
             // Those before it are not in the book that is kept: the next start installs them.
             Err(why) => {
@@ -601,6 +609,8 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         let options = clarp_janitors::builtin_default_options(role, job);
         let config = Config {
             template_id: role.clone(),
+            enabled: role == rules::RECORDING_REVIEW
+                && crate::features::recordings::review::new_library(app).await,
             revision: 1,
             generation: 1,
             execution,

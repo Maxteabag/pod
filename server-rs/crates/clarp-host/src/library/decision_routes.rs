@@ -477,6 +477,16 @@ pub(crate) async fn decide(
     };
     let (owner, view) = decision_holder(app, &decision_id, reader.as_ref()).await?;
     let member = &owner;
+    if view
+        .books
+        .artifacts
+        .of_decision(&decision_id)
+        .is_some_and(crate::features::recordings::review::cards::ours)
+        && matches!(want, Want::Resolve { .. })
+        && (!by_user || on_behalf.is_some())
+    {
+        return Err(refused(StatusCode::FORBIDDEN, "owner_only"));
+    }
     // Connector decisions take effect immediately, like other Host actions.
     // Resolve by exact ID even after newer cards push this one off the first page.
     let connector = view
@@ -648,6 +658,9 @@ async fn finish_action(
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
     let mut done = result?;
+    if done.changed && clarp_kernel::janitors::recording_contact(agent_id) {
+        crate::features::recordings::review::cards::recover(app).await;
+    }
     libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     if undo {
         indexed?;

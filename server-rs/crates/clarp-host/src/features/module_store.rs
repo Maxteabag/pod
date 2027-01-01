@@ -21,7 +21,6 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS module_choices (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS module_factory (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS janitor_overrides (module TEXT, id TEXT, config TEXT NOT NULL, PRIMARY KEY (module,id));
-CREATE TABLE IF NOT EXISTS prompt_bases(module TEXT,id TEXT,revision TEXT NOT NULL,PRIMARY KEY(module,id));
 CREATE TABLE IF NOT EXISTS janitor_defaults (id INTEGER PRIMARY KEY CHECK (id = 1), backend TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS janitor_runs (module TEXT, id TEXT, at_ms INTEGER, outcome TEXT,
   tokens INTEGER, latency_ms INTEGER, reason TEXT);

@@ -309,6 +309,49 @@
      "description": "One run updates up to this many goals in parallel; each is one model call."
     }
    ]
+  },
+  {
+   "id": "recording-review",
+   "name": "Recordings",
+   "description": "Find requests in new recordings and save both versions of the text.",
+   "recommended_backend": null,
+   "recommended_model": null,
+   "recommended_effort": null,
+   "allowed_effects": [
+    "recording_review"
+   ],
+   "creatable": false,
+   "supported_trigger_ids": [
+    "recording-saved"
+   ],
+   "default_trigger_id": "recording-saved",
+   "options": [
+    {
+     "key": "handoff",
+     "label": "Send to my agents",
+     "type": "choice",
+     "default": "send_clear",
+     "description": "Pod asks before contacting other people.",
+     "choices": [
+      {
+       "value": "send_clear",
+       "label": "Send clear requests, ask when unsure"
+      },
+      {
+       "value": "always_ask",
+       "label": "Always ask"
+      }
+     ]
+    },
+    {
+     "key": "instructions",
+     "type": "text",
+     "label": "Instructions",
+     "description": "How Pod corrects text and identifies requests for your agents.",
+     "default": "Make a faithful, readable version of this recording. Preserve its language, meaning and uncertainty. Mend transcription mistakes where the evidence supports it. Keep distinct speakers separate where labels exist. Do not attribute words to the owner.\n\nIdentify genuine requests for the person's own Pod agents. Consider the whole recording, including corrections and changes of mind. Group each request once and choose one suitable listed agent. When nothing is asked or no listed agent fits, return no request for it. Give each agent enough context without unrelated private material. Set clear only for an unambiguous, complete request. Set owner_certain only when the evidence establishes the owner's intent and nobody else might have made that request. Mark external if it involves contacting anyone outside Pod.\n",
+     "max_length": 16384
+    }
+   ]
   }
  ],
  "triggers": [
@@ -382,6 +425,13 @@
     "timezone": "UTC",
     "max_targets": 3
    }
+  },
+  {
+   "trigger_id": "recording-saved",
+   "version": 1,
+   "name": "After a recording is saved",
+   "kind": "event",
+   "defaults": {}
   }
  ],
  "turn_templates": [
@@ -450,7 +500,8 @@
  "own_ids": {
   "audio-bookkeeper": "64ec70b5-eab5-5d21-b961-4997e204d74e",
   "goal-keeper": "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
-  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c"
+  "message-delegator": "6e6bf19b-68ea-5f3e-8ac4-07c7acd78f5c",
+  "recording-review": "daa7fb73-d07c-49b7-86df-1258efd062a5"
  },
  "portraits": {
   "task-labels": "rivet-task-label-keeper.jpg",
