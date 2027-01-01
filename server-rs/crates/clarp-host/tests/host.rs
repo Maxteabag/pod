@@ -325,6 +325,8 @@ mod pictures;
 mod plan_closed;
 #[path = "host/polling_and_payloads.rs"]
 mod polling_and_payloads;
+#[path = "host/pre_upgrade.rs"]
+mod pre_upgrade;
 #[path = "host/privacy_e2e/mod.rs"]
 mod privacy_e2e;
 #[path = "host/proactive_freshness.rs"]

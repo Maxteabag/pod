@@ -5,10 +5,10 @@ use std::fs::OpenOptions;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
+use ring::digest::{Context, SHA256};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::unchanged::{PreviousBackup, SourceState};
 use crate::VERSION;
@@ -222,7 +222,7 @@ fn walk_subdir(
 pub(crate) fn sha256_file(path: &Path) -> Result<(u64, String), String> {
     let mut file = std::fs::File::open(path)
         .map_err(|why| format!("cannot read {}: {why}", path.display()))?;
-    let mut hasher = Sha256::new();
+    let mut hasher = Context::new(&SHA256);
     let mut buf = [0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
@@ -235,9 +235,9 @@ pub(crate) fn sha256_file(path: &Path) -> Result<(u64, String), String> {
         hasher.update(&buf[..n]);
         total = total.saturating_add(n as u64);
     }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
+    let digest = hasher.finish();
+    let mut hex = String::with_capacity(digest.as_ref().len() * 2);
+    for byte in digest.as_ref() {
         use std::fmt::Write as _;
         let _ = write!(&mut hex, "{byte:02x}");
     }
@@ -250,6 +250,10 @@ pub(crate) fn sqlite_integrity_check(path: &Path) -> Result<String, String> {
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|why| format!("cannot open {} for integrity check: {why}", path.display()))?;
+    check_integrity(path, &conn)
+}
+
+fn check_integrity(path: &Path, conn: &Connection) -> Result<String, String> {
     let result: String = conn
         .query_row("PRAGMA integrity_check", [], |row| row.get(0))
         .map_err(|why| format!("integrity_check failed on {}: {why}", path.display()))?;
@@ -329,7 +333,7 @@ pub(crate) fn create_backup(
 enum Durability {
     /// Each database is synced as it is written.
     Each,
-    /// The caller syncs the backup's file system once, before it writes the manifest.
+    /// The caller syncs the backup's file system once, before it publishes the manifest.
     SyncedTogether,
 }
 
@@ -341,31 +345,58 @@ fn sync_together(dir: &Path) -> Result<(), String> {
     rustix::fs::syncfs(&handle).map_err(|why| format!("cannot sync {}: {why}", dir.display()))
 }
 
+struct Upgrade {
+    clones: bool,
+    previous: Option<PreviousBackup>,
+}
+
 fn snapshot_database(
     data_dir: &Path,
     dest: &Path,
     rel: &Path,
-    durability: Durability,
-    previous: Option<&PreviousBackup>,
+    upgrade: Option<&Upgrade>,
 ) -> Result<BackupDbEntry, String> {
     let relpath = rel.to_string_lossy().into_owned();
     if !is_safe_relpath(&relpath) {
         return Err(format!("refusing unsafe backup database path: {relpath}"));
     }
-    if let Some(parent) = rel.parent() {
+    if upgrade.is_none()
+        && let Some(parent) = rel.parent()
+    {
         ensure_private_subdir(dest, parent)?;
     }
     let src = data_dir.join(rel);
     let dst = dest.join(rel);
     let before = SourceState::of(&src);
-    if let (Some(previous), Some(live)) = (previous, &before)
-        && let Some(entry) = previous.copy_unchanged(rel, live, &dst)
+    let clones = upgrade.is_some_and(|u| u.clones);
+    if let Some(previous) = upgrade.and_then(|u| u.previous.as_ref())
+        && let Some(live) = &before
+        && let Some(entry) = previous.copy_unchanged(rel, live, &dst, clones)
     {
         return Ok(entry);
     }
-    vacuum_into(&src, &dst, durability)?;
+    let integrity = if clones && super::shared::try_snapshot(&src, &dst, before.as_ref())? {
+        // The staged clone now stands alone. A normal read of a WAL-mode file
+        // would recreate a WAL and shared-memory index in the backup.
+        let absolute = std::fs::canonicalize(&dst).map_err(|why| why.to_string())?;
+        let mut uri = url::Url::from_file_path(absolute).map_err(|_| "invalid backup path")?;
+        uri.set_query(Some("immutable=1"));
+        let conn = Connection::open_with_flags(
+            uri.as_str(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|why| format!("cannot open cloned {relpath}: {why}"))?;
+        check_integrity(&dst, &conn)?
+    } else {
+        let durability = if cfg!(target_os = "linux") && upgrade.is_some() {
+            Durability::SyncedTogether
+        } else {
+            Durability::Each
+        };
+        vacuum_into(&src, &dst, durability)?;
+        sqlite_integrity_check(&dst)?
+    };
     let source = before.filter(|before| SourceState::of(&src).as_ref() == Some(before));
-    let integrity = sqlite_integrity_check(&dst)?;
     if integrity != "ok" {
         return Err(format!(
             "backed-up database {relpath} failed integrity_check: {integrity}"
@@ -396,18 +427,28 @@ pub(super) fn pre_upgrade_backup(
     }
     std::fs::create_dir(dest).map_err(|why| format!("cannot create {}: {why}", dest.display()))?;
     set_private_dir_mode(dest)?;
+    // All parents are private before any worker starts. Create each directory once.
+    let mut made = HashSet::new();
     for rel in &dbs {
-        if let Some(parent) = rel.parent() {
-            ensure_private_subdir(dest, parent)?;
+        if let Some(parent) = rel.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let mut path = dest.to_owned();
+            for part in parent {
+                path.push(part);
+                if made.insert(path.clone()) {
+                    std::fs::create_dir(&path)
+                        .map_err(|why| format!("cannot create {}: {why}", path.display()))?;
+                    set_private_dir_mode(&path)?;
+                }
+            }
         }
     }
-    let earlier = PreviousBackup::beside(dest);
-    let earlier = earlier.as_ref();
-    let durability = if cfg!(target_os = "linux") {
-        Durability::SyncedTogether
-    } else {
-        Durability::Each
+    let upgrade = Upgrade {
+        previous: PreviousBackup::beside(dest),
+        clones: super::shared::available(dest),
     };
+    let upgrade = &upgrade;
     // Separate databases can be copied together. Publish the manifest only
     // after every worker has verified and hashed its snapshots.
     let workers = std::thread::available_parallelism()
@@ -420,7 +461,7 @@ pub(super) fn pre_upgrade_backup(
                 scope.spawn(move || {
                     chunk
                         .iter()
-                        .map(|rel| snapshot_database(data_dir, dest, rel, durability, earlier))
+                        .map(|rel| snapshot_database(data_dir, dest, rel, Some(upgrade)))
                         .collect::<Result<Vec<_>, _>>()
                 })
             })
@@ -431,8 +472,6 @@ pub(super) fn pre_upgrade_backup(
         }
         Ok::<_, String>(databases)
     })?;
-    #[cfg(target_os = "linux")]
-    sync_together(dest)?;
     let manifest = BackupManifest {
         format: BACKUP_FORMAT,
         created_at_ms: now_ms,
@@ -443,7 +482,20 @@ pub(super) fn pre_upgrade_backup(
         includes_files: false,
     };
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(|why| why.to_string())?;
-    write_private_bytes(&dest.join(MANIFEST_FILE), &bytes)
+    let staged = dest.join(".manifest.tmp");
+    write_private_bytes(&staged, &bytes)?;
+    #[cfg(target_os = "linux")]
+    sync_together(dest)?;
+    #[cfg(not(target_os = "linux"))]
+    std::fs::File::open(&staged)
+        .and_then(|file| file.sync_all())
+        .map_err(|why| why.to_string())?;
+    std::fs::rename(staged, dest.join(MANIFEST_FILE)).map_err(|why| why.to_string())?;
+    #[cfg(unix)]
+    std::fs::File::open(dest)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|why| why.to_string())?;
+    Ok(())
 }
 
 pub(crate) fn create_backup_with_options(
@@ -470,7 +522,7 @@ pub(crate) fn create_backup_with_options(
 
     let db_entries = collect_databases(data_dir)
         .iter()
-        .map(|rel| snapshot_database(data_dir, dest, rel, Durability::Each, None))
+        .map(|rel| snapshot_database(data_dir, dest, rel, None))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut file_entries = Vec::new();
