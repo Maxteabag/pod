@@ -554,7 +554,8 @@ fn a_heartbeat_cut_inside_the_acknowledgement_cannot_file_a_users_answer() {
 
 #[test]
 fn a_users_steer_into_background_work_has_a_visible_answer() {
-    for origin in ["watcher", "made-way", "leader_tick"] {
+    // Retired leader ticks fail before a process can take a steer.
+    for origin in ["watcher", "made-way"] {
         let (mut world, mut actor, second) = steered_check(origin);
         let first = world.primary(1);
         world.says(1, &chunk("Your package is ready."));
