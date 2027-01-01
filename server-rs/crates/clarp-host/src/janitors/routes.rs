@@ -157,6 +157,11 @@ fn templates() -> Vec<Value> {
         {
             ids.push(json!(clarp_backend::agy_acp::ID));
         }
+        if template["id"] == "message-delegator"
+            && let Some(ids) = template["supported_providers"].as_array_mut()
+        {
+            ids.retain(|id| id.as_str().is_some_and(crate::once::supports_read_only));
+        }
     }
     templates
 }
@@ -424,7 +429,6 @@ mod catalog_tests {
     use super::*;
     use axum::body::{Body, to_bytes};
     use axum::http::Request;
-    use tower::ServiceExt as _;
 
     async fn catalog(name: &str) -> Value {
         let place = crate::unkept::at_the_port::place(name);
@@ -457,6 +461,26 @@ mod catalog_tests {
             }));
         }
     }
+
+    #[tokio::test]
+    async fn portable_delegation_never_offers_chat_only_tools() {
+        let list = catalog("readers").await;
+        let job = list["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|template| template["id"] == "message-delegator")
+            .unwrap();
+        let supported = job["supported_providers"].as_array().unwrap();
+        assert!(supported.contains(&json!("claude")));
+        for name in ["muse", "grok", "openai"] {
+            assert!(
+                !supported.contains(&json!(name)),
+                "{name} has no read-only delegation path"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn portable_new_jobs_exclude_unrunnable_labels() {
         let list = catalog("labels-off").await;
