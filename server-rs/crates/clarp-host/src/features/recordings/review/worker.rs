@@ -280,6 +280,16 @@ impl Request {
     }
 }
 
+fn retry_delay(status: StatusCode, round: u32) -> Option<i64> {
+    match status {
+        StatusCode::BAD_REQUEST
+        | StatusCode::FORBIDDEN
+        | StatusCode::NOT_FOUND
+        | StatusCode::PAYLOAD_TOO_LARGE => None,
+        _ => Some(30_000i64 << round.min(7)),
+    }
+}
+
 // Only this worker sends. The key and recipient have already committed. Replaying a key
 // against that same conversation after losing a receipt is a no-op in the agent journal.
 async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
@@ -309,6 +319,12 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         };
         if !request.confirmed && (prefs.handoff == Handoff::AlwaysAsk || request.requires_approval)
         {
+            // A retry may have just withdrawn the last round’s card.
+            // Consent needs a new reference, even under the same handoff ID.
+            request.round = request.round.saturating_add(1);
+            request.decision_id = None;
+            request.delivery_issue = None;
+            request.deliver_after = None;
             request.status = if provisional {
                 Delivery::Verify
             } else {
@@ -341,7 +357,12 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
             format!(
                 "Lockdown is blocking delivery to {name}. I’ll send this request automatically when it ends."
             ),
-            Some(block.until_ms.unwrap_or(now + 30_000).max(now + 1000)),
+            Some(
+                block
+                    .until_ms
+                    .unwrap_or_else(|| now + (30_000i64 << row.round.min(7)))
+                    .max(now + 1000),
+            ),
         ))
     } else if !current
         .is_some_and(|m| model::eligible(app, &m.record) && m.agent.view().status.moved.is_none())
@@ -376,11 +397,15 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
                     .status()
                     .canonical_reason()
                     .unwrap_or("temporary refusal");
+                let retry = retry_delay(error.status(), row.round);
+                let next = if retry.is_some() {
+                    "I’ll try again automatically."
+                } else {
+                    "Who should handle this request?"
+                };
                 Some((
-                    format!(
-                        "Delivery to {name} was refused ({reason}). I’ll try again automatically."
-                    ),
-                    Some(app.clock.now_ms() + 30_000),
+                    format!("Delivery to {name} was refused ({reason}). {next}"),
+                    retry.map(|delay| app.clock.now_ms() + delay),
                 ))
             }
         }
@@ -406,4 +431,30 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_transient_refusals_retry_and_the_wait_grows() {
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ] {
+            assert_eq!(retry_delay(status, 0), None);
+        }
+        assert_eq!(
+            retry_delay(StatusCode::SERVICE_UNAVAILABLE, 0),
+            Some(30_000)
+        );
+        assert_eq!(retry_delay(StatusCode::TOO_MANY_REQUESTS, 1), Some(60_000));
+        assert_eq!(
+            retry_delay(StatusCode::BAD_GATEWAY, u32::MAX),
+            Some(3_840_000)
+        );
+    }
 }

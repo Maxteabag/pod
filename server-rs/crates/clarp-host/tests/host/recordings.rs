@@ -3057,3 +3057,56 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
     assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
     assert!(host.conversation(&target).is_empty());
 }
+
+#[test]
+fn recording_review_always_ask_after_a_refusal_uses_a_fresh_card() {
+    let place = Place::new("review-after-refusal");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "refused", true);
+    let target = host.new_agent("Moss");
+    let id = path.split('/').nth(2).unwrap();
+    let janitor = host.get(JANITOR)["janitor"].clone();
+    host.post(
+        &format!("{JANITOR}/configure"),
+        json!({"expected_revision":janitor["revision"],"options":{"handoff":"always_ask"}}),
+    );
+    let job = json!({
+        "id":id,"status":"ready","attempts":0,"raw":"Check the map","speakers":"","mended":"Check the map",
+        "requests":[{"id":"review-retry","agent_id":agent_id(&host,&target),"conversation_id":"old",
+             "session":target,"text":"Check the map","excerpt":"Check the map","status":"ask","confirmed":false,
+             "requires_approval":false,"round":1,"deliver_after":1,"delivery_issue":"Temporary refusal"}]
+    });
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews VALUES(?,0,?)",
+        rusqlite::params![id, job.to_string()],
+    )
+    .unwrap();
+    let host = place.start_with_token(OWNER);
+    let cards = format!(
+        "/artifacts?session={}&type=question&full=1",
+        janitor["session"].as_str().unwrap()
+    );
+    wait_for("fresh consent after the retry card was withdrawn", || {
+        host.get(&cards)["artifacts"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|a| {
+                    a["decision"]["status"] == "pending"
+                        && a["decision"]["question"]
+                            .as_str()
+                            .is_some_and(|q| q.contains("Who should handle"))
+                })
+            })
+    });
+    let body: String = db
+        .query_row("SELECT body FROM recording_reviews WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let row = &serde_json::from_str::<Value>(&body).unwrap()["requests"][0];
+    assert_eq!(row["round"], 2);
+    assert_eq!(row["status"], "ask");
+    assert!(host.conversation(&target).is_empty());
+}
