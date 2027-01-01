@@ -21,8 +21,8 @@ fn register(id: &str) -> JobCommand {
     }
 }
 
-/// The ids `GET /background-jobs` lists for the owner. It waits for nobody.
-fn listed(app: &App) -> Vec<String> {
+/// What `GET /background-jobs` answers the owner. It waits for nobody.
+fn answer(app: &App) -> Value {
     let asked = background_jobs(
         State(app.clone()),
         Extension(Principal::Administrator),
@@ -32,8 +32,13 @@ fn listed(app: &App) -> Vec<String> {
     let answer = asked.now_or_never().expect("the list waits for nobody");
     let body = axum::body::to_bytes(answer.unwrap().into_body(), usize::MAX);
     let body = body.now_or_never().unwrap().unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
-    let jobs = body["jobs"].as_array().unwrap().iter();
+    serde_json::from_slice(&body).unwrap()
+}
+
+/// The ids it lists.
+fn listed(app: &App) -> Vec<String> {
+    let answer = answer(app);
+    let jobs = answer["jobs"].as_array().unwrap().iter();
     jobs.map(|job| job["job_id"].as_str().unwrap().to_owned())
         .collect()
 }
@@ -88,4 +93,16 @@ async fn a_list_asked_for_while_a_job_of_the_computer_is_written_does_not_hide_t
     let change = asked_in_between(&app, place.hold_store(), change).await;
     change.unwrap().unwrap();
     assert_eq!(listed(&app), ["install-1"]);
+}
+
+/// A change that no list shows (a janitor's job) has a number and an event of its own. The phone
+/// apps throw away a list with a lower number than the last event had, so none is given out.
+#[tokio::test]
+async fn a_list_is_never_given_out_under_a_lower_number_than_the_last_change() {
+    let place = place("job-list-number");
+    let app = place.app().await;
+    answer(&app);
+    let last = app.revisions.next(app.clock.now_ms());
+    let number = answer(&app)["snapshot_revision"].as_u64().unwrap();
+    assert!(number >= last, "{number} is below {last}");
 }

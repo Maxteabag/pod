@@ -145,8 +145,10 @@ async fn background_jobs(
             ..
         }
     );
-    // A change has its number before it is written, so this does not say what the list shows: an
-    // answer is kept by what it was made of (issue 1063).
+    // The phone apps throw away a list whose number is below that of the last event, so an answer
+    // is kept only while the number stands still. That alone is not enough: a change has its
+    // number before it is written, so the answer must also be made of what is shown now (issue
+    // 1063). Read before what is listed.
     let revision = app.revisions.latest();
     let shown = Shown::now(&app)?;
     if owner_reader && query.after_revision.is_none() {
@@ -160,6 +162,7 @@ async fn background_jobs(
                 .iter()
                 .find(|entry| {
                     entry.limited == limited
+                        && entry.snapshot_revision == revision
                         && shown.made(entry)
                         && now >= entry.cached_at_ms
                         && now - entry.cached_at_ms < entry.ttl_ms
@@ -291,6 +294,7 @@ async fn background_jobs(
             }
             entries.push(CachedBackgroundJobs {
                 limited,
+                snapshot_revision: revision,
                 directory: Arc::downgrade(&shown.directory),
                 views: shown.views.iter().map(Arc::downgrade).collect(),
                 computer: Arc::downgrade(&shown.computer),
