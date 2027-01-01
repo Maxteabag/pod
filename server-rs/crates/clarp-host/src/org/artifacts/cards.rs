@@ -128,7 +128,7 @@ fn may(role: &str) -> &'static str {
 }
 
 /// Who can read it, by the ids their server gave them.
-fn readers(org: &str, sharing: &Value) -> String {
+pub(super) fn readers(org: &str, sharing: &Value) -> String {
     let scope = sharing["scope"].as_str().unwrap_or_default();
     let role = may(sharing["scope_role"].as_str().unwrap_or_default());
     let mut all: Vec<String> = match scope.strip_prefix("group:") {

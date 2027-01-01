@@ -5389,7 +5389,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   `409 host_is_managed`.
 - `DELETE /orgs/{org_id}`: leaves it. `{ok, org_id, signed_out_there, agents_still_bound, note?}`. Its
   agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
-  rooms are gone.
+  rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
+  artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.
 - `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
   with what the server answers and a `join_url` that also says where the organization is. Needs a
   computer that joined with an invitation or a renewable sign-in (`can_invite`).
@@ -5617,6 +5618,13 @@ is refused with `409 org_server_outdated`.
 | `revoked` | This member may not read it there any more |
 | `unreachable` | The last try did not get through (`failed`). It is tried again |
 
+- **What is refused**, and not only for now, goes on waiting as it was wanted, with the reason's code in
+  `failed`. Its owner is told once for each reason: in the answer where they asked for it in person, and else
+  on a card in the chat of the artifact's agent, a `document` whose `reference_id` begins with `org-refused:`. Where
+  that agent is archived the card is in its maker's chat, or that of another agent here. The agent reads on it that
+  something was refused and by which code, and never what the server said about it. A first share that is
+  refused to whoever asks for it is not written down; one that is refused later is `sending` with `failed`, and is
+  not tried again before somebody shares it once more, asks for it with `org-sync` or takes it back.
 - **Two changes at once** are put together, by the line for text and by the field for the rest; a
   recording, a film or another file is one thing with its payload, and the later one shows. Nothing is
   lost: what does not show is a revision of its own. No agent is told and none is asked. A text of theirs
@@ -5661,8 +5669,9 @@ the one the artifact has on this computer:
   of the revision that was read. What others changed since is kept where the two go together; else it is
   `409 revision_conflict` with `current_revision` and `conflicts`. One that this member may read and not
   change is `403 artifact_read_only`. What an agent writes into somebody else's while the server does not
-  answer waits: `{ok, sent: false, org_sync, taken_out, note}`, and the `note` says why. It waits on, with that code in
-  `org_sync.failed`, where the artifact turns out to be one to read only.
+  answer waits: `{ok, sent: false, org_sync, taken_out, note}`, and the `note` says why. Where it is refused in
+  the end, or does not go together with what others wrote, it waits on with that code in `org_sync.failed`, and
+  its owner is told once, as above. It is sent also where the agent was archived since.
 - `GET …/{id}/revisions?before=&limit=` and `POST …/{id}/restore` `{revision, expected_revision}`: what it
   was, and an earlier one brought back as the next.
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
@@ -5677,7 +5686,9 @@ the one the artifact has on this computer:
 
 An agent's answer has a `note` that others wrote it. When somebody else's artifact is closed to this
 member, or gone, everything of it leaves this computer; `gone` in a pull and `403` or `404` say so. An
-agent's own change that had not got through becomes an artifact of its own.
+agent's own change that had not got through becomes an artifact of its own. Where that agent is archived,
+deleted or works for the organization no more, it becomes its owner's: an artifact whose `reference_id` begins
+with `org-kept:`, in a chat they see, which no agent reads.
 
 **What is taken out** before anything leaves: known kinds of keys, tokens, invitations and home paths,
 always; e-mail addresses and phone numbers unless the organization leaves that to its members, the owner

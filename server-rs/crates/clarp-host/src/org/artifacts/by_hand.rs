@@ -49,8 +49,15 @@ pub(crate) async fn share(
     let work = shared.work(app);
     // What was not written down does not wait: it is refused, whatever it was that failed.
     let done = work.on_its_own(one, move |work| {
-        work.wished(&wish)?;
-        Ok(work.settle(Asking::ByHand))
+        let is_new = work.wished(&wish)?;
+        let done = work.settle(Asking::ByHand);
+        if let Err(why) = &done {
+            if is_new {
+                work.is_not_begun()?;
+            }
+            work.tells(why, wish.by_owner);
+        }
+        Ok(done)
     });
     answered(app, artifact_id, done.await?)
 }
@@ -100,6 +107,7 @@ pub(crate) async fn change(
         _ => Asking::ByHand,
     };
     let push = push.unwrap_or(auto_push != Some(false) || asking != Asking::ByHand);
+    let in_person = asker.0 == Reader::Owner;
     let work = shared.work(app);
     let done = work.on_its_own(one, move |work| {
         if let Some(auto_push) = auto_push {
@@ -111,7 +119,8 @@ pub(crate) async fn change(
             })?;
         }
         if push {
-            return work.settle(asking);
+            let done = work.settle(asking);
+            return done.inspect_err(|why| work.tells(why, in_person));
         }
         let link = work.now()?.map(|now| now.link);
         Ok(Settled::so_far(link, false))
@@ -260,9 +269,9 @@ impl Wish {
 }
 
 impl Work {
-    /// Writes down that it is to be shared as somebody wants it. Whatever it is that refuses them
-    /// here, nothing of their wish is kept.
-    fn wished(&self, wish: &Wish) -> Result<(), OrgRefusal> {
+    /// Writes down that it is to be shared as somebody wants it, and answers whether that is new.
+    /// Whatever it is that refuses them here, nothing of their wish is kept.
+    fn wished(&self, wish: &Wish) -> Result<bool, OrgRefusal> {
         let ends = self.now()?.is_some_and(|now| now.link.is_ending());
         if ends && !wish.by_owner {
             let why = "Its owner is ending that this artifact is shared: only they share it \
@@ -283,7 +292,7 @@ impl Work {
         }
         match self.now()? {
             Some(now) if now.link.org_id == wish.org_id && now.link.is_shared() => {
-                self.shared_on(&now, wish)
+                self.shared_on(&now, wish).map(|()| false)
             }
             // Where it was shared with one this computer has left, nothing can be sent any more.
             Some(now) if now.link.is_shared() && self.app.org.knows(&now.link.org_id) => {
@@ -296,7 +305,7 @@ impl Work {
                 let refused = OrgRefusal::new(409, "already_shared", why);
                 Err(refused.with("org_id", org_id.as_str()))
             }
-            _ => self.shared_anew(wish),
+            _ => self.shared_anew(wish).map(|()| true),
         }
     }
 
@@ -314,6 +323,7 @@ impl Work {
             asked: wish.readers.fields.clone(),
             sent: None,
             ends: false,
+            refused: false,
         };
         let auto_push = wish.auto_push.unwrap_or(true);
         let link = OrgLink::begun(&wish.org_id, auto_push, wish.by_owner, begun);
@@ -353,9 +363,13 @@ impl Work {
             };
             match &mut link.state {
                 State::Beginning(begun) => {
-                    begun.ends = false;
+                    (begun.ends, begun.refused) = (false, false);
                     if wish.readers.said && begun.sent.is_none() && wish.may_say(&now.link) {
                         begun.asked.clone_from(&wish.readers.fields);
+                    }
+                    // What the owner wants once more may be refused once more, and they are told.
+                    if wish.by_owner {
+                        (begun.since, link.told_of) = (self.clock(), None);
                     }
                 }
                 State::Stopping { .. } => {

@@ -125,6 +125,7 @@ impl Work {
             Some(OrgLink {
                 state: state.clone(),
                 failed: None,
+                told_of: None,
                 ..now.link.clone()
             })
         })?;

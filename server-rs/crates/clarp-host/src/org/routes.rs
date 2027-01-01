@@ -10,7 +10,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
-use super::join::{Way, invite, join, leave};
+use super::join::{Way, invite, join, joined, leave};
 use super::members::Membership;
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
@@ -183,6 +183,8 @@ async fn leave_one(
     asker: Asker,
 ) -> Result<Json<Value>, ApiError> {
     asker.may(&app, Wants::Belong)?;
+    joined(&app.org, &org_id)?;
+    artifacts::keeps_what_waits(&app, &org_id).await?;
     let (orgs, id) = (app.org.clone(), org_id.clone());
     let signed_out = beside(move || leave(&orgs, &id)).await?;
     rooms::left(&app, &org_id).await?;

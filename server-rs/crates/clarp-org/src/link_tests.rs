@@ -28,6 +28,7 @@ fn begun() -> Begun {
             known: vec!["art_before".into()],
         }),
         ends: false,
+        refused: false,
     }
 }
 
@@ -156,6 +157,54 @@ fn what_a_person_has_to_decide_does_not_go_on_by_itself() {
     }
 }
 
+/// What was refused when it was to be shared stays as it was wanted, and is not asked for again
+/// and again. What is to be taken back is, whatever was said to it before.
+#[test]
+fn a_share_that_was_refused_waits_for_somebody_to_want_it_anew() {
+    let with = |begun: Begun| OrgLink {
+        state: State::Beginning(begun),
+        ..shared()
+    };
+    let refused = Begun {
+        refused: true,
+        sent: None,
+        ..begun()
+    };
+    let link = with(refused.clone());
+    assert!(link.is_refused() && !link.waits());
+    assert_eq!(wire(&link)["state"], "sending");
+    assert_eq!(read_back(&link), Some(link));
+    let taken_back = with(Begun {
+        ends: true,
+        ..refused
+    });
+    assert!(!taken_back.is_refused() && taken_back.waits());
+    assert!(!with(begun()).is_refused());
+}
+
+/// A change is told of once. What others make there meanwhile changes nothing about that; once it
+/// is through, the next one is another.
+#[test]
+fn what_its_owner_was_told_of_is_known_until_it_is_through() {
+    let told = || {
+        let mut link = shared();
+        link.edited("human", 20);
+        link.told_of = Some("artifact_too_large".into());
+        link
+    };
+    let mut link = told();
+    link.follows(5);
+    assert_eq!(link.told_of.as_deref(), Some("artifact_too_large"));
+    link.accepted(6, Some("human"), 30);
+    assert_eq!(link.told_of, None);
+    let mut live = OrgLink {
+        told_of: Some("artifact_too_large".into()),
+        ..shared()
+    };
+    live.follows(5);
+    assert_eq!(live.told_of, None, "nothing waits");
+}
+
 #[test]
 fn a_change_that_does_not_go_together_with_another_waits_for_a_person() {
     let mut link = shared();
@@ -244,16 +293,15 @@ fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
             taken_out: taken_out.clone(),
             files: BTreeMap::from([("asset_a".to_owned(), upload.clone())]),
             failed: Some("org_unreachable".into()),
+            told_of: Some("artifact_too_large".into()),
             written_over: Some(3),
             own_revision: Some(2),
             ..shared()
         };
         assert_eq!(read_back(&link).as_ref(), Some(&link));
         let told = wire(&link).to_string();
-        assert!(
-            !told.contains("asset_a") && !told.contains("art_before"),
-            "{told}"
-        );
+        let only_here = ["asset_a", "art_before", "artifact_too_large"];
+        assert!(!only_here.iter().any(|word| told.contains(word)), "{told}");
     }
     let told = wire(&OrgLink {
         taken_out,

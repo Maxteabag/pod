@@ -19,6 +19,7 @@ mod names;
 mod news;
 mod outgoing;
 mod pull;
+mod refused;
 mod routes;
 mod serve;
 mod settle;
@@ -47,6 +48,7 @@ pub(super) use changed::{
 };
 pub(super) use in_message::in_message;
 pub(super) use outgoing::words_there;
+pub(super) use refused::keeps_what_waits;
 pub(super) use routes::{published, routes};
 pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
@@ -345,7 +347,8 @@ async fn by_itself(app: &App, artifact_id: &str, heard: Option<u64>) -> Result<(
     let Some(shared) = Shared::find(app, artifact_id) else {
         return theirs::by_itself(app, artifact_id, heard, one).await;
     };
-    let Some(link) = shared.link() else {
+    // What was refused when it was to be shared is not asked for again before somebody wants that.
+    let Some(link) = shared.link().filter(|link| !link.is_refused()) else {
         return Ok(());
     };
     // Where the two did not go together, what was written here since may go together with theirs.
@@ -354,7 +357,10 @@ async fn by_itself(app: &App, artifact_id: &str, heard: Option<u64>) -> Result<(
         return Ok(());
     }
     let work = shared.work(app);
-    let settled = work.on_its_own(one, |work| work.settle(Asking::Itself));
+    let settled = work.on_its_own(one, |work| {
+        let settled = work.settle(Asking::Itself);
+        settled.inspect_err(|why| work.tells(why, false))
+    });
     settled.await.map(|_| ())
 }
 

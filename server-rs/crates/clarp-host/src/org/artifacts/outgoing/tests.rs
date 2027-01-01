@@ -53,6 +53,7 @@ fn link() -> OrgLink {
         asked: Map::new(),
         sent: None,
         ends: false,
+        refused: false,
     };
     OrgLink::begun("org-alpha", true, true, begun)
 }

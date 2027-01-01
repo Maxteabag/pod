@@ -5,14 +5,14 @@
 //! the server did not answer. That goes there by itself once it does, together with what others
 //! made of it meanwhile, by the same arithmetic as everything that is shared from here. Where the
 //! two do not go together, or this member may not read it any more, nothing is lost: it waits for
-//! somebody to choose, or becomes an artifact of the agent's own.
+//! somebody to choose, or becomes an artifact of the agent's own, or of its owner's where that one
+//! is gone ([`super::refused`]).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use clarp_kernel::artifacts::New;
 use clarp_kernel::artifacts::history::{Author, REVISION_CONFLICT};
 use clarp_org::link::Conflict;
 use clarp_org::{Said, TakenOut, sha256_hex};
@@ -25,11 +25,10 @@ use super::meant::Meant;
 use super::media::{Files, valid};
 use super::outgoing::over_what_was_read;
 use super::settle::named_as_agent;
-use super::{ANY, held};
+use super::{ANY, held, refused};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
 use crate::fleet::Member;
-use crate::library::Want;
 use crate::org::Orgs;
 use crate::org::members::{Membership, write_private};
 use crate::org::routes::beside;
@@ -73,6 +72,9 @@ pub(super) struct Edit {
     /// Why it did not get there when it was last tried.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
+    /// The refusal its owner was told of last, by its code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_of: Option<String>,
 }
 
 impl Edit {
@@ -93,7 +95,7 @@ impl Edit {
         }
     }
 
-    fn text(&self, name: &str) -> &str {
+    pub(super) fn text(&self, name: &str) -> &str {
         self.fields
             .get(name)
             .and_then(Value::as_str)
@@ -311,25 +313,36 @@ impl Found {
         })
     }
 
-    fn agent(&self, app: &App, edit: &Edit) -> Option<Arc<Member>> {
-        let agent = app
-            .fleet
-            .directory()
-            .member_by_id(&edit.agent_id)
-            .cloned()?;
-        let record = &agent.record;
-        let here = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
-        let works = app
-            .org
-            .works_for(record.org_id.as_deref(), &self.org.org_id());
-        (here && works).then_some(agent)
+    /// Whose name it goes under: the agent's that wrote it, for as long as it works there. One that
+    /// was put away since has done what it was for, and what it wrote is sent all the same.
+    fn agent(&self, app: &App, edit: &Edit) -> Result<Arc<Member>, String> {
+        let directory = app.fleet.directory();
+        let here = directory.member_by_id(&edit.agent_id);
+        let here = here.filter(|agent| agent.record.deleted_at_ms.is_none());
+        let agent = here.ok_or_else(|| "the agent is gone.".to_owned())?;
+        let (of, org_id) = (agent.record.org_id.as_deref(), self.org.org_id());
+        if !app.org.works_for(of, &org_id) {
+            return Err(format!("the agent does not work for {org_id} any more."));
+        }
+        Ok(agent.clone())
     }
 
-    /// Has what waits be there. What became of it is written down, whatever it was.
-    async fn settle(&self, app: &App, edit: Edit, how: How) -> Result<(), OrgRefusal> {
-        let Some(agent) = self.agent(app, &edit) else {
-            // Whoever wrote it has no part in the organization any more.
-            return self.theirs.note(&self.id, |known| known.waits = None).await;
+    /// Has what waits be there. What became of it is written down, whatever it was. `in_person`:
+    /// its owner asked for it, and reads that in the answer.
+    async fn settle(
+        &self,
+        app: &App,
+        edit: Edit,
+        how: How,
+        in_person: bool,
+    ) -> Result<(), OrgRefusal> {
+        let org_id = self.org.org_id();
+        let agent = match self.agent(app, &edit) {
+            Ok(agent) => agent,
+            Err(why) => {
+                refused::is_the_owners(app, &org_id, &self.id, &edit, &why).await?;
+                return self.theirs.note(&self.id, |known| known.waits = None).await;
+            }
         };
         let reads = Reads::Inside {
             agent_id: edit.agent_id.clone(),
@@ -349,10 +362,16 @@ impl Found {
         let left = match &made {
             Ok(()) => None,
             Err(why) if why.no_access() => {
-                stays_its_own(&agent, &self.org.org_id(), &edit).await?;
+                refused::stays_its_own(app, &agent, &org_id, &self.id, &edit).await?;
                 None
             }
-            Err(why) => Some(failed(edit, why)),
+            Err(why) => {
+                let edit = failed(edit, why);
+                Some(match in_person {
+                    true => edit,
+                    false => refused::tells_of(app, &org_id, &self.id, edit, why).await,
+                })
+            }
         };
         let (agent_id, read) = (agent.record.agent_id.clone(), base_revision);
         let noted = self.theirs.note(&self.id, move |known| {
@@ -484,36 +503,6 @@ fn is_there(server: &Server, path: &str, edit: &Edit, current: &Value) -> Result
     Ok(Said::merged(&was, &mine, &theirs).as_ref() == Ok(&theirs))
 }
 
-/// What an agent wrote into an artifact this member can read no more is its own: it becomes an
-/// artifact on this computer, for nobody else.
-async fn stays_its_own(agent: &Member, org_id: &str, edit: &Edit) -> Result<(), OrgRefusal> {
-    let content = edit.text("content");
-    if content.trim().is_empty() {
-        return Ok(());
-    }
-    let title = match edit.text("title").trim() {
-        "" => "A change that was not sent",
-        title => title,
-    };
-    let why = format!("Written for an artifact in {org_id} that is no longer shared with you.");
-    let new = New {
-        kind: "document".to_owned(),
-        title: title.to_owned(),
-        summary: why,
-        status: "ready".to_owned(),
-        payload: Some(json!({ "content": content })),
-        ..New::default()
-    };
-    let want = Want::Create {
-        new,
-        by: Author::Agent(agent.record.persona.clone()),
-        taken_elsewhere: false,
-        live_elsewhere: false,
-    };
-    let made = agent.agent.artifact(want).await?;
-    made.map(|_| ()).map_err(|why| not_kept(why.message))
-}
-
 // ---- what is asked for -------------------------------------------------------------------------
 
 /// What became of a change of an agent's.
@@ -544,6 +533,7 @@ pub(super) async fn write(
         since: app.clock.now_ms(),
         conflict: None,
         failed: None,
+        told_of: None,
     };
     let before = theirs.get(&meant.id).waits;
     // What another agent wrote is not told under this one's name: it goes by itself.
@@ -588,7 +578,7 @@ pub(super) async fn by_itself(
         if apart.is_some_and(|theirs| heard.is_none_or(|heard| heard <= theirs)) {
             return Ok(());
         }
-        match found.settle(app, edit, How::Again).await {
+        match found.settle(app, edit, How::Again, false).await {
             Err(why) if why.no_access() => return found.read_again(app).await,
             settled => settled?,
         }
@@ -622,6 +612,7 @@ impl Found {
     ) -> Result<Value, OrgRefusal> {
         let org_id = self.org.org_id();
         asker.may(app, Wants::Out(&org_id))?;
+        let in_person = asker.0 == Reader::Owner;
         if stop {
             let why = "This artifact is somebody else's: only whoever shared it ends that.";
             return Err(OrgRefusal::new(403, "not_artifact_owner", why));
@@ -639,7 +630,12 @@ impl Found {
                 false
             }
             Some(edit) => match self
-                .settle(app, edit, if over { How::Over } else { How::Again })
+                .settle(
+                    app,
+                    edit,
+                    if over { How::Over } else { How::Again },
+                    in_person,
+                )
                 .await
             {
                 Ok(()) => true,

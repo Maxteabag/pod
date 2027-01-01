@@ -25,7 +25,7 @@ impl Work {
             }
             None => self
                 .first(now, begun)
-                .inspect_err(|why| self.never_shared(why)),
+                .inspect_err(|why| self.is_refused(why)),
             Some(sent) => {
                 let there = match begun.ends {
                     true => self.reaches(&now.link.org_id)?,
@@ -56,13 +56,27 @@ impl Work {
         }
     }
 
-    /// What was refused for good is not shared, and does not say that it were on its way.
-    fn never_shared(&self, why: &OrgRefusal) {
-        if !why.passing()
-            && let Err(why) = self.relink(|_| None)
-        {
-            eprintln!("clarp-host: a link that came to nothing could not be taken away: {why}");
+    /// What was refused, and not only for now, got nowhere. It stays as it was wanted.
+    fn is_refused(&self, why: &OrgRefusal) {
+        if why.passing() {
+            return;
         }
+        let refused = self.relink(|now| {
+            let mut link = now.link.clone();
+            if let State::Beginning(begun) = &mut link.state {
+                (begun.sent, begun.refused) = (None, true);
+            }
+            Some(link)
+        });
+        if let Err(why) = refused {
+            eprintln!("clarp-host: that a sharing was refused is not written down: {why}");
+        }
+    }
+
+    /// It was to be shared, and that was refused to whoever asked for it just now. Nothing of it
+    /// stays.
+    pub(super) fn is_not_begun(&self) -> Result<(), OrgRefusal> {
+        self.relink(|now| Some(now.link.clone()).filter(|link| !link.is_refused()))
     }
 
     fn first(&self, now: &Now, begun: &Begun) -> Result<Step, OrgRefusal> {

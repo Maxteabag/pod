@@ -62,6 +62,9 @@ pub struct Begun {
     /// Its owner took it back since. If it turns out to be there, it ends there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends: bool,
+    /// It was refused there, and not only for now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refused: bool,
 }
 
 /// A first version as it was sent. An answer that never came is known by it: an artifact of this
@@ -127,8 +130,10 @@ pub struct OrgLink {
     pub state: State,
     /// What the others do not see of what is shown here.
     pub taken_out: TakenOut,
-    /// Why the organization could not be asked the last time, by its code.
+    /// Why the organization could not be asked the last time, or what it refused, by its code.
     pub failed: Option<String>,
+    /// The refusal of what waits that its owner was told of last, by its code.
+    pub told_of: Option<String>,
     /// The owner shared it in person, and no agent on its own.
     pub by_owner: bool,
     /// The last revision here that says what the owner wrote where others wrote something else
@@ -152,6 +157,7 @@ impl OrgLink {
             state: State::Beginning(begun),
             taken_out: TakenOut::default(),
             failed: None,
+            told_of: None,
             by_owner,
             written_over: None,
             files: BTreeMap::new(),
@@ -198,12 +204,14 @@ impl OrgLink {
     /// What was made there up to this revision is told here. What waits goes on top of it.
     pub fn follows(&mut self, revision: u64) {
         let state = std::mem::replace(&mut self.state, State::Live);
+        let told_of = self.told_of.take();
         self.taken(revision);
         if let State::Sending(pending) | State::Conflict(pending, _) = state {
             self.state = State::Sending(Pending {
                 base_revision: revision,
                 ..pending
             });
+            self.told_of = told_of;
         }
     }
 
@@ -212,6 +220,7 @@ impl OrgLink {
         self.revision = revision;
         self.state = State::Live;
         self.failed = None;
+        self.told_of = None;
     }
 
     /// What is shown here does not go together with what the organization has. It waits, also
@@ -244,11 +253,16 @@ impl OrgLink {
         match self.state {
             State::Live => self.failed.is_some(),
             State::Sending(_) => self.auto_push,
-            State::Beginning(_) | State::Stopping { .. } | State::Uncompared { conflict: None } => {
-                true
-            }
+            State::Beginning(_) => !self.is_refused(),
+            State::Stopping { .. } | State::Uncompared { conflict: None } => true,
             State::Conflict(..) | State::Revoked | State::Uncompared { conflict: Some(_) } => false,
         }
+    }
+
+    /// Whether it was refused when it was to be shared. It stays as it was wanted, and nothing of
+    /// it goes out until somebody wants it anew.
+    pub fn is_refused(&self) -> bool {
+        matches!(&self.state, State::Beginning(begun) if begun.refused && !begun.ends)
     }
 
     /// Whether its owner has said that it is to be shared no more, and that is not through yet.
@@ -361,6 +375,8 @@ struct Kept {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_owner: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    told_of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     begun: Option<Begun>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     files: BTreeMap<String, UploadRow>,
@@ -380,6 +396,7 @@ impl From<OrgLink> for Row {
         let auto_push = link.auto_push && !link.is_ending();
         let mut kept = Kept {
             by_owner: link.by_owner,
+            told_of: link.told_of,
             ..Kept::default()
         };
         if auto_push != link.auto_push || last_pushed_revision != link.revision {
@@ -486,6 +503,7 @@ impl From<Row> for OrgLink {
             state,
             taken_out: TakenOut::read(&row.taken_out),
             failed: row.failed,
+            told_of: kept.told_of,
             by_owner: kept.by_owner,
             written_over: row.written_over,
             files: older.chain(files).collect(),

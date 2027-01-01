@@ -49,8 +49,12 @@ impl Meant {
             && let Some(link) = shared.link().filter(|link| link.org_id == org_id)
         {
             if link.org_artifact_id.is_empty() {
-                let why = "This artifact is not there yet. It is sent when the organization's \
-                           server can be reached.";
+                let why = match link.is_refused() {
+                    true => {
+                        "This artifact is not there: when it was to be shared, that was refused."
+                    }
+                    false => "This artifact is not there yet. It is sent by itself.",
+                };
                 return Err(OrgRefusal::new(409, "not_sent_yet", why));
             }
             let id = link.org_artifact_id;

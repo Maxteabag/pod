@@ -356,7 +356,7 @@ fn with_address(link: &str, url: &str) -> String {
 
 /// The organization this computer joined under this id. The one the Host was started for is
 /// neither left nor written to as a member: this computer has no member's sign-in for it.
-fn joined(orgs: &Orgs, org_id: &str) -> Result<Arc<Membership>, OrgRefusal> {
+pub(super) fn joined(orgs: &Orgs, org_id: &str) -> Result<Arc<Membership>, OrgRefusal> {
     if let Some(member) = orgs.member(org_id) {
         return Ok(member);
     }

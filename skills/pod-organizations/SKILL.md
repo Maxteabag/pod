@@ -209,7 +209,9 @@ From then on it is one artifact with one history, wherever it is read:
 - Changes by several people at once are put together without asking anybody. Of two new recordings or
   files the later one shows, and the other is in the history.
 - `org_sync` on the artifact says how it stands. `live`: the same on both sides. `sending`: not there
-  yet, and tried again by itself. `failed` says why something did not get through.
+  yet, and tried again by itself. `failed` says why something did not get through. Where it was
+  refused, the user has a card about it and you read its code: put right what it names. A first share
+  that was refused is not tried again until you `share` or `sync` it once more.
 - `conflict` means that both changed the same place. The text from here is shown here, theirs there,
   and nothing is sent until somebody chooses. Read theirs with `org artifact show`, bring what
   matters into yours, then `sync --over`; or take theirs with `sync --theirs`. Both stay in the
@@ -262,7 +264,8 @@ the files it has (`files`), and `download` saves one or all of them.
 `update --revision` is the revision you read. What others changed since is kept where the two go
 together; `revision_conflict` means that they do not, so read it again and bring yours in.
 `artifact_read_only`: you may read it and not change it. `sent: false`: your change is not there
-yet. The `note` says why, and it goes out by itself. `update --file` takes a text; a new recording or
+yet. The `note` says why, and it goes out by itself. If it is refused in the end, a card in your chat
+says so, and what you wrote is kept. `update --file` takes a text; a new recording or
 file comes from the computer the artifact is shared from. `restore` brings an earlier revision back
 as the next one, so nothing is lost. All these numbers are the organization's, and not those of
 `pod-agent-artifacts history`.

@@ -93,13 +93,8 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
         "clarp-host: what an owner approved was not done: {}",
         why.code
     );
-    // The code is a word of the server's. Nothing else it says is told in a turn like this one.
-    let code: String = why
-        .code
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-        .collect();
-    let code: String = code.chars().take(60).collect();
+    // Nothing else that its server says is told in a turn like this one.
+    let code = why.word();
     let undone = match why.more.get(people::CHANGED) {
         Some(Value::Bool(true)) => "Not all of it was done",
         _ => "It was not done",

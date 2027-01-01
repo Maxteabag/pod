@@ -78,9 +78,7 @@ impl Scene {
 
     /// The texts of this agent's own artifacts.
     async fn own_texts(&self, session: &str) -> Vec<String> {
-        let path = format!("/artifacts?session={session}&full=1");
-        let listed = done(self.host.asks(Method::GET, &path, Value::Null).await);
-        let rows = listed["artifacts"].as_array().unwrap().iter();
+        let rows = self.own_artifacts(session, false).await.into_iter();
         rows.map(|row| {
             row["payload"]["content"]
                 .as_str()

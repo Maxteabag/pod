@@ -121,6 +121,13 @@ impl OrgRefusal {
         Self::new(409, SIGN_IN_REFUSED, why)
     }
 
+    /// The code as it may stand in a turn: it is a word of the server's, and what is told there is
+    /// this computer's.
+    pub(crate) fn word(&self) -> String {
+        let plain = |ch: &char| ch.is_ascii_alphanumeric() || *ch == '_';
+        self.code.chars().filter(plain).take(60).collect()
+    }
+
     /// Whether asking again later may do.
     pub(crate) fn passing(&self) -> bool {
         self.status == 429 || self.status >= 500

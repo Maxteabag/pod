@@ -152,6 +152,7 @@ mod tests {
             asked: serde_json::Map::new(),
             sent: None,
             ends: false,
+            refused: false,
         };
         let mut link = OrgLink::begun("org-alpha", true, true, begun);
         link.org_artifact_id = "art_1".into();

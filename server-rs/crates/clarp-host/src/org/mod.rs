@@ -10,6 +10,7 @@ pub(crate) mod artifacts;
 pub(crate) mod ask;
 pub(crate) mod audit;
 pub(crate) mod binding;
+mod card;
 pub(crate) mod follow;
 pub(crate) mod front_desk;
 mod governed;

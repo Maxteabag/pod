@@ -2,19 +2,16 @@
 //! chat.
 //!
 //! The turn read what others wrote, so what it made of that is told to no agent, and not to its
-//! own conversation either. The card has two sides like any artifact that others had a part in
-//! ([`clarp_kernel::artifacts::shared`]): the owner reads what was written, and the agent reads
-//! that there is such a card, and what it is about by its ids alone.
+//! own conversation either. The card has two sides ([`Card`]): the owner reads what was written,
+//! and the agent reads that there is such a card, and what it is about by its ids alone.
 
-use clarp_kernel::artifacts::New;
 use clarp_kernel::artifacts::history::Author;
-use clarp_kernel::artifacts::shared::{Arrival, Linked, Says};
+use clarp_kernel::artifacts::shared::Says;
 use clarp_org::{RoomAction, plain_name, quoted};
 use serde_json::{Map, Value, json};
 
-use crate::agent::Unavailable;
 use crate::fleet::Member;
-use crate::library::Want;
+use crate::org::card::Card;
 use crate::org::rooms::approval;
 
 /// What a turn answered in the end.
@@ -130,49 +127,15 @@ pub(super) async fn show(agent: &Member, note: &Note<'_>) {
 
 async fn made(agent: &Member, note: &Note<'_>) -> Result<(), String> {
     let persona = &agent.record.persona;
-    let by = Author::Agent(persona.clone());
     let neutral = note.neutral(persona);
-    let new = New {
-        kind: neutral.kind.clone(),
-        title: neutral.title.clone(),
-        summary: neutral.summary.clone(),
-        status: "ready".to_owned(),
-        payload: Some(Value::Object(neutral.payload.clone())),
-        ..New::default()
-    };
-    let card = Want::Create {
-        new,
-        by: by.clone(),
-        taken_elsewhere: false,
-        live_elsewhere: false,
-    };
-    let asked = |why: Unavailable| why.0;
-    let made = agent.agent.artifact(card).await.map_err(asked)?;
-    let made = made.map_err(|why| why.message)?;
-    let artifact_id = made.artifact["artifact_id"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    let theirs = Arrival {
-        says: Says {
+    let card = Card {
+        owners: Says {
             payload: note.payload(&note.text(persona)),
-            ..neutral
+            ..neutral.clone()
         },
-        org: None,
-        others: true,
-        author: by,
-        made_at: None,
-        restored_from: None,
+        neutral,
+        by: Author::Agent(persona.clone()),
+        once: String::new(),
     };
-    let linked = Linked {
-        arrivals: vec![theirs],
-        ..Linked::default()
-    };
-    let shows = Want::Linked {
-        artifact_id,
-        linked: Box::new(linked),
-        texts: Vec::new(),
-    };
-    let shown = agent.agent.artifact(shows).await.map_err(asked)?;
-    shown.map(|_| ()).map_err(|why| why.message)
+    card.put(agent).await
 }
