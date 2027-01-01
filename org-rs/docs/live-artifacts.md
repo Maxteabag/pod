@@ -195,7 +195,8 @@ curl -sS -T film.mp4 "$POD_ORG_URL/v1/media/uploads/upl_example?from=0" \
 The first answer is 201 with `{"upload_id":"upl_example","received":0}`. Where the
 connection was lost, the first command says how much has arrived, and `curl -C
 4500 -T film.mp4` with `?from=4500` sends the rest. With the last byte the answer
-is 201 and has the `media_id`. What nobody gets on with is gone after seven days.
+is 201 and has the `media_id`. What nobody gets on with is gone after seven days,
+and at once with `DELETE /v1/media/uploads/upl_example`.
 
 `POST /v1/media?room_id=<room_id>` sends the file to a room instead. Only those
 who read the room can open it, and everybody else gets 403 `media_forbidden`. It

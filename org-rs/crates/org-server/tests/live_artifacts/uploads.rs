@@ -56,6 +56,11 @@ impl Org {
         let head = request("PUT", &path, who);
         self.ask(head.body(body.into()).unwrap()).await
     }
+
+    async fn give_up(&self, who: &Person, upload: &Value) -> Reply {
+        let head = request("DELETE", &place(upload), who);
+        self.ask(head.body(Body::empty()).unwrap()).await
+    }
 }
 
 /// So much of it, and then the connection is lost.
@@ -195,6 +200,56 @@ async fn a_file_that_comes_at_once_has_its_room_while_it_comes() {
     his.refused(507, "disk_low");
     drop(coming);
     org.begin(&bob, "film", length).await;
+}
+
+/// What has arrived of it is gone at once, and its room is for others.
+#[tokio::test(start_paused = true)]
+async fn whoever_began_an_upload_can_give_it_up() {
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = u64::MAX);
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let length = org.large(&alice).await;
+    let before = disk.files();
+    let hers = org.begin(&alice, "film", length).await;
+    org.piece(&alice, &hers, 0, torn(b"half")).await;
+    let not_his = org.give_up(&bob, &hers).await;
+    not_his.refused(404, "upload_not_found");
+    let his = org.wants(&bob, "film", length).await;
+    his.refused(507, "disk_low");
+
+    assert_eq!(org.give_up(&alice, &hers).await.status, 204);
+    assert_eq!(disk.files(), before);
+    org.begin(&bob, "film", length).await;
+    org.refuse(&place(&hers), &alice, 404).await;
+    let again = org.give_up(&alice, &hers).await;
+    again.refused(404, "upload_not_found");
+    // What she calls it is free for another one.
+    org.begin(&alice, "film", 4).await;
+}
+
+/// A slow connection begins to send when the file has been given up, or is whole by another one.
+#[tokio::test]
+async fn nothing_is_left_of_what_comes_too_late() {
+    for (given_up, status, files) in [(true, 404, 0), (false, 201, 1)] {
+        let disk = Disk::new();
+        let org = disk.open();
+        let alice = org.member("alice");
+        let film = org.begin(&alice, "film", 4).await;
+        let (there, who, upload) = (org.clone(), alice.clone(), film.clone());
+        let begun = stream::once(async move {
+            if given_up {
+                there.give_up(&who, &upload).await;
+            } else {
+                there.piece(&who, &upload, 0, "film").await;
+            }
+            Ok(Bytes::from_static(b"fi"))
+        });
+        let lost = stream::iter([Err(std::io::Error::other("connection lost"))]);
+        let late = Body::from_stream(begun.chain(lost));
+        let late = org.piece(&alice, &film, 0, late).await;
+        assert_eq!(disk.files().len(), files);
+        assert_eq!(late.status, status, "{}", late.json());
+    }
 }
 
 #[tokio::test]

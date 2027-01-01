@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use org_core::auth::Session;
+use org_core::rooms::{self, Kind};
 use org_core::{now_ms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -26,7 +27,7 @@ const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/media/uploads", post(begin))
-        .route("/v1/media/uploads/{id}", get(show).put(add))
+        .route("/v1/media/uploads/{id}", get(show).put(add).delete(give_up))
 }
 
 /// Looks every hour for uploads that nobody gets on with.
@@ -200,7 +201,6 @@ async fn begin(State(state): State<AppState>, session: Session, Json(wish): Json
             conn.execute("DELETE FROM file_uploads WHERE id = ?1", [&known.id])?;
         }
         let id = format!("upl_{}", uuid::Uuid::new_v4().simple());
-        state.media.expect(&id, wish.bytes)?;
         conn.execute(
             "INSERT INTO file_uploads (id, user_id, host_id, client_upload_id, room_id,
                                        content_type, size_bytes, touched_at)
@@ -216,6 +216,7 @@ async fn begin(State(state): State<AppState>, session: Session, Json(wish): Json
                 now_ms()
             ],
         )?;
+        state.media.expect(&id, wish.bytes)?;
         let said = json!({"upload_id": id, "received": 0});
         Ok((StatusCode::CREATED, Json(said)))
     })
@@ -229,6 +230,26 @@ async fn show(
     session.read(&state.db, |conn, who| {
         let said = mine(conn, &who, &id)?.said(conn, &state)?;
         said.map(Json).ok_or_else(not_found)
+    })
+}
+
+/// Ends one that the caller began, also where they may send nothing to its room any more. A device
+/// that reads no direct messages did not begin what its owner sends to one.
+async fn give_up(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    session.write(&state.db, |conn, who| {
+        let upload = find(conn, &who, "id", &id)?.ok_or_else(not_found)?;
+        if let (Some(room), None) = (&upload.room_id, &who.host_id) {
+            if rooms::kind_of(conn, room)? == Some(Kind::Dm) {
+                rooms::room_access(conn, &who, room)?;
+            }
+        }
+        state.media.give_up(&id)?;
+        conn.execute("DELETE FROM file_uploads WHERE id = ?1", [&id])?;
+        Ok(StatusCode::NO_CONTENT)
     })
 }
 

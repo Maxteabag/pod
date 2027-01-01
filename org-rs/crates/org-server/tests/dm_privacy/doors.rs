@@ -125,9 +125,9 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         body: Body::File("more marigold\n"),
         ..door
     };
-    let pieces = |method, more: &str| {
+    let pieces = |method, more: &str, opens| {
         let path = format!("/v1/media/uploads/{upload}{more}");
-        let door = Door::new(method, "/v1/media/uploads/{id}", path, [200, 404, 404]);
+        let door = Door::new(method, "/v1/media/uploads/{id}", path, opens);
         door.says(&["room_forbidden", "upload_not_found"])
     };
     vec![
@@ -227,8 +227,9 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         )
         .json(json!({"room_id":room,"content_type":"text/plain","bytes":9,
             "client_upload_id":"another"})),
-        pieces("GET", ""),
-        sent(pieces("PUT", "?from=0")),
+        pieces("GET", "", [200, 404, 404]),
+        sent(pieces("PUT", "?from=0", [200, 404, 404])),
+        pieces("DELETE", "", [204, 404, 404]),
         Door::new(
             "GET",
             "/v1/dms/search",

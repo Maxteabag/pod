@@ -121,10 +121,20 @@ impl MediaStore {
     }
 
     /// Fails where the disk has no room for the rest of a file that comes in pieces. It has that
-    /// room from now on, for as long as something comes of it within every hour.
+    /// room from now on, for as long as something comes of it within every hour. Nothing else makes
+    /// the file that they go into: whoever asks this has the writer reserved, and has seen that it
+    /// is still wanted.
     pub fn expect(&self, id: &str, bytes: u64) -> io::Result<()> {
         private_dir(&self.root)?;
-        self.disk.promise(id, bytes, self.arrived(id)?)
+        let arrived = self.arrived(id)?;
+        self.disk.promise(id, bytes, arrived)?;
+        if arrived == 0 {
+            let mut options = private_file();
+            options.append(true).create(true).open(self.pieces(id))?;
+            self.seen()
+                .insert(id.to_string(), (Context::new(&SHA256), 0));
+        }
+        Ok(())
     }
 
     /// How much is there of a file that comes in pieces.
@@ -139,9 +149,8 @@ impl MediaStore {
     /// bring the same ones at once, so each looks at what is there while no other adds anything.
     /// What is there is never written again: the file may have got its name by then, and be shown.
     pub fn add(&self, id: &str, from: u64, bytes: &[u8]) -> io::Result<()> {
-        let mut options = private_file();
-        let mut file = match options.append(true).create(from == 0).open(self.pieces(id)) {
-            // What comes before them is not there.
+        let mut file = match private_file().append(true).open(self.pieces(id)) {
+            // It is whole by now, or nobody wants it any more.
             Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
             file => file?,
         };
@@ -156,13 +165,11 @@ impl MediaStore {
         };
         self.disk.take(id, there, new.len() as u64)?;
         file.write_all(new)?;
-        let mut seen = self.seen();
-        let (hash, length) = seen
-            .entry(id.to_string())
-            .or_insert_with(|| (Context::new(&SHA256), 0));
-        if *length == there {
-            hash.update(new);
-            *length += new.len() as u64;
+        if let Some((hash, length)) = self.seen().get_mut(id) {
+            if *length == there {
+                hash.update(new);
+                *length += new.len() as u64;
+            }
         }
         Ok(())
     }

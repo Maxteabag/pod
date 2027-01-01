@@ -302,3 +302,25 @@ async fn bytes_that_a_room_still_shows_stay_when_a_member_takes_their_picture_aw
     assert_eq!(org.read(&alice.avatar(), bob).await.status, 404);
     assert_eq!(org.read(&media(&file), bob).await.body, bytes);
 }
+
+/// Nothing more comes of it, but it takes room on the disk.
+#[tokio::test]
+async fn whoever_is_sent_away_still_gives_up_what_they_began_to_send() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    let host = org.host(alice).await;
+    let seat = two.seat(alice, &host, "agent-alice", "all").await;
+    let film = json!({"room_id":two.room,"content_type":"video/mp4","bytes":9,
+        "client_upload_id":"film"});
+    let film = org.post("/v1/media/uploads", &host, film).await.is(201);
+    let film = format!("/v1/media/uploads/{}", text(&film["upload_id"]));
+    let seat = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
+    org.ask("DELETE", &seat, bob).send("").await.is(200);
+
+    let more = org.ask("PUT", &format!("{film}?from=0"), &host);
+    more.send("film").await.refused(403, "room_forbidden");
+    org.ask("DELETE", &film, &host).send("").await.is(204);
+    assert_eq!(org.look("SELECT count(*) FROM file_uploads"), 0);
+}

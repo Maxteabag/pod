@@ -38,6 +38,7 @@ struct Org {
     app: Router,
 }
 
+#[derive(Clone)]
 struct Person {
     id: String,
     token: String,
