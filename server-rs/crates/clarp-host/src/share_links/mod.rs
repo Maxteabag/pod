@@ -150,10 +150,10 @@ pub fn start(app: &App, data_dir: &Path) {
             receive(app, &row.receipt_id);
         }
     }
-    let app = app.clone();
+    let (app, rows) = (app.clone(), place.all_sent());
     tokio::spawn(async move {
         // The Host may have stopped between the end of a link and its artifact saying so.
-        mark_all(&app, place.all_sent()).await;
+        mark_all(&app, rows).await;
         loop {
             of_deleted_agents(&app);
             look_at_open(&app).await;
