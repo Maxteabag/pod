@@ -336,3 +336,110 @@ def test_a_schedule_in_a_skill_is_one_the_host_takes_and_says_its_clock():
 def test_the_browser_handoff_says_which_program_it_needs():
     items = {item["id"]: item for item in json.loads((SKILLS / "manifest.json").read_text())["skills"]}
     assert items["pod-browser-handoff"].get("requires") == ["wayvnc or x11vnc"]
+
+
+def launchd_machine(tmp_path):
+    programs, calls = plain_machine(tmp_path)
+    ctl = programs / "launchctl"
+    ctl.write_text(f"""#!/bin/sh
+echo "$@" >> '{tmp_path}/launches'
+case $1 in
+submit)
+  shift
+  output='{tmp_path}/stdout'
+  while [ "$1" != -- ]; do
+    if [ "$1" = -o ]; then output=$2; fi
+    shift 2
+  done
+  shift
+  env -i PATH='{programs}' HOME='{tmp_path}' "$@" </dev/null >"$output" 2>'{tmp_path}/stderr' &
+  ;;
+list) printf '123\\t0\\t%s\\n' clarp-sub-agent-sample ;;
+remove) ;;
+*) exit 2 ;;
+esac
+""")
+    ctl.chmod(0o755)
+    return programs, calls
+
+
+def test_launchd_worker_keeps_directory_and_private_inputs(tmp_path, host, monkeypatch):
+    programs, calls = launchd_machine(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    done, log = launch(tmp_path, programs, host, 'echo "$PWD $PRIVATE"; exit 7',
+                       PRIVATE="private-value", TMPDIR=str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert ended(Path(f"{log}.exit"), 15) == "7"
+    assert log.read_text().strip() == f"{tmp_path} private-value"
+    args = (tmp_path / "launches").read_text()
+    assert "submit -l " in args and "private-value" not in args and "$PRIVATE" not in args
+    assert "job-upsert" in calls.read_text()
+    assert not list(tmp_path.glob("clarp-job-args.*"))
+    assert not list(tmp_path.glob("clarp-job-env.*"))
+
+
+def test_launchd_helper_worker_status_stop_and_watch(tmp_path, monkeypatch, capsys):
+    programs, calls = launchd_machine(tmp_path)
+    for key in list(os.environ):
+        if key.startswith(("POD_", "CLARP_", "CLAUDE_PWA_")):
+            monkeypatch.delenv(key)
+    for name, value in {"CLARP_SUB_AGENT_DIR": str(tmp_path / "runs"), "CLARP_SESSION": "parent",
+                        "PATH": str(programs), "HOME": str(tmp_path),
+                        "CLARP_TOOL_TOKEN": "private-value", "CLARP_PROVIDER_TURN": "private-turn"}.items():
+        monkeypatch.setenv(name, value)
+    sub = load("launchd_helper", "pod-sub-agents/scripts/sub_agent.py")
+    cli = programs / "codex"
+    cli.write_text('#!/bin/sh\ntest "$CLARP_TOOL_TOKEN" = private-value && test -z "$CLARP_PROVIDER_TURN" || exit 2\npwd\n')
+    cli.chmod(0o755)
+    prompt = tmp_path / "prompt"
+    prompt.write_text("worker words")
+    assert sub.main(["start", "sample", str(tmp_path), str(prompt), "--backend", "codex", "--model", "example"]) == 0
+    assert ended(sub.DIR / "sample.exit", 10) == "0"
+    assert str(tmp_path) in (sub.DIR / "sample.log").read_text()
+    assert sub.main(["status", "sample"]) == 0
+    assert "active" in capsys.readouterr().out
+    assert sub.main(["stop", "sample"]) == 0
+    admin = programs / "pod-admin"
+    admin.write_text('#!/bin/sh\ntest "$CLARP_PROVIDER_TURN" = private-turn || exit 3\necho \'{"helper_state":"reported"}\'\n')
+    admin.chmod(0o755)
+    (sub.DIR / "watch.title").write_text("Watch this helper")
+    sub._launch_watcher("watch", "helper", "parent")
+    assert ended(sub.DIR / "watch.exit", 10) == "0"
+    quoted = (tmp_path / "launches").read_text()
+    assert "remove clarp-sub-agent-sample" in quoted
+    assert "private-value" not in quoted and "private-turn" not in quoted and "worker words" not in quoted
+
+
+def test_launchd_refusal_falls_back_with_visible_restart_warning(tmp_path, host):
+    programs, calls = plain_machine(tmp_path)
+    ctl = programs / "launchctl"
+    ctl.write_text("#!/bin/sh\nexit 5\n")
+    ctl.chmod(0o755)
+    done, log = launch(tmp_path, programs, host, "echo one-run", TMPDIR=str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert "NOT restart-safe" in done.stderr
+    assert ended(Path(f"{log}.exit"), 15) == "0"
+    assert log.read_text().strip() == "one-run"
+    assert not list(tmp_path.glob("clarp-job-*"))
+
+
+def test_launchd_failed_worker_removes_label_after_its_receipt(tmp_path, monkeypatch):
+    programs, _ = launchd_machine(tmp_path)
+    for key in list(os.environ):
+        if key.startswith(("POD_", "CLARP_", "CLAUDE_PWA_")):
+            monkeypatch.delenv(key)
+    for key, value in {"CLARP_SUB_AGENT_DIR": str(tmp_path / "runs"), "CLARP_SESSION": "owner",
+                       "PATH": str(programs), "HOME": str(tmp_path), "LANG": "C", "USER": "runner"}.items():
+        monkeypatch.setenv(key, value)
+    sub = load("launchd_failure", "pod-sub-agents/scripts/sub_agent.py")
+    cli = programs / "codex"
+    cli.write_text('#!/bin/sh\ntest "$USER" = runner && test "$LANG" = C || exit 9\nexit 7\n')
+    cli.chmod(0o755)
+    prompt = tmp_path / "prompt"
+    prompt.write_text("worker words")
+    assert sub.main(["start", "bad", str(tmp_path), str(prompt), "--backend", "codex", "--model", "example"]) == 0
+    assert ended(sub.DIR / "bad.exit", 10) == "7"
+    until = time.monotonic() + 5
+    while "remove clarp-sub-agent-bad" not in (tmp_path / "launches").read_text():
+        assert time.monotonic() < until, "failed service would restart"
+        time.sleep(.05)

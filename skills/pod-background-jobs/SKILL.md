@@ -140,8 +140,9 @@ yours; the launch only carries them.)
   command gets your exact environment, umask and open-file limit, through
   private files rather than systemd's command line or logs (the working
   directory is a unit property). When the command ends, its unit ends, and
-  anything it left running ends too. Without a user systemd manager the
-  script warns that the worker is not restart-safe; say so to the user.
+  anything it left running ends too. On macOS the worker runs as a separate
+  launchd job with private argument and environment files. Without either
+  manager, the script warns that a restart may stop the worker.
 - The worker registers the job under its own PID, so a dead worker is
   noticed within seconds (`worker_vanished`); registering a job yourself
   from the turn records no worker PID. It keeps the log, writes `LOG.exit`,
