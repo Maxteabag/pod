@@ -243,6 +243,7 @@ struct OidcCallbackRequest {
     code: String,
     code_verifier: String,
     device_kind: Option<String>,
+    transcription_text_version: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -646,6 +647,8 @@ async fn oidc_callback(
             by_login: true,
         };
         let device = device.sign_in(conn)?;
+        let shown = req.transcription_text_version.as_ref();
+        org_calls::joined(conn, &state, &user_id, kind, shown)?;
         let (groups, admin_groups) = load_user_groups(conn, &user_id)?;
 
         record_audit(

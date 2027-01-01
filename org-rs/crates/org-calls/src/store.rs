@@ -288,7 +288,7 @@ pub fn current_terms(state: &AppState) -> Option<Terms> {
 }
 
 /// What the organization offers to these people. What it asks of an engine is asked for each of
-/// them, for both are heard.
+/// them, for both are heard. Without any, it is what holds for everybody.
 pub(crate) fn offer(
     conn: &Connection,
     state: &AppState,
@@ -310,10 +310,11 @@ pub(crate) fn offer(
     {
         reason = Some("turned_off");
     } else if terms.locality == Locality::Hosted {
-        for user_id in people {
-            if Remote::Voice.check(conn, user_id).is_err() {
-                reason = Some("engine_not_allowed");
-            }
+        let mut asked = people
+            .iter()
+            .map(|user_id| Remote::Voice.check(conn, user_id));
+        if Remote::Voice.check_for_all(conn).is_err() || asked.any(|allowed| allowed.is_err()) {
+            reason = Some("engine_not_allowed");
         }
     }
     Ok(Offer {
@@ -635,7 +636,7 @@ fn save(
             write_person(conn, &call.id, person)?;
         }
     }
-    // What they agreed to was the engine of this moment, and another one may come after it.
+    // Another engine may come after the one of this moment.
     let locality = current_terms(state).map_or(Locality::Local, |terms| terms.locality);
     for window in call
         .windows

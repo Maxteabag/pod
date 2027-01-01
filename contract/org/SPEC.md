@@ -13,7 +13,7 @@ Required subcommands / flags:
 - `pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]`
   - Starts HTTP/1.1+SSE server backed by embedded SQLite (`<DIR>/org.db`, WAL mode, `busy_timeout=5000`, `foreign_keys=ON`).
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
-  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`.
+  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are made into text it also has [`transcription`](#consent-to-transcription).
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
   - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
   - `POD_ORG_PERSONAL=true` says that a person runs the organization for themselves. Each start then sets every rule that [the owner of a Host may be left](#what-is-left-to-the-owner-of-a-host), and that nobody has decided, to `owner_decides`. What an owner has decided stays. It works the same for an organization that has been there for a while. Unset, or `false`, it is a company's and nothing is set. With another value the server does not start.
@@ -30,6 +30,7 @@ Required subcommands / flags:
    - Body: `{"bootstrap_token":"...","display_name":"...","email":"...","device_name":"...","device_public_key":"<b64?>"}`
    - First-time only (returns `409 already_bootstrapped` once an `org_owner` exists; `401` on bad token).
    - Returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
+   - This, `/v1/auth/join` and `/v1/auth/oidc/callback` also take `transcription_text_version`, which makes joining [the yes to transcription](#consent-to-transcription).
 2. **Invites (Admin/Owner only):**
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
@@ -50,7 +51,7 @@ Required subcommands / flags:
 - `join_page_url` is `https://SERVER/join#org_id=ORG&code=CODE`, for mail programs that take `pod://` links away. Both are single-use secrets.
 - A server that does not know its address (`POD_ORG_PUBLIC_URL`) leaves out `url` and `join_page_url`. An app that makes such a link itself uses the address at which it reaches the server.
 - The code stands behind the `#`. A browser does not send that part, so the code is in no log on the way. A code in the query is ignored, and no client may take one from there.
-- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app.
+- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app. Where calls are made into text, [what that means](#consent-to-transcription) stands above the button.
 - The page has `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 
 ### Member offboarding
@@ -560,9 +561,17 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 
 A call becomes text only if both people have said yes, and only while both apps show it.
 
-**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `PUT` takes `{"answer":"always|ask|off","text_version":1}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. Only a person answers (`403 person_required`).
+**Joining is the yes.** Above the button that joins, an app shows this text, in the same size as the rest and not behind a link. It is text 2:
 
-- `text_version` is the version of the text that the person was shown. A new text voids a yes, and so does an engine that is `hosted` where it was `local`. Then `answer` is `null` again.
+> Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization's own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account.
+
+- `GET /healthz` says before anybody is signed in whether to show it: `"transcription":{"text_version":2,"locality":"local|hosted"}`. The field is missing where no transcriber is set up, where the policy has `call_transcription` at `off`, and where the engine is `hosted` and the policy of the organization lets nothing that is said go there. Whether the transcriber runs at that moment makes no difference.
+- `POST /v1/auth/join`, `/v1/auth/oidc/callback` and `/v1/auth/bootstrap` take `"transcription_text_version":2`, the number of the text that the app really showed. The answer `always` is then kept with the joining, with the number, the `locality` and the time. That happens if it is the number of the current text, `device_kind` is `app`, and it is the first device of an account that is no guest's. Whoever was here before and signs in again is not joining, for an administrator's code may be in somebody else's hands.
+- Joining never fails because of the number, and no answer says what became of it. After every sign-in an app therefore asks the route below. It shows the text once to whoever has `null` there, with two buttons that answer `always` and `off`.
+
+**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `PUT` takes `{"answer":"always|ask|off","text_version":2}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. Only a person answers (`403 person_required`).
+
+- `text_version` is the version of the text that the person was shown. A new text voids a yes, and then `answer` is `null` again. Another engine does not, for the text leaves it to the organization which one it is.
 - A conversation may differ from it, with `transcribe` in its [settings](#messages-reading-and-settings).
 
 **In a call:** `consent` of each person is `unasked`, `yes`, `no` or `withdrawn`. `consent_source` of a yes is `standing` (their answer above), `chat_setting` or `call`.

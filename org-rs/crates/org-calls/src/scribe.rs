@@ -1,7 +1,6 @@
 //! What the transcriber is given to do. It is a program of its own with a credential of its own,
 //! and that opens nothing but these routes. It gets one way into one call, and only into a call
 //! that both agreed to have transcribed.
-use crate::consent::Locality;
 use crate::doctor;
 use crate::routes::open;
 use crate::rules::{Detail, TranscriptState};
@@ -268,21 +267,15 @@ fn windows(kept: &Kept) -> Value {
     windows.collect()
 }
 
-/// Whether what was heard may go to the engine that there is now: the organization allows it, and
-/// it is no farther away than the one that the two agreed to.
+/// Whether what was heard may go to the engine that there is now. The two left it to the
+/// organization which one that is, and its rules may have changed since.
 fn may_transcribe(conn: &Connection, state: &AppState, kept: &Kept) -> Result<bool, ApiError> {
     let people = kept
         .call
         .people
         .each_ref()
         .map(|person| person.user_id.as_str());
-    let Some(terms) = store::offer(conn, state, &people)?.terms else {
-        return Ok(false);
-    };
-    let too_far = conn
-        .prepare_cached("SELECT 1 FROM call_windows WHERE call_id = ?1 AND locality != 'hosted'")?
-        .exists([&kept.call.id])?;
-    Ok(terms.locality == Locality::Local || !too_far)
+    Ok(store::offer(conn, state, &people)?.terms.is_some())
 }
 
 fn backoff(attempts: i64) -> i64 {

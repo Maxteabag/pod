@@ -123,11 +123,11 @@ In the settings of the project, name `https://<your organization>/v1/calls/webho
 
 ## The transcriber
 
-A call becomes text only if both people say yes, and both see it all the while. An administrator can forbid it with [`call_transcription`](../../contract/org/SPEC.md#consent-to-transcription) in the policy, and nobody can turn it on for others.
+A call becomes text only if both people have said yes, and both see it all the while. Joining is that yes: an app says so above the button, and so does the page of an invitation. Everybody can take it back for themselves. An administrator can forbid it with [`call_transcription`](../../contract/org/SPEC.md#consent-to-transcription) in the policy, and nobody can turn it on for others.
 
 **What is kept.** During the call each person is recorded on their own, under `/audio` in the volume `pod_org_calls_audio`. What the engine has said of it so far lies beside it, so that nothing is asked twice after a restart. When the text is written all of that is deleted. If the engine does not answer it is asked again for a day, and then the recording is deleted without a text. The transcript belongs to the direct message, and administrators cannot read it.
 
-**The engine.** Any server with `POST /v1/audio/transcriptions` will do that takes a WAV file and answers `verbose_json` with segments. The transcriber cuts out the pauses beforehand, for these models make up words where nobody speaks. If you name another, say honestly with `POD_ORG_STT_LOCALITY` whether it is yours: people are told, and their yes to a `local` one does not hold for a `hosted` one. A policy may allow only `local` ones. No other engine is ever asked in place of one that fails.
+**The engine.** Any server with `POST /v1/audio/transcriptions` will do that takes a WAV file and answers `verbose_json` with segments. The transcriber cuts out the pauses beforehand, for these models make up words where nobody speaks. If you name another, say honestly with `POD_ORG_STT_LOCALITY` whether it is yours: people are told, and a policy may allow only `local` ones. What they agree to when they join leaves it to you which engine it is, so a change asks nobody again. No other engine is ever asked in place of one that fails.
 
 **Without transcripts.** Leave `POD_ORG_STT_URL` empty, and start only the two that calls need:
 

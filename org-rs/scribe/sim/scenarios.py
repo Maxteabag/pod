@@ -573,7 +573,8 @@ def busy(case: Case) -> None:
 
 @scenario(40)
 def two_calls(case: Case) -> None:
-    """alice talks with bob, and carol with dave, at the same time. Each call has a text of its own."""
+    """alice talks with bob, and carol with dave, at the same time. Each call has a text of its own.
+    carol and dave agreed to that when they joined, and nobody asks them."""
     box = case.box
     pairs = [(box.alice, box.bob), (box.carol, box.dave)]
     lines = [["alice-01", "bob-01", "alice-02", "bob-02"], ["alice-03", "bob-03", "alice-04", "bob-04"]]
@@ -581,8 +582,11 @@ def two_calls(case: Case) -> None:
     answers(case, box.dave, ids[1])
     # dave knows bob by his tone and not carol, so it is she who says that sound arrives.
     box.carol.wait("audio", 10, call_id=ids[1])
-    for call_id, pair in zip(ids, pairs):
-        agree(case, call_id, *pair)
+    for one in pairs[1]:
+        one.wait("state", 15, call_id=ids[1], transcript_state="recording")
+    case.same("carol and dave agreed when they joined", [["yes", "standing"]] * 2,
+              [[person["consent"], person["consent_source"]] for person in the_call(box.carol, ids[1])["people"]])
+    agree(case, ids[0], *pairs[0])
     for turn in range(4):
         # alice and carol speak at the same time, and then bob and dave.
         for which, pair in enumerate(pairs):

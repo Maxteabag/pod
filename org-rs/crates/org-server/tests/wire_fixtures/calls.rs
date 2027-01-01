@@ -45,7 +45,7 @@ impl Wire {
     }
 
     async fn says_of_transcription(&self, who: &str, answer: &str) {
-        let body = json!({"answer":answer,"text_version":1});
+        let body = json!({"answer":answer,"text_version":2});
         let ask = self
             .org
             .ask("PUT", "/v1/me/transcription-consent", self.person(who));
@@ -247,6 +247,16 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     wire.exchange("call-answer-agreed").await;
     wire.enter("call_sixth").await;
     wire.exchange("call-end-replaced").await;
+}
+
+/// The app of erin shows above the button what transcription is, and so she agrees to it there.
+pub async fn somebody_joins_below_the_text(wire: &mut Wire) {
+    wire.exchange("health").await;
+    let code = wire.org.code(wire.person("carol"), "erin", json!({})).await;
+    wire.name("code_erin", &code);
+    let joined = wire.exchange("auth-join-agreed").await;
+    wire.sign_in("erin", &signed_in(&joined));
+    wire.exchange("transcription-consent-joined").await;
 }
 
 pub async fn some_calls_are_not_made(wire: &mut Wire) {

@@ -306,7 +306,7 @@ class Sandbox:
 
     def move_in(self) -> None:
         """Signs everybody in as they would do it, dave first, who owns the organization."""
-        def signed_in(device: Device, **with_what: str) -> dict:
+        def signed_in(device: Device, **with_what: object) -> dict:
             name = {"device_name": device.name.replace("-", " ")}
             done = device.tell("sign_in", **with_what, **name)
             if done["status"] != 200:
@@ -321,14 +321,18 @@ class Sandbox:
                 raise Wrong(f"no invitation for {person}: {status} {body}")
             return body["code"]
 
-        signed_in(self.dave, bootstrap_token=self.bootstrap, display_name="dave", email="dave@example.test")
+        # The apps of dave and carol show above the button that calls are made into text, and so the
+        # two agree to it as they join. alice and bob were here before, and are asked in each call.
+        text = self.ask("GET", "/healthz")[1]["transcription"]["text_version"]
+        signed_in(self.dave, bootstrap_token=self.bootstrap, display_name="dave", email="dave@example.test",
+                  transcription_text_version=text)
         signed_in(self.alice, code=code("alice", "member"))
         signed_in(self.bob, code=code("bob", "member"))
         new = signed_in(self.desktop, code=code("bob", "member"))
         if new["private_from_ms"] is not None:
             raise Wrong("a new device of bob sees private things before he allowed it")
         self.expect(200, self.bob, "POST", f"/v1/me/devices/{self.desktop.device_id}/approve", {})
-        signed_in(self.carol, code=code("carol", "org_admin"))
+        signed_in(self.carol, code=code("carol", "org_admin"), transcription_text_version=text)
         for device in self.devices:
             device.listen()
         self.expect(200, self.bob, "PUT", "/v1/me/push", {
@@ -337,8 +341,8 @@ class Sandbox:
         for one, other in ((self.alice, self.bob), (self.dave, self.bob), (self.carol, self.dave)):
             made = self.expect(201, one, "POST", "/v1/dms", {"user_id": other.user_id})
             self.rooms[frozenset((one.person, other.person))] = made["room_id"]
-        for device in (self.alice, self.bob, self.carol, self.dave):
-            self.expect(200, device, "PUT", "/v1/me/transcription-consent", {"answer": "ask", "text_version": 1})
+        for device in (self.alice, self.bob):
+            self.expect(200, device, "PUT", "/v1/me/transcription-consent", {"answer": "ask", "text_version": text})
 
     def expect(self, status: int, device: Device, method: str, path: str, body: object = None) -> dict:
         got, body = device.ask(method, path, body)

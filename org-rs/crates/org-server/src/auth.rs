@@ -37,6 +37,7 @@ struct BootstrapRequest {
     device_name: String,
     device_public_key: Option<String>,
     device_kind: Option<String>,
+    transcription_text_version: Option<Value>,
 }
 
 /// The answer to somebody who signed in: who they are, and what their device needs.
@@ -106,6 +107,8 @@ async fn bootstrap(
             by_login: false,
         };
         let device = device.sign_in(conn)?;
+        let shown = req.transcription_text_version.as_ref();
+        org_calls::joined(conn, &state, &user_id, kind, shown)?;
         set_meta_conn(conn, "bootstrapped", "1")?;
         conn.execute(
             "DELETE FROM org_meta WHERE key = 'bootstrap_token_hash'",

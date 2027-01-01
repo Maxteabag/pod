@@ -1,6 +1,7 @@
-//! What a member says of transcription once and for all. It is asked once, and it is theirs to
-//! change at any time.
-use crate::consent::{Answer, TEXT_VERSION};
+//! What a member says of transcription once and for all. To join below the text that says what it
+//! is counts as the yes. Whoever has not seen that text is asked once, and everybody may change
+//! their answer at any time.
+use crate::consent::{Answer, Terms, TEXT_VERSION};
 use crate::store::{self, current_terms, Offer};
 use crate::watch::reconsider;
 use axum::extract::State;
@@ -8,13 +9,70 @@ use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::calls::Locality;
-use org_core::{now_ms, ApiError, AppState};
+use org_core::{now_ms, ApiError, AppState, DeviceKind};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/v1/me/transcription-consent", get(read).put(answer))
+}
+
+/// What somebody is told who is not a member yet. `None`: no call of this organization is made into
+/// text, and so there is nothing to say of it.
+pub fn at_the_door(conn: &Connection, state: &AppState) -> Result<Option<Terms>, ApiError> {
+    Ok(store::offer(conn, state, &[])?.terms)
+}
+
+/// Keeps the yes of somebody who has just joined. `shown` is the number of the text that their app
+/// says it showed above the button. Whatever it says, it keeps nobody from joining.
+pub fn joined(
+    conn: &Connection,
+    state: &AppState,
+    user_id: &str,
+    kind: DeviceKind,
+    shown: Option<&Value>,
+) -> Result<(), ApiError> {
+    let Some(terms) = at_the_door(conn, state)? else {
+        return Ok(());
+    };
+    if kind != DeviceKind::App || shown.and_then(Value::as_i64) != Some(terms.text_version) {
+        return Ok(());
+    }
+    // Whoever was here before signs in with a code that went to an administrator. That is not
+    // joining, and nobody answers for somebody else. A guest calls nobody.
+    let joins: bool = conn.query_row(
+        "SELECT role != 'external_guest'
+             AND (SELECT count(*) FROM devices WHERE user_id = users.id) = 1
+         FROM users WHERE id = ?1",
+        [user_id],
+        |row| row.get(0),
+    )?;
+    if joins {
+        keep(conn, user_id, Answer::Always, Some(terms))?;
+    }
+    Ok(())
+}
+
+/// `terms` is what they had before them. `None`: nothing that could be agreed to.
+fn keep(
+    conn: &Connection,
+    user_id: &str,
+    answer: Answer,
+    terms: Option<Terms>,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO transcription_consents (user_id, answer, text_version, locality, answered_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            user_id,
+            answer.as_str(),
+            TEXT_VERSION,
+            terms.map(|terms| terms.locality.as_str()),
+            now_ms()
+        ],
+    )?;
+    Ok(())
 }
 
 fn described(conn: &Connection, state: &AppState, user_id: &str) -> Result<Value, ApiError> {
@@ -74,18 +132,7 @@ async fn answer(
                 "another text is current; show that one and ask again",
             ));
         }
-        conn.execute(
-            "INSERT INTO transcription_consents (user_id, answer, text_version, locality,
-                                                 answered_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                who.user_id,
-                answer.as_str(),
-                TEXT_VERSION,
-                current_terms(&state).map(|terms| terms.locality.as_str()),
-                now_ms()
-            ],
-        )?;
+        keep(conn, &who.user_id, answer, current_terms(&state))?;
         let errands = reconsider(conn, &state, &who.user_id)?;
         Ok((described(conn, &state, &who.user_id)?, errands))
     })?;

@@ -276,6 +276,7 @@ struct JoinRequest {
     device_name: String,
     device_public_key: Option<String>,
     device_kind: Option<String>,
+    transcription_text_version: Option<Value>,
 }
 
 struct Invite {
@@ -408,6 +409,8 @@ async fn join_with_invite(
             by_login: false,
         };
         let device = device.sign_in(conn)?;
+        let shown = req.transcription_text_version.as_ref();
+        org_calls::joined(conn, &state, &user.id, kind, shown)?;
         let (groups, admin_groups) = load_user_groups(conn, &user.id)?;
         record_audit(
             conn,
