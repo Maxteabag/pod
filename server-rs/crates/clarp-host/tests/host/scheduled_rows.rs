@@ -122,13 +122,16 @@ fn a_long_prompt_is_cut_in_the_row_and_whole_where_the_schedules_are_read() {
         made(&host, &ada, &format!("Task {n}"), &long);
     }
     let row = shown(&host, &ada);
+    assert_eq!(row.as_array().unwrap().len(), 10, "{row}");
     for schedule in row.as_array().unwrap() {
         assert_eq!(schedule["prompt"], format!("{}…", "å".repeat(400)));
     }
     // Ten of them, 40 kB of prompt each, are about 11 kB of the row.
     let grown = size() - without;
-    assert!(grown < 13_000, "{grown}");
-    for schedule in listed(&host, &ada).as_array().unwrap() {
+    assert!((10_000..13_000).contains(&grown), "{grown}");
+    let whole = listed(&host, &ada);
+    assert_eq!(whole.as_array().unwrap().len(), 10, "{}", whole[0]["name"]);
+    for schedule in whole.as_array().unwrap() {
         assert_eq!(schedule["prompt"], long);
     }
 
