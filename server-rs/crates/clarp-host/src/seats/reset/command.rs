@@ -27,17 +27,20 @@ pub(super) async fn prepare(command: &[String], attempt: &Attempt) -> Option<Str
         return None;
     };
     if !ran || reply["attempt_id"] != attempt.id || reply["status"] != "eligible" {
-        let why = match reply["status"].as_str() {
-            Some(
-                status @ ("no_eligible_grant"
-                | "busy"
-                | "cooldown"
-                | "not_applicable"
-                | "unverified"
-                | "no_owned_reset_accounts"),
-            ) => status,
-            _ => "missing or invalid reply",
-        };
+        let why = reply["status"]
+            .as_str()
+            .filter(|status| {
+                matches!(
+                    *status,
+                    "no_eligible_grant"
+                        | "busy"
+                        | "cooldown"
+                        | "not_applicable"
+                        | "unverified"
+                        | "no_owned_reset_accounts"
+                )
+            })
+            .unwrap_or("missing or invalid reply");
         eprintln!("clarp-host: banked reset preparation declined ({why})");
         return None;
     }
