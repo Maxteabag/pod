@@ -19,6 +19,8 @@ pub(super) struct Backup {
     pub(super) engine: String,
     pub(super) raw: String,
     pub(super) speaker_segments: Vec<(usize, String)>,
+    #[serde(default)]
+    pub(super) timed_segments: Vec<(f64, f64, String)>,
     pub(super) mended: Option<String>,
     pub(super) requests: Vec<Request>,
 }
@@ -26,7 +28,7 @@ pub(super) struct Backup {
 impl Backup {
     pub(super) fn text_view(&self) -> Value {
         json!({"phase":self.phase, "engine":self.engine, "chosen":self.chosen,
-               "raw":self.raw, "speaker_segments":self.speaker_segments,"mended":self.mended})
+               "raw":self.raw, "speaker_segments":self.speaker_segments,"timed_segments":self.timed_segments,"mended":self.mended})
     }
 }
 

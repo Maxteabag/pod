@@ -359,7 +359,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         .then(|| {
             json!({
                 "effective_engine":result.engine,
-                "backup_for":result.backup_for
+                "backup_for":result.backup_for,
+                "speaker_segments":result.speakers,
+                "timed_segments":result.times
             })
         });
         (result.said, report, id, result.fallback)
@@ -510,6 +512,7 @@ pub(crate) struct JanitorTranscript {
     pub engine: String,
     pub raw: String,
     pub speakers: Vec<(usize, String)>,
+    pub times: Vec<(f64, f64, String)>,
     /// The first permitted engine, when a later local engine heard this clip.
     pub backup_for: Option<String>,
 }
@@ -519,6 +522,7 @@ struct SessionResult {
     backup_for: Option<String>,
     engine: String,
     speakers: Vec<(usize, String)>,
+    times: Vec<(f64, f64, String)>,
     fallback: Option<Value>,
 }
 
@@ -624,6 +628,7 @@ pub(crate) async fn transcribe_for_janitor(
                 .to_owned(),
             raw: heard::kept(&heard::joined(&said.segments)),
             speakers: Vec::new(),
+            times: Vec::new(),
             backup_for: None,
         });
     }
@@ -649,6 +654,7 @@ pub(crate) async fn transcribe_for_janitor(
         engine: result.engine,
         raw: heard::kept(&heard::joined(&result.said.segments)),
         speakers: result.speakers,
+        times: result.times,
         backup_for: result.backup_for,
     })
 }
@@ -703,6 +709,7 @@ async fn hear_chat(
                     }),
                     engine: engine.to_owned(),
                     speakers: observed.speaker_segments,
+                    times: observed.timed_segments,
                     fallback: language_refusal.map(|from| {
                         language_set::receipt(from, engine, observed.handed.as_deref())
                     }),
@@ -748,6 +755,7 @@ async fn hear_chat(
                     said,
                     engine,
                     speakers: Vec::new(),
+                    times: Vec::new(),
                     backup_for: Some(first.to_owned()),
                     fallback,
                 });

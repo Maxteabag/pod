@@ -150,6 +150,8 @@ struct Review {
     speakers: String,
     #[serde(default)]
     speaker_segments: Vec<(usize, String)>,
+    #[serde(default)]
+    timed_segments: Vec<(f64, f64, String)>,
     mended: Option<String>,
     prompt_revision: Option<String>,
     requests: Vec<Request>,
@@ -163,7 +165,7 @@ impl Review {
     /// Routing evidence belongs to the janitor's private ledger and conversation.
     fn text_view(&self) -> Value {
         json!({"id":self.id,"status":self.status,"backup":self.backup.as_ref().map(backup::Backup::text_view),"raw":self.raw,"mended":self.mended,
-               "speaker_segments":self.speaker_segments,"engine":self.engine,
+               "speaker_segments":self.speaker_segments,"timed_segments":self.timed_segments,"engine":self.engine,
                "retry_at_ms":self.retry_at_ms,"attempts":self.attempts})
     }
 }

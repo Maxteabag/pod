@@ -1814,7 +1814,7 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
 fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailable() {
     let place = Place::new("review-speakers");
     let (url, requests) = scribe_stand_in(
-        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello."},{"speaker_id":"speaker_1","text":"Hi."}]}"#,
+        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello.","start":0.25,"end":0.75},{"speaker_id":"speaker_1","text":"Hi.","start":90.5,"end":91.0}]}"#,
     );
     let host = place.start_in(
         OWNER,
@@ -1832,6 +1832,10 @@ fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailabl
     let job = host.get(&path);
     assert_eq!(job["raw"], "Hello. Hi.");
     assert_eq!(job["speaker_segments"], json!([[1, "Hello."], [2, "Hi."]]));
+    assert_eq!(
+        job["timed_segments"],
+        json!([[0.25, 0.75, "Hello."], [90.5, 91.0, "Hi."]])
+    );
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("retry model", || host.get(&path)["attempts"] == 2);
     assert_eq!(requests.lock().unwrap().len(), 1);
@@ -2288,7 +2292,8 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     });
     let path = save_for_review(&host, "language", false);
     wait_for("local transcript scheduled for verification", || {
-        host.get(&path)["retry_at_ms"].is_number()
+        let review = host.get(&path);
+        review["status"] == "waiting_primary" && review["retry_at_ms"].is_number()
     });
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("permanent refusal explained", || {

@@ -90,6 +90,12 @@ Fetch `GET /recordings/{id}/review` on open and after
 contains pairs of anonymous number and text from the engine. Omit speaker
 labels when absent. A voice label does not establish identity.
 
+Where an adapter provides word or segment times, `timed_segments` retains
+each `[start_seconds, end_seconds, text]` independently of speaker labels.
+The same field is available on the backup and under `stt` on Janitor uploads.
+A timestamp gap does not establish that speech was lost. Providers may return
+no timestamps, and the last reported word can precede a silent ending.
+
 The response contains no request ledger or decisions. The Host retains the
 audio and any completed text while waiting. Retrying a model uses saved text.
 An owner can request an immediate retry through `POST /recordings/{id}/review/retry`.

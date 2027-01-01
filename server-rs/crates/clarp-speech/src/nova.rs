@@ -153,7 +153,7 @@ impl Listener for Nova {
         }
         let answer: Value = serde_json::from_str(&said)
             .map_err(|error| Deaf::Failed(format!("Deepgram request failed: {error}")))?;
-        observed.speakers(
+        observed.segments(
             &answer["results"]["channels"][0]["alternatives"][0]["words"],
             "speaker",
             "word",

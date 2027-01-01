@@ -108,7 +108,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     let result = if listening {
         listen(app, &mut job, &recording, rechecking).await
     } else {
-        model::plan(app, &mut job, &prefs).await
+        model::plan(app, &mut job, &prefs, recording.duration_ms).await
     };
     job.error = result.err().map(str::to_owned);
     job.waiting_notice = result.is_err() && job.attempts == 0 && !rechecking;
@@ -195,6 +195,7 @@ async fn listen(
             engine: heard.engine.clone(),
             raw: heard.raw.clone(),
             speaker_segments: heard.speakers.clone(),
+            timed_segments: heard.times.clone(),
             mended: None,
             requests: Vec::new(),
         });
@@ -208,6 +209,7 @@ async fn listen(
     }
     .into();
     job.speaker_segments = heard.speakers;
+    job.timed_segments = heard.times;
     job.status = "mending".into();
     Ok(())
 }

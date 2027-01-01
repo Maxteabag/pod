@@ -47,6 +47,7 @@ pub(super) async fn plan(
     app: &App,
     job: &mut Review,
     settings: &Settings,
+    duration_ms: u64,
 ) -> Result<(), &'static str> {
     let runtime = &settings.runtime;
     if app.governing(None).unready().is_some() {
@@ -75,6 +76,13 @@ pub(super) async fn plan(
         .collect();
     let mut input = json!({"raw":job.raw,"speakers":job.speakers,"speaker_segments":job.speaker_segments,"live_session":job.live_session,"agents":shown});
     let mut instructions = format!("{}\n\n{BOUNDARY}", settings.prompt);
+    if !job.timed_segments.is_empty() {
+        input["timed_segments"] = json!(job.timed_segments);
+        if duration_ms > 0 {
+            input["duration_ms"] = json!(duration_ms);
+        }
+        instructions.push_str("\nProvider timing is [start seconds, end seconds, text]. A gap may be silence. Do not invent words or identities to fill it.");
+    }
     let mut schema = SCHEMA.to_owned();
     backup::prepare(job, &mut input, &mut instructions, &mut schema)?;
     let reading = Reading {
