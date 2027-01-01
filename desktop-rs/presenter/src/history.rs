@@ -9,6 +9,9 @@ use clarp_core::versions::{Author, Version, VersionPage};
 use clarp_core::{time_format, tr};
 use clarp_engine::history::{HistoryProblem, Outcome};
 
+pub mod clash;
+pub mod reading;
+
 // i18n-screen: artifact versions
 
 /// What a version's picture stands for.
@@ -118,8 +121,12 @@ where
     if today { time_format::time_of(at_ms, now) } else { time_format::day_and_time(at_ms, now) }
 }
 
-/// The line over a version that is looked at.
+/// The line over a version that is looked at. Before the list was read only
+/// its number is known, and then that is all it says.
 pub fn bar<Tz: TimeZone>(version: &Version, now: &DateTime<Tz>) -> String {
+    if version.at_ms == 0 && version.author == Author::Unknown {
+        return name(&version.label, version.number);
+    }
     let parts = [name(&version.label, version.number), maker(&version.author).name, time_format::day_of(version.at_ms, now)];
     parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
 }
@@ -176,6 +183,12 @@ pub enum Choice {
     Look,
     /// Brings the version back over that.
     Anyway(u64),
+    /// Saves what the person wrote over what somebody else made meanwhile.
+    Mine,
+    /// Drops what the person wrote, for that.
+    Theirs,
+    /// Takes back what they dropped.
+    Draft,
 }
 
 impl Choice {
@@ -191,6 +204,12 @@ impl Choice {
             Self::Look => tr!("Look first"),
             // i18n: button when somebody else saved a version first: brings the older one back all the same (verb phrase)
             Self::Anyway(_) => tr!("Restore anyway"),
+            // i18n: button when two people changed the same words at once: saves your text over theirs (verb phrase)
+            Self::Mine => tr!("Keep mine"),
+            // i18n: button when two people changed the same words at once: drops your text, for theirs (verb phrase)
+            Self::Theirs => tr!("Take theirs"),
+            // i18n: button after the person threw away what they had written: brings it back (verb)
+            Self::Draft => tr!("Undo"),
         }
     }
 }
@@ -203,7 +222,8 @@ pub struct Notice {
     /// It was not done.
     pub trouble: bool,
     pub choices: Vec<Choice>,
-    /// It can't be put away: it says what is on screen.
+    /// It can't be put away: it says what is on screen, or waits for an
+    /// answer.
     pub stays: bool,
 }
 
@@ -226,7 +246,8 @@ pub fn notice(outcome: &Outcome, page: &VersionPage, kept: Kept) -> Notice {
         // i18n: a change to an artifact was saved; {} is the number of the new version
         Outcome::Saved { current, with: None } => told(tr!("Saved as version {}", current), Vec::new()),
         Outcome::Saved { with: Some(with), .. } => told(merged(page, *with), Vec::new()),
-        Outcome::Clash { current, .. } => failed(first(page, *current)),
+        // Both texts are there until the person decides.
+        Outcome::Clash { current, .. } => Notice { choices: vec![Choice::Mine, Choice::Theirs], stays: true, ..failed(meanwhile(page, *current)) },
         Outcome::Failed(problem) => failed(why(problem, kept)),
     }
 }
@@ -268,6 +289,18 @@ fn first(page: &VersionPage, number: u64) -> String {
         Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} saved version {1} just now.", name, number),
         // i18n: a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
         _ => tr!("Version {} was saved just now.", number),
+    }
+}
+
+/// Somebody changed the same words. It may be read much later.
+fn meanwhile(page: &VersionPage, number: u64) -> String {
+    match page.version(number).map(|version| &version.author) {
+        // i18n: you and you again, on another device, changed the same words of a text; {} is the number of the version saved there
+        Some(Author::Me) => tr!("You saved version {} somewhere else while you were writing.", number),
+        // i18n: somebody changed the same words of a text as you; {0} is a person or an agent, {1} the number of their version
+        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} saved version {1} while you were writing.", name, number),
+        // i18n: somebody changed the same words of a text as you, and nobody knows who; {} is the number of their version
+        _ => tr!("Version {} was saved while you were writing.", number),
     }
 }
 

@@ -208,7 +208,7 @@ fn chapters(out: &str) -> Vec<Stage> {
 
 // ---- a text, a page and a picture
 
-fn text(window: &AppWindow) -> String {
+pub(super) fn text(window: &AppWindow) -> String {
     let panel = window.global::<ArtifactPanelBridge>();
     panel.get_blocks().iter().map(|block| block.text.to_string()).collect::<Vec<_>>().join("\n")
 }

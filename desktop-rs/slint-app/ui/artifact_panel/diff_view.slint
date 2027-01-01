@@ -1,0 +1,150 @@
+import { ListView } from "std-widgets.slint";
+import { Glass } from "../glass.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, ChatText, ChromeText } from "../theme.slint";
+import { ArtifactPanelBridge } from "models.slint";
+import { ClashSides } from "clash_view.slint";
+import { ReaderText } from "reader.slint";
+
+// What changed between the version that is read and the one before it, or
+// since the person began to write.
+export component VersionDifferences inherits VerticalLayout {
+    // Two texts have room beside each other. Find goes through them as one.
+    in property <bool> wide;
+    property <bool> beside: root.wide && ArtifactPanelBridge.version-sides.length > 0 && !ArtifactPanelBridge.reader-active;
+    vertical-stretch: 1;
+    spacing: 0px;
+    Rectangle {
+        vertical-stretch: 0;
+        height: Math.max(Grid.u14, about.preferred-height + Space.small);
+        background: Glass.card;
+        about := HorizontalLayout {
+            padding-left: Space.medium;
+            padding-right: Space.medium;
+            spacing: Space.normal;
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: ArtifactPanelBridge.version-diff-about;
+                color: Palette.muted;
+                font-family: Palette.chrome-family;
+                font-size: ChromeText.note;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-id: "reader-diff-about";
+                accessible-label: self.text;
+            }
+            Text {
+                horizontal-stretch: 0;
+                text: ArtifactPanelBridge.version-diff-stats;
+                color: Palette.muted;
+                font-family: Palette.code-family;
+                font-size: ChromeText.note;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Rectangle { vertical-stretch: 0; height: Grid.pixel; background: Palette.border; }
+    if root.beside: ClashSides { }
+    if ArtifactPanelBridge.version-diff-lines.length == 0: Rectangle { vertical-stretch: 1; }
+    if !root.beside && ArtifactPanelBridge.version-diff-lines.length > 0: diff-scroll := ListView {
+        vertical-stretch: 1;
+        accessible-id: "reader-diff-viewport";
+        // First bring the actual diff row into the virtual list.
+        // A single wrapped line may be taller than the whole view.
+        property <int> jump: ArtifactPanelBridge.reader-active && ArtifactPanelBridge.reader-kind == "diff"
+            && ArtifactPanelBridge.reader-target >= 0 ? ArtifactPanelBridge.reader-jump : 0;
+        property <{jump: int, w: length, h: length, size: length, family: string}> seek: {
+            jump: self.jump,
+            w: self.visible-width,
+            h: self.visible-height,
+            size: ChatText.body * ArtifactPanelBridge.zoom,
+            family: Palette.code-family,
+        };
+        property <int> scroll-request: ArtifactPanelBridge.plain-scroll-request;
+        changed scroll-request => {
+            self.content-y = Math.clamp(self.content-y - ArtifactPanelBridge.plain-scroll-delta * self.visible-height,
+                Math.min(0px, self.visible-height - self.content-height), 0px);
+        }
+        property <int> requested;
+        property <int> mounted;
+        property <int> probe;
+        property <int> revealed;
+        function mount-match() {
+            if (self.jump != 0 && self.visible-height > 0px && self.visible-width > 0px) {
+                self.ensure-row-visible(ArtifactPanelBridge.reader-target, ScrollBehavior.instant);
+                self.requested += 1;
+            }
+        }
+        init => { self.mount-match(); }
+        changed seek => { self.mount-match(); }
+        changed mounted => { self.probe = self.mounted; }
+        for line[index] in ArtifactPanelBridge.version-diff-lines: Rectangle {
+            height: Math.max(Grid.u10, diff-line-text.preferred-height + Grid.u2);
+            background: line.kind == "add"
+                ? Palette.success.with-alpha(0.14)
+                : line.kind == "del"
+                    ? Palette.danger.with-alpha(0.14)
+                    : line.kind == "hunk"
+                        ? Palette.accent.with-alpha(0.10)
+                        : transparent;
+            HorizontalLayout {
+                padding-left: Space.normal;
+                padding-right: Space.normal;
+                spacing: Space.normal;
+                Text {
+                    width: Grid.u22;
+                    text: line.line-no;
+                    color: Palette.faint;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note * ArtifactPanelBridge.zoom;
+                    horizontal-alignment: right;
+                    vertical-alignment: top;
+                }
+                diff-line-text := ReaderText {
+                    horizontal-stretch: 1;
+                    enabled: false;
+                    accessible-role: text;
+                    accessible-id: "reader-diff-row:" + index;
+                    accessible-label: line.text;
+                    text: line.text;
+                    color: line.kind == "add"
+                        ? Palette.success
+                        : line.kind == "del"
+                            ? Palette.danger
+                            : line.kind == "hunk"
+                                ? Palette.accent
+                                : Palette.text;
+                    font-size: ChatText.body * 0.88 * ArtifactPanelBridge.zoom;
+                    request: diff-scroll.jump != 0 && index == ArtifactPanelBridge.reader-target
+                        ? diff-scroll.requested : 0;
+                    view-width: diff-scroll.visible-width;
+                    view-height: diff-scroll.visible-height;
+                    found(_left, _top) => { diff-scroll.mounted = self.marked; }
+                    // The list may still be positioning this row when
+                    // it is created. Observe the measured caret until
+                    // it is visible, then let the user scroll freely.
+                    property <bool> seeking: self.request != 0 && self.marked == self.request
+                        && diff-scroll.probe == self.request && diff-scroll.revealed != self.request;
+                    property <{request: int, top: length, h: length}> placement: {
+                        request: self.seeking ? self.request : 0,
+                        top: self.seeking ? self.absolute-position.y - diff-scroll.absolute-position.y + self.match-y : 0px,
+                        h: self.seeking ? self.line-height : 0px,
+                    };
+                    changed placement => {
+                        if (self.placement.request == 0 || self.placement.h <= 0px || self.view-height <= 0px) { return; }
+                        let room = Math.max(0px, self.view-height - self.placement.h);
+                        let top = self.placement.top;
+                        if (top < -Grid.optical0_5 || top > room + Grid.optical0_5) {
+                            diff-scroll.content-y = Math.clamp(diff-scroll.content-y - top + room / 2,
+                                Math.min(0px, self.view-height - diff-scroll.content-height), 0px);
+                        } else {
+                            diff-scroll.revealed = self.placement.request;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

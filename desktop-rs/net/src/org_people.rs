@@ -193,7 +193,7 @@ impl OrgHttpClient {
             Ok(bytes) => {
                 detail.content = String::from_utf8_lossy(&bytes).into_owned();
                 // What is in it is here now. It is not another file beside it.
-                detail.summary.media_id = None;
+                detail.summary.text_file = detail.summary.media_id.take();
                 Ok(())
             }
             Err(why) => Err(why),

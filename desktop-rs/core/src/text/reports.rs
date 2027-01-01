@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -195,6 +196,16 @@ fn body_omitted(artifact: &Object) -> bool {
         && marker.and_then(|m| m.get("bytes")).and_then(serde_json::Value::as_u64) != Some(0)
 }
 
+/// The text of an artifact as its viewer shows it: what was written, and below
+/// it the file that an organization keeps beside it.
+pub fn shown_text(artifact: &Object) -> Cow<'_, str> {
+    let written = artifact.get("content").and_then(Value::as_str).unwrap_or_default();
+    match artifact.get("beside").and_then(|beside| beside.get("link")).and_then(Value::as_str) {
+        Some(link) => format!("{}\n\n{link}", written.trim_end()).into(),
+        None => written.into(),
+    }
+}
+
 /// What the report view shows for an artifact: HTML is sanitised against
 /// the Host (only it can reference remote resources); Markdown goes to the
 /// Markdown reader unchanged. None when it is not a viewable report.
@@ -212,7 +223,10 @@ pub fn report_for_artifact(artifacts: &[Value], artifact_id: &str, host_origin: 
         report.insert(field.into(), artifact.get(field).cloned().unwrap_or(Value::Null));
     }
     report.insert("isHtml".into(), Value::Bool(html));
-    let body = if html { sanitized_report_html(content, host_origin) } else { content.to_owned() };
+    let body = if html { sanitized_report_html(content, host_origin) } else { shown_text(artifact).into_owned() };
+    if !html && body != content {
+        report.insert("rawSource".into(), Value::String(content.to_owned()));
+    }
     report.insert("body".into(), Value::String(body));
     Some(report)
 }

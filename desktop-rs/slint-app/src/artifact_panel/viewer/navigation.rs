@@ -64,7 +64,7 @@ pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, sessio
     bridge.set_editable(false);
     bridge.set_dirty(false);
     bridge.set_edit_text(SharedString::new());
-    clear_canvas_versions(&bridge);
+    clear_canvas();
     bridge.set_kind("ARTIFACTS".into());
     // i18n: artifact side panel title when listing a chat's artifacts
     bridge.set_title(clarp_core::tr!("Artifacts").into());
@@ -134,6 +134,7 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
         crate::org_view::tag_document(window, org);
     }
     super::super::document::keep_by(keeper);
+    history::opened(app, window);
     if window.get_surface() == "chats" {
         let (opener, had) = {
             let engine = app.engine.borrow();

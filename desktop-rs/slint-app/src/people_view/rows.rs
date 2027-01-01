@@ -87,8 +87,17 @@ pub(crate) fn is_older(app: &App, name: &str) -> bool {
     app.engine.borrow().artifact_row(&card).and_then(|row| row["revision"].as_u64()).is_some_and(|newest| newest > number)
 }
 
+/// Puts an earlier version of the artifact in a row of its own, with the
+/// reader that its files have today. False when nothing is known of it.
+pub(crate) fn put_version(app: &App, org: &OrgKey, id: &str, number: u64, row: Value) -> bool {
+    let mut engine = app.engine.borrow_mut();
+    let Some(keeper) = engine.shared_keeper(&names::name(org, id)).cloned() else { return false };
+    engine.show_shared(&names::version(org, id, number), &keeper, row, None);
+    true
+}
+
 /// Versions that nobody reads or plays any more.
-fn drop_unused(app: &App) {
+pub(crate) fn drop_unused(app: &App) {
     let (read, played) = (artifact_panel::current_id(), playback::playing_session());
     let mut engine = app.engine.borrow_mut();
     let unused: Vec<String> = engine

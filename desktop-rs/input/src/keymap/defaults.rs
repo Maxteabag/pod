@@ -558,6 +558,16 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("viewer-previous", &["Left"], tr!("Previous artifact"), false, Always, true),
             b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
             b("newer-version", &["U"], tr!("Show new version"), false, Always, true),
+            // i18n: Keys (artifact side panel): opens the list of what the artifact was before (noun)
+            b("viewer-history", &["H"], tr!("Version history"), false, Always, true),
+            // i18n: Keys (artifact side panel): makes the earlier version that is read the one that counts again (verb)
+            b("viewer-restore", &["R"], tr!("Restore version"), false, Always, true),
+            // i18n: Keys (artifact side panel): shows what changed between two versions of a text (verb)
+            b("viewer-changes", &["D"], tr!("Show changes"), false, Always, true),
+            // i18n: Keys (artifact side panel): begins to write in the text (verb)
+            b("viewer-edit", &["E"], tr!("Edit text"), false, Always, true),
+            // i18n: Keys (artifact side panel): keeps what was written as a new version (verb)
+            b("viewer-save", &["Ctrl+S"], tr!("Save version"), false, Always, true),
             b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true),
         ],
         "fonts" | "processes" => vec![b("escape", &["Escape"], tr!("verb" => "Close"), false, Always, true)],

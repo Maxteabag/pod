@@ -1,9 +1,10 @@
-//! Panel history and dispatch only. No network, native windows or OS openers.
+//! Whose document is on the panel, and what may be done with it. No network,
+//! native windows or OS openers.
 use clarp_engine::{Config, Engine};
 use serde_json::{Value, json};
 use slint::SharedString;
 
-use super::canvas::{CanvasKey, HISTORY_BYTES, HISTORY_COUNT, History, VersionChange};
+use super::canvas::CanvasKey;
 use super::external::{ExternalOpenAction, ExternalOpenInput, resolve_external_open_action};
 use super::viewer::{
     HostReport, Owner, Recipient, ReportOpen, artifact_recipient, chat_key, clear_binding,
@@ -29,29 +30,19 @@ fn owner(server: &str) -> Owner<'_> {
     }
 }
 
-fn capture(owner: &Owner<'_>, row: &Value, history: &mut History) -> HostReport {
+fn capture(owner: &Owner<'_>, row: &Value) -> HostReport {
     let source = SharedString::from(row["content"].as_str().unwrap());
     let page = row["type"] == "html_form";
-    let mut report = HostReport::from_row(owner.key("shared", row).unwrap(), row, &source, page, true);
-    report.live_number = history.record(&report.key, Some(report.marker.clone()), source, page);
-    report
+    HostReport::from_row(owner.key("shared", row).unwrap(), row, &source, page, true)
 }
 
 #[test]
-fn same_id_and_address_do_not_transfer_a_hosts_history_or_local_edits() {
+fn the_same_id_and_address_are_not_the_same_document() {
     let a = owner("alpha");
     let b = owner("beta");
-    let mut history = History::default();
-    let first = capture(&a, &document("[A](https://a.invalid)"), &mut history);
-    history.record(&first.key, None, "private edit".into(), false);
-    let second = capture(&b, &document("[B](https://b.invalid)"), &mut history);
-    let rows = history.versions(&second.key);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].text.as_str(), "[B](https://b.invalid)");
-    assert_eq!(
-        history.versions(&first.key)[1].text.as_str(),
-        "private edit"
-    );
+    let first = capture(&a, &document("[A](https://a.invalid)"));
+    let second = capture(&b, &document("[A](https://a.invalid)"));
+    assert!(first.key != second.key);
     assert!(!first.matches(&second.key, &document("[A](https://a.invalid)")));
 
     let moved = Owner {
@@ -204,35 +195,7 @@ fn revision_and_audio_require_the_artifact_owner_and_its_actual_send_route() {
 }
 
 #[test]
-fn version_steps_and_menu_selections_leave_a_dirty_draft_in_place() {
-    let mut history = History::default();
-    let key = CanvasKey::local();
-    history.record(&key, Some("1".into()), "Old answer".into(), false);
-    history.record(&CanvasKey::local(), None, "Other chat".into(), false);
-    history.record(&key, None, "Saved rewrite".into(), false);
-    for dirty in [true, false] {
-        for (active, index) in [(0, -1), (0, 0), (1, 1), (1, 2), (0, i32::MAX)] {
-            assert!(matches!(
-                history.select(&key, active, index, dirty),
-                VersionChange::Ignore
-            ));
-        }
-    }
-    for (active, index, text) in [(0, 1, "Saved rewrite"), (1, 0, "Old answer")] {
-        assert!(matches!(
-            history.select(&key, active, index, true),
-            VersionChange::Dirty
-        ));
-        let VersionChange::Show(idx, target) = history.select(&key, active, index, false) else {
-            panic!("clean draft should allow navigation");
-        };
-        assert_eq!(idx, index as usize);
-        assert_eq!(target.text.as_str(), text);
-    }
-}
-
-#[test]
-fn replacing_a_pairing_at_the_same_address_is_a_new_history() {
+fn replacing_a_pairing_at_the_same_address_is_another_document() {
     let first = engine();
     let replacement = engine();
     let authority = |engine: &Engine| Owner {
@@ -240,71 +203,67 @@ fn replacing_a_pairing_at_the_same_address_is_a_new_history() {
         ..owner("alpha")
     };
     let row = document("same bytes");
-    let mut history = History::default();
-    let original = capture(&authority(&first), &row, &mut history);
-    let again = capture(&authority(&first), &row, &mut history);
-    let replaced = capture(&authority(&replacement), &row, &mut history);
+    let original = capture(&authority(&first), &row);
+    let again = capture(&authority(&first), &row);
+    let replaced = capture(&authority(&replacement), &row);
     assert!(original.key == again.key);
     assert!(original.key != replaced.key);
     assert!(!original.matches(&replaced.key, &row));
 }
 
 #[test]
-fn version_and_bytes_both_matter_and_edits_are_never_the_live_revision() {
+fn version_and_bytes_both_matter_and_what_was_written_is_never_the_live_document() {
     let owner = owner("alpha");
-    let mut history = History::default();
     let mut row = document("[old](https://old.invalid)");
-    let first = capture(&owner, &row, &mut history);
+    let first = capture(&owner, &row);
     row["title"] = json!("Better notes");
     row["updated_at"] = json!(0);
-    assert_eq!(capture(&owner, &row, &mut history).live_number, Some(1));
+    assert!(first.matches(&first.key, &row));
     row["version"] = json!("1");
     assert!(!first.matches(&first.key, &row));
-    let typed = capture(&owner, &row, &mut history);
-    assert_eq!(typed.live_number, Some(2));
+    let typed = capture(&owner, &row);
     row["content"] = json!("[new](https://new.invalid)");
     assert!(!typed.matches(&typed.key, &row));
-    let mut mounted = capture(&owner, &row, &mut history);
-    let versions = history.versions(&mounted.key);
-    assert_eq!(versions.len(), 3);
-    assert!(mounted.follows(&versions[2].text));
-    assert!(!mounted.follows(&versions[0].text));
-    assert!(!mounted.select(Some(1), false, true));
-    assert!(!mounted.follows(&versions[2].text));
-    assert_eq!(mounted.action(true, false), ReportOpen::LocalCopy);
-    assert!(mounted.select(Some(3), false, true));
-    assert_eq!(mounted.action(true, false), ReportOpen::Host);
-    let edit = history.record(&mounted.key, None, versions[2].text.clone(), false);
-    assert_eq!(edit, Some(4));
-    assert!(!mounted.select(edit, false, true));
-    assert_eq!(mounted.action(true, false), ReportOpen::LocalCopy);
-    assert!(!mounted.select(Some(3), false, false));
 
-    let direct =
-        HostReport::from_row(owner.key("shared", &row).unwrap(), &row, &versions[2].text, false, false);
-    assert!(!direct.follows(&versions[2].text));
+    let mounted = capture(&owner, &row);
+    let source = SharedString::from("[new](https://new.invalid)");
+    assert!(mounted.follows(&source) && mounted.is_its_text());
+    assert!(!mounted.follows(&"[old](https://old.invalid)".into()));
+    assert_eq!(mounted.action(true, false), ReportOpen::Host);
+    assert_eq!(mounted.action(false, false), ReportOpen::Unavailable);
+    // What the person wrote is opened as a copy, whatever became of the row.
+    assert_eq!(mounted.action(false, true), ReportOpen::LocalCopy);
+    let direct = HostReport::from_row(owner.key("shared", &row).unwrap(), &row, &source, false, false);
+    assert!(!direct.follows(&source));
+}
+
+/// Only where the source is the artifact's own text can it be written anew.
+#[test]
+fn a_page_and_a_projection_are_not_the_artifacts_text() {
+    let owner = owner("alpha");
+    let row = document("# Two herons");
+    assert!(capture(&owner, &row).is_its_text());
+    let drawn = HostReport::from_row(owner.key("shared", &row).unwrap(), &row, &"Two herons".into(), false, true);
+    assert!(!drawn.is_its_text());
+    let mut page = document("<p>Two herons</p>");
+    page["type"] = json!("html_form");
+    assert!(!capture(&owner, &page).is_its_text());
+    let mut omitted = document("# Two herons");
+    omitted.as_object_mut().unwrap().remove("content");
+    let waiting = HostReport::from_row(owner.key("shared", &omitted).unwrap(), &omitted, &"".into(), false, true);
+    assert!(!waiting.is_its_text());
 }
 
 #[test]
-fn previous_pages_and_unavailable_forms_never_become_files_or_open_the_live_page() {
+fn pages_and_unavailable_forms_never_become_files_or_open_the_live_page() {
     let owner = owner("alpha");
-    let mut history = History::default();
-    let mut row = document("<html><body><a href='https://old.invalid'>old</a></body></html>");
+    let mut row = document("<html><body><a href='https://new.invalid'>new</a></body></html>");
     row["type"] = json!("html_form");
     row["read_only"] = json!(true);
-    capture(&owner, &row, &mut history);
-    row["version"] = json!(2);
-    row["content"] = json!("<html><body><a href='https://new.invalid'>new</a></body></html>");
-    let mut page = capture(&owner, &row, &mut history);
+    let page = capture(&owner, &row);
     assert_eq!(page.action(true, false), ReportOpen::Page);
     assert_eq!(page.action(false, false), ReportOpen::Unavailable);
     assert_eq!(page.action(true, true), ReportOpen::Unavailable);
-    assert!(!page.select(Some(1), true, true));
-    assert_eq!(page.action(true, false), ReportOpen::Unavailable);
-    assert!(!page.select(Some(2), true, false));
-    assert_eq!(page.action(false, false), ReportOpen::Unavailable);
-    assert!(page.select(Some(2), true, true));
-    assert_eq!(page.action(true, false), ReportOpen::Page);
 
     let raw = "<form><input name='choice'></form>";
     let form = ExternalOpenInput {
@@ -338,28 +297,4 @@ fn previous_pages_and_unavailable_forms_never_become_files_or_open_the_live_page
         ExternalOpenAction::MaterializeAndOpen,
     );
     assert_eq!(copy.name(super::external::CopySource::Local), "Notes.html");
-}
-
-#[test]
-fn history_budget_covers_automatic_revisions_manual_edits_and_other_documents() {
-    let mut history = History::default();
-    let a = CanvasKey::local();
-    let b = CanvasKey::local();
-    let half = SharedString::from("a".repeat(HISTORY_BYTES / 2).as_str());
-    history.record(&a, Some("one".into()), half.clone(), false);
-    history.record(&b, None, half, false);
-    assert!(history.versions(&a).is_empty());
-    assert_eq!(history.versions(&b).len(), 1);
-    assert!(history.bytes <= HISTORY_BYTES);
-    let oversized = SharedString::from("b".repeat(HISTORY_BYTES + 1).as_str());
-    assert_eq!(history.record(&b, None, oversized, false), None);
-    assert!(history.versions(&b).is_empty());
-    assert_eq!(history.bytes, 0);
-    for _ in 0..=HISTORY_COUNT {
-        history.record(&a, None, "tiny".into(), false);
-    }
-    let kept = history.versions(&a);
-    assert_eq!(kept.len(), HISTORY_COUNT);
-    assert_eq!(kept[0].number, 2);
-    assert_eq!(kept.last().unwrap().number, HISTORY_COUNT + 1);
 }

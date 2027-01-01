@@ -392,6 +392,7 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         source_agent: opt_string(obj, "source_agent"),
         created_at: integer(obj, "created_at"),
         media_id: opt_string(obj, "media_id"),
+        text_file: None,
         revision: revision(obj),
         updated_at: integer(obj, "updated_at"),
         updated_by: string(obj, "updated_by"),

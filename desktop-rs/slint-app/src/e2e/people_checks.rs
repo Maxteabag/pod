@@ -9,16 +9,19 @@
 //!
 //! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
-//! `page` for what is shared, `again` for a start while an organization is
-//! away, `alone` without a Host.
+//! `page` for what is shared, `history`, `writing` and `rewriting` for what it
+//! was before and what the person makes of it, `again` for a start while an
+//! organization is away, `alone` without a Host.
 
 mod account;
 mod again;
 mod both;
+mod history;
 mod page;
 mod person;
 mod things;
 mod versions;
+mod writing;
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -56,6 +59,9 @@ pub(super) fn run(out: String) {
         "lists" => things::lists(&out),
         "versions" => versions::walk(&out),
         "page" => page::walk(&out),
+        "history" => history::walk(&out),
+        "writing" => writing::walk(&out),
+        "rewriting" => writing::again(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {

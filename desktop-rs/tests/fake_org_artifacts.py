@@ -397,10 +397,12 @@ class Artifacts:
             return dict(media_id=media_id, sha256=sha256(data).hexdigest(), size_bytes=len(data))
         if what not in ("rename_artifact", "change_artifact", "restore_artifact", "share_artifact", "drop_artifact", "delete_artifact"):
             return None
-        row = self.artifacts[ask["id"]]
+        # By its ID, or the newest one with this title.
+        row = self.artifacts[ask["id"]] if "id" in ask else next(
+            row for row in reversed(self.artifacts.values()) if row["versions"][-1]["title"] == ask["titled"])
         if what == "drop_artifact":
             # Without a word: the next read finds nothing.
-            del self.artifacts[ask["id"]]
+            del self.artifacts[row["artifact_id"]]
         elif what == "delete_artifact":
             self.delete(row)
         elif what == "share_artifact":

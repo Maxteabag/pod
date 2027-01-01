@@ -111,6 +111,14 @@ impl History {
         self.read(None);
     }
 
+    /// Asks `source` from now on, which keeps the same artifact: the person
+    /// signed in again. What was read stays.
+    pub fn through(&mut self, source: Arc<dyn HistorySource>) {
+        if let Some(open) = &mut self.open {
+            open.source = source;
+        }
+    }
+
     pub fn close(&mut self) {
         self.turn += 1;
         self.open = None;

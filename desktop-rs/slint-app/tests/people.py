@@ -8,9 +8,9 @@ organization of what belongs to the other one.
 
 Such scenes are played side by side: one where everything is done in both kinds
 of chat, one for what only people have, for the member's own page, and for two
-more starts of the app, and four for what is shared: every kind of it on its
-card, and where it is listed, while it changes and is taken back, and on the
-Organization page.
+more starts of the app, and six for what is shared: every kind of it on its
+card, and where it is listed, while it changes and is taken back, on the
+Organization page, what it was before, and what the person writes in it.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -156,6 +156,7 @@ class Scene:
             for chapter in range(1, chapters + 1):
                 tone(folder / f"v{take}-{chapter}.wav", 1, 10 * chapter + take)
                 (folder / f"v{take}-{chapter}.png").write_bytes(png(8, (60, 40 * chapter, 90 * take)))
+        (folder / "long.md").write_text("## Long notes\n\nEverything from the boat.\n")
         return str(folder)
 
     def run(self, part, **changes):
@@ -270,10 +271,11 @@ def people_alone(scene):
         scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
 
 
-def shared(scene, part):
-    files = scene.files("aud1", "vid1", "csv1", "img-a", "img-chart")
-    # A recording is silent here, and lasts long enough to be stopped.
-    scene.run(part, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000")
+def shared(scene, *parts):
+    files = scene.files("aud1", "vid1", "csv1", "csv2", "img-a", "img-chart")
+    for part in parts:
+        # A recording is silent here, and lasts long enough to be stopped.
+        scene.run(part, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000")
     scene.told_the_host()
     scene.told_the_organizations()
 
@@ -298,6 +300,18 @@ def shared_page(scene):
     shared(scene, "page")
 
 
+def shared_history(scene):
+    """What it was before, for every kind."""
+    shared(scene, "history")
+
+
+def shared_writing(scene):
+    """The person writes in it, and the app starts again in between."""
+    shared(scene, "writing", "rewriting")
+    left = [name for name in json.loads(scene.settings.read_text()) if name.startswith("textDrafts/")]
+    scene.check(not left, f"no text waits to be saved any more: {left}")
+
+
 def play(part, out, *look):
     """One scene from its start to its end. Answers what failed."""
     with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
@@ -320,7 +334,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = os.environ.get("PEOPLE_ONLY", "")
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing)
     parts = [part for part in scenes if only in ("", part.__name__)]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]

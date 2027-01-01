@@ -1,7 +1,7 @@
 use clarp_engine::Hydration;
 use clarp_presenter::artifact_panel::{PanelRoute, panel_route_for_artifact};
 use clarp_presenter::artifacts::{has_artifact_detail, project_artifact_detail};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn routing_uses_the_same_shapes_as_the_detail_viewer() {
@@ -198,6 +198,34 @@ fn code_detail_preserves_diff_and_source_link_with_the_requested_id() {
     let body = detail["body"].as_str().unwrap();
     assert!(body.starts_with("```diff\n-π\n+β\n```\n\n["));
     assert!(body.ends_with("](https://example.org/source)"));
+}
+
+/// The list of sources is the viewer's. Whoever changes the text changes what
+/// was written, which has no such list.
+#[test]
+fn research_keeps_its_own_words_apart_from_the_list_of_its_sources() {
+    let detail_of = |content: &str, beside: Value| {
+        let row = json!({
+            "type":"research", "artifact_id":"herons", "content":content, "beside": beside,
+            "sources":[{"title":"Lake book", "url":"https://example.test/lake"}]
+        });
+        let report = clarp_core::text::report_for_artifact(std::slice::from_ref(&row), "herons", "");
+        project_artifact_detail(&row, "herons", Hydration::Ready, report, |_| false).unwrap()
+    };
+    let detail = |content: &str| detail_of(content, Value::Null);
+    let words = "## Findings\n\nMostly fish.";
+    let read = detail(words);
+    assert_eq!(read["rawSource"], words);
+    let body = read["body"].as_str().unwrap();
+    assert!(body.starts_with(&format!("{words}\n\n## ")) && body.ends_with("- [Lake book](https://example.test/lake)"), "{body}");
+    // Neither is the file that its organization keeps beside it part of it.
+    let read = detail_of(words, json!({"url": "/v1/media/med_1", "link": "[counts.csv](/v1/media/med_1)"}));
+    assert_eq!(read["rawSource"], words);
+    let body = read["body"].as_str().unwrap();
+    assert!(body.starts_with(&format!("{words}\n\n[counts.csv](/v1/media/med_1)\n\n## ")), "{body}");
+    // A page is only looked at.
+    let page = detail("<!doctype html><html><body><p>Mostly fish.</p></body></html>");
+    assert_eq!((&page["isHtml"], page.get("rawSource")), (&json!(true), None));
 }
 
 #[test]

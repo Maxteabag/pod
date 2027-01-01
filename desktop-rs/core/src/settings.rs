@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use crate::org_client::OrgKey;
 use crate::{prefs, reading_theme};
 use beauty_compiler::Verified;
 use fancy_regex::Regex;
@@ -337,10 +338,9 @@ impl Settings {
         self.save(key, None);
     }
 
-    /// What was written to people of an organization and not sent.
-    pub fn forget_drafts_of(&mut self, org: &crate::org_client::OrgKey) {
-        let theirs = format!("composerDrafts/{}", org.local_name());
-        self.edit(|values| values.retain(|key, _| !key.starts_with(&theirs)));
+    /// Takes away whatever `gone` tells of the keys.
+    pub fn forget(&mut self, gone: impl Fn(&str) -> bool) {
+        self.edit(|values| values.retain(|key, _| !gone(key)));
     }
 
     /// Several keys at once, from what the file holds now: another window may
@@ -582,6 +582,26 @@ pub fn draft_scope_key(base_url: &str, session: &str) -> String {
     hasher.update(session.as_bytes());
     let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     format!("composerDrafts/{digest}")
+}
+
+/// Where a text waits that somebody wrote in an artifact and has not saved.
+/// `kept` names the artifact for good. What is an organization's is filed
+/// under it.
+pub fn text_draft_key(org: Option<&OrgKey>, kept: &str) -> String {
+    let keeper = org.map_or_else(|| "own".to_owned(), OrgKey::local_name);
+    format!("textDrafts/{keeper}/{kept}")
+}
+
+/// Tells the settings that hold what was written in an organization's texts.
+pub fn text_drafts_of(org: &OrgKey) -> impl Fn(&str) -> bool + use<> {
+    let texts = text_draft_key(Some(org), "");
+    move |key| key.starts_with(&texts)
+}
+
+/// The same, and what was written to its people.
+pub fn drafts_of(org: &OrgKey) -> impl Fn(&str) -> bool + use<> {
+    let (messages, texts) = (format!("composerDrafts/{}", org.local_name()), text_drafts_of(org));
+    move |key| key.starts_with(&messages) || texts(key)
 }
 
 /// Per-Host flag: this machine shares the Host's filesystem (C++

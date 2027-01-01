@@ -8,7 +8,7 @@ use clarp_core::text::ReportFind;
 use slint::{Model, SharedString};
 
 use super::{Contents, Results, Target};
-use crate::artifact_panel::canvas::DiffRows;
+use crate::artifact_panel::differences::DiffRows;
 use crate::{ArtifactPanelBridge, PanelDiffLine};
 
 #[derive(Clone)]

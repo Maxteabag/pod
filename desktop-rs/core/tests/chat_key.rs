@@ -244,7 +244,7 @@ fn what_is_filed_for_an_organization_goes_with_it() {
     let ChatKey::Teammate { org, .. } = &bob else { unreachable!() };
     assert!(bob.local_name().unwrap().starts_with(&org.local_name()));
     assert!(!namesake.local_name().unwrap().starts_with(&org.local_name()));
-    settings.forget_drafts_of(org);
+    settings.forget(clarp_core::settings::drafts_of(org));
     assert_eq!(settings.string(&draft(&bob), ""), "");
     assert_eq!(settings.string(&draft(&teammate("org-alpha", "usr_carol")), ""), "");
     assert_eq!(settings.string(&draft(&namesake), ""), "not sent yet");

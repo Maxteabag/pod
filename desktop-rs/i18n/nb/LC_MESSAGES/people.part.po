@@ -90,9 +90,25 @@ msgstr "Fortsett uten eldre meldinger"
 msgid "Decline"
 msgstr "Avslå"
 
+#. Keys (artifact side panel): begins to write in the text (verb)
+msgid "Edit text"
+msgstr "Rediger tekst"
+
+#. beside a shared artifact's title: the person at this computer changed it last
+msgid "Edited by you"
+msgstr "Redigert av deg"
+
+#. beside a shared artifact's title; {} is the person or agent that changed it last
+msgid "Edited by {}"
+msgstr "Redigert av {}"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "I 8 timer"
+
+#. over the differences between two versions of an artifact; both are numbers
+msgid "From version {0} to version {1}"
+msgstr "Fra versjon {0} til versjon {1}"
 
 #. sharing an artifact, external guests of the organization were to be allowed to change it
 msgid "Guests can read this, but they can’t change it."
@@ -119,6 +135,10 @@ msgstr "Bli med i en organisasjon for å skrive til kolleger og dele med dem."
 msgid "Join an organization…"
 msgstr "Bli med i en organisasjon…"
 
+#. button when two people changed the same words at once: saves your text over theirs (verb phrase)
+msgid "Keep mine"
+msgstr "Behold min"
+
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
 msgstr "Forlat"
@@ -131,9 +151,25 @@ msgstr "Forlat…"
 msgid "Let agents answer again"
 msgstr "La agenter svare igjen"
 
+#. button when somebody else saved a version first: shows theirs (verb phrase)
+msgid "Look first"
+msgstr "Se først"
+
 #. New chat dialog, while colleagues are being looked up
 msgid "Looking for people…"
 msgstr "Leter etter personer…"
+
+#. your change was saved together with somebody else's, and nobody knows whose
+msgid "Merged with newer changes"
+msgstr "Slått sammen med nyere endringer"
+
+#. your change was saved together with one that you made elsewhere at the same time
+msgid "Merged with your changes from another place"
+msgstr "Slått sammen med endringene dine fra et annet sted"
+
+#. your change was saved together with somebody else's; {} is a person or an agent
+msgid "Merged with {}’s changes"
+msgstr "Slått sammen med endringene til {}"
 
 #. chat list, a teammate's row: the person's last message was refused and waits for them to decide
 msgid "Message not sent"
@@ -155,6 +191,10 @@ msgstr "Bare nye meldinger"
 msgid "New version"
 msgstr "Ny versjon"
 
+#. artifact side panel, arrow beside the version that is read: the one after it (noun)
+msgid "Newer version"
+msgstr "Nyere versjon"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "Ingen agenter eller personer passer"
@@ -173,6 +213,14 @@ msgid ""
 msgstr ""
 "Ingen av de andre enhetene dine kan åpne de eldre direktemeldingene dine. Hvis du logger inn igjen, starter du uten dem."
 
+#. over the differences between a text and what the person wrote in it: it is not saved yet
+msgid "Not saved"
+msgstr "Ikke lagret"
+
+#. over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
+msgid "Not saved, compared with version {}"
+msgstr "Ikke lagret, sammenlignet med versjon {}"
+
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
 msgstr "Ikke delt med deg"
@@ -181,9 +229,17 @@ msgstr "Ikke delt med deg"
 msgid "Nothing of this kind in this chat"
 msgstr "Ingenting av denne typen i denne chatten"
 
+#. over the differences between a text and what the person wrote in it, where there are none
+msgid "Nothing was changed"
+msgstr "Ingenting er endret"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "Ingenting ennå."
+
+#. artifact side panel, arrow beside the version that is read: the one before it (noun)
+msgid "Older version"
+msgstr "Eldre versjon"
 
 #. folder card, note: the folder is on the computer of whoever shared it
 msgid "On another computer"
@@ -202,6 +258,10 @@ msgid ""
 "Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
 msgstr ""
 "Bare dere to og agenter dere inviterer kan lese dette i Pod. Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, ikke hva dere sier."
+
+#. list of a shared artifact's versions: one that the others were never given
+msgid "Only you can see this version"
+msgstr "Bare du kan se denne versjonen"
 
 #. command palette, the line under the command “Profile” of a colleague saying what it does
 msgid "Opens the profile of the person this chat is with."
@@ -246,6 +306,26 @@ msgstr "Leser bare nye meldinger."
 msgid "Removed"
 msgstr "Fjernet"
 
+#. button when somebody else saved a version first: brings the older one back all the same (verb phrase)
+msgid "Restore anyway"
+msgstr "Gjenopprett likevel"
+
+#. Keys (artifact side panel): makes the earlier version that is read the one that counts again (verb)
+msgid "Restore version"
+msgstr "Gjenopprett versjon"
+
+#. list of an artifact's versions: where one came from; {} is a version's number
+msgid "Restored from version {}"
+msgstr "Gjenopprettet fra versjon {}"
+
+#. Keys (artifact side panel): keeps what was written as a new version (verb)
+msgid "Save version"
+msgstr "Lagre versjon"
+
+#. a change to an artifact was saved; {} is the number of the new version
+msgid "Saved as version {}"
+msgstr "Lagret som versjon {}"
+
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "Lagret i {}."
@@ -255,6 +335,7 @@ msgid "Saving in {}…"
 msgstr "Lagrer i {}…"
 
 #. Account page, button while your name and words about yourself are being saved
+#. Account page, beside the Save button while name and bio are sent
 msgid "Saving…"
 msgstr "Lagrer…"
 
@@ -269,6 +350,10 @@ msgstr "Send på nytt"
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
 msgstr "Delt i denne chatten"
+
+#. Keys (artifact side panel): shows what changed between two versions of a text (verb)
+msgid "Show changes"
+msgstr "Vis endringer"
 
 #. New chat dialog, under the list: shows more colleagues that match (an action)
 msgid "Show more people"
@@ -302,6 +387,10 @@ msgstr "En av dem du valgte, er ikke lenger med i organisasjonen."
 msgid "Stop agents here"
 msgstr "Stopp agenter her"
 
+#. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
+msgid "Take theirs"
+msgstr "Bruk den andre"
+
 #. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
 #. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
 msgid "Team"
@@ -314,6 +403,10 @@ msgstr "Kollega, {}"
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "Agentens datamaskin er ikke koblet til denne organisasjonen."
+
+#. a version was to be brought back that is no different from the newest one
+msgid "The newest version says the same already."
+msgstr "Den nyeste versjonen sier allerede det samme."
 
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
@@ -353,6 +446,10 @@ msgstr "Dette er ikke en nettside."
 msgid "This isn’t shared with you any more."
 msgstr "Dette er ikke lenger delt med deg."
 
+#. an artifact whose versions were asked for was deleted
+msgid "This isn’t there any more."
+msgstr "Dette finnes ikke lenger."
+
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
 msgstr "Personen har forlatt organisasjonen."
@@ -379,6 +476,14 @@ msgstr "Dette fjerner {} fra denne datamaskinen."
 msgid "This version isn’t kept any more."
 msgstr "Denne versjonen er ikke lenger lagret."
 
+#. an earlier version of an artifact can't be shown: nobody has it any more
+msgid "This version isn’t there any more."
+msgstr "Denne versjonen finnes ikke lenger."
+
+#. a change to an artifact was not saved, because somebody else changed it first
+msgid "This was changed in the meantime."
+msgstr "Dette ble endret i mellomtiden."
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "Til jeg slår det på"
@@ -398,6 +503,31 @@ msgstr "Laster opp bildet"
 #. Account page, button that gives every organization the same name, words and picture (verb phrase)
 msgid "Use this in all my organizations"
 msgstr "Bruk dette i alle organisasjonene mine"
+
+#. artifact side panel: opens the list of what the artifact was before (noun)
+#. Keys (artifact side panel): opens the list of what the artifact was before (noun)
+msgid "Version history"
+msgstr "Versjonshistorikk"
+
+#. over the differences between two versions of an artifact, where there are none; {0} is the number of the later one
+msgid "Version {0} says the same as version {1}"
+msgstr "Versjon {0} sier det samme som versjon {1}"
+
+#. an artifact's version; {} is its number
+msgid "Version {}"
+msgstr "Versjon {}"
+
+#. after an earlier version of an artifact was brought back; {} is its number
+msgid "Version {} restored"
+msgstr "Versjon {} er gjenopprettet"
+
+#. a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
+msgid "Version {} was saved just now."
+msgstr "Versjon {} ble lagret akkurat nå."
+
+#. somebody changed the same words of a text as you, and nobody knows who; {} is the number of their version
+msgid "Version {} was saved while you were writing."
+msgstr "Versjon {} ble lagret mens du skrev."
 
 #. voice message: the name of the sound file that a teammate gets
 msgid "Voice message"
@@ -447,6 +577,22 @@ msgstr "Du er ikke lenger med i denne organisasjonen."
 msgid "You don’t belong to {} any more."
 msgstr "Du er ikke lenger med i {}."
 
+#. a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
+msgid "You saved version {} just now."
+msgstr "Du lagret versjon {} akkurat nå."
+
+#. you and you again, on another device, changed the same words of a text; {} is the number of the version saved there
+msgid "You saved version {} somewhere else while you were writing."
+msgstr "Du lagret versjon {} et annet sted mens du skrev."
+
+#. list of an artifact's versions, under the name of an agent of yours that made it
+msgid "Your agent"
+msgstr "Agenten din"
+
+#. after the person threw away what they had written in a text
+msgid "Your changes are dropped"
+msgstr "Endringene dine er forkastet"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "Bildet, navnet og organisasjonene dine"
@@ -469,6 +615,36 @@ msgstr "Av"
 msgid "signed in {0} at {1}"
 msgstr "logget inn {0} kl. {1}"
 
+#. list of an artifact's versions, on the one that counts now (adjective)
+msgctxt "version"
+msgid "Current"
+msgstr "Gjeldende"
+
+#. button over an earlier version of an artifact: goes back to the one that counts (noun)
+msgctxt "version"
+msgid "Current version"
+msgstr "Gjeldende versjon"
+
+#. beside a shared artifact's title: it was changed, and nobody knows by whom (participle)
+msgctxt "version"
+msgid "Edited"
+msgstr "Redigert"
+
+#. list of an artifact's versions: nobody wrote down who made it (adjective for a person)
+msgctxt "version"
+msgid "Unknown"
+msgstr "Ukjent"
+
+#. list of an artifact's versions: the person at this computer made it
+msgctxt "version"
+msgid "You"
+msgstr "Du"
+
+#. over the text that you wrote, beside the one that somebody else wrote at the same time
+msgctxt "version"
+msgid "Yours"
+msgstr "Din"
+
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
 msgid "{0} couldn’t bring {1} into the chat: {2}"
 msgstr "{0} kunne ikke ta {1} med inn i chatten: {2}"
@@ -490,9 +666,21 @@ msgstr ""
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
 msgstr "{0} kjører på {1}. Den leser det du og {2} skriver fra nå av."
 
+#. a version could not be brought back or saved, because somebody else saved one first; {0} is a person or an agent, {1} the version's number
+msgid "{0} saved version {1} just now."
+msgstr "{0} lagret versjon {1} akkurat nå."
+
+#. somebody changed the same words of a text as you; {0} is a person or an agent, {1} the number of their version
+msgid "{0} saved version {1} while you were writing."
+msgstr "{0} lagret versjon {1} mens du skrev."
+
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"
 msgstr "{0}, kollega, {1}"
+
+#. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
+msgid "{0}, version {1}"
+msgstr "{0}, versjon {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"
@@ -526,6 +714,11 @@ msgstr "{} drifter datamaskinen den kjører på og kan se det den leser."
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} drifter den datamaskinen og kan se det agenten leser."
 
+#. over the text that somebody else wrote, beside your own; {} is a person or an agent
+msgid "{}’s"
+msgstr "{} sin"
+
+#. under an agent's name; {} is the person it works for
 #. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
 msgid "{}’s agent"
 msgstr "{} sin agent"

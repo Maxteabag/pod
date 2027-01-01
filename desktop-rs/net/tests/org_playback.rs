@@ -358,10 +358,11 @@ async fn a_text_that_was_read_from_its_file_has_no_file_beside_it() {
     };
     let (long, text) = read("access-alice", "art_1").await;
     assert!(text.is_ok() && long.content == words);
-    assert_eq!(long.summary.media_id, None);
+    assert_eq!((long.summary.media_id.as_deref(), long.summary.text_file.as_deref()), (None, Some("med_1")));
     // It stays where it is to be read once more, or lies beside another text.
     let (unread, text) = read("access-bob", "art_1").await;
     assert!(unread.content.is_empty() && unread.summary.media_id.as_deref() == Some("med_1") && text.is_err());
     let (short, text) = read("access-alice", "art_short").await;
     assert!(text.is_ok() && short.content == "# Plan" && short.summary.media_id.as_deref() == Some("med_1"));
+    assert!(unread.summary.text_file.is_none() && short.summary.text_file.is_none());
 }

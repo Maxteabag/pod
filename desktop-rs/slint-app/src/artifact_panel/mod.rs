@@ -24,8 +24,10 @@ const PDF_PAGE_MAX_SIDE: u32 = 2048;
 
 mod canvas;
 mod citations;
+mod differences;
 mod document;
 mod external;
+mod history;
 mod keys;
 mod pdf;
 #[cfg(feature = "embedded-webview")]
@@ -62,9 +64,8 @@ pub use zoom::{
 };
 
 use canvas::{
-    clear_canvas_versions, on_canvas_edit_changed, revert_canvas_edit,
-    run_export_action, save_canvas_edit, select_canvas_version, steer_canvas,
-    step_canvas_version, toggle_canvas_edit,
+    on_canvas_edit_changed, revert_canvas_edit, run_export_action,
+    save_canvas_edit, steer_canvas, stop_editing, toggle_canvas_edit,
 };
 
 #[derive(Clone, Default)]
@@ -118,9 +119,8 @@ thread_local! {
     /// `Change::Conversation` ticks skip rebuilding `PanelArtifactItem`s and
     /// re-parsing RFC3339 timestamps when nothing in the list changed.
     static LIST_FINGERPRINT: RefCell<String> = const { RefCell::new(String::new()) };
-    /// A bridge update holds a snapshot without cloning document bodies or
-    /// keeping a RefCell borrow across potentially reentrant model updates.
-    static CANVAS_REVISIONS: RefCell<canvas::History> = RefCell::new(canvas::History::default());
+    /// The words of a message that are on their way to be an artifact.
+    static SENT: RefCell<Option<(String, SharedString)>> = const { RefCell::new(None) };
     /// The bridge owns the current source and draft, including oversized documents.
     static CURRENT_CANVAS_KEY: RefCell<Option<canvas::CanvasKey>> = const { RefCell::new(None) };
     /// Extracted citations per `(pane_id, message_id)` for inline chips and the Sources drawer.
@@ -197,7 +197,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.bind_show_newer(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            crate::people_view::things::show_newer(&app, &window);
+            show_newer(&app, &window);
         }
     });
     bridge.bind_open_browser(|| {
@@ -226,9 +226,13 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
-    bridge.bind_tab_changed(|_| {
+    bridge.bind_tab_changed(|tab| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             crate::artifacts_view::cancel_pending_open(&app);
+            if tab == "diff" {
+                history::compared_again(&app);
+            }
+            differences::show(&app, &window);
             sync_webview(&app, &window);
         }
     });
@@ -299,6 +303,7 @@ pub fn bind(window: &AppWindow) {
             if tab == "jobs" {
                 app.engine.borrow_mut().load_background_jobs();
             }
+            differences::show(&app, &window);
             sync_aux_tabs(&app, &window);
             sync_webview(&app, &window);
         }
@@ -309,8 +314,8 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.bind_edit_changed(|text| {
-        if let Some(window) = crate::window() {
-            on_canvas_edit_changed(&window, text.as_str());
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            on_canvas_edit_changed(&app, &window, text.as_str());
         }
     });
     bridge.bind_save_edit(|| {
@@ -319,20 +324,11 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.bind_revert_edit(|| {
-        if let Some(window) = crate::window() {
-            revert_canvas_edit(&window);
-        }
-    });
-    bridge.bind_select_version(|idx| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            select_canvas_version(&app, &window, idx);
+            revert_canvas_edit(&app, &window);
         }
     });
-    bridge.bind_step_version(|delta| {
-        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            step_canvas_version(&app, &window, delta);
-        }
-    });
+    history::bind(&bridge);
     bridge.bind_steer_canvas(|instruction, send_now| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             steer_canvas(&app, &window, instruction.as_str(), send_now);
@@ -510,6 +506,7 @@ pub(crate) fn refresh_attachment(app: &App, window: &AppWindow) {
         sync_webview(app, window);
     }
     refresh_form(app, window);
+    history_changed();
 }
 
 /// Project the existing native form into Canvas, using the same draft and
@@ -674,9 +671,14 @@ pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str
 pub fn show_saved_answers(app: &App, window: &AppWindow) {
     let saved = app.engine.borrow_mut().take_saved_answers();
     let Some(last) = saved.last() else { return };
-    let current = CURRENT_MESSAGE.with_borrow(|m| m.as_ref().is_some_and(|ctx| saved.contains(&ctx.message_id)));
-    if current {
-        window.global::<ArtifactPanelBridge>().set_saved_artifact(true);
+    let current = CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.message_id.clone())).filter(|id| saved.contains(id));
+    if let Some(id) = current {
+        let bridge = window.global::<ArtifactPanelBridge>();
+        if let Some((_, text)) = SENT.take().filter(|(of, text)| *of == id && *text != bridge.get_source_text()) {
+            canvas::take_text(window, text);
+            differences::show(app, window);
+        }
+        bridge.set_saved_artifact(!bridge.get_dirty());
     }
     // i18n: toast shown after saving an assistant answer as an artifact
     show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
@@ -698,7 +700,11 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
         recipient_unavailable(window);
         return;
     }
-    if app.engine.borrow_mut().save_answer_as_artifact(&Session::new(&ctx.session), &ctx.message_id, &ctx.markdown) {
+    // As the person left it, when they wrote in it.
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let text = if bridge.get_dirty() { bridge.get_edit_text() } else { ctx.markdown.into() };
+    if app.engine.borrow_mut().save_answer_as_artifact(&Session::new(&ctx.session), &ctx.message_id, &text) {
+        SENT.set(Some((ctx.message_id, text)));
         crate::pump_now(app);
     }
 }
@@ -809,6 +815,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
 }
 
 pub(crate) use document::{PanelDocument, document_org, show_document, shows_document};
+pub(crate) use history::{behind, changed as history_changed, looks_back, show_newer};
 pub(crate) use canvas::text_blocks;
 pub(crate) use viewer::{current_id, kept_scope, open_item};
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};

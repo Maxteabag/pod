@@ -1,0 +1,337 @@
+import { ListView } from "std-widgets.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { Glass } from "../glass.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { TooltipArea } from "../tooltip.slint";
+import { BlockIcon } from "../transcript.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { PanelVersionItem, ArtifactPanelBridge } from "models.slint";
+import { CanvasActionPill } from "pills.slint";
+
+// Every kind of artifact has the same history, one's own and those of an
+// organization: who changed it last beside its title, the list of its versions
+// beside what is read, and one line over a version that does not count now.
+
+// Beside the title. It opens the list.
+export component EditedBy inherits Rectangle {
+    in property <length> limit;
+    horizontal-stretch: 0;
+    width: Math.min(root.limit, words.preferred-width);
+    accessible-role: button;
+    accessible-id: "artifact-panel-history";
+    accessible-label: ArtifactPanelBridge.version-edited;
+    accessible-action-default => { ArtifactPanelBridge.toggle-history(); }
+    words := Text {
+        width: parent.width;
+        height: parent.height;
+        text: ArtifactPanelBridge.version-edited;
+        color: touch.has-hover ? Palette.text : Palette.muted;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.note;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    touch := TooltipArea {
+        // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+        tip: @tr("Version history");
+        shortcut-context: "artifact-viewer";
+        shortcut-action: "viewer-history";
+        mouse-cursor: pointer;
+        clicked => { ArtifactPanelBridge.toggle-history(); }
+    }
+}
+
+component VersionRow inherits VerticalLayout {
+    in property <PanelVersionItem> entry;
+    in property <bool> chosen;
+    // The last one that is known, and there are older ones.
+    in property <bool> more;
+    padding-left: Space.small;
+    padding-right: Space.small;
+    padding-bottom: Space.pin;
+    spacing: Space.small;
+    Rectangle {
+        border-radius: Look.r-control;
+        background: touch.pressed ? Palette.control
+            : root.entry.active ? Palette.accent.with-alpha(0.14)
+            : touch.has-hover || root.chosen ? Glass.hover : transparent;
+        border-width: root.chosen ? Grid.pixel : 0px;
+        border-color: Palette.accent.with-alpha(0.6);
+        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        accessible-role: list-item;
+        accessible-id: "artifact-version:" + root.entry.number;
+        accessible-label: root.entry.spoken;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.chosen;
+        accessible-action-default => { ArtifactPanelBridge.show-version(root.entry.number); }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { ArtifactPanelBridge.show-version(root.entry.number); }
+        }
+        HorizontalLayout {
+            padding: Space.small;
+            spacing: Space.normal;
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: start;
+                AgentAvatar {
+                    size: Grid.u14;
+                    name: root.entry.author;
+                    portrait: root.entry.portrait;
+                    initial: root.entry.initial;
+                    show-fallback-icon: root.entry.author-kind != "person";
+                    fallback-icon: root.entry.author-kind == "agent" ? @image-url("../icons/agent.svg") : @image-url("../icons/history.svg");
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: start;
+                spacing: Space.pin;
+                HorizontalLayout {
+                    spacing: Space.small;
+                    Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: root.entry.author;
+                        color: Palette.chrome-text;
+                        font-family: Palette.chrome-family;
+                        font-size: ChromeText.detail;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 0;
+                        text: root.entry.stamp;
+                        color: Palette.faint;
+                        font-family: Palette.chrome-family;
+                        font-size: ChromeText.caption;
+                        vertical-alignment: center;
+                    }
+                }
+                if root.entry.whose != "": Text {
+                    text: root.entry.whose;
+                    color: Palette.muted;
+                    font-family: Palette.chrome-family;
+                    font-size: ChromeText.note;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Space.small;
+                    Text {
+                        text: root.entry.name;
+                        color: Palette.muted;
+                        font-family: Palette.chrome-family;
+                        font-size: ChromeText.note;
+                        overflow: elide;
+                    }
+                    if root.entry.current: Text {
+                        // i18n: list of an artifact's versions, on the one that counts now (adjective)
+                        text: @tr("version" => "Current");
+                        color: Palette.accent;
+                        font-family: Palette.chrome-family;
+                        font-size: ChromeText.note;
+                    }
+                }
+                if root.entry.summary != "": Text {
+                    text: root.entry.summary;
+                    color: Palette.text;
+                    font-size: ChromeText.note;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: Grid.u18;
+                }
+                if root.entry.note != "": Text {
+                    text: root.entry.note;
+                    color: Palette.muted;
+                    font-family: Palette.chrome-family;
+                    font-size: ChromeText.note;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    if root.more: HorizontalLayout {
+        alignment: center;
+        TextButton {
+            // i18n: Organization activity table, loads the next page of older entries (verb phrase)
+            text: @tr("Show older");
+            plain: true;
+            accessible-id: "artifact-versions-more";
+            clicked => { ArtifactPanelBridge.more-versions(); }
+        }
+    }
+}
+
+// The versions, the newest first: in a column of its own where there is room,
+// else in a band over what is read.
+export component VersionDrawer inherits Rectangle {
+    in property <bool> beside;
+    // What the band takes at most.
+    in property <length> room;
+    property <length> band: Math.min(root.room, head.preferred-height
+        + Math.max(1, ArtifactPanelBridge.versions.length) * Grid.u32 + Space.small);
+    vertical-stretch: root.beside ? 1 : 0;
+    min-height: root.beside ? 0px : root.band;
+    preferred-height: root.beside ? 0px : root.band;
+    max-height: root.beside ? Grid.unbounded : root.band;
+    background: Glass.layer;
+    accessible-role: groupbox;
+    accessible-id: "artifact-history";
+    // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+    accessible-label: @tr("Version history");
+    VerticalLayout {
+        padding-bottom: Space.small;
+        head := VerticalLayout {
+            vertical-stretch: 0;
+            padding-left: Look.panel-inset;
+            padding-right: Space.small;
+            padding-top: Space.tight;
+            padding-bottom: Space.tight;
+            spacing: Space.tight;
+            HorizontalLayout {
+                spacing: Space.small;
+                Text {
+                    horizontal-stretch: 1;
+                    // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+                    text: @tr("Version history");
+                    color: Palette.muted;
+                    font-family: Palette.chrome-family;
+                    font-size: ChromeText.note;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                BlockIcon {
+                    accessible-id: "artifact-history-close";
+                    shortcut-action: "viewer-history";
+                    shortcut-context: "artifact-viewer";
+                    size: ChromeText.note;
+                    icon: @image-url("../icons/close.svg");
+                    // i18n: artifact side panel, close panel
+                    label: @tr("Close");
+                    clicked => { ArtifactPanelBridge.toggle-history(); }
+                }
+            }
+            if ArtifactPanelBridge.history-note != "": HorizontalLayout {
+                spacing: Space.small;
+                padding-right: Space.small;
+                Text {
+                    horizontal-stretch: 1;
+                    text: ArtifactPanelBridge.history-note;
+                    color: Palette.muted;
+                    font-size: ChromeText.note;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                    accessible-id: "artifact-history-note";
+                    accessible-label: self.text;
+                }
+                if ArtifactPanelBridge.history-retry: TextButton {
+                    // i18n: button that repeats what did not work (verb phrase)
+                    text: @tr("Try again");
+                    accessible-id: "artifact-history-retry";
+                    clicked => { ArtifactPanelBridge.more-versions(); }
+                }
+            }
+        }
+        list := ListView {
+            vertical-stretch: 1;
+            min-height: 0px;
+            accessible-role: AccessibleRole.list;
+            accessible-id: "artifact-versions";
+            // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+            accessible-label: @tr("Version history");
+            property <int> chosen: ArtifactPanelBridge.history-selected;
+            changed chosen => {
+                if (self.chosen >= 0) { self.ensure-row-visible(self.chosen, ScrollBehavior.instant); }
+            }
+            for entry[index] in ArtifactPanelBridge.versions: VersionRow {
+                entry: entry;
+                chosen: index == list.chosen;
+                more: ArtifactPanelBridge.history-more && index + 1 == ArtifactPanelBridge.versions.length;
+            }
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: root.beside ? 0px : parent.height - Grid.pixel;
+        width: root.beside ? Grid.pixel : parent.width;
+        height: root.beside ? parent.height : Grid.pixel;
+        background: Palette.rule;
+    }
+}
+
+component StripChoices inherits HorizontalLayout {
+    horizontal-stretch: 0;
+    alignment: start;
+    spacing: Space.small;
+    CanvasActionPill {
+        y: (parent.height - self.height) / 2;
+        label: ArtifactPanelBridge.version-primary;
+        key-id: "artifact-version-primary";
+        tip: self.label;
+        shortcut-action: ArtifactPanelBridge.version-primary-key;
+        clicked => { ArtifactPanelBridge.answer-version(0); }
+    }
+    if ArtifactPanelBridge.version-secondary != "": CanvasActionPill {
+        y: (parent.height - self.height) / 2;
+        label: ArtifactPanelBridge.version-secondary;
+        key-id: "artifact-version-secondary";
+        tip: self.label;
+        shortcut-action: ArtifactPanelBridge.version-secondary-key;
+        clicked => { ArtifactPanelBridge.answer-version(1); }
+    }
+}
+
+// The line over what is read: which earlier version it is, or what became of
+// what the person did.
+export component VersionStrip inherits Rectangle {
+    property <bool> stacked: root.width < Grid.u190 + 3 * ChromeText.label;
+    vertical-stretch: 0;
+    height: lines.preferred-height;
+    background: Palette.accent.with-alpha(0.08);
+    lines := VerticalLayout {
+        padding-left: Look.panel-inset;
+        padding-right: Look.panel-inset;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
+        spacing: Space.small;
+        HorizontalLayout {
+            spacing: Space.small;
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: ArtifactPanelBridge.version-strip;
+                color: ArtifactPanelBridge.version-strip-trouble ? Palette.warning : Palette.chrome-text;
+                font-family: Palette.chrome-family;
+                font-size: ChromeText.note;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-id: "artifact-version-line";
+                accessible-label: self.text;
+            }
+            if !root.stacked && ArtifactPanelBridge.version-primary != "": StripChoices { }
+            if ArtifactPanelBridge.version-dismiss: BlockIcon {
+                y: (parent.height - self.height) / 2;
+                accessible-id: "artifact-version-dismiss";
+                shortcut-action: "escape";
+                shortcut-context: "artifact-viewer";
+                size: ChromeText.note;
+                icon: @image-url("../icons/close.svg");
+                // i18n: puts a message away (verb)
+                label: @tr("Dismiss");
+                clicked => { ArtifactPanelBridge.answer-version(2); }
+            }
+        }
+        if root.stacked && ArtifactPanelBridge.version-primary != "": StripChoices { }
+    }
+    Rectangle {
+        y: parent.height - Grid.pixel;
+        width: parent.width;
+        height: Grid.pixel;
+        background: Palette.rule;
+    }
+}

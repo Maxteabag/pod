@@ -102,7 +102,7 @@ pub(super) fn show_detail(app: &App, window: &AppWindow, detail: OrgArtifactDeta
     let row = artifact_row(&things::name(&org, &summary.artifact_id), summary, Some(&detail.content));
     let kind = row["type"].as_str().unwrap_or_default();
     let text = matches!(kind, "document" | "research");
-    let words = row["content"].as_str().filter(|_| text).unwrap_or_default();
+    let words = row.as_object().filter(|_| text).map(clarp_core::text::shown_text).unwrap_or_default();
 
     b.set_selected_artifact_id(summary.artifact_id.clone().into());
     b.set_selected_artifact_title(summary.title.clone().into());
@@ -110,11 +110,11 @@ pub(super) fn show_detail(app: &App, window: &AppWindow, detail: OrgArtifactDeta
     let mut parts = vec![audience(window, &summary.scope), day_and_time(changed)];
     parts.retain(|part| !part.trim().is_empty());
     b.set_selected_artifact_meta(parts.join(clarp_core::text::list_comma()).into());
-    b.set_selected_artifact_content(words.into());
+    b.set_selected_artifact_content(words.as_ref().into());
     let blocks: Vec<MessageBlock> = if words.is_empty() || !formatted(summary, kind) && row["beside"].is_null() {
         Vec::new()
     } else {
-        pictures::document_blocks(&org, &clarp_engine::blocks::blocks(words))
+        pictures::document_blocks(&org, &clarp_engine::blocks::blocks(&words))
     };
     model_sync::sync_model_rc(&b.get_selected_artifact_blocks(), blocks, |m| b.set_selected_artifact_blocks(m));
     b.set_selected_artifact_filed(row["url"].is_string() || !row["beside"].is_null());

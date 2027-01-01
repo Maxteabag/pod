@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::json::{self, Object};
+use clarp_core::org_client::OrgKey;
 use serde_json::{Value, json};
 
 use crate::{Change, Engine, Message};
@@ -73,6 +74,10 @@ impl Engine {
             self.wake_chat(session);
             self.warm_on_intent(session);
         }
+        self.write_drafts_soon();
+    }
+
+    pub(crate) fn write_drafts_soon(&mut self) {
         self.draft_flush_deadline = Some(std::time::Instant::now() + DRAFT_FLUSH_DELAY);
         if !self.draft_flush_scheduled {
             self.draft_flush_scheduled = true;
@@ -81,12 +86,15 @@ impl Engine {
         }
     }
 
-    /// What was written to people of an organization and not sent. The person
-    /// has left it.
-    pub fn forget_drafts_of(&mut self, org: &clarp_core::org_client::OrgKey) {
-        let theirs = format!("composerDrafts/{}", org.local_name());
-        self.pending_drafts.retain(|key, _| !key.starts_with(&theirs));
-        self.settings.forget_drafts_of(org);
+    /// What was written to people of an organization and not sent, and in its
+    /// texts and not saved. The person has left it.
+    pub fn forget_drafts_of(&mut self, org: &OrgKey) {
+        self.forget_drafts(clarp_core::settings::drafts_of(org));
+    }
+
+    pub(crate) fn forget_drafts(&mut self, gone: impl Fn(&str) -> bool) {
+        self.pending_drafts.retain(|key, _| !gone(key));
+        self.settings.forget(gone);
     }
 
     pub(crate) fn drafts_due(&mut self, token: u64) {

@@ -21,13 +21,28 @@ export struct PdfPageItem {
     height: float,
 }
 
-// One revision snapshot in the Living Canvas version stepper (v1, v2, v3...).
+// One version of the artifact that is read, in the list of them.
 export struct PanelVersionItem {
-    index: int,
-    label: string,
+    number: int,
+    // Its number, with its maker's own word for it before that.
+    name: string,
+    author: string,
+    // "person", "agent" or "unknown".
+    author-kind: string,
+    // Whose agent it is.
+    whose: string,
+    portrait: image,
+    initial: string,
     summary: string,
+    // Where it came from, and who can see it, when that is not usual.
+    note: string,
     stamp: string,
+    // All of it, for whoever is read to.
+    spoken: string,
+    // The one that is read.
     active: bool,
+    // The one that counts.
+    current: bool,
 }
 
 // One line in a unified inline diff view (version diff or file diff).
@@ -48,6 +63,18 @@ export struct PanelFileDiffItem {
     deletions: string,
     preview: string,
     artifact-id: string,
+}
+
+// One line of two texts that stand beside each other.
+export struct PanelSideLine {
+    // Lines that are the same in both were left out here.
+    gap: bool,
+    apart: bool,
+    mine: string,
+    theirs: string,
+    // False where that text has no such line.
+    has-mine: bool,
+    has-theirs: bool,
 }
 
 // One shell command execution and output entry in the auxiliary Terminal tab.
@@ -133,19 +160,52 @@ export global ArtifactPanelBridge {
     // Transient confirmation toast shown after saving / exporting.
     in property <string> save-toast;
 
-    // Living Canvas editing, version history, and steering state.
+    // Living Canvas editing and steering state.
     in-out property <bool> editing;
     in property <bool> editable;
     in property <bool> dirty;
+    // What is written can be kept: as a new version, or as an artifact.
+    in property <bool> can-save-edit;
     in-out property <string> edit-text;
     in-out property <int> cursor-offset;
     in-out property <string> steer-instruction;
+    // The keys move the source or the differences by this share of what is on screen.
+    in-out property <float> plain-scroll-delta;
+    in-out property <int> plain-scroll-request;
+
+    // What the artifact was before, wherever it is kept.
+    in property <bool> has-history;
+    in property <bool> history-open;
     in property <[PanelVersionItem]> versions;
-    in property <int> version-count: 0;
-    in property <int> active-version-index: 0;
+    in property <int> history-selected: -1;
+    in property <bool> history-more;
+    // Why the list is empty, or not complete.
+    in property <string> history-note;
+    in property <bool> history-retry;
+    // The version that is read where there are several, and who made the newest one.
     in property <string> version-label;
+    in property <string> version-edited;
+    // The earlier version that is read, and 0 for the one that counts.
+    in property <int> version-number: 0;
+    in property <bool> version-older;
+    in property <bool> version-newer;
+    // The line over what is read, its answers and their keys.
+    in property <string> version-strip;
+    in property <bool> version-strip-trouble;
+    in property <string> version-primary;
+    in property <string> version-primary-key;
+    in property <string> version-secondary;
+    in property <string> version-secondary-key;
+    in property <bool> version-dismiss;
     in property <[PanelDiffLine]> version-diff-lines;
+    // What is compared, and how many lines came and went.
+    in property <string> version-diff-about;
     in property <string> version-diff-stats;
+    // Two people changed the same words: both texts, and whose each of them is.
+    in property <[PanelSideLine]> version-sides;
+    in property <string> version-mine;
+    in property <string> version-theirs;
+    out property <bool> version-clash: ArtifactPanelBridge.version-theirs != "";
 
     // Auxiliary tab counts & payloads
     in property <int> diffs-count: 0;
@@ -186,7 +246,7 @@ export global ArtifactPanelBridge {
         : ArtifactPanelBridge.mode == "report" && ArtifactPanelBridge.blocks.length > 0 ? "report"
         : ArtifactPanelBridge.mode == "pdf" && ArtifactPanelBridge.pdf-pages.length > 0 ? "pdf" : "";
     out property <bool> reader-plain: ArtifactPanelBridge.reader-kind == "source" || ArtifactPanelBridge.reader-kind == "diff";
-    // i18n: search only the displayed differences between two revisions
+    // i18n: search only the displayed differences between two versions
     out property <string> reader-plain-label: ArtifactPanelBridge.reader-kind == "diff" ? @tr("Find in diff")
         // i18n: search a code block in its read-only viewer
         : ArtifactPanelBridge.mode == "code" ? @tr("Find in code")
@@ -258,8 +318,12 @@ export global ArtifactPanelBridge {
     callback edit-changed(string);
     callback save-edit();
     callback revert-edit();
-    callback select-version(int);
+    callback toggle-history();
+    callback show-version(int);
     callback step-version(int);
+    callback more-versions();
+    // 0 and 1 are the answers of the line over what is read, 2 puts it away.
+    callback answer-version(int);
     callback steer-canvas(string, bool);
     callback export-action(string);
     callback open-file-diff(string);

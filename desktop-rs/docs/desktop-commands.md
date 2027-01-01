@@ -66,6 +66,28 @@ join, allows a new device and leaves an organization. The callbacks behind those
 buttons are in the catalog like all others. A command that reaches one, also by a
 key or a click it sends, fails and says that only the person can do that.
 
+## Versions of an artifact
+
+The side panel lists what the artifact on it was before, whether a computer of
+the member or an organization keeps it. `arg0` is a whole number.
+
+- `ui.artifactpanel.toggle_history` opens the list, or closes it.
+- `ui.artifactpanel.show_version` with a version's number shows that version in
+  the same viewer. The number of the newest one goes back to it.
+- `ui.artifactpanel.step_version` with `-1` shows the version before the one on
+  the panel, with `1` the one after it.
+- `ui.artifactpanel.more_versions` reads older ones, or tries again when the
+  list could not be read.
+
+They do nothing for an artifact that keeps no versions, and no version is shown
+while the panel holds a text that is not saved. A receipt means that it was
+asked for: a version is there once it was read.
+
+The history says who made each version. So only the person at this computer
+brings a version back or saves what was written in a text
+(`ui.artifactpanel.answer_version`, `ui.artifactpanel.save_edit` and the keys
+for them).
+
 ## Uploads
 
 Open **Uploads** from the rail or workspace menu. The directory uses the primary

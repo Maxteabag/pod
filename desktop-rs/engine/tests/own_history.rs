@@ -11,7 +11,7 @@ use clarp_core::org_client::ArtifactEdit;
 use clarp_core::versions::Author;
 use clarp_engine::history::Outcome;
 use clarp_core::render_spec::Answer;
-use clarp_engine::{Engine, FormState, NativeCommand, TranscriptImageReply};
+use clarp_engine::{Engine, FormState, NativeCommand, TranscriptImageReply, Unsaved};
 use clarp_net::history::HistoryProblem;
 use common::{Driver, Host};
 use panel::Panel;
@@ -83,6 +83,24 @@ fn a_change_makes_a_new_version_and_says_who_was_first() {
     assert_eq!(panel.told(), Outcome::Clash { current: 4, places: Vec::new() });
     let first = panel.versions().page.version(4).map(|version| version.author.clone());
     assert_eq!(first, Some(Author::Agent { name: "Rachel".into(), owner: None }));
+}
+
+/// What somebody wrote in it waits under the computer that keeps it and its
+/// ID, whoever asks and however often the app was started.
+#[test]
+fn what_is_written_in_an_artifact_waits_under_its_own_name() {
+    let (host, mut d) = changed_once("own-text");
+    let lakes = d.engine.own_text("lakes").unwrap();
+    assert_eq!((d.engine.own_text("nothing"), d.engine.own_text("shared:7")), (None, None));
+    let written = Unsaved { text: "Three boats.".into(), base: 2, clash: false };
+    d.engine.keep_unsaved_text(&lakes, Some(written.clone()));
+    assert_eq!(d.engine.unsaved_text(&lakes), Some(written));
+    drop(d);
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.engine.load_updates();
+    d.until("the plan", |engine| counts(engine, "lakes") == Some(2));
+    assert_eq!(d.engine.own_text("lakes"), Some(lakes));
 }
 
 #[test]

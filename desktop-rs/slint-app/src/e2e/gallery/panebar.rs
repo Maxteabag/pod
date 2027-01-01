@@ -86,10 +86,9 @@ fn check_toolbar_type(w: &crate::AppWindow, more: bool) {
     } else {
         &[
             "artifact-tab-source",
+            "artifact-tab-diff",
             "artifact-panel-edit-toggle",
-            "artifact-panel-save-edit",
             "artifact-panel-revert-edit",
-            "artifact-panel-version-pill",
         ]
     };
     for &id in controls {
@@ -258,16 +257,15 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(
                 panel.get_editing()
                     && panel.get_dirty()
-                    && panel.get_version_count() == 1
+                    && panel.get_version_label().is_empty()
                     && body.is_some_and(|r| r.2 < 350. && r.3 > 0.),
-                "single-revision draft in a narrow split",
+                "the draft of a block, which has no versions, in a narrow split",
             );
             for id in [
                 "artifact-tab-source",
+                "artifact-tab-diff",
                 "artifact-panel-edit-toggle",
-                "artifact-panel-save-edit",
                 "artifact-panel-revert-edit",
-                "artifact-panel-version-pill",
             ] {
                 let button = bounds(id);
                 check(

@@ -114,8 +114,11 @@ fn the_line_over_an_older_version_says_which_it_is() {
     let page = page();
     assert_eq!(bar(page.version(3).unwrap(), &now()), "v2, version 3, agent-alice, Dec 23");
     assert_eq!(bar(page.version(1).unwrap(), &now()), "v1, version 1, You, Dec 21");
-    // From before anybody wrote down who and when.
-    assert_eq!(bar(&Version { number: 2, ..Default::default() }, &now()), "Version 2, Unknown");
+    // From before anybody wrote down who.
+    assert_eq!(bar(&version(2, Author::Unknown), &now()), "Version 2, Unknown, Dec 22");
+    // Nothing but its number is known yet: who made it is not unknown, it was
+    // not read.
+    assert_eq!(bar(&Version { number: 2, ..Default::default() }, &now()), "Version 2");
 }
 
 /// It stands there for as long as the version does, with the way back.
@@ -168,6 +171,16 @@ fn whoever_was_first_is_named_and_the_person_decides() {
     // Nobody knows who, or it could not be read.
     assert_eq!(outrun(2).text, "Version 2 was saved just now.");
     assert_eq!(outrun(9).text, "Version 9 was saved just now.");
+}
+
+/// Both changed the same words. Neither text is gone before the person decides.
+#[test]
+fn where_both_changed_the_same_words_the_person_chooses() {
+    let clash = notice(&Outcome::Clash { current: 4, places: vec!["content".into()] }, &page(), Kept::Shared);
+    assert_eq!((clash.text.as_str(), clash.trouble), ("bob saved version 4 while you were writing.", true));
+    assert_eq!(clash.choices, [Choice::Mine, Choice::Theirs]);
+    assert_eq!(clash.choices.iter().map(Choice::label).collect::<Vec<_>>(), ["Keep mine", "Take theirs"]);
+    assert!(clash.stays, "it waits for an answer");
 }
 
 #[test]

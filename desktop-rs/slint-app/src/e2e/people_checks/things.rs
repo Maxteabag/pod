@@ -59,8 +59,13 @@ fn things() -> Vec<(Opens, Value)> {
     ]
 }
 
-fn title_of(thing: &Value) -> &str {
+pub(super) fn title_of(thing: &Value) -> &str {
     thing["title"].as_str().unwrap_or_default()
+}
+
+/// One of each kind.
+pub(super) fn all() -> Vec<Value> {
+    things().into_iter().map(|(_, thing)| thing).collect()
 }
 
 /// What its card is called: a file has its own name there.
@@ -71,13 +76,13 @@ fn on_its_card(thing: &Value) -> &str {
 
 /// Everything on its card.
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    let both = Side::BOTH.into_iter().flat_map(|side| [made(side), cards(side, out)]);
+    let both = Side::BOTH.into_iter().flat_map(|side| [made(side, all), cards(side, out)]);
     std::iter::once(everybody(|_, _| {})).chain(both.flatten()).collect()
 }
 
 /// Everything where a chat's artifacts are listed.
 pub(super) fn lists(out: &str) -> Vec<Stage> {
-    let both = Side::BOTH.into_iter().flat_map(|side| [made(side), beside_the_chat(side, out), gallery(side, out)]);
+    let both = Side::BOTH.into_iter().flat_map(|side| [made(side, all), beside_the_chat(side, out), gallery(side, out)]);
     std::iter::once(everybody(|_, _| {})).chain(both.flatten()).collect()
 }
 
@@ -89,10 +94,10 @@ pub(super) fn file(path: &str) -> String {
     format!("{folder}/{}", path.trim_start_matches("/media/"))
 }
 
-/// Shares `thing` in the chat with bob, in the form in which a computer sends
-/// it to an organization: a text is its content, and the fields of any other
-/// kind are its payload.
-fn shared(thing: &Value) -> Value {
+/// What bob shares `thing` with, in the form in which a computer sends it to
+/// an organization: a text is its content, and the fields of any other kind
+/// are its payload. The organization has its files afterwards.
+pub(super) fn sent_form(thing: &Value) -> Value {
     let kind = thing["type"].as_str().unwrap_or_default();
     let text = matches!(kind, "document" | "research" | "html_form");
     let mut ask = json!({
@@ -118,12 +123,14 @@ fn shared(thing: &Value) -> Value {
         payload.insert(name.clone(), json!(format!("/v1/media/{}", kept["media_id"].as_str().unwrap_or_default())));
     }
     ask["payload"] = payload.into();
-    org_does("alpha", "artifact", ask)
+    ask
 }
 
-fn made(side: Side) -> Vec<Stage> {
+/// All of it is made in this kind of chat, which is then in front. The
+/// agent's have the IDs `thing-0`, `thing-1`, … in that order.
+pub(super) fn made(side: Side, all: fn() -> Vec<Value>) -> Vec<Stage> {
     let make = move |_: &Rc<App>, _: &AppWindow| {
-        let all: Vec<Value> = things().into_iter().map(|(_, thing)| thing).collect();
+        let (all, number) = (all(), all().len());
         match side {
             Side::Agent => {
                 let made: Vec<Value> = all.into_iter().enumerate().map(|(at, mut thing)| {
@@ -137,14 +144,14 @@ fn made(side: Side) -> Vec<Stage> {
                 let chat = control_at(&base, "/__control/artifact-chat", &json!({"session": "rachel", "made": made}));
                 let chat: Value = serde_json::from_str(&chat.unwrap_or_default()).unwrap_or_default();
                 // Now they have the times of the replies they belong to.
-                check(chat["artifacts"].as_array().is_some_and(|all| all.len() == things().len()), "Rachel makes one of each kind");
+                check(chat["artifacts"].as_array().is_some_and(|all| all.len() == number), "Rachel makes all of it");
                 check(control("/__control/gallery", &json!({"artifacts": chat["artifacts"]})).is_ok(), "her profile lists them");
             }
             Side::Person => {
                 // As the agent's: the first three hours ago, and one more each minute.
                 let first = chrono::Utc::now().timestamp_millis() - 3 * 3_600_000;
                 for (at, thing) in all.iter().enumerate() {
-                    let made = shared(thing);
+                    let made = org_does("alpha", "artifact", sent_form(thing));
                     let stamp = first + 60_000 * at as i64;
                     let kind = thing["type"].as_str().unwrap_or_default().replace('_', " ");
                     org_does("alpha", "say", json!({"from": "alice", "to": "bob", "body": format!("Make the {kind} please"), "ts_ms": stamp}));
@@ -153,7 +160,7 @@ fn made(side: Side) -> Vec<Stage> {
             }
         }
     };
-    let mut steps = vec![when(format!("{side:?}: one of each kind is made"), |_, _| true, make)];
+    let mut steps = vec![when(format!("{side:?}: it is all made"), |_, _| true, make)];
     steps.extend(go(side.name(), if side == Side::Person { "org-alpha" } else { "" }, move || side.chat()));
     steps
 }
@@ -220,10 +227,14 @@ fn is_text(card: &ArtifactItem) -> bool {
 }
 
 /// What the side panel shows.
-fn panel(window: &AppWindow) -> Value {
+pub(super) fn panel(window: &AppWindow) -> Value {
     let panel = window.global::<ArtifactPanelBridge>();
     let text: Vec<_> = panel.get_blocks().iter().map(|block| json!([block.kind.as_str(), block.text.as_str()])).collect();
-    let pictures: Vec<_> = panel.get_images().iter().map(|picture| json!([picture.alt.as_str(), picture.loaded, picture.image.size().width, picture.image.size().height])).collect();
+    let pictures: Vec<_> = panel.get_images().iter().map(|picture| {
+        let (size, pixels) = (picture.image.size(), picture.image.to_rgba8());
+        let first = pixels.and_then(|pixels| pixels.as_slice().first().map(|pixel| [pixel.r, pixel.g, pixel.b]));
+        json!([picture.alt.as_str(), picture.loaded, size.width, size.height, first])
+    }).collect();
     // The rest of an overview stays from the last one.
     let overview = panel.get_overview_kind();
     let overview = if overview.is_empty() { json!([]) } else { json!([overview.as_str(), panel.get_overview_mime().as_str(), panel.get_overview_size().as_str()]) };

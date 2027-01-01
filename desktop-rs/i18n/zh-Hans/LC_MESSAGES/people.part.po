@@ -88,9 +88,25 @@ msgstr "继续（不含旧消息）"
 msgid "Decline"
 msgstr "拒绝"
 
+#. Keys (artifact side panel): begins to write in the text (verb)
+msgid "Edit text"
+msgstr "编辑文本"
+
+#. beside a shared artifact's title: the person at this computer changed it last
+msgid "Edited by you"
+msgstr "由你编辑"
+
+#. beside a shared artifact's title; {} is the person or agent that changed it last
+msgid "Edited by {}"
+msgstr "由 {} 编辑"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "8 小时"
+
+#. over the differences between two versions of an artifact; both are numbers
+msgid "From version {0} to version {1}"
+msgstr "从版本 {0} 到版本 {1}"
 
 #. sharing an artifact, external guests of the organization were to be allowed to change it
 msgid "Guests can read this, but they can’t change it."
@@ -117,6 +133,10 @@ msgstr "加入组织后，即可与同事聊天和共享内容。"
 msgid "Join an organization…"
 msgstr "加入组织…"
 
+#. button when two people changed the same words at once: saves your text over theirs (verb phrase)
+msgid "Keep mine"
+msgstr "保留我的"
+
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
 msgstr "退出"
@@ -129,9 +149,25 @@ msgstr "退出…"
 msgid "Let agents answer again"
 msgstr "让智能体重新回复"
 
+#. button when somebody else saved a version first: shows theirs (verb phrase)
+msgid "Look first"
+msgstr "先查看"
+
 #. New chat dialog, while colleagues are being looked up
 msgid "Looking for people…"
 msgstr "正在查找人员…"
+
+#. your change was saved together with somebody else's, and nobody knows whose
+msgid "Merged with newer changes"
+msgstr "已与较新的更改合并"
+
+#. your change was saved together with one that you made elsewhere at the same time
+msgid "Merged with your changes from another place"
+msgstr "已与你在其他地方的更改合并"
+
+#. your change was saved together with somebody else's; {} is a person or an agent
+msgid "Merged with {}’s changes"
+msgstr "已与 {} 的更改合并"
 
 #. chat list, a teammate's row: the person's last message was refused and waits for them to decide
 msgid "Message not sent"
@@ -153,6 +189,10 @@ msgstr "仅新消息"
 msgid "New version"
 msgstr "新版本"
 
+#. artifact side panel, arrow beside the version that is read: the one after it (noun)
+msgid "Newer version"
+msgstr "较新版本"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "没有匹配的智能体或人员"
@@ -170,6 +210,14 @@ msgid ""
 "None of your other devices can open your older direct messages. If you sign in again, you start without them."
 msgstr "你的其他设备都无法打开较早的私信。如果你重新登录，将不再包含这些私信。"
 
+#. over the differences between a text and what the person wrote in it: it is not saved yet
+msgid "Not saved"
+msgstr "未保存"
+
+#. over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
+msgid "Not saved, compared with version {}"
+msgstr "未保存，与版本 {} 相比"
+
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
 msgstr "未与你共享"
@@ -178,9 +226,17 @@ msgstr "未与你共享"
 msgid "Nothing of this kind in this chat"
 msgstr "此聊天中没有这种类型的内容"
 
+#. over the differences between a text and what the person wrote in it, where there are none
+msgid "Nothing was changed"
+msgstr "没有任何更改"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "暂无内容。"
+
+#. artifact side panel, arrow beside the version that is read: the one before it (noun)
+msgid "Older version"
+msgstr "较早版本"
 
 #. folder card, note: the folder is on the computer of whoever shared it
 msgid "On another computer"
@@ -198,6 +254,10 @@ msgstr "只有参加通话的人可以阅读此内容。"
 msgid ""
 "Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
 msgstr "在 Pod 中，只有你们两人和你们邀请的智能体可以阅读此聊天。组织会存储它。管理员能看到你们在聊天，但看不到内容。"
+
+#. list of a shared artifact's versions: one that the others were never given
+msgid "Only you can see this version"
+msgstr "只有你能看到此版本"
 
 #. command palette, the line under the command “Profile” of a colleague saying what it does
 msgid "Opens the profile of the person this chat is with."
@@ -242,6 +302,26 @@ msgstr "仅读取新消息。"
 msgid "Removed"
 msgstr "已被移除"
 
+#. button when somebody else saved a version first: brings the older one back all the same (verb phrase)
+msgid "Restore anyway"
+msgstr "仍然恢复"
+
+#. Keys (artifact side panel): makes the earlier version that is read the one that counts again (verb)
+msgid "Restore version"
+msgstr "恢复版本"
+
+#. list of an artifact's versions: where one came from; {} is a version's number
+msgid "Restored from version {}"
+msgstr "从版本 {} 恢复"
+
+#. Keys (artifact side panel): keeps what was written as a new version (verb)
+msgid "Save version"
+msgstr "保存版本"
+
+#. a change to an artifact was saved; {} is the number of the new version
+msgid "Saved as version {}"
+msgstr "已保存为版本 {}"
+
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "已保存到 {}。"
@@ -251,6 +331,7 @@ msgid "Saving in {}…"
 msgstr "正在保存到 {}…"
 
 #. Account page, button while your name and words about yourself are being saved
+#. Account page, beside the Save button while name and bio are sent
 msgid "Saving…"
 msgstr "正在保存…"
 
@@ -265,6 +346,10 @@ msgstr "重新发送"
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
 msgstr "此聊天中的共享内容"
+
+#. Keys (artifact side panel): shows what changed between two versions of a text (verb)
+msgid "Show changes"
+msgstr "显示更改"
 
 #. New chat dialog, under the list: shows more colleagues that match (an action)
 msgid "Show more people"
@@ -298,6 +383,10 @@ msgstr "你选择的人中有人已不在组织中。"
 msgid "Stop agents here"
 msgstr "在此停止智能体"
 
+#. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
+msgid "Take theirs"
+msgstr "采用对方的"
+
 #. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
 #. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
 msgid "Team"
@@ -310,6 +399,10 @@ msgstr "团队成员，{}"
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "智能体所在的电脑未连接到此组织。"
+
+#. a version was to be brought back that is no different from the newest one
+msgid "The newest version says the same already."
+msgstr "最新版本的内容已与此相同。"
 
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
@@ -348,6 +441,10 @@ msgstr "这不是网页。"
 msgid "This isn’t shared with you any more."
 msgstr "此内容已不再与你共享。"
 
+#. an artifact whose versions were asked for was deleted
+msgid "This isn’t there any more."
+msgstr "此内容已不存在。"
+
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
 msgstr "此人已离开组织。"
@@ -373,6 +470,14 @@ msgstr "这会将 {} 从此电脑上移除。"
 msgid "This version isn’t kept any more."
 msgstr "此版本已不再保留。"
 
+#. an earlier version of an artifact can't be shown: nobody has it any more
+msgid "This version isn’t there any more."
+msgstr "此版本已不存在。"
+
+#. a change to an artifact was not saved, because somebody else changed it first
+msgid "This was changed in the meantime."
+msgstr "此内容在此期间已被更改。"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "直到我重新开启"
@@ -392,6 +497,31 @@ msgstr "正在上传头像"
 #. Account page, button that gives every organization the same name, words and picture (verb phrase)
 msgid "Use this in all my organizations"
 msgstr "在我的所有组织中使用"
+
+#. artifact side panel: opens the list of what the artifact was before (noun)
+#. Keys (artifact side panel): opens the list of what the artifact was before (noun)
+msgid "Version history"
+msgstr "版本历史"
+
+#. over the differences between two versions of an artifact, where there are none; {0} is the number of the later one
+msgid "Version {0} says the same as version {1}"
+msgstr "版本 {0} 与版本 {1} 内容相同"
+
+#. an artifact's version; {} is its number
+msgid "Version {}"
+msgstr "版本 {}"
+
+#. after an earlier version of an artifact was brought back; {} is its number
+msgid "Version {} restored"
+msgstr "版本 {} 已恢复"
+
+#. a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
+msgid "Version {} was saved just now."
+msgstr "版本 {} 刚刚保存。"
+
+#. somebody changed the same words of a text as you, and nobody knows who; {} is the number of their version
+msgid "Version {} was saved while you were writing."
+msgstr "你编辑期间，版本 {} 已保存。"
 
 #. voice message: the name of the sound file that a teammate gets
 msgid "Voice message"
@@ -441,6 +571,22 @@ msgstr "你已不再属于此组织。"
 msgid "You don’t belong to {} any more."
 msgstr "你已不再属于 {}。"
 
+#. a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
+msgid "You saved version {} just now."
+msgstr "你刚刚保存了版本 {}。"
+
+#. you and you again, on another device, changed the same words of a text; {} is the number of the version saved there
+msgid "You saved version {} somewhere else while you were writing."
+msgstr "你编辑期间，在其他地方保存了版本 {}。"
+
+#. list of an artifact's versions, under the name of an agent of yours that made it
+msgid "Your agent"
+msgstr "你的智能体"
+
+#. after the person threw away what they had written in a text
+msgid "Your changes are dropped"
+msgstr "已放弃你的更改"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "你的头像、名称和组织"
@@ -463,6 +609,36 @@ msgstr "关闭"
 msgid "signed in {0} at {1}"
 msgstr "{0} {1} 登录"
 
+#. list of an artifact's versions, on the one that counts now (adjective)
+msgctxt "version"
+msgid "Current"
+msgstr "当前"
+
+#. button over an earlier version of an artifact: goes back to the one that counts (noun)
+msgctxt "version"
+msgid "Current version"
+msgstr "当前版本"
+
+#. beside a shared artifact's title: it was changed, and nobody knows by whom (participle)
+msgctxt "version"
+msgid "Edited"
+msgstr "已编辑"
+
+#. list of an artifact's versions: nobody wrote down who made it (adjective for a person)
+msgctxt "version"
+msgid "Unknown"
+msgstr "未知"
+
+#. list of an artifact's versions: the person at this computer made it
+msgctxt "version"
+msgid "You"
+msgstr "你"
+
+#. over the text that you wrote, beside the one that somebody else wrote at the same time
+msgctxt "version"
+msgid "Yours"
+msgstr "你的"
+
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
 msgid "{0} couldn’t bring {1} into the chat: {2}"
 msgstr "{0} 无法将 {1} 加入聊天：{2}"
@@ -483,9 +659,21 @@ msgstr "{0} 在 {1} 上运行。它会读取整个聊天，包括 {2} 之前写�
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
 msgstr "{0} 在 {1} 上运行。它会读取你和 {2} 从现在起写的内容。"
 
+#. a version could not be brought back or saved, because somebody else saved one first; {0} is a person or an agent, {1} the version's number
+msgid "{0} saved version {1} just now."
+msgstr "{0} 刚刚保存了版本 {1}。"
+
+#. somebody changed the same words of a text as you; {0} is a person or an agent, {1} the number of their version
+msgid "{0} saved version {1} while you were writing."
+msgstr "你编辑期间，{0} 保存了版本 {1}。"
+
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"
 msgstr "{0}，同事，{1}"
+
+#. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
+msgid "{0}, version {1}"
+msgstr "{0}，版本 {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"
@@ -519,6 +707,11 @@ msgstr "{} 管理运行它的电脑，可以看到它读取的内容。"
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
 
+#. over the text that somebody else wrote, beside your own; {} is a person or an agent
+msgid "{}’s"
+msgstr "{} 的"
+
+#. under an agent's name; {} is the person it works for
 #. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
 msgid "{}’s agent"
 msgstr "{} 的智能体"

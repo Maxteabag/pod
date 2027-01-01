@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{OrgKey, media_id};
 use clarp_core::tr;
-use clarp_engine::{Change, Hydration};
+use clarp_engine::{Change, Hydration, TextOf};
 use clarp_engine::people::PeopleChange;
 use slint::{ComponentHandle, SharedString};
 
@@ -25,6 +25,8 @@ type Then = fn(&App, &AppWindow, &str, &str);
 struct Wanted {
     org: OrgKey,
     id: String,
+    /// An older version than this is not what they asked for.
+    at_least: u64,
     then: Then,
     surface: SharedString,
     overlay: SharedString,
@@ -93,6 +95,16 @@ fn beside(app: &App, window: &AppWindow, _: &str, version: &str) {
     artifact_panel::open_item(app, window, version, version, None);
 }
 
+/// The same once version `at_least` of the artifact is here, or a later one.
+pub(crate) fn show_newest(app: &App, window: &AppWindow, card: &str, at_least: u64) {
+    want_from(app, window, card, at_least, beside);
+}
+
+/// Somebody waits for the artifact.
+pub(crate) fn awaits(org: &OrgKey, id: &str) -> bool {
+    WANTED.with_borrow(|wanted| wanted.as_ref().is_some_and(|wanted| wanted.org == *org && wanted.id == id))
+}
+
 /// Artifact `id` is on the Organization page. It is read again now and
 /// whenever it changes.
 pub(crate) fn look_at(app: &App, org: &OrgKey, id: &str) {
@@ -119,6 +131,10 @@ pub(crate) fn save_beside(url: &str) -> bool {
 }
 
 fn want(app: &App, window: &AppWindow, name: &str, then: Then) -> bool {
+    want_from(app, window, name, 0, then)
+}
+
+fn want_from(app: &App, window: &AppWindow, name: &str, at_least: u64, then: Then) -> bool {
     let Some((org, id)) = names::named(name) else { return false };
     // Something of an older version is opened from what shows it.
     if names::number(name).is_some() {
@@ -128,7 +144,7 @@ fn want(app: &App, window: &AppWindow, name: &str, then: Then) -> bool {
     follow_it(app, &org, &id);
     rows::put(app, &org, &id);
     let (surface, overlay) = (window.get_surface(), window.get_overlay());
-    WANTED.set(Some(Wanted { org, id, then, surface, overlay, pane: app.active_id(), chat: app.active_chat() }));
+    WANTED.set(Some(Wanted { org, id, at_least, then, surface, overlay, pane: app.active_id(), chat: app.active_chat() }));
     arrived(app, window);
     true
 }
@@ -259,20 +275,14 @@ fn still_there(app: &App, words: &Words) -> bool {
     people.conversation(&words.chat).is_some_and(|conversation| conversation.rows().iter().any(|message| message.id == words.row))
 }
 
-/// Says beside what is read that a newer version of it is there. The card of
-/// what plays says it there.
-fn say_newer(app: &App, window: &AppWindow) {
+/// Says beside what is read that a newer version of it is there, unless the
+/// person looks at what was before. The card of what plays says it there.
+pub(crate) fn say_newer(app: &App, window: &AppWindow) {
     let panel = window.global::<ArtifactPanelBridge>();
-    let newer = panel.get_open() && rows::is_older(app, &artifact_panel::current_id());
+    let older = || rows::is_older(app, &artifact_panel::current_id()) || artifact_panel::behind(app, window);
+    let newer = panel.get_open() && !artifact_panel::looks_back() && older();
     if panel.get_newer() != newer {
         panel.set_newer(newer);
-    }
-}
-
-/// The person asked for the newest version of what the side panel shows.
-pub(crate) fn show_newer(app: &App, window: &AppWindow) {
-    if let Some(card) = names::of_card(&artifact_panel::current_id()) {
-        want(app, window, &card, beside);
     }
 }
 
@@ -298,7 +308,7 @@ pub(crate) fn show_newer_here(app: &App, window: &AppWindow) -> bool {
     }
     let newer = window.global::<ArtifactPanelBridge>().get_newer();
     if newer {
-        show_newer(app, window);
+        artifact_panel::show_newer(app, window);
     }
     newer
 }
@@ -311,9 +321,10 @@ fn arrived(app: &App, window: &AppWindow) {
     let card = name(&wanted.org, &wanted.id);
     let read = app.engine.borrow().artifact_hydration(&card);
     let closed = app.people.borrow().artifact_closed(&wanted.org, &wanted.id);
+    let late = wanted.at_least > 0 && app.engine.borrow().artifact_row(&card).and_then(|row| row["revision"].as_u64()) < Some(wanted.at_least);
     let problem = match read {
         _ if closed => gone(),
-        Hydration::Ready => {
+        Hydration::Ready if !late => {
             let version = rows::pin(app, &card);
             HANDED.set(Some((wanted.org, wanted.id)));
             (wanted.then)(app, window, &card, &version);
@@ -340,6 +351,9 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     let read = its(&artifact_panel::current_id());
     let played = its(&playback::playing_session());
     let place = artifact_panel::kept_scope(&app.engine.borrow(), &name(org, id));
+    if let Some(text) = text(app, org, id) {
+        app.engine.borrow_mut().keep_unsaved_text(&text, None);
+    }
     for name in &names::all(org, id) {
         form_server::forget(name);
         publications_view::forget(name);
@@ -359,6 +373,12 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     if member && (read || played) {
         app.engine.borrow_mut().report_error(&gone());
     }
+}
+
+/// Where this computer keeps what the person wrote in a shared text and has
+/// not saved. None when nobody is signed in there.
+pub(crate) fn text(app: &App, org: &OrgKey, id: &str) -> Option<TextOf> {
+    app.people.borrow().organization(org).map(|organization| TextOf::shared(org, organization.me(), id))
 }
 
 pub(crate) fn gone() -> String {

@@ -302,7 +302,7 @@ pub(super) struct DisplayedCopy {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CopySource {
     Local,
-    // Includes a version chosen from history as well as an unsaved draft.
+    // What the person wrote, saved or not.
     EditedReport,
     LiveReport,
 }
@@ -482,7 +482,7 @@ pub fn open_external(app: &App, window: &AppWindow) {
         ..Default::default()
     };
     let action = if source == CopySource::EditedReport {
-        // An edit or historical selection never inherits a live URL or file.
+        // What the person wrote never inherits a live URL or file.
         ExternalOpenAction::MaterializeAndOpen
     } else {
         let engine = app.engine.borrow();

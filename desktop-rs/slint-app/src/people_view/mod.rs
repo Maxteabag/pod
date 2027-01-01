@@ -6,7 +6,7 @@ pub(crate) mod find;
 mod invite;
 pub(crate) mod list;
 pub(crate) mod menu;
-mod names;
+pub(crate) mod names;
 mod notify;
 pub(crate) mod person;
 mod pictures;
@@ -98,6 +98,7 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
     things::follow(app, window, changes);
+    crate::artifact_panel::history_changed();
     crate::publications_view::people_changed(app, window);
     crate::artifact_panel::sync_chat_artifacts_if_open(app, window);
     org_view::people_changed(app, window, changes);

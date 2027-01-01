@@ -203,6 +203,8 @@ pub fn project_artifact_detail(
     }
     let card = project_card(artifact, opens_in_browser, false);
     let mut from_html = false;
+    // What was written, where the viewer adds to it.
+    let mut written = None;
     let (summary, body) = match text(artifact, "type").as_str() {
         "plan" => {
             let plan = artifact.get("plan").filter(|p| p.is_object())?;
@@ -259,6 +261,8 @@ pub fn project_artifact_detail(
             let mut markdown = if from_html {
                 crate::updates::html_markdown(&body)
             } else {
+                let raw = clarp_core::json::string(&report, "rawSource");
+                written = Some(if raw.is_empty() { body.clone() } else { raw });
                 body
             };
             let sources = https_sources(artifact);
@@ -409,7 +413,7 @@ pub fn project_artifact_detail(
         }
         _ => return None,
     };
-    Some(Object::from_iter([
+    let mut detail = Object::from_iter([
         ("artifact_id".into(), id.into()),
         ("title".into(), card.title.into()),
         ("summary".into(), summary.into()),
@@ -418,5 +422,9 @@ pub fn project_artifact_detail(
         ("converted".into(), true.into()),
         ("kind".into(), card.label.into()),
         ("body".into(), body.into()),
-    ]))
+    ]);
+    if let Some(written) = written {
+        detail.insert("rawSource".into(), written.into());
+    }
+    Some(detail)
 }

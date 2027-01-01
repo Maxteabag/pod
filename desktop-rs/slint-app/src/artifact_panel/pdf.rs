@@ -336,7 +336,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     bridge.set_editable(false);
     bridge.set_dirty(false);
     bridge.set_edit_text(SharedString::new());
-    clear_canvas_versions(&bridge);
+    super::canvas::clear_canvas();
     bridge.set_kind(match kind {
         Kind::Pdf => "PDF".into(),
         Kind::Image => clarp_presenter::artifacts::card_label("image").into(),

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use clarp_core::artifact_summary::complete;
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{OrgArtifactSummary, OrgKey, artifact_row, artifact_scope, text_in};
+use clarp_core::text::report_for_artifact;
 use serde_json::{Value, json};
 
 fn artifact(kind: &str, content_type: &str, payload: Value) -> OrgArtifactSummary {
@@ -132,7 +133,9 @@ fn a_text_is_not_mistaken_for_what_its_fields_say_in_words() {
 }
 
 /// A text can have a file beside it: something that this app has no viewer
-/// for, or a plan that somebody described in words. The file is below them.
+/// for, or a plan that somebody described in words. The file is below them
+/// where they are read. Whoever changes the text changes what was written, and
+/// nobody wrote that link.
 #[test]
 fn the_file_beside_a_text_is_below_it() {
     let shown = |kind: &str, content_type: &str, payload: Value| {
@@ -141,9 +144,12 @@ fn the_file_beside_a_text_is_below_it() {
         let row = row(&it, "In words\n");
         assert_eq!(row["type"], "document", "{kind}");
         assert!(row.get("url").is_none(), "its viewer shows a text");
-        (row["content"].as_str().unwrap().to_owned(), row["beside"].clone())
+        assert_eq!(row["content"], "In words\n", "{kind}");
+        let read = report_for_artifact(std::slice::from_ref(&row), "shared:4", "").unwrap();
+        assert_eq!(read["rawSource"], "In words\n", "{kind}");
+        (read["body"].as_str().unwrap().to_owned(), (row["beside"]["url"].clone(), row["beside"]["file_name"].clone()))
     };
-    let beside = |name: &str| json!({"url": "/v1/media/med_1", "file_name": name});
+    let beside = |name: &str| (json!("/v1/media/med_1"), json!(name));
     let link = |name: &str| format!("In words\n\n[{name}](/v1/media/med_1)");
     assert_eq!(shown("hologram", "application/x-hologram", json!({})), (link("Lake survey"), beside("Lake survey")));
     assert_eq!(shown("hologram", "application/pdf", json!({})), (link("Lake survey.pdf"), beside("Lake survey.pdf")));
@@ -156,6 +162,13 @@ fn the_file_beside_a_text_is_below_it() {
     assert_eq!(shown("document", "text/markdown", json!({"mime_type": "image/png"})), (picture, beside("Lake survey.png")));
     let drawing = shown("hologram", "image/svg+xml", json!({})).0;
     assert_eq!(drawing, link("Lake survey.svg"), "one made of shapes can name files of its own");
+    // A text that shows the file itself has it once.
+    let mut album = artifact("document", "text/markdown", json!({"mime_type": "image/png"}));
+    album.media_id = Some("med_1".into());
+    let album = row(&album, "The lake: ![](/v1/media/med_1)");
+    let read = report_for_artifact(std::slice::from_ref(&album), "shared:4", "").unwrap();
+    assert_eq!((&read["body"], read.get("rawSource")), (&album["content"], None));
+    assert_eq!(album["beside"]["url"], "/v1/media/med_1", "it can be saved all the same");
 }
 
 /// The file that a long text lies in is not another one, and a page has no
@@ -349,4 +362,11 @@ fn a_long_text_is_read_from_its_file() {
     let mut picture = artifact("file", "image/png", json!({}));
     picture.media_id = Some("med_picture".into());
     assert_eq!(text_in(&picture, ""), None, "a file is itself");
+    // It is too long to be sent once it was changed, so whoever reads it is
+    // not asked to.
+    assert!(artifact_row("shared:4", &plan, Some("# Plan")).get("text_file").is_none());
+    plan.text_file = plan.media_id.take();
+    let row = artifact_row("shared:4", &plan, Some("# Plan"));
+    assert_eq!((&row["content"], &row["text_file"]), (&json!("# Plan"), &json!(true)));
+    assert!(row.get("beside").is_none());
 }

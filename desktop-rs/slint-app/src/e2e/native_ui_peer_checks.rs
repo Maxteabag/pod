@@ -591,8 +591,8 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    panel.get_version_count() == 1,
-                    "the primary has one local version",
+                    !panel.get_has_history() && panel.get_version_label().is_empty(),
+                    "nobody can say whose history an ID of two computers has",
                 );
                 panel.invoke_close();
                 window
@@ -608,12 +608,14 @@ pub(super) fn run(out: String) {
                 if !panel.get_open() || !panel.get_copy_text().contains("東京 notes") {
                     return false;
                 }
-                panel.invoke_select_version(0);
+                panel.invoke_toggle_history();
+                panel.invoke_show_version(1);
                 check(
-                    panel.get_version_count() == 1
+                    !panel.get_history_open()
+                        && panel.get_version_number() == 0
                         && panel.get_copy_text().contains("東京 notes")
                         && !panel.get_copy_text().contains("Primary text"),
-                    "the peer's earliest version and diff exclude the primary history",
+                    "the peer's document stays what it is",
                 );
                 panel.invoke_show_list();
                 check(

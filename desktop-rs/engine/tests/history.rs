@@ -194,6 +194,25 @@ fn one_version_at_a_time_is_looked_at() {
 }
 
 /// The differences with what is shown need another version beside it.
+/// The person signed in again, so there is another way to ask for the same.
+#[test]
+fn what_was_read_stays_when_it_is_asked_for_another_way() {
+    let (before, now) = (Kept::of("plan", 3), Kept::of("plan", 4));
+    let mut panel = opens(&before);
+    panel.looks_at(2, "second");
+    before.asked();
+    panel.history.through(now.clone());
+    assert_eq!((panel.numbers(), panel.shown().map(|shown| shown.number)), (vec![3, 2, 1], Some(2)));
+    panel.history.again();
+    panel.until("the newest", |open| !open.reading);
+    assert_eq!((panel.numbers(), now.asked()), (vec![4, 3, 2, 1], vec!["versions".to_owned()]));
+    assert!(before.asked().is_empty());
+    // Nothing is opened by it.
+    let mut closed = Panel::new();
+    closed.history.through(now.clone());
+    assert!(closed.history.versions().is_none() && now.asked().is_empty());
+}
+
 #[test]
 fn another_version_is_read_beside_the_one_that_is_looked_at() {
     let kept = Kept::of("plan", 4);

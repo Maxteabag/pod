@@ -261,6 +261,9 @@ pub struct OrgArtifactSummary {
     pub created_at: i64,
     /// A file kept beside the text, or instead of it.
     pub media_id: Option<String>,
+    /// The file that the text was read from, which was too long to be sent as
+    /// one. None before it was read.
+    pub text_file: Option<String>,
     /// Counts from 1. 0 comes from a server whose artifacts never change.
     pub revision: u64,
     pub updated_at: i64,

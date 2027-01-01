@@ -9,7 +9,6 @@ import { ToolGroup, AuxTabPill } from "pills.slint";
 // while they are open. Terminal stays: a shell can be opened from it.
 export component ArtifactPanelAuxTabs inherits Rectangle {
     in-out property <bool> export-menu-open;
-    in-out property <bool> version-menu-open;
     vertical-stretch: 0;
     background: Glass.layer;
     backdrop-blur: Glass.blur;
@@ -48,7 +47,6 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
                 key-id: "aux-tab-canvas";
                 clicked => {
                     root.export-menu-open = false;
-                    root.version-menu-open = false;
                     ArtifactPanelBridge.aux-tab = "canvas";
                     ArtifactPanelBridge.aux-tab-changed("canvas");
                 }
@@ -67,7 +65,6 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
                 key-id: "aux-tab-diffs";
                 clicked => {
                     root.export-menu-open = false;
-                    root.version-menu-open = false;
                     ArtifactPanelBridge.aux-tab = "diffs";
                     ArtifactPanelBridge.aux-tab-changed("diffs");
                 }
@@ -86,7 +83,6 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
                 key-id: "aux-tab-jobs";
                 clicked => {
                     root.export-menu-open = false;
-                    root.version-menu-open = false;
                     ArtifactPanelBridge.aux-tab = "jobs";
                     ArtifactPanelBridge.aux-tab-changed("jobs");
                 }
@@ -105,7 +101,6 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
                 key-id: "aux-tab-terminal";
                 clicked => {
                     root.export-menu-open = false;
-                    root.version-menu-open = false;
                     ArtifactPanelBridge.aux-tab = "terminal";
                     ArtifactPanelBridge.aux-tab-changed("terminal");
                 }
@@ -149,7 +144,6 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             label: @tr("Close");
             clicked => {
                 root.export-menu-open = false;
-                root.version-menu-open = false;
                 ArtifactPanelBridge.close();
             }
         }

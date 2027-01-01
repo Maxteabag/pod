@@ -389,7 +389,7 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         {
             return false;
         }
-        if canvas && window.get_artifact_panel_focused() &&
+        if canvas && window.get_artifact_panel_focused() && !panel.get_history_open() &&
             matches!(chord.as_str(), "Tab" | "Shift+Tab" | "Up" | "Down" | "Home" | "End" | "PageUp" | "PageDown") {
             return false;
         }
@@ -403,7 +403,8 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         return false;
     }
     let state = context(&app, &window);
-    let reader_key = chord == "Ctrl+F" || (chord == "Escape" && panel.get_reader_active());
+    let writing_key = panel.get_editing() && matches!(keymap::local_action("artifact-viewer", &chord), Some("escape" | "viewer-save"));
+    let reader_key = chord == "Ctrl+F" || (chord == "Escape" && panel.get_reader_active()) || writing_key;
     // Clicking the source can focus its input without activating its pane.
     // Let the actual input win over a stale pane or chat focus notification.
     // In Edit the panel passes Ctrl+F through to that input.

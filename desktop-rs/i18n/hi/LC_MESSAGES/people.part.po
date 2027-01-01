@@ -90,9 +90,25 @@ msgstr "पुराने मैसेज के बिना जारी र�
 msgid "Decline"
 msgstr "अस्वीकार करें"
 
+#. Keys (artifact side panel): begins to write in the text (verb)
+msgid "Edit text"
+msgstr "टेक्स्ट में बदलाव करें"
+
+#. beside a shared artifact's title: the person at this computer changed it last
+msgid "Edited by you"
+msgstr "आपने बदलाव किया"
+
+#. beside a shared artifact's title; {} is the person or agent that changed it last
+msgid "Edited by {}"
+msgstr "{} ने बदलाव किया"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "8 घंटे के लिए"
+
+#. over the differences between two versions of an artifact; both are numbers
+msgid "From version {0} to version {1}"
+msgstr "वर्शन {0} से वर्शन {1} तक"
 
 #. sharing an artifact, external guests of the organization were to be allowed to change it
 msgid "Guests can read this, but they can’t change it."
@@ -119,6 +135,10 @@ msgstr "साथियों को लिखने और उनके सा�
 msgid "Join an organization…"
 msgstr "किसी संगठन में शामिल हों…"
 
+#. button when two people changed the same words at once: saves your text over theirs (verb phrase)
+msgid "Keep mine"
+msgstr "मेरा रखें"
+
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
 msgstr "छोड़ें"
@@ -131,9 +151,25 @@ msgstr "छोड़ें…"
 msgid "Let agents answer again"
 msgstr "एजेंट को फिर से जवाब देने दें"
 
+#. button when somebody else saved a version first: shows theirs (verb phrase)
+msgid "Look first"
+msgstr "पहले देखें"
+
 #. New chat dialog, while colleagues are being looked up
 msgid "Looking for people…"
 msgstr "लोगों को खोजा जा रहा है…"
+
+#. your change was saved together with somebody else's, and nobody knows whose
+msgid "Merged with newer changes"
+msgstr "नए बदलावों के साथ मिलाया गया"
+
+#. your change was saved together with one that you made elsewhere at the same time
+msgid "Merged with your changes from another place"
+msgstr "किसी दूसरी जगह से किए गए आपके बदलावों के साथ मिलाया गया"
+
+#. your change was saved together with somebody else's; {} is a person or an agent
+msgid "Merged with {}’s changes"
+msgstr "{} के बदलावों के साथ मिलाया गया"
 
 #. chat list, a teammate's row: the person's last message was refused and waits for them to decide
 msgid "Message not sent"
@@ -156,6 +192,10 @@ msgstr "सिर्फ़ नए मैसेज"
 msgid "New version"
 msgstr "नया वर्शन"
 
+#. artifact side panel, arrow beside the version that is read: the one after it (noun)
+msgid "Newer version"
+msgstr "इससे नया वर्शन"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "कोई एजेंट या व्यक्ति मेल नहीं खाता"
@@ -174,6 +214,14 @@ msgid ""
 msgstr ""
 "आपका कोई दूसरा डिवाइस आपके पुराने डायरेक्ट मैसेज नहीं खोल सकता। अगर आप फिर से साइन इन करते हैं, तो आप उनके बिना शुरू करेंगे।"
 
+#. over the differences between a text and what the person wrote in it: it is not saved yet
+msgid "Not saved"
+msgstr "सेव नहीं हुआ"
+
+#. over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
+msgid "Not saved, compared with version {}"
+msgstr "सेव नहीं हुआ, वर्शन {} की तुलना में"
+
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
 msgstr "आपके साथ शेयर नहीं है"
@@ -182,9 +230,17 @@ msgstr "आपके साथ शेयर नहीं है"
 msgid "Nothing of this kind in this chat"
 msgstr "इस चैट में इस तरह का कुछ नहीं है"
 
+#. over the differences between a text and what the person wrote in it, where there are none
+msgid "Nothing was changed"
+msgstr "कुछ नहीं बदला गया"
+
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
 msgstr "अभी कुछ नहीं है।"
+
+#. artifact side panel, arrow beside the version that is read: the one before it (noun)
+msgid "Older version"
+msgstr "पुराना वर्शन"
 
 #. folder card, note: the folder is on the computer of whoever shared it
 msgid "On another computer"
@@ -203,6 +259,10 @@ msgid ""
 "Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
 msgstr ""
 "Pod में इसे सिर्फ़ आप दोनों और आपके आमंत्रित एजेंट पढ़ सकते हैं। आपका संगठन इसे स्टोर करता है। एडमिन देख सकते हैं कि आप बात करते हैं, लेकिन यह नहीं कि क्या कहते हैं।"
+
+#. list of a shared artifact's versions: one that the others were never given
+msgid "Only you can see this version"
+msgstr "यह वर्शन सिर्फ़ आप देख सकते हैं"
 
 #. command palette, the line under the command “Profile” of a colleague saying what it does
 msgid "Opens the profile of the person this chat is with."
@@ -248,6 +308,26 @@ msgstr "सिर्फ़ नए मैसेज पढ़ता है।"
 msgid "Removed"
 msgstr "हटा दिया गया"
 
+#. button when somebody else saved a version first: brings the older one back all the same (verb phrase)
+msgid "Restore anyway"
+msgstr "फिर भी वापस लाएं"
+
+#. Keys (artifact side panel): makes the earlier version that is read the one that counts again (verb)
+msgid "Restore version"
+msgstr "वर्शन वापस लाएं"
+
+#. list of an artifact's versions: where one came from; {} is a version's number
+msgid "Restored from version {}"
+msgstr "वर्शन {} से वापस लाया गया"
+
+#. Keys (artifact side panel): keeps what was written as a new version (verb)
+msgid "Save version"
+msgstr "वर्शन सेव करें"
+
+#. a change to an artifact was saved; {} is the number of the new version
+msgid "Saved as version {}"
+msgstr "वर्शन {} के रूप में सेव किया गया"
+
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "{} में सेव हो गया।"
@@ -257,6 +337,7 @@ msgid "Saving in {}…"
 msgstr "{} में सेव हो रहा है…"
 
 #. Account page, button while your name and words about yourself are being saved
+#. Account page, beside the Save button while name and bio are sent
 msgid "Saving…"
 msgstr "सेव हो रहा है…"
 
@@ -271,6 +352,10 @@ msgstr "फिर से भेजें"
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
 msgstr "इस चैट में शेयर किया गया"
+
+#. Keys (artifact side panel): shows what changed between two versions of a text (verb)
+msgid "Show changes"
+msgstr "बदलाव दिखाएँ"
 
 #. New chat dialog, under the list: shows more colleagues that match (an action)
 msgid "Show more people"
@@ -304,6 +389,10 @@ msgstr "आपके चुने हुए लोगों में से क
 msgid "Stop agents here"
 msgstr "यहाँ एजेंट रोकें"
 
+#. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
+msgid "Take theirs"
+msgstr "दूसरे का लें"
+
 #. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
 #. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
 msgid "Team"
@@ -316,6 +405,10 @@ msgstr "टीम सदस्य, {}"
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "एजेंट का कंप्यूटर इस संगठन से कनेक्ट नहीं है।"
+
+#. a version was to be brought back that is no different from the newest one
+msgid "The newest version says the same already."
+msgstr "सबसे नए वर्शन में पहले से यही है।"
 
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
@@ -355,6 +448,10 @@ msgstr "यह कोई पेज नहीं है।"
 msgid "This isn’t shared with you any more."
 msgstr "यह अब आपके साथ शेयर नहीं है।"
 
+#. an artifact whose versions were asked for was deleted
+msgid "This isn’t there any more."
+msgstr "यह अब मौजूद नहीं है।"
+
 #. a teammate's chat, a message could not be sent because the person has left
 msgid "This person has left the organization."
 msgstr "इस व्यक्ति ने संगठन छोड़ दिया है।"
@@ -381,6 +478,14 @@ msgstr "इससे {} इस कंप्यूटर से हट जाए�
 msgid "This version isn’t kept any more."
 msgstr "यह वर्शन अब नहीं रखा गया है।"
 
+#. an earlier version of an artifact can't be shown: nobody has it any more
+msgid "This version isn’t there any more."
+msgstr "यह वर्शन अब मौजूद नहीं है।"
+
+#. a change to an artifact was not saved, because somebody else changed it first
+msgid "This was changed in the meantime."
+msgstr "इस बीच इसमें बदलाव हो गया।"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "जब तक मैं चालू न करूँ"
@@ -400,6 +505,31 @@ msgstr "तस्वीर अपलोड हो रही है"
 #. Account page, button that gives every organization the same name, words and picture (verb phrase)
 msgid "Use this in all my organizations"
 msgstr "इसे मेरे सभी संगठनों में इस्तेमाल करें"
+
+#. artifact side panel: opens the list of what the artifact was before (noun)
+#. Keys (artifact side panel): opens the list of what the artifact was before (noun)
+msgid "Version history"
+msgstr "वर्शन का इतिहास"
+
+#. over the differences between two versions of an artifact, where there are none; {0} is the number of the later one
+msgid "Version {0} says the same as version {1}"
+msgstr "वर्शन {0} में वही है जो वर्शन {1} में है"
+
+#. an artifact's version; {} is its number
+msgid "Version {}"
+msgstr "वर्शन {}"
+
+#. after an earlier version of an artifact was brought back; {} is its number
+msgid "Version {} restored"
+msgstr "वर्शन {} वापस लाया गया"
+
+#. a version could not be brought back or saved, because somebody saved one first and nobody knows who; {} is its number
+msgid "Version {} was saved just now."
+msgstr "वर्शन {} अभी-अभी सेव हुआ।"
+
+#. somebody changed the same words of a text as you, and nobody knows who; {} is the number of their version
+msgid "Version {} was saved while you were writing."
+msgstr "आपके लिखते समय वर्शन {} सेव हुआ।"
 
 #. voice message: the name of the sound file that a teammate gets
 msgid "Voice message"
@@ -449,6 +579,22 @@ msgstr "आप अब इस संगठन का हिस्सा नही
 msgid "You don’t belong to {} any more."
 msgstr "आप अब {} का हिस्सा नहीं हैं।"
 
+#. a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
+msgid "You saved version {} just now."
+msgstr "आपने अभी-अभी वर्शन {} सेव किया।"
+
+#. you and you again, on another device, changed the same words of a text; {} is the number of the version saved there
+msgid "You saved version {} somewhere else while you were writing."
+msgstr "आपके लिखते समय आपने किसी दूसरी जगह वर्शन {} सेव किया।"
+
+#. list of an artifact's versions, under the name of an agent of yours that made it
+msgid "Your agent"
+msgstr "आपका एजेंट"
+
+#. after the person threw away what they had written in a text
+msgid "Your changes are dropped"
+msgstr "आपके बदलाव हटा दिए गए"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "आपकी तस्वीर, नाम और संगठन"
@@ -471,6 +617,36 @@ msgstr "बंद"
 msgid "signed in {0} at {1}"
 msgstr "{0} को {1} पर साइन इन हुआ"
 
+#. list of an artifact's versions, on the one that counts now (adjective)
+msgctxt "version"
+msgid "Current"
+msgstr "मौजूदा"
+
+#. button over an earlier version of an artifact: goes back to the one that counts (noun)
+msgctxt "version"
+msgid "Current version"
+msgstr "मौजूदा वर्शन"
+
+#. beside a shared artifact's title: it was changed, and nobody knows by whom (participle)
+msgctxt "version"
+msgid "Edited"
+msgstr "बदला गया"
+
+#. list of an artifact's versions: nobody wrote down who made it (adjective for a person)
+msgctxt "version"
+msgid "Unknown"
+msgstr "अज्ञात"
+
+#. list of an artifact's versions: the person at this computer made it
+msgctxt "version"
+msgid "You"
+msgstr "आप"
+
+#. over the text that you wrote, beside the one that somebody else wrote at the same time
+msgctxt "version"
+msgid "Yours"
+msgstr "आपका"
+
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
 msgid "{0} couldn’t bring {1} into the chat: {2}"
 msgstr "{0}, {1} को चैट में नहीं ला सका: {2}"
@@ -492,9 +668,21 @@ msgstr "{0} {1} पर चलता है। यह पूरी चैट प�
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
 msgstr "{0} {1} पर चलता है। अब से आप और {2} जो भी लिखेंगे, यह उसे पढ़ेगा।"
 
+#. a version could not be brought back or saved, because somebody else saved one first; {0} is a person or an agent, {1} the version's number
+msgid "{0} saved version {1} just now."
+msgstr "{0} ने अभी-अभी वर्शन {1} सेव किया।"
+
+#. somebody changed the same words of a text as you; {0} is a person or an agent, {1} the number of their version
+msgid "{0} saved version {1} while you were writing."
+msgstr "आपके लिखते समय {0} ने वर्शन {1} सेव किया।"
+
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"
 msgstr "{0}, टीम सदस्य, {1}"
+
+#. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
+msgid "{0}, version {1}"
+msgstr "{0}, वर्शन {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"
@@ -529,6 +717,11 @@ msgstr "{} उसका कंप्यूटर चलाता है और �
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} वह कंप्यूटर चलाता है और देख सकता है कि एजेंट क्या पढ़ता है।"
 
+#. over the text that somebody else wrote, beside your own; {} is a person or an agent
+msgid "{}’s"
+msgstr "{} का"
+
+#. under an agent's name; {} is the person it works for
 #. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
 msgid "{}’s agent"
 msgstr "{} का एजेंट"

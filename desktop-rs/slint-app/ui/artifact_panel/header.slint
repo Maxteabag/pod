@@ -10,6 +10,7 @@ import { ToolGroup, TabPill, CanvasActionPill, PanelMenuRow } from "pills.slint"
 import { OrgBridge } from "../org/models.slint";
 import { OrgTag } from "../org/switcher.slint";
 import { NewVersion } from "../artifacts/bodies.slint";
+import { EditedBy } from "history.slint";
 
 // Wrap, search and copy move together. The title and the two menu
 // actions remain on the first line even in a narrow code preview.
@@ -68,7 +69,6 @@ component CanvasUtilities inherits HorizontalLayout {
 // Canvas Sub-Header (visible on Canvas tab)
 export component ArtifactPanelCanvasHeader inherits Rectangle {
     in-out property <bool> export-menu-open;
-    in-out property <bool> version-menu-open;
     in property <bool> show-source-view;
     in property <bool> show-tabs;
     in property <bool> show-toolbar;
@@ -87,7 +87,6 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     property <bool> copies-above: ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report";
     function close-menus() {
         root.export-menu-open = false;
-        root.version-menu-open = false;
     }
     function open-original() {
         root.close-menus();
@@ -164,6 +163,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 key-id: "artifact-panel-newer";
                 show => { ArtifactPanelBridge.show-newer(); }
             }
+            // Not beside "New version", which is about the same.
+            if !root.compact-actions && !ArtifactPanelBridge.newer && ArtifactPanelBridge.version-edited != "": EditedBy {
+                limit: root.width * 0.3;
+            }
             // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
             if !root.compact-actions && ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
                 y: (parent.height - self.height) / 2;
@@ -217,10 +220,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 // i18n: artifact side panel header, open overflow menu with zoom, export, and tools
                 label: @tr("More actions");
                 on: root.export-menu-open;
-                clicked => {
-                    root.version-menu-open = false;
-                    root.export-menu-open = !root.export-menu-open;
-                }
+                clicked => { root.export-menu-open = !root.export-menu-open; }
             }
         }
 
@@ -311,7 +311,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
                 PanelMenuRow {
                     room: options.width;
-                    offered: ArtifactPanelBridge.editable;
+                    // No agent of the person's answers for what somebody shares.
+                    offered: ArtifactPanelBridge.editable && !ArtifactPanelBridge.from-organization;
                     icon: @image-url("../icons/edit.svg");
                     // i18n: artifact menu, switch that opens the bar for asking the agent to change this artifact (verb)
                     label: @tr("Revise");
@@ -333,6 +334,19 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     clicked => {
                         ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
                         root.export-menu-open = false;
+                    }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.has-history;
+                    icon: @image-url("../icons/history.svg");
+                    // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+                    label: @tr("Version history");
+                    on: ArtifactPanelBridge.history-open;
+                    key-id: "artifact-panel-history-toggle";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.toggle-history();
                     }
                 }
                 PanelMenuRow {
@@ -397,6 +411,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
                 PanelMenuRow {
                     room: options.width;
+                    offered: !ArtifactPanelBridge.from-organization;
                     icon: @image-url("../icons/rail-sound.svg");
                     // i18n: artifact menu, ask the agent for a spoken overview of this artifact
                     label: @tr("Create audio overview");
@@ -447,7 +462,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
         // In a narrow split More temporarily occupies the toolbar space.
         // The editor and its footer remain usable while choosing an action.
         if root.show-toolbar && !(root.export-menu-open && root.compact-actions)
-                && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): tools := Rectangle {
+                && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-label != ""): tools := Rectangle {
             width: Math.max(0px, root.width - 2 * Look.panel-inset);
             property <length> line: Math.max(tabs.natural-height, edit.natural-height,
                 draft.natural-height, version.natural-height, pager.natural-height);
@@ -487,7 +502,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 ArtifactPanelBridge.tab-changed("source");
                             }
                         }
-                        if !ArtifactPanelBridge.read-only || ArtifactPanelBridge.version-count > 1: TabPill {
+                        if ArtifactPanelBridge.dirty || ArtifactPanelBridge.version-older || ArtifactPanelBridge.tab == "diff": TabPill {
                             target-bounds <=> tab-pill.target-bounds;
                             accessible-id: "artifact-tab-diff";
                             // i18n: artifact side panel, version diff tab
@@ -529,7 +544,16 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         border-radius: Design.chip;
                         background: Palette.warning;
                     }
-                    CanvasActionPill {
+                    Text {
+                        // i18n: over the differences between a text and what the person wrote in it: it is not saved yet
+                        text: @tr("Not saved");
+                        color: Palette.muted;
+                        font-family: Palette.chrome-family;
+                        font-size: ChromeText.note;
+                        vertical-alignment: center;
+                    }
+                    // In a clash the line over the two texts asks which of them stays.
+                    if ArtifactPanelBridge.can-save-edit && ArtifactPanelBridge.edit-text != "" && !ArtifactPanelBridge.version-clash: CanvasActionPill {
                         y: (parent.height - self.height) / 2;
                         // i18n: living canvas save edits button
                         label: @tr("Save");
@@ -537,7 +561,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         key-id: "artifact-panel-save-edit";
                         clicked => { ArtifactPanelBridge.save-edit(); }
                     }
-                    CanvasActionPill {
+                    if !ArtifactPanelBridge.version-clash: CanvasActionPill {
                         y: (parent.height - self.height) / 2;
                         // i18n: living canvas revert unsaved edits button
                         label: @tr("Revert");
@@ -553,8 +577,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 at-end: true;
                 reserve: pager.natural > 0px && self.natural + Space.small + pager.natural <= tools.width
                     ? Space.small + pager.natural : 0px;
-                // Version stepper (shown when multiple versions exist or editing)
-                if ArtifactPanelBridge.version-count > 1 || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.version-count > 0): Rectangle {
+                // Which version is read, and the way to the ones around it.
+                if ArtifactPanelBridge.version-label != "": Rectangle {
                     height: Math.max(Grid.u13, ver-content.preferred-height + 2 * Space.pin + Space.small);
                     width: ver-row.preferred-width;
                     border-radius: Design.chip;
@@ -563,14 +587,25 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         padding-left: Space.pin;
                         padding-right: Space.pin;
                         spacing: Space.pin;
-                        if ArtifactPanelBridge.version-count > 1: Rectangle {
+                        if ArtifactPanelBridge.version-older || ArtifactPanelBridge.version-newer: Rectangle {
                             width: Grid.u10;
                             height: parent.height - 2 * Space.pin;
                             y: Space.pin;
                             border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vprev-touch.has-hover ? Palette.hover : transparent;
-                            Image { source: @image-url("../icons/chevron-left.svg"); width: ChromeText.label; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.chrome-text; accessible-role: none; }
-                            vprev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(-1); } }
+                            accessible-role: button;
+                            accessible-id: "artifact-panel-version-older";
+                            accessible-label: vprev-touch.tip;
+                            accessible-enabled: ArtifactPanelBridge.version-older;
+                            accessible-action-default => { ArtifactPanelBridge.step-version(-1); }
+                            Image { source: @image-url("../icons/chevron-left.svg"); width: ChromeText.label; height: self.width; y: (parent.height - self.height) / 2; colorize: ArtifactPanelBridge.version-older ? Palette.chrome-text : Palette.faint; accessible-role: none; }
+                            vprev-touch := TooltipArea {
+                                enabled: ArtifactPanelBridge.version-older;
+                                // i18n: artifact side panel, arrow beside the version that is read: the one before it (noun)
+                                tip: @tr("Older version");
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.step-version(-1); }
+                            }
                         }
                         Rectangle {
                             height: parent.height - 2 * Space.pin;
@@ -583,7 +618,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             accessible-label: ArtifactPanelBridge.version-label;
                             accessible-action-default => {
                                 root.export-menu-open = false;
-                                root.version-menu-open = !root.version-menu-open;
+                                ArtifactPanelBridge.toggle-history();
                             }
                             ver-content := HorizontalLayout {
                                 alignment: center;
@@ -598,29 +633,44 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                                 Image {
-                                    source: root.version-menu-open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
+                                    source: ArtifactPanelBridge.history-open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
                                     width: ChromeText.caption;
                                     height: ChromeText.caption;
                                     colorize: Palette.chrome-text;
                                     accessible-role: none;
                                 }
                             }
-                            vpick-touch := TouchArea {
+                            vpick-touch := TooltipArea {
+                                // i18n: artifact side panel: opens the list of what the artifact was before (noun)
+                                tip: @tr("Version history");
+                                shortcut-context: "artifact-viewer";
+                                shortcut-action: "viewer-history";
                                 mouse-cursor: pointer;
                                 clicked => {
                                     root.export-menu-open = false;
-                                    root.version-menu-open = !root.version-menu-open;
+                                    ArtifactPanelBridge.toggle-history();
                                 }
                             }
                         }
-                        if ArtifactPanelBridge.version-count > 1: Rectangle {
+                        if ArtifactPanelBridge.version-older || ArtifactPanelBridge.version-newer: Rectangle {
                             width: Grid.u10;
                             height: parent.height - 2 * Space.pin;
                             y: Space.pin;
                             border-radius: Look.inner-radius(Design.chip, parent.height, Space.pin);
                             background: vnext-touch.has-hover ? Palette.hover : transparent;
-                            Image { source: @image-url("../icons/chevron-right.svg"); width: ChromeText.label; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.chrome-text; accessible-role: none; }
-                            vnext-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(1); } }
+                            accessible-role: button;
+                            accessible-id: "artifact-panel-version-newer";
+                            accessible-label: vnext-touch.tip;
+                            accessible-enabled: ArtifactPanelBridge.version-newer;
+                            accessible-action-default => { ArtifactPanelBridge.step-version(1); }
+                            Image { source: @image-url("../icons/chevron-right.svg"); width: ChromeText.label; height: self.width; y: (parent.height - self.height) / 2; colorize: ArtifactPanelBridge.version-newer ? Palette.chrome-text : Palette.faint; accessible-role: none; }
+                            vnext-touch := TooltipArea {
+                                enabled: ArtifactPanelBridge.version-newer;
+                                // i18n: artifact side panel, arrow beside the version that is read: the one after it (noun)
+                                tip: @tr("Newer version");
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.step-version(1); }
+                            }
                         }
                     }
                 }
@@ -686,60 +736,6 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 mouse-cursor: pointer;
                                 clicked => { ArtifactPanelBridge.step-item(1); }
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Collapsible Version History picker strip
-        if root.version-menu-open && ArtifactPanelBridge.versions.length > 0: Rectangle {
-            border-radius: Design.chip;
-            background: Glass.inset;
-            border-width: Grid.pixel;
-            border-color: Palette.border;
-            height: ver-list-col.preferred-height;
-            ver-list-col := VerticalLayout {
-                padding: Space.small;
-                spacing: Space.tight;
-                for ver in ArtifactPanelBridge.versions: Rectangle {
-                    height: Grid.u13;
-                    border-radius: Design.chip;
-                    background: ver.active ? Palette.accent.with-alpha(0.16) : vrow-touch.has-hover ? Palette.hover : transparent;
-                    HorizontalLayout {
-                        padding-left: Space.normal;
-                        padding-right: Space.normal;
-                        spacing: Space.normal;
-                        Text {
-                            font-family: Palette.chrome-family;
-                            text: ver.label;
-                            color: ver.active ? Palette.accent : Palette.chrome-text;
-                            font-size: ChromeText.note;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            font-family: Palette.chrome-family;
-                            text: ver.summary;
-                            color: Palette.muted;
-                            font-size: ChromeText.note;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                        }
-                        if ver.stamp != "": Text {
-                            font-family: Palette.chrome-family;
-                            text: ver.stamp;
-                            color: Palette.faint;
-                            font-size: ChromeText.micro;
-                            vertical-alignment: center;
-                        }
-                    }
-                    vrow-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.select-version(ver.index);
                         }
                     }
                 }

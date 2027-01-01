@@ -357,6 +357,13 @@ fn open(window: &AppWindow, b: &ArtifactPanelBridge<'_>) {
     );
 }
 
+fn write(b: &ArtifactPanelBridge<'_>, tag: &str) {
+    b.invoke_toggle_edit();
+    b.set_edit_text(revision(tag).into());
+    b.invoke_edit_changed(b.get_edit_text());
+    b.invoke_toggle_edit();
+}
+
 fn pending(b: &ArtifactPanelBridge<'_>) {
     query(QUERY);
     headless::press(Key::Return);
@@ -641,77 +648,76 @@ pub(super) fn run(out: String) {
         jump("diff-shift-return", 2, 4, Action::ShiftReturn),
         jump("diff-queued-next", 0, 4, Action::PendingFirst),
         jump("diff-removed", 1, 4, Action::Return),
-        step("save displayed changes", |_, window, b| {
+        step("keep a draft of a block", |_, window, b| {
             check(
                 b.get_dirty() && b.get_export_text().as_str() == revision("draft"),
                 "searching a removal does not change the exported draft",
             );
             b.invoke_save_edit();
-            check(
-                retired(b) && !b.get_dirty() && b.get_active_version_index() == 1,
-                "save retires the draft comparison",
-            );
-            // A different draft produces exactly as many rows as the saved
-            // comparison. Reverting must still retire the previous snapshot.
-            b.invoke_toggle_edit();
-            b.set_edit_text(revision("other").into());
-            b.invoke_edit_changed(b.get_edit_text());
-            b.invoke_toggle_edit();
-            activate(window, "artifact-tab-diff");
-            open(window, b);
-            true
-        }),
-        step("dirty version and revert", |_, window, b| {
-            if !b.get_reader_typing() {
-                return false;
-            }
-            let count = b.get_version_diff_lines().row_count();
-            pending(b);
             b.invoke_step_version(-1);
             check(
                 b.get_dirty()
-                    && b.get_active_version_index() == 1
-                    && b.get_reader_active()
-                    && b.get_edit_text().as_str() == revision("other"),
-                "version stepping cannot discard edits",
-            );
-            b.invoke_revert_edit();
-            check(
-                retired(b)
-                    && !b.get_dirty()
                     && b.get_edit_text().as_str() == revision("draft")
-                    && count > 0
-                    && b.get_version_diff_lines().row_count() == count,
-                "revert retires a pending search even at the same row count",
+                    && element(window, "artifact-panel-save-edit").is_none(),
+                "nobody keeps versions of a block, so what is written there stays a draft",
+            );
+            window.invoke_focus_artifact_panel();
+            headless::press_with(&[Key::Control], "f");
+            true
+        }),
+        step("another draft during scan", |_, window, b| {
+            if !b.get_reader_typing() {
+                return false;
+            }
+            // A different draft gives exactly as many rows. The search of
+            // the one before must still end.
+            let count = b.get_version_diff_lines().row_count();
+            pending(b);
+            write(b, "other");
+            activate(window, "artifact-tab-diff");
+            check(
+                retired(b) && count > 0 && b.get_version_diff_lines().row_count() == count,
+                "a new draft retires a pending search even at the same row count",
             );
             open(window, b);
             true
         }),
-        jump("diff-after-revert", 3, 4, Action::PendingLast),
-        step("change version during scan", |_, _, b| {
+        jump("diff-other-draft", 3, 4, Action::PendingLast),
+        step("revert during scan", |_, _, b| {
             if !b.get_reader_typing() {
                 return false;
             }
             check(
                 b.get_reader_results()
                     .row_data(3)
-                    .is_some_and(|label| label.contains("draft 463")),
+                    .is_some_and(|label| label.contains("other 463")),
                 "the new comparison owns its own text and results",
             );
             pending(b);
-            b.invoke_step_version(-1);
-            true
-        }),
-        step("empty first diff", |_, window, b| {
-            b.invoke_reader_toggle();
+            b.invoke_revert_edit();
             check(
                 retired(b)
-                    && b.get_version_diff_lines().row_count() == 0
-                    && element(window, "artifact-reader-open").is_none()
-                    && b.get_edit_text().as_str() == revision("old"),
-                "v1 offers no empty diff search",
+                    && !b.get_dirty()
+                    && b.get_edit_text().as_str() == revision("old")
+                    && b.get_tab() != "diff"
+                    && b.get_version_diff_lines().row_count() == 0,
+                "without a draft there is nothing to compare",
             );
-            b.invoke_step_version(1);
+            true
+        }),
+        step("no empty diff", |_, window, b| {
+            check(
+                element(window, "artifact-tab-diff").is_none(),
+                "the text that nobody changed offers no differences",
+            );
+            write(b, "draft");
+            true
+        }),
+        step("compare again", |_, window, b| {
+            if element(window, "artifact-tab-diff").is_none() {
+                return false;
+            }
+            activate(window, "artifact-tab-diff");
             open(window, b);
             true
         }),

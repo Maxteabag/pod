@@ -359,9 +359,11 @@ pub fn open_filtered(app: &App, window: &AppWindow, filter: &str) {
     POLL.with(|p| *p.borrow_mut() = Some(timer));
 }
 
+/// Nothing changes under the hands of somebody who writes in it.
 pub(crate) fn refresh_mounted_report(app: &App, window: &AppWindow) {
     let id = current_report();
-    if *app.overlay.borrow() == "report" && crate::artifact_panel::can_refresh_report(window, &id) {
+    let writes = window.global::<crate::ArtifactPanelBridge>().get_editing();
+    if *app.overlay.borrow() == "report" && !writes && crate::artifact_panel::can_refresh_report(window, &id) {
         if crate::artifact_panel::report_owner_current(app, &id) {
             show_report(app, window);
         } else {
@@ -529,7 +531,7 @@ fn show_report(app: &App, window: &AppWindow) {
     let Some(target) = REPORT.with_borrow(Clone::clone) else { return };
     let id = target.id;
     let mounted = crate::artifact_panel::report_is_current(app, window, &id);
-    let (mut report, form) = {
+    let (mut report, form, filed) = {
         let engine = app.engine.borrow();
         let selected = engine.artifact_host_scope(&target.session)
             .filter(|scope| scope == &target.scope && engine.media_pairing_for(&target.session) == target.pairing)
@@ -571,18 +573,10 @@ fn show_report(app: &App, window: &AppWindow) {
         let report = crate::artifacts_view::html_report(row, &id)
             .or_else(|| crate::artifacts_view::report_detail(row, &id, hydration, origin))
             .unwrap_or_default();
-        (report, form)
+        (report, form, row["beside"]["link"].is_string())
     };
     let html_flag = json::boolean(&report, "isHtml");
-    let take_text = |v: Option<Value>| match v {
-        Some(Value::String(text)) => text,
-        other => json::js_string(other.as_ref()),
-    };
-    let body = take_text(report.remove("body"));
-    let raw_source = {
-        let raw = take_text(report.remove("rawSource"));
-        if raw.is_empty() { body.clone() } else { raw }
-    };
+    let (body, raw_source) = texts(&mut report);
     let is_svg = {
         let t = raw_source.trim_start();
         t.as_bytes().get(..4).is_some_and(|head| head.eq_ignore_ascii_case(b"<svg"))
@@ -668,6 +662,32 @@ fn show_report(app: &App, window: &AppWindow) {
         blocks_model,
         &mounted.displayed.raw_source,
     );
+    let displayed = &mounted.displayed;
+    if !html && !filed && displayed.body != displayed.raw_source {
+        // What is copied names its sources, which nobody wrote into the text.
+        // The link to a file of the organization leads nowhere elsewhere.
+        window.global::<crate::ArtifactPanelBridge>().set_copy_text(displayed.body.as_str().into());
+    }
+}
+
+/// What a report shows, and what was written for it.
+fn texts(report: &mut json::Object) -> (String, String) {
+    let mut take = |key: &str| match report.remove(key) {
+        Some(Value::String(text)) => text,
+        other => json::js_string(other.as_ref()),
+    };
+    let (body, raw) = (take("body"), take("rawSource"));
+    let raw = if raw.is_empty() { body.clone() } else { raw };
+    (body, raw)
+}
+
+/// The text of an artifact that is not on the panel, as its Source there
+/// would say it. `origin` is where its links lead to.
+pub(crate) fn source_of(row: &Value, origin: &str) -> String {
+    let id = row["artifact_id"].as_str().unwrap_or_default();
+    let report = crate::artifacts_view::html_report(row, id)
+        .or_else(|| crate::artifacts_view::report_detail(row, id, clarp_engine::Hydration::Ready, origin));
+    texts(&mut report.unwrap_or_default()).1
 }
 
 fn show_pending_report(
@@ -734,5 +754,34 @@ mod report_identity_tests {
             changed[field] = value;
             assert!(form != FormContext::from_row(&changed, "first".to_owned(), true), "{field}");
         }
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::source_of;
+    use serde_json::{Value, json};
+
+    fn source(kind: &str, content: &str, more: &Value) -> String {
+        let mut row = json!({"artifact_id": "one", "type": kind, "title": "Herons", "content": content});
+        for (key, value) in more.as_object().into_iter().flatten() {
+            row[key] = value.clone();
+        }
+        source_of(&row, "")
+    }
+
+    #[test]
+    fn the_source_of_an_artifact_is_what_was_written_for_it() {
+        let text = "# Herons\n\nThey wade, and wait.";
+        assert_eq!(source("document", text, &json!({})), text);
+        // Its viewer lists the sources below the text. Nobody wrote that list.
+        let sources = json!({"sources": [{"title": "The lake", "url": "https://lake.example.test/herons"}]});
+        assert_eq!(source("research", text, &sources), text);
+        let beside = json!({"beside": {"url": "/v1/media/med_1", "link": "[counts.csv](/v1/media/med_1)"}});
+        assert_eq!(source("document", text, &beside), text);
+        // A page is read as it is, not as the text that is made of it.
+        let page = "<!doctype html><html><body><h1>Herons</h1></body></html>";
+        assert_eq!(source("html_report", page, &json!({})), page);
+        assert_eq!(source("countdown", "", &json!({"target_at": "2027-06-01T10:00:00Z"})), "");
     }
 }

@@ -7,8 +7,9 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::artifacts_view::{panel_row, row_owner, scoped_row, unavailable};
 use crate::panel_webview::{self, PreviewBounds};
 use crate::{App, AppWindow, ArtifactPanelBridge, MessageBlock, TableRow};
-use super::canvas::{CanvasKey, clear_canvas_versions, init_canvas_content};
+use super::canvas::{CanvasKey, clear_canvas, init_canvas_content};
 use super::citations::sync_aux_tabs;
+use super::history;
 use super::pdf::{open_image_file, open_pdf, show_inline_summary};
 use super::{
     CURRENT_CANVAS_KEY,
@@ -70,9 +71,6 @@ pub(super) struct HostReport {
     page: bool,
     read_only: bool,
     follows_updates: bool,
-    pub live_number: Option<usize>,
-    // Only a live selection can consult the Host.
-    snapshot: Option<ReportOpen>,
 }
 
 thread_local! {
@@ -122,8 +120,6 @@ impl HostReport {
             page,
             read_only: page || clarp_presenter::artifacts::is_report(row),
             follows_updates,
-            live_number: None,
-            snapshot: None,
         }
     }
 
@@ -157,8 +153,18 @@ impl HostReport {
     }
 
     pub fn follows(&self, source: &SharedString) -> bool {
-        self.follows_updates && self.snapshot.is_none() && self.source == *source
+        self.follows_updates && self.source == *source
     }
+
+    /// What its source says is the artifact itself, and can be written anew.
+    pub fn is_its_text(&self) -> bool {
+        !self.page && self.content.as_ref() == Some(&self.source)
+    }
+}
+
+/// What is written in the source on the panel is the artifact's own text.
+pub(super) fn shows_its_text() -> bool {
+    HOST_REPORT.with_borrow(|report| report.as_ref().is_some_and(HostReport::is_its_text))
 }
 
 pub(crate) fn can_refresh_report(window: &AppWindow, id: &str) -> bool {
@@ -200,9 +206,7 @@ pub(super) enum ReportOpen {
 
 impl HostReport {
     pub fn action(&self, current: bool, dirty: bool) -> ReportOpen {
-        if let Some(action) = self.snapshot {
-            action
-        } else if dirty && !self.page {
+        if dirty && !self.page {
             ReportOpen::LocalCopy
         } else if !current || dirty {
             ReportOpen::Unavailable
@@ -212,19 +216,6 @@ impl HostReport {
             ReportOpen::Host
         }
     }
-
-    pub fn select(&mut self, number: Option<usize>, html: bool, current: bool) -> bool {
-        let live =
-            number.is_some() && number == self.live_number && self.follows_updates && current;
-        self.snapshot = if live {
-            None
-        } else if html {
-            Some(ReportOpen::Unavailable)
-        } else {
-            Some(ReportOpen::LocalCopy)
-        };
-        live
-    }
 }
 
 pub(super) fn host_action(app: &App, id: &str, bridge: &ArtifactPanelBridge<'_>) -> ReportOpen {
@@ -233,17 +224,16 @@ pub(super) fn host_action(app: &App, id: &str, bridge: &ArtifactPanelBridge<'_>)
         let Some(report) = slot.as_ref() else {
             return ReportOpen::Unavailable;
         };
-        let dirty = bridge.get_dirty();
+        // What was kept a moment ago is not yet what the Host tells.
+        let dirty = bridge.get_dirty() || report.source != bridge.get_source_text();
         let live = !dirty
-            && report.snapshot.is_none()
-            && report.source == bridge.get_source_text()
             && (!report.follows_updates || crate::updates_view::current_report() == id)
             && report.current(app, id);
         report.action(live, dirty)
     })
 }
 
-/// An edit or historical version can differ from the Host at click time.
+/// What was written can differ from the Host at click time.
 /// Pin the issuing row *then* so a replacement during disk I/O still cancels
 /// it. Live opens also need the original mounted bytes at handoff, even if
 /// the user started editing after the click.
@@ -266,48 +256,10 @@ pub(super) fn report_copy_marker(
             return None;
         }
         if verify_live {
-            return (report.snapshot.is_none() && report.matches(key, &row))
-                .then(|| report.marker.clone());
+            return report.matches(key, &row).then(|| report.marker.clone());
         }
         Some(HostReport::marker(&row))
     })
-}
-
-/// A saved edit is local even when it is the last entry. Only the exact
-/// mounted revision can restore the live page and its numbered links.
-pub(super) fn select_snapshot(
-    app: &App,
-    window: &AppWindow,
-    number: Option<usize>,
-    html: bool,
-) -> bool {
-    let id = CURRENT_ID.with(|c| c.borrow().clone());
-    let Some((live, can_open, read_only)) = HOST_REPORT.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let report = slot.as_mut()?;
-        let current = number.is_some()
-            && number == report.live_number
-            && crate::updates_view::current_report() == id
-            && report.current(app, &id);
-        let live = report.select(number, html, current);
-        Some((
-            live,
-            report.action(current, false) != ReportOpen::Unavailable,
-            html || report.read_only,
-        ))
-    }) else {
-        return false;
-    };
-    let bridge = window.global::<ArtifactPanelBridge>();
-    let report = window.global::<crate::ReportBridge>();
-    bridge.set_browser(live && report.get_browser());
-    bridge.set_read_only(read_only);
-    if read_only {
-        bridge.set_editing(false);
-    }
-    bridge.set_can_open_external(can_open);
-    bridge.set_links(if live { report.get_links() } else { 0 });
-    live
 }
 
 mod owner;
@@ -438,7 +390,9 @@ pub(crate) fn show_sourced_report(
     bridge.set_can_open_external(
         !native && (binding.is_some() || (artifact_id.is_empty() && !raw_source.is_empty())),
     );
-    bridge.set_read_only(native || html || binding.as_ref().is_some_and(|host| host.read_only));
+    bridge.set_read_only(
+        native || html || binding.as_ref().is_some_and(|host| host.read_only) || history::only_looked_at(app, artifact_id),
+    );
     bridge.set_toolbar_expanded(false);
     bridge.set_revise_open(false);
     bridge.set_network_access_info(network_access_info.into());
@@ -448,21 +402,18 @@ pub(crate) fn show_sourced_report(
     if bridge.get_blocks() != blocks {
         bridge.set_blocks(blocks);
     }
-    let marker = binding
-        .as_ref()
-        .map(|r| r.marker.clone())
-        .unwrap_or_default();
-    let page = binding.as_ref().is_some_and(|r| r.page) || html;
-    let number = init_canvas_content(&bridge, key, marker, page);
-    if let Some(mut host) = binding {
-        host.live_number = number;
+    init_canvas_content(&bridge, key);
+    if let Some(host) = binding {
         HOST_REPORT.with(|slot| *slot.borrow_mut() = Some(host));
     }
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
     mark_panel_open(app, window);
-    window.invoke_focus_artifact_panel();
+    // One that changed takes the keyboard from nobody who writes elsewhere.
+    if !follows_updates {
+        window.invoke_focus_artifact_panel();
+    }
     sync_webview(app, window);
     if html {
         schedule_bounds_settle();
@@ -511,7 +462,7 @@ pub fn show_block(
         bridge.set_copy_text(text.clone());
         bridge.set_can_open_external(!text.is_empty());
         bridge.set_code_block(block);
-        init_canvas_content(&bridge, CanvasKey::local(), String::new(), false);
+        init_canvas_content(&bridge, CanvasKey::local());
     } else {
         let source = block.source.clone();
         bridge.set_mode("table".into());
@@ -528,7 +479,7 @@ pub fn show_block(
         bridge.set_code_block(block);
         bridge.set_table_head(head);
         bridge.set_table_body(body);
-        init_canvas_content(&bridge, CanvasKey::local(), String::new(), false);
+        init_canvas_content(&bridge, CanvasKey::local());
     }
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
@@ -663,7 +614,7 @@ fn reset_closed_panel(window: &AppWindow) {
     bridge.set_edit_text(SharedString::new());
     bridge.set_steer_instruction(SharedString::new());
     bridge.set_cursor_offset(0);
-    clear_canvas_versions(&bridge);
+    clear_canvas();
     clear_pdf_bridge(&bridge);
     crate::model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
@@ -690,8 +641,8 @@ fn reset_closed_panel(window: &AppWindow) {
     bridge.set_report_offset(0.0);
     PANEL_BOUNDS.with(|b| b.set(PreviewBounds::default()));
     panel_webview::teardown();
-    bridge.set_newer(false);
     if let Some(app) = crate::app() {
+        history::closed(&app, window);
         crate::people_view::things::panel_closed(&app);
     }
 }

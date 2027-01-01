@@ -140,8 +140,8 @@ fn within(artifact: &OrgArtifactSummary) -> Option<&str> {
     artifact.payload.get("content").and_then(Value::as_str).filter(|text| !text.is_empty())
 }
 
-/// Another file than its text, which lies beside that, and how the text shows
-/// it: a picture is seen, any other file is saved by its link.
+/// Another file than its text, which lies beside that, and how its viewer
+/// shows it: a picture is seen, any other file is saved by its link.
 fn beside(artifact: &OrgArtifactSummary, file: &str) -> (Value, String) {
     let path = format!("/v1/media/{file}");
     let told = |field: &str| artifact.payload.get(field).and_then(Value::as_str).filter(|told| !told.trim().is_empty());
@@ -215,16 +215,20 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
     // its kind say, for an app that does not know the kind.
     let text = content.filter(|text| is_text(kind) || (artifact.kind.is_empty() && !recording && !text.is_empty()));
     if let Some(text) = text.map(|text| if text.is_empty() { within(artifact).unwrap_or_default() } else { text }) {
-        let mut text = text.to_owned();
         // Without a word of its own, its text is in the file.
         if let Some(file) = artifact.media_id.as_deref().filter(|_| is_text(kind) && !text.is_empty()) {
-            let (beside, link) = beside(artifact, file);
+            let (mut beside, link) = beside(artifact, file);
+            // Nobody wrote the link, so it stands apart from what was written.
             if kind != "html_form" && !text.contains(&format!("](/v1/media/{file}")) {
-                text = format!("{}\n\n{link}", text.trim_end());
+                beside["link"] = json!(link);
             }
             row.insert("beside".to_owned(), beside);
         }
         row.insert("content".to_owned(), json!(text));
+        if artifact.text_file.is_some() {
+            // Too long to be sent, so nobody here writes in it.
+            row.insert("text_file".to_owned(), json!(true));
+        }
     }
     // It stays when the text was read, so that a card knows its page again.
     if is_text(kind) {

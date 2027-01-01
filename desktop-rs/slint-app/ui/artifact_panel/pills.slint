@@ -3,6 +3,7 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
 
 export component PanelTableCell inherits Rectangle {
     in property <styled-text> text;
@@ -240,6 +241,8 @@ export component CanvasActionPill inherits Rectangle {
     in property <bool> primary;
     in property <bool> active;
     in property <string> key-id;
+    in property <string> tip;
+    in property <string> shortcut-action;
     callback clicked();
     in property <length> label-limit: Grid.unbounded;
     height: Math.max(Grid.u12, content.preferred-height + Space.small);
@@ -280,7 +283,10 @@ export component CanvasActionPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TooltipArea {
+        tip: root.tip;
+        shortcut-context: "artifact-viewer";
+        shortcut-action: root.shortcut-action;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

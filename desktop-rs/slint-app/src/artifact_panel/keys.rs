@@ -13,13 +13,14 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         reader::hide(&bridge);
         return true;
     }
+    let action = crate::keymap::local_action("artifact-viewer", chord);
     if bridge.get_editing() {
-        if chord == "Escape" {
-            bridge.set_editing(false);
-            sync_webview(app, window);
-            return true;
+        match action {
+            Some("escape") => stop_editing(app, window),
+            Some("viewer-save") => save_canvas_edit(app, window),
+            _ => return false,
         }
-        return false;
+        return true;
     }
     if bridge.get_aux_tab() != "canvas" {
         if chord == "Escape" {
@@ -28,7 +29,6 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         return false;
     }
-    let action = crate::keymap::local_action("artifact-viewer", chord);
     if action == Some("viewer-find") && reader::show(&bridge) {
         return true;
     }
@@ -48,7 +48,21 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         window.global::<crate::BlockBridge>().invoke_copy(bridge.get_export_text());
         return true;
     }
+    if action == Some("viewer-changes") && differences::toggle(window) {
+        return true;
+    }
     let mode = bridge.get_mode();
+    if action == Some("viewer-edit") && mode != "list" && bridge.get_editable() && !bridge.get_read_only() {
+        toggle_canvas_edit(app, window);
+        return true;
+    }
+    if action == Some("viewer-save") {
+        save_canvas_edit(app, window);
+        return true;
+    }
+    if history::key(app, window, action, chord) {
+        return true;
+    }
     if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
         return true;
     }
@@ -130,7 +144,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             }
         }
         "escape" => {
-            close(app, window);
+            if !history::leave(app, window) {
+                close(app, window);
+            }
             return true;
         }
         _ => {}

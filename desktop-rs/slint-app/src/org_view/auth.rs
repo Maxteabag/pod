@@ -144,6 +144,7 @@ fn end_session(window: &AppWindow, known: bool) {
         st.orgs.sign_out(app.engine.borrow_mut().settings_mut())
     });
     credentials::forget(&app, &left);
+    app.engine.borrow_mut().forget_texts_of(&left.key());
     if !known {
         super::account::end_there(left);
     }

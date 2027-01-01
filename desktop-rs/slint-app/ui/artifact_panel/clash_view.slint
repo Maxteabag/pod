@@ -1,0 +1,118 @@
+import { ListView } from "std-widgets.slint";
+import { Glass } from "../glass.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, ChatText, ChromeText } from "../theme.slint";
+import { ArtifactPanelBridge } from "models.slint";
+
+component SideHead inherits Text {
+    color: Palette.chrome-text;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.note;
+    font-weight: 600;
+    overflow: elide;
+    vertical-alignment: center;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+// A line of one of the two texts, or the place where it has none.
+component SideText inherits Rectangle {
+    in property <string> key;
+    in property <string> line;
+    in property <bool> apart;
+    in property <bool> there;
+    in property <string> whose;
+    out property <length> needed: words.preferred-height + Grid.u2;
+    background: !root.apart ? transparent : root.there ? Palette.accent.with-alpha(0.14) : Palette.sunken;
+    words := Text {
+        x: Space.normal;
+        y: Grid.pixel;
+        width: parent.width - 2 * Space.normal;
+        text: root.line;
+        wrap: word-wrap;
+        color: Palette.text;
+        font-family: Palette.code-family;
+        font-size: ChatText.body * 0.88 * ArtifactPanelBridge.zoom;
+        accessible-role: none;
+    }
+    if root.there: Rectangle {
+        accessible-role: text;
+        accessible-id: root.key;
+        accessible-label: root.whose + ": " + root.line;
+    }
+}
+
+// Two people changed the same words: both texts beside each other, until the
+// person chose one of them.
+export component ClashSides inherits VerticalLayout {
+    vertical-stretch: 1;
+    spacing: 0px;
+    Rectangle {
+        vertical-stretch: 0;
+        height: Math.max(Grid.u14, mine-head.preferred-height + Space.small);
+        background: Glass.card;
+        mine-head := SideHead {
+            x: Space.normal;
+            width: parent.width / 2 - 2 * Space.normal;
+            height: parent.height;
+            text: ArtifactPanelBridge.version-mine;
+            accessible-id: "reader-clash-yours";
+        }
+        SideHead {
+            x: parent.width / 2 + Space.normal;
+            width: parent.width / 2 - 2 * Space.normal;
+            height: parent.height;
+            text: ArtifactPanelBridge.version-theirs;
+            accessible-id: "reader-clash-theirs";
+        }
+    }
+    Rectangle { vertical-stretch: 0; height: Grid.pixel; background: Palette.border; }
+    ListView {
+        vertical-stretch: 1;
+        accessible-id: "reader-clash-viewport";
+        property <int> scroll-request: ArtifactPanelBridge.plain-scroll-request;
+        changed scroll-request => {
+            self.content-y = Math.clamp(self.content-y - ArtifactPanelBridge.plain-scroll-delta * self.visible-height,
+                Math.min(0px, self.visible-height - self.content-height), 0px);
+        }
+        for line[index] in ArtifactPanelBridge.version-sides: Rectangle {
+            height: Math.max(Grid.u10, mine.needed, theirs.needed);
+            mine := SideText {
+                x: 0px;
+                width: parent.width / 2;
+                height: parent.height;
+                line: line.mine;
+                apart: line.apart;
+                there: line.has-mine;
+                whose: ArtifactPanelBridge.version-mine;
+                key: "reader-clash-yours:" + index;
+            }
+            theirs := SideText {
+                x: parent.width / 2;
+                width: parent.width / 2;
+                height: parent.height;
+                line: line.theirs;
+                apart: line.apart;
+                there: line.has-theirs;
+                whose: ArtifactPanelBridge.version-theirs;
+                key: "reader-clash-theirs:" + index;
+            }
+            Rectangle {
+                x: parent.width / 2;
+                width: Grid.pixel;
+                background: Palette.border;
+            }
+            if line.gap: Rectangle {
+                background: Glass.inset;
+                Text {
+                    text: "…";
+                    color: Palette.faint;
+                    font-family: Palette.chrome-family;
+                    font-size: ChromeText.note;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

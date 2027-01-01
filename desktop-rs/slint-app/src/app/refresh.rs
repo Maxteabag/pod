@@ -47,6 +47,9 @@ impl App {
             crate::form_server::reconcile(&self.engine.borrow());
             crate::artifact_panel::refresh_attachment(self, &window);
         }
+        if changes.contains(&Change::Avatars) {
+            crate::artifact_panel::history_changed();
+        }
         if route_changed || changes.contains(&Change::Updates) || changes.contains(&Change::Connection) {
             crate::uploads::reconcile(self, &window);
             crate::artifacts_view::settle_files(self);
