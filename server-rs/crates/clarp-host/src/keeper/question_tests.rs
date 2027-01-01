@@ -494,12 +494,12 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
     let snooze = format!("/decisions/{id}/snooze");
     f.http("POST", &snooze, json!({"duration_secs":3600})).await;
     check(0).await;
-    f.http("POST", &snooze, json!({"clear":true})).await;
+    let restored = f.http("POST", &snooze, json!({"clear":true})).await;
     check(1).await;
     f.http(
         "POST",
         &format!("/decisions/{id}/resolve"),
-        json!({"choice":"accepted"}),
+        json!({"choice":"accepted", "expected_revision":restored["artifact"]["decision"]["revision"]}),
     )
     .await;
     check(0).await;
