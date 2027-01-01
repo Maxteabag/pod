@@ -397,7 +397,8 @@ impl Hearing {
     }
 
     async fn one_hears(&self, app: &App, user_id: &str, seat: &Seat, message: &Verified) -> bool {
-        // Who was put away, or works for somebody else by now, hears nothing.
+        // Who was put away or moved to another computer, or works for somebody else by now, hears
+        // nothing.
         let Some(agent) = present(app, seat) else {
             return true;
         };

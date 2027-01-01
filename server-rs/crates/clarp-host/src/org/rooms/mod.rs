@@ -231,13 +231,14 @@ fn present(app: &App, seat: &Seat) -> Option<Arc<Member>> {
     works_there(app, &seat.agent_id, &seat.org_id)
 }
 
-/// An agent, where something in this organization can wake it: it was not put away, and works for
-/// the organization still.
+/// An agent, where something in this organization can wake it: it was neither put away nor moved to
+/// another computer, and works for the organization still.
 pub(super) fn works_there(app: &App, agent_id: &str, org_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
     let agent = directory.member_by_id(agent_id)?;
     let record = &agent.record;
-    let here = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
+    let stays = record.archived_at_ms.is_none() && record.deleted_at_ms.is_none();
+    let here = stays && agent.agent.require_here().is_ok();
     let works = app.org.works_for(record.org_id.as_deref(), org_id);
     (here && works).then(|| agent.clone())
 }

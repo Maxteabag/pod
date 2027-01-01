@@ -2412,9 +2412,12 @@ through it: `clarp-admin prompt`, a parent steering a helper, a peer Host's requ
 `POST /turn-queue/{id}/send` answer `409 {"error": "agent_moved", "moved_to": {host, id},
 "moved_at"}`, and the Host's own wakes (schedules and self-prompts, goal wakes, janitor wakes,
 decision deliveries) are refused at the same admission. Compaction and the interactive
-terminal are refused too. Items already queued stay queued, are not dispatched, and run in
-their order when the move is taken back. A turn already running when the mark is set is not
-cut. Snapshot rows carry `moved`: `{"to": {"host", "id"}, "at"}`, or `null`; an `agent-roster`
+terminal are refused too. In the rooms and chats of an organization this Host says nothing in
+its name, seats it nowhere it had asked to come into, and wakes it with nothing that it
+follows. Its seats stay. What is said there meanwhile is not answered once the move is taken
+back; what is new in what it follows is read then. Items already queued stay queued, are not
+dispatched, and run in their order when the move is taken back. A turn already running when
+the mark is set is not cut. Snapshot rows carry `moved`: `{"to": {"host", "id"}, "at"}`, or `null`; an `agent-roster`
 event with `kind: agent-moved` follows each change.
 
 ### 6. Voice

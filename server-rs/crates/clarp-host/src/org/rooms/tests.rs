@@ -6,6 +6,7 @@ mod calls;
 mod chats;
 mod limits;
 mod missed;
+mod moved;
 mod places;
 mod printed;
 mod record;
