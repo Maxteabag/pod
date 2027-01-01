@@ -6,6 +6,7 @@ pub(in crate::features::recordings) async fn run(app: App) {
     let Some(library) = app.features.service::<store::Library>() else {
         return;
     };
+    cards::recover(&app).await;
     loop {
         let delay = match next(&app).await {
             Ok(Some(0)) => continue,
@@ -25,14 +26,10 @@ pub(in crate::features::recordings) async fn run(app: App) {
 }
 
 async fn next(app: &App) -> Answer<Option<u64>> {
-    let Some((config, policy)) = package_control::runtime_config(app, "recordings", NAME) else {
+    let Some(prefs) = settings(app).filter(|s| s.enabled) else {
         return Ok(None);
     };
-    let work = store::access(app, |_, db| {
-        let prefs = settings(db)?;
-        if prefs.enabled != Some(true) {
-            return Ok(None);
-        }
+    let work = store::access(app, |app, db| {
         let row: Option<(String, i64)> = db.query_row(
             "SELECT id,due FROM recording_reviews WHERE due IS NOT NULL ORDER BY due,rowid LIMIT 1",
             [], |r| Ok((r.get(0)?,r.get(1)?))
@@ -41,10 +38,16 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             return Ok(None);
         };
         let job = load(db, &id)?.ok_or_else(missing)?;
-        Ok(Some((job, prefs, due, store::find(db, &id)?)))
+        if job.mended.is_some()
+            && due <= app.clock.now_ms()
+            && !job.requests.iter().any(|r| r.status == Delivery::Pending)
+        {
+            db.execute("UPDATE recording_reviews SET due=NULL WHERE id=?", [&id])?;
+        }
+        Ok(Some((job, due, store::find(db, &id)?)))
     })
     .await?;
-    let Some((mut job, prefs, due, recording)) = work else {
+    let Some((mut job, due, recording)) = work else {
         return Ok(None);
     };
     let now = app.clock.now_ms();
@@ -55,12 +58,27 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
     }
+    if job.mended.is_some() {
+        let id = job.id.clone();
+        let advanced = cards::advance(app, job, &recording.title, &prefs).await;
+        if advanced.is_err() {
+            store::access(app, move |app, db| {
+                db.execute(
+                    "UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",
+                    params![app.clock.now_ms() + 60_000, id],
+                )?;
+                Ok(())
+            })
+            .await?;
+        }
+        return advanced;
+    }
     let began = Instant::now();
     let listening = job.raw.is_none();
     let result = if listening {
         listen(app, &mut job, &recording).await
     } else {
-        model::plan(app, &mut job, &prefs, &config, &policy).await
+        model::plan(app, &mut job, &prefs).await
     };
     job.error = result.err().map(str::to_owned);
     let notify = result.is_err() && job.attempts == 0;
@@ -90,13 +108,8 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         if load(db, &job.id)?.is_none() {
             return Ok(());
         }
-        if !listening {
-            let current = package_control::runtime_config(app, "recordings", NAME);
-            if current.is_none_or(|(active, rules)| active != config || rules != policy)
-                || settings(db)?.backend != prefs.backend
-            {
-                return Ok(());
-            }
+        if !listening && settings(app).as_ref() != Some(&prefs) {
+            return Ok(());
         }
         save(db, &job)?;
         changed(app, &job);
@@ -139,12 +152,9 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
     let key = row.id.clone();
     let source = id.to_owned();
     let allowed = store::access(app, move |app, db| {
-        let prefs = settings(db)?;
-        if prefs.enabled != Some(true)
-            || package_control::runtime_config(app, "recordings", NAME).is_none()
-        {
+        let Some(prefs) = settings(app).filter(|p| p.enabled) else {
             return Ok(false);
-        }
+        };
         let Some(mut job) = load(db, &source)? else {
             return Ok(false);
         };

@@ -8,10 +8,40 @@ use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
 
-pub(in crate::features) mod model;
+pub(crate) mod cards;
+mod model;
 pub(super) mod worker;
 
-pub(in crate::features) const NAME: &str = "after_recording";
+use crate::features::janitor_defaults;
+use clarp_kernel::janitors;
+pub(crate) use clarp_kernel::janitors::RECORDING_REVIEW as NAME;
+fn identity() -> &'static str {
+    janitors::own_id(NAME).unwrap_or_default()
+}
+fn contact(app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
+    app.fleet
+        .directory()
+        .anyone(identity())
+        .filter(|m| {
+            m.record.agent_id == identity()
+                && m.record.archived_at_ms.is_none()
+                && !m.record.kept_apart()
+                && m.record.org_id.is_none()
+        })
+        .cloned()
+}
+pub(crate) async fn new_library(app: &App) -> bool {
+    store::access(app, |_, db| Ok(!upgrade_pending(db)?))
+        .await
+        .unwrap_or(false)
+}
+fn upgrade_pending(db: &Connection) -> Answer<bool> {
+    Ok(db.query_row(
+        "SELECT pending FROM recording_review_upgrade WHERE singleton=1",
+        [],
+        |r| r.get(0),
+    )?)
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -21,63 +51,51 @@ enum Handoff {
     SendClear,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(PartialEq, Eq)]
 struct Settings {
-    // None is an unanswered upgrade question. Only future saves are eligible.
-    enabled: Option<bool>,
+    enabled: bool,
+    revision: u64,
     handoff: Handoff,
-    backend: String,
+    runtime: janitor_defaults::JanitorDefaults,
+    prompt: String,
 }
 
-impl Settings {
-    fn response(&self) -> Json<Value> {
-        let mut body = json!(self);
-        if self.enabled.is_none() {
-            let handoff = match self.handoff {
-                Handoff::SendClear => {
-                    "Pod sends clear requests to your agents automatically. It asks first if a request is unclear or someone else may have spoken."
-                }
-                Handoff::AlwaysAsk => "Pod asks before sending any request to your agents.",
-            };
-            body["upgrade_question"] = json!(format!(
-                "Find requests in new recordings? The recording goes to the speech service you chose, and the text to the model you chose for careful janitors. Both versions are kept on your computer. {handoff} Contacting other people always needs your approval. Existing recordings stay as they are."
-            ));
-        }
-        Json(body)
+fn settings(app: &App) -> Option<Settings> {
+    let config = app.janitors.builtin_config(NAME)?;
+    let member = contact(app)?;
+    let policy = package_control::policy(app, "recordings").ok()?;
+    if !package_control::module_allowed(app, "recordings")
+        || !policy.permits_tier(clarp_protocol::module_policy::Tier::Global)
+    {
+        return None;
     }
+    let options = janitors::option_values(NAME, Some(&Value::Object(config.options))).ok()?;
+    let own = janitor_defaults::own_choice_of(app, NAME);
+    let runtime = janitor_defaults::resolve(
+        app,
+        janitor_defaults::Tier::Deep,
+        &own.backend,
+        &own.model,
+        &own.effort,
+    );
+    let enabled = config.enabled && member.agent.view().status.moved.is_none();
+    Some(Settings {
+        enabled,
+        revision: config.revision,
+        runtime,
+        handoff: serde_json::from_value(options.get("handoff")?.clone()).ok()?,
+        prompt: options.get("instructions")?.as_str()?.to_owned(),
+    })
 }
 
 pub(super) fn install(db: &Connection) -> Answer<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS review_settings (
-        singleton INTEGER PRIMARY KEY CHECK(singleton=1), body TEXT NOT NULL);
+    db.execute_batch("CREATE TABLE IF NOT EXISTS recording_review_upgrade (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), pending INTEGER NOT NULL);
+        INSERT OR IGNORE INTO recording_review_upgrade VALUES(1,EXISTS(SELECT 1 FROM recordings WHERE kind='recording'));
         CREATE TABLE IF NOT EXISTS recording_reviews (
         id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;",
-    )?;
-    let legacy: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM recordings WHERE kind='recording')",
-        [],
-        |r| r.get(0),
-    )?;
-    let settings = Settings {
-        enabled: (!legacy).then_some(true),
-        ..Default::default()
-    };
-    db.execute(
-        "INSERT OR IGNORE INTO review_settings VALUES(1,?)",
-        [json!(settings).to_string()],
-    )?;
+        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;")?;
     Ok(())
-}
-
-fn settings(db: &Connection) -> Answer<Settings> {
-    let body: String = db.query_row(
-        "SELECT body FROM review_settings WHERE singleton=1",
-        [],
-        |r| r.get(0),
-    )?;
-    serde_json::from_str(&body).map_err(disk)
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -101,6 +119,12 @@ struct Request {
     confirmed: bool,
     external: bool,
     sent_at_ms: Option<i64>,
+    #[serde(default)]
+    decision_id: Option<String>,
+    #[serde(default)]
+    round: u32,
+    #[serde(default)]
+    follow_up: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -119,6 +143,10 @@ struct Review {
     mended: Option<String>,
     prompt_revision: Option<String>,
     requests: Vec<Request>,
+    #[serde(default)]
+    announced: bool,
+    #[serde(default)]
+    janitor_session: String,
 }
 
 fn load(db: &Connection, id: &str) -> Answer<Option<Review>> {
@@ -132,7 +160,10 @@ fn load(db: &Connection, id: &str) -> Answer<Option<Review>> {
 }
 
 fn save(db: &Connection, job: &Review) -> Answer<()> {
-    let due = if job.requests.iter().any(|r| r.status == Delivery::Pending) {
+    let due = if job.requests.iter().any(|r| {
+        r.status == Delivery::Pending || (r.status == Delivery::Ask && r.decision_id.is_none())
+    }) || (job.mended.is_some() && !job.announced)
+    {
         Some(0)
     } else if job.mended.is_none() {
         Some(job.retry_at_ms.unwrap_or(0))
@@ -150,8 +181,7 @@ pub(super) fn enqueue(app: &App, db: &Connection, r: &Recording, allowed: bool) 
     if !allowed
         || r.kind != calls::Kind::Recording
         || r.call.is_some()
-        || settings(db)?.enabled != Some(true)
-        || package_control::runtime_config(app, "recordings", NAME).is_none()
+        || !settings(app).is_some_and(|s| s.enabled)
     {
         return Ok(());
     }
@@ -167,6 +197,7 @@ pub(super) fn enqueue(app: &App, db: &Connection, r: &Recording, allowed: bool) 
     let job = Review {
         id: r.id.clone(),
         live_session,
+        janitor_session: contact(app).ok_or_else(missing)?.record.session.clone(),
         status: "queued".into(),
         ..Default::default()
     };
@@ -210,10 +241,6 @@ pub(super) fn routes() -> Router<App> {
         )
         .route("/recordings/{id}/review", get(detail))
         .route("/recordings/{id}/review/retry", post(retry))
-        .route(
-            "/recordings/{id}/review/requests/{request}/{decision}",
-            post(answer),
-        )
 }
 
 fn owner(app: &App, who: &Principal, headers: &HeaderMap) -> bool {
@@ -238,17 +265,22 @@ async fn preferences(
     headers: HeaderMap,
 ) -> Answer<Json<Value>> {
     require(&app, &who, &headers)?;
-    store::access(&app, |_, db| Ok(settings(db)?.response())).await
+    let prefs = settings(&app).ok_or_else(missing)?;
+    let pending = store::access(&app, |_, db| upgrade_pending(db)).await? && !prefs.enabled;
+    Ok(Json(
+        json!({"enabled":(!pending).then_some(prefs.enabled),"handoff":prefs.handoff,
+        "revision":prefs.revision,"janitor_session":contact(&app).ok_or_else(missing)?.record.session}),
+    ))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Patch {
-    enabled: Option<bool>,
-    handoff: Option<Handoff>,
-    backend: Option<String>,
+    enabled: bool,
+    revision: u64,
 }
 
+/// Only the one-time audio-library question. Every subsequent change uses Janitors.
 async fn configure(
     State(app): State<App>,
     Extension(who): Extension<Principal>,
@@ -256,34 +288,33 @@ async fn configure(
     Json(patch): Json<Patch>,
 ) -> Answer<Json<Value>> {
     require(&app, &who, &headers)?;
-    let result = store::access(&app, move |app, db| {
-        let mut current = settings(db)?;
-        if let Some(enabled) = patch.enabled {
-            current.enabled = Some(enabled);
-        }
-        if let Some(mode) = patch.handoff {
-            current.handoff = mode;
-        }
-        if let Some(tool) = patch.backend {
-            if !tool.is_empty() && !crate::proactive::PROVIDERS.contains(&tool.as_str()) {
-                return Err(bad("unsupported Deep tool"));
-            }
-            let (_, policy) =
-                package_control::runtime_config(app, "recordings", NAME).ok_or_else(missing)?;
-            if policy.locked_fields.contains("backend") || policy.locked_fields.contains("model") {
-                return Err(conflict(json!({"error":"locked"})));
-            }
-            current.backend = tool;
-        }
+    let saved = app
+        .janitors
+        .change(&app, identity(), |book, world, now| {
+            book.set_enabled(
+                identity(),
+                &json!(patch.revision),
+                patch.enabled,
+                world,
+                now,
+            )?;
+            Ok(Vec::new())
+        })
+        .await
+        .map_err(|why| disk(why.0))?;
+    if saved.is_err() {
+        return Err(conflict(json!({"error":"settings_changed"})));
+    }
+    store::access(&app, |_, db| {
         db.execute(
-            "UPDATE review_settings SET body=? WHERE singleton=1",
-            [json!(current).to_string()],
+            "UPDATE recording_review_upgrade SET pending=0 WHERE singleton=1",
+            [],
         )?;
-        Ok(current.response())
+        Ok(())
     })
     .await?;
     wake(&app);
-    Ok(result)
+    preferences(State(app), Extension(who), headers).await
 }
 
 async fn detail(
@@ -314,38 +345,6 @@ async fn retry(
             return Err(conflict(json!({"error":"not_waiting"})));
         }
         job.status = "queued".into();
-        save(db, &job)?;
-        changed(app, &job);
-        Ok(Json(json!(job)))
-    })
-    .await
-}
-
-async fn answer(
-    State(app): State<App>,
-    Extension(who): Extension<Principal>,
-    headers: HeaderMap,
-    Path((id, key, decision)): Path<(String, String, String)>,
-) -> Answer<Json<Value>> {
-    require(&app, &who, &headers)?;
-    store::access(&app, move |app, db| {
-        let mut job = load(db, &id)?.ok_or_else(missing)?;
-        let row = job
-            .requests
-            .iter_mut()
-            .find(|r| r.id == key)
-            .ok_or_else(missing)?;
-        if row.status != Delivery::Ask {
-            return Err(conflict(json!({"error":"already_decided"})));
-        }
-        row.status = match decision.as_str() {
-            "confirm" => {
-                row.confirmed = true;
-                Delivery::Pending
-            }
-            "dismiss" => Delivery::Dismissed,
-            _ => return Err(bad("unknown decision")),
-        };
         save(db, &job)?;
         changed(app, &job);
         Ok(Json(json!(job)))

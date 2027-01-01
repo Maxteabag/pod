@@ -164,7 +164,14 @@ pub fn demand_roles() -> impl Iterator<Item = &'static String> {
 /// The jobs whose janitor runs on every Rust Host when it is turned on: a scheduled task, the
 /// router of spoken messages, the Goal keeper, and the audio bookkeeper. Every other janitor
 /// is made, set, paused, removed and shown, and nothing starts it.
-pub const RUN_HERE: [&str; 4] = [
+pub const RECORDING_REVIEW: &str = "recording-review";
+
+pub fn recording_contact(id: &str) -> bool {
+    own_id(RECORDING_REVIEW) == Some(id)
+}
+
+pub const RUN_HERE: [&str; 5] = [
+    RECORDING_REVIEW,
     runs::SCHEDULED_TASK,
     crate::router::JOB,
     crate::goals::keeper::ROLE,

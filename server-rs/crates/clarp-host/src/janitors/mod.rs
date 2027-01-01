@@ -115,6 +115,7 @@ async fn keep(
             .changes
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         app.janitors.mirror(after);
+        crate::features::recordings::review::wake(app);
         app.janitors.wake();
         if raised > 0 {
             // The apps read the janitors again, as the Python Host tells them.
@@ -211,7 +212,8 @@ impl World for Around<'_> {
             backend: record.backend.clone(),
             model,
             effort,
-            is_janitor: record.is_janitor,
+            is_janitor: record.is_janitor
+                || clarp_kernel::janitors::recording_contact(&record.agent_id),
             archived: record.archived_at_ms.is_some(),
             busy: status.live.is_some() || !status.waiting.is_empty(),
             bound: record.kept_apart(),
@@ -322,6 +324,16 @@ impl Desk {
     }
 
     /// Keeps what the owner is shown of the janitors as the book has it now.
+    pub(crate) fn builtin_config(
+        &self,
+        role: &str,
+    ) -> Option<clarp_kernel::janitors::book::Config> {
+        let id = clarp_kernel::janitors::own_id(role)?;
+        let shown = self.attention.read().ok()?;
+        let config = shown.configs.get(id)?;
+        (config.template_id == role).then(|| config.clone())
+    }
+
     fn mirror(&self, book: &Book) {
         if let Ok(mut shown) = self.attention.write() {
             shown.configs.clone_from(&book.configs);

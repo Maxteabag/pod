@@ -178,21 +178,6 @@ pub(super) const RECORDINGS: Package = Package {
     instructions: &["pod-recordings"],
     janitors: &[
         JanitorSpec {
-            id: super::recordings::review::NAME,
-            name: "After recording",
-            description: "Save the original and corrected text with each recording and direct requests to your agents.",
-            scope: "recording",
-            hook: Hook::Manual,
-            debounce_seconds: 0,
-            interval_seconds: 60,
-            idle_threshold_seconds: 0,
-            prompt: include_str!("recordings/review/prompt.txt"),
-            estimated_context_tokens: 4000,
-            estimated_calls_per_active_agent_day: 1,
-            editable_fields: &["enabled", "model", "effort", "prompt"],
-            default_tier: Some(DefaultTier::Deep),
-        },
-        JanitorSpec {
             id: super::recordings::LIVE_AGENT,
             name: "Stream of Thought",
             description: "Read what you say while a recording runs with its Live Agent on, and do what you ask for in passing.",

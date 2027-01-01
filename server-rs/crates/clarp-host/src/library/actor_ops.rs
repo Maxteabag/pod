@@ -37,6 +37,12 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
         ) else {
             continue;
         };
+        // The recording janitor consumes its own durable decision from the
+        // artifact book. A second ordinary agent turn could dispatch it twice.
+        if crate::features::recordings::review::cards::ours(&artifact) {
+            outs.push(actor.keep(&kept(&[told]), now)?);
+            continue;
+        }
         // An approval that was given or refused is said to the agent like anything said to
         // it. Every other end waits its turn, and is held with what a Stop holds.
         let approval = artifact.decision.as_ref().is_some_and(|decision| {
@@ -259,7 +265,13 @@ pub fn carry_out(
                     Want::GoalQuestion(_) => !question::can_ask(actor, record, ask, now),
                     _ => false,
                 };
-                if source_changed {
+                let duplicate = ask.by_host
+                    && ask.reference_id.starts_with("recording-request:")
+                    && book.artifacts().any(|a| {
+                        a.reference_id == ask.reference_id
+                            && crate::features::recordings::review::cards::ours(a)
+                    });
+                if source_changed || duplicate {
                     return Ok(Carried {
                         said: Err(Refused {
                             why: Why::Value,

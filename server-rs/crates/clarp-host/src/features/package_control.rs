@@ -15,7 +15,6 @@ use serde_json::{Map, Value, json};
 
 pub(super) use super::module_store::record;
 use super::module_store::{db, settled};
-use super::recordings::review;
 use super::{CATALOG_DESCRIPTORS, goals::module_janitor};
 use crate::bound_privacy::LeftOut;
 use crate::config::{Config, HostMode};
@@ -323,21 +322,6 @@ fn manifest(
         if !spec.editable_fields.is_empty() {
             row["editable_fields"] = json!(spec.editable_fields);
         }
-        if spec.id == review::NAME {
-            let latest = review::model::revision(&default.prompt);
-            let base: Option<String> = db
-                .query_row(
-                    "SELECT revision FROM prompt_bases WHERE module=? AND id=?",
-                    params![d.id(), spec.id],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(internal)?;
-            row["prompt_customized"] = json!(current.prompt != default.prompt);
-            row["new_default_available"] =
-                json!(base.is_some_and(|b| b != latest) && current.prompt != default.prompt);
-            row["default_revision"] = json!(latest);
-        }
         janitors.push(row);
     }
     let mut manifest = json!({
@@ -604,7 +588,7 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
     }
     if let Some(body) = body {
         let (default, current) = effective(&tx, &p, module, spec)?;
-        let mut config = serde_json::to_value(&current).map_err(internal)?;
+        let mut config = serde_json::to_value(current).map_err(internal)?;
         let patch = body.as_object().ok_or_else(|| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -621,28 +605,7 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
                     format!("This janitor has no setting {field}"),
                 ));
             }
-            if id == review::NAME && field == "prompt" {
-                config[field] = if value.is_null() {
-                    json!(default.prompt)
-                } else {
-                    value.clone()
-                };
-                if config[field] == default.prompt {
-                    tx.execute(
-                        "DELETE FROM prompt_bases WHERE module=? AND id=?",
-                        params![module, id],
-                    )
-                    .map_err(internal)?;
-                } else if config[field] != current.prompt {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO prompt_bases VALUES(?,?,?)",
-                        params![module, id, review::model::revision(&default.prompt)],
-                    )
-                    .map_err(internal)?;
-                }
-            } else {
-                config[field] = value.clone();
-            }
+            config[field] = value.clone();
         }
         let proposed: JanitorConfig = serde_json::from_value(config.clone())
             .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Invalid janitor settings"))?;
@@ -662,13 +625,6 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
         )
         .map_err(internal)?;
     } else {
-        if id == review::NAME {
-            tx.execute(
-                "DELETE FROM prompt_bases WHERE module=? AND id=?",
-                params![module, id],
-            )
-            .map_err(internal)?;
-        }
         tx.execute(
             "DELETE FROM janitor_overrides WHERE module=?1 AND id=?2",
             params![module, id],
@@ -677,9 +633,6 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
     }
     let value = manifest(app, &tx, descriptor, None)?;
     tx.commit().map_err(internal)?;
-    if id == review::NAME {
-        review::wake(app);
-    }
     Ok(Json(value))
 }
 

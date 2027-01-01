@@ -36,7 +36,7 @@ pub(crate) enum Tier {
 impl Tier {
     /// The tier of a janitor the Host installs, by its role.
     pub(crate) fn of_role(role: &str) -> Self {
-        if role == keeper::ROLE {
+        if role == keeper::ROLE || role == clarp_kernel::janitors::RECORDING_REVIEW {
             Self::Deep
         } else {
             Self::Fast
@@ -331,7 +331,11 @@ pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorD
 // run. What was put there by the Host is remembered, so that it is never taken for a choice.
 
 /// Whose own choice is read from their agent.
-const BY_AGENT: [&str; 2] = [keeper::ROLE, "message-delegator"];
+const BY_AGENT: [&str; 3] = [
+    keeper::ROLE,
+    "message-delegator",
+    clarp_kernel::janitors::RECORDING_REVIEW,
+];
 /// What is remembered of an agent somebody chose a tool or a model for.
 const CHOSEN: &str = "chosen";
 
@@ -405,7 +409,7 @@ pub(crate) fn own_choice(
 pub(crate) fn own_choice_of(app: &App, role: &str) -> JanitorDefaults {
     let directory = app.fleet.directory();
     own_id(role)
-        .and_then(|id| directory.janitor(id))
+        .and_then(|id| directory.anyone(id))
         .and_then(|member| {
             own_choice(&directory, &member.record, || {
                 read_fast(&app.config.data_dir)

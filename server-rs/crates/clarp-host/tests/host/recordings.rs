@@ -1336,7 +1336,7 @@ fn the_audio_of_a_call_with_a_private_agent_is_withheld_from_who_may_not_read_he
 }
 
 const SETTINGS: &str = "/recordings/review-settings";
-const JANITOR: &str = "/modules/recordings/janitors/after_recording";
+const JANITOR: &str = "/janitors/clarp-recording-review";
 
 fn save_for_review(host: &Host, key: &str, skip: bool) -> String {
     let mut headers = vec![("Content-Type", "audio/mp4"), ("X-Client-Id", key)];
@@ -1394,28 +1394,26 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
 fn recording_review_instructions_survive_settings_changes_and_restore_independently() {
     let place = Place::new("review-instructions");
     let host = place.start_with_token(OWNER);
-    let change = |patch: Value| {
-        let (code, module) = host.ask("PATCH", JANITOR, Some(&patch));
-        assert_eq!(code, 200, "{module}");
-        module["janitors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|j| j["id"] == "after_recording")
-            .unwrap()
+    let old = host.get(JANITOR)["janitor"].clone();
+    assert_eq!(old["template_id"], "recording-review");
+    let change = |options: Value| {
+        let rev = host.get(JANITOR)["janitor"]["revision"].clone();
+        host.post(
+            &format!("{JANITOR}/configure"),
+            json!({"expected_revision":rev,"options":options}),
+        )["janitor"]
             .clone()
     };
-    let ours = change(json!({"prompt":"Keep all repetitions."}));
-    assert_eq!(ours["prompt_customized"], true);
-    let set = change(json!({"model":"chosen"}));
-    assert_eq!(set["current_config"]["prompt"], "Keep all repetitions.");
-    let reset = change(json!({"prompt":null}));
-    assert_eq!(reset["prompt_customized"], false);
+    let ours = change(json!({"instructions":"Keep all repetitions."}));
+    assert_eq!(ours["options"]["instructions"], "Keep all repetitions.");
+    let set = change(json!({"handoff":"always_ask"}));
+    assert_eq!(set["options"]["instructions"], "Keep all repetitions.");
+    let reset = change(json!({"instructions":old["options"]["instructions"]}));
     assert_eq!(
-        reset["current_config"]["prompt"],
-        reset["default_config"]["prompt"]
+        reset["options"]["instructions"],
+        old["options"]["instructions"]
     );
-    assert_eq!(reset["current_config"]["model"], "chosen");
+    assert_eq!(reset["options"]["handoff"], "always_ask");
 }
 
 #[test]
@@ -1451,6 +1449,19 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         ],
     );
     assert_eq!(host.get("/peers"), json!([]));
+    let agent = host.get(JANITOR)["janitor"].clone();
+    let session = agent["session"].as_str().unwrap();
+    assert!(
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["session"] == session && a["is_janitor"] != true)
+    );
+    host.post(
+        "/transcription-providers",
+        json!({"agent_engines":{(session):"elevenlabs:scribe_v3"}}),
+    );
     let target = host.new_agent("Harbor");
     host.send(&target, "sleep 30", "busy");
     assert_eq!(
@@ -1464,10 +1475,9 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     );
     for (n, mode) in ["send_clear", "always_ask"].iter().enumerate() {
         if n == 1 {
-            assert_eq!(
-                host.ask("PATCH", SETTINGS, Some(&json!({"handoff":mode})))
-                    .0,
-                200
+            host.post(
+                &format!("{JANITOR}/configure"),
+                json!({"expected_revision":agent["revision"],"options":{"handoff":mode}}),
             );
         }
         assert_eq!(host.get(SETTINGS)["handoff"], *mode);
@@ -1483,23 +1493,42 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         assert_eq!(plan["speakers"], "speakers not told apart");
         assert_eq!(plan["requests"][1]["status"], "ask");
         assert_eq!(plan["requests"][2]["status"], "ask");
-        let confirm = format!(
-            "{path}/requests/{}/confirm",
-            plan["requests"][0]["id"].as_str().unwrap()
+        assert_eq!(plan["janitor_session"], session);
+        let start = if n == 0 { 1 } else { 0 };
+        wait_for("named decisions in Updates", || {
+            host.get(&path)["requests"][start]["decision_id"].is_string()
+        });
+        let updated = host.get(&path);
+        let decision = &updated["requests"][start]["decision_id"];
+        assert!(
+            host.get("/attention")["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["decision_id"] == *decision)
         );
-        if n == 1 {
-            assert_eq!(plan["requests"][0]["status"], "ask");
-            assert_eq!(
-                host.ask_as(&clarp_host::tool_token(OWNER), "POST", &confirm, None)
-                    .0,
-                403
-            );
-            assert_eq!(host.ask("POST", &confirm, None).0, 200);
-        }
+        let resolve = format!("/decisions/{}/resolve", decision.as_str().unwrap());
+        let answer =
+            json!({"expected_revision":1,"answer":{"option_id":if n==1{"send"}else{"skip"}}});
+        assert_eq!(
+            host.ask_as(
+                &clarp_host::tool_token(OWNER),
+                "POST",
+                &resolve,
+                Some(&answer)
+            )
+            .0,
+            403
+        );
+        host.post(&resolve, answer.clone());
+        host.post(&resolve, answer);
+        wait_for("settled decision", || {
+            host.get(&path)["requests"][start]["status"]
+                == if n == 1 { "sent" } else { "dismissed" }
+        });
         wait_for("mailbox receipt", || {
             host.get(&path)["requests"][0]["status"] == "sent"
         });
-        assert_eq!(host.ask("POST", &confirm, None).0, 409);
         assert_eq!(
             host.get(&format!("/turn-queue?session={target}"))["items"]
                 .as_array()
@@ -1539,27 +1568,34 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 #[test]
 fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() {
     let place = Place::new("review-upgrade");
-    let host = place.start_with_token(OWNER);
-    let old = save_for_review(&host, "old", true);
-    host.kill();
+    let old_place = Place::new("old-audio-only");
+    let previous = old_place.start_with_token(OWNER);
+    let old = save_for_review(&previous, "old", true);
+    previous.kill();
+    std::fs::create_dir_all(place.root.join("data")).unwrap();
+    let source = rusqlite::Connection::open(old_place.root.join("data/recordings.sqlite")).unwrap();
+    source
+        .execute(
+            "VACUUM INTO ?",
+            [place.root.join("data/recordings.sqlite").to_str().unwrap()],
+        )
+        .unwrap();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
-    db.execute_batch("DROP TABLE review_settings; DROP TABLE recording_reviews;")
+    db.execute_batch("DROP TABLE recording_review_upgrade; DROP TABLE recording_reviews;")
         .unwrap();
     drop(db);
     let host = place.start_with_token(OWNER);
     let question = host.get(SETTINGS);
     assert_eq!(question["enabled"], Value::Null);
     assert_eq!(question["handoff"], "send_clear");
-    let notice = question["upgrade_question"].as_str().unwrap();
-    assert!(
-        notice.contains("clear requests")
-            && notice.contains("someone else")
-            && notice.contains("approval")
-    );
     let before = save_for_review(&host, "before", false);
     assert_eq!(
-        host.ask("PATCH", SETTINGS, Some(&json!({"enabled":true})))
-            .0,
+        host.ask(
+            "PATCH",
+            SETTINGS,
+            Some(&json!({"enabled":true,"revision":question["revision"]}))
+        )
+        .0,
         200
     );
     host.kill();
