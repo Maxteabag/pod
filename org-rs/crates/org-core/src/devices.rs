@@ -2,7 +2,7 @@
 //! is allowed to read direct messages from some moment on, or not at all until the member says so
 //! on a device that they already use.
 use crate::auth::issue_device_tokens;
-use crate::{now_ms, ApiError, Principal};
+use crate::{get_meta_conn, now_ms, ApiError, OrgPolicy, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -65,6 +65,8 @@ pub struct NewDevice<'a> {
     pub private_from_ms: Option<i64>,
     /// Whether it was the identity provider that said who this is.
     pub by_login: bool,
+    /// The member's own device that let it in, where one did.
+    pub let_in_by: Option<&'a str>,
 }
 
 /// What a device needs to be signed in.
@@ -78,11 +80,18 @@ pub struct SignedIn {
 
 impl NewDevice<'_> {
     pub fn sign_in(&self, conn: &Connection) -> Result<SignedIn, ApiError> {
+        let device_id = self.add(conn)?;
+        let tokens = issue_device_tokens(conn, self.user_id, &device_id)?;
+        SignedIn::with(conn, device_id, tokens)
+    }
+
+    /// Puts it among the devices of the member, without any tokens yet.
+    pub fn add(&self, conn: &Connection) -> Result<String, ApiError> {
         let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
         conn.execute(
             "INSERT INTO devices (id, user_id, name, public_key, revoked, created_at, kind,
-                                  private_from_ms, by_login)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8)",
+                                  private_from_ms, by_login, let_in_by)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9)",
             params![
                 device_id,
                 self.user_id,
@@ -91,11 +100,11 @@ impl NewDevice<'_> {
                 now_ms(),
                 self.kind.as_str(),
                 self.private_from_ms,
-                self.by_login
+                self.by_login,
+                self.let_in_by
             ],
         )?;
-        let tokens = issue_device_tokens(conn, self.user_id, &device_id)?;
-        SignedIn::with(conn, device_id, tokens)
+        Ok(device_id)
     }
 }
 
@@ -143,23 +152,83 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
     Ok(())
 }
 
+/// Whether an identity provider signs the members in. One that cannot be read may do so.
+pub fn has_provider(conn: &Connection) -> Result<bool, ApiError> {
+    let config = get_meta_conn(conn, "oidc_config")?;
+    let config = config.map(|raw| serde_json::from_str::<Value>(&raw).unwrap_or_default());
+    Ok(config.is_some_and(|config| config["enabled"] != false))
+}
+
+/// Whether the organization leaves it to a member to let in their next device on one that they use.
+pub fn are_let_in_by_members(conn: &Connection) -> Result<bool, ApiError> {
+    let policy = match get_meta_conn(conn, "org_policy")? {
+        Some(raw) => serde_json::from_str(&raw).ok(),
+        None => Some(OrgPolicy::default()),
+    };
+    let Some(policy) = policy else {
+        return Ok(false);
+    };
+    Ok(policy.device_codes(has_provider(conn)?) == OrgPolicy::OWNER_DECIDES)
+}
+
 /// What came to its end with a device.
 pub struct SignedOut {
     /// Whether the device was signed in until now.
-    pub was_in: bool,
+    was_in: bool,
     /// The Hosts that went with it, and are not signed in by another one.
     pub hosts: Vec<String>,
+    /// The other devices that went with it.
+    pub devices: Vec<String>,
 }
 
-/// Signs a device out. A Host that was approved on it stays in: an old phone is given away, and the
-/// computer goes on. It goes
-/// - with a device that is `stolen` or was never let in. Whoever has that could have approved one,
-///   which would keep the member's access for a year.
+impl SignedOut {
+    /// Whether anything ended. What was over before does not end again.
+    pub fn is_news(&self) -> bool {
+        self.was_in || !self.hosts.is_empty() || !self.devices.is_empty()
+    }
+}
+
+/// Signs a device out. One that it let in stays, and so does a Host that was approved on it: an old
+/// phone is given away, and the computer goes on. Such a Host goes
+/// - with a device that was [stolen](sign_out_stolen) or never let in. Whoever has that could have
+///   approved one, which would keep the member's access for a year.
 /// - with one that has not said that it is an app. A computer that joins approves itself on a device
 ///   of its own.
 ///
 /// What the app on it was given for itself goes in any case.
-pub fn sign_out(
+pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<SignedOut, ApiError> {
+    end(conn, user_id, device_id, false)
+}
+
+/// Signs a device out that somebody else has, or may have. They could let in others with it, so
+/// those go too, with all that these let in and with the Hosts of each. Only the device `said_on`
+/// which the member says so stays: it is in their own hand.
+pub fn sign_out_stolen(
+    conn: &Connection,
+    user_id: &str,
+    device_id: &str,
+    said_on: Option<&str>,
+) -> Result<SignedOut, ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "WITH RECURSIVE gone(id) AS (
+             SELECT ?2 UNION SELECT d.id FROM devices d JOIN gone ON d.let_in_by = gone.id
+             WHERE d.user_id = ?1 AND d.id IS NOT ?3)
+         SELECT id FROM gone WHERE id != ?2",
+    )?;
+    let others = stmt.query_map(params![user_id, device_id, said_on], |row| row.get(0))?;
+    let others = others.collect::<Result<Vec<String>, _>>()?;
+    let mut out = end(conn, user_id, device_id, true)?;
+    for device in others {
+        let gone = end(conn, user_id, &device, true)?;
+        out.hosts.extend(gone.hosts);
+        if gone.was_in {
+            out.devices.push(device);
+        }
+    }
+    Ok(out)
+}
+
+fn end(
     conn: &Connection,
     user_id: &str,
     device_id: &str,
@@ -195,22 +264,28 @@ pub fn sign_out(
     Ok(SignedOut {
         was_in: devices > 0,
         hosts,
+        devices: Vec::new(),
     })
 }
 
 /// The devices of the caller that are signed in, the newest last.
 pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, name, kind, private_from_ms, created_at FROM devices d
-         WHERE user_id = ?1 AND revoked = 0
+        "SELECT d.id, d.name, d.kind, d.private_from_ms, d.created_at, first.id, first.name
+         FROM devices d LEFT JOIN devices first ON first.id = d.let_in_by
+         WHERE d.user_id = ?1 AND d.revoked = 0
            AND EXISTS (SELECT 1 FROM tokens t WHERE t.device_id = d.id AND t.revoked = 0
                        AND t.expires_at > ?2)
-         ORDER BY created_at, rowid",
+         ORDER BY d.created_at, d.rowid",
     )?;
     let devices = stmt.query_map(params![principal.user_id, now_ms()], |row| {
         let id: String = row.get(0)?;
         let kind = DeviceKind::from_column(&row.get::<_, String>(2)?);
         let private_from_ms = kind.reads_from(row.get(3)?);
+        let let_in_by = match row.get::<_, Option<String>>(5)? {
+            Some(id) => json!({"device_id": id, "name": row.get::<_, String>(6)?}),
+            None => Value::Null,
+        };
         Ok(json!({
             "current": principal.device_id.as_ref() == Some(&id),
             "device_id": id,
@@ -219,6 +294,7 @@ pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiE
             "approved": private_from_ms.is_some(),
             "private_from_ms": private_from_ms,
             "created_at": row.get::<_, i64>(4)?,
+            "let_in_by": let_in_by,
         }))
     })?;
     Ok(devices.collect::<Result<_, _>>()?)

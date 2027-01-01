@@ -16,7 +16,7 @@ use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::people::BIO_CHARS;
-use org_core::{ApiError, AppState};
+use org_core::{devices, ApiError, AppState};
 use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
@@ -61,6 +61,10 @@ async fn get_peer_card(
         "room_scope",
         "seat_requests",
     ];
+    // What the owner of the organization may have closed.
+    if state.db.with_conn(devices::are_let_in_by_members)? {
+        capabilities.push("device_codes");
+    }
     // What the operator has to set up first.
     if state.push.is_some() {
         capabilities.push("org_push");

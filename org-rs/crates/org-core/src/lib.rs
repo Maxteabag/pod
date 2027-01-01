@@ -33,8 +33,8 @@ pub use auth::{
     RUNNER_ENROLLMENT_TTL_MS, UNKNOWN_DEVICE,
 };
 pub use crypto::{
-    canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex, random_user_code,
-    sha256_hex, OrgSigningKey,
+    canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex,
+    random_two_digits, random_user_code, sha256_hex, OrgSigningKey,
 };
 pub use db::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, set_meta_conn, Db,

@@ -1,0 +1,21 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/device/join",
+    "body": {
+      "code": "K7QF-2MXP",
+      "device_name": "Alice's iPhone",
+      "device_kind": "app"
+    }
+  },
+  "response": {
+    "status": 202,
+    "body": {
+      "wait_token": "pod_rt_alice_waits",
+      "number": "47",
+      "expires_in": 300,
+      "interval": 2
+    }
+  }
+}

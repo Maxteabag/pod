@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes/dvc_alice/answer",
+    "body": {
+      "let_in": true
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": "let_in",
+      "device_name": "Alice's iPhone",
+      "number": "47"
+    }
+  }
+}

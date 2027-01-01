@@ -23,6 +23,23 @@ pub struct Shown {
     follows: Option<String>,
 }
 
+/// Makes a refresh token of what a device has waited with, now that it is let in. It shows that for
+/// its first tokens, and again where it never got them.
+pub fn begin_with(
+    conn: &Connection,
+    hash: &str,
+    user_id: &str,
+    device_id: &str,
+    until_ms: i64,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO tokens (token_hash, kind, user_id, device_id, expires_at, created_at)
+         VALUES (?1, 'refresh', ?2, ?3, ?4, ?5)",
+        params![hash, user_id, device_id, until_ms, now_ms()],
+    )?;
+    Ok(())
+}
+
 /// What there is to say to it.
 pub enum Renewal {
     /// Its new tokens, and whether others had been given for it before that nobody has used.

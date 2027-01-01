@@ -1,7 +1,7 @@
 use super::*;
 
 /// What the member is told of this device of theirs.
-async fn device(org: &Org, who: &Person, id: &str) -> Value {
+pub async fn device(org: &Org, who: &Person, id: &str) -> Value {
     let devices = org.get(DEVICES, who).await;
     let mut devices = devices["devices"].as_array().unwrap().iter();
     let found = devices.find(|device| device["device_id"] == id);

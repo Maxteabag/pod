@@ -227,7 +227,7 @@ pub fn sign_out(
         .query_row([host_id, user_id], |row| row.get(0))
         .optional()?;
     if let Some(computer) = &computer {
-        devices::sign_out(conn, user_id, computer, false)?;
+        devices::sign_out(conn, user_id, computer)?;
     }
     conn.execute(
         "UPDATE tokens SET revoked = 1

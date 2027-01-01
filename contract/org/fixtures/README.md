@@ -24,7 +24,7 @@ An exchange:
   direct messages. `bob-desktop` is his second device. `alice-new` is a device of hers that nobody
   has approved, and `alice-old` one whose app has not said what it is. `alice-host` is her Host with
   its Host token, with an agent of hers in the conversation (in `agent-feed-v1`, `agent-alice-2` is
-  one that is not), and `alice-host-session` that Host with a sign-in of its member. `bob-host` is the Host of bob. `carol` owns the
+  one that is not), and `alice-host-session` that Host with a sign-in of its member. `alice-iphone` is a device that she let in herself. `bob-host` is the Host of bob. `carol` owns the
   organization and is in none of these conversations. `dave` is a member in `calls-v1`, and an
   external guest elsewhere. `erin` administers the organization and does not own it (in `calls-v1` she
   is a member who has just joined), and
@@ -39,7 +39,8 @@ An exchange:
 IDs are written for people to read: a real one is the same prefix and 32 hexadecimal digits. Every
 time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,
 page marks (`after_…`, `before_…`), places in the log (`cursor_…`) and the text of `message` are
-examples, and only their type is fixed.
+examples, and only their type is fixed. So are a code that somebody types (`K7QF-2MXP`), the number
+that two devices show (`47`) and how many seconds are left (`expires_in`).
 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.

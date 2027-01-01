@@ -1,0 +1,17 @@
+{
+  "as": "alice-iphone",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/devices/dev_alice_phone?stolen=true"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "revoked_device_ids": [
+        "dev_alice_tablet"
+      ],
+      "revoked_host_ids": []
+    }
+  }
+}

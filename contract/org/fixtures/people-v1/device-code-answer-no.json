@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/me/devices/codes/dvc_alice_next/answer",
+    "body": {
+      "let_in": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "status": "refused",
+      "device_name": "bob phone",
+      "number": "83"
+    }
+  }
+}

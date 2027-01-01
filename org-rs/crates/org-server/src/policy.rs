@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 pub(crate) use effective::{etag_matches, resolve_modules, scope_applies_to_principal};
+use org_core::devices::has_provider;
 use org_core::{
     bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
     now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,
@@ -231,6 +232,7 @@ fn store_org_policy(
             "call_transcription": policy.call_transcription,
             "contact_details": policy.contact_details(),
             "personal_agent_read": policy.personal_agent_read(),
+            "device_codes": policy.device_codes(has_provider(conn)?),
             "rules_count": policy.rules.len(),
         }),
     )?;
@@ -243,7 +245,11 @@ fn store_org_policy(
 pub fn leave_to_members(state: &AppState) -> Result<(), ApiError> {
     state.db.write(|conn| {
         let mut policy = OrgPolicy::stored(conn)?;
-        let rules = [&mut policy.contact_details, &mut policy.personal_agent_read];
+        let rules = [
+            &mut policy.contact_details,
+            &mut policy.personal_agent_read,
+            &mut policy.device_codes,
+        ];
         if rules.iter().all(|rule| rule.is_some()) {
             return Ok(());
         }
@@ -349,6 +355,7 @@ async fn put_org_policy(
             &policy.personal_agent_read,
             OrgPolicy::NEVER,
         ),
+        ("device_codes", &policy.device_codes, OrgPolicy::NEVER),
     ] {
         let known = [strict, OrgPolicy::OWNER_DECIDES];
         if !said.as_deref().is_none_or(|said| known.contains(&said)) {
@@ -362,7 +369,11 @@ async fn put_org_policy(
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
         let previous = OrgPolicy::stored(conn)?;
-        let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
+        let has_provider = has_provider(conn)?;
+        let left = |policy: &OrgPolicy| {
+            let hosts = (policy.contact_details(), policy.personal_agent_read());
+            (hosts, policy.device_codes(has_provider))
+        };
         let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.
         policy.modules = policy.modules.take().or(previous.modules);
@@ -372,6 +383,8 @@ async fn put_org_policy(
         policy.contact_details = kept.or(previous.contact_details);
         let kept = policy.personal_agent_read.take();
         policy.personal_agent_read = kept.or(previous.personal_agent_read);
+        let kept = policy.device_codes.take();
+        policy.device_codes = kept.or(previous.device_codes);
         if left(&policy) != left_before {
             // Neither an administrator nor an agent opens the organization's own words to more.
             Session::require_app(principal.clone())?;

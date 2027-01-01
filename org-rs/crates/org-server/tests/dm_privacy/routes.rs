@@ -29,6 +29,8 @@ GET /v1/audit
 GET /v1/audit/verify
 POST /v1/auth/bootstrap
 POST /v1/auth/device/approve
+POST /v1/auth/device/join
+POST /v1/auth/device/join/poll
 POST /v1/auth/device/poll
 POST /v1/auth/device/start
 POST /v1/auth/join
@@ -87,6 +89,9 @@ PATCH /v1/me
 DELETE /v1/me/avatar
 PUT /v1/me/avatar
 GET /v1/me/devices
+POST /v1/me/devices/codes
+GET /v1/me/devices/codes/{id}
+POST /v1/me/devices/codes/{id}/answer
 POST /v1/me/devices/start-fresh
 POST /v1/me/devices/{id}/approve
 POST /v1/me/host

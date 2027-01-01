@@ -1,0 +1,19 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "POST",
+    "path": "/v1/auth/device/join",
+    "body": {
+      "code": "K7QF-2MXP",
+      "device_name": "",
+      "device_kind": "app"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_device_name",
+      "message": "device_name has at least one character"
+    }
+  }
+}

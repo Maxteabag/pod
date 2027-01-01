@@ -88,6 +88,9 @@ pub struct OrgPolicy {
     /// Whether a Host may let agents that work for its owner alone read what the organization has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal_agent_read: Option<String>,
+    /// Whether a member may let in their next device on one that they use, without an administrator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_codes: Option<String>,
 }
 
 /// That the owner of a Host has the choice. Anything else that is stored is no leave.
@@ -123,6 +126,15 @@ impl OrgPolicy {
         left_to_owner(self.personal_agent_read.as_deref(), Self::NEVER)
     }
 
+    /// Where an identity provider signs the members in, the organization counts on that one seeing
+    /// each sign-in, and so its owner has to say that it need not.
+    pub fn device_codes(&self, has_provider: bool) -> &'static str {
+        match self.device_codes.as_deref() {
+            None if !has_provider => Self::OWNER_DECIDES,
+            said => left_to_owner(said, Self::NEVER),
+        }
+    }
+
     /// Whether the members may have their calls made into text, if they want to. A word that this
     /// server does not know is a no.
     pub fn transcribes_calls(&self) -> bool {
@@ -142,6 +154,7 @@ impl Default for OrgPolicy {
             call_transcription: None,
             contact_details: None,
             personal_agent_read: None,
+            device_codes: None,
         }
     }
 }

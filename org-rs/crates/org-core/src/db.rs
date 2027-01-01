@@ -460,6 +460,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE devices ADD COLUMN private_from_ms INTEGER DEFAULT 0",
         // 1: the identity provider said who holds it.
         "ALTER TABLE devices ADD COLUMN by_login INTEGER NOT NULL DEFAULT 0",
+        // The member's own device that let it in, with a code that it showed.
+        "ALTER TABLE devices ADD COLUMN let_in_by TEXT",
         // The agent that wrote it in the name of its owner.
         "ALTER TABLE room_messages ADD COLUMN written_by_agent TEXT",
         // The refresh token that this one was given for, until something given for that is used.

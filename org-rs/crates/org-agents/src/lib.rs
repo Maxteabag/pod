@@ -153,6 +153,11 @@ fn dlp_rules() -> &'static [DlpRule] {
                 r"(?i)\b(?:pod|clarp)://pair\?[^\s\x22'`<>)]+",
                 "[REDACTED:PAIRING_LINK]",
             ),
+            // Whoever asks with it first may be let in as its owner.
+            (
+                r"(?i)\b(?:pod|clarp)://org-device\?[^\s\x22'`<>)]+",
+                "[REDACTED:SIGN_IN_LINK]",
+            ),
             (r"\bxox[baprs]-[A-Za-z0-9-]{8,}\b", "[REDACTED:SLACK_TOKEN]"),
             (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED:AWS_KEY]"),
             (
@@ -640,6 +645,10 @@ mod tests {
             ),
             ("PAIRING_LINK", "pod://pair?code=ABCD-1234"),
             ("PAIRING_LINK", "POD://PAIR?code=ABCD-1234"),
+            (
+                "SIGN_IN_LINK",
+                "pod://org-device?org_id=org-alpha&code=ABCD-2345&url=https%3A%2F%2Forg.example.test",
+            ),
         ] {
             let text = format!("Come in: [here]({link}) or <{link}>.");
             let left = format!("Come in: [here]([REDACTED:{what}]) or <[REDACTED:{what}]>.");

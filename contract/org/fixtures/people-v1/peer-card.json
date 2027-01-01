@@ -34,6 +34,7 @@
         "agent_working",
         "room_scope",
         "seat_requests",
+        "device_codes",
         "org_push"
       ],
       "limits": {

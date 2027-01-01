@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 9] = [
+const MADE: [&str; 10] = [
     "access_token",
     "refresh_token",
     "token",
@@ -25,9 +25,14 @@ const MADE: [&str; 9] = [
     "next_after",
     "next",
     "cursor",
+    "wait_token",
 ];
 /// Of these, the ones that a client sends back.
-const PLACES: [&str; 3] = ["next_after", "next", "cursor"];
+const PLACES: [&str; 4] = ["next_after", "next", "cursor", "wait_token"];
+/// What two devices show, and somebody compares. It is noted the first time that it is met.
+const SHOWN: &str = "number";
+/// How many seconds are left of something. By the time of the test it may be a little less.
+const LEFT: &str = "expires_in";
 /// What is only an example of its kind, but for the directories that are exact.
 const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
 /// Where hashes are those of the bytes in the examples, and messages word for word.
@@ -88,8 +93,10 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
+        let ids = "usr|dev|dvc|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
                    cursor|pod_rt";
+        // A code that somebody may type is none of these. It is known by its form.
+        let typed = "[A-Z2-9]{4}-[A-Z2-9]{4}";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),
@@ -97,7 +104,7 @@ impl Wire {
             people: BTreeMap::new(),
             names: BTreeMap::new(),
             streams: BTreeMap::new(),
-            id: Regex::new(&format!(r"\b(?:{ids})_[a-z0-9_]+\b")).unwrap(),
+            id: Regex::new(&format!(r"\b(?:(?:{ids})_[a-z0-9_]+|{typed})\b")).unwrap(),
             version: Regex::new(r"\?v=[0-9a-f]{8}\b").unwrap(),
             org,
             phones,
@@ -291,12 +298,21 @@ impl Wire {
                     }
                     return if other.is_empty() { differs() } else { Ok(()) };
                 }
+                if key == SHOWN {
+                    let noted = names.entry(text.clone()).or_insert_with(|| other.clone());
+                    return if noted == other { Ok(()) } else { differs() };
+                }
                 self.same_text(text, other, names).or_else(|_| differs())
             }
             (Value::Number(number), Value::Number(other)) => {
                 let least = if key == TIME_S { TIME / 1000 } else { TIME };
                 let is_time = |n: &serde_json::Number| n.as_i64().is_some_and(|n| n >= least);
-                if (is_time(number) && is_time(other)) || number == other {
+                let is_left = key == LEFT
+                    && number
+                        .as_i64()
+                        .zip(other.as_i64())
+                        .is_some_and(|(all, left)| left <= all && left > all - 60);
+                if (is_time(number) && is_time(other)) || is_left || number == other {
                     return Ok(());
                 }
                 differs()
@@ -318,10 +334,12 @@ impl Wire {
         }
         let whole = self.id.find(text).is_some_and(|id| id.as_str() == text);
         if whole && !names.contains_key(text) {
-            let prefix = text.split('_').next().unwrap_or_default();
-            let rest = got.strip_prefix(prefix).and_then(|r| r.strip_prefix('_'));
-            let made =
-                rest.is_some_and(|r| r.len() == 32 && r.bytes().all(|b| b.is_ascii_hexdigit()));
+            let made = if let Some((prefix, _)) = text.split_once('_') {
+                let rest = got.strip_prefix(prefix).and_then(|r| r.strip_prefix('_'));
+                rest.is_some_and(|r| r.len() == 32 && r.bytes().all(|b| b.is_ascii_hexdigit()))
+            } else {
+                self.id.find(got).is_some_and(|code| code.as_str() == got)
+            };
             if !made || names.values().any(|known| known == got) {
                 return Err(());
             }

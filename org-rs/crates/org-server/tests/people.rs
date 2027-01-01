@@ -4,6 +4,8 @@ use idp::Idp;
 use org::*;
 use serde_json::{json, Value};
 
+#[path = "people/codes.rs"]
+mod codes;
 #[path = "people/devices.rs"]
 mod devices;
 #[path = "people/directory.rs"]

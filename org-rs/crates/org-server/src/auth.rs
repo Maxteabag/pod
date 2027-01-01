@@ -1,3 +1,4 @@
+mod device_codes;
 mod invites;
 mod join_page;
 mod runners;
@@ -21,6 +22,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/auth/bootstrap", post(bootstrap))
         .merge(invites::router())
+        .merge(device_codes::router())
         .route("/join", get(join_page::show))
         .route("/v1/auth/refresh", post(refresh_token))
         .route("/v1/devices/{device_id}", delete(revoke_device))
@@ -106,6 +108,7 @@ async fn bootstrap(
             kind,
             private_from_ms: Some(0),
             by_login: false,
+            let_in_by: None,
         };
         let device = device.sign_in(conn)?;
         let shown = req.transcription_text_version.as_ref();
@@ -185,17 +188,21 @@ async fn refresh_token(
             Renewal::UsedTwice => {
                 // Nobody can tell which of the two is the member, so it is as if it were stolen.
                 let out = telling_of_agents(conn, &state.org_id, uid, || {
-                    devices::sign_out(conn, uid, device, true)
+                    devices::sign_out_stolen(conn, uid, device, None)
                 })?;
                 // The log is kept for good, and whoever has the token may show it without end.
-                if out.was_in {
+                if out.is_news() {
                     record_audit(
                         conn,
                         Some(uid),
                         "auth.refresh_reuse",
                         device,
                         "denied",
-                        &json!({"reason": "refresh_token_reuse", "revoked_host_ids": out.hosts}),
+                        &json!({
+                            "reason": "refresh_token_reuse",
+                            "revoked_device_ids": out.devices,
+                            "revoked_host_ids": out.hosts,
+                        }),
                     )?;
                 }
                 // Not an error yet, for with that nothing of this would be kept.
@@ -237,7 +244,7 @@ async fn revoke_device(
     Path(device_id): Path<String>,
     Query(SignOut { stolen }): Query<SignOut>,
 ) -> Result<Json<Value>, ApiError> {
-    let hosts = state.db.write(|conn| {
+    let out = state.db.write(|conn| {
         let principal = session.human(conn)?;
         let owner_user_id: Option<String> = conn
             .query_row(
@@ -261,9 +268,12 @@ async fn revoke_device(
         }
 
         let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
-            devices::sign_out(conn, &owner_user_id, &device_id, stolen)
+            if !stolen {
+                return devices::sign_out(conn, &owner_user_id, &device_id);
+            }
+            let said_on = principal.device_id.as_deref();
+            devices::sign_out_stolen(conn, &owner_user_id, &device_id, said_on)
         })?;
-        let hosts = out.hosts;
         record_audit(
             conn,
             Some(&principal.user_id),
@@ -273,14 +283,19 @@ async fn revoke_device(
             &principal.noting(json!({
                 "target_user_id": owner_user_id,
                 "stolen": stolen,
-                "revoked_host_ids": hosts,
+                "revoked_device_ids": out.devices,
+                "revoked_host_ids": out.hosts,
             })),
         )?;
-        Ok(hosts)
+        Ok(out)
     })?;
     state.org_events.send_replace(());
 
-    Ok(Json(json!({"ok": true, "revoked_host_ids": hosts})))
+    Ok(Json(json!({
+        "ok": true,
+        "revoked_device_ids": out.devices,
+        "revoked_host_ids": out.hosts,
+    })))
 }
 
 #[derive(Debug, Deserialize)]

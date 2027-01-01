@@ -37,6 +37,7 @@ Required subcommands / flags:
 2. **Invites (Admin/Owner only):**
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
+   - Whoever is a member already needs no invitation for [their next device](#the-next-device).
 3. **Token Refresh & Device Revocation:**
    - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is [signed out](#devices). Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
    - `DELETE /v1/devices/:device_id` (self or admin) -> `200 {"ok":true}`; revoked device's `access_token` IMMEDIATELY returns `401` on subsequent requests.
@@ -95,11 +96,11 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 - **RBAC invariant:** `group_admin` of `sales` CAN publish rules/skills/MCP bindings for `sales`, CANNOT mutate `engineering` (`403`) or org-level mandatory rules (`403`). `member` CANNOT publish mandatory rules (`403`). `external_guest` CANNOT list org directory, skills, or MCP catalog (`403`) — only access explicitly assigned Room(s) and Artifact(s).
 
 ### 3-Layer Mandatory Rules & Signed Policy Bundle
-- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off","contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it. The last two are [left to owners](#what-is-left-to-the-owner-of-a-host).
+- `PUT /v1/policies/org` (org_owner/org_admin): `{"rules":[{"id":"no-external-email","text":"...","enforcement":"approval_required|deny|instruction"}],"denied_tools":["..."],"denied_domains":["..."],"data_classification":"internal","require_local_stt":false,"call_transcription":"allowed|off","contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides","device_codes":"never|owner_decides"}` -> increments monotonic `policy_revision` and returns `200`. [`call_transcription`](#consent-to-transcription) is `allowed` where nobody has set it. The last three are [left to owners](#what-is-left-to-the-owner-of-a-host).
 - `PUT /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`): group-level rules & skills list (cannot remove org denials or weaken `data_classification`!).
 - `GET /v1/policies/org` (org_owner/org_admin) -> `{"policy":{...},"policy_revision":N}`: the stored organization policy in the shape `PUT` takes, without any group's limits.
 - `GET /v1/groups/:slug/policy` (org_owner/org_admin/group_admin of `:slug`) -> `{"group_slug":"...","data_classification":"...","policy":{...},"policy_revision":N}`: that group's own policy, required skills included. `data_classification` beside it is the group's setting. Unknown group: 404.
-  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules`, `call_transcription`, `contact_details` or `personal_agent_read` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
+  - Both reads are `no-store` and carry an `ETag`. A `PUT` replaces the whole policy (only an omitted `modules`, `call_transcription`, `contact_details`, `personal_agent_read` or `device_codes` is kept), so an editor starts from this read and sends its tag as `If-Match`; a change made meanwhile gives 412 `stale_revision`. Older servers answer these reads with 405.
 - `POST /v1/skills` (org_owner/org_admin for `scope:"org"`, or group_admin for `scope:"group:<slug>"`): `{"name":"sales-rfp","version":"1.0.0","scope":"group:sales","content":"...","sha256":"<hex>"}` -> verifies SHA-256 matches `content` (`400` on mismatch!), stores versioned skill -> `201`.
 - `GET /v1/bundle` (authenticated user or joined `pod-host`): returns the caller's effective merged **Ed25519-signed Policy & Skill Bundle**:
   - `{"org_id":"...","revision":N,"issued_at":MS,"user_id":"...","groups":[...],"effective_classification":"...","require_local_stt":bool,"contact_details":"scrub|owner_decides","personal_agent_read":"never|owner_decides","org_rules":[...],"group_rules":[...],"denied_tools":[...],"denied_domains":[...],"skills":[...],"mcp_servers":[...],"signature":"<base64-ed25519-over-canonical-payload>"}`
@@ -107,15 +108,17 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 
 ### What is left to the owner of a Host
 
-Two rules say what a member may choose on their own Host. The strict value holds where nobody has decided, where a word is unknown, and on a server or in a bundle that does not have the rule. In an organization that a person runs for themselves (`POD_ORG_PERSONAL`) nothing is left undecided: both start as `owner_decides`.
+Two rules say what a member may choose on their own Host. The strict value holds where nobody has decided, where a word is unknown, and on a server or in a bundle that does not have the rule. A third one says whether a member lets in their own devices. In an organization that a person runs for themselves (`POD_ORG_PERSONAL`) nothing is left undecided: all of them start as `owner_decides`.
 
 | Rule | Strict | `owner_decides` |
 |---|---|---|
 | `contact_details` | `scrub`: a Host takes email addresses and phone numbers out of what its owner shares | The owner may turn that off |
 | `personal_agent_read` | `never`: agents that work for the member alone read nothing of the organization | The owner may let them read what has the scope `org` or `group:<slug>`. Rooms, direct messages, calls and transcripts always need a seat |
+| `device_codes` | `never`: a member needs an invitation, or the identity provider, for each device | They let in [the next one](#the-next-device) on a device that they use |
 
-- Only an `org_owner` changes them, in an app of their own: `403 owner_required` for an administrator, `403 person_required` for a Host, `400 invalid_contact_details` or `invalid_personal_agent_read` for another word. Whoever else saves the policy with them unchanged, or without them, changes neither.
-- The signed bundle always has both, so nobody on the way can loosen them. A change is in the audit log.
+- Only an `org_owner` changes them, in an app of their own: `403 owner_required` for an administrator, `403 person_required` for a Host, `400 invalid_contact_details`, `invalid_personal_agent_read` or `invalid_device_codes` for another word. Whoever else saves the policy with them unchanged, or without them, changes none.
+- Where nobody has decided about `device_codes`, it is `never` if an identity provider signs the members in, for then the organization counts on that one seeing each sign-in, and otherwise `owner_decides`. The server goes by it itself, and the bundle does not have it.
+- The signed bundle always has the other two, so nobody on the way can loosen them. A change is in the audit log.
 - A Host refuses its owner the choice while the rule is strict (`409 org_policy_forbids`), and goes back to strict as soon as the organization does.
 
 ### Opt-in skill proposals
@@ -361,17 +364,35 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `POST /v1/auth/bootstrap`, `/join`, `/refresh` and `/oidc/callback` take `"device_kind":"app"` or `"host"` (`400 invalid_device_kind`) and answer with `device_kind` and `private_from_ms`. An app sends it at every refresh. A device that has never said is `unknown`. `unknown` may become either and `app` may become `host`. A `host` stays one.
 - `private_from_ms` says from when on the device reads direct messages: `0` for all of them, a time for what came since, `null` for none.
 - It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before, unless the member has [opened to new devices](#settings). Everything else on such a device works.
-- `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
+- `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at","let_in_by"}]}`: those that are signed in. `let_in_by` is the device on which the member [let this one in](#the-next-device), `{"device_id","name"}`, also when that one is signed out. It is `null` for one that came with an invitation or by the identity provider.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
 - `DELETE /v1/devices/:id` signs a device out. A [Host](#hosts) that was approved on it stays in: an old phone is given away, and the computer goes on. `revoked_host_ids` names those that are not signed in any more. Each Host that was approved on the device goes, whatever the member said of it since,
-  - with `?stolen=true`, for whoever has the device could have approved one. It can be said of a device that is signed out already.
+  - with `?stolen=true`, for whoever has the device could have approved one. It can be said of a device that is signed out already. Every device that it [let in](#the-next-device) goes as well, with those that these let in and the Hosts of them all. Only the device on which the member says so stays, with what it let in itself: it is in their hand. `revoked_device_ids` names the others that were signed in until then.
   - with a device that waited until now to be let in (`"approved":false`). Whoever signed in on it with somebody's code could have approved one.
   - with a device that is a `host`, or never said what it is. A computer that joins is a device of its own and approves its Host with that. It is out when this device is, whether it left by itself or somebody else signed it out.
-- An app asks whether the device is stolen. Before it signs one out with its Hosts it names those that will go: the ones with the device in `let_in_by`. Where that is `null` nobody knows on which device the member approved the Host. Such a one never goes by the way. The app names it too, and the member signs it out by itself if they choose to.
-- A device whose refresh token is shown a second time is signed out as a stolen one (`401 refresh_token_reused`): somebody has a copy of it.
+- An app asks whether the device is stolen. Before it signs one out with its Hosts and devices it names those that will go: the ones with the device in `let_in_by`. Where that is `null` nobody knows on which device the member approved the Host. Such a one never goes by the way. The app names it too, and the member signs it out by itself if they choose to.
+- A device whose refresh token is shown a second time is signed out as a stolen one (`401 refresh_token_reused`), with all that it let in: somebody has a copy of it.
 - A server that does all this names `stolen_devices` among the capabilities of its peer card. One without the word signs out each Host with its device.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
+
+### The next device
+
+A member lets in their next device by themselves, on one that they use. A server that has this names `device_codes` among the capabilities of its peer card, as long as the organization [leaves it to them](#what-is-left-to-the-owner-of-a-host). Without the word an app offers nothing of it.
+
+1. The device that they use shows a code. `POST /v1/me/devices/codes` -> `201 {"code_id","code":"XXXX-XXXX","url","expires_in":300}`. `url` is `pod://org-device?org_id=ORG&code=CODE&url=SERVER`, for a QR code or a link. It is no [invitation](#invitation-links), and has the same form: a server that does not know its address leaves `url` out of it.
+2. The new one asks with that, and is not signed in yet. `POST /v1/auth/device/join` `{"code","device_name","device_kind":"app"}` -> `202 {"wait_token","number":"47","expires_in","interval":2}`. Whoever types the code may leave out the dash and use small letters. `device_name` has 1 to 200 characters and is kept as it comes (`400 invalid_device_name`). `404 code_not_found`, `409 code_used`, `410 code_expired`.
+3. The first one hears [`me_updated`](#me_updated) with `devices`. `GET /v1/me/devices/codes/:code_id` -> `{"status":"open|asking|let_in|refused|ended","device_name","number"}`. Name and number are `null` until a device asks. The app says what the new one calls itself, and asks whether it shows this number.
+4. `POST /v1/me/devices/codes/:code_id/answer` `{"let_in":true}` answers as the `GET` does. The same answer once more is `200` as well, and another one `409 code_answered`. `409 code_not_taken` while no device has asked, `410 code_expired` when the code is over.
+5. The new one asks every `interval` seconds what became of it. `POST /v1/auth/device/join/poll` `{"wait_token"}` -> `202 {"status":"waiting"}`, and then `200` with what `POST /v1/auth/join` answers. One that did not get this answer asks again and gets other tokens, until it has used any of them. `410 device_refused` after a no, and `410 code_expired` when the code was over before there was an answer. Once it is let in it has five minutes to come.
+
+- Until the member says yes, whoever has the code has nothing. Only the device that shows a code is told of it and answers (`404 code_not_found` for anybody else).
+- Each device shows one code at a time: a new one ends the one before, if that has no answer yet. A code also ends with the sign-in of the device that shows it, and with the membership. Who was let in by then stays in.
+- An app shows one if it may read the member's direct messages (`403 device_not_approved`, `app_update_required`). The new device reads what that one reads, or more where the member [opened to new devices](#settings), and the conversations are told of no new device.
+- A computer that is signed in as the member, a device of kind `host`, may show one too. It reads no direct messages, and so neither does the new device, until the member approves it or has opened to new devices.
+- A Host token stands for nobody (`403 person_required`). An agent does this only where its owner leaves it `decide` ([`403 agents_may_not`](#what-an-agent-does-for-its-owner)).
+- It is no joining: what the member said about [transcription](#consent-to-transcription) stays as it is.
+- `403 org_policy_forbids` where the organization does not leave it to its members, for a code and for a yes.
 
 ### Settings
 
@@ -409,13 +430,13 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | `write` | `never` | To write a [message in the owner's name](#messages-reading-and-settings) |
 | `share` | `asked` | To share [a copy of something from a direct message](#a-copy-for-others) |
 | `call` | `asked` | To ring somebody. The Host and the app go by this one, and the server does not see it |
-| `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one |
+| `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one, and the server where somebody is [let in as the owner](#the-next-device) |
 
 From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them or [asks to](#the-next-device), or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more.
 
 ## Direct messages
 

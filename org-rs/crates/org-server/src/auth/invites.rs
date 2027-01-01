@@ -411,6 +411,7 @@ async fn join_with_invite(
             kind,
             private_from_ms,
             by_login: false,
+            let_in_by: None,
         };
         let device = device.sign_in(conn)?;
         let shown = req.transcription_text_version.as_ref();
