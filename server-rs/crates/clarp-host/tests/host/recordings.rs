@@ -1334,3 +1334,283 @@ fn the_audio_of_a_call_with_a_private_agent_is_withheld_from_who_may_not_read_he
     assert_eq!(code, 0, "{err}");
     assert_eq!(read_as(&host, &as_ben, &url(&private)).0, 200);
 }
+
+const SETTINGS: &str = "/recordings/review-settings";
+const JANITOR: &str = "/modules/recordings/janitors/after_recording";
+
+fn save_for_review(host: &Host, key: &str, skip: bool) -> String {
+    let mut headers = vec![("Content-Type", "audio/mp4"), ("X-Client-Id", key)];
+    if skip {
+        headers.push(("X-Recording-Auto-Transcribe", "false"));
+    }
+    let response = fetch(
+        host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &headers,
+        b"synthetic clip",
+    );
+    assert!(matches!(response.status, 200 | 201), "{}", response.text());
+    let row: Value = serde_json::from_slice(&response.body).unwrap();
+    format!("/recordings/{}/review", row["id"].as_str().unwrap())
+}
+
+#[test]
+fn recording_review_outage_retry_opt_out_and_deletion() {
+    let place = Place::new("review-no-speech");
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get("/peers"), json!([]));
+    assert_eq!(host.get(SETTINGS)["enabled"], true);
+    let path = save_for_review(&host, "new", false);
+    wait_for("waiting for speech", || {
+        host.get(&path)["status"] == "waiting_transcription"
+    });
+    let waiting = host.get(&path);
+    assert!(waiting["retry_at_ms"].as_i64().unwrap() > 0);
+    assert_eq!(save_for_review(&host, "new", false), path);
+    let skipped = save_for_review(&host, "skip", true);
+    assert_eq!(host.get(&skipped)["status"], "audio_only");
+    let token = clarp_host::tool_token(OWNER);
+    assert_eq!(
+        host.ask_as(&token, "POST", &format!("{path}/retry"), None)
+            .0,
+        403
+    );
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("second attempt", || {
+        host.get(&path)["attempts"].as_i64().unwrap() >= 2
+    });
+    assert_eq!(
+        host.ask("DELETE", path.trim_end_matches("/review"), None).0,
+        200
+    );
+    assert_eq!(host.ask("GET", &path, None).0, 404);
+}
+
+#[test]
+fn recording_review_instructions_survive_settings_changes_and_restore_independently() {
+    let place = Place::new("review-instructions");
+    let host = place.start_with_token(OWNER);
+    let change = |patch: Value| {
+        let (code, module) = host.ask("PATCH", JANITOR, Some(&patch));
+        assert_eq!(code, 200, "{module}");
+        module["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["id"] == "after_recording")
+            .unwrap()
+            .clone()
+    };
+    let ours = change(json!({"prompt":"Keep all repetitions."}));
+    assert_eq!(ours["prompt_customized"], true);
+    let set = change(json!({"model":"chosen"}));
+    assert_eq!(set["current_config"]["prompt"], "Keep all repetitions.");
+    let reset = change(json!({"prompt":null}));
+    assert_eq!(reset["prompt_customized"], false);
+    assert_eq!(
+        reset["current_config"]["prompt"],
+        reset["default_config"]["prompt"]
+    );
+    assert_eq!(reset["current_config"]["model"], "chosen");
+}
+
+#[test]
+fn recording_review_falls_back_and_hands_off_once_in_both_modes() {
+    let place = Place::new("review-delivery");
+    let (failed, first) = scribe_stand_in(r#"{"error":"outage"}"#);
+    let (heard, next) = scribe_stand_in(r#"{"text":"count boats"}"#);
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert clip["raw"]=="count boats"
+request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","clear":True,"owner_certain":True,"external":False}
+answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[
+            "--transcription-engine",
+            "openrouter:microsoft/mai-transcribe-2.5",
+        ],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &failed),
+            ("OPENROUTER_API_KEY", "test"),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &heard),
+        ],
+    );
+    assert_eq!(host.get("/peers"), json!([]));
+    let target = host.new_agent("Harbor");
+    host.send(&target, "sleep 30", "busy");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    for (n, mode) in ["always_ask", "send_clear"].iter().enumerate() {
+        assert_eq!(
+            host.ask("PATCH", SETTINGS, Some(&json!({"handoff":mode})))
+                .0,
+            200
+        );
+        let path = save_for_review(&host, mode, false);
+        wait_for("plan", || {
+            host.get(&path)["requests"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == 3)
+        });
+        let plan = host.get(&path);
+        assert_eq!(plan["raw"], "count boats");
+        assert_eq!(plan["mended"], "Count boats.");
+        assert_eq!(plan["speakers"], "speakers not told apart");
+        assert_eq!(plan["requests"][1]["status"], "ask");
+        assert_eq!(plan["requests"][2]["status"], "ask");
+        let confirm = format!(
+            "{path}/requests/{}/confirm",
+            plan["requests"][0]["id"].as_str().unwrap()
+        );
+        if n == 0 {
+            assert_eq!(plan["requests"][0]["status"], "ask");
+            assert_eq!(
+                host.ask_as(&clarp_host::tool_token(OWNER), "POST", &confirm, None)
+                    .0,
+                403
+            );
+            assert_eq!(host.ask("POST", &confirm, None).0, 200);
+        }
+        wait_for("mailbox receipt", || {
+            host.get(&path)["requests"][0]["status"] == "sent"
+        });
+        assert_eq!(host.ask("POST", &confirm, None).0, 409);
+        assert_eq!(
+            host.get(&format!("/turn-queue?session={target}"))["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            n + 1
+        );
+    }
+    assert_eq!(first.lock().unwrap().len(), 2);
+    assert_eq!(next.lock().unwrap().len(), 2);
+    // Crash window after journal acceptance and before the review receipt.
+    // Restore just that unfinished outbox row while the Host is down.
+    let path = save_for_review(&host, "send_clear", false);
+    let plan = host.get(&path);
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    assert_eq!(db.execute("UPDATE recording_reviews SET due=0,body=json_set(body,'$.requests[0].status','pending','$.requests[0].sent_at_ms',null) WHERE id=?",[plan["id"].as_str().unwrap()]).unwrap(),1);
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    wait_for("recovery of the lost receipt", || {
+        host.get(&path)["requests"][0]["status"] == "sent"
+    });
+    assert_eq!(
+        host.get(&path)["requests"][0]["id"],
+        plan["requests"][0]["id"]
+    );
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={target}"))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() {
+    let place = Place::new("review-upgrade");
+    let host = place.start_with_token(OWNER);
+    let old = save_for_review(&host, "old", true);
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute_batch("DROP TABLE review_settings; DROP TABLE recording_reviews;")
+        .unwrap();
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get(SETTINGS)["enabled"], Value::Null);
+    let before = save_for_review(&host, "before", false);
+    assert_eq!(
+        host.ask("PATCH", SETTINGS, Some(&json!({"enabled":true})))
+            .0,
+        200
+    );
+    host.kill();
+    let host = place.start_with_token(OWNER);
+    assert_eq!(host.get(SETTINGS)["enabled"], true);
+    for path in [before, old] {
+        assert_eq!(host.get(&path)["status"], "audio_only");
+    }
+    let (_, session) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id":"live"})),
+    );
+    let id = session["id"].as_str().unwrap();
+    let path = format!("/recordings/sessions/{id}");
+    for enabled in [true, false] {
+        assert_eq!(
+            host.ask(
+                "PUT",
+                &format!("{path}/live-agent"),
+                Some(&json!({"enabled":enabled,"device_id":"test-phone"}))
+            )
+            .0,
+            200
+        );
+    }
+    let put = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("{path}/chunks/0"),
+        &[],
+        b"sample",
+    );
+    assert_eq!(put.status, 200);
+    host.post(&format!("{path}/finalize"), json!({"total_chunks":1}));
+    assert_eq!(
+        host.get(&format!("/recordings/{id}/review"))["live_session"],
+        id
+    );
+}
+
+#[test]
+fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailable() {
+    let place = Place::new("review-speakers");
+    let (url, requests) = scribe_stand_in(
+        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello."},{"speaker_id":"speaker_1","text":"Hi."}]}"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let path = save_for_review(&host, "two", false);
+    wait_for("model unavailable", || {
+        host.get(&path)["status"] == "waiting_model"
+    });
+    let job = host.get(&path);
+    assert_eq!(job["raw"], "Hello. Hi.");
+    assert_eq!(job["speaker_segments"], json!([[1, "Hello."], [2, "Hi."]]));
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("retry model", || host.get(&path)["attempts"] == 2);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
