@@ -3,6 +3,7 @@
 
 use clarp_kernel::artifacts::ArtifactBook;
 use clarp_kernel::artifacts::history::RevisionRecord;
+use clarp_kernel::artifacts::shared::Side;
 
 use super::*;
 
@@ -394,7 +395,7 @@ pub(super) fn count_requests_for(
         artifacts: &books.artifacts,
         goals: &books.goals,
     };
-    let waiting = requests::attention(&[shelf], true, false, now).len();
+    let waiting = requests::attention(&[shelf], Side::Owner, true, false, now).len();
     hub.waiting_for_user(&record.agent_id, waiting)
 }
 

@@ -4429,6 +4429,10 @@ change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agen
 `room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
 `org`).
 
+An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
+list or a search, and in `GET /attention`. There `title`, `summary`, `question` and `context` are what
+agents are told of it, with ids in place of names and addresses, and there is no `said`.
+
 The agent that asked is told of the answer with the ids instead, which its commands need.
 
 ### A form the user has to fill in (`html_form_attention`)

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::chapters::{self, Files};
+use super::decisions::Decision;
 use super::history::{
     Author, Blob, Change, Fresh, InOrg, NamesFiles, Revision, RevisionRecord, changed_since,
     files_of, written,
@@ -169,11 +170,25 @@ impl Artifact {
         })
     }
 
-    /// For whom it is read: as its owner is shown it, or as it says itself.
+    /// The artifact as agents read it: as it says itself. What the Host asks its owner in words of
+    /// its own they read in the words that agents are told of it.
+    fn as_told(&self) -> Cow<'_, Self> {
+        let Some(decision) = self.decision.as_ref().and_then(Decision::for_agents) else {
+            return Cow::Borrowed(self);
+        };
+        Cow::Owned(Self {
+            title: decision.question.clone(),
+            summary: decision.question.clone(),
+            decision: Some(decision),
+            ..self.clone()
+        })
+    }
+
+    /// For whom it is read.
     pub fn for_side(&self, side: Side) -> Cow<'_, Self> {
         match side {
             Side::Owner => self.as_shown(),
-            Side::Agent => Cow::Borrowed(self),
+            Side::Agent => self.as_told(),
         }
     }
 

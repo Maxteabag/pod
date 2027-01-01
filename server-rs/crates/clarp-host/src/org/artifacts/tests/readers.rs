@@ -88,14 +88,34 @@ async fn somebody_who_goes_by_the_name_of_another_is_told_apart() {
         assert!(en.contains(&lets_in), "{en}");
         let lets_in = format!("for: «Carol» {person}@example.test (kan lese og endre).");
         assert!(nb.contains(&lets_in), "{nb}");
-        let read = scene
-            .read_by(HERS, card["artifact_id"].as_str().unwrap())
-            .await
-            .to_string();
-        assert!(
-            read.contains(&format!("usr-{person}")) && !read.contains("example.test"),
-            "{read}"
-        );
+        let one = format!("/artifacts/{}", card["artifact_id"].as_str().unwrap());
+        for way in [
+            one.as_str(),
+            "/artifacts?type=decision",
+            "/artifacts?search=asks+that",
+            "/attention?decision_format=2",
+        ] {
+            let shown = scene.host.asks(Method::GET, way, Value::Null).await;
+            let shown = done(shown).to_string();
+            let address = format!("{person}@example.test");
+            assert!(shown.contains(&address), "{way}: {shown}");
+            let read = scene
+                .host
+                .agent_asks(HERS, Method::GET, way, Value::Null)
+                .await;
+            let read = done(read).to_string();
+            assert!(read.contains(&format!("usr-{person} (")), "{way}: {read}");
+            for theirs in ["example.test", "“Carol”", "«Carol»"] {
+                assert!(!read.contains(theirs), "{way}: {read}");
+            }
+        }
+        // Words that stand only on its owner's side find nothing for an agent.
+        let search = format!("/artifacts?search={person}@example.test");
+        let found = scene
+            .host
+            .agent_asks(HERS, Method::GET, &search, Value::Null)
+            .await;
+        assert_eq!(done(found)["artifacts"], json!([]));
         assert_eq!(scene.answers("", &card, "rejected").await, 200);
     }
     until("the agent to hear of it", async || {

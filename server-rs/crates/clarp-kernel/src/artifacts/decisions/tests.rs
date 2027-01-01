@@ -1,4 +1,6 @@
 use super::*;
+use crate::artifacts::shared::Side;
+use crate::artifacts::{Listing, list};
 use crate::turn_error::Said;
 
 #[test]
@@ -137,6 +139,62 @@ fn in_both_languages() -> Ask {
     })
 }
 
+/// A card as it is read beside the others of its agent's: by itself, and among what waits.
+fn read_by(side: Side, card: &Artifact) -> [Value; 2] {
+    let mut book = ArtifactBook::new();
+    book.apply(&ArtifactBook::record(card, 1_000));
+    let goals = crate::goals::GoalBook::default();
+    let maker = Maker {
+        agent_id: "id-alice",
+        session: "agent-alice",
+        persona: "Agent Alice",
+    };
+    let shelf = Shelf {
+        maker,
+        artifacts: &book,
+        goals: &goals,
+    };
+    let listing = Listing {
+        limit: 1,
+        ..Listing::default()
+    };
+    let listed = list(&[shelf], side, &listing, 2_000).remove(0);
+    [
+        listed,
+        attention(&[shelf], side, true, false, 2_000).remove(0),
+    ]
+}
+
+/// What the Host asks the user names people, and tells how to reach them. An agent that looks at the
+/// card finds what agents are told of it, and no more.
+#[test]
+fn an_agent_reads_what_it_is_told_of_a_card_in_the_hosts_words() {
+    let (card, _) = ended(&in_both_languages(), Some(json!("rejected")));
+    let theirs = ["“Plan”", "«Plan»", "Acme", "org.ask"];
+    for (to_the_user, to_an_agent) in read_by(Side::Owner, &card)
+        .iter()
+        .zip(read_by(Side::Agent, &card))
+    {
+        let (user, agent) = (to_the_user.to_string(), to_an_agent.to_string());
+        assert!(theirs.iter().all(|words| user.contains(words)), "{user}");
+        assert!(!theirs.iter().any(|words| agent.contains(words)), "{agent}");
+        assert!(
+            agent.contains("art-1 is shared with org-1") && agent.contains("It is ended with"),
+            "{agent}"
+        );
+        assert_eq!(to_an_agent["artifact_id"], to_the_user["artifact_id"]);
+        assert_eq!(to_an_agent["created_at"], to_the_user["created_at"]);
+    }
+    // What an agent asked itself it reads as it asked it.
+    let own = Ask {
+        question: json!("May I?"),
+        context: json!("It costs nothing."),
+        ..Ask::default()
+    };
+    let (own, _) = ended(&own, Some(json!("rejected")));
+    assert_eq!(read_by(Side::Agent, &own), read_by(Side::Owner, &own));
+}
+
 /// The user reads it in the language of their app, in their chat and among what waits for them. An
 /// app that knows nothing of that has the English.
 #[test]
@@ -159,7 +217,7 @@ fn a_card_in_the_hosts_words_is_shown_in_both_languages() {
         artifacts: &book,
         goals: &goals,
     };
-    let waits = attention(&[shelf], true, false, 2_000).remove(0);
+    let waits = attention(&[shelf], Side::Owner, true, false, 2_000).remove(0);
     for shown in [restored.public(&made, 2_000), waits] {
         assert_eq!(shown["yes_label"], "Stop sharing", "{shown}");
         let said = &shown["said"];

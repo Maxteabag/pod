@@ -4,6 +4,7 @@ use super::*;
 use crate::library;
 use crate::unkept::at_the_port::{Place, place};
 use axum::{body::Body, extract::ConnectInfo, http::Request};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_protocol::requests::CreateAgentRequest;
 use std::net::SocketAddr;
 use tower::ServiceExt;
@@ -363,7 +364,7 @@ async fn preset_answers_are_immediate_user_actions_without_delivery() {
             view.books.artifacts.of_plan(&f.plan).unwrap().status,
             status
         );
-        assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+        assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
         let (events, _) = f
             .member
             .agent
@@ -404,7 +405,7 @@ async fn obsolete_questions_are_withdrawn_and_late_taps_are_harmless() {
         f.act(action).await;
         f.reconcile().await;
         assert_eq!(f.cards()[0]["decision"]["resolved_choice"], "withdrawn");
-        assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+        assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
         assert_eq!(
             f.answer(&card, json!({"option_id":"complete"}), 0).await["changed"],
             false
@@ -421,7 +422,7 @@ async fn revision_race_before_reconciliation_never_overrides_owner() {
     f.answer(&card, json!({"option_id":"cancel"}), 0).await;
     assert_eq!(f.goal()["status"], "active");
     assert_eq!(f.goal()["revision"], 2);
-    assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+    assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
 }
 
 #[tokio::test]

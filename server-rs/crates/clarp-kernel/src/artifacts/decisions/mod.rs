@@ -449,6 +449,21 @@ impl Decision {
         }
     }
 
+    /// The request as agents read it, where its user reads it in the Host's own words: those name
+    /// people, and how each of them is reached. `None`: both read the same.
+    pub(super) fn for_agents(&self) -> Option<Self> {
+        if self.for_agent.is_none() && !self.by_host {
+            return None;
+        }
+        let (question, context) = self.as_told();
+        Some(Self {
+            question: question.to_string(),
+            context: context.to_string(),
+            said: None,
+            ..self.clone()
+        })
+    }
+
     /// Not answered and not run out at `now`.
     pub fn open(&self, now: i64) -> bool {
         self.status == "pending" && self.expires_at.is_none_or(|at| at > now)

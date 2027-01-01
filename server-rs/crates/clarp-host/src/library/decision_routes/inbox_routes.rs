@@ -2,11 +2,14 @@ use super::*;
 
 pub(in crate::library) async fn attention(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Params,
+    headers: HeaderMap,
 ) -> Json<Value> {
     let is = |key: &str, value: &str| query.get(key).is_some_and(|given| given == value);
     Json(inbox(
         &app,
+        read_by(&principal, &headers),
         is("decision_format", "2"),
         is("include_archived", "1"),
     ))
@@ -100,11 +103,7 @@ pub(in crate::library) async fn updates_page(
     } else {
         (Fleet::of(&app), None)
     };
-    let side = if owner_reader {
-        Side::Owner
-    } else {
-        Side::Agent
-    };
+    let side = read_by(&principal, &headers);
     let page = select_inbox_page(&fleet, side, limit, cursor, now_ms).map_err(|err| match err {
         InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
         InboxCursorError::Invalid => wrong(),
