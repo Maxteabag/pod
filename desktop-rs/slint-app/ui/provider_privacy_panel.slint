@@ -17,7 +17,27 @@ export struct ProviderConnectorRow {
     can-manage: bool,
 }
 
+export struct AccountItem {
+    provider: string,
+    alias: string,
+    title: string,
+    detail: string,
+    can-switch: bool,
+    can-rename: bool,
+    can-add: bool,
+}
+
 export global ProviderBridge {
+    in property <bool> accounts-offered;
+    in property <bool> accounts-busy;
+    in property <bool> accounts-enable;
+    in property <string> accounts-message;
+    in property <[AccountItem]> accounts;
+    in property <string> signing;
+    in property <string> verification;
+    in property <string> user-code;
+    in property <bool> needs-code;
+    callback account-action(string,string,string,string);
     in property <bool> offered;
     in property <bool> online;
     in property <bool> busy;
@@ -296,5 +316,100 @@ export component ProviderPrivacyPanel inherits VerticalLayout {
                 }
             }
         }
+    }
+}
+
+component AccountCard inherits ProviderCard {
+    in property <AccountItem> seat;
+    property <string> action;
+    VerticalLayout {
+        padding: Space.medium;
+        spacing: Space.small;
+        ProviderHeading { text: root.seat.title; }
+        if root.seat.detail != "": ProviderDetail { text: root.seat.detail; }
+        if root.action == "": HorizontalLayout {
+            spacing: Space.small;
+            if root.seat.can-add: TextButton {
+                text: @tr("Add another account");
+                clicked => { root.action = "start"; }
+            }
+            if root.seat.can-switch: TextButton {
+                text: @tr("Use this account");
+                clicked => { root.action = "switch"; }
+            }
+            if root.seat.can-rename: TextButton {
+                text: @tr("Rename");
+                clicked => { root.action = "rename"; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if root.action == "start": ProviderDetail {
+            text: @tr("Use a different account. You may need to sign out in the browser or use a private window. Pod also saves the account you use now, so you can switch back.");
+        }
+        if root.action == "switch": ProviderDetail {
+            text: @tr("Use this account for new work on this computer?");
+        }
+        label-input := Field {
+            visible: root.action == "rename";
+            placeholder-text: @tr("Account name");
+        }
+        if root.action != "": HorizontalLayout {
+            spacing: Space.small;
+            TextButton {
+                text: root.action == "start" ? @tr("Sign in") : root.action == "rename" ? @tr("Save") : @tr("Switch");
+                primary: true;
+                enabled: !ProviderBridge.accounts-busy && ProviderBridge.signing == "";
+                clicked => {
+                    ProviderBridge.account-action(root.action,root.seat.provider,root.seat.alias,label-input.text);
+                    root.action = "";
+                }
+            }
+            TextButton { text: @tr("Cancel"); clicked => { root.action = ""; } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+export component AccountsPanel inherits ScrollView {
+    horizontal-scrollbar-policy: always-off;
+    VerticalLayout {
+        spacing: Space.medium;
+        padding-bottom: Space.large;
+        HorizontalLayout {
+            ProviderHeading { text: @tr("Accounts"); horizontal-stretch: 1; }
+            TextButton {
+                text: @tr("Refresh");
+                enabled: !ProviderBridge.accounts-busy && ProviderBridge.signing == "";
+                clicked => { ProviderBridge.account-action("refresh","","",""); }
+            }
+        }
+        if ProviderBridge.accounts-message != "": ProviderDetail { text: ProviderBridge.accounts-message; }
+        if ProviderBridge.accounts-enable: TextButton {
+            text: @tr("Turn on switching");
+            enabled: !ProviderBridge.accounts-busy && ProviderBridge.signing == "";
+            clicked => { ProviderBridge.account-action("enable","","",""); }
+        }
+        if ProviderBridge.signing != "": ProviderCard {
+            VerticalLayout {
+                spacing: Space.small;
+                padding: Space.medium;
+                ProviderHeading { text: @tr("Waiting for sign-in"); }
+                if ProviderBridge.user-code != "": ProviderHeading { text: ProviderBridge.user-code; }
+                if ProviderBridge.verification != "": TextButton {
+                    text: @tr("Open browser");
+                    clicked => { ProviderBridge.account-action("browser","","",""); }
+                }
+                if ProviderBridge.needs-code: HorizontalLayout {
+                    input := Field { input-type: password; placeholder-text: @tr("Authorization code"); horizontal-stretch: 1; }
+                    TextButton {
+                        text: @tr("Submit code");
+                        enabled: !ProviderBridge.accounts-busy && input.text != "";
+                        clicked => { ProviderBridge.account-action("code","","",input.text); input.text = ""; }
+                    }
+                }
+                TextButton { text: @tr("Cancel sign-in"); clicked => { ProviderBridge.account-action("cancel","","",""); } }
+            }
+        }
+        for item in ProviderBridge.accounts: AccountCard { seat: item; }
     }
 }

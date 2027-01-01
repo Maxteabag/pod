@@ -58,6 +58,8 @@ mod proactive;
 mod stop;
 mod stories;
 mod backend_sign_in;
+mod accounts_page;
+pub use accounts_page::AccountsPage;
 mod turn_retry;
 mod notifications;
 pub use {backend_sign_in::SignInState, host_update::HostUpdateState, notifications::{ClickState, Popup}, recordings::Recordings, turn_retry::RetryState};
@@ -250,6 +252,7 @@ enum Message {
     IntentionsDue,
     /// A tool's sign-in is due to be read again.
     SignInReadDue(String),
+    AccountPoll(String),
     /// Portraits rounded and written (or not) off the UI thread.
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
@@ -557,6 +560,7 @@ pub struct Engine {
     stops: stop::Stops,
     retries: turn_retry::Retries,
     sign_ins: backend_sign_in::SignIns,
+    accounts_page: AccountsPage,
     notifications: notifications::Notifications,
     /// Chats whose "not spoken" banner showed since their voice last worked:
     /// it shows once per chat, not after every reply.
@@ -792,6 +796,7 @@ impl Engine {
             stops: stop::Stops::default(),
             retries: turn_retry::Retries::default(),
             sign_ins: backend_sign_in::SignIns::default(),
+            accounts_page: Default::default(),
             notifications: notifications::Notifications::default(),
             voice_errors_shown: HashSet::new(),
             error_source: String::new(),

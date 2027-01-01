@@ -4,7 +4,7 @@ import { TooltipArea } from "tooltip.slint";
 import { NavEntry, SideNav } from "kit/side_nav.slint";
 import { ModulesPanel } from "modules_panel.slint";
 import { PulseLabPanel } from "pulse_lab_panel.slint";
-import { ProviderPrivacyPanel } from "provider_privacy_panel.slint";
+import { ProviderPrivacyPanel, AccountsPanel } from "provider_privacy_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -78,6 +78,7 @@ export component Settings inherits GlassPage {
     property <bool> editing-activity: root.scope != "host" && root.category == "activity" && root.query == "";
     property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
     property <bool> pulse-lab-open: root.scope == "host" && root.category == "pulse_lab" && root.query == "";
+    property <bool> accounts-open: root.scope == "host" && root.category == "accounts" && root.query == "";
     property <bool> provider-open: root.scope == "host" && root.category == "provider" && root.query == "";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
@@ -189,7 +190,7 @@ export component Settings inherits GlassPage {
             if (self.has-focus) { root.reflow(); } else { root.requested = -1; }
         }
         key-pressed(event) => {
-            if (root.modules-open || root.pulse-lab-open || root.provider-open || root.editing-activity) { return reject; }
+            if (root.modules-open || root.pulse-lab-open || root.provider-open || root.accounts-open || root.editing-activity) { return reject; }
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
                 root.navigate(root.next(root.current, 1));
                 return accept;
@@ -373,12 +374,16 @@ export component Settings inherits GlassPage {
                     width: parent.width;
                     height: parent.height;
                 }
+                if root.accounts-open: AccountsPanel {
+                    width: parent.width;
+                    height: parent.height;
+                }
                 if root.provider-open: ProviderPrivacyPanel {
                     width: parent.width;
                     height: parent.height;
                 }
                 list := ListView {
-                    visible: !root.modules-open && !root.pulse-lab-open && !root.provider-open && !root.editing-activity;
+                    visible: !root.modules-open && !root.pulse-lab-open && !root.accounts-open && !root.provider-open && !root.editing-activity;
                     width: parent.width;
                     height: parent.height;
                     accessible-id: "settings-list";
