@@ -774,7 +774,7 @@ async fn a_yes_on_an_agents_card_makes_the_one_link_it_asked_for() {
     for words in [
         "The first who opens it",
         "2 days from your yes",
-        "from Alice",
+        "from “Alice”",
     ] {
         assert!(context.contains(words), "{words}: {context}");
     }
@@ -1014,26 +1014,26 @@ fn a_photo_is_found_however_it_is_written_into_a_page() {
     assert!(out.ok().flatten().unwrap().ends_with("\nHello"));
 }
 
-/// Files of a page are looked through too, and a photo that is called a text is still one.
+/// A text that goes along as a file is looked through too.
 #[tokio::test]
-async fn a_photo_in_a_drawing_that_is_a_file_goes_without_its_notes() {
+async fn a_photo_in_a_text_that_is_a_file_goes_without_its_notes() {
     use base64::Engine as _;
-    let scene = Scene::new("links-drawn").await;
+    let scene = Scene::new("links-noted").await;
     let member = scene.alice.app.member(AGENT).unwrap();
     let written = base64::engine::general_purpose::STANDARD.encode(photo(60, 40, 6));
-    let drawing = format!("<svg><image href=\"data:image/jpeg;base64,{written}\"/></svg>");
+    let notes = format!("The way: ![](data:image/jpeg;base64,{written})");
     let app = &scene.alice.app;
     let stored = crate::media::store_bytes(
         app,
         &member,
-        drawing.into(),
-        "map.svg",
-        "image/svg+xml",
+        notes.into(),
+        "way.md",
+        "text/markdown",
         "",
         "agent",
     );
     let asset = stored.await.ok().unwrap().asset.asset_id;
-    let content = json!({ "content": format!("![](/media/{asset})") });
+    let content = json!({ "content": format!("[Notes](/media/{asset})") });
     let id = publishes(&scene.alice, "document", content).await;
     let said = can(&scene.alice, &id).await;
     assert_eq!(said["taken_out"], true, "{said}");
@@ -1133,6 +1133,7 @@ fn words_of_others_are_told_from_what_is_none() {
         little,
         big,
         [said.as_bytes(), b" \xe5"].concat(),
+        [said.as_bytes(), b"\0"].concat(),
     ] {
         let read = super::theirs::as_words(&bytes).unwrap();
         assert!(read.contains(said), "{read}");

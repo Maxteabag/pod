@@ -103,32 +103,47 @@ fn named<'a>(app: &App, path: &'a str) -> Option<(Artifact, &'a str)> {
 
 /// The bytes as words, in whichever way they are written. `None`: they are not words.
 pub(super) fn as_words(bytes: &[u8]) -> Option<Cow<'_, str>> {
-    if let Ok(text) = str::from_utf8(bytes) {
-        return Some(text.into());
-    }
-    let wide = |of: &[u8], read: fn([u8; 2]) -> u16| -> Vec<u16> {
-        of.as_chunks().0.iter().map(|two| read(*two)).collect()
-    };
-    let (little, big) = (u16::from_le_bytes, u16::from_be_bytes);
+    let little = |of: &[u8]| wide(of, u16::from_le_bytes);
+    let big = |of: &[u8]| wide(of, u16::from_be_bytes);
     // Two letters at the start say so, and then a broken one further on does not make it less.
     match bytes {
         [0xff, 0xfe, rest @ ..] => {
-            return Some(String::from_utf16_lossy(&wide(rest, little)).into());
+            return Some(String::from_utf16_lossy(&little(rest)).into());
         }
-        [0xfe, 0xff, rest @ ..] => return Some(String::from_utf16_lossy(&wide(rest, big)).into()),
+        [0xfe, 0xff, rest @ ..] => return Some(String::from_utf16_lossy(&big(rest)).into()),
         _ => {}
     }
-    let shown = |ch: char| !ch.is_ascii_control() || ch.is_ascii_whitespace();
-    if bytes.contains(&0) {
-        let mut ways = [little, big].into_iter();
-        let text = ways.find_map(|read| {
-            let text = String::from_utf16(&wide(bytes, read)).ok()?;
-            text.chars().all(shown).then_some(text)
-        });
-        return text.map(Cow::from);
+    let shown = |text: &String| {
+        let mut all = text.chars();
+        all.all(|ch| !ch.is_ascii_control() || ch.is_ascii_whitespace())
+    };
+    // Without them, the empty half of each plain letter tells it, and which half that is. Many of
+    // them tell it also where the text may pass for one of single letters with gaps between.
+    let empty = |half: usize| {
+        let halves = bytes.iter().skip(half).step_by(2);
+        halves.filter(|byte| **byte == 0).count()
+    };
+    let (first, second) = (empty(0), empty(1));
+    let single = str::from_utf8(bytes).ok();
+    if first + second > 0 && (single.is_none() || first + second >= bytes.len() / 4) {
+        let units = if first > second {
+            big(bytes)
+        } else {
+            little(bytes)
+        };
+        if let Some(text) = String::from_utf16(&units).ok().filter(shown) {
+            return Some(text.into());
+        }
+    }
+    if let Some(text) = single {
+        return Some(text.into());
     }
     let text: String = bytes.iter().map(|byte| char::from(*byte)).collect();
-    text.chars().all(shown).then(|| text.into())
+    Some(text).filter(shown).map(Cow::from)
+}
+
+fn wide(of: &[u8], read: fn([u8; 2]) -> u16) -> Vec<u16> {
+    of.as_chunks().0.iter().map(|two| read(*two)).collect()
 }
 
 /// A file that came by a link, as an agent is given it. What can be read as text comes in the

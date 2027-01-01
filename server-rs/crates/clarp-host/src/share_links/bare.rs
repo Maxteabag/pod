@@ -104,7 +104,7 @@ pub(super) fn files(
     Ok(bared)
 }
 
-/// A page or a drawing that is a file. `None`: it is only called one.
+/// A text that is a file. `None`: it is only called one.
 fn page_of(of: &Blob, len: u64) -> io::Result<Option<String>> {
     let whole = of.read_at(0, usize::try_from(len).unwrap_or(usize::MAX))?;
     Ok(String::from_utf8(whole).ok())
@@ -209,9 +209,9 @@ fn bare_bytes(bytes: &[u8], kind: &str) -> Result<Option<Vec<u8>>, ApiError> {
     Ok(Some(bare))
 }
 
-/// Drawings and pages, which photos can be written into.
+/// Texts, pages and drawings, which photos can be written into.
 fn is_text(kind: &str) -> bool {
-    kind.starts_with("text/") || kind.starts_with("image/svg")
+    kind.starts_with("text/") || kind.starts_with("image/svg") || kind == "application/json"
 }
 
 /// How much of the text is one written file, and the file: its first line alone, and with the
