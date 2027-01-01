@@ -2890,6 +2890,13 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         wait_for("request card", || row()["decision_id"].is_string());
         let initial = row();
         let card = initial["decision_id"].as_str().unwrap();
+        let visible = host.get(&format!("/artifacts?session={worker}&type=question&full=1"));
+        assert!(
+            visible
+                .to_string()
+                .contains("This may not have been said by you."),
+            "{visible}"
+        );
         let mut dest = initial["conversation_id"].clone();
         if key == "rotated" {
             dest = host.post(

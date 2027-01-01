@@ -133,6 +133,8 @@ struct Request {
     excerpt: String,
     status: Delivery,
     confirmed: bool,
+    #[serde(default)]
+    owner_certain: bool,
     #[serde(alias = "external")]
     requires_approval: bool,
     sent_at_ms: Option<i64>,

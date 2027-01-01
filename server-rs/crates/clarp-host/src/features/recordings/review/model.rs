@@ -203,6 +203,7 @@ pub(super) async fn plan(
             excerpt: proposed.excerpt,
             requires_approval,
             confirmed: false,
+            owner_certain: proposed.owner_certain,
             sent_at_ms: None,
             decision_id: None,
             round: 0,

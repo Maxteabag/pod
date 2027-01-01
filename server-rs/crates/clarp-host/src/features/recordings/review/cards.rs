@@ -75,11 +75,18 @@ async fn ask(
     } else {
         format!("Send to {name}")
     };
+    let mut context = format!("“{}”\n\n{}", row.excerpt, row.text);
+    if !row.owner_certain {
+        context.push_str("\n\nThis may not have been said by you.");
+    }
+    if row.requires_approval {
+        context.push_str("\n\nSending this to an agent only hands over the request. The agent must ask separately before contacting anyone, spending money or deleting anything.");
+    }
     let mut fields = json!({
         "title":title, "reference_id":reference(row),
         "about":about,"payload":{"about":about},
         "question":format!("{title} · {question}"),
-        "context":format!("“{}”\n\n{}",row.excerpt,row.text),
+        "context":context,
         "response_type":"single_choice","allow_custom_text":true,
         "options":[{"id":"send","label":send},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
     });

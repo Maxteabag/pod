@@ -174,6 +174,7 @@ mod tests {
             excerpt: "Find a map".into(),
             status,
             confirmed: false,
+            owner_certain: true,
             requires_approval: false,
             sent_at_ms: None,
             decision_id: None,
