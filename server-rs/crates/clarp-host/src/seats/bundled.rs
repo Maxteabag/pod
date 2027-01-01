@@ -10,6 +10,13 @@ use std::sync::atomic::Ordering;
 
 pub(crate) const SELECT: &str = "hotseat.switching";
 
+fn executable(tool: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    clarp_child::which(tool)
+        .and_then(|p| p.metadata().ok())
+        .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
 fn root(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
         .filter(|p| !p.is_empty())
@@ -51,11 +58,11 @@ pub(super) fn multiple() -> BTreeMap<&'static str, usize> {
 
 impl Desk {
     pub fn configured(config: &crate::config::Config, fleet: &crate::fleet::FleetHandle) -> Self {
-        let selected = !config.bundled_seats && config.accounts == Accounts::Select
-            || config.accounts != Accounts::Follow
-                && !config.seats_tool.is_empty()
-                && !config.seats_read_only
-                && fleet.directory().setting(SELECT) == Some("select");
+        let selected = !config.seats_read_only
+            && config.accounts != Accounts::Follow
+            && ((!config.bundled_seats && config.accounts == Accounts::Select)
+                || (!config.seats_tool.is_empty()
+                    && fleet.directory().setting(SELECT) == Some("select")));
         let mut desk = Self::new(&config.seats_tool, selected);
         desk.bundled = config.bundled_seats;
         desk.discover();
@@ -73,7 +80,16 @@ impl Desk {
     }
 
     pub(crate) fn available(&self) -> bool {
-        self.told() && crate::logins::installed(&self.tool) && !self.failed.load(Ordering::Acquire)
+        self.told()
+            && executable(&self.tool)
+            && !self.conflict()
+            && !self.failed.load(Ordering::Acquire)
+    }
+
+    // A personal copy installed since the last Host update may write the same
+    // files. Never alternate implementations in a running Host.
+    pub(super) fn conflict(&self) -> bool {
+        self.bundled && executable("hotseat")
     }
 
     pub(crate) fn selected(&self) -> bool {
@@ -88,6 +104,8 @@ pub(crate) fn reason(app: &App) -> Option<&'static str> {
         Some("Hotseat is not configured on this Host.")
     } else if !app.seats.told() {
         Some("Switching needs two saved accounts for the same service.")
+    } else if app.seats.conflict() {
+        Some("A separate Hotseat is now installed. Update Pod to use that copy.")
     } else if !app.seats.available() {
         Some("Hotseat could not read your accounts. Check the installation and refresh Accounts.")
     } else if !app.seats.selected() {
@@ -98,8 +116,14 @@ pub(crate) fn reason(app: &App) -> Option<&'static str> {
 }
 
 pub(crate) fn details(app: &App) -> Value {
-    app.seats.discover();
-    let counts = multiple();
+    let counts = if app.seats.tool.is_empty() {
+        BTreeMap::new()
+    } else {
+        multiple()
+    };
+    if app.seats.bundled {
+        app.seats.multi.store(!counts.is_empty(), Ordering::Release);
+    }
     let available = app.seats.available();
     let allowed =
         available && !app.config.seats_read_only && app.config.accounts != Accounts::Follow;
