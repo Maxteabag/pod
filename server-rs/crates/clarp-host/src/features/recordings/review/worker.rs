@@ -56,6 +56,20 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     if due > now {
         return Ok(Some((due - now) as u64));
     }
+    if job
+        .verification_deadline()
+        .is_some_and(|deadline| deadline <= now)
+    {
+        job.cannot_verify(backup::Phase::Overdue, "verification_overdue");
+        job.retry_at_ms = None;
+        store::access(app, move |app, db| {
+            save(db, &job)?;
+            changed(app, &job);
+            Ok(())
+        })
+        .await?;
+        return Ok(Some(0));
+    }
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
         let state = if job.status == UNSUPPORTED {
@@ -156,6 +170,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         job.retry_at_ms =
             (job.needs_recheck() && job.mended.is_some()).then(|| app.clock.now_ms() + 60_000);
     }
+    job.start_verification(app.clock.now_ms());
     package_control::record(
         app,
         "recordings",

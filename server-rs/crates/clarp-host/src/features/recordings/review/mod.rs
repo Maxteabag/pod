@@ -164,6 +164,8 @@ struct Review {
     attempts: u32,
     error: Option<String>,
     retry_at_ms: Option<i64>,
+    #[serde(default)]
+    verification_deadline_ms: Option<i64>,
     engine: Option<String>,
     raw: Option<String>,
     speakers: String,
@@ -215,6 +217,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
     } else {
         None
     };
+    let due = due.into_iter().chain(job.verification_deadline()).min();
     db.execute(
         "UPDATE recording_reviews SET due=?,body=? WHERE id=?",
         params![due, serde_json::to_string(job).map_err(disk)?, job.id],

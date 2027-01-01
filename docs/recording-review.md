@@ -103,6 +103,12 @@ the local pieces. Label the local text as provisional
 while waiting. The top-level text becomes the chosen service's version after
 it returns. Keep the backup available with the original text.
 
+The activity note counts requests waiting for verification. If the service
+has not recovered after an hour, each deferred request becomes an ordinary
+question about the unverified reading. When the source may be another
+speaker, the question says so. Approving the handoff never authorizes an
+outside message, purchase or deletion.
+
 ## Choosing the upload before recording
 
 With `recording_upload_options`, fetch `GET /recordings/upload-options` before a new take.
@@ -143,6 +149,12 @@ audio and any completed text while waiting. Retrying a model uses saved text.
 An owner can request an immediate retry through `POST /recordings/{id}/review/retry`.
 
 ## Decisions
+
+A Send answer selects the named agent’s current conversation. While Lockdown
+blocks it, a card shows why and the same handoff waits until the lock ends.
+A temporary refusal schedules another attempt with the same request ID.
+If the destination changes after an attempted send, a new question names
+the intended recipient and request before any further delivery.
 
 Each uncertain request becomes a standard Decision in the Janitor's own
 session. Its question names the recording. Its context includes an exact

@@ -2997,3 +2997,63 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         host.get(&log).to_string().contains("Sign in to Claude")
     });
 }
+
+#[test]
+fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_restart() {
+    let place = Place::new("review-expired");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "unconfirmed", true);
+    let target = host.new_agent("Moss");
+    let agents = host.get("/agents/snapshot");
+    let agent = agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["session"] == target)
+        .unwrap();
+    let id = path.split('/').nth(2).unwrap();
+    let text = "Send the itinerary.";
+    let job = json!({
+        "id":id,"status":"waiting_primary","attempts":4,"raw":text,"speakers":"speakers not told apart",
+        "mended":text,"announced":true,"verification_deadline_ms":1,
+        "backup":{"phase":"waiting","chosen":"elevenlabs:scribe_v3","engine":"local","raw":text,
+            "speaker_segments":[],"mended":text,"requests":[]},
+        "requests":[{"id":"review-synthetic","agent_id":agent["agent_id"],"conversation_id":"old",
+             "session":target,"text":text,"excerpt":text,"status":"verify","confirmed":false,
+             "requires_approval":true,"owner_certain":false}]
+    });
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews VALUES(?,0,?)",
+        rusqlite::params![id, job.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cards = format!("/artifacts?session={who}&type=question&full=1");
+    wait_for("question about the overdue hearing", || {
+        host.get(&cards).to_string().contains("couldn’t verify")
+    });
+    let visible = host.get(&cards);
+    let question = &visible["artifacts"][0]["decision"];
+    assert_eq!(question["status"], "pending");
+    assert!(
+        question["context"]
+            .as_str()
+            .unwrap()
+            .contains("This may not have been said by you.")
+    );
+    assert!(
+        question["context"]
+            .as_str()
+            .unwrap()
+            .contains("ask separately")
+    );
+    assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
+    assert!(host.conversation(&target).is_empty());
+}

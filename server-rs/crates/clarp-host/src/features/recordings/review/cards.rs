@@ -214,6 +214,9 @@ pub(super) async fn advance(
     let mut delay = None;
     let now = app.clock.now_ms();
     let question = match job.backup.as_ref().map(|b| &b.phase) {
+        Some(backup::Phase::Overdue) => {
+            "I couldn’t verify the local transcript within an hour. Is this request right?"
+        }
         Some(backup::Phase::Missing) => {
             "The audio is missing. Is this request from the local backup right?"
         }
@@ -310,7 +313,15 @@ pub(super) async fn advance(
         let mut parts = Vec::new();
         if let Some(backup) = &job.backup {
             match backup.phase {
-                backup::Phase::Waiting=>parts.push(format!("Local backup ({}). I’ll check the recording again with the chosen speech service.",backup.engine)),
+                backup::Phase::Waiting=>{
+                    let n=job.requests.iter().filter(|row|row.status==Delivery::Verify).count();
+                    parts.push(format!("Local backup ({}). I’ll check the recording again with the chosen speech service.",backup.engine));
+                    if n>0 {
+                        let noun=if n==1 {"request"} else {"requests"};
+                        parts.push(format!("{n} {noun} awaiting verification. I’ll ask you if I can’t verify them within an hour."));
+                    }
+                }
+                backup::Phase::Overdue=>parts.push("I couldn’t verify the local transcript within an hour.".into()),
                 backup::Phase::Interrupted=>parts.push("The second hearing was interrupted. The local text is unverified.".into()),
                 backup::Phase::Unsupported=>parts.push("The chosen service can’t hear this language combination. I couldn’t verify the local backup.".into()),
                 backup::Phase::Missing=>parts.push("The audio is missing. I couldn’t verify the local backup.".into()),
@@ -399,6 +410,10 @@ fn keep_progress(
         db.execute("UPDATE recording_reviews SET due=0 WHERE id=? AND EXISTS (
             SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
     } else {
+        let delay = delay
+            .into_iter()
+            .chain(current.verification_deadline())
+            .min();
         db.execute(
             "UPDATE recording_reviews SET due=? WHERE id=?",
             params![delay, job.id],

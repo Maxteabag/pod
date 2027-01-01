@@ -10,6 +10,7 @@ pub(super) enum Phase {
     Checked,
     Missing,
     Unsupported,
+    Overdue,
     Interrupted,
 }
 
@@ -35,7 +36,29 @@ impl Backup {
     }
 }
 
+/// Give a failed primary an hour to recover. After that, the owner can
+/// judge each provisional request without waiting for a service to recover.
+const VERIFICATION_MS: i64 = 60 * 60 * 1000;
+
 impl Review {
+    pub(super) fn verification_deadline(&self) -> Option<i64> {
+        if self.needs_recheck()
+            && self.mended.is_some()
+            && self.requests.iter().any(|r| r.status == Delivery::Verify)
+        {
+            self.verification_deadline_ms
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn start_verification(&mut self, now: i64) {
+        if self.needs_recheck() && self.mended.is_some() {
+            self.verification_deadline_ms
+                .get_or_insert(now.saturating_add(VERIFICATION_MS));
+        }
+    }
+
     pub(super) fn needs_recheck(&self) -> bool {
         self.backup
             .as_ref()
