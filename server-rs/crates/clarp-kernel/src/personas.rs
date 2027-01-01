@@ -417,11 +417,14 @@ impl Book {
     }
 
     /// A built-in persona as an app is told it, with what its owner changed of it. Its tier stays
-    /// its own under another name; `original_name` is there where it can go back.
+    /// its own under another name; `original_name` is there where anything of it is changed.
     fn dressed(&self, mut persona: Value) -> Value {
         if let Some(look) = self.look_of(&persona) {
             let id = look.persona_id.as_str();
-            persona["original_name"] = persona["name"].clone();
+            let own = look.name.is_some() || look.voice_id.is_some() || look.personality.is_some();
+            if own || look.avatar.is_some() || persona["avatar_symbol"] != *look.avatar_symbol {
+                persona["original_name"] = persona["name"].clone();
+            }
             for (key, own) in [
                 ("name", &look.name),
                 ("voice_id", &look.voice_id),
