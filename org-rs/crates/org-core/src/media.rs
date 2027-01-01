@@ -4,9 +4,11 @@
 use crate::crypto::hex_encode;
 use crate::ApiError;
 use ring::digest::{Context, SHA256};
+use std::collections::HashMap;
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
@@ -21,6 +23,8 @@ const ON_ITS_WAY: usize = 64 * 1024;
 const PART: &str = "part";
 /// An upload that nothing was added to for this long has been abandoned.
 const ABANDONED: Duration = Duration::from_secs(3600);
+/// A file that comes in pieces is under this name until it is whole.
+const PIECES: &str = "pieces";
 
 /// How large a file may be, in bytes, as `POD_ORG_MAX_FILE_MIB` says it: a gigabyte where it says
 /// nothing.
@@ -45,9 +49,14 @@ fn check_disk(dir: &Path, more: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// What has arrived of a file, as far as this server has seen it: the hash and the length.
+type Seen = (Context, u64);
+
 pub struct MediaStore {
     root: PathBuf,
     temporary: bool,
+    /// Of the files that come in pieces. To read a large one again takes a small machine minutes.
+    seen: Mutex<HashMap<String, Seen>>,
 }
 
 impl MediaStore {
@@ -58,6 +67,7 @@ impl MediaStore {
         Ok(Self {
             root,
             temporary: false,
+            seen: Mutex::default(),
         })
     }
 
@@ -67,6 +77,7 @@ impl MediaStore {
         Self {
             root: std::env::temp_dir().join(name),
             temporary: true,
+            seen: Mutex::default(),
         }
     }
 
@@ -83,14 +94,7 @@ impl MediaStore {
         check_disk(&self.root, length.unwrap_or_default())?;
         let name = uuid::Uuid::new_v4().simple().to_string();
         let part = Part(self.root.join(name).with_extension(PART));
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = File::from_std(options.open(&part.0)?);
+        let mut file = File::from_std(private_file().create_new(true).open(&part.0)?);
         file.set_max_buf_size(ON_ITS_WAY);
         Ok(Upload {
             dir: self.root.clone(),
@@ -107,7 +111,7 @@ impl MediaStore {
         let path = self.path(&received.sha256);
         let dir = path.parent().unwrap_or(&self.root);
         private_dir(dir)?;
-        fs::rename(&received.part.0, &path)?;
+        fs::rename(&received.path, &path)?;
         #[cfg(unix)]
         for dir in [dir, &self.root] {
             fs::File::open(dir)?.sync_all()?;
@@ -115,13 +119,93 @@ impl MediaStore {
         Ok(())
     }
 
+    fn pieces(&self, id: &str) -> PathBuf {
+        self.root.join(id).with_extension(PIECES)
+    }
+
+    fn seen(&self) -> MutexGuard<'_, HashMap<String, Seen>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Fails where the disk has no room for so much more.
+    pub fn check_disk(&self, more: u64) -> io::Result<()> {
+        private_dir(&self.root)?;
+        check_disk(&self.root, more)
+    }
+
+    /// How much is there of a file that comes in pieces.
+    pub fn arrived(&self, id: &str) -> io::Result<u64> {
+        match fs::metadata(self.pieces(id)) {
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(0),
+            file => Ok(file?.len()),
+        }
+    }
+
+    /// Adds what is new in these bytes, which begin at this place of the file. Two connections may
+    /// bring the same ones at once, so each looks at what is there while no other adds anything.
+    /// What is there is never written again: the file may have got its name by then, and be shown.
+    pub fn add(&self, id: &str, from: u64, bytes: &[u8]) -> io::Result<()> {
+        self.check_disk(bytes.len() as u64)?;
+        let mut options = private_file();
+        let mut file = match options.append(true).create(from == 0).open(self.pieces(id)) {
+            // What comes before them is not there.
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+            file => file?,
+        };
+        file.lock()?;
+        let there = file.metadata()?.len();
+        let known = there
+            .checked_sub(from)
+            .and_then(|known| usize::try_from(known).ok());
+        // They are all there already, or something before them is not.
+        let Some(new) = known.and_then(|known| bytes.get(known..)) else {
+            return Ok(());
+        };
+        file.write_all(new)?;
+        let mut seen = self.seen();
+        let (hash, length) = seen
+            .entry(id.to_string())
+            .or_insert_with(|| (Context::new(&SHA256), 0));
+        if *length == there {
+            hash.update(new);
+            *length += new.len() as u64;
+        }
+        Ok(())
+    }
+
+    /// A file that has come in pieces, for [`Self::keep`]. It is on the disk when this returns.
+    pub fn whole(&self, id: &str) -> io::Result<Received> {
+        let path = self.pieces(id);
+        let mut file = fs::File::open(&path)?;
+        // Whoever asks a second time waits until the first has kept it, and finds it gone.
+        file.lock()?;
+        let size_bytes = fs::metadata(&path)?.len();
+        file.sync_all()?;
+        let seen = self.seen().get(id).cloned();
+        let hash = match seen.filter(|(_, length)| *length == size_bytes) {
+            Some((hash, _)) => hash,
+            // Some of it came before the server was started.
+            None => hash_of(&mut file)?,
+        };
+        Ok(Received {
+            path,
+            _part: None,
+            _pieces: Some(file),
+            sha256: hex_encode(hash.finish().as_ref()),
+            size_bytes,
+        })
+    }
+
+    /// Takes away what came of a file of which no more is wanted.
+    pub fn give_up(&self, id: &str) -> io::Result<()> {
+        self.seen().remove(id);
+        delete(&self.pieces(id))
+    }
+
     /// Takes a file off the disk. The caller has the writer reserved and has seen that nothing
     /// names it any more, so nobody is putting the same bytes there at this moment.
     pub fn remove(&self, sha256: &str) -> io::Result<()> {
-        match fs::remove_file(self.path(sha256)) {
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
-            removed => removed,
-        }
+        delete(&self.path(sha256))
     }
 
     /// Fails where the file is missing or is not whole.
@@ -164,7 +248,12 @@ pub struct Upload {
 
 /// A whole file that has no name yet.
 pub struct Received {
-    part: Part,
+    path: PathBuf,
+    /// One that came at once goes with this.
+    _part: Option<Part>,
+    /// One that came in pieces stays, and can be tried again. Until this is closed, nobody else
+    /// touches it.
+    _pieces: Option<fs::File>,
     pub sha256: String,
     pub size_bytes: u64,
 }
@@ -172,7 +261,7 @@ pub struct Received {
 impl Received {
     /// What is in it, for somebody who makes something else of it.
     pub fn read(&self) -> io::Result<Vec<u8>> {
-        fs::read(&self.part.0)
+        fs::read(&self.path)
     }
 }
 
@@ -190,11 +279,44 @@ impl Upload {
         self.file.flush().await?;
         self.file.sync_all().await?;
         Ok(Received {
-            part: self.part,
+            path: self.part.0.clone(),
+            _part: Some(self.part),
+            _pieces: None,
             sha256: hex_encode(self.hash.finish().as_ref()),
             size_bytes: self.size_bytes,
         })
     }
+}
+
+fn hash_of(file: &mut fs::File) -> io::Result<Context> {
+    let mut hash = Context::new(&SHA256);
+    let mut bytes = vec![0; ON_ITS_WAY];
+    loop {
+        match file.read(&mut bytes)? {
+            0 => return Ok(hash),
+            count => hash.update(&bytes[..count]),
+        }
+    }
+}
+
+/// It may be gone already.
+fn delete(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
+/// How a file is opened that only the server reads.
+fn private_file() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
 }
 
 fn private_dir(dir: &Path) -> io::Result<()> {

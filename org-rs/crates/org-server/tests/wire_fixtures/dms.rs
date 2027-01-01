@@ -55,6 +55,8 @@ pub async fn two_people_talk(wire: &mut Wire) {
         wire,
         &[
             "media-upload",
+            "upload-in-room-begin",
+            "upload-in-room-whole",
             "artifact-create",
             "artifact-dm-scope-required",
             "artifacts-in-room",

@@ -1,0 +1,23 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/media/uploads/upl_film?from=0",
+    "headers": {
+      "Content-Type": "video/mp4"
+    },
+    "bytes": 3000
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "upload_id": "upl_film",
+      "received": 3000,
+      "media_id": "med_film",
+      "sha256": "c81ca5eda5947c7826ad046fdbdc2a25a846b835a6c34c237cc8b3afbe9ec6cc",
+      "size_bytes": 3000,
+      "content_type": "video/mp4",
+      "room_id": "room_alice_bob"
+    }
+  }
+}

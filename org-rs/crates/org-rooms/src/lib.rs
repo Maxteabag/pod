@@ -48,6 +48,7 @@ async fn get_peer_card(
         "artifact_refs",
         "artifact_copies",
         "media",
+        "media_uploads",
         "org_events",
         "event_subscriptions",
         "pull",

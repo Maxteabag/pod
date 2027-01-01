@@ -71,7 +71,9 @@ impl Scene {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        assert_eq!(reply.status, 403, "{at}: {body}");
+        // What only its sender asks for is not there for anybody else.
+        let status = if code == "upload_not_found" { 404 } else { 403 };
+        assert_eq!(reply.status, status, "{at}: {body}");
         // Their own device is told what is the matter with it.
         let own = caller.code != "room_forbidden" && code == caller.code;
         assert!(
@@ -132,11 +134,15 @@ impl Scene {
             plan,
             notes,
             file,
+            upload,
             seat,
             ..
         } = self;
         let calls = [&self.running, &self.call, &self.transcript];
-        for id in [room, plan, notes, file, seat].into_iter().chain(calls) {
+        for id in [room, plan, notes, file, upload, seat]
+            .into_iter()
+            .chain(calls)
+        {
             assert!(!text.contains(id.as_str()), "{at}: {text}");
         }
     }

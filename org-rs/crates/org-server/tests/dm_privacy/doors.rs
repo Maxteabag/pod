@@ -83,6 +83,7 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         plan,
         notes,
         file,
+        upload,
         seat,
         asked,
         call,
@@ -120,13 +121,15 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
     let messages = "/v1/rooms/{id}/messages";
     let events = "/v1/rooms/{id}/events";
     let path = |rest: &str| format!("/v1/rooms/{room}{rest}");
-    let mut upload = Door::new(
-        "POST",
-        "/v1/media",
-        format!("/v1/media?room_id={room}"),
-        [201; 3],
-    );
-    upload.body = Body::File("more marigold\n");
+    let sent = |door| Door {
+        body: Body::File("more marigold\n"),
+        ..door
+    };
+    let pieces = |method, more: &str| {
+        let path = format!("/v1/media/uploads/{upload}{more}");
+        let door = Door::new(method, "/v1/media/uploads/{id}", path, [200, 404, 404]);
+        door.says(&["room_forbidden", "upload_not_found"])
+    };
     vec![
         history("", [200; 3]).shows(),
         history("?after_seq=0", [200; 3]).shows(),
@@ -210,7 +213,22 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         )
         .says(&["media_forbidden"])
         .shows(),
-        upload,
+        sent(Door::new(
+            "POST",
+            "/v1/media",
+            format!("/v1/media?room_id={room}"),
+            [201; 3],
+        )),
+        Door::new(
+            "POST",
+            "/v1/media/uploads",
+            "/v1/media/uploads".to_string(),
+            [201; 3],
+        )
+        .json(json!({"room_id":room,"content_type":"text/plain","bytes":9,
+            "client_upload_id":"another"})),
+        pieces("GET", ""),
+        sent(pieces("PUT", "?from=0")),
         Door::new(
             "GET",
             "/v1/dms/search",

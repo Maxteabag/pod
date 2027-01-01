@@ -24,6 +24,8 @@ mod revisions;
 mod rooms;
 #[path = "live_artifacts/sse.rs"]
 mod sse;
+#[path = "live_artifacts/uploads.rs"]
+mod uploads;
 
 const ARTIFACTS: &str = "/v1/artifacts";
 const EVENTS: &str = "/v1/events";

@@ -4,7 +4,6 @@ use super::{picture, profile};
 use crate::media;
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::header::CONTENT_LENGTH;
 use axum::http::{HeaderMap, Method};
 use axum::response::Response;
 use axum::routing::{get, put};
@@ -69,18 +68,14 @@ pub(super) fn router() -> Router<AppState> {
 /// The file, of which no more is taken in than a picture may have. It is on the disk, for it may
 /// have to wait, and many others with it.
 async fn received(state: &AppState, headers: &HeaderMap, body: Body) -> Result<Received, ApiError> {
-    let declared = headers
-        .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
+    let declared = media::declared_length(headers);
     if declared.is_some_and(|length| length > picture::MAX_BYTES as u64) {
         return Err(picture::too_large());
     }
     let mut file = state.media.receive(declared)?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|_| {
-            ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
-        })?;
+        let chunk = chunk.map_err(|_| media::incomplete())?;
         if file.size_bytes + chunk.len() as u64 > picture::MAX_BYTES as u64 {
             return Err(picture::too_large());
         }

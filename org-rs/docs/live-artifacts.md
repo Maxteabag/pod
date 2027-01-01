@@ -181,6 +181,22 @@ empty body is refused (400 `empty_media`), and so is a form (415
 `raw_bytes_required`). Guests cannot upload. The same bytes are stored once, and
 get the same `media_id` whoever sends them with the same type.
 
+A large file over a connection that may break is better sent in pieces. Say what
+comes, under a name that is new for each file, and then send it.
+
+```sh
+curl -sS "$POD_ORG_URL/v1/media/uploads" \
+  -H "Authorization: Bearer $POD_ORG_TOKEN" \
+  --json '{"content_type":"video/mp4","bytes":734003200,"client_upload_id":"film-1"}'
+curl -sS -T film.mp4 "$POD_ORG_URL/v1/media/uploads/upl_example?from=0" \
+  -H "Authorization: Bearer $POD_ORG_TOKEN"
+```
+
+The first answer is 201 with `{"upload_id":"upl_example","received":0}`. Where the
+connection was lost, the first command says how much has arrived, and `curl -C
+4500 -T film.mp4` with `?from=4500` sends the rest. With the last byte the answer
+is 201 and has the `media_id`. What nobody gets on with is gone after seven days.
+
 `POST /v1/media?room_id=<room_id>` sends the file to a room instead. Only those
 who read the room can open it, and everybody else gets 403 `media_forbidden`. It
 always gets a `media_id` of its own, and only an artifact of that room can show

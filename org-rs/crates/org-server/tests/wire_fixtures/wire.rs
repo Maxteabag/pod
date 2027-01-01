@@ -88,8 +88,8 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|sub|after|before|cursor|\
-                   pod_rt";
+        let ids = "usr|dev|org|room|msg|art|med|upl|call|seat|hst|inv|code|sub|after|before|\
+                   cursor|pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),
