@@ -31439,7 +31439,7 @@ else:sys.exit(2)
             assert!(answer.starts_with("HTTP/1.1 202"),"{answer}");
             let (_,body)=answer.split_once("\r\n\r\n").unwrap();
             let pending:Value=serde_json::from_str(body).unwrap();
-            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"The switch is still running. The desk shows how it ended."}));
+            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"Waiting for work using this account to finish."}));
         });
         wait_for("the pending Claude switch", || {
             h.get("/hotseat/desk")["switches"][0]["state"] == "running"
