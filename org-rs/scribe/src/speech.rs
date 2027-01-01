@@ -1,6 +1,6 @@
 //! Finds where somebody speaks. An engine that is given silence makes words up for it, so it is
 //! given none.
-use crate::server::Window;
+use crate::server::{Span, Window};
 use crate::PER_MS;
 use earshot::{segments, Segment, SegmenterOptions, FRAME_SIZE};
 use std::ops::Range;
@@ -166,6 +166,33 @@ pub fn within(start_ms: i64, samples: &[i16], window: Window) -> (i64, &[i16]) {
     let place = |ms: i64| samples_in((ms - start_ms).clamp(0, length_ms(samples)));
     let range = place(window.start_ms)..place(end_ms.max(window.start_ms));
     (start_ms.max(window.start_ms), &samples[range])
+}
+
+/// What is left of these times without those in which somebody was not heard, which are in order.
+/// What they said before such a time and after it is not one sentence, and the scraps in between are
+/// no words. An engine would make some up.
+pub fn without(away: &[Span], windows: &[Window]) -> Vec<Window> {
+    let mut parts = Vec::new();
+    for window in windows {
+        let mut start_ms = window.start_ms;
+        let ends = |at_ms: i64| window.end_ms.is_some_and(|end_ms| end_ms <= at_ms);
+        for span in away.iter().filter(|span| !ends(span.start_ms)) {
+            if start_ms < span.start_ms {
+                parts.push(Window {
+                    start_ms,
+                    end_ms: Some(span.start_ms),
+                });
+            }
+            start_ms = start_ms.max(span.end_ms);
+        }
+        if !ends(start_ms) {
+            parts.push(Window {
+                start_ms,
+                ..*window
+            });
+        }
+    }
+    parts
 }
 
 #[cfg(test)]
