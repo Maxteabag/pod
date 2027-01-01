@@ -286,10 +286,11 @@ pub(crate) fn message_row(
     // The user's own words stay literal; replies and opened prompts are
     // Markdown. A resolved decision is its receipt, never the Host's prompt.
     let literal = author == "user" && prompt.is_none() || written && author == "system";
+    // A person's file that came without a word is only its card.
+    let wordless = written && text.is_empty();
     let blocks = match &prompt {
         _ if receipt.is_some() => Vec::new(),
-        // A teammate's file that came without a word is only its card.
-        _ if written && text.is_empty() => Vec::new(),
+        _ if wordless => Vec::new(),
         // The card draws the sentence; the raw words wait in its Details.
         _ if author == "error" => Vec::new(),
         Some(_) if !prompt_open => Vec::new(),
@@ -343,6 +344,7 @@ pub(crate) fn message_row(
         has_rich_text,
         can_open_panel,
         no_saving: false,
+        wordless,
         stamp: message_stamp(&m.timestamp).into(),
         // The pane knows which row is shown above this one.
         day: SharedString::new(),

@@ -794,6 +794,10 @@ fn composer_controls_forward_the_frame_anchor() {
 fn ordinary_turns_and_composer_stop_stay_quiet() {
     let row = "component TranscriptRow inherits Rectangle { property <length> lane: Look.reading-lane(root.list-width); property <bool> byline: root.multi-speaker && root.authored; }";
     rejects_change("I:", row, "root.multi-speaker && ", "");
+    let file = row.replace("root.multi-speaker &&", "(root.multi-speaker || root.message.wordless) &&");
+    assert_ne!(file, row);
+    rejects_change("I:", &file, "root.message.wordless", "root.outgoing");
+    rejects_change("I:", &file, "(root.multi-speaker || root.message.wordless) && ", "");
     let composer = r#"component Composer inherits Rectangle {
         property <length> action-size: Math.min(Grid.u18, Design.target,
             Math.max(Grid.u12, root.composer-span / 2 - Space.tight));

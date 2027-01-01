@@ -415,6 +415,7 @@ fn a_reply_of_voice_markup_only_shows_no_tags() {
     let rows = clarp_core::presentation::present(&messages, &mut clarp_core::presentation::Settings::default(), None).rows;
     let row = super::message_row(&rows[0], true, &Default::default(), "", None);
     assert_eq!(slint::Model::row_count(&row.blocks), 0, "the raw text is never the fallback");
+    assert!(!row.wordless, "that is for what a person sent");
 }
 
 #[test]
@@ -582,7 +583,8 @@ fn quiet_find_keeps_plain_hits_selectable_and_links_interactive() {
     assert!(quiet[5].plain, "a plain quote can be selected");
 }
 
-/// The rows of alice's chat with bob, as the transcript draws them.
+/// The rows of alice's chat with bob, as the transcript draws them. Words
+/// that end in ".md" are the name of a file that came with them.
 fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
     use clarp_core::chat_key::UserId;
     use clarp_core::org_client::{DirectFrom, DirectMessage, DirectPage, RoomId};
@@ -597,7 +599,7 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
         written_by: None,
         body: (*body).into(),
         reply_to: None,
-        artifacts: Vec::new(),
+        artifacts: body.ends_with(".md").then(|| (*body).to_owned()).into_iter().collect(),
         ts_ms: 1_767_225_600_000,
         room: RoomId::new("room_alice_bob").unwrap(),
     });
@@ -610,7 +612,7 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
     let direct = clarp_core::org_client::parse_direct_chat(direct.as_object().unwrap());
     let me = user("alice");
     let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref(), me: &me, my_name: "alice", organization: "org-alpha", calls: &[] };
-    let rows = clarp_presenter::people::rows(&talk, &beside, |_| None);
+    let rows = clarp_presenter::people::rows(&talk, &beside, |id| said.iter().map(|(_, body)| *body).find(|body| *body == id));
     super::RowCache::default().rows(&rows, false, &std::collections::HashSet::new(), "", None, None)
 }
 
@@ -646,6 +648,14 @@ fn a_teammates_message_is_drawn_like_a_reply_and_says_who_wrote_it() {
     let line = &rows[2];
     assert_eq!((line.author.as_str(), line.speaker.as_str()), ("system", ""));
     assert!(words(line).starts_with("**bob** is using a new device"), "a name is no Markdown: {}", words(line));
+}
+
+/// Nothing is drawn around no words.
+#[test]
+fn a_file_without_words_is_a_row_of_its_own_kind() {
+    let rows = written_rows(&[("alice", "notes.md"), ("bob", "plan.md"), ("bob", "Here it is")]);
+    let kinds: Vec<_> = rows.iter().take(3).map(|row| (row.author.as_str(), row.wordless, words(row))).collect();
+    assert_eq!(kinds, [("user", true, String::new()), ("assistant", true, String::new()), ("assistant", false, "Here it is".to_owned())]);
 }
 
 /// A picture that a teammate only names in the text is nowhere this computer

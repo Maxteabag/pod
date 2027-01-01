@@ -360,8 +360,12 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     let ty = kind(element);
     let get = |key| binding(element, key);
     let parent = elements(element).next();
+    // A file without words has no bubble, which would say whose it is.
     if component == "TranscriptRow"
-        && get("byline").is_some_and(|expr| expr != "root.multi-speaker&&root.authored")
+        && get("byline").is_some_and(|expr| {
+            expr != "root.multi-speaker&&root.authored"
+                && expr != "(root.multi-speaker||root.message.wordless)&&root.authored"
+        })
     {
         report("I: reserve message bylines for multiple speakers");
     }

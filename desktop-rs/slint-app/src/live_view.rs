@@ -132,6 +132,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         has_rich_text,
         can_open_panel,
         no_saving: false,
+        wordless: false,
         stamp: SharedString::new(),
         day: SharedString::new(),
         meta: SharedString::new(),

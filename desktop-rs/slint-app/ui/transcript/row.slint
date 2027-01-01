@@ -120,10 +120,10 @@ export component TranscriptRow inherits TranscriptLane {
             root.available - (root.has-icons ? Math.max(0px, root.action-slot - root.left-edge) : 0px)));
     // An agent prompt already identifies its sender. Receipts, opened work
     // and tool-only rows also carry their own labels.
-    property <bool> padded: root.outgoing || (root.reply-body && (Design.bubbles || Design.tactile));
-    property <bool> authored: (root.outgoing || root.reply-body) && root.message.prompt.key == "" && root.message.work-box == "";
-    property <bool> byline: root.multi-speaker && root.authored;
-    property <bool> terminal-prompt: Design.log && root.outgoing && root.authored;
+    property <bool> padded: !root.message.wordless && (root.outgoing || (root.reply-body && (Design.bubbles || Design.tactile)));
+    property <bool> authored: (root.outgoing || root.reply-body || root.message.wordless) && root.message.prompt.key == "" && root.message.work-box == "";
+    property <bool> byline: (root.multi-speaker || root.message.wordless) && root.authored;
+    property <bool> terminal-prompt: Design.log && root.outgoing && root.authored && !root.message.wordless;
     // In a minimum split the prompt, text and copy target share one line.
     property <bool> narrow-prompt: root.terminal-prompt && root.envelope < Grid.u75 * ChatText.scale;
     // Grow the two 8px insets, chevron and Copy gap over 32px of
@@ -163,7 +163,7 @@ export component TranscriptRow inherits TranscriptLane {
     // the band already gives half a gap of it.
     property <length> side-pad: root.banded && !Design.log
         ? Math.max(0px, Math.min(Design.message-x * ChatText.scale, root.envelope / 8) - root.half-gap)
-        : root.byline-copy ? Space.normal : root.narrow-prompt || !root.padded ? 0px
+        : root.byline-copy ? Space.normal : root.message.wordless ? Space.room : root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale * root.prompt-fit, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     // With two stacked controls, reserve their width only for the
@@ -194,7 +194,7 @@ export component TranscriptRow inherits TranscriptLane {
         : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
         : (root.work-above ? root.action-top + root.action-height + Space.small : root.inset)
         + (root.byline && !root.side-byline
-        ? root.byline-height + Space.tight * ChatText.scale : 0px);
+        ? root.byline-height + (root.message.wordless ? 0px : Space.tight * ChatText.scale) : 0px);
     // Slint measures repeated and conditional layouts at their preferred
     // width. Give wrapping cards the width they will actually be drawn at.
     property <length> content-width: Math.max(Grid.pixel, root.envelope - root.left-pad - root.right-pad);
@@ -229,7 +229,14 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-clearance: root.copy-clearance
         + (root.reply-body && !root.side-byline && root.reply-actions > 0 && !root.actions-outside
             ? root.action-width + Math.max(0px, root.action-right - root.side-pad) : 0px);
-    property <length> author-room: Math.max((Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale,
+    property <string> author-name: root.outgoing && root.message.speaker == ""
+        // i18n: chat, byline for the reader's own messages (pronoun)
+        ? @tr("select text" => "You")
+        : root.message.speaker != "" ? root.message.speaker
+        : root.agent-name != "" ? root.agent-name
+        // i18n: chat, byline for a reply when the agent has no name (noun)
+        : @tr("Agent");
+    property <length> author-room: Math.max(root.message.wordless ? 0px : (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale,
         written-by.preferred-width + (Design.tactile ? 2 * Space.small * ChatText.scale : 0px));
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
     // Clock placement participates in the measured height. The hover pill
@@ -348,7 +355,7 @@ export component TranscriptRow inherits TranscriptLane {
         // is drawn through a layer.
         visible: root.reveal > 0;
         opacity: Design.log ? 1 : Design.tactile ? 0.8 + 0.2 * root.reveal : root.reveal;
-        outgoing: root.outgoing;
+        outgoing: root.outgoing && !root.message.wordless;
         reply: root.reply-body;
         highlighted: root.marked;
         min-width: !root.align-end || root.tight-copy ? root.envelope : !root.byline ? 0px
@@ -444,7 +451,7 @@ export component TranscriptRow inherits TranscriptLane {
             x: 0px;
             y: 0px;
             visible: false;
-            text: root.byline && root.align-end ? root.message.speaker : "";
+            text: root.byline && root.align-end ? root.author-name : "";
             font-family: Design.tactile ? Palette.code-family : Palette.chrome-family;
             font-size: Design.tactile ? ChatText.detail : ChatText.label;
             font-weight: Design.editorial ? 500 : Design.weight;
@@ -465,13 +472,7 @@ export component TranscriptRow inherits TranscriptLane {
             // ellipsis. The title elides within a fixed-height line on hover.
             action-clearance: root.leading-copy || (root.reply-body && root.tight-track && !root.message.work-open
                 && !bubble.hovered && !root.copied && !root.saved-artifact) ? 0px : root.action-clearance;
-            author: root.outgoing && root.message.speaker == ""
-                // i18n: chat, byline for the reader's own messages (pronoun)
-                ? @tr("select text" => "You")
-                : root.message.speaker != "" ? root.message.speaker
-                : root.agent-name != "" ? root.agent-name
-                // i18n: chat, byline for a reply when the agent has no name (noun)
-                : @tr("Agent");
+            author: root.author-name;
         }
         if root.log-clock: MessageTime {
             x: -root.clock-offset;

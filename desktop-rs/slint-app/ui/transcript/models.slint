@@ -187,6 +187,9 @@ export struct MessageRow {
     can-open-panel: bool,
     // There is nowhere to keep it as an artifact of its own.
     no-saving: bool,
+    // A person's file that came without a word. No bubble is drawn around
+    // nothing: who sent it stands right above its card.
+    wordless: bool,
     stamp: string,
     // The day this row opens ("Today", "June 12"), drawn above it; "" when
     // the row before is from the same day or timestamps are off.

@@ -20,8 +20,8 @@ export component TranscriptLane inherits HorizontalLayout {
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
         property <length> message-gap: Look.message-spacing * Look.zoom;
-        spacing: root.clock-below && root.message.artifacts.length == 0
-            ? Space.tight : self.message-gap;
+        spacing: root.message.wordless ? Math.min(Space.normal, self.message-gap)
+            : root.clock-below && root.message.artifacts.length == 0 ? Space.tight : self.message-gap;
         // Part of the measured row, so the scroll book counts its height.
         if root.message.day != "": DayDivider {
             width: root.card-width;
