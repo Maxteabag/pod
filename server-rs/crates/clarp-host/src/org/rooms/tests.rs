@@ -6,6 +6,7 @@ mod calls;
 mod chats;
 mod limits;
 mod places;
+mod printed;
 mod shield;
 mod two;
 
@@ -60,6 +61,11 @@ fn wants(name: &str, target: &str, title: &str, content: &str) -> RoomAnswer {
         reply: String::new(),
         actions: vec![asked],
     }
+}
+
+/// An answer as a model prints it.
+fn in_json(answer: &RoomAnswer) -> String {
+    serde_json::to_string(answer).unwrap()
 }
 
 /// Something Bob says to her agent.
@@ -135,6 +141,11 @@ impl Scene {
     /// Has the model answer so from here on: `answer` is given what it reads, and how often it
     /// read something before.
     fn answers(&self, answer: impl Fn(&Reading, usize) -> RoomAnswer + Send + Sync + 'static) {
+        self.prints(move |reading, before| in_json(&answer(reading, before)));
+    }
+
+    /// The same, with what it prints letter for letter.
+    fn prints(&self, printed: impl Fn(&Reading, usize) -> String + Send + Sync + 'static) {
         self.read.lock().unwrap().clear();
         let read = self.read.clone();
         let script = move |reading: &Reading| {
@@ -143,7 +154,7 @@ impl Scene {
                 read.push(reading.clone());
                 read.len() - 1
             };
-            serde_json::to_string(&answer(reading, before)).unwrap()
+            printed(reading, before)
         };
         *self.host.app.org.rooms().scripted.lock().unwrap() = Some(Arc::new(script));
     }

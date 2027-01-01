@@ -129,13 +129,14 @@ impl Mind {
         Ok(mind(Way::Tool(reader)))
     }
 
-    /// Asks it once. Dropped, whatever runs for it is ended.
+    /// Asks it once. Dropped, whatever runs for it is ended. `None` where it did answer, and there
+    /// is no one answer in what it printed.
     pub(super) async fn ask(
         &self,
         app: &App,
         instructions: &str,
         asked: &str,
-    ) -> Result<RoomAnswer, String> {
+    ) -> Result<Option<RoomAnswer>, String> {
         let schema = RoomAnswer::schema().to_string();
         let printed = match &self.way {
             Way::Tool(reader) => {
@@ -160,7 +161,7 @@ impl Mind {
                 printed.map_err(|why| why.to_string())?
             }
         };
-        RoomAnswer::read(&printed).ok_or_else(|| "its answer could not be read".to_string())
+        Ok(RoomAnswer::read(&printed))
     }
 
     fn reading(&self, instructions: &str, asked: &str, schema: String) -> Reading {

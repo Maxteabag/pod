@@ -36,16 +36,37 @@ pub struct Asked {
 }
 
 impl RoomAnswer {
-    /// The answer in what a model printed: the JSON object asked for, alone or inside a code
-    /// block. `None` where there is none.
+    /// The answer in what a model printed: the JSON object it was asked for, alone, in a code
+    /// block or among other words. Models write it twice at times, which is one answer. `None`
+    /// where there is none, and where two say different things: only the model knows which it
+    /// meant.
     pub fn read(printed: &str) -> Option<Self> {
-        let printed = printed.trim();
-        if let Ok(answer) = serde_json::from_str(printed) {
-            return Some(answer);
+        let mut answers = Self::all_in(printed).into_iter();
+        let answer = answers.next()?;
+        answers.all(|other| other == answer).then_some(answer)
+    }
+
+    /// Every answer in what a model printed, in its order.
+    fn all_in(printed: &str) -> Vec<Self> {
+        let mut answers = Vec::new();
+        let mut rest = printed;
+        while let Some(at) = rest.find('{') {
+            rest = &rest[at..];
+            let mut objects = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+            let Some(Ok(object)) = objects.next() else {
+                rest = &rest[1..];
+                continue;
+            };
+            rest = &rest[objects.byte_offset()..];
+            // What has neither of the two is some other object that it wrote of.
+            let is_one = ["reply", "actions"]
+                .iter()
+                .any(|key| object.get(key).is_some());
+            if is_one && let Ok(answer) = serde_json::from_value(object) {
+                answers.push(answer);
+            }
         }
-        let from = printed.find('{')?;
-        let to = printed.rfind('}')?;
-        serde_json::from_str(printed.get(from..=to)?).ok()
+        answers
     }
 
     /// The JSON schema a model is held to.
