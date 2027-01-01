@@ -55,6 +55,34 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     if due > now {
         return Ok(Some((due - now) as u64));
     }
+    if job.waiting_notice {
+        let member = janitor(app).ok_or_else(missing)?;
+        let state = if job.raw.is_none() {
+            "Waiting for transcription"
+        } else {
+            "Waiting for the model"
+        };
+        member
+            .agent
+            .note(
+                format!("review-wait:{}:{}", job.id, job.status),
+                format!(
+                    "{} · {state}. The recording is saved. I’ll retry automatically.",
+                    recording.title
+                ),
+            )
+            .await
+            .map_err(|why| disk(why.0))?;
+        store::access(app, move |_, db| {
+            if let Some(mut current) = load(db, &job.id)? {
+                current.waiting_notice = false;
+                save(db, &current)?;
+            }
+            Ok(())
+        })
+        .await?;
+        return Ok(Some(0));
+    }
     if let Some(row) = job.requests.iter().find(|r| r.status == Delivery::Pending) {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
@@ -82,7 +110,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         model::plan(app, &mut job, &prefs).await
     };
     job.error = result.err().map(str::to_owned);
-    let notify = result.is_err() && job.attempts == 0;
+    job.waiting_notice = result.is_err() && job.attempts == 0;
     if result.is_err() {
         job.attempts = job.attempts.saturating_add(1);
         job.status = if listening {
@@ -114,14 +142,6 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         }
         save(db, &job)?;
         changed(app, &job);
-        if notify {
-            let event = json!({
-                "type": "recording.review_waiting",
-                "recording_id": job.id,
-                "status": job.status
-            });
-            app.hub.publish(event, app.clock.now_ms());
-        }
         Ok(())
     })
     .await?;

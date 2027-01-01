@@ -18,10 +18,10 @@ pub(crate) use clarp_kernel::janitors::RECORDING_REVIEW as NAME;
 fn identity() -> &'static str {
     janitors::own_id(NAME).unwrap_or_default()
 }
-fn contact(app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
+fn janitor(app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
     app.fleet
         .directory()
-        .anyone(identity())
+        .janitor(identity())
         .filter(|m| {
             m.record.agent_id == identity()
                 && m.record.archived_at_ms.is_none()
@@ -62,7 +62,7 @@ struct Settings {
 
 fn settings(app: &App) -> Option<Settings> {
     let config = app.janitors.builtin_config(NAME)?;
-    let member = contact(app)?;
+    let member = janitor(app)?;
     let policy = package_control::policy(app, "recordings").ok()?;
     if !package_control::module_allowed(app, "recordings")
         || !policy.permits_tier(clarp_protocol::module_policy::Tier::Global)
@@ -115,6 +115,8 @@ struct Request {
     conversation_id: String,
     session: String,
     text: String,
+    #[serde(default)]
+    excerpt: String,
     status: Delivery,
     confirmed: bool,
     external: bool,
@@ -146,7 +148,16 @@ struct Review {
     #[serde(default)]
     announced: bool,
     #[serde(default)]
-    janitor_session: String,
+    waiting_notice: bool,
+}
+
+impl Review {
+    /// Routing evidence belongs to the janitor's private ledger and conversation.
+    fn text_view(&self) -> Value {
+        json!({"id":self.id,"status":self.status,"raw":self.raw,"mended":self.mended,
+               "speaker_segments":self.speaker_segments,"engine":self.engine,
+               "retry_at_ms":self.retry_at_ms,"attempts":self.attempts})
+    }
 }
 
 fn load(db: &Connection, id: &str) -> Answer<Option<Review>> {
@@ -160,9 +171,11 @@ fn load(db: &Connection, id: &str) -> Answer<Option<Review>> {
 }
 
 fn save(db: &Connection, job: &Review) -> Answer<()> {
-    let due = if job.requests.iter().any(|r| {
-        r.status == Delivery::Pending || (r.status == Delivery::Ask && r.decision_id.is_none())
-    }) || (job.mended.is_some() && !job.announced)
+    let due = if job.waiting_notice
+        || job.requests.iter().any(|r| {
+            r.status == Delivery::Pending || (r.status == Delivery::Ask && r.decision_id.is_none())
+        })
+        || (job.mended.is_some() && !job.announced)
     {
         Some(0)
     } else if job.mended.is_none() {
@@ -197,7 +210,6 @@ pub(super) fn enqueue(app: &App, db: &Connection, r: &Recording, allowed: bool) 
     let job = Review {
         id: r.id.clone(),
         live_session,
-        janitor_session: contact(app).ok_or_else(missing)?.record.session.clone(),
         status: "queued".into(),
         ..Default::default()
     };
@@ -271,7 +283,7 @@ async fn preferences(
         && store::access(&app, |_, db| upgrade_pending(db)).await?;
     Ok(Json(
         json!({"enabled":(!pending).then_some(prefs.enabled),"handoff":prefs.handoff,
-        "revision":prefs.revision,"janitor_session":contact(&app).ok_or_else(missing)?.record.session}),
+        "revision":prefs.revision}),
     ))
 }
 
@@ -339,7 +351,7 @@ async fn detail(
         store::readable(db, &id, &out)?;
         Ok(Json(load(db, &id)?.map_or_else(
             || json!({"id":id,"status":"audio_only"}),
-            |job| json!(job),
+            |job| job.text_view(),
         )))
     })
     .await
@@ -360,7 +372,7 @@ async fn retry(
         job.status = "queued".into();
         save(db, &job)?;
         changed(app, &job);
-        Ok(Json(json!(job)))
+        Ok(Json(job.text_view()))
     })
     .await
 }

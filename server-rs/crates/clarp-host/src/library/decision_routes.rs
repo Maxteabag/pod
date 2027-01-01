@@ -34,6 +34,8 @@ pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Valu
 pub(crate) struct DecisionRequest<'a> {
     pub fields: &'a Map<String, Value>,
     pub guard: Option<DecisionGuard>,
+    /// Only an internal publisher can reserve delivery for the Host.
+    pub by_host: bool,
 }
 
 impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
@@ -41,6 +43,7 @@ impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
         Self {
             fields,
             guard: None,
+            by_host: false,
         }
     }
 }
@@ -52,8 +55,14 @@ pub(crate) async fn asked_of<'a>(
     member: &Member,
     data: impl Into<DecisionRequest<'a>>,
 ) -> Result<Value, ApiError> {
-    let DecisionRequest { fields, guard } = data.into();
-    publish_request(app, member, Want::Request(Box::new(ask_of(fields)), guard)).await
+    let DecisionRequest {
+        fields,
+        guard,
+        by_host,
+    } = data.into();
+    let mut ask = ask_of(fields);
+    ask.by_host = by_host;
+    publish_request(app, member, Want::Request(Box::new(ask), guard)).await
 }
 
 pub(crate) async fn publish_request(
@@ -656,7 +665,7 @@ async fn finish_action(
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
     let mut done = result?;
-    if done.changed && clarp_kernel::janitors::recording_contact(agent_id) {
+    if done.changed && clarp_kernel::janitors::recording_janitor(agent_id) {
         crate::features::recordings::review::cards::recover(app).await;
     }
     libraries::name_row(&app.fleet.directory(), &mut done.artifact);

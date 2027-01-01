@@ -1,7 +1,7 @@
 //! A recording refers to ordinary Decision artifacts by stable request and round.
 //! The artifact is authoritative across lost acknowledgements and Host restarts.
 use super::*;
-use crate::library::{Want, ask_of, publish_request};
+use crate::library::{DecisionRequest, asked_of};
 use clarp_kernel::artifacts::{Artifact, decisions::Decision};
 
 pub(crate) fn ours(card: &Artifact) -> bool {
@@ -57,10 +57,17 @@ async fn ask(
         .filter(|m| m.record.agent_id == row.agent_id)
         .map(|m| m.record.persona.clone())
         .unwrap_or_else(|| row.session.clone());
+    let about = json!({"kind":"recording","id":recording});
+    let question = row
+        .follow_up
+        .as_deref()
+        .unwrap_or("Who should handle this request?");
     let mut fields = json!({
-        "title":title, "reference_id":reference(row),"payload":{"recording_id":recording},
-        "question":row.follow_up.as_deref().unwrap_or("Who should handle this request?"),
-        "context":row.text, "response_type":"single_choice","allow_custom_text":true,
+        "title":title, "reference_id":reference(row),
+        "about":about,"payload":{"about":about},
+        "question":format!("{title} · {question}"),
+        "context":format!("“{}”\n\n{}",row.excerpt,row.text),
+        "response_type":"single_choice","allow_custom_text":true,
         "options":[{"id":"send","label":format!("Send to {name}")},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
     });
     if row.follow_up.is_some() {
@@ -70,9 +77,12 @@ async fn ask(
             .ok_or_else(missing)?
             .remove("options");
     }
-    let mut ask = ask_of(fields.as_object().ok_or_else(missing)?);
-    ask.by_host = true;
-    let result = publish_request(app, member, Want::Request(Box::new(ask), None))
+    let request = DecisionRequest {
+        fields: fields.as_object().ok_or_else(missing)?,
+        guard: None,
+        by_host: true,
+    };
+    let result = asked_of(app, member, request)
         .await
         .map_err(|why| bad(why.message()))?;
     result["decision"]["decision_id"]
@@ -112,9 +122,9 @@ async fn answer(
     Ok(())
 }
 
-/// A crash can separate deletion of the source from withdrawal in the contact's journal.
+/// A crash can separate deletion of the source from withdrawal in the janitor’s journal.
 pub(in crate::features::recordings) async fn withdraw_orphans(app: &App) {
-    let Some(member) = contact(app) else { return };
+    let Some(member) = janitor(app) else { return };
     let candidates: Vec<_> = member
         .agent
         .view()
@@ -127,7 +137,7 @@ pub(in crate::features::recordings) async fn withdraw_orphans(app: &App) {
             if decision.status != "pending" {
                 return None;
             }
-            let recording = c.payload.get("recording_id")?.as_str()?.to_owned();
+            let recording = c.payload.get("about")?.get("id")?.as_str()?.to_owned();
             Some((recording, decision.decision_id.clone()))
         })
         .collect();
@@ -161,7 +171,7 @@ pub(super) async fn advance(
     title: &str,
     prefs: &Settings,
 ) -> Answer<Option<u64>> {
-    let member = contact(app).ok_or_else(missing)?;
+    let member = janitor(app).ok_or_else(missing)?;
     let mut changed_state = false;
     let mut delay = None;
     let now = app.clock.now_ms();

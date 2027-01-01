@@ -21,9 +21,6 @@ impl Fleet {
         }
         let default_cwd = &self.works.config.default_cwd;
         let cwd = crate::config::working_dir(&seed.cwd, &crate::config::home(), default_cwd);
-        // A contact that owns a Janitor job lives in the ordinary roster. Its
-        // cards, search results and replies follow the same path as every chat.
-        let contact = clarp_kernel::janitors::recording_contact(&agent_id);
         let record = AgentRecord {
             agent_id,
             session: seed.session,
@@ -34,13 +31,8 @@ impl Fleet {
             effort: seed.effort,
             conversation_id: ids::uuid(),
             created_at_ms: self.now_ms(),
-            is_janitor: !contact,
-            role: if contact { "agent" } else { JANITOR }.to_string(),
-            personality: if contact {
-                include_str!("../../features/recordings/review/contact.txt").into()
-            } else {
-                String::new()
-            },
+            is_janitor: true,
+            role: JANITOR.to_string(),
             // No voice of its own, in the Python Host's two words for it: one for a janitor
             // the Host installs, one for a janitor a request makes.
             voice_id: if by_request { "" } else { "{}" }.to_string(),

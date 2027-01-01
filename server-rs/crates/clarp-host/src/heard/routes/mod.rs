@@ -717,9 +717,7 @@ pub(crate) async fn recording(
     use crate::voice::organization::{self, Route};
     let ears = &app.ears;
     let directory = app.fleet.directory();
-    let contact = clarp_kernel::janitors::own_id(clarp_kernel::janitors::RECORDING_REVIEW)
-        .and_then(|id| directory.anyone(id));
-    let (chosen, language) = spoken_to(&directory, contact, &ears.language);
+    let (_, language) = spoken_to(&directory, None, &ears.language);
     let selected = directory
         .setting(ENGINE_KEY)
         .is_some_and(clarp_kernel::voice_profile::local_input);
@@ -741,20 +739,18 @@ pub(crate) async fn recording(
     };
     let long = ears.long_model(&directory, &audio, kind).await;
     let mut plan = ears.order("", &[], &directory, long);
-    if let Some(first) = plan.order.escalated_from.take() {
-        plan.order.fallbacks.push(first);
-    }
+    // Only the selected engine may receive the audio remotely. Even the
+    // short-clip default is not a fallback for a different long-form service.
     if let Some(local) = ears.own_id() {
         plan.order.fallbacks.push(local);
     }
-    // A key alone never authorizes sending this recording to a new provider.
-    // Fall back through the contact's explicitly chosen speech engines and local inventory.
-    plan.order.fallbacks.extend(chosen);
-    let inventory = ears.inventory.models();
     plan.order.fallbacks.extend(
-        inventory
+        ears.inventory
+            .models()
             .iter()
-            .filter_map(|m| m["id"].as_str().map(str::to_owned)),
+            .filter_map(|m| m["id"].as_str())
+            .filter(|id| !heard::is_cloud(id))
+            .map(str::to_owned),
     );
     let own = ears.own_id();
     let (mut order, _) = plan.order.chat_order(own.as_deref());
