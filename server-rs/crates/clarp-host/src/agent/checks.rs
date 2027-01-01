@@ -27,12 +27,19 @@ impl Worker {
             .min()
     }
 
-    /// Looks at the agent's goals: notes what happened around them, and wakes the agent for
-    /// one that is due while it rests.
+    /// Looks at the agent's goals, and then at the commands it is to hear the end of. In this
+    /// order, one turn does for both where a goal waited for the command: the goal's wake, which
+    /// is told of the command as it starts.
     pub(super) fn check_goals(&mut self) -> Result<(), ActorError> {
         let now = self.now_ms();
         self.goals_looked_at = now;
-        self.wake_for_ends(now)?;
+        self.look_at_goals(now)?;
+        self.wake_for_ends(now)
+    }
+
+    /// Notes what happened around the agent's goals, and wakes the agent for one that is due
+    /// while it rests.
+    fn look_at_goals(&mut self, now: i64) -> Result<(), ActorError> {
         let Some(actor) = self.actor.as_mut() else {
             return Ok(());
         };

@@ -574,11 +574,66 @@ fn the_agent_is_told_nothing_of_what_the_users_own_claude_code_started() {
     let job = this.world.job("own");
     assert!(job["terminal_at"].is_null(), "{job}");
     assert!(job["metadata"]["followed"].is_null(), "{job}");
+    let texts = this.texts();
     child.kill().unwrap();
     child.wait().unwrap();
     this.goes("own", child.id());
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(this.texts(), texts, "the agent was woken");
     this.whole_turn("after");
     assert_eq!(this.told_of("own-task.output"), Vec::<String>::new());
+}
+
+/// A goal waits for a command that outlived its process. Its end costs one turn: the goal's, which
+/// is told of the command too.
+#[test]
+fn a_goal_that_waits_for_a_command_wakes_the_agent_once() {
+    let this = Commands::new("follow-goal");
+    let end = this.file("end-short");
+    let script = format!("until [ -e {} ]; do sleep 0.2; done", end.display());
+    let of_it = this.starts("kolibri", &script);
+    let (host, dir) = (&this.world.host, &this.world.place.root);
+    let job = this.world.job("kolibri");
+    let handle = format!(
+        "bg1:{}:{}",
+        job["generation"],
+        job["job_id"].as_str().unwrap()
+    );
+    let commitment = r#"{"outcome":"Deliver","criteria":["Checked"],"limits":"Local"}"#;
+    let made = ["create", SESSION, "fixture", "Fixture", "[]", commitment];
+    let plan = goal(host, dir, &made);
+    let id = plan["plan_id"].as_str().unwrap().to_owned();
+    let waits = json!({"progress": "It runs", "next_work": "Read its result",
+        "continuation": {"kind": "dependency", "key": "tests", "reason": "Waiting for it",
+            "due_at": now_ms() + 600_000, "job_handle": handle}});
+    let revision = plan["revision"].to_string();
+    let plan = goal(
+        host,
+        dir,
+        &["checkpoint", &id, &revision, &waits.to_string()],
+    );
+    assert_eq!(plan["goal"]["continuation"]["state"], "waiting", "{plan}");
+    this.world.released("two");
+    logged_in(&this.world.place, "r2", "b");
+    this.whole_turn("after");
+    let known = this.texts().lines().count();
+    std::fs::write(&end, "").unwrap();
+    this.goes("kolibri", of_it);
+    wait_for("the agent to be woken", || {
+        this.texts().lines().count() > known
+    });
+    std::thread::sleep(Duration::from_secs(4));
+    let texts = this.texts();
+    let told: Vec<&str> = texts.lines().skip(known).collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(&id), "{told:?}");
+    assert!(
+        told[0].contains("outcome and exit code unknown: kolibri"),
+        "{told:?}"
+    );
+    let after = goal(host, dir, &["get", &id]);
+    let result = &after["goal"]["continuation"]["dependency_result"];
+    assert_eq!(result["outcome"], "unknown", "{after}");
 }
 
 /// A command ends while a terminal is open, so that nobody is woken, and the Host goes before the
