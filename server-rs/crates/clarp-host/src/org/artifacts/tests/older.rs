@@ -263,6 +263,26 @@ async fn a_link_of_an_older_host_goes_on_where_the_two_say_the_same() {
     assert_eq!(scene.there(&apart.1, 3).await["content"], "By alice.");
 }
 
+/// What an older Host took out says how to reach somebody, whatever stands right beside it. This
+/// Host looks at each place again by itself, and nothing of that kind goes there by it.
+#[tokio::test]
+async fn how_to_reach_somebody_goes_there_by_no_upgrade() {
+    let scene = Scene::new("older-beside").await;
+    let day = "\n\nBy Friday.\n";
+    let own = "Ask _bob@example.test_ or bob@example.test-too.";
+    let before = "Ask [REDACTED:EMAIL] or [REDACTED:EMAIL].";
+    let now = "Ask _[REDACTED:EMAIL]_ or [REDACTED:EMAIL]-too.";
+    let it = scene
+        .shared_before(&format!("{own}{day}"), &format!("{before}{day}"))
+        .await;
+    scene.finds_it_shared(&it, json!({})).await;
+    let there = scene.there(&it.1, 2).await;
+    assert_eq!(there["content"], format!("{now}{day}"));
+    scene.stands(&it.0, "live", 2).await;
+    assert_eq!(scene.text_of(&it.0).await, format!("{own}{day}"));
+    assert!(!scene.org.knows("bob@example.test"));
+}
+
 /// Whoever takes what the others made of it takes their words, and never the marks that stand
 /// there for the owner's own.
 #[tokio::test]

@@ -5,6 +5,7 @@
 //! or a PDF is looked at: whoever tells somebody what was taken out must not promise more.
 
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -35,26 +36,28 @@ pub enum Scrub {
 /// One kind of thing that is taken out.
 struct Rule {
     category: &'static str,
+    /// Where it has a group, that is what was found. Around it stands what may be right beside such
+    /// a thing: an underscore, as around words in italics, is no letter of it, and neither is one
+    /// of a text that is written without spaces.
     pattern: Regex,
     instead: &'static str,
     /// It says how to reach somebody, and is no key to anything.
     contact: bool,
-    /// How much of what the pattern found is really of this kind.
-    really: fn(&str, Range<usize>) -> Option<Range<usize>>,
+    really: Really,
+    /// What a Host from before this one looked for, where that was something else.
+    before: Option<Regex>,
 }
+
+/// How much of what a pattern found in this text is really of its kind. `Err`: none of it, and
+/// from where on the next one is looked for. The number says where the last one ended that was.
+type Really = fn(&str, usize, Range<usize>) -> Result<Range<usize>, usize>;
 
 /// Everything the pattern found.
-fn all(_: &str, found: Range<usize>) -> Option<Range<usize>> {
-    Some(found)
+fn all(_: &str, _: usize, found: Range<usize>) -> Result<Range<usize>, usize> {
+    Ok(found)
 }
 
-type Spec = (
-    &'static str,
-    &'static str,
-    &'static str,
-    bool,
-    fn(&str, Range<usize>) -> Option<Range<usize>>,
-);
+type Spec = (&'static str, &'static str, &'static str, bool, Really);
 
 const SPECS: [Spec; 14] = [
     (
@@ -84,23 +87,24 @@ const SPECS: [Spec; 14] = [
     ),
     (
         "bearer_token",
-        r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}",
+        r"(?i)(?:(?-u:\b)|_)(Bearer\s+[A-Za-z0-9._~+/=-]{8,})",
         "Bearer [REDACTED:TOKEN]",
         false,
         all,
     ),
     // Every sign-in an organization gives: to people, Hosts, runners, its gateway and whatever
-    // manages its members. And an invitation that still opens one.
+    // manages its members. And an invitation that still opens one. What a program calls something
+    // may have the same letters in its midst.
     (
         "org_token",
-        r"\bpod_(?:at|rt|ht|rtk|gw|scim|boot|enr)_[A-Za-z0-9_-]{8,}",
+        r"(?-u:\b)_*(pod_(?:at|rt|ht|rtk|gw|scim|boot|enr)_[A-Za-z0-9_-]{8,})",
         "[REDACTED:ORG_TOKEN]",
         false,
         all,
     ),
     (
         "org_invitation",
-        r"(?i)\b(?:pod|clarp)://org-join\?[^\s\x22'`<>)]+",
+        r"(?i)(?:(?-u:\b)|_)((?:pod|clarp)://org-join\?[^\s\x22'`<>)]+)",
         "[REDACTED:ORG_INVITATION]",
         false,
         all,
@@ -108,7 +112,10 @@ const SPECS: [Spec; 14] = [
     // The same as a page somebody opens in a browser: the code stands behind the `#`.
     (
         "org_invitation",
-        r"(?i)\bhttps?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+",
+        concat!(
+            r"(?i)(?:(?-u:\b)|_)(https?://[^\s\x22'`<>)#]+/join[^\s\x22'`<>)#]*",
+            r"#[^\s\x22'`<>)]*\bcode=[^\s\x22'`<>)]+)",
+        ),
         "[REDACTED:ORG_INVITATION]",
         false,
         all,
@@ -117,49 +124,49 @@ const SPECS: [Spec; 14] = [
     // are links that invite.
     (
         "org_invitation",
-        r"(?i)\b(?:pod|clarp)://pair\?[^\s\x22'`<>)]+",
+        r"(?i)(?:(?-u:\b)|_)((?:pod|clarp)://pair\?[^\s\x22'`<>)]+)",
         "[REDACTED:PAIRING_LINK]",
         false,
         all,
     ),
     (
         "api_secret_key",
-        r"\bsk-[A-Za-z0-9_-]{12,}\b",
+        r"(?-u:\b)_*(sk-[A-Za-z0-9_-]{12,})(?-u:\b)",
         "[REDACTED:API_KEY]",
         false,
         all,
     ),
     (
         "github_token",
-        r"\bgh[oprsu]_[A-Za-z0-9]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b",
+        r"(?:(?-u:\b)|_)(gh[oprsu]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,})",
         "[REDACTED:GITHUB_TOKEN]",
         false,
         all,
     ),
     (
         "slack_token",
-        r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b",
+        r"(?:(?-u:\b)|_)(xox[baprs]-[A-Za-z0-9-]{10,})(?:(?-u:\b)|_)",
         "[REDACTED:SLACK_TOKEN]",
         false,
         all,
     ),
     (
         "aws_access_key",
-        r"\bAKIA[0-9A-Z]{16}\b",
+        r"(?:(?-u:\b)|_)(AKIA[0-9A-Z]{16})(?:(?-u:\b)|_)",
         "[REDACTED:AWS_KEY]",
         false,
         all,
     ),
     (
         "email_address",
-        r"(?i)\b[\w.+%-]+@[\w-]+(?:\.[\w-]+)+\b",
+        r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",
         "[REDACTED:EMAIL]",
         true,
         address,
     ),
     (
         "international_phone",
-        r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
+        r"(\+[1-9](?:[ -]?[0-9]){7,14})(?:[^0-9]|\z)",
         "[REDACTED:PHONE]",
         true,
         phone,
@@ -173,15 +180,23 @@ const SPECS: [Spec; 14] = [
     ),
 ];
 
+/// How a Host from before this one looked for an address and for a number. It took all that it
+/// found for one.
+const BEFORE: [(&str, &str); 2] = [
+    ("email_address", r"(?i)\b[\w.+%-]+@[\w-]+(?:\.[\w-]+)+\b"),
+    ("international_phone", r"\+[1-9](?:[ -]?[0-9]){7,14}\b"),
+];
+
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let rule = |(category, pattern, instead, contact, really): Spec| {
-        let pattern = Regex::new(pattern).ok()?;
+        let before = BEFORE.iter().find(|(of, _)| *of == category);
         Some(Rule {
             category,
-            pattern,
+            pattern: Regex::new(pattern).ok()?,
             instead,
             contact,
             really,
+            before: before.and_then(|(_, pattern)| Regex::new(pattern).ok()),
         })
     };
     SPECS.into_iter().filter_map(rule).collect()
@@ -189,26 +204,57 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
 
 /// The part of what looks like an e-mail address that is one. A picture's name with a scale in
 /// it, a package with its version and a size with a scale only have the sign in common with it.
-fn address(text: &str, found: Range<usize>) -> Option<Range<usize>> {
-    let at = found.start + text[found.clone()].find('@')? + 1;
-    let mut domain = &text[at..found.end];
-    if is_scaled_picture(domain) {
-        return None;
-    }
-    // What was written right behind an address does not make it none.
-    loop {
-        let (before, last) = domain.rsplit_once('.')?;
-        if ends_a_domain(last) {
-            return Some(found.start..at + domain.len());
-        }
-        domain = before;
-    }
+fn address(text: &str, _: usize, found: Range<usize>) -> Result<Range<usize>, usize> {
+    let (name, place) = text[found.clone()].split_once('@').unwrap_or_default();
+    let at = found.start + name.len() + 1;
+    // Neither the signs before a name nor the underscores of words in italics are part of it.
+    let begins = name
+        .find(char::is_alphanumeric)
+        .or_else(|| name.find('_'))
+        .ok_or(at)?;
+    let ends = somewhere(place).ok_or(at)?;
+    Ok(found.start + begins..at + ends)
 }
 
-fn ends_a_domain(label: &str) -> bool {
-    let letters = label.chars().count();
-    label.starts_with("xn--")
-        || ((2..=24).contains(&letters) && label.chars().all(char::is_alphabetic))
+/// How much of this says where somebody has mail, or has a name on a computer that goes by its
+/// number. What was written right behind it does not make it none.
+fn somewhere(place: &str) -> Option<usize> {
+    let mut parts = place;
+    while let Some((before, last)) = parts.rsplit_once('.') {
+        if let Some(letters) = ending(last).filter(|_| !is_version(before)) {
+            let ends = before.len() + 1 + letters;
+            return (!is_scaled_picture(&place[..ends])).then_some(ends);
+        }
+        parts = before;
+    }
+    let digits = place.find(|ch: char| !ch.is_ascii_digit() && ch != '.');
+    let number = place[..digits.unwrap_or(place.len())].trim_end_matches('.');
+    number.parse::<Ipv4Addr>().ok().map(|_| number.len())
+}
+
+/// How much of the last part of a domain ends one: its letters. In a text without spaces those of
+/// the next word stand right behind them, and are of another script.
+fn ending(part: &str) -> Option<usize> {
+    let until = |is_its: fn(char) -> bool| part.find(|ch| !is_its(ch)).unwrap_or(part.len());
+    let is_spelled = part
+        .get(..4)
+        .is_some_and(|begin| begin.eq_ignore_ascii_case("xn--"));
+    if is_spelled {
+        return Some(until(|ch| ch.is_ascii_alphanumeric() || ch == '-'));
+    }
+    let letters = match until(|ch| ch.is_ascii_alphabetic()) {
+        0 | 1 => until(char::is_alphabetic),
+        latin => latin,
+    };
+    (part[..letters].chars().count() > 1).then_some(letters)
+}
+
+/// `7.1.0`: which one of something it is. Where somebody has mail may be called by a number, and
+/// not by several.
+fn is_version(text: &str) -> bool {
+    let numbers = text.strip_prefix(['v', 'V']).unwrap_or(text);
+    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|ch| ch.is_ascii_digit());
+    numbers.contains('.') && numbers.split('.').all(is_number)
 }
 
 /// `2x.png`: how large a picture is shown, and what kind of file it is.
@@ -225,12 +271,16 @@ fn is_scaled_picture(domain: &str) -> bool {
         && ending.is_some_and(|ending| PICTURES.contains(&ending.to_ascii_lowercase().as_str()))
 }
 
-/// A number somebody can call. A plus right behind a letter or a digit joins a version to its
-/// build, or two numbers of a sum.
-fn phone(text: &str, found: Range<usize>) -> Option<Range<usize>> {
-    let before = text[..found.start].chars().next_back();
-    let joins = before.is_some_and(|ch| ch.is_alphanumeric() || ch == '+');
-    (!joins).then_some(found)
+/// A number somebody can call. A plus right behind any other number joins the two, as in a sum, or
+/// a version to its build.
+fn phone(text: &str, last: usize, found: Range<usize>) -> Result<Range<usize>, usize> {
+    let before = text[last..found.start].trim_end_matches('+');
+    let is_beside = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_');
+    let beside = &before[before.trim_end_matches(is_beside).len()..];
+    match beside.bytes().any(|ch| ch.is_ascii_digit()) {
+        true => Err(found.end),
+        false => Ok(found),
+    }
 }
 
 impl Scrub {
@@ -242,18 +292,22 @@ impl Scrub {
     /// The same, but for the contact details `there` knows: those that stand in what the others
     /// read already. A key is taken out wherever it stands.
     pub fn done_but_for(self, text: &str, there: &dyn Fn(&str) -> bool) -> EgressDlpResult {
-        self.done_where(text, |rule, text, found| {
-            let found = (rule.really)(text, found)?;
-            let known = rule.contact && there(&text[found.clone()]);
-            (!known).then_some(found)
+        let pattern = |rule: &'static Rule| &rule.pattern;
+        self.done_where(text, pattern, |rule, text, last, found| {
+            let found = (rule.really)(text, last, found)?;
+            match rule.contact && there(&text[found.clone()]) {
+                true => Err(found.end),
+                false => Ok(found),
+            }
         })
     }
 
-    /// Takes out of each place that a pattern found what `takes` has of it.
+    /// Takes out of each place that a pattern finds what `takes` has of it.
     fn done_where(
         self,
         text: &str,
-        takes: impl Fn(&Rule, &str, Range<usize>) -> Option<Range<usize>>,
+        pattern: impl Fn(&'static Rule) -> &'static Regex,
+        takes: impl Fn(&Rule, &str, usize, Range<usize>) -> Result<Range<usize>, usize>,
     ) -> EgressDlpResult {
         let mut current = text.to_string();
         let mut redactions_count = 0usize;
@@ -263,15 +317,22 @@ impl Scrub {
             if rule.contact && self == Self::AllButContactDetails {
                 continue;
             }
+            let pattern = pattern(rule);
             let mut left = String::new();
-            let (mut count, mut done) = (0usize, 0usize);
-            for found in rule.pattern.find_iter(&current) {
-                let Some(found) = takes(rule, &current, found.range()) else {
-                    continue;
+            let (mut count, mut done, mut from) = (0usize, 0usize, 0usize);
+            // Right behind one the next may begin: what stands between two belongs to both.
+            while let Some(found) = pattern.captures_at(&current, from) {
+                let Some(found) = found.get(1).or_else(|| found.get(0)) else {
+                    break;
                 };
-                left.push_str(&current[done..found.start]);
-                left.push_str(rule.instead);
-                (count, done) = (count + 1, found.end);
+                match takes(rule, &current, done, found.range()) {
+                    Ok(found) => {
+                        left.push_str(&current[done..found.start]);
+                        left.push_str(rule.instead);
+                        (count, done, from) = (count + 1, found.end, found.end);
+                    }
+                    Err(next) => from = next,
+                }
             }
             if count == 0 {
                 continue;
@@ -306,8 +367,9 @@ pub fn scrub_egress(text: &str) -> EgressDlpResult {
 /// or a number for one, and asked no second time. Nothing goes out by this: it is for knowing
 /// again what that Host took out.
 pub(crate) fn scrubbed_before(text: &str) -> String {
-    let all = |_: &Rule, _: &str, found| Some(found);
-    Scrub::Everything.done_where(text, all).scrubbed
+    let pattern = |rule: &'static Rule| rule.before.as_ref().unwrap_or(&rule.pattern);
+    let all = |_: &Rule, _: &str, _, found| Ok(found);
+    Scrub::Everything.done_where(text, pattern, all).scrubbed
 }
 
 /// Takes out keys, tokens, invitations and home paths, and leaves e-mail addresses and phone

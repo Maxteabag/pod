@@ -21,6 +21,10 @@ fn an_address_is_told_from_what_only_has_its_sign() {
         "a@b",
         "12:30@office",
         "node@18.2.0-rc.1",
+        "rails@7.1.0.rc1",
+        "hibernate@5.6.15.Final",
+        "actions/checkout@v4.1.7",
+        "_icon@2x.png_",
     ] {
         let done = scrub_egress(plain);
         assert_eq!((done.scrubbed.as_str(), done.redactions_count), (plain, 0));
@@ -42,11 +46,37 @@ fn an_address_is_told_from_what_only_has_its_sign() {
         // What follows it without a space does not hide it.
         ("alice@example.test.2", "[REDACTED:EMAIL].2"),
         ("alice@example.test.Next", "[REDACTED:EMAIL]"),
+        ("alice@example.test-bob", "[REDACTED:EMAIL]-bob"),
+        ("alice@example.test2", "[REDACTED:EMAIL]2"),
+        (
+            "| _alice@example.test_ | __bob@example.test__ |",
+            "| _[REDACTED:EMAIL]_ | __[REDACTED:EMAIL]__ |",
+        ),
+        (
+            "_Questions? Write to alice@example.test_",
+            "_Questions? Write to [REDACTED:EMAIL]_",
+        ),
+        // The next one begins right behind it, or behind what is none.
+        (
+            "alice@example.test_bob@example.test-carol@example.test",
+            "[REDACTED:EMAIL]_[REDACTED:EMAIL]-[REDACTED:EMAIL]",
+        ),
+        ("logo@2x.png_bob@example.test", "logo@[REDACTED:EMAIL]"),
+        // Where no spaces are written, what goes on behind it may be long.
+        (
+            "ご質問は alice@example.testまでお気軽にお問い合わせくださいますようお願い申し上げます",
+            "ご質問は [REDACTED:EMAIL]までお気軽にお問い合わせくださいますようお願い申し上げます",
+        ),
+        ("alice@例子.中国", "[REDACTED:EMAIL]"),
+        // Somebody's name on a computer that goes by its number.
+        ("ssh alice@192.0.2.7", "ssh [REDACTED:EMAIL]"),
+        ("_alice@192.0.2.7_", "_[REDACTED:EMAIL]_"),
         // An organization may well be called like a scale or a number.
         ("alice@2x.example.test", "[REDACTED:EMAIL]"),
         ("alice@10x.example", "[REDACTED:EMAIL]"),
         ("alice@163.example", "[REDACTED:EMAIL]"),
         ("alice@xn--bcher-kva.xn--zckzah", "[REDACTED:EMAIL]"),
+        ("ALICE@EXAMPLE.XN--ZCKZAH", "[REDACTED:EMAIL]"),
         ("åse@blåbær.example", "[REDACTED:EMAIL]"),
     ] {
         let done = scrub_egress(text);
@@ -67,6 +97,8 @@ fn a_phone_number_is_told_from_versions_dates_and_sizes() {
         "2+2=4",
         "+1",
         "C++ 20261231",
+        "1.0.0-beta+20261231",
+        "12+20261231",
     ] {
         let done = scrub_egress(plain);
         assert_eq!((done.scrubbed.as_str(), done.redactions_count), (plain, 0));
@@ -76,10 +108,71 @@ fn a_phone_number_is_told_from_versions_dates_and_sizes() {
         ("Call +1 202 555 0143.", "Call [REDACTED:PHONE]."),
         ("(+1-202-555-0143)", "([REDACTED:PHONE])"),
         ("tel:+12025550143", "tel:[REDACTED:PHONE]"),
+        ("Tel+12025550143", "Tel[REDACTED:PHONE]"),
+        // An added line of a diff.
+        ("++1 202 555 0143", "+[REDACTED:PHONE]"),
+        ("_Call +1 202 555 0143_", "_Call [REDACTED:PHONE]_"),
+        ("+1 202 555 0143 1234567890", "[REDACTED:PHONE] 1234567890"),
+        ("電話は+12025550143まで", "電話は[REDACTED:PHONE]まで"),
     ] {
         let done = scrub_egress(text);
         assert_eq!((done.scrubbed.as_str(), done.redactions_count), (left, 1));
         assert_eq!(done.redacted_categories, ["international_phone"]);
+    }
+}
+
+/// Signs of a text that is marked up, of a table or a diff, and letters of one that is written
+/// without spaces.
+#[test]
+fn what_stands_right_beside_it_hides_nothing() {
+    const SIGNS: [&str; 34] = [
+        "", " ", "_", "__", "*", "**", "`", "~~", "<", ">", "(", ")", "[", "]", "{", "}", "\"",
+        "'", ":", ";", ",", ".", "!", "?", "-", "–", "/", "\\", "|", "=", "+", "\n", "\u{a0}",
+        "\u{200b}",
+    ];
+    const LETTERS: [&str; 3] = ["é", "中", "まで"];
+    let key = |begin: &str, rest: &str| format!("{begin}{rest}");
+    let keys = [
+        key("ghp_", "abcdefghij1234567890"),
+        key("github_pat_", "abcdefghij1234567890"),
+        key("sk-", "abcdefghij1234567890"),
+        key("xoxb-", "1234567890-abcdef"),
+        key("AKIA", "ABCDEFGHIJKLMNOP"),
+        key("pod_at_", "abcdefgh12345678"),
+        key("Bearer ", "abcdefgh12345678"),
+        "pod://org-join?code=abcdef".to_owned(),
+        "https://org.example.test/join#code=abcdef".to_owned(),
+        "pod://pair?code=ABCD-1234".to_owned(),
+    ];
+    for before in SIGNS.into_iter().chain(LETTERS) {
+        for after in SIGNS.into_iter().chain(LETTERS) {
+            let text = |it: &str| format!("{before}{it}{after}");
+            for (contact, mark) in [
+                ("alice@example.test", "[REDACTED:EMAIL]"),
+                ("Alice.B+work@mail.example-two.test", "[REDACTED:EMAIL]"),
+                ("alice@192.0.2.7", "[REDACTED:EMAIL]"),
+                ("+12025550143", "[REDACTED:PHONE]"),
+                ("+1 202 555 0143", "[REDACTED:PHONE]"),
+            ] {
+                let left = scrub_egress(&text(contact)).scrubbed;
+                // A letter before an address counts as one of it.
+                match LETTERS.contains(&before) {
+                    true => assert!(!left.contains(contact), "{:?}", text(contact)),
+                    false => assert_eq!(left, text(mark)),
+                }
+            }
+            for key in &keys {
+                let left = scrub_all_but_contact_details(&text(key)).scrubbed;
+                assert!(!left.contains(key), "{:?} leaves {left:?}", text(key));
+            }
+        }
+    }
+    // Two of them with such a sign between.
+    for between in ["_", "__", "-", "/", ",", ".", "+"] {
+        for one in [&keys[0], &keys[3], &keys[4], "+12025550143"] {
+            let left = scrub_egress(&format!("{one}{between}{one}")).scrubbed;
+            assert!(!left.contains(one), "{one} twice leaves {left}");
+        }
     }
 }
 
@@ -135,7 +228,12 @@ fn every_sign_in_an_organization_gives_is_taken_out() {
         assert_eq!(done.redacted_categories, ["org_token"]);
     }
     // What is only called like one opens nothing.
-    for plain in ["pod_ui_v1_elements", "run pod_at_once", "pod_scimitar_long"] {
+    for plain in [
+        "pod_ui_v1_elements",
+        "run pod_at_once",
+        "pod_scimitar_long",
+        "start_pod_at_the_same_time",
+    ] {
         assert_eq!(scrub_egress(plain).redactions_count, 0, "{plain}");
     }
 }
