@@ -17723,6 +17723,8 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
         work.to_str().unwrap(),
         "brief.md",
         "--clarp-agent",
+        "--backend",
+        "claude",
         "--title",
         "Counting",
     ]);
@@ -17885,6 +17887,18 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
             .any(|msg| msg["params"]["configId"] == "thought_level"
                 && msg["params"]["value"] == "high")
     );
+
+    // With no override a fresh helper inherits the actual parent tool.
+    let (code, out, err) = run(&[
+        "start",
+        "inherited",
+        work.to_str().unwrap(),
+        "brief.md",
+        "--clarp-agent",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(lineage("inherited")["backend"], row(&maker)["backend"]);
+    assert_eq!(lineage("inherited")["backend"], "scripted");
 }
 
 /// One answer as it came: its status, its headers under their names in small letters, its
