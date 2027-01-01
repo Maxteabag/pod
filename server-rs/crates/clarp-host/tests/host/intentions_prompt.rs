@@ -76,20 +76,6 @@ fn put_archived_agent(place: &Place, record: &Value) {
         .unwrap();
 }
 
-fn count_agent_threads(pid: u32) -> usize {
-    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter(|entry| {
-            std::fs::read_to_string(entry.path().join("comm"))
-                .map(|comm| comm.starts_with("agent-"))
-                .unwrap_or(false)
-        })
-        .count()
-}
-
 #[test]
 fn default_send_captures_zero_intentions_writes_no_disk_and_injects_zero_prompt_tax() {
     let place = Place::new("intentions-default-off");
@@ -310,7 +296,6 @@ fn intentions_crud_works_and_never_wakes_dormant_archived_agents() {
     let host = place.start_with("", &["--modules-preset", "full"]);
     let pid = host.process.id();
     let active_session = host.new_agent("Active");
-    let before_threads = count_agent_threads(pid);
 
     // Create a tracked intention via PUT /intentions/{id}.
     let (put_status, created) = host.ask(
@@ -363,10 +348,11 @@ fn intentions_crud_works_and_never_wakes_dormant_archived_agents() {
     let (gone_status, _) = host.ask("GET", "/intentions/int-crud-1", None);
     assert_eq!(gone_status, 404);
 
-    // None of the 30 dormant archived agents may have been woken by any /intentions endpoint.
-    let after_threads = count_agent_threads(pid);
+    // None of the 30 dormant archived agents may have been woken by any /intentions endpoint. The
+    // thread of the new one may have begun only meanwhile, and is none of theirs.
     assert_eq!(
-        after_threads, before_threads,
+        archived_dormant::threads_named(pid, "agent-archived-"),
+        0,
         "GET/PUT/DELETE /intentions must never wake dormant archived agents"
     );
 }
