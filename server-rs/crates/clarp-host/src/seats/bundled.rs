@@ -8,7 +8,7 @@ use axum::{Extension, Json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-pub(super) const MAC_READ_ONLY: &str = "Account switching is unavailable on this Mac.";
+pub(super) const MAC_READ_ONLY: &str = "On a Mac, Pod can use one Codex account for now.";
 
 pub(crate) const SELECT: &str = "hotseat.switching";
 
@@ -120,7 +120,9 @@ fn unavailable(app: &App) -> Option<(&'static str, &'static str)> {
         Some(("follow", "Another Host manages sign-ins on this computer."))
     } else if app.seats.tool.is_empty() || turned_off(app) {
         Some(("off", "Hotseat is not configured on this Host."))
-    } else if !app.seats.told() {
+    } else if !app.seats.told()
+        || (!app.seats.selected() && multiple().is_empty() && executable(&app.seats.tool))
+    {
         Some((
             "one",
             "Switching needs two saved accounts for the same service.",

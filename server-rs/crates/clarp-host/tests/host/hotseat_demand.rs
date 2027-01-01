@@ -134,6 +134,15 @@ fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_
     assert_eq!(desk["switching"]["saved"]["codex"], 2);
     assert_eq!(desk["switching"]["can_enable"], true);
     assert_eq!(desk["switching"]["janitor_resumes"], false);
+    let (limited, _) = pair(&host, "Watch", "limited");
+    for caller in [limited, clarp_host::tool_token("owner")] {
+        assert_eq!(
+            host.ask_as(&caller, "POST", "/hotseat/switching", Some(&confirm))
+                .0,
+            403
+        );
+        assert!(!enabled(&host));
+    }
     assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 3);
     assert_eq!(
         host.post("/hotseat/switching", confirm.clone())["enabled"],
@@ -329,4 +338,23 @@ fn hotseat_demand_one_broken_provider_does_not_disable_the_other() {
         host.get("/server-info")["contract"]["features"]["hotseat_desk_actions"],
         86
     );
+}
+
+#[test]
+fn hotseat_demand_one_profile_with_an_owner_tool_is_not_a_read_failure() {
+    let place = Place::new("one-owner-profile");
+    let root = place.root.join("synthetic-codex");
+    let profile = root.join("profiles/only");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(profile.join("auth.json"), "fixture").unwrap();
+    let tool = seat_tool(&place);
+    let host = place.start_in(
+        "owner",
+        &["--accounts", "none", "--seats-tool", tool.to_str().unwrap()],
+        &[("CODEX_HOME", root.to_str().unwrap())],
+    );
+    let state = &host.get("/hotseat/desk")["switching"];
+    assert_eq!(state["reason"], "one");
+    assert_eq!(state["can_enable"], false);
+    assert!(seats_asked(&place).is_empty());
 }
