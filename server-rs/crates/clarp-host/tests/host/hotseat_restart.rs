@@ -96,7 +96,7 @@ echo '{"accounts":[]}'
                 .find(|r| r["run_id"] == old[n]["run_id"])
                 .unwrap()
         };
-        assert_eq!(prior(0)["status"], "failed");
+        assert_eq!(prior(0)["status"], "cancelled");
         assert!(prior(0)["finished_at"].is_number());
         assert_eq!(prior(0)["demand_result"]["reason"], "host_restarted");
         assert_eq!(prior(1), &old[1]);

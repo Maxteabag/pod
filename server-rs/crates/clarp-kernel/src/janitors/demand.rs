@@ -349,14 +349,13 @@ impl Book {
             if !run.out() {
                 continue;
             }
-            run.status = "failed".into();
-            run.outcome = "failed".into();
-            run.finished_at = Some(now_ms);
+            // Host shutdown interrupted the check. It is not evidence that
+            // the job failed or that its owner needs to change a setting.
+            run.cut_off(now_ms);
             run.error = WHY.into();
-            run.activity = "failed".into();
             run.activity_summary = WHY.into();
             run.demand_result = Some(json!({
-                "status":"failed", "reason":"host_restarted", "summary":WHY
+                "status":"cancelled", "reason":"host_restarted", "summary":WHY
             }));
             let Some(config) = self
                 .configs
