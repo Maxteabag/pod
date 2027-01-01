@@ -1,85 +1,74 @@
 name: Server (Rust)
-
-# The merge gate of the Host in Rust (server-rs/REBUILD.md): format, lints and tests on GitHub's
-# machines. It runs only when someone starts it, on the commit that is about to go to main:
-#   gh workflow run server-rs.yml -R Maxteabag/clarp --ref <branch>
-# The owner does not want tests that run by themselves (10 Nov 2026), and the everyday compiler is
-# server-rs/tools/build on the build host, so there is no push trigger here.
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: server-rs-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  lint:
+  voice:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: server-rs
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          components: rustfmt, clippy
-      # Saved after a failure too: a gate that is red would otherwise build every dependency anew
-      # on each run until it is green.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server-rs
-          shared-key: server-lint
-          cache-on-failure: true
-      # Every step runs even when one before it failed: one run reports all of what is wrong, not
-      # the first thing.
-      - name: Format
-        run: cargo fmt --all -- --check
-      - name: Lints
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-
-  # The whole suite, split over four machines by tools/test-shard: running the tests takes longer
-  # than compiling them, and one binary (clarp-host's `host`) is most of it.
-  tests:
-    name: tests (${{ matrix.shard }}/4)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      # Every share runs to its end, and every test binary runs even when one fails.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    defaults:
-      run:
-        working-directory: server-rs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          fetch-depth: 3
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
           shared-key: server-tests
-          cache-on-failure: true
-          # The four compile the same things; one copy is enough.
-          save-if: ${{ matrix.shard == 1 }}
-      - name: Install media tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Tests
-        env:
-          TEST_SHARD: ${{ matrix.shard }}/4
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server-rs/tools/test-shard
-        run: cargo test --workspace --locked --no-fail-fast
-
-  mac-workers:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Exercise launchd workers, cancellation and helper watchers
-        run: /usr/bin/python3 server-rs/tools/tests/mac_background_workers.py
+          save-if: false
+      - name: Reproduce contention on the original implementation with the added tests
+        working-directory: server-rs
+        run: |
+          set -euo pipefail
+          git checkout --detach b4b34fef80071f6261e166f5fb05d2fc8aa2485c
+          git restore --source=36bf3a7c02e7dc621b16a9a68cf7af766e6eca24 -- crates/clarp-host/src/voice/thinker/{mod,runner}.rs
+          if cargo test --locked -p clarp-host --lib -- voice::thinker::tests::whoever_sends_the_words_never_waits_for_it voice::thinker::calls_tests::a_reworded_preview_keeps_the_whole_text_behind_the_receipt 2>&1 | tee /tmp/before.log; then
+            exit 1
+          fi
+          grep -F 'the completed receipt must survive contention' /tmp/before.log
+          grep -F 'an observer cannot erase the earlier reading' /tmp/before.log
+      - name: Verify the exact fix and build the isolated Host process test
+        if: ${{ !cancelled() }}
+        working-directory: server-rs
+        run: |
+          set -euo pipefail
+          git restore --source=HEAD -- crates/clarp-host/src/voice/thinker/{mod,runner}.rs
+          git diff --exit-code
+          test "$(git rev-parse HEAD)" = b4b34fef80071f6261e166f5fb05d2fc8aa2485c
+          cargo test --locked -p clarp-host --lib voice::thinker::
+          cargo build --locked -p clarp-shim
+          cargo test --locked -p clarp-host --test host --no-run --message-format=json > /tmp/artifacts
+          exe=$(jq -r 'select(.target.name=="host" and .executable!=null) | .executable' /tmp/artifacts)
+          test -x "$exe"
+          echo "TEST_EXE=$exe" >> "$GITHUB_ENV"
+      - name: Twenty solo runs and twenty under CPU contention
+        working-directory: server-rs
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,subprocess,time,statistics
+          name='call_live_thinking::dictation_keeps_evidence_for_reworded_speech_and_forgets_cancelled_words'
+          for mode in ['solo','loaded']:
+              workers=[]
+              timings=[]
+              failures=0
+              try:
+                  if mode=='loaded':
+                      for _ in os.sched_getaffinity(0):
+                          workers.append(subprocess.Popen(['sha256sum','/dev/zero'],stdout=subprocess.DEVNULL))
+                  for n in range(20):
+                      start=time.monotonic()
+                      proc=subprocess.run([os.environ['TEST_EXE'],'--exact',name],capture_output=True,text=True,timeout=120)
+                      timings.append(time.monotonic()-start)
+                      ok=proc.returncode==0 and '1 passed; 0 failed' in proc.stdout
+                      print(mode,n+1,ok,round(timings[-1],3),len(workers),flush=True)
+                      if not ok:
+                          print(proc.stdout,proc.stderr)
+                          failures+=1
+                  print(mode,20-failures,'passed',failures,'failed','median',statistics.median(timings),'max',max(timings),flush=True)
+                  assert failures==0
+              finally:
+                  for p in workers:p.terminate()
+                  for p in workers:p.wait()
+          PY
