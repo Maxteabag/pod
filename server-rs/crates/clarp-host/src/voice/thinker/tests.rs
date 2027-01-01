@@ -476,9 +476,15 @@ async fn whoever_sends_the_words_never_waits_for_it() {
     let utterance = stage.thinker.utterance();
     stage.say(&utterance, 1, "Is the lamp broken?");
     until("it is asked again", || stage.told().len() == 2).await;
+    // Another question is in flight. A concurrent timeline read must
+    // neither delay Send nor make the completed file lookup disappear.
+    let held = utterance.heard.lock().unwrap();
+    assert_eq!(held.brief.receipts[0].status, Status::Completed);
     let began = Instant::now();
-    let brief = utterance.claim().unwrap();
+    let claimed = utterance.claim();
+    drop(held);
     assert!(began.elapsed() < Duration::from_millis(100));
+    let brief = claimed.expect("the completed receipt must survive contention");
     assert_eq!(brief["reading"], Value::Null);
     assert_eq!(brief["receipts"][0]["status"], "completed");
     let seen = rested(&utterance).await;
@@ -487,7 +493,7 @@ async fn whoever_sends_the_words_never_waits_for_it() {
         "the words were sent before it answered"
     );
 
-    // While somebody writes in it, there is nothing to take, and that stays so.
+    // A different utterance has nothing to take, even under the same contention.
     let utterance = stage.thinker.utterance();
     let held = utterance.heard.lock().unwrap();
     assert_eq!(utterance.claim(), None);
