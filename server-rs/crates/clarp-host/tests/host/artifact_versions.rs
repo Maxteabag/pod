@@ -3,7 +3,9 @@
 //! (feature `artifact_history`).
 
 use super::agent_capabilities::scene;
+use super::archived_dormant::threads_named;
 use super::audio_artifacts::{TOKEN, upload};
+use super::bound_privacy::agent_id;
 use super::*;
 
 /// A recording of one tone, this many seconds long: 8 kHz, one byte a sample.
@@ -486,6 +488,88 @@ fn a_picture_only_an_old_revision_shows_outlives_the_gallery() {
         assert_eq!(get(&host, file).status, 410);
     }
     wait_for("both files to be gone", || kept() == before - 2);
+}
+
+/// A Host that was gone back to for a while keeps no histories, and leaves a sleeping agent without
+/// them, and without what else it knows nothing of. What was written before is in the agent's log:
+/// it is told, and a picture that only an earlier version shows stays. Nobody is woken for it.
+#[test]
+fn what_was_before_going_back_to_an_older_host_is_known_of_a_sleeping_agent() {
+    let place = Place::new("artifact-version-back-and-up");
+    let start = || place.start_in(TOKEN, &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let host = start();
+    let session = host.new_agent("Painter");
+    let picture = |name: &str| upload(&host, &session, name, "image/png", &png(name));
+    let (first, second) = (picture("first.png"), picture("second.png"));
+    let shown = json!({ "url": first["url"], "mime_type": "image/png", "file_name": "first.png" });
+    made(
+        &host,
+        &json!({ "session": session, "artifact_id": "drawing", "type": "file", "title": "Drawing",
+                 "payload": shown }),
+    );
+    let change = json!({
+        "payload": { "url": second["url"], "file_name": "second.png" }, "version_label": "v2",
+    });
+    let (status, answer) = host.ask("PATCH", "/artifacts/drawing", Some(&change));
+    assert_eq!(status, 200, "{answer}");
+    let left = place
+        .root
+        .join("data/agents")
+        .join(agent_id(&host, &session))
+        .join("boot-view.json");
+    let view = || -> Option<Value> {
+        let bytes = std::fs::read(&left).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    };
+    wait_for("the agent to sleep", || {
+        let knows = |view: Value| {
+            view["revisions"]
+                .as_array()
+                .is_some_and(|all| all.len() == 2)
+        };
+        threads_named(host.process.id(), "agent-") == 0 && view().is_some_and(knows)
+    });
+    drop(host);
+
+    // As an older one leaves it.
+    let mut older = view().unwrap();
+    older["version"] = json!(2);
+    older.as_object_mut().unwrap().remove("revisions");
+    for artifact in older["artifacts"].as_array_mut().unwrap() {
+        let knows_not = ["revision", "version_label"];
+        let artifact = artifact.as_object_mut().unwrap();
+        assert!(
+            knows_not
+                .iter()
+                .all(|name| artifact.remove(*name).is_some())
+        );
+    }
+    std::fs::write(&left, older.to_string()).unwrap();
+
+    let host = start();
+    let rows = history(&host, "drawing");
+    assert_eq!(numbers(&rows), [2, 1]);
+    let (_, shown) = host.ask("GET", "/artifacts/drawing", None);
+    assert_eq!(
+        (
+            &shown["artifact"]["history_revision"],
+            &shown["artifact"]["version_label"]
+        ),
+        (&json!(2), &json!("v2")),
+        "{shown}"
+    );
+    assert!(
+        rows.iter().all(|row| row["author"] != "unknown"),
+        "{rows:?}"
+    );
+    let path = format!("/media/{}", first["asset_id"].as_str().unwrap());
+    let (status, answer) = host.ask("DELETE", &path, None);
+    let used = json!([{ "kind": "artifact", "artifact_id": "drawing", "title": "Drawing" }]);
+    assert_eq!((status, &answer["still_used_as"]), (200, &used), "{answer}");
+    let kept = fetch(&host, TOKEN, "GET", &path, &[], b"");
+    assert_eq!(kept.body, png("first.png"));
+    assert_eq!(view().as_ref(), Some(&older), "it slept all the while");
+    assert_eq!(threads_named(host.process.id(), "agent-"), 0);
 }
 
 /// What the log and the kept files of an agent weigh.

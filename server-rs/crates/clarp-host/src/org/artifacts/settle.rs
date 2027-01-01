@@ -192,12 +192,7 @@ impl Work {
 
     /// The artifact as it is now. `None`: it is gone, or not shared.
     pub(super) fn now(&self) -> Result<Option<Now>, OrgRefusal> {
-        let mut view = self.holder.agent.view();
-        if view.books.history_unread {
-            self.runtime.block_on(self.holder.agent.queue())?;
-            view = self.holder.agent.view();
-        }
-        let books = view.books.clone();
+        let books = self.holder.agent.view().books.clone();
         let Some(artifact) = books.artifacts.get(&self.artifact_id).cloned() else {
             return Ok(None);
         };

@@ -94,9 +94,6 @@ pub(crate) async fn told(
 ) -> Result<Value, ApiError> {
     let member = makers::readable(app, reader, id).await?;
     let member = member.ok_or_else(missing)?;
-    if member.agent.view().books.history_unread {
-        member.agent.queue().await?;
-    }
     let view = member.agent.view();
     let book = &view.books.artifacts;
     let side = side_of(reader);
@@ -201,7 +198,7 @@ pub(crate) async fn restored(
 ) -> Result<Value, ApiError> {
     let member = changeable(app, reader, writer, id).await?;
     let by = writer.author(app).await?;
-    is_open(&member, id, revision, &by).await?;
+    is_open(&member, id, revision, &by)?;
     let there = crate::org::artifacts::restore(app, &by, id, revision, expected).await;
     if let Some(changed) = there.map_err(of_org)? {
         let row = left(app, &member, id, writer.side()).ok_or_else(missing)?;
@@ -241,10 +238,7 @@ fn number_of(member: &Member, id: &str, side: Side) -> Option<u64> {
 
 /// Refuses an agent a revision that others in an organization had a part in: it cannot read what
 /// it would bring back.
-async fn is_open(member: &Member, id: &str, revision: u64, by: &Author) -> Result<(), ApiError> {
-    if member.agent.view().books.history_unread {
-        member.agent.queue().await?;
-    }
+fn is_open(member: &Member, id: &str, revision: u64, by: &Author) -> Result<(), ApiError> {
     let view = member.agent.view();
     let wanted = Wanted::Number(revision);
     let read = view.books.artifacts.history(id, wanted, sides::side_of(by));

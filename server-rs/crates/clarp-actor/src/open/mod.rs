@@ -34,9 +34,10 @@ impl BooksSnapshot {
 mod dormant;
 use dormant::BookKindCursor;
 pub use dormant::{
-    CommittedReads, DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail,
+    CommittedReads, DormantLogMeta, artifacts_with_histories, dormant_after, dormant_before,
+    dormant_delivery, dormant_tail,
 };
-pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
+pub(crate) use dormant::{after_stop, artifact_book, io_error, record_item, records, write_whole};
 
 impl Actor {
     /// Opens an agent from its log. A turn that was live is rejoined, or started if no shim ever
@@ -471,58 +472,7 @@ impl Actor {
         let (mut goals, older_imports) = goal_replay.finish();
         goals.shrink_to_fit();
         phases.begin("artifacts");
-        // ArtifactBook::apply_owned is pure last-write-wins per artifact_id: scan newest-first
-        // and skip superseded revisions by key inside the store before blob decompression or JSON
-        // parsing.
-        let mut artifacts = ArtifactBook::new();
-        let mut seen_artifact_keys: HashSet<String> = HashSet::new();
-        let mut art_before = Seq::MAX;
-        loop {
-            let (page, scanned, oldest) = recorder.log().read_before_filtered(
-                art_before,
-                kind::ARTIFACT,
-                ARTIFACT_REPLAY_WINDOW,
-                &mut |key| match key {
-                    Some(k) => {
-                        if seen_artifact_keys.contains(k) {
-                            false
-                        } else {
-                            seen_artifact_keys.insert(k.to_owned());
-                            true
-                        }
-                    }
-                    None => true,
-                },
-            )?;
-            let Some(oldest_seq) = oldest else {
-                break;
-            };
-            let done = scanned < ARTIFACT_REPLAY_WINDOW;
-            art_before = oldest_seq;
-            for item in page {
-                let record: ArtifactRecord =
-                    serde_json::from_slice(&item.body).map_err(|error| {
-                        ActorError::Corrupt(format!(
-                            "log item {} is not the record its kind {} says: {error}",
-                            item.seq,
-                            kind::ARTIFACT
-                        ))
-                    })?;
-                if artifacts.any(&record.artifact.artifact_id).is_none() {
-                    artifacts.apply_owned(record);
-                }
-            }
-            if done {
-                break;
-            }
-        }
-        records(
-            recorder.log(),
-            Kinds::only(kind::ARTIFACT_REVISION),
-            kind::ARTIFACT_REVISION,
-            |revision: RevisionRecord| artifacts.apply_revision(revision),
-        )?;
-        artifacts.number_histories();
+        let artifacts = artifact_book(recorder.log())?;
         phases.begin("media");
         let mut media = MediaBook::new();
         records(

@@ -188,7 +188,6 @@ impl Worker {
                     artifacts: current.books.artifacts.clone(),
                     goals: slim_goals,
                     media: current.books.media.clone(),
-                    history_unread: current.books.history_unread,
                 });
                 let next = Arc::new(next);
                 self.view.send_replace(next.clone());

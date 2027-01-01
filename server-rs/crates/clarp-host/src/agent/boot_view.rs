@@ -167,8 +167,6 @@ pub(super) struct BootViewCache {
     /// What the artifacts were, without the bytes of it.
     #[serde(default)]
     pub(super) revisions: Vec<RevisionRecord>,
-    #[serde(default)]
-    pub(super) history_unread: bool,
     pub(super) goals: clarp_kernel::goals::GoalBookSnapshot,
     pub(super) media: Vec<Asset>,
     pub(super) speech: Vec<SpokenLine>,
@@ -241,7 +239,6 @@ pub(super) fn persist_boot_view(
         provider_bindings: view.provider_bindings.clone(),
         artifacts: view.books.artifacts.artifacts().cloned().collect(),
         revisions: view.books.artifacts.records().collect(),
-        history_unread: view.books.history_unread,
         goals: view.books.goals.to_dormant_slim().to_snapshot(),
         media: view.books.media.assets().cloned().collect(),
         speech: view.speech.lines().to_vec(),
@@ -270,6 +267,18 @@ pub(super) fn persist_boot_view(
     }
 }
 
+/// The artifacts of an agent that a Host left which kept no histories. It wrote none, and put down
+/// nothing of them that it did not know: not which version is shown, nor what others made of one
+/// that is shared. Where a newer one had been here before, all of that is in the log, and is read
+/// as when the agent is opened. `None`: it cannot be read beside whoever writes it, and the agent
+/// is opened instead.
+fn left_by_an_older_one(setup: &Setup, left: Vec<Artifact>) -> Option<ArtifactBook> {
+    let (dir, codecs) = (&setup.profile.dir, setup.codecs.clone());
+    let log = setup.engine.read_committed(dir, codecs).ok()?;
+    let in_log = clarp_actor::artifacts_with_histories(&*log).ok()?;
+    Some(in_log.unwrap_or_else(|| ArtifactBook::from_parts(left, Vec::new())))
+}
+
 pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
     let dir = &setup.profile.dir;
     let stamp = log_stamp(dir)?;
@@ -287,6 +296,10 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
     {
         return None;
     }
+    let artifacts = match without_histories {
+        true => left_by_an_older_one(setup, cache.artifacts)?,
+        false => ArtifactBook::from_parts(cache.artifacts, cache.revisions),
+    };
     let shown_since = now_ms - JOB_SHOWN_FOR_MS;
     let mut jobs: Vec<Job> = cache
         .jobs
@@ -308,10 +321,9 @@ pub(super) fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootVie
         loaded_goals
     };
     let books = Arc::new(Books {
-        artifacts: ArtifactBook::from_parts(cache.artifacts, cache.revisions),
+        artifacts,
         goals,
         media: Arc::new(media),
-        history_unread: without_histories || cache.history_unread,
     });
     let mut speech = SpeechBook::from_lines(cache.speech);
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);

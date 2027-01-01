@@ -142,9 +142,6 @@ pub struct Books {
     pub goals: GoalBook,
     /// The files the agent published.
     pub media: Arc<MediaBook>,
-    /// They were left by a Host that kept no histories in them: what its artifacts were is in the
-    /// agent's log, which is opened before anybody is told there is none.
-    pub history_unread: bool,
 }
 
 /// A decision inferred from a reply must still be current when the actor writes it.

@@ -18,7 +18,6 @@ impl Worker {
                 artifacts: actor.artifacts().clone(),
                 goals: actor.goals().clone(),
                 media,
-                history_unread: false,
             });
         }
     }

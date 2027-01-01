@@ -25,7 +25,7 @@ fn proc_metric(pid: u32, key: &str) -> usize {
         .unwrap()
 }
 
-fn threads_named(pid: u32, prefix: &str) -> usize {
+pub(super) fn threads_named(pid: u32, prefix: &str) -> usize {
     let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
         return 0;
     };

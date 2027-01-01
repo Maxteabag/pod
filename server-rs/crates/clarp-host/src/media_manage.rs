@@ -109,26 +109,25 @@ async fn still_shown(
     let mut opened = Vec::new();
     let directory = app.fleet.directory();
     for member in directory.members.iter().chain(&directory.janitors) {
-        let of_theirs = || {
-            published
-                .iter()
-                .filter(|(_, by)| *by == member.record.agent_id)
-        };
-        let unread = match member.agent.books_if_loaded() {
-            Some(books) => books.history_unread,
-            None => of_theirs().next().is_some(),
-        };
-        if unread && let Err(why) = member.agent.queue().await {
-            eprintln!("clarp-host: what shows a picture is not known: {}", why.0);
-            let unknown = || json!({ "kind": "artifact" });
-            shown.extend(of_theirs().map(|(id, _)| (id.clone(), unknown())));
-            continue;
+        let theirs: Vec<&String> = published
+            .iter()
+            .filter(|(_, by)| *by == member.record.agent_id)
+            .map(|(id, _)| id)
+            .collect();
+        let mut books = member.agent.books_if_loaded();
+        if books.is_none() && !theirs.is_empty() {
+            if let Err(why) = member.agent.queue().await {
+                eprintln!("clarp-host: what shows a picture is not known: {}", why.0);
+            }
+            books = member.agent.books_if_loaded();
+            if books.is_none() {
+                let unknown = || json!({ "kind": "artifact" });
+                shown.extend(theirs.into_iter().map(|id| (id.clone(), unknown())));
+            }
         }
-        if let Some(books) = member.agent.books_if_loaded() {
-            opened.push((
-                books,
-                crate::bound_privacy::may_read(reader, &member.record),
-            ));
+        if let Some(books) = books {
+            let readable = crate::bound_privacy::may_read(reader, &member.record);
+            opened.push((books, readable));
         }
     }
     let blobs = app.blobs.clone();
