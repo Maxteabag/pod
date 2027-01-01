@@ -71,11 +71,11 @@ pub(super) fn router() -> Router<AppState> {
 async fn received(state: &AppState, headers: &HeaderMap, body: Body) -> Result<Received, ApiError> {
     let declared = headers
         .get(CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
-    if declared.is_some_and(|length| length > picture::MAX_BYTES) {
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > picture::MAX_BYTES as u64) {
         return Err(picture::too_large());
     }
-    let mut file = state.media.receive()?;
+    let mut file = state.media.receive(declared)?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(|_| {
@@ -135,7 +135,7 @@ async fn set(
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&state, &headers, body).await?;
     let jpeg = portrait(file).await?;
-    let mut upload = state.media.receive()?;
+    let mut upload = state.media.receive(Some(jpeg.len() as u64))?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;
     let (answer, unused) = state.db.write(|conn| {

@@ -274,7 +274,14 @@ impl Disk {
     }
 
     fn open(&self) -> Org {
-        Org::over(AppState::open(&self.0, Some("org-alpha"), None).unwrap().0)
+        self.open_with(|_| {})
+    }
+
+    /// With the server set up as its operator likes.
+    fn open_with(&self, set_up: impl FnOnce(&mut AppState)) -> Org {
+        let (mut state, _) = AppState::open(&self.0, Some("org-alpha"), None).unwrap();
+        set_up(&mut state);
+        Org::over(state)
     }
 
     /// Every file under the directory for media.

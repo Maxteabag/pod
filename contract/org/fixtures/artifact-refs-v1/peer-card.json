@@ -32,7 +32,7 @@
         "org_push"
       ],
       "limits": {
-        "media_bytes": 78643200,
+        "media_bytes": 1073741824,
         "bio_chars": 2000
       }
     }

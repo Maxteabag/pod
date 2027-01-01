@@ -2,6 +2,7 @@
 //! that only the server opens. A name is made of the hash the server computed, never of anything
 //! that a client sent.
 use crate::crypto::hex_encode;
+use crate::ApiError;
 use ring::digest::{Context, SHA256};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -10,14 +11,39 @@ use std::time::Duration;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
-/// The largest file, in bytes. A Pod Host takes in as much.
-pub const MAX_MEDIA_BYTES: u64 = 75 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
+/// What stays free on the disk for everything else, the database first of all. On a small disk it
+/// is a twentieth of it.
+const STAYS_FREE: u64 = 1024 * MIB;
 
 /// How much of an upload is in the memory on its way to the disk. There may be many at once.
 const ON_ITS_WAY: usize = 64 * 1024;
 const PART: &str = "part";
 /// An upload that nothing was added to for this long has been abandoned.
 const ABANDONED: Duration = Duration::from_secs(3600);
+
+/// How large a file may be, in bytes, as `POD_ORG_MAX_FILE_MIB` says it: a gigabyte where it says
+/// nothing.
+pub fn largest_file(said: Option<String>) -> Result<u64, ApiError> {
+    let said = said.unwrap_or_default();
+    let mib = match said.trim() {
+        "" => Some(1024),
+        said => said.parse::<u64>().ok().filter(|mib| *mib > 0),
+    };
+    mib.and_then(|mib| mib.checked_mul(MIB))
+        .ok_or_else(|| ApiError::internal("POD_ORG_MAX_FILE_MIB is a number of MiB, such as 1024"))
+}
+
+/// Fails where so much more would leave the disk too little for everything else.
+fn check_disk(dir: &Path, more: u64) -> io::Result<()> {
+    let disk = rustix::fs::statvfs(dir)?;
+    let free = disk.f_bavail.saturating_mul(disk.f_frsize);
+    let all = disk.f_blocks.saturating_mul(disk.f_frsize);
+    if more > free.saturating_sub(STAYS_FREE.min(all / 20)) {
+        return Err(ErrorKind::StorageFull.into());
+    }
+    Ok(())
+}
 
 pub struct MediaStore {
     root: PathBuf,
@@ -50,10 +76,11 @@ impl MediaStore {
             .join(sha256)
     }
 
-    /// Takes in a file of a length that nobody knows yet. It is made here and now: made in the
+    /// Takes in a file, which may have said how long it is. It is made here and now: made in the
     /// background, it could come after the upload was given up, and stay.
-    pub fn receive(&self) -> io::Result<Upload> {
+    pub fn receive(&self, length: Option<u64>) -> io::Result<Upload> {
         private_dir(&self.root)?;
+        check_disk(&self.root, length.unwrap_or_default())?;
         let name = uuid::Uuid::new_v4().simple().to_string();
         let part = Part(self.root.join(name).with_extension(PART));
         let mut options = fs::OpenOptions::new();
@@ -66,6 +93,7 @@ impl MediaStore {
         let mut file = File::from_std(options.open(&part.0)?);
         file.set_max_buf_size(ON_ITS_WAY);
         Ok(Upload {
+            dir: self.root.clone(),
             part,
             file,
             hash: Context::new(&SHA256),
@@ -127,6 +155,7 @@ impl Drop for Part {
 }
 
 pub struct Upload {
+    dir: PathBuf,
     part: Part,
     file: File,
     hash: Context,
@@ -149,6 +178,8 @@ impl Received {
 
 impl Upload {
     pub async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // It may have said nothing of its length, and others come in beside it.
+        check_disk(&self.dir, bytes.len() as u64)?;
         self.hash.update(bytes);
         self.size_bytes += bytes.len() as u64;
         self.file.write_all(bytes).await
@@ -196,4 +227,21 @@ fn clear_abandoned(root: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_as_large_as_the_operator_says() {
+        let most = |said: &str| largest_file(Some(said.to_string()));
+        for (said, mib) in [("", 1024), (" ", 1024), ("75", 75), (" 4096 ", 4096)] {
+            assert_eq!(most(said).unwrap(), mib * MIB);
+        }
+        assert_eq!(largest_file(None).unwrap(), 1024 * MIB);
+        for wrong in ["1 GiB", "0", "-1", "1.5", "99999999999999"] {
+            assert!(most(wrong).is_err(), "{wrong}");
+        }
+    }
 }

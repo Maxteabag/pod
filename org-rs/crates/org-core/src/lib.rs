@@ -103,6 +103,8 @@ pub struct AppState {
     /// what there is to tell, they read from the log.
     pub org_events: Arc<tokio::sync::watch::Sender<()>>,
     pub media: Arc<media::MediaStore>,
+    /// How large a file may be that a member sends.
+    pub max_file_bytes: u64,
     /// Strictly `false` in production; enabled only in explicit local-mock tests.
     pub allow_loopback_outbound: bool,
 }
@@ -230,6 +232,7 @@ impl AppState {
             room_events: Arc::new(RoomEventHub::new()),
             org_events: Arc::default(),
             media: Arc::new(media),
+            max_file_bytes: media::largest_file(std::env::var("POD_ORG_MAX_FILE_MIB").ok())?,
             allow_loopback_outbound: false,
         };
 

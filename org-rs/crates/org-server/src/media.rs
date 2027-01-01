@@ -12,7 +12,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{stream, StreamExt};
 use org_core::auth::Session;
-use org_core::media::{Received, MAX_MEDIA_BYTES};
+use org_core::media::Received;
 use org_core::rooms::{self, Kind};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -204,12 +204,9 @@ fn content_type(headers: &HeaderMap) -> Result<String, ApiError> {
     Ok(value.to_string())
 }
 
-fn too_large() -> ApiError {
-    ApiError::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        "media_too_large",
-        format!("a file has at most {MAX_MEDIA_BYTES} bytes"),
-    )
+fn too_large(most: u64) -> ApiError {
+    let message = format!("a file has at most {most} bytes");
+    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "media_too_large", message).with("max_bytes", most)
 }
 
 /// The ID of these bytes as a file of this type. The same bytes sent before have one already.
@@ -325,18 +322,19 @@ async fn upload(
     let declared = headers
         .get(CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok()?.parse::<u64>().ok());
-    if declared.is_some_and(|length| length > MAX_MEDIA_BYTES) {
-        return Err(too_large());
+    let most = state.max_file_bytes;
+    if declared.is_some_and(|length| length > most) {
+        return Err(too_large(most));
     }
 
-    let mut upload = state.media.receive()?;
+    let mut upload = state.media.receive(declared)?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(|_| {
             ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
         })?;
-        if upload.size_bytes + chunk.len() as u64 > MAX_MEDIA_BYTES {
-            return Err(too_large());
+        if upload.size_bytes + chunk.len() as u64 > most {
+            return Err(too_large(most));
         }
         upload.write(&chunk).await?;
     }

@@ -3,6 +3,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 use std::fmt;
+use std::io::ErrorKind;
 
 #[derive(Debug, Clone)]
 pub struct ApiError {
@@ -53,6 +54,14 @@ impl ApiError {
         Self::new(StatusCode::GONE, code, message)
     }
 
+    fn disk_low() -> Self {
+        Self::new(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "disk_low",
+            "the disk of the server is nearly full, and nothing was stored",
+        )
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", message)
     }
@@ -78,7 +87,10 @@ impl IntoResponse for ApiError {
 
 impl From<rusqlite::Error> for ApiError {
     fn from(err: rusqlite::Error) -> Self {
-        Self::internal(format!("database error: {err}"))
+        match err.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DiskFull) => Self::disk_low(),
+            _ => Self::internal(format!("database error: {err}")),
+        }
     }
 }
 
@@ -90,6 +102,9 @@ impl From<serde_json::Error> for ApiError {
 
 impl From<std::io::Error> for ApiError {
     fn from(err: std::io::Error) -> Self {
-        Self::internal(format!("io error: {err}"))
+        match err.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::disk_low(),
+            _ => Self::internal(format!("io error: {err}")),
+        }
     }
 }

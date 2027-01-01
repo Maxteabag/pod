@@ -100,25 +100,46 @@ async fn files_are_open_to_the_server_alone() {
     assert_eq!(mode(&disk.0.join("media")), 0o700);
 }
 
-#[tokio::test]
-async fn a_file_has_a_limit() {
-    let disk = Disk::new();
-    let org = disk.open();
-    let alice = org.member("alice");
-    let declared = request("POST", MEDIA, &alice).header("content-length", LIMIT + 1);
+/// Sends a file that says how long it is, and of which nobody may read a byte.
+async fn announced(org: &Org, who: &Person, length: u64) -> Reply {
+    let head = request("POST", MEDIA, who).header("content-length", length);
     let unread = stream::once(async { panic!("it was read") });
     let unread = Body::from_stream(unread.map(|()| Ok::<Bytes, Infallible>(Bytes::new())));
-    let reply = org.ask(declared.body(unread).unwrap()).await;
+    org.ask(head.body(unread).unwrap()).await
+}
+
+#[tokio::test]
+async fn a_file_is_as_large_as_the_operator_allows() {
+    const MOST: u64 = 3 * 1024 * 1024;
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = MOST);
+    let alice = org.member("alice");
+    let card = org.call("GET", "/v1/peers/self/card", &alice, json!({}), 200);
+    assert_eq!(card.await["limits"]["media_bytes"], MOST);
+    let reply = announced(&org, &alice, MOST + 1).await;
     reply.refused(413, "media_too_large");
-    let reply = org.upload(&alice, "video/mp4", pieces(75, 1)).await;
+    assert_eq!(reply.json()["max_bytes"], MOST);
+    let reply = org.upload(&alice, "video/mp4", pieces(3, 1)).await;
     reply.refused(413, "media_too_large");
     assert_eq!((disk.files().len(), org.count("media_blobs")), (0, 0));
 
-    let whole = org.upload(&alice, "video/mp4", pieces(75, 0)).await;
+    let whole = org.upload(&alice, "video/mp4", pieces(3, 0)).await;
     assert_eq!(whole.status, 201);
-    assert_eq!(whole.json()["size_bytes"], LIMIT);
+    assert_eq!(whole.json()["size_bytes"], MOST);
     let id = whole.json()["media_id"].as_str().unwrap().to_string();
-    assert_eq!(org.fetch(&id, &alice).await.body.len(), LIMIT);
+    assert_eq!(org.fetch(&id, &alice).await.body.len() as u64, MOST);
+}
+
+/// Otherwise the database could not be written any more, and nobody could say anything.
+#[tokio::test]
+async fn a_file_for_which_the_disk_has_no_room_is_refused() {
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = u64::MAX);
+    let alice = org.member("alice");
+    let reply = announced(&org, &alice, 1 << 60).await;
+    reply.refused(507, "disk_low");
+    assert_eq!(disk.files().len(), 0);
+    org.uploaded(&alice, "a small one").await;
 }
 
 #[tokio::test]

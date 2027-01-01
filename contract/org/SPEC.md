@@ -18,6 +18,7 @@ Required subcommands / flags:
   - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are made into text it also has [`transcription`](#consent-to-transcription).
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
   - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
+  - `POD_ORG_MAX_FILE_MIB` is how large a [file](#files) may be, in MiB, and 1024 where it is missing. With anything but a whole number above 0 it does not start.
   - `POD_ORG_PERSONAL=true` says that a person runs the organization for themselves. Each start then sets every rule that [the owner of a Host may be left](#what-is-left-to-the-owner-of-a-host), and that nobody has decided, to `owner_decides`. What an owner has decided stays. It works the same for an organization that has been there for a while. Unset, or `false`, it is a company's and nothing is set. With another value the server does not start.
 - `pod-org-host doctor calls [--data <DIR>]`
   - Checks what [calls](#calls) need while the server runs: the settings, the media server, a way in for two people, and that word comes back from the media server. Prints `{"ok":true,"parts":[{"part":"settings","ok":true}, ...]}`, and for the first part that fails `"ok":false` with `why`. Exits 0 if all is well, 1 if not and 2 for a wrong command line.
@@ -203,7 +204,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 
 ### Files
 
-- `POST /v1/media` takes the bytes of a file, at most 75 MiB (`413 media_too_large`) -> `201 {"media_id","sha256","size_bytes","content_type"}`.
+- `POST /v1/media` takes the bytes of a file -> `201 {"media_id","sha256","size_bytes","content_type"}`. It has at most as many as `limits.media_bytes` on the peer card says: 1 GiB, or what the operator chose (`413 media_too_large` with `max_bytes`). `507 disk_low` where the server's disk would run low.
 - An artifact has a file in `media_id`, and names others as `/v1/media/<media_id>`, in its text or anywhere in its `payload`. One that its writer may not read is refused, with `404 media_not_found`, and in a payload with `400 media_not_readable`. A text that names such a file opens it to nobody.
 - A file opens to its sender, and to whoever reads an artifact that shows it or did at an earlier revision. It is kept for as long as one does, so that a version from before plays when it is restored. One that no artifact has ever shown is open to every member who has its ID.
 - `GET /v1/media/:id` with `Range` for one part -> `206` with `Content-Range`, or `416 range_not_satisfiable`. `If-Range` takes the `ETag`. Who may read it is asked for each part.

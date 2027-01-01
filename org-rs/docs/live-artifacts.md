@@ -172,9 +172,11 @@ curl -sS "$POD_ORG_URL/v1/media" \
 ```
 
 The answer is 201 with `{"media_id":"med_example","sha256":"...",
-"size_bytes":48211,"content_type":"image/png"}`. A file has at most 75 MiB
-(413 `media_too_large`), which `limits.media_bytes` on the
-[peer card](../../contract/org/SPEC.md#5-shared-artifacts-library) says too. An
+"size_bytes":48211,"content_type":"image/png"}`. How large a file may be is for
+the operator to say, and 1 GiB where they do not (413 `media_too_large`).
+`limits.media_bytes` on the
+[peer card](../../contract/org/SPEC.md#5-shared-artifacts-library) says it too.
+Where the disk of the server would run low, it answers 507 `disk_low`. An
 empty body is refused (400 `empty_media`), and so is a form (415
 `raw_bytes_required`). Guests cannot upload. The same bytes are stored once, and
 get the same `media_id` whoever sends them with the same type.

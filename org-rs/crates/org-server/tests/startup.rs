@@ -142,6 +142,7 @@ fn a_setting_that_it_cannot_use_keeps_the_server_from_starting() {
     for (setting, value) in [
         ("POD_ORG_PUBLIC_URL", "http://org.example.test"),
         ("POD_ORG_PERSONAL", "carol"),
+        ("POD_ORG_MAX_FILE_MIB", "1 GiB"),
     ] {
         does_not_start(setting, value);
     }
