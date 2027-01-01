@@ -1549,6 +1549,8 @@ fn web_grant_uses_search_and_host_pages_without_a_directory() {
     let mut reading = crate::Reading::default();
     let web = reader.reads_web(&reading).unwrap();
     let args = &web.launch.args;
+    assert!(reader.host_reads_pages());
+    assert!(!args.iter().any(|a| a.contains("WebFetch")));
     for option in ["--tools", "--allowedTools"] {
         assert!(args.windows(2).any(|p| p == [option, "WebSearch"]));
     }

@@ -37,10 +37,13 @@ pub(in crate::library) async fn updates_page(
         }
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
+    let plugin_notices =
+        owner_reader && crate::features::plugins::owner(&app, &principal, &headers);
     let now_ms = app.clock.now_ms();
     let cache_state = if owner_reader {
         let directory = app.fleet.directory();
         let key = InboxCacheKey {
+            plugin_notices,
             playback: app.library_cache.playback.revision(),
             limited,
             capable,
@@ -102,7 +105,7 @@ pub(in crate::library) async fn updates_page(
     };
     // Only include the janitor's precise release rows in Updates. Its
     // other private artifacts do not become part of the owner's general library.
-    if owner_reader && !limited {
+    if plugin_notices {
         for member in &app.fleet.directory().janitors {
             if member.record.session.starts_with("plugin-")
                 && !fleet
@@ -119,10 +122,13 @@ pub(in crate::library) async fn updates_page(
     } else {
         Side::Agent
     };
-    let page = select_inbox_page(&fleet, side, limit, cursor, now_ms).map_err(|err| match err {
-        InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
-        InboxCursorError::Invalid => wrong(),
-    })?;
+    let page =
+        select_inbox_page(&fleet, side, plugin_notices, limit, cursor, now_ms).map_err(|err| {
+            match err {
+                InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
+                InboxCursorError::Invalid => wrong(),
+            }
+        })?;
     drop(fleet);
     let selected = load_pages_for_selected(&app, page.items, representation, false).await;
     let ttl = library_ttl_for_selected(&selected, now_ms);

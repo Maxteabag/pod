@@ -9,7 +9,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from run_cases import HERE, ROOT, HOST, classify
+from run_cases import HERE, ROOT, classify, reader_prompt, requested_page
 
 def main():
     cli = argparse.ArgumentParser()
@@ -24,16 +24,12 @@ def main():
     adapter = (ROOT / "server-rs/crates/clarp-backend/src/claude/mod.rs").read_text()
     system = re.search(r'const READ_SYSTEM_PROMPT: &str = "(.*?)";', adapter)[1]
     web = tomllib.loads((ROOT / "plugins/follow-up/pod-plugin.toml").read_text())["access"].get("web", False)
-    prompt = (ROOT / "plugins/follow-up/review.md").read_text()+"\n"+(HOST / "boundary.txt").read_text()
-    schema = (HOST / "result.json").read_text()
+    prompt, schema = reader_prompt(web)
     tools = "WebSearch" if web else ""
     cmd = [args.claude, "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", tools,
            "--disable-slash-commands", "--setting-sources", "", "--system-prompt", system]
     if web:
         cmd += ["--allowedTools", tools]
-        prompt += (HOST / "pages.txt").read_text()
-        schema = '{"oneOf":[' + schema + ',{"type":"object","required":["read_page"],"additionalProperties":false,"properties":{"read_page":{"type":"string"}}}]}'
-    json.loads(schema)
     cmd += ["--model", args.model, "--effort", args.effort]
     with tempfile.TemporaryDirectory(dir=".") as work, args.out.open("x") as results:
         auth = subprocess.run([args.claude,"auth","status"],cwd=work,env=env,text=True,capture_output=True,check=True)
@@ -55,12 +51,8 @@ def main():
                 except ValueError:
                     plan = {"invalid_response":raw}
                     break
-                if "read_page" not in plan:
+                if not requested_page(given, plan, case.get("fixtures", {})):
                     break
-                pages = given.setdefault("pages",{})
-                if not web or plan["read_page"] in pages:
-                    raise RuntimeError("Unexpected page request")
-                pages[plan["read_page"]] = None
             try:
                 action, when = classify(plan,given)
             except (KeyError, TypeError, ValueError):

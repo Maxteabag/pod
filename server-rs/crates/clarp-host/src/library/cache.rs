@@ -221,6 +221,7 @@ pub(super) struct ScopedArtifactsEntry {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct InboxCacheKey {
+    pub(super) plugin_notices: bool,
     pub(super) playback: u64,
     pub(super) limited: bool,
     pub(super) capable: render_spec::Access,

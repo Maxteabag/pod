@@ -608,9 +608,13 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
     };
     if pages {
         reading.instructions.push_str(include_str!("pages.txt"));
-        reading.schema = format!(
-            r#"{{"oneOf":[{SCHEMA},{{"type":"object","required":["read_page"],"additionalProperties":false,"properties":{{"read_page":{{"type":"string"}}}}}}]}}"#
-        );
+        let mut schema: Value = serde_json::from_str(SCHEMA).map_err(store::disk)?;
+        schema["properties"]["read_page"] = json!({"type":["string","null"]});
+        schema["required"]
+            .as_array_mut()
+            .ok_or_else(|| bad("Invalid reader schema"))?
+            .push(json!("read_page"));
+        reading.schema = schema.to_string();
     }
     let mut seen = BTreeSet::new();
     loop {
@@ -624,12 +628,15 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
             .ask_plugin(app, &reading, web, Duration::from_secs(300))
             .await
             .map_err(|_| bad("The configured reader could not finish this review"))?;
-        let object = clarp_kernel::router::extract_json(&answer)
+        let mut object = clarp_kernel::router::extract_json(&answer)
             .map_err(|_| bad("The model returned an unreadable plan"))?;
-        if pages
-            && object.len() == 1
-            && let Some(url) = object.get("read_page").and_then(Value::as_str)
-        {
+        if pages && let Some(page) = object.remove("read_page").filter(|v| !v.is_null()) {
+            let url = page.as_str().ok_or_else(|| bad("Invalid page address"))?;
+            if object.get("schedule").is_some_and(|a| a != &json!([]))
+                || object.get("cancel").is_some_and(|a| a != &json!([]))
+            {
+                return Err(bad("Read a page before submitting reminders"));
+            }
             let id = b.package.id.clone();
             let current = access(app, move |_, db| load(db, &id)).await?;
             if !current.enabled

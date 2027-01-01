@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn accepts_only_public_page_destinations() {
     let public = "93.184.216.34:443".parse().unwrap();
-    assert!(permitted(&[public]));
+    assert!(permitted(&[public], &[]));
     for addr in [
         "127.0.0.1:443",
         "10.0.0.1:443",
@@ -16,10 +16,10 @@ fn accepts_only_public_page_destinations() {
         "[fe80::1]:443",
     ] {
         let ip = addr.parse().unwrap();
-        assert!(!permitted(&[ip]));
-        assert!(!permitted(&[public, ip]));
+        assert!(!permitted(&[ip], &[]));
+        assert!(!permitted(&[public, ip], &[]));
     }
-    assert!(!permitted(&[]));
+    assert!(!permitted(&[], &[]));
     assert!(page_url("https://example.org/page").is_some());
     assert!(page_url("https://name@example.org/").is_none());
     assert!(page_url("file:///invalid").is_none());
@@ -48,4 +48,43 @@ fn resolved_addresses_are_checked_for_each_request() {
         agent(Fixture).get("https://fixture.invalid/").call(),
         Err(ureq::Error::HostNotFound)
     ));
+}
+
+#[test]
+fn a_public_address_assigned_to_this_computer_is_not_a_page_destination() {
+    let first = "93.184.216.34:443".parse::<SocketAddr>().unwrap();
+    let second = "[2606:2800:220:1:248:1893:25c8:1946]:443"
+        .parse::<SocketAddr>()
+        .unwrap();
+    let both = [first, second];
+    assert!(permitted(&both, &[]));
+    assert!(!permitted(&both, &[first.ip()]));
+    assert!(!permitted(&both, &[second.ip()]));
+    for bad in [
+        "[::ffff:192.168.1.1]:443",
+        "[fd7a:115c:a1e0::1]:80",
+        "[ff02::1]:80",
+        "224.0.0.1:443",
+        "[64:ff9b::7f00:1]:443",
+    ] {
+        assert!(!permitted(&[bad.parse().unwrap()], &[]));
+    }
+}
+
+#[test]
+fn every_redirect_uses_the_same_url_policy() {
+    let start = page_url("https://example.org/a").unwrap();
+    assert_eq!(
+        redirect(&start, "/b").unwrap().as_str(),
+        "https://example.org/b"
+    );
+    for target in [
+        "http://127.0.0.1/b",
+        "//100.64.0.1/",
+        "https://[::1]/",
+        "https://x:y@example.org/",
+        "file:///tmp/test",
+    ] {
+        assert!(redirect(&start, target).is_none());
+    }
 }

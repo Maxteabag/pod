@@ -33,15 +33,19 @@ fn missing() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "plugin_not_found")
 }
 
+pub(crate) fn owner(app: &App, who: &Principal, headers: &http::HeaderMap) -> bool {
+    who.connector_owner(app)
+        && !who.is_agent_request(headers)
+        && !crate::coordination::from_a_peer(headers)
+        && (*who != Principal::Administrator || !app.config.auth_token.is_empty())
+}
+
 struct Owner(App, Principal);
 impl FromRequestParts<App> for Owner {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         if let Some(who) = parts.extensions.get::<Principal>()
-            && who.connector_owner(app)
-            && !who.is_agent_request(&parts.headers)
-            && !crate::coordination::from_a_peer(&parts.headers)
-            && (*who != Principal::Administrator || !app.config.auth_token.is_empty())
+            && owner(app, who, &parts.headers)
         {
             return Ok(Self(app.clone(), who.clone()));
         }
@@ -207,8 +211,12 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
         if enabled && !s.enabled {
             options::check_runtime(app, &s, &b)?;
             if !s.memory.imported {
-                s.since = app.clock.now_ms();
-                s.memory.baseline(app, &s.options);
+                if let Some(at) = s.installed_at_ms.take() {
+                    s.since = at;
+                } else {
+                    s.since = app.clock.now_ms();
+                    s.memory.baseline(app, &s.options);
+                }
             }
             s.next_ms = app.clock.now_ms().saturating_add(if s.memory.imported {
                 0
@@ -313,6 +321,7 @@ async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<V
             return Err(conflict());
         }
         s.memory.import(app, &s.options, &body)?;
+        s.installed_at_ms = None;
         s.since = body["state"]["since_ms"]
             .as_i64()
             .ok_or_else(|| bad("Missing since_ms"))?;

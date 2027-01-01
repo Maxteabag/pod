@@ -29,8 +29,22 @@ fn public(ip: IpAddr) -> bool {
         }
     }
 }
-fn permitted(addresses: &[SocketAddr]) -> bool {
-    !addresses.is_empty() && addresses.iter().all(|addr| public(addr.ip()))
+fn local_addresses() -> Result<Vec<IpAddr>, ureq::Error> {
+    let interfaces = nix::ifaddrs::getifaddrs().map_err(|_| ureq::Error::HostNotFound)?;
+    Ok(interfaces
+        .filter_map(|interface| {
+            let addr = interface.address?;
+            addr.as_sockaddr_in()
+                .map(|v| IpAddr::V4(v.ip()))
+                .or_else(|| addr.as_sockaddr_in6().map(|v| IpAddr::V6(v.ip())))
+        })
+        .collect())
+}
+fn permitted(addresses: &[SocketAddr], local: &[IpAddr]) -> bool {
+    !addresses.is_empty()
+        && addresses
+            .iter()
+            .all(|addr| public(addr.ip()) && !local.contains(&addr.ip()))
 }
 #[derive(Debug)]
 struct Public<R>(R);
@@ -43,7 +57,7 @@ impl<R: Resolver> Resolver for Public<R> {
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let addresses = self.0.resolve(uri, config, timeout)?;
-        if !permitted(&addresses) {
+        if !permitted(&addresses, &local_addresses()?) {
             return Err(ureq::Error::HostNotFound);
         }
         Ok(addresses)
@@ -75,6 +89,9 @@ fn page_url(value: &str) -> Option<Url> {
     url.set_fragment(None);
     Some(url)
 }
+fn redirect(base: &Url, location: &str) -> Option<Url> {
+    page_url(base.join(location).ok()?.as_str())
+}
 fn page(value: &str) -> Option<String> {
     let mut url = page_url(value)?;
     for _ in 0..=8 {
@@ -83,10 +100,7 @@ fn page(value: &str) -> Option<String> {
             .call()
             .ok()?;
         if response.status().is_redirection() {
-            let next = url
-                .join(response.headers().get("location")?.to_str().ok()?)
-                .ok()?;
-            url = page_url(next.as_str())?;
+            url = redirect(&url, response.headers().get("location")?.to_str().ok()?)?;
             continue;
         }
         if !response.status().is_success() {

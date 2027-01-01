@@ -156,6 +156,7 @@ type Asking<'a> = (
 pub(super) fn select_inbox_page(
     fleet: &Fleet,
     side: Side,
+    plugin_notices: bool,
     limit: i64,
     cursor: &str,
     now_ms: i64,
@@ -172,7 +173,8 @@ pub(super) fn select_inbox_page(
             let asked = book.forms_asked(now_ms);
             book.artifacts().filter_map(move |artifact| {
                 if member.record.is_janitor
-                    && !(side == Side::Owner
+                    && !(plugin_notices
+                        && member.record.session.starts_with("plugin-")
                         && artifact.kind == "release"
                         && artifact.reference_id.starts_with("plugin-install:"))
                 {

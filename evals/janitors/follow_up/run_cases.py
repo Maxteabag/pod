@@ -21,6 +21,29 @@ def values(name):
     return json.loads(re.sub(r',\s*]', ']', raw))
 
 
+def reader_prompt(web):
+    prompt = (ROOT / "plugins/follow-up/review.md").read_text() + "\n" + (HOST / "boundary.txt").read_text()
+    schema = (HOST / "result.json").read_text()
+    if web:
+        prompt += (HOST / "pages.txt").read_text()
+        shape = json.loads(schema)
+        shape["properties"]["read_page"] = {"type": ["string", "null"]}
+        shape["required"].append("read_page")
+        schema = json.dumps(shape, separators=(",", ":"), sort_keys=True)
+    return prompt, schema
+
+
+def requested_page(given, plan, fixtures):
+    address = plan.get("read_page")
+    if address is None:
+        return False
+    pages = given.setdefault("pages", {})
+    if not given["web"] or address in pages or plan["schedule"] or plan["cancel"]:
+        raise RuntimeError("Unexpected page request")
+    pages[address] = fixtures.get(address)
+    return True
+
+
 def classify(plan, given):
     scheduled, cancelled = plan["schedule"], plan["cancel"]
     if not scheduled:
@@ -45,8 +68,7 @@ def main():
     cli.add_argument("--codex", default="codex")
     args = cli.parse_args()
     web = tomllib.loads((ROOT / "plugins/follow-up/pod-plugin.toml").read_text())["access"].get("web", False)
-    prompt = (ROOT / "plugins/follow-up/review.md").read_text()
-    boundary = (HOST / "boundary.txt").read_text()
+    prompt, schema = reader_prompt(web)
     with tempfile.TemporaryDirectory(dir=".") as scratch, args.out.open("x") as results:
         root = Path(scratch).resolve()
         home = root / ".codex"
@@ -62,29 +84,35 @@ def main():
         if "ChatGPT" not in login.stdout + login.stderr:
             raise RuntimeError("A ChatGPT subscription login is required")
         instructions = root / "instructions.txt"
-        instructions.write_text(prompt + "\n" + boundary)
+        instructions.write_text(prompt)
+        shape = root / "result.json"
+        shape.write_text(schema)
         command = [args.codex, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
                    "--skip-git-repo-check", "--sandbox", "read-only", "--json", "--color", "never", "--model", args.model,
-                   "--output-schema", str(HOST / "result.json")]
-        for setting in ["analytics.enabled=false", *values("NOT_TOLD"), 'web_search="live"' if web else 'web_search="disabled"', "mcp_servers={}", "project_doc_max_bytes=0",
+                   "--output-schema", str(shape)]
+        for setting in ["analytics.enabled=false", *values("NOT_TOLD"), 'web_search="cached"' if web else 'web_search="disabled"', "mcp_servers={}", "project_doc_max_bytes=0",
                         'approval_policy="never"', f'model_instructions_file="{instructions}"',
                         f'model_reasoning_effort="{args.effort}"']:
             command += ["-c", setting]
         for feature in values("NOTHING_TO_ACT_WITH"):
-            command += ["--disable", feature]
+            if not web or feature != "code_mode_host":
+                command += ["--disable", feature]
         for line in (HERE / "cases.jsonl").read_text().splitlines():
             case = json.loads(line)
             given = {"web": web, "now": "2032-05-07T10:00:00+00:00[UTC]", "quiet_start": 22, "quiet_end": 7, "notebook": "",
                      "pending": [], "closed": [], "legacy": {}, "settings": [], "refusals": [], **case["input"]}
             start = time.monotonic()
-            got = subprocess.run(command + ["--enable", "skip_host_skill_discovery", "-"], env=env, cwd=root,
-                                 input=json.dumps(given, ensure_ascii=False, separators=(",", ":")).replace("$", "$\u2060"), text=True, capture_output=True, timeout=300)
-            if got.returncode:
-                errors = [json.loads(row).get("message","") for row in got.stdout.splitlines() if row.startswith("{")]
-                raise RuntimeError(f"CLI failed {got.returncode}: {got.stderr[-350:]} {errors[-3:]}")
-            rows = [json.loads(row) for row in got.stdout.splitlines()]
-            items = [row["item"] for row in rows if row.get("type") == "item.completed"]
-            plan = json.loads(next(item["text"] for item in reversed(items) if item["type"] == "agent_message"))
+            while True:
+                got = subprocess.run(command + ["--enable", "skip_host_skill_discovery", "-"], env=env, cwd=root,
+                                     input=json.dumps(given, ensure_ascii=False, separators=(",", ":")).replace("$", "$\u2060"), text=True, capture_output=True, timeout=300)
+                if got.returncode:
+                    errors = [json.loads(row).get("message","") for row in got.stdout.splitlines() if row.startswith("{")]
+                    raise RuntimeError(f"CLI failed {got.returncode}: {got.stderr[-350:]} {errors[-3:]}")
+                rows = [json.loads(row) for row in got.stdout.splitlines()]
+                items = [row["item"] for row in rows if row.get("type") == "item.completed"]
+                plan = json.loads(next(item["text"] for item in reversed(items) if item["type"] == "agent_message"))
+                if not requested_page(given, plan, case.get("fixtures", {})):
+                    break
             action, when = classify(plan, given)
             usage = rows[-1].get("usage", {})
             print(json.dumps(dict(id=case["id"], model=args.model, effort=args.effort, action=action, response_type=when, raw=plan,

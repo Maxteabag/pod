@@ -207,7 +207,7 @@ impl Codex {
         let mut settings = vec![
             QUIET_EXIT.to_string(),
             setting("approval_policy", "never"),
-            setting("web_search", if web { "live" } else { "disabled" }),
+            setting("web_search", if web { "cached" } else { "disabled" }),
             "project_doc_max_bytes=0".to_string(),
             "mcp_servers={}".to_string(),
             setting("model_instructions_file", "{dir}/instructions.txt"),
@@ -233,6 +233,11 @@ impl Codex {
             args.push(setting);
         }
         for feature in NOTHING_TO_ACT_WITH {
+            // The pinned CLI reaches its hosted search only through Code Mode.
+            // NO_PLACE still leaves no local execution environment.
+            if web && feature == "code_mode_host" {
+                continue;
+            }
             args.push("--disable".to_string());
             args.push(feature.to_string());
         }
@@ -457,6 +462,10 @@ impl Backend for Codex {
     /// of nothing that is its user's.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
         Some(self.isolated(reading, false))
+    }
+
+    fn host_reads_pages(&self) -> bool {
+        true
     }
 
     fn reads_web(&self, reading: &Reading) -> Option<Apart> {

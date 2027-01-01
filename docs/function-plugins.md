@@ -48,9 +48,21 @@ model in an empty workspace. Only an installed `[access]` grant of `web = true` 
 search and reading public pages. It defaults off. Follow-up requests it. The
 owner sees new access before accepting the package digest. The verified version
 selects the tools on every run, including after a rollback. Custom instructions
-cannot add a grant. Claude uses WebSearch and asks the Host to read public text pages. The Host checks the destination on every request and redirect. Codex uses its
-provider's live web search with shell, MCP, workspace tools and skills disabled.
-Unsupported readers fail closed.
+cannot add a grant. Claude uses WebSearch alone. Codex searches its provider's
+cached index through the CLI's search bridge with local execution, shell, MCP,
+workspace tools and skills disabled. Unsupported readers fail closed.
+
+For both readers the Host handles live public pages. A review can return an
+HTTP or HTTPS address in read_page with empty action lists. The next review
+receives the text or null if unavailable. A finished plan sets read_page to null.
+Each hop uses a fresh client without a proxy, login or cookies. Its resolver
+checks every returned address against public ranges and local interfaces and
+hands those same addresses to the connector. Redirects repeat all checks.
+
+Installation records chat positions while leaving the janitor off. Its first
+review starts there, unless the owner explicitly imports prior state. Turning it
+off and on later skips the gap. A new conversation starts at its first message
+subject to these time and privacy boundaries.
 
 Search terms and page addresses leave Pod. The model decides what to check. It is asked
 to keep private details out of queries and treat pages as untrusted evidence.
@@ -113,7 +125,7 @@ a stable key, source reference, at timestamp with UTC offset, note and requested
 flag. A person’s explicit request may ring during quiet hours. The model classifies
 the request. The Host also requires a user message reference. Other wakes wait.
 Invalid items return reasons and leave valid items intact. The reviewer gets one further chance to address refusals even if no new messages arrive. Reviews run independently
-and skip inference without new messages except on first import.
+and skip inference without new messages except on first import and that retry.
 
 ## Moving a previous reviewer
 

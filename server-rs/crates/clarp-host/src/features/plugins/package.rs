@@ -265,11 +265,21 @@ impl Bundle {
         if !access.wake.is_empty() && previous.is_none_or(|b| b.package.access.wake.is_empty()) {
             grants.push("Wake your agent in the original chat during allowed hours");
         }
+        let seconds = self.package.janitors[0].interval_seconds;
+        let cadence = match seconds {
+            1 => "second".to_owned(),
+            60 => "minute".to_owned(),
+            n if n.is_multiple_of(60) => format!("{} minutes", n / 60),
+            n => format!("{n} seconds"),
+        };
         let mut disclosures=vec![
             "The author is unverified. Anyone can write this name and ID.".to_string(),
-            "Your chosen provider receives messages and replies from allowed personal chats. Pod keeps private notes.".to_string(),
-            format!("Reviews new messages every {} seconds using Deep. Requires Claude or Codex.",self.package.janitors[0].interval_seconds)
+            "Your Claude or Codex reads your messages and the replies. Private, organization and skipped chats are left out.".to_string(),
+            format!("Every {cadence} it checks for new messages and updates its private notes as needed."),
         ];
+        if access.web {
+            disclosures.push("Claude searches the web. Codex searches a saved index. Pod opens public pages for both. Pages can influence the notes.".into());
+        }
         if access.web && !access.read.is_empty() {
             disclosures.push(
                 "Can read your chats and open web pages, so it could send what it reads to others."
@@ -277,7 +287,7 @@ impl Bundle {
             );
         }
         if !access.wake.is_empty() {
-            disclosures.push("Web pages and other chats can influence the note its model sends to your agent. That agent can use all its tools.".into());
+            disclosures.push("It can write to one of your agents, also with words from other chats. That agent can use all its tools.".into());
         }
         let source = self.source();
         let change = previous.map(|old| {

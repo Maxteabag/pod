@@ -1422,7 +1422,7 @@ fn a_question_it_may_act_on_has_no_sandbox_and_keeps_no_thread() {
 }
 
 #[test]
-fn web_grant_only_changes_the_isolated_readers_search_setting() {
+fn web_grant_uses_cached_search_without_an_execution_environment() {
     let reader = Codex::with_program("fixture");
     let mut reading = Reading::default();
     let mut bare = reader.reads(&reading).unwrap();
@@ -1434,10 +1434,24 @@ fn web_grant_only_changes_the_isolated_readers_search_setting() {
             .unwrap();
         args.remove(i)
     };
-    assert_eq!(setting(&mut web.launch.args), r#"web_search="live""#);
+    assert!(reader.host_reads_pages());
+    assert_eq!(setting(&mut web.launch.args), r#"web_search="cached""#);
     assert_eq!(setting(&mut bare.launch.args), r#"web_search="disabled""#);
+    let index = bare
+        .launch
+        .args
+        .windows(2)
+        .position(|p| p == ["--disable", "code_mode_host"])
+        .unwrap();
+    bare.launch.args.drain(index..index + 2);
     assert_eq!(web.launch.args, bare.launch.args);
     assert_eq!(web.launch.env, bare.launch.env);
+    assert!(
+        web.launch
+            .env
+            .iter()
+            .any(|(k, v)| k == "CODEX_EXEC_SERVER_URL" && v == "none")
+    );
     reading.read_dir = Some("workspace".into());
     assert!(reader.reads_web(&reading).is_none());
 }

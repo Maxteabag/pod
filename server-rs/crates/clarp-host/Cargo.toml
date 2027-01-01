@@ -61,7 +61,7 @@ http.workspace = true
 httpdate.workspace = true
 jiff = { workspace = true, features = ["tz-system"] }
 mime_guess = "2"
-nix = { workspace = true, features = ["feature", "fs"] }
+nix = { workspace = true, features = ["feature", "fs", "net"] }
 pty-process.workspace = true
 regex.workspace = true
 ring.workspace = true

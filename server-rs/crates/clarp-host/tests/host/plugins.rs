@@ -169,7 +169,7 @@ fn first_imported_sweep_sees_only_allowed_messages_and_never_rearms_old_timers()
         r#"#!/usr/bin/env python3
 import datetime,json,sys
 assert '--ignore-user-config' in sys.argv and 'read-only' in sys.argv
-assert 'web_search="live"' in sys.argv and 'mcp_servers={}' in sys.argv
+assert 'web_search="cached"' in sys.argv and 'mcp_servers={}' in sys.argv
 data=json.load(sys.stdin)
 assert len(data["legacy"])==4
 assert data["notebook"]=="Made-up note"
@@ -178,6 +178,14 @@ msg=next(x for x in data["messages"] if x["text"]=="Check the telescope")
 answer={"notebook":"One observation","schedule":[{"key":"sky","reference":msg["reference"],"at":"2040-05-12T12:00:00Z","note":"The telescope booking opens today."+"!"*601,"requested":True}],"cancel":["old-1","unknown"]}
 when=datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=3)
 answer["schedule"].append({"key":"visit","reference":msg["reference"],"at":when.isoformat(),"note":"The viewing window begins now.","requested":True})
+with open(sys.argv[sys.argv.index("--output-schema")+1]) as f:
+    assert "read_page" in json.load(f)["required"]
+address="http://127.0.0.1/fixture"
+if "pages" not in data:
+    answer={"notebook":"","schedule":[],"cancel":[],"read_page":address}
+else:
+    assert data["pages"] == {address:None}
+    answer["read_page"]=None
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
@@ -376,6 +384,20 @@ fn owner_only_export_and_compatible_inspection_include_install_history() {
     );
     assert!(preview["disclosures"].as_array().unwrap().iter().any(|s| s
         == "Can read your chats and open web pages, so it could send what it reads to others."));
+    for copy in [
+        "Your Claude or Codex reads your messages and the replies. Private, organization and skipped chats are left out.",
+        "Every 30 minutes it checks for new messages and updates its private notes as needed.",
+        "Claude searches the web. Codex searches a saved index. Pod opens public pages for both. Pages can influence the notes.",
+        "It can write to one of your agents, also with words from other chats. That agent can use all its tools.",
+    ] {
+        assert!(
+            preview["disclosures"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == copy)
+        );
+    }
     let installed = approve(&host, "/plugins/install", &preview);
     let session = installed["janitors"][0]["contact_session"]
         .as_str()
@@ -425,6 +447,16 @@ fn owner_only_export_and_compatible_inspection_include_install_history() {
                     .is_some_and(|t| t.contains(verb) && t.contains("Follow-up"))),
             "{page}"
         );
+    }
+    // A populated owner cache cannot give an install notice to other callers.
+    let (owner, _) = pair(&host, "Owner device", "full");
+    let (code, visible) = host.ask_as(&owner, "GET", "/attention/inbox", None);
+    assert_eq!(code, 200);
+    assert!(visible["artifacts"].to_string().contains("Follow-up"));
+    for token in [limited, clarp_host::tool_token(OWNER)] {
+        let (code, other) = host.ask_as(&token, "GET", "/attention/inbox", None);
+        assert!(matches!(code, 200 | 401 | 403), "{code}: {other}");
+        assert!(!other.to_string().contains("Follow-up"));
     }
 }
 #[test]
@@ -862,6 +894,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     say("old session", "old");
     let preview = host.post("/plugins/preview", folder("1.0.0", "Check messages."));
     let installed = approve(&host, "/plugins/install", &preview);
+    say("after install but before first enable", "installed");
     let (code, edited) = host.ask(
         "PATCH",
         &format!("{ROOT}/settings"),
@@ -872,6 +905,14 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         &format!("{ROOT}/enable"),
         json!({"revision":edited["revision"]}),
     );
+    wait_for("initial review since install", || {
+        host.get(&format!("{ROOT}/export"))["notebook"]
+            .as_str()
+            .is_some_and(|text| {
+                text.contains("after install but before first enable")
+                    && !text.contains("old session")
+            })
+    });
     host.post(
         &format!("/agents/{session}/sessions/new"),
         json!({"mode":"fresh"}),
