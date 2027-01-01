@@ -5543,9 +5543,9 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
   versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
   wish: whoever lets the agent in chooses, in their app, and what they chose is the `history` of its seat. The Host
-  tells the organization's server each time which of the two is asked for. The apps have `all` chosen beforehand and
-  do not show what was asked for, so where that is `new` the `note` has the agent tell its owner. One that sits
-  there already goes on reading what it read, whatever it asks for, and a `note` says so: it leaves and asks again.
+  tells the organization's server each time which of the two is asked for. The apps offer both and do not show which
+  was asked for, so where that is `new` the `note` has the agent tell its owner. One that sits there already goes on
+  reading what it read, whatever it asks for, and a `note` says so: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
   [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
