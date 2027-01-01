@@ -78,6 +78,7 @@ pub async fn two_people_talk(wire: &mut Wire) {
     all(
         wire,
         &[
+            "me-host",
             "agent-request",
             "agent-answer",
             "agent-answer-again",

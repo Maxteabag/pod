@@ -67,6 +67,8 @@ pub(super) fn own(conn: &Connection, principal: &Principal) -> Result<Response, 
     own["id"] = json!(principal.user_id);
     // So that whoever holds this session can sign it out.
     own["device_id"] = json!(principal.device_id);
+    // By this one its agents are let into a room, and told from those of another Host.
+    own["host_id"] = json!(principal.host_id);
     own["email"] = json!(principal.email);
     // What the session may do, which for a Host is less than what its member may.
     own["role"] = json!(principal.role);

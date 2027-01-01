@@ -118,15 +118,17 @@ async fn only_a_person_has_a_profile_to_change() {
             reply.refused(403, "forbidden");
         }
     }
-    // Both may ask who they are, and neither is a device of the member.
+    // Both may ask who they are, and neither is a device of the member. A Host learns by which ID
+    // its agents are let in.
     for (machine, kind) in [(&host, "human"), (&runner, "runner")] {
         let me = org.get(ME, machine).await;
         assert_eq!(
-            (&me["kind"], &me["device_id"]),
-            (&json!(kind), &Value::Null)
+            (&me["kind"], &me["device_id"], &me["host_id"]),
+            (&json!(kind), &Value::Null, &json!(machine.device))
         );
     }
-    assert_eq!(org.get(ME, &alice).await["bio"], "");
+    let me = org.get(ME, &alice).await;
+    assert_eq!((&me["bio"], &me["host_id"]), (&json!(""), &Value::Null));
 }
 
 #[tokio::test]
