@@ -6,6 +6,13 @@ use clarp_kernel::provider_tasks::{
     Session, TurnLink, Visit,
 };
 
+/// Whether the end of this command is the Host's to see, though the agent's process lives: that has
+/// nothing more to say of one that outlived its stop, and never had of one that the user's own
+/// Claude Code started and someone wants ended.
+fn ends_unsaid(one: &rules::Followed, job: &clarp_kernel::jobs::Job) -> bool {
+    one.stopped || !one.place.ours && !job.metadata["ended_by"].is_null()
+}
+
 impl Actor {
     pub fn provider_session(&self, native: &str) -> Option<&Session> {
         self.provider_sessions.get(native)
@@ -324,8 +331,9 @@ impl Actor {
                 .links
                 .get(&id)
                 .is_some_and(|link| link.exited_at.is_some());
-            // Claude Code has nothing more to say of one that outlived its stop.
-            let left = exited || next.followed.get(&id).is_some_and(|one| one.stopped);
+            let followed = next.followed.get(&id);
+            let left = exited || followed.is_some_and(|one| ends_unsaid(one, job));
+            let theirs = followed.is_some_and(|one| !one.place.ours);
             if let Some(Look::Runs(place)) = look {
                 // What the user's own Claude Code started was not left by the process that went.
                 let alone = exited && place.ours;
@@ -348,8 +356,7 @@ impl Actor {
             if left && look.is_none() && visit.tasks.contains_key(task) {
                 continue;
             }
-            let followed = next.followed.get(&id);
-            let mut outlived = followed.is_some_and(|one| !one.place.ours);
+            let mut outlived = theirs;
             if left && let Some(gone @ (Look::Ended(_) | Look::Lost)) = look {
                 let by = serde_json::from_value(job.metadata["ended_by"].clone()).ok();
                 outlived |= next.end(&id, gone, by);
@@ -487,7 +494,7 @@ impl Actor {
             let one = session.followed.get(&job.id);
             let place = one.map(|one| one.place.clone());
             let goes = session.final_read.is_some()
-                || one.is_some_and(|one| one.stopped)
+                || one.is_some_and(|one| ends_unsaid(one, job))
                 || session
                     .links
                     .get(&job.id)

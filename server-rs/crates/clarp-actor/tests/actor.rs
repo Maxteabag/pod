@@ -4128,32 +4128,55 @@ fn commands_that_outlive_their_process_are_followed_and_told_once() {
 fn a_command_the_users_own_claude_code_started_is_not_the_agents_to_hear_of() {
     use background_command::*;
     use clarp_kernel::jobs::JobStatus;
-    use clarp_kernel::provider_tasks::{Attempt, Look, Place};
+    use clarp_kernel::provider_tasks::{Attempt, EndedBy, Look, Place};
     let mut world = World::new("the-users-own-command");
     let mut actor = world.open();
     let first = Attempt {
         turn: 1,
         attempt: 1,
     };
-    let runs = Look::Runs(Place {
-        session: 11,
-        start: Some(7),
-        boot: "boot".into(),
-        output: "/made-up/own.output".into(),
-        ours: false,
-    });
+    let runs = |session| {
+        Look::Runs(Place {
+            session,
+            start: Some(7),
+            boot: "boot".into(),
+            output: format!("/made-up/{session}.output"),
+            ours: false,
+        })
+    };
     actor
         .provider_boundary(NATIVE, Some(first), Some(70), (0, 0, 0), START)
         .unwrap();
     read(&mut actor, &[], START);
-    let records = [launch("own", 0), receipt("own", "own", 40)];
-    let looks = [("own".to_owned(), runs)];
+    let records = [
+        launch("own", 0),
+        receipt("own", "own", 40),
+        launch("other", 1),
+        receipt("other", "other", 41),
+    ];
+    let looks = [("own".to_owned(), runs(11)), ("other".to_owned(), runs(12))];
     look(&mut actor, &records, &looks, START + 1_000);
     assert!(actor.provider_held(NATIVE).is_empty());
+    // The user ends one by its job. The agent's process lives, and has nothing to say of it.
+    assert!(actor.provider_visit(NATIVE).tasks.is_empty());
+    let other = job(&actor, "other").unwrap().id;
+    actor
+        .provider_ending(&other, EndedBy::User, START + 1_200, || 1)
+        .unwrap();
+    let visit = actor.provider_visit(NATIVE);
+    assert_eq!(visit.tasks.keys().collect::<Vec<_>>(), ["other"]);
+    look(&mut actor, &[], &looks[1..], START + 1_300);
+    assert_eq!(job(&actor, "other").unwrap().status, JobStatus::Running);
+    let gone = [("other".to_owned(), Look::Ended(String::new()))];
+    look(&mut actor, &[], &gone, START + 1_400);
+    let other = job(&actor, "other").unwrap();
+    assert_eq!(other.terminal_reason, "provider_ended_by_user");
+    assert_eq!(other.terminal_at_ms, Some(START + 1_400));
+    let looks = &looks[..1];
     actor
         .provider_boundary(NATIVE, None, None, (0, 0, 0), START + 2_000)
         .unwrap();
-    look(&mut actor, &[], &looks, START + 2_500);
+    look(&mut actor, &[], looks, START + 2_500);
     let own = job(&actor, "own").unwrap();
     assert_eq!(own.status, JobStatus::Running);
     assert!(own.metadata["followed"].is_null(), "{}", own.metadata);
