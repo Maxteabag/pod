@@ -263,6 +263,13 @@ async fn run(app: &App, settings: &mut Settings, member: &Arc<Member>, turn: &Se
     if EffectiveGateway::for_app(app).profiles_only() {
         return "skipped: managed gateway".into();
     }
+    if let Err(why) = settings.ready_for_check(app).await {
+        eprintln!("clarp-host: Second Thought: {why}");
+        return Verdict {
+            note: why,
+            ..Verdict::from("error: tool unavailable")
+        };
+    }
     let Ok(page) = member
         .agent
         .tail(ROWS, Which::WithoutAutomatedOrCoordination)

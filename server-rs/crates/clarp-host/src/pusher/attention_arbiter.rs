@@ -229,7 +229,7 @@ pub fn verdict_record(about: &str, candidate: &Candidate, verdict: &Verdict) -> 
     record
 }
 
-fn supported_read_backend(name: &str) -> Option<String> {
+pub(crate) fn supported_read_backend(name: &str) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return None;
@@ -475,13 +475,39 @@ pub(super) fn evaluate(
     let lockdown_active = works.lockdown.is_active(now);
     let enabled = is_enabled(directory);
     evaluate_guarded(lockdown_active, enabled, candidate, |base_reading| {
-        let Some(runtime) = resolve_frontier_runtime(&works.data_dir, agent_backend, agent_model)
-        else {
-            return Err("no frontier read-only backend available".to_string());
+        let defaults = read_fast(&works.data_dir);
+        let pinned = !defaults.backend.is_empty() || !defaults.model.is_empty();
+        let preferred = if pinned {
+            defaults
+        } else {
+            let Some(runtime) = choose_runtime(&defaults, agent_backend, agent_model) else {
+                return Err("no read-only backend available".to_string());
+            };
+            JanitorDefaults {
+                backend: runtime.backend,
+                model: runtime.model.unwrap_or_default(),
+                effort: runtime.effort.unwrap_or_default(),
+            }
         };
+        use crate::features::janitor_defaults::{Job, choose};
+        let runtime = works.runtime.block_on(choose(
+            Job::Attention,
+            preferred,
+            pinned,
+            |tool| async move {
+                crate::logins::sign_in::ready_with(
+                    &works.sign_ins,
+                    works.clock.as_ref(),
+                    &works.limits,
+                    &tool,
+                    pinned,
+                )
+                .await
+            },
+        ))?;
         let reading = Reading {
-            model: runtime.model,
-            effort: runtime.effort,
+            model: (!runtime.model.is_empty()).then_some(runtime.model),
+            effort: (!runtime.effort.is_empty()).then_some(runtime.effort),
             ..base_reading.clone()
         };
         works

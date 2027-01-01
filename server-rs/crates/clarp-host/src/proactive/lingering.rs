@@ -119,7 +119,7 @@ struct Chat {
 /// Thinks once if it is time and there is something new; `None` where it did not even look.
 async fn sweep(app: &App) -> Option<String> {
     let directory = app.fleet.directory();
-    let settings = Settings::of(&directory);
+    let mut settings = Settings::of(&directory);
     let candidates: Vec<Arc<Member>> = directory
         .members
         .iter()
@@ -212,6 +212,28 @@ async fn sweep(app: &App) -> Option<String> {
         .replace("{chats}", &named.join("\n"))
         .replace("{notebook}", notebook.trim())
         .replace("{new}", &news);
+    if let Err(why) = settings.ready(app).await {
+        ledger::with(app, |ledger| {
+            ledger.last_sweep_ms = now_ms;
+            ((), true)
+        });
+        let verdict = Verdict {
+            note: why.clone(),
+            ..Verdict::from("error: tool unavailable")
+        };
+        audit::record(
+            app,
+            &Entry::of(
+                app,
+                &settings,
+                Track::Lingering,
+                None,
+                Instant::now(),
+                &verdict,
+            ),
+        );
+        return Some(why);
+    }
     let question = clarp_backend::Question {
         prompt,
         model: settings.model_asked(),

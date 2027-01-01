@@ -46,6 +46,10 @@ run next. `pod-admin status` is the same command, `pod-admin version` prints the
 build, and `pod-admin agent list` is `pod-admin sessions`. Never hand-edit a
 release under `~/.local/share/clarp-host/releases`.
 
+When contact pictures are enabled, `pod-admin doctor` warns if the OpenAI key
+is missing. Contract 373 includes `contact_pictures` in the JSON report.
+The check does not generate an image or spend credits.
+
 ## Agent CLIs: found live, missing ones said at once (Rust Host contract 303)
 
 On a Host with feature `tool_missing`, the Host looks for an agent's CLI just

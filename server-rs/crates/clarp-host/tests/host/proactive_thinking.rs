@@ -31,6 +31,9 @@ if "--version" in sys.argv:
     raise SystemExit(0)
 
 root = pathlib.Path(__file__).resolve().parent
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": not (root / "signed-out").exists()}))
+    raise SystemExit(0)
 if "--print" in sys.argv and "--input-format" in sys.argv and "--disable-slash-commands" in sys.argv:
     assert json.loads(sys.argv[sys.argv.index("--settings")+1])["disableAllHooks"] is True
     request = json.loads(sys.stdin.readline())
@@ -655,6 +658,8 @@ fn codex_and_antigravity_check_with_full_access_and_keep_no_conversation() {
 import json, os, pathlib, sys
 root = pathlib.Path(__file__).resolve().parent
 argv = sys.argv[1:]
+if argv == ["login", "status"]:
+    raise SystemExit(0)
 prompt = sys.stdin.read()
 schema = json.load(open(argv[argv.index("--output-schema") + 1]))
 if "You just had to correct yourself here" in prompt:
@@ -712,6 +717,30 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
         started
     };
 
+    // A tool can be present without a working account. No proactive tool
+    // is pinned yet, so the check should go to the signed-in one.
+    std::fs::write(place.root.join("signed-out"), "").unwrap();
+    let (status, _) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(&json!({
+            "second_thought_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0
+        })),
+    );
+    assert_eq!(status, 200);
+    host.send(&session, "Check my draft.", "auto-tool");
+    wait_for("a signed-in tool to complete the check", || {
+        !taps(&host, &session, "second_thought").is_empty()
+    });
+    assert!(
+        !place.root.join("checks.jsonl").exists(),
+        "used the signed-out tool"
+    );
+    let selected = std::fs::read_to_string(place.root.join("codex-checks")).unwrap();
+    assert!(selected.contains("Check my draft."), "{selected}");
+    std::fs::remove_file(place.root.join("codex-checks")).unwrap();
+    std::fs::remove_file(place.root.join("signed-out")).unwrap();
+
     let started = check("codex", "gpt-6-sol", "codex-checks");
     let argv = words(&started["argv"]);
     assert!(argv.contains(&"--dangerously-bypass-approvals-and-sandbox"));
@@ -764,18 +793,31 @@ fn proactive_settings_in_the_admin_tool_round_trip_without_replacing_the_deep_ba
     assert_eq!(set(r#"{"provider":"codex","effort":""}"#)["effort"], "");
 }
 
-#[test]
-fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entries() {
-    let place = Place::new("proactive-agent-model");
+/// Both tools are installed. The agent uses Claude and the saved Deep
+/// default uses Codex. Only the agent's selected tool should get the check.
+fn agent_with_codex_default(place: &Place) -> (Host, String) {
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/bin/sh
+if [ "$1" = login ] && [ "$2" = status ]; then exit 0; fi
+if [ "$1" = exec ]; then touch "$(dirname "$0")/codex-launched"; fi
+exit 1
+"#,
+    );
     // The CLI resolves aliases and withholds the model that needs an upgrade.
     std::fs::write(place.root.join("installed-models"),json!([
         {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","supportedEffortLevels":["low","high"]},
         {"value":"fable","resolvedModel":"claude-fable-5-2","disabled":true},
         {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["high","max"]}
     ]).to_string()).unwrap();
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+        ("CLARP_MODULES_DISABLE", "stories,intentions"),
+    ];
     let host = place.start_in("proactive-agent-owner", &[], &world);
     let made = host.post(
         "/agents",
@@ -795,11 +837,41 @@ fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entrie
     assert_eq!(answer["provider"], "agent");
     assert_eq!(answer["effort"], "medium");
     assert_eq!(host.get("/proactive-settings"), answer);
-    host.send(session, "What is here?", "proactive-agent-1");
+    assert_eq!(answer["fallback_provider"], "codex");
+    (host, session.to_owned())
+}
+
+#[test]
+fn an_unavailable_agent_tool_does_not_redirect_a_check_to_deep() {
+    let place = Place::new("proactive-agent-signed-out");
+    std::fs::write(place.root.join("signed-out"), "").unwrap();
+    let (host, session) = agent_with_codex_default(&place);
+    host.send(&session, "Check this reply.", "agent-signed-out");
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    wait_for("the agent's failed check", || entries()[0].is_object());
+    let entry = &entries()[0];
+    assert_eq!(entry["provider"], "claude", "{entry}");
+    assert_eq!(entry["outcome"], "error: tool unavailable", "{entry}");
+    assert!(
+        entry["private_note"]
+            .as_str()
+            .unwrap()
+            .contains("needs sign-in")
+    );
+    assert!(!place.root.join("checks.jsonl").exists());
+    assert!(!place.root.join("codex-launched").exists());
+}
+
+#[test]
+fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entries() {
+    let place = Place::new("proactive-agent-model");
+    let (host, session) = agent_with_codex_default(&place);
+    host.send(&session, "What is here?", "proactive-agent-1");
     let entries = || host.get("/proactive-audit")["entries"].clone();
     wait_for("both proactive checks", || {
         entries().as_array().unwrap().len() == 2
     });
+    assert!(!place.root.join("codex-launched").exists());
     for (track, file) in [
         ("second_thought", "checks.jsonl"),
         ("deep_research", "research.jsonl"),

@@ -281,6 +281,16 @@ impl Settings {
         Self::read(|key| directory.setting(key), default_provider)
     }
 
+    /// Resolve only when a check is due. Reading settings must never run login commands.
+    async fn ready(&mut self, app: &crate::edge::App) -> Result<(), String> {
+        use crate::features::janitor_defaults::{Job, Tier, for_job};
+        let choice = for_job(app, Job::Proactive, Tier::Deep, "", "", "").await?;
+        self.provider = choice.backend;
+        self.model = choice.model;
+        self.effort = choice.effort;
+        Ok(())
+    }
+
     /// What the owner set the Deep janitors to, empty where they set nothing.
     pub(crate) fn stored_runtime(directory: &Directory) -> JanitorDefaults {
         let word = |key: &str| directory.setting(key).unwrap_or_default().trim().to_owned();

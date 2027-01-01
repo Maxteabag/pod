@@ -15,6 +15,10 @@ fn catcher_host(place: &Place) -> (Host, TcpListener) {
         &claude,
         &format!(
             r#"#!/usr/bin/env python3
+import sys, json
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 import json, os, sys, urllib.request
 if "--version" in sys.argv:
     print("2.1.320 (Claude Code)")

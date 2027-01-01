@@ -76,6 +76,7 @@ def test_numbered_releases_are_unique_across_the_whole_history():
 def test_optional_features_keep_their_introduction_contract():
     # Older clients use the introduction number for diagnostics even on a newer Host.
     expected = {
+        373: {"janitor_job_readiness"},
         372: {"pulse_lab_installed_tiers", "janitor_provider_catalog"},
         246: {"org_front_desk", "org_skill_content"},
         247: {"pod_ui_v1"},

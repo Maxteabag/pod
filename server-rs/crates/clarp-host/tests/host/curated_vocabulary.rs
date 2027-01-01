@@ -9,6 +9,7 @@ use super::*;
 /// whole Host apart, and answers with a list that says which question it was.
 const CLAUDE: &str = r#"#!/bin/sh
 case "$*" in
+  "auth status") echo '{"loggedIn":true}'; exit 0 ;;
   *"You curate the vocabulary list"*) ;;
   *) exit 0 ;;
 esac

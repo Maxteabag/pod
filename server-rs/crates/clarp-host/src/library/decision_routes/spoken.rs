@@ -33,7 +33,10 @@ pub(super) async fn spoken(
             "Voice matching is unavailable for this private decision.",
         ));
     }
-    let fast = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
+    let fast =
+        janitor_defaults::for_job(app, janitor_defaults::Job::Reader, Tier::Fast, "", "", "")
+            .await
+            .map_err(|why| refused(StatusCode::SERVICE_UNAVAILABLE, &why))?;
     let named = |word: String| Some(word).filter(|s| !s.is_empty());
     let reading = clarp_backend::Reading {
         instructions: voice_match::INSTRUCTIONS.into(),

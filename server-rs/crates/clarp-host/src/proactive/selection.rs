@@ -57,6 +57,21 @@ impl Settings {
         selected
     }
 
+    /// When the agent's tool was selected, Deep was saved only as a
+    /// fallback for a model rejection. A login probe must not replace
+    /// the chosen provider, model or effort with that fallback.
+    pub(super) async fn ready_for_check(&mut self, app: &App) -> Result<(), String> {
+        use crate::logins::sign_in::{self, Unavailable};
+        if self.selection.deep.is_none() {
+            return self.ready(app).await;
+        }
+        match sign_in::ready(app, &self.provider, false).await {
+            // An inconclusive probe leaves the selected CLI to answer for itself.
+            Ok(()) | Err(Unavailable::Unknown(_)) => Ok(()),
+            Err(why) => Err(format!("{} {why}", self.provider)),
+        }
+    }
+
     pub(super) async fn for_tap(app: &App, agent_id: &str) -> Self {
         if Self::of(&app.fleet.directory()).follow_agent {
             app.models.check_accounts().await;
