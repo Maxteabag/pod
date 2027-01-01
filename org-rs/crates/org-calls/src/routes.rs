@@ -23,8 +23,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// How often somebody calls the same person within a minute.
-const CALLS_A_MINUTE: i64 = 5;
+/// More calls to one person within a minute than anybody makes by hand. It stops a program that
+/// goes round in a circle, and nobody else.
+const CALLS_A_MINUTE: i64 = 30;
 const MINUTE_MS: i64 = 60_000;
 const PAGE: usize = 50;
 const PAGE_MOST: usize = 200;

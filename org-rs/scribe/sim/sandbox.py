@@ -2,7 +2,6 @@
 the real organization server, the real media server and the real transcriber. Nothing in it can be
 reached from outside, and nothing in it reaches out."""
 import base64
-import collections
 import contextlib
 import datetime
 import hashlib
@@ -21,14 +20,11 @@ import tempfile
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 DEPLOY = REPO / "org-rs/deploy"
 SPEECH = REPO / "contract/org/fixtures/calls-v1/speech"
-# Where the server lets one person call another so often within a minute.
-CALLS_A_MINUTE = 5
 # Where each person's network begins. The one of the servers begins at 0.
 NETWORKS = {"alice": 16, "bob": 32, "carol": 48, "dave": 64}
 # How loud the rooms are in which they sit, where 1 is as loud as it can be. Speech is ten times louder.
@@ -250,7 +246,6 @@ class Sandbox:
             "SANDBOX_MODELS": str(models or work / "kept"),
         }
         self.server, self.media = (self.front, 8789), (self.front, 7880)
-        self.called: dict[tuple, collections.deque] = collections.defaultdict(collections.deque)
         self.alice = Device(self, "alice", "phone", 1, (440, 660))
         self.bob = Device(self, "bob", "phone", 2, (660, 440))
         self.desktop = Device(self, "bob", "desktop", 3, (660, 440))
@@ -362,19 +357,6 @@ class Sandbox:
 
     def ask(self, method: str, path: str, token: str = "", body: object = None, **headers: str) -> tuple[int, object]:
         return ask(self.server, method, path, token, body, headers)
-
-    @contextlib.contextmanager
-    def not_too_often(self, caller: Device, callee: Device) -> Iterator[None]:
-        """Waits until this person may call that one again. The call is made inside of this: when the
-        server counted it is known only once it has answered."""
-        lately = self.called[caller.person, callee.person]
-        while len(lately) >= CALLS_A_MINUTE:
-            time.sleep(max(0.0, lately[0] + 61 - time.monotonic()))
-            lately.popleft()
-        try:
-            yield
-        finally:
-            lately.append(time.monotonic())
 
     # What an operator sees
 

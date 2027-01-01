@@ -325,13 +325,13 @@ async fn whoever_is_in_a_call_is_in_no_other() {
 }
 
 #[tokio::test]
-async fn nobody_is_called_again_and_again() {
+async fn to_call_again_at_once_is_fine_until_only_a_program_is_so_quick() {
     let s = Scene::new().await;
-    for _ in 0..5 {
+    for _ in 0..30 {
         let id = s.rings().await;
         s.act(&s.alice, &id, "cancel", json!({})).await.is(200);
     }
-    let refused = s.call(&s.alice, "audio", "sixth").await;
+    let refused = s.call(&s.alice, "audio", "one-more").await;
     refused.refused(429, "too_many_calls");
     assert_eq!(refused.header("retry-after"), "60");
     // It is about whom she calls, and so she may call another, and bob may call her.

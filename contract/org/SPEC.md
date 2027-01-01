@@ -515,7 +515,7 @@ Only a person does these, in an app that may read the direct message. A Host or 
 
 - `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
   - If the other person was calling at that moment, this answers their call: `200` with `"crossed":true`.
-  - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after five calls to one person within a minute.
+  - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after thirty calls to one person within a minute, which nobody makes by hand.
 - `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
 - `POST /v1/calls/:id/decline`, `/cancel` and `/end` -> `{"call"}`. All three mean "I do not want this call, or not any more". What becomes of it depends on who says so and when: `cancelled` by the caller and `declined` by the callee while it rings, `ended` afterwards. A call that is over answers `200` as it is.
 - `POST /v1/calls/:id/join` -> `{"call","join"}`: another way in for the device that is in the call, to come back after it was cut off.

@@ -104,9 +104,8 @@ def until(at: int) -> None:
 def calls(case: Case, caller: Device, callee: Device, media: str = "audio") -> str:
     """Somebody calls, and the other one's phone rings."""
     room = case.box.dm(caller, callee)
-    with case.box.not_too_often(caller, callee):
-        asked = now()
-        called = caller.tell("call", room_id=room, media=media)
+    asked = now()
+    called = caller.tell("call", room_id=room, media=media)
     call = called["call"] or {}
     case.same(f"{caller.person} calls and is let in", [201, "ringing", True],
               [called["status"], call.get("state"), called.get("joined")])
@@ -642,9 +641,8 @@ def both_call_at_once(case: Case) -> None:
     box = case.box
     room = box.dm(box.alice, box.bob)
     for _ in range(5):
-        with box.not_too_often(box.alice, box.bob), box.not_too_often(box.bob, box.alice):
-            one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
-                                  lambda: box.bob.tell("call", room_id=room, media="audio"))
+        one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
+                              lambda: box.bob.tell("call", room_id=room, media="audio"))
         call_id = one["call_id"]
         case.same("both are in one call", [call_id, call_id], [one["call_id"], other["call_id"]])
         case.same("one of them called and the other one came along", [[200, True, True], [201, False, True]],
@@ -680,8 +678,7 @@ def asleep(case: Case) -> None:
     room = box.dm(box.alice, box.bob)
     together(box.bob.stop, box.desktop.stop)
     try:
-        with box.not_too_often(box.alice, box.bob):
-            call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
+        call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
 
         def pushed() -> list[dict]:
             return [one["push"]["payload"] for one in box.pushes() if one["push"]["payload"].get("call_id") == call_id]

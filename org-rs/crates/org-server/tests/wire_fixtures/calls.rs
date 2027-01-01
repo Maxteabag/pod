@@ -267,8 +267,18 @@ pub async fn some_calls_are_not_made(wire: &mut Wire) {
         .await;
     wire.name("room_group", &text(&group.is(201)["room_id"]));
     all(wire, &["call-start-group-room", "call-start-media-invalid"]).await;
-    wire.org
-        .sql(&format!("UPDATE calls SET created_at = {}", now_ms()));
+    // As a program does that goes round in a circle.
+    wire.org.sql(&format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+         INSERT INTO calls (id, room_id, caller_user_id, callee_user_id, media, state, client_nonce,
+                            created_at, expires_at, ended_at)
+         SELECT 'call_' || i, '{}', '{}', '{}', 'audio', 'cancelled', 'n' || i, {now}, {now}, {now}
+         FROM n",
+        wire.real("room_alice_bob"),
+        wire.person("alice").id,
+        wire.person("bob").id,
+        now = now_ms()
+    ));
     wire.exchange("call-start-too-many").await;
 
     // An organization whose operator has set up no media server.
