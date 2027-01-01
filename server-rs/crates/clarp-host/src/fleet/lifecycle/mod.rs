@@ -21,7 +21,8 @@ use crate::{ids, wire};
 use super::boot::{retire_goals, setup};
 use super::records::{bound_as, creation_picture, voice_or_contact};
 use super::{
-    AgentRecord, ContactAsked, Fleet, Forked, Member, NotMade, Told, non_empty, picture_name,
+    AgentRecord, ContactAsked, Fleet, Forked, Member, NotMade, RECEIVED_SESSION, Told, non_empty,
+    picture_name,
 };
 
 impl Fleet {
@@ -38,7 +39,11 @@ impl Fleet {
     }
 
     pub(super) fn taken(&self, session: &str) -> bool {
-        let reserved = session == clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION;
+        let reserved = [
+            clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION,
+            RECEIVED_SESSION,
+        ]
+        .contains(&session);
         let held = self.held.iter().any(|name| name.session == session);
         reserved
             || held

@@ -226,6 +226,19 @@ impl Directory {
             .find(|member| member.record.is_oracle_internal)
     }
 
+    /// The agent that owns what came to this Host by a link, once something has.
+    pub(crate) fn received(&self) -> Option<&Arc<Member>> {
+        self.hidden
+            .iter()
+            .find(|member| member.record.holds_received)
+    }
+
+    /// Everyone whose artifacts are in the libraries as a matter of course: the roster, and the
+    /// holder of what came by a link. A janitor's are asked for apart.
+    pub(crate) fn makers(&self) -> impl Iterator<Item = &Arc<Member>> + Clone {
+        self.members.iter().chain(self.received())
+    }
+
     /// The hidden agent a request names, by its session or its id.
     pub(crate) fn hidden_named(&self, key: &str) -> Option<&Arc<Member>> {
         self.hidden

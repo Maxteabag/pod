@@ -105,6 +105,10 @@ pub struct AgentRecord {
     /// user-facing rosters, chat lists, contacts, or notifications.
     #[serde(default, skip_serializing_if = "is_false")]
     pub is_oracle_internal: bool,
+    /// It owns what came to this Host by a link ([`crate::library`]'s Received) and never runs:
+    /// an artifact belongs to an agent, and no agent here made these.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub holds_received: bool,
     /// How a helper's work stands ([`clarp_kernel::helpers`]). Nothing for an agent that
     /// is no helper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -395,7 +399,7 @@ impl AgentRecord {
     /// can choose or can write to by name. It is in no roster, list of chats or contacts, and
     /// nothing it does is told. Asked wherever a record is chosen for a person or for a model.
     pub fn is_hidden(&self) -> bool {
-        self.is_oracle_internal
+        self.is_oracle_internal || self.holds_received
     }
 
     /// Whether the agent is quiet: it never claims its owner's attention by itself (the

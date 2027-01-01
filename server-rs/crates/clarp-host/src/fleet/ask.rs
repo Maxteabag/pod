@@ -51,6 +51,10 @@ pub(super) enum Ask {
         effort: String,
         answer: Answer<Result<Amended, NotMade>>,
     },
+    /// Make the agent that owns what came by a link, where there is none yet.
+    EnsureReceived {
+        answer: Answer<Result<(), NotMade>>,
+    },
     /// A helper is marked done, failed or working again: by `by`, an agent, or by the
     /// user when nobody is named.
     Mark {
@@ -325,6 +329,7 @@ impl Ask {
             Self::Amend { .. } => "Amend",
             Self::MakeJanitor { .. } => "MakeJanitor",
             Self::EnsureOracleInternal { .. } => "EnsureOracleInternal",
+            Self::EnsureReceived { .. } => "EnsureReceived",
             Self::Mark { .. } => "Mark",
             Self::HelperStopped { .. } => "HelperStopped",
             Self::Noted { .. } => "Noted",

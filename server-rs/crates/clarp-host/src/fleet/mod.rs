@@ -107,6 +107,8 @@ const STOP_GRACE_MS: u64 = 5_000;
 const JANITOR: &str = "janitor";
 /// What the anonymous internal Oracle primary agent's row says it is.
 const ORACLE_INTERNAL_ROLE: &str = "oracle_internal";
+/// The session and the role of the agent that owns what came by a link.
+const RECEIVED_SESSION: &str = "received-internal";
 /// Focused system/personality instruction for Oracle's anonymous internal coordinator & investigator.
 const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal coordinator and \
     investigator. Read files, run tools, investigate requests directly, and coordinate or \
@@ -335,6 +337,9 @@ impl Fleet {
                     answer,
                 } => {
                     let _ = answer.send(self.ensure_oracle_internal(backend, model, effort));
+                }
+                Ask::EnsureReceived { answer } => {
+                    let _ = answer.send(self.ensure_received());
                 }
                 Ask::Adopt { record, answer } => {
                     let _ = answer.send(Ok(self.adopt(*record)));

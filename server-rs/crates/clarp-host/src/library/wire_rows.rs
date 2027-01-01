@@ -120,6 +120,9 @@ impl Serialize for WireArtifactRow<'_> {
         if let Some(link) = self.artifact.link() {
             map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, &link)?;
         }
+        if let Some(from) = &self.artifact.from_outside {
+            map.serialize_entry(clarp_kernel::artifacts::FROM_OUTSIDE, from)?;
+        }
         if self.artifact.kind == clarp_artifacts::native_ui::KIND {
             if self.representation.is_empty() {
                 if let Some(revision) = self.artifact.payload.get("revision") {

@@ -94,6 +94,9 @@ impl Artifact {
         if let Some(link) = self.link() {
             item[ORG_SYNC] = link;
         }
+        if let Some(from) = &self.from_outside {
+            item[FROM_OUTSIDE] = json!(from);
+        }
         // A render spec's row is its columns alone: whoever answers with it adds what the
         // client may see ([`render_spec::marked`], [`render_spec::opened`]).
         if self.kind == render_spec::KIND {
@@ -384,6 +387,7 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             source_trace_id: new.source_trace_id.clone(),
             org_sync: None,
+            from_outside: new.from_outside.clone(),
             there: None,
         })
     }

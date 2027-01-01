@@ -111,6 +111,7 @@ pub(in crate::library) async fn made(
         validate_only,
         library_id: None,
         source_trace_id: String::new(),
+        from_outside: None,
     };
     let session = said(data, "session", "");
     let Some(member) = app.member(session.trim()) else {

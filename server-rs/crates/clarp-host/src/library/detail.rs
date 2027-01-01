@@ -204,7 +204,7 @@ impl Source {
     /// The artifact as this one may read it.
     pub(super) fn find(app: &App, id: &str, side: Side) -> Option<Self> {
         let directory = app.fleet.directory();
-        directory.members.iter().find_map(|member| {
+        directory.makers().find_map(|member| {
             let view = member.agent.view();
             let artifact = view.books.artifacts.shared(id)?;
             let (apart, artifact) = match artifact.for_side(side) {

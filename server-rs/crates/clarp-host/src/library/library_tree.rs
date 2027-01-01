@@ -1,6 +1,6 @@
 //! Libraries inside libraries: which custom library stands in which, and where one may be put.
 
-use super::libraries::{Catalog, Row, top_level};
+use super::libraries::{Catalog, Row, reject_received, top_level};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,6 +83,7 @@ pub(super) fn placed(
             "an agent's library cannot hold other libraries: the parent must be a custom library",
         ));
     }
+    reject_received(parent)?;
     let Some(stored) = libraries.get(parent) else {
         return Err(bad("parent library not found"));
     };

@@ -113,6 +113,8 @@ pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_0
 
 /// What a shared artifact's row says where it is shared under.
 pub const ORG_SYNC: &str = "org_sync";
+/// What the row of an artifact that came by a link says of that.
+pub const FROM_OUTSIDE: &str = "from_outside";
 
 /// The fields of a payload that must be text, and are shown on the artifact itself.
 const STRING_FIELDS: [&str; 31] = [
@@ -342,6 +344,23 @@ pub struct Artifact {
     /// had a part in it ([`shared`]). No agent is given it as what the artifact says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub there: Option<Box<shared::There>>,
+    /// Set where it came to this Host by a link: what is in it is somebody else's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_outside: Option<Box<FromOutside>>,
+}
+
+/// Where an artifact came from that somebody sent to this Host's owner by a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FromOutside {
+    /// Who sent it, as they wrote it themselves; empty where they wrote nothing. Nothing vouches
+    /// for it.
+    pub name: String,
+    pub sent_at: i64,
+    pub received_at: i64,
+    /// The page it is, where it is one. The artifact's own page is then a note that says so, so
+    /// that somebody else's page opens only in an app that asks for it as that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<reports::Page>,
 }
 
 fn is_nought(number: &u64) -> bool {
@@ -483,6 +502,8 @@ pub struct New {
     /// The trace of the turn that publishes it, as the Host proved it from the turn's token:
     /// never anything the caller wrote. Kept on a new artifact only.
     pub source_trace_id: String,
+    /// It came by a link, and is filed by the Host itself.
+    pub from_outside: Option<Box<FromOutside>>,
 }
 
 /// Which artifacts are listed.

@@ -263,11 +263,12 @@ pub(super) fn weak_arc_eq<T>(kept: &Weak<T>, live: &Arc<T>) -> bool {
 }
 
 pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
-    if kept.len() != directory.members.len() + directory.janitors.len() {
+    let holders = || directory.makers().chain(&directory.janitors);
+    if kept.len() != holders().count() {
         return false;
     }
     kept.iter()
-        .zip(directory.members.iter().chain(&directory.janitors))
+        .zip(holders())
         .all(|(weak, member)| weak_arc_eq(weak, &member.agent.view().books))
 }
 
