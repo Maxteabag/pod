@@ -111,7 +111,7 @@ fn jwt_payload(token: &str) -> Option<Value> {
 }
 
 mod codex;
-pub(crate) use codex::CodexLogin;
+pub(crate) use codex::{CodexLogin, codex_membership};
 
 /// Whether a program can be started: a path that is a file, or a name found on the path the
 /// Host's children get, as it is now (`clarp_child::child_path`: a CLI installed after the

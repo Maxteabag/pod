@@ -4,6 +4,11 @@
 use super::{Digest, Sha256, Value, json, jwt_payload};
 use clarp_kernel::failures;
 
+/// Model availability follows the membership across token renewals.
+pub(crate) fn codex_membership() -> Option<[u8; 32]> {
+    CodexLogin::current().map(|login| login.membership)
+}
+
 pub(crate) struct CodexLogin {
     membership: [u8; 32],
     access: Option<[u8; 32]>,
