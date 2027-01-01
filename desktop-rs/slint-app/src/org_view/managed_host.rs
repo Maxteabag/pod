@@ -10,33 +10,39 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::org_client::{
-    self, OrgConnection, OrgDiscovery, ProvisionedManagedHost, normalize_org_domain_or_url, pkce_s256_challenge,
+    self, Act, OrgConnection, OrgDevice, OrgDiscovery, OrgFailure, ProvisionedManagedHost, normalize_org_domain_or_url, pkce_s256_challenge,
 };
 use clarp_net::org::OrgHttpClient;
+use clarp_presenter::people;
 use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, ConnectionBridge, OrgBridge, OrgGovBridge, pump_now};
 
 use super::auth::save_auth_session;
-use super::{STATE, know_connections, renewal, set_error, set_status};
+use super::{STATE, account, know_connections, renewal, set_error, set_status, show_tab};
 
 fn set_managed_busy(window: &AppWindow, busy: bool) {
     window.global::<OrgGovBridge>().set_managed_host_busy(busy);
 }
 
-fn set_managed_status(window: &AppWindow, msg: impl Into<String>) {
-    let text = msg.into();
+/// Says under the address how it stands. Nothing is under way any more, and
+/// nothing is offered.
+pub(super) fn note(window: &AppWindow, text: &str) {
     let gov = window.global::<OrgGovBridge>();
     gov.set_managed_host_busy(false);
-    gov.set_managed_host_status(text.clone().into());
+    gov.set_managed_host_status(text.into());
+    gov.set_managed_host_fresh(false);
+}
+
+fn set_managed_status(window: &AppWindow, msg: impl Into<String>) {
+    let text = msg.into();
+    note(window, &text);
     set_status(window, text);
 }
 
 fn set_managed_error(window: &AppWindow, msg: impl Into<String>) {
     let text = msg.into();
-    let gov = window.global::<OrgGovBridge>();
-    gov.set_managed_host_busy(false);
-    gov.set_managed_host_status(text.clone().into());
+    note(window, &text);
     if *crate::app().map(|a| a.overlay.borrow().clone()).unwrap_or_default() == *"connection" {
         window.global::<ConnectionBridge>().set_dialog_error(text.clone().into());
     }
@@ -58,11 +64,38 @@ fn apply_discovery(window: &AppWindow, disc: &OrgDiscovery) {
     gov.set_discovered_profiles_summary(profiles_summary.into());
 }
 
+fn none_assigned(window: &AppWindow) {
+    // i18n: Organization, the organization has not assigned a computer
+    set_managed_error(window, clarp_core::tr!("Ask your organization to check which computer is assigned to you."));
+}
+
+/// This device has to be let in first. It says what helps on the page of that
+/// organization, beside the button that asks again. Somebody who has no other
+/// device to do that on can go on from there.
+fn must_wait(app: &Rc<App>, window: &AppWindow, org: &OrgConnection, refusal: &OrgFailure, devices: &[OrgDevice]) {
+    let asked_in_dialog = app.overlay.borrow().as_str() == "connection";
+    let on_page = window.get_surface() == "organization";
+    let in_front = STATE.with_borrow(|st| st.orgs.active.key() == org.key());
+    if asked_in_dialog {
+        crate::commands::close_overlay(app, window);
+    }
+    if asked_in_dialog || (on_page && !in_front) {
+        account::visit(app, window, Some(&org.key()), account::Page::SignIn);
+    } else if !in_front {
+        // Somebody who went on to something else hears it when they ask again.
+        return note(window, "");
+    } else if on_page && window.global::<OrgBridge>().get_active_tab() == "connect" {
+        // There the button is only for somebody who is not signed in yet.
+        show_tab(window, "setup");
+    }
+    let alone = people::starts_fresh(devices);
+    note(window, &if alone { people::waiting(devices) } else { refusal.sentence() });
+    window.global::<OrgGovBridge>().set_managed_host_fresh(alone);
+}
+
 fn connect_provisioned_host(app: &Rc<App>, window: &AppWindow, prov: ProvisionedManagedHost, org: &OrgConnection) {
     if prov.host_url.trim().is_empty() {
-        // i18n: Organization, the organization has not assigned a computer
-        set_managed_error(window, clarp_core::tr!("Ask your organization to check which computer is assigned to you."));
-        return;
+        return none_assigned(window);
     }
     let display_name = if prov.host_name.trim().is_empty() {
         prov.org_name.clone()
@@ -105,8 +138,7 @@ fn under_way(id: uuid::Uuid) -> bool {
 pub(super) fn cancel_step(window: &AppWindow) {
     if let Some((_, task)) = STEP.take() {
         task.abort();
-        set_managed_busy(window, false);
-        window.global::<OrgGovBridge>().set_managed_host_status("".into());
+        note(window, "");
     }
 }
 
@@ -121,8 +153,8 @@ fn begin<T: Send + 'static>(
     done: impl FnOnce(&Rc<App>, &AppWindow, T) + Send + 'static,
 ) {
     cancel_step(window);
+    note(window, &status);
     set_managed_busy(window, true);
-    window.global::<OrgGovBridge>().set_managed_host_status(status.into());
     let task = runtime.spawn(async move {
         let result = work.await;
         let _ = slint::invoke_from_event_loop(move || {
@@ -139,14 +171,30 @@ fn begin<T: Send + 'static>(
 }
 
 /// Asks the organization for the member's computer, and connects to it.
-fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: OrgConnection) {
+/// `fresh`: this device first goes on without the older messages, as somebody
+/// does who has no other one to let it in on.
+fn spawn_provision(window: &AppWindow, runtime: tokio::runtime::Handle, org: OrgConnection, fresh: bool) {
     // i18n: Organization, waiting for a computer to be assigned
     let waiting = clarp_core::tr!("Getting your work computer ready…");
     let client = renewal::client(&org);
-    let work = async move { client.provision_my_host().await };
+    let work = async move {
+        if fresh && let Err(failure) = client.start_fresh().await {
+            return Err((failure, Vec::new()));
+        }
+        match client.provision_my_host().await {
+            Err(failure) if failure.is("device_not_approved") => {
+                // Which other devices the member has decides what helps.
+                let devices = client.my_devices().await.unwrap_or_default();
+                Err((failure, devices))
+            }
+            answer => answer.map_err(|failure| (failure, Vec::new())),
+        }
+    };
     begin(window, &runtime, uuid::Uuid::new_v4(), waiting, work, move |app, window, assigned| match assigned {
         Ok(prov) => connect_provisioned_host(app, window, prov, &org),
-        Err(err) => set_managed_error(window, err),
+        Err((failure, devices)) if failure.is("device_not_approved") => must_wait(app, window, &org, &failure, &devices),
+        Err((failure, _)) if failure.is("managed_host_not_assigned") => none_assigned(window),
+        Err((failure, _)) => set_managed_error(window, failure.sentence()),
     });
 }
 
@@ -201,7 +249,7 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
         save_auth_session(window, &base_url, &found, &session, &done);
         if provision_after {
             let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, STATE.with_borrow(|st| st.orgs.active.clone()));
+            spawn_provision(window, rt, STATE.with_borrow(|st| st.orgs.active.clone()), false);
         } else {
             set_managed_busy(window, false);
         }
@@ -238,7 +286,7 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
         });
         if let Some(org) = member {
             let rt = app.engine.borrow().runtime();
-            spawn_provision(window, rt, org);
+            spawn_provision(window, rt, org, false);
         } else if disc.oidc_enabled {
             run_oidc_login(window, base_url, true);
         } else {
@@ -299,7 +347,18 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
             return;
         }
-        spawn_provision(&window, runtime, org);
+        spawn_provision(&window, runtime, org, false);
+    });
+
+    gov.bind_start_fresh(|| {
+        crate::with_window(|app, window| {
+            let Some((runtime, _, org)) = super::current_client() else { return };
+            // From when on this computer reads is for the member to say, and
+            // only where it was offered.
+            if crate::control::may(app, &org.key(), Act::Decide) && window.global::<OrgGovBridge>().get_managed_host_fresh() {
+                spawn_provision(window, runtime, org, true);
+            }
+        });
     });
 
     gov.bind_cancel_managed_host(|| {

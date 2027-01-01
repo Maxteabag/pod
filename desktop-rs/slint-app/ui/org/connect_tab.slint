@@ -287,6 +287,16 @@ component WorkSection inherits VerticalLayout {
         font-size: ChromeText.detail;
         wrap: word-wrap;
     }
+    if OrgBridge.signed-in && OrgGovBridge.managed-host-fresh: HorizontalLayout {
+        alignment: start;
+        TextButton {
+            accessible-id: "overview-start-fresh";
+            height: Grid.u18;
+            // i18n: Organization, button for somebody whose computer waits and who has no other device: use direct messages from now on, without the older ones (verb phrase)
+            text: @tr("Continue without older messages");
+            clicked => { OrgGovBridge.start-fresh(); }
+        }
+    }
 }
 
 export component OrgOverviewTab inherits VerticalLayout {

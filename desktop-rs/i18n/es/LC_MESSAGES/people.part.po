@@ -246,6 +246,7 @@ msgstr "También se cierra la sesión de los equipos que se permitieron en él."
 msgid "Computers that you allowed here are signed out too."
 msgstr "También se cierra la sesión de los equipos que permitiste aquí."
 
+#. Organization, button for somebody whose computer waits and who has no other device: use direct messages from now on, without the older ones (verb phrase)
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "Continuar sin los mensajes anteriores"

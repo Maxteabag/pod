@@ -248,6 +248,7 @@ msgstr "Les ordinateurs autorisés depuis cet appareil sont aussi déconnectés.
 msgid "Computers that you allowed here are signed out too."
 msgstr "Les ordinateurs que vous avez autorisés ici sont aussi déconnectés."
 
+#. Organization, button for somebody whose computer waits and who has no other device: use direct messages from now on, without the older ones (verb phrase)
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "Continuer sans les anciens messages"

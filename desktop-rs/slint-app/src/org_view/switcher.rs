@@ -163,7 +163,7 @@ fn forget_typed(window: &AppWindow) {
     b.set_device_user_code("".into());
     let gov = window.global::<OrgGovBridge>();
     gov.set_managed_domain("".into());
-    gov.set_managed_host_status("".into());
+    super::managed_host::note(window, "");
     gov.set_discovered_org_name("".into());
     gov.set_discovered_profiles_summary("".into());
     gov.set_discovered_managed_mode(false);

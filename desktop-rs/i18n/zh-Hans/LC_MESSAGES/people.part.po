@@ -241,6 +241,7 @@ msgstr "在该设备上允许的电脑也会退出登录。"
 msgid "Computers that you allowed here are signed out too."
 msgstr "你在此处允许的电脑也会退出登录。"
 
+#. Organization, button for somebody whose computer waits and who has no other device: use direct messages from now on, without the older ones (verb phrase)
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "继续（不含旧消息）"

@@ -67,6 +67,8 @@ export global OrgGovBridge {
     in property <string> discovered-profiles-summary;
     in property <string> managed-host-status;
     in property <bool> managed-host-busy;
+    // This computer has to be let in first, and there is no other device to do that on.
+    in property <bool> managed-host-fresh;
 
     // Skills Governance Tab
     in-out property <string> skills-scope-filter: "all";
@@ -141,6 +143,8 @@ export global OrgGovBridge {
     // Callbacks: Add Managed Host
     callback discover-and-add-managed-host(string);
     callback provision-managed-host();
+    // The same, after this computer went on without the older messages.
+    callback start-fresh();
     callback start-oidc-login();
     // Ends the lookup, the browser sign-in or the assignment under way.
     callback cancel-managed-host();

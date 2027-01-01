@@ -7,11 +7,12 @@
 //! - Managed Hosts Registry (`GET/POST/DELETE /v1/managed-hosts`)
 
 use clarp_core::org_client::{
-    self, OrgCreateManagedHost, OrgDiscovery, OrgManagedHost, OrgMcpServer, OrgRegisterMcpServer,
-    OrgRoutingPolicy, OrgSkill, OrgUpsertSkill, ProvisionedManagedHost,
+    self, OrgCreateManagedHost, OrgDiscovery, OrgFailure, OrgManagedHost, OrgMcpServer,
+    OrgRegisterMcpServer, OrgRoutingPolicy, OrgSkill, OrgUpsertSkill, ProvisionedManagedHost,
 };
 
 use super::org::OrgHttpClient;
+use super::org_people::Answer;
 use std::time::{Duration, Instant};
 
 // i18n: chat, why a message to an agent on an organization computer may not have arrived
@@ -86,25 +87,24 @@ impl OrgHttpClient {
         }
     }
 
-    pub async fn provision_my_host(&self) -> Result<ProvisionedManagedHost, String> {
+    /// A refusal keeps its reason: a device that waits to be let in gets no
+    /// computer yet, which is not a role that is too small.
+    pub async fn provision_my_host(&self) -> Answer<ProvisionedManagedHost> {
         // Only this explicit server receipt allows a replay. Keep the same
         // member and origin, and let cancellation drop the in-flight retry.
         let request = self.api.provision_my_host();
         let limit = Instant::now() + Duration::from_secs(120);
         let mut delay = Duration::from_secs(1);
         loop {
-            let (status, etag, body) = self.send_raw(request.clone()).await?;
-            if status == 503
-                && Instant::now() + delay < limit
-                && serde_json::from_str::<serde_json::Value>(&body)
-                    .is_ok_and(|value| value["error"] == "host_preparing")
-            {
-                tokio::time::sleep(delay).await;
-                delay = (delay * 2).min(Duration::from_secs(8));
-                continue;
+            match self.asked(request.clone()).await {
+                Err(OrgFailure::Refused { status: 503, code, .. })
+                    if code == "host_preparing" && Instant::now() + delay < limit =>
+                {
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(Duration::from_secs(8));
+                }
+                answer => return answer.map(|found| org_client::parse_provisioned_managed_host(&found)),
             }
-            let (_, _, obj) = Self::decode_object(status, etag, body)?;
-            return Ok(org_client::parse_provisioned_managed_host(&obj));
         }
     }
 

@@ -399,6 +399,7 @@ OrgGovBridge reset_default_profiles void -
 OrgGovBridge save_gov_mcp void -
 OrgGovBridge save_gov_skill void -
 OrgGovBridge save_routing void -
+OrgGovBridge start_fresh void -
 OrgGovBridge start_oidc_login void -
 OrgGovBridge cancel_managed_host void -
 OrgGovBridge upsert_routing_profile void -

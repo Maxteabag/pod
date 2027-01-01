@@ -149,6 +149,7 @@ fn end_session(window: &AppWindow, known: bool) {
     if !known {
         super::goodbyes::say(&app, &left);
     }
+    super::managed_host::note(window, "");
     show_connection(window);
     live::sync(window);
 }

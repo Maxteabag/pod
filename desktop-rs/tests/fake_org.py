@@ -267,6 +267,9 @@ class Org(Artifacts, Calls, Own):
             if method == "PATCH":
                 self.change_profile(me, headers, body)
             return 200, dict(self.profile(me), **self.own_settings()), {"ETag": f'"{self.members[me]["revision"]}"'}
+        if (method, path) == ("POST", "/v1/me/host"):
+            self.private(device)
+            raise Refused(404, "managed_host_not_assigned", "no managed host is assigned for this user")
         if parts[:2] == ["v1", "me"] and parts[2] in ("settings", "hosts"):
             answer = self.own_route(method, parts[2:], body)
             return (204, b"", {}) if answer is None else (200, answer, {})

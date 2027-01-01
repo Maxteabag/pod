@@ -502,11 +502,28 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
     for (status, code) in [(503, "outage"), (403, "host_preparing")] {
         let (client, server) =
             fixture(vec![(route, json!({}), status, json!({"error":code}))]).await;
-        let error = client.provision_my_host().await.unwrap_err();
+        let error = client.provision_my_host().await.unwrap_err().sentence();
         assert!(
             error.ends_with('.') && !error.contains(code) && !error.contains(&status.to_string()),
             "{error}"
         );
+        server.await.unwrap();
+    }
+}
+
+/// Whoever has to be let in first is told so, by servers of any age, and not
+/// that their role is too small.
+#[tokio::test]
+async fn a_device_that_waits_to_be_let_in_gets_no_computer_yet() {
+    for message in [
+        "this Host reads direct messages: allow this device on one that you already use",
+        "Allow this device on one that you already use.",
+    ] {
+        let refusal = json!({"error": "device_not_approved", "message": message});
+        let (client, server) = fixture(vec![("POST /v1/me/host", json!({}), 403, refusal)]).await;
+        let failure = client.provision_my_host().await.unwrap_err();
+        assert!(failure.is("device_not_approved"), "{failure:?}");
+        assert_eq!(failure.sentence(), "Allow this computer on a device you already use.");
         server.await.unwrap();
     }
 }

@@ -246,6 +246,7 @@ msgstr "इस पर जिन कंप्यूटरों को अनु�
 msgid "Computers that you allowed here are signed out too."
 msgstr "आपने यहाँ जिन कंप्यूटरों को अनुमति दी थी, वे भी साइन आउट हो जाएँगे।"
 
+#. Organization, button for somebody whose computer waits and who has no other device: use direct messages from now on, without the older ones (verb phrase)
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "पुराने मैसेज के बिना जारी रखें"

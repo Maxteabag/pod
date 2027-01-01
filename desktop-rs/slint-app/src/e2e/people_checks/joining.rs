@@ -1,13 +1,14 @@
 //! Somebody comes into an organization by its link: what is sent before they
 //! press, what they read about calls first, and what is asked, once, of a
-//! member who joined another one before.
+//! member who joined another one before. And then, what somebody can do whose
+//! computer was not let in yet.
 
 use clarp_core::org_client::Standing;
 use slint::ComponentHandle;
 
 use super::page::tab_to;
 use super::*;
-use crate::{AccountBridge, OrgBridge};
+use crate::{AccountBridge, OrgBridge, OrgGovBridge};
 
 /// It counts once, and the script looks for it in everything the app wrote.
 const CODE: &str = "invite-alpha";
@@ -35,7 +36,58 @@ fn says(id: &str) -> String {
     element(id).filter(|one| one.size().width > 0.0).and_then(|one| one.accessible_label()).unwrap_or_default().to_string()
 }
 
+/// What is said of the member's computer there, once nothing is asked any more.
+fn about_computer(window: &AppWindow) -> String {
+    let work = window.global::<OrgGovBridge>();
+    if work.get_managed_host_busy() { String::new() } else { work.get_managed_host_status().to_string() }
+}
+
+/// A computer that was not let in yet gets none that runs for its member
+/// alone. That is no missing right: it says what helps, and somebody without
+/// another device can go on from there.
+fn waits(out: &str) -> Vec<Stage> {
+    let (out, later) = (out.to_owned(), out.to_owned());
+    let asked_for = || posted("alpha", "/v1/me/host").len();
+    let fresh = || posted("alpha", "/v1/me/devices/start-fresh").len();
+    vec![
+        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, window| {
+            org_does("alpha", "device", json!({"id": "dev_desktop", "set": {"private_from_ms": null}}));
+            let done = commanded("org.switch", json!({"org_id": "org_alpha"}));
+            check(done.is_ok(), &format!("{:?}", done.err()));
+            window.global::<OrgBridge>().invoke_select_tab("setup".into());
+        }),
+        when("one's own computer can be asked for", |_, window| window.global::<OrgBridge>().get_org_id() == "org_alpha" && drawn("overview-computer").is_some(), |_, _| {
+            check(click("overview-computer"), "the button takes the click");
+        }),
+        when("it says what helps", |_, window| !about_computer(window).is_empty(), move |_, window| {
+            check(about_computer(window) == "Allow this computer on a device you already use.", &format!("{:?}", about_computer(window)));
+            check(window.global::<OrgBridge>().get_error_message().is_empty(), &format!("it is no missing right: {:?}", window.global::<OrgBridge>().get_error_message()));
+            check(asked_for() == 1 && drawn("overview-start-fresh").is_none(), "there is a device to do it on");
+            shot(&out, "join-waits");
+            org_does("alpha", "forget_device", json!({"id": "dev_phone"}));
+            check(click("overview-computer"), "it can be asked for again");
+        }),
+        when("without another device one can go on", |_, _| drawn("overview-start-fresh").is_some(), move |_, window| {
+            check(about_computer(window).contains("no other device") && asked_for() == 2, &format!("{:?}", about_computer(window)));
+            shot(&later, "join-waits-alone");
+            let done = commanded("ui.orggov.start_fresh", json!({}));
+            check(is_refused(&done) && fresh() == 0, &format!("no agent decides that: {done:?}"));
+            check(click("overview-start-fresh"), "the button takes the click");
+        }),
+        when("and the computer is asked for by itself", move |_, window| asked_for() == 3 && !about_computer(window).is_empty(), move |_, window| {
+            check(about_computer(window).starts_with("Ask your organization"), &format!("now it is theirs to give: {:?}", about_computer(window)));
+            check(fresh() == 1 && drawn("overview-start-fresh").is_none(), "nothing is offered any more");
+        }),
+    ]
+}
+
 pub(super) fn walk(out: &str) -> Vec<Stage> {
+    let mut steps = comes_in(out);
+    steps.extend(waits(out));
+    steps
+}
+
+fn comes_in(out: &str) -> Vec<Stage> {
     let (out, later, last) = (out.to_owned(), out.to_owned(), out.to_owned());
     let at = |id: &'static str| move |_: &AppWindow, at: Rect| drawn(id).is_some_and(|there| (there.0 - at.0).abs() < 2.0 && (there.1 - at.1).abs() < 2.0);
     vec![
@@ -116,6 +168,5 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             check(answers("beta").last() == Some(&json!({"answer": "always", "text_version": 2})), &format!("{:?}", answers("beta")));
             press(Key::Escape);
         }),
-        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
     ]
 }
