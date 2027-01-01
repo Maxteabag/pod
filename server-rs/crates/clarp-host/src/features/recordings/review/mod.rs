@@ -16,8 +16,8 @@ pub(in crate::features) const NAME: &str = "after_recording";
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 enum Handoff {
-    #[default]
     AlwaysAsk,
+    #[default]
     SendClear,
 }
 
@@ -27,6 +27,24 @@ struct Settings {
     enabled: Option<bool>,
     handoff: Handoff,
     backend: String,
+}
+
+impl Settings {
+    fn response(&self) -> Json<Value> {
+        let mut body = json!(self);
+        if self.enabled.is_none() {
+            let handoff = match self.handoff {
+                Handoff::SendClear => {
+                    "Pod sends clear requests to your agents automatically. It asks first if a request is unclear or someone else may have spoken."
+                }
+                Handoff::AlwaysAsk => "Pod asks before sending any request to your agents.",
+            };
+            body["upgrade_question"] = json!(format!(
+                "Review new recordings? Pod uses your speech service and Deep model to save the original and corrected text. {handoff} Contacting other people always needs your approval. Existing recordings stay as they are."
+            ));
+        }
+        Json(body)
+    }
 }
 
 pub(super) fn install(db: &Connection) -> Answer<()> {
@@ -220,7 +238,7 @@ async fn preferences(
     headers: HeaderMap,
 ) -> Answer<Json<Value>> {
     require(&app, &who, &headers)?;
-    store::access(&app, |_, db| Ok(Json(json!(settings(db)?)))).await
+    store::access(&app, |_, db| Ok(settings(db)?.response())).await
 }
 
 #[derive(Deserialize)]
@@ -261,7 +279,7 @@ async fn configure(
             "UPDATE review_settings SET body=? WHERE singleton=1",
             [json!(current).to_string()],
         )?;
-        Ok(Json(json!(current)))
+        Ok(current.response())
     })
     .await?;
     wake(&app);

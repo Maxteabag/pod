@@ -9,13 +9,20 @@ for this capability before showing review controls.
 `GET /recordings/review-settings` returns the owner's `enabled`, `handoff`
 and `backend`. A new library starts enabled. For an existing audio library
 `enabled: null` means the app should ask once whether to review future saves.
-Explain that the configured speech service receives audio and the Janitors
-Deep tool reads the text. Persist the answer through
+Show the returned `upgrade_question` in the app's language. By default it reads
+
+> Review new recordings? Pod uses your speech service and Deep model to save
+> the original and corrected text. Pod sends clear requests to your agents
+> automatically. It asks first if a request is unclear or someone else may
+> have spoken. Contacting other people always needs your approval. Existing
+> recordings stay as they are.
+
+Persist the answer through
 `PATCH /recordings/review-settings`. Answering later never starts old clips.
 Calls, discarded recordings and uploads with `auto_transcribe: false` or
 `X-Recording-Auto-Transcribe: false` stay audio only.
 
-Use `always_ask` to review each suggestion. With `send_clear` the model must
+The default is `send_clear`. Switch to `always_ask` to review each suggestion. With `send_clear` the model must
 judge that the request is clear and that someone else could not have made it.
 Requests involving another person still wait. Only the owner's app can
 confirm. The approval covers delivery to one Pod agent. The receiving agent
