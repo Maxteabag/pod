@@ -442,3 +442,64 @@ async fn a_helper_and_an_archived_agent_ask_the_user_nothing() {
     let archived = f.app.member(&f.member.record.session).unwrap();
     assert!(!question::eligible(&archived.record));
 }
+
+#[tokio::test]
+async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings() {
+    let f = Fixture::new("janitor-card", "").await;
+    let directory = f.app.fleet.directory();
+    let keeper = directory.janitor("clarp-goal-keeper").unwrap();
+    let owner = &keeper.record.agent_id;
+    let about = json!({"kind":"recording","id":"clip-42"});
+    let data = json!({"question":"Keep the garden notes?", "about":about});
+    let card = library::asked_of(&f.app, keeper, data.as_object().unwrap())
+        .await
+        .unwrap();
+    assert!(library::decision_notice(&directory, &card, f.app.clock.now_ms()).is_none());
+    let id = card["decision"]["decision_id"].as_str().unwrap();
+    let check = async |expected: usize| {
+        let attention = f
+            .http("GET", "/attention?decision_format=2", Value::Null)
+            .await;
+        let inbox = f
+            .http(
+                "GET",
+                "/attention/inbox?representation=summary-v1",
+                Value::Null,
+            )
+            .await;
+        assert_eq!(attention["count"], expected);
+        assert_eq!(
+            library::badge(&f.app)
+                .iter()
+                .filter(|agent| *agent == owner)
+                .count(),
+            expected
+        );
+        let rows = inbox["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["agent_id"] == *owner)
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), expected);
+        if expected == 1 {
+            assert_eq!(attention["items"][0]["about"], about);
+            assert_eq!(attention["items"][0]["session"], keeper.record.session);
+            assert_eq!(rows[0]["decision"]["decision_id"], id);
+            assert_eq!(rows[0]["decision"]["about"], about);
+        }
+    };
+    check(1).await;
+    let snooze = format!("/decisions/{id}/snooze");
+    f.http("POST", &snooze, json!({"duration_secs":3600})).await;
+    check(0).await;
+    f.http("POST", &snooze, json!({"clear":true})).await;
+    check(1).await;
+    f.http(
+        "POST",
+        &format!("/decisions/{id}/resolve"),
+        json!({"choice":"accepted"}),
+    )
+    .await;
+    check(0).await;
+}
