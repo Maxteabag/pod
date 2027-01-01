@@ -235,7 +235,11 @@ async fn what_the_host_put_on_the_goal_keeper_is_not_its_own_choice() {
 fn every_installed_janitor_has_the_tier_it_is_told_to_have() {
     assert_eq!(Tier::of_role("goal-keeper"), Tier::Deep);
     assert_eq!(Tier::of_role("message-delegator"), Tier::Fast);
-    for role in BY_AGENT {
+    for role in clarp_kernel::janitors::templates()
+        .iter()
+        .filter_map(|template| template["id"].as_str())
+        .filter(|role| follows_at_run(role))
+    {
         assert!(own_id(role).is_some(), "{role} is installed by the Host");
     }
 }
