@@ -22,5 +22,5 @@ jobs:
           cache-on-failure: true
       - run: cargo build --locked -p clarp-shim
       - run: cargo test --locked -p clarp-host --test host bundled_hotseat -- --nocapture
-      - run: cargo test --locked -p clarp-host --lib seats::
+      - run: cargo test --locked -p clarp-host --lib "seats::"
       - run: cargo clippy --locked -p clarp-host -p clarp-actor --lib --bins -- -D warnings
