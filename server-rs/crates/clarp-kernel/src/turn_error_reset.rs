@@ -8,14 +8,15 @@ pub struct Said {
 }
 
 impl Said {
-    pub(crate) fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
+    pub fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
         Self {
             en: en.into(),
             nb: nb.into(),
         }
     }
 
-    pub(super) fn json(&self) -> Value {
+    /// As the apps are given it.
+    pub fn json(&self) -> Value {
         json!({"en": self.en, "nb": self.nb})
     }
 }

@@ -299,6 +299,18 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
     })
     .await;
     assert_eq!(scene.org.shared(&there)["scope"], "org");
+    let told = scene.host.told(HERS).await;
+    assert!(
+        told.contains(&there) && told.contains("It was not done"),
+        "{told}"
+    );
+    let (line, said) = scene.host.lines(HERS).await.pop().unwrap();
+    let called = said["params"]["artifact"].as_str().unwrap();
+    assert_eq!(
+        line,
+        format!("You said yes to changing who can read “{called}”, but it was not done.")
+    );
+    assert!(!called.is_empty() && !line.contains(&there), "{line}");
 }
 
 /// Its owner took it away there from another device, or an administrator did.

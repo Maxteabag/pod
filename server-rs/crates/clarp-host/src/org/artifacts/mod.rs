@@ -47,7 +47,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 pub(super) use access::{Place, Reads, Rooms, Shelf};
 pub(crate) use by_hand::{change, restore, share};
-pub(super) use cards::{ended, shares};
+pub(super) use cards::{called, called_there, ended, shares};
 pub(super) use changed::{Changed, in_words, is_among, meant, open_to, outside, since, under};
 pub(super) use in_message::in_message;
 pub(super) use outgoing::words_there;

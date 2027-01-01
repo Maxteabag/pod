@@ -18,6 +18,7 @@ pub(super) fn ending_notice(
         text: clarp_kernel::conversation::interrupted_sentence(reason),
         trace_id,
         kind: None,
+        said: None,
     })
 }
 
@@ -128,6 +129,7 @@ pub(super) fn never_run(
         text,
         trace_id,
         kind: None,
+        said: None,
     })
 }
 
@@ -151,6 +153,7 @@ pub(super) fn failure_marker(failed: Failure<'_>) -> Option<Entry> {
         text: told.row,
         trace_id: failed.trace_id,
         kind: (!failed.kind.is_empty()).then(|| failed.kind.to_owned()),
+        said: None,
     }))
 }
 

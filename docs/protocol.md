@@ -735,6 +735,31 @@ Rules:
   [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
   has the agent act on what it found at once, the message that wakes it is an automated row as a
   goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
+- **What the Host tells an agent about an organization is not its owner's message (Rust Host
+  contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
+  said yes to could not be done, reaches an agent in its own conversation, with the ids and the
+  commands it needs. That message is an automated row as a goal's check-in is, with
+  `automation_kind` `organization` and the text "Note about an organization". The owner has a row
+  of their own about the same, with names and no ids: `role` `assistant`, `origin` `system`, `text`
+  in English, and `said` for an app that says it in its user's language:
+
+  ```json
+  "said": {
+    "key": "org.let_in",
+    "params": { "agent": "Otto", "person": "Anna" },
+    "text": {
+      "en": "You let Otto into the chat with Anna.",
+      "nb": "Du slapp Otto inn i chatten med Anna."
+    }
+  }
+  ```
+
+  An app says it from its own catalog by `key` and `params`, and takes `text` where it has no words
+  for the key in that language, or where a param that its words use is empty, as it does with
+  [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
+  plain text. The keys are `org.let_in` (`agent`, `person`), `org.readers_not_done`,
+  `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
+  `org.profile_not_done` and `org.profile_partly_done` (`org`). An older app shows `text`.
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.

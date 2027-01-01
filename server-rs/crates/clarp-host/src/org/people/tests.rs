@@ -87,8 +87,7 @@ impl Scene {
 
     /// What was said to this agent in its own conversation.
     async fn told(&self, agent: &str) -> String {
-        let log = format!("/log?session={agent}");
-        done(self.host.asks(Method::GET, &log, Value::Null).await)["turns"].to_string()
+        self.host.told(agent).await
     }
 }
 
@@ -361,6 +360,20 @@ async fn what_the_owner_wrote_meanwhile_stays_and_the_agent_hears_of_it() {
     })
     .await;
     assert_eq!(scene.alice().1, "On leave until March.");
+    let (line, said) = scene.host.lines(HERS).await.pop().unwrap();
+    assert_eq!(
+        line,
+        "You said yes to changing your profile in Organization alpha, but it was not done."
+    );
+    assert_eq!(
+        (&said["key"], &said["text"]["nb"]),
+        (
+            &json!("org.profile_not_done"),
+            &json!(
+                "Du sa ja til å endre profilen din i Organization alpha, men det ble ikke gjort."
+            )
+        )
+    );
     // Not in the words of the organization's server.
     assert!(
         !scene.told(HERS).await.contains("refused:"),

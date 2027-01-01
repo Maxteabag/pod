@@ -218,6 +218,7 @@ fn every_entry_comes_back_from_its_item_under_its_own_id() {
             text: "The usage limit was reached.".to_string(),
             trace_id: None,
             kind: None,
+            said: None,
         }),
         Entry::Imported(Imported {
             id: "live-abc".to_string(),

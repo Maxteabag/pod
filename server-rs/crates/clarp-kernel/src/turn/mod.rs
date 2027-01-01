@@ -110,24 +110,42 @@ pub const AFTERTHOUGHT_WAKE: &str = "afterthought";
 /// What the id of such a prompt begins with.
 pub const AFTERTHOUGHT_WAKE_PREFIX: &str = "afterthought-wake-";
 
+/// What a chat files the words under that the Host tells an agent in its own conversation about an
+/// organization: that its owner let it into a chat, or that something they had said yes to could not
+/// be done. They are for the agent alone, with the ids and the commands that it needs; what the owner
+/// is told of it is a quiet line of its own, [`crate::conversation::Notice::SYSTEM`]. What the agent
+/// answers is shown as ever.
+pub const ORG_NOTE: &str = "organization";
+/// What the id of a note begins with that says the agent was let into a chat.
+pub const ORG_LET_IN_PREFIX: &str = "org-let-in-";
+/// What the id of a note begins with about something the agent had asked its owner for.
+pub const ORG_ASKED_PREFIX: &str = "org-asked-";
+
 /// The automation kind of a message by its origin and its id: a goal's wake, which the Host
 /// files under origin `automation` with the id `u-` and the wake's own id (before this rule
-/// too, and on the other Host), is [`GOAL_WAKE`], and an afterthought's [`AFTERTHOUGHT_WAKE`];
-/// any other message is its origin's ([`automation_kind`]). A person's message is never a wake,
-/// whatever id it was sent under.
+/// too, and on the other Host), is [`GOAL_WAKE`], an afterthought's [`AFTERTHOUGHT_WAKE`], and a
+/// note about an organization [`ORG_NOTE`]; any other message is its origin's
+/// ([`automation_kind`]). A person's message is never one of these, whatever id it was sent under.
 pub fn message_automation_kind<'a>(origin: &'a str, id: &str) -> &'a str {
     let wake = id.strip_prefix("u-").filter(|_| origin == "automation");
     match wake {
         Some(id) if id.starts_with(crate::goals::WAKE_PREFIX) => GOAL_WAKE,
         Some(id) if id.starts_with(AFTERTHOUGHT_WAKE_PREFIX) => AFTERTHOUGHT_WAKE,
+        Some(id) if id.starts_with(ORG_LET_IN_PREFIX) || id.starts_with(ORG_ASKED_PREFIX) => {
+            ORG_NOTE
+        }
         _ => automation_kind(origin),
     }
 }
 
+/// The automation kinds of what the Host itself writes to an agent in the agent's own conversation,
+/// whose words only the agent's tool reads, each told by the message's id.
+pub const WAKE_KINDS: [&str; 3] = [GOAL_WAKE, AFTERTHOUGHT_WAKE, ORG_NOTE];
+
 /// Whether a message of this automation kind is a prompt the Host wakes an agent with, whose words
 /// only the agent's tool reads.
 pub fn is_wake_kind(kind: &str) -> bool {
-    matches!(kind, GOAL_WAKE | AFTERTHOUGHT_WAKE)
+    WAKE_KINDS.contains(&kind)
 }
 
 /// Whether this id (a row's, or a queue item's, which comes without `u-`) is one a goal's wake

@@ -212,6 +212,16 @@ fn beside(org: &str, now: &Value, next: &Value, names: &BTreeMap<String, String>
     said
 }
 
+/// What an artifact of this computer's is called.
+pub(in crate::org) fn called(app: &App, artifact_id: &str) -> Option<String> {
+    Shared::find(app, artifact_id).map(|shared| shared.artifact.title)
+}
+
+/// What an artifact of an organization's is called, where it is one of this computer's.
+pub(in crate::org) fn called_there(app: &App, org_id: &str, artifact_id: &str) -> Option<String> {
+    Shared::of_org(app, org_id, artifact_id).map(|shared| shared.artifact.title)
+}
+
 /// Has these read the artifact, and no others, as the owner said yes to.
 pub(in crate::org) async fn shares(
     app: &App,

@@ -479,6 +479,17 @@ impl Orgs {
         })
     }
 
+    /// What an organization is called, for its owner to read: never its id, which says nothing to
+    /// them.
+    pub(crate) fn called(&self, org_id: &str) -> String {
+        let name = self.reach(org_id).map(|member| member.joined().org_name);
+        let name = name.filter(|name| !name.trim().is_empty());
+        name.map_or_else(
+            || "an organization".to_owned(),
+            |name| clarp_org::plain_name(&name),
+        )
+    }
+
     /// Every organization this computer belongs to, the one the Host was started for first.
     pub(crate) fn all(&self) -> Vec<Arc<Membership>> {
         let own = self.0.host.org_id().and_then(|org_id| self.reach(&org_id));

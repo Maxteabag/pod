@@ -148,6 +148,9 @@ it, never the user's.
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
+- When you are let in, a note from Pod says so in this conversation. The user did not write it and does
+  not see it: they read a short line with the other person's name. Go on with what you came in for. Where
+  that is nothing, a few words to the user are enough. Call the other person by name to them, never by id.
 - What wakes you there is answered apart from this conversation, as in a room (below). Do not answer it
   from here as well, unless the user asks you to: when you are let in, you are told from which message on
   that is so.

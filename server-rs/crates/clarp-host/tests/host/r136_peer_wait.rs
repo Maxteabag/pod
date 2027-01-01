@@ -66,6 +66,7 @@ fn end_request(place: &Place, agent_id: &str, message_id: &str, ran: bool) {
             text: clarp_kernel::launch_refused::notice(8, &reason),
             trace_id: None,
             kind: None,
+            said: None,
         });
         batch.item(marker.to_item(now).unwrap());
     }

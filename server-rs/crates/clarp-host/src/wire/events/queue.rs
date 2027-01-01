@@ -48,9 +48,9 @@ fn kind_of(message: &Waiting) -> &str {
     clarp_kernel::turn::message_automation_kind(message.origin.name(), &message.message_id)
 }
 
-/// Whether a waiting message is a wake, a goal's or an afterthought's: the Host's own, a message of
-/// origin `automation` under a wake's id, and never a person's message whatever id it was sent
-/// under.
+/// Whether a waiting message is a wake, a goal's or an afterthought's, or a note about an
+/// organization: the Host's own, a message of origin `automation` under the id of one, and never a
+/// person's message whatever id it was sent under.
 pub fn is_wake(message: &Waiting) -> bool {
     clarp_kernel::turn::is_wake_kind(kind_of(message))
 }

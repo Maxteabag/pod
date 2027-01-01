@@ -234,5 +234,7 @@ async fn where_the_words_alone_went_through_that_is_what_is_said() {
         scene.told(HERS).await.contains("Not all of it was done")
     })
     .await;
+    let (line, _) = scene.host.lines(HERS).await.pop().unwrap();
+    assert!(line.ends_with("but not all of it was done."), "{line}");
     assert_eq!(scene.alice().1, "On leave.");
 }

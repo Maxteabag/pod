@@ -482,7 +482,12 @@ impl Worker {
                 }
                 answered(reworded, answer)?
             }
-            Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
+            Ask::Note {
+                id,
+                text,
+                said,
+                answer,
+            } => answered(actor.note_said(&id, &text, said, now), answer)?,
             Ask::Tap { tap, answer } => answered(actor.tap(&tap, now), answer)?,
             Ask::TakeBackTap { id, answer } => answered(actor.take_back_tap(&id, now), answer)?,
             Ask::EditReply {

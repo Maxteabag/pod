@@ -36,8 +36,7 @@ impl Scene {
 
     /// What was said to this agent in its own conversation.
     pub(super) async fn told(&self, agent: &str) -> String {
-        let log = format!("/log?session={agent}");
-        done(self.host.asks(Method::GET, &log, Value::Null).await)["turns"].to_string()
+        self.host.told(agent).await
     }
 
     /// The agents that sit in this chat, by what this computer keeps.
@@ -109,8 +108,38 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
         scene.told(HERS).await.contains("let you into the chat")
     })
     .await;
-    assert!(scene.told(HERS).await.contains("usr-carol"));
+    let note = scene.told(HERS).await;
+    assert!(
+        note.contains("not from your owner") && note.contains("usr-carol"),
+        "{note}"
+    );
     assert!(!scene.told(LATE).await.contains("let you into"));
+    // Its owner did not write that, and sees none of its ids and commands: a line of their own
+    // says it, with names.
+    let line = "You let agent-alice into the chat with Carol.";
+    let said = json!({
+        "key": "org.let_in",
+        "params": { "agent": HERS, "person": "Carol" },
+        "text": { "en": line, "nb": "Du slapp agent-alice inn i chatten med Carol." },
+    });
+    assert_eq!(
+        scene.host.lines(HERS).await,
+        [(line.to_owned(), said)],
+        "{:?}",
+        scene.host.log(HERS).await
+    );
+    let log = scene.host.log(HERS).await;
+    let notes: Vec<_> = log.iter().filter(|row| row["role"] == "user").collect();
+    assert_eq!(notes.len(), 1, "{log:?}");
+    assert_eq!(
+        (&notes[0]["automated"], &notes[0]["automation_kind"]),
+        (&json!(true), &json!("organization"))
+    );
+    let shown = json!(log).to_string();
+    assert!(
+        !shown.contains("usr-carol") && !shown.contains("pod-admin"),
+        "{shown}"
+    );
     let told = scene.chats(HERS).await;
     let chat = &told["dms"][0];
     assert_eq!(

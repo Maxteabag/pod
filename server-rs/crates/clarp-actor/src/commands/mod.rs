@@ -422,14 +422,26 @@ impl Actor {
         text: &str,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
-        self.note_with(id, text, Vec::new(), now_ms)
+        self.note_with(id, (text, None), Vec::new(), now_ms)
     }
 
-    /// [`Actor::note`], with other items in the same append.
-    pub(super) fn note_with(
+    /// [`Actor::note`], with the same in each language that the Host speaks
+    /// ([`Notice::said`](clarp_kernel::conversation::Notice)).
+    pub fn note_said(
         &mut self,
         id: &str,
         text: &str,
+        said: Option<serde_json::Value>,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
+        self.note_with(id, (text, said), Vec::new(), now_ms)
+    }
+
+    /// [`Actor::note_said`], with other items in the same append.
+    pub(super) fn note_with(
+        &mut self,
+        id: &str,
+        (text, said): (&str, Option<serde_json::Value>),
         with: Vec<NewItem>,
         now_ms: i64,
     ) -> Result<(bool, Outputs), ActorError> {
@@ -449,6 +461,7 @@ impl Actor {
             text: text.to_string(),
             trace_id: None,
             kind: None,
+            said,
         });
         let mut batch = self.recorder.batch();
         batch.item(written(&notice, now_ms)?);

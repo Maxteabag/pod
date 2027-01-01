@@ -227,6 +227,8 @@ pub(super) enum Ask {
     Note {
         id: String,
         text: String,
+        /// The same in both languages that it speaks, for the apps.
+        said: Option<Value>,
         answer: Answer<bool>,
     },
     /// A tap of the Host's checks goes into the conversation, and the agent is told of it in its

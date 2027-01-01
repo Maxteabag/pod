@@ -4,6 +4,10 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `said` on a line of the Host's own in a chat: what kind of thing it is, the names in it, and
+    // the same in both languages. What the Host tells an agent about an organization is an automated
+    // row (`automation_kind` `organization`), and its owner reads such a line instead.
+    ("host_words", 357),
     // A new agent with no picture, symbol or face of its name has a robot of its tool as its
     // `avatar_url` (`/static/avatars/robots/<tool>/<file>`), the same one until it has a picture.
     ("robot_pre_avatars", 348),
