@@ -211,6 +211,7 @@ pub(crate) struct Settings {
     pub lingering: bool,
     /// Resolve single-agent checks at launch. Shared sweeps still use the Deep defaults.
     follow_agent: bool,
+    selection: selection::Selection,
     /// The tool, the model and the effort of every Deep janitor, not of these two tracks alone
     /// ([`crate::features::janitor_defaults::Tier::Deep`]). Empty: the tool's own.
     pub provider: String,
@@ -229,6 +230,7 @@ impl Default for Settings {
             second_thought: false,
             lingering: false,
             follow_agent: false,
+            selection: selection::Selection::default(),
             provider: DEFAULT_PROVIDER.to_owned(),
             model: DEFAULT_MODEL.to_owned(),
             effort: String::new(),
@@ -265,6 +267,7 @@ impl Settings {
             second_thought: flag(KEY_SECOND_THOUGHT).unwrap_or(base.second_thought),
             lingering: flag(KEY_LINGERING).unwrap_or(base.lingering),
             follow_agent: flag(KEY_FOLLOW_AGENT).unwrap_or(false),
+            selection: selection::Selection::default(),
             model: word(KEY_MODEL).unwrap_or_else(|| default_model(&provider).to_owned()),
             effort: word(KEY_EFFORT).unwrap_or_default(),
             provider,
@@ -641,7 +644,11 @@ async fn deliver(
         return Delivery::Quiet;
     }
     let row_id = row_id(track, agent_id, name);
-    let text = worded.message.trim();
+    let mut shown = worded.message.trim().to_owned();
+    for item in std::iter::once(finding).chain(&finding.with) {
+        second_thought::add_line(&mut shown, &item.fallback);
+    }
+    let text = shown.as_str();
     let tap = Tap {
         id: row_id.clone(),
         by: track.word().to_owned(),

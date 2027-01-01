@@ -8,9 +8,11 @@
 //! 2. Validated cached remote `catalogue.json` (6h background refresh).
 //! 3. Compiled-in bundled `catalogue.json` (`static_fallback`).
 
+mod checks;
 pub(crate) mod discovery;
 pub(crate) mod remote_catalogue;
 mod selection;
+pub(crate) use selection::Offers;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -89,8 +91,6 @@ struct Kept {
     at: Instant,
     logins: [u8; 32],
     told: Value,
-    // Preserve catalogue order separately from the picker’s merged offer list.
-    remote: Option<LoadedCatalogue>,
 }
 
 /// What was last found of the tools, kept for a while.
@@ -100,6 +100,7 @@ pub struct Shelf {
     remote: Arc<RemoteCatalogue>,
     kept: Arc<std::sync::Mutex<Option<Kept>>>,
     reading: tokio::sync::Mutex<()>,
+    checks: std::sync::Mutex<std::collections::BTreeMap<String, (Instant, u64, Offers)>>,
     generation: Arc<AtomicU64>,
 }
 
@@ -443,7 +444,6 @@ impl Shelf {
             at: Instant::now(),
             logins,
             told: told.clone(),
-            remote,
         });
         told
     }

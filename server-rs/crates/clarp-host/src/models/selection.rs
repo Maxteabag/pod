@@ -1,77 +1,175 @@
-//! Select a model for an agent's proactive checks from the same offers as the picker.
-
+//! Proactive checks interpret catalogue.json in preference order, first to
+//! last. Account offers establish availability. The catalogue supplies rank.
 use clarp_backend::{agy_acp, catalogue};
 use serde_json::Value;
+use std::time::Instant;
 
-use super::{ACP_EFFORTS, Shelf};
+use super::{ACP_EFFORTS, KEPT_FOR, LoadedCatalogue, Shelf};
+
+#[derive(Clone, Default)]
+pub(crate) struct Offers {
+    rows: Vec<Value>,
+    order: Vec<String>,
+    missing_tool: bool,
+}
+
+pub(crate) struct Choice {
+    pub model: String,
+    pub effort: String,
+    pub next: Option<(String, String)>,
+    pub reason: Option<&'static str>,
+}
 
 impl Shelf {
-    /// The account cache can be keyed by name, and the picker appends compatibility
-    /// rows even when the account did not list them. Use catalogue order for rank,
-    /// and only the tool's own rows for availability and model-specific effort.
-    pub(crate) fn strongest(&self, tool: &str, current: &str) -> Option<(String, String)> {
-        let declared = catalogue::declared(tool);
-        let ranked = declared["models"].as_array()?;
-        let kept = self
-            .kept
+    pub(crate) async fn offers(&self, tool: &str, now: i64) -> Offers {
+        let generation = self.generation();
+        let store = self.remote.clone();
+        let dir = self.data_dir.clone();
+        let remote = tokio::task::spawn_blocking(move || store.cached_sync(&dir, now));
+        let rows = self.check_list(tool, now).await;
+        let remote = remote.await.ok().flatten();
+        let offers = Offers::new(tool, rows, remote.as_ref());
+        self.checks
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(cache) = kept.as_ref() else {
-            return at_max(tool, current, ranked);
-        };
-        let provider = &cache.told["providers"][tool];
-        if provider["availability"] == "unavailable" {
-            return None;
-        }
-        let rows = provider["models"].as_array()?;
-        // Prefer the CLI account list over any extra API-key models. The picker
-        // appends the lower-priority sources in groups after the primary one.
-        let source = &provider["source"]["kind"];
-        if !matches!(
-            source.as_str(),
-            Some("cli_cache" | "cli_probe" | "api_probe")
-        ) {
-            return at_max(tool, current, rows);
-        }
-        let end = rows
-            .iter()
-            .position(|row| row["source"]["kind"] != *source)
-            .unwrap_or(rows.len());
-        let offered = &rows[..end];
-        let key = declared["runs_through"].as_str().unwrap_or(tool);
-        let remote = cache
-            .remote
-            .as_ref()
-            .filter(|loaded| loaded.freshness == "fresh")
-            .and_then(|loaded| loaded.value[key]["models"].as_array());
-        let best = remote
-            .into_iter()
-            .flatten()
-            .chain(ranked)
-            .filter_map(|row| row["id"].as_str())
-            .find(|id| {
-                offered
-                    .iter()
-                    .filter_map(|row| row["id"].as_str())
-                    .any(|offer| family(tool, offer) == family(tool, id))
-            });
-        at_max(tool, best.unwrap_or(current), offered).or_else(|| at_max(tool, current, rows))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                tool.to_owned(),
+                (Instant::now(), generation, offers.clone()),
+            );
+        offers
     }
 
-    /// A fixed fallback model must not be upgraded along with the agent's provider.
-    pub(crate) fn highest_effort(&self, tool: &str, model: &str) -> Option<(String, String)> {
-        let kept = self
-            .kept
+    /// Held and in-call judgments must not wait on a CLI.
+    pub(crate) fn recent_offers(&self, tool: &str) -> Offers {
+        self.checks
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(rows) = kept
-            .as_ref()
-            .and_then(|k| k.told["providers"][tool]["models"].as_array())
-            && !rows.is_empty()
-        {
-            return at_max(tool, model, rows);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(tool)
+            .filter(|(at, generation, _)| {
+                at.elapsed() <= KEPT_FOR && *generation == self.generation()
+            })
+            .map(|(_, _, offers)| offers.clone())
+            .unwrap_or_else(|| Offers::new(tool, Some(vec![]), None))
+    }
+}
+
+impl Offers {
+    pub(super) fn new(
+        tool: &str,
+        rows: Option<Vec<Value>>,
+        remote: Option<&LoadedCatalogue>,
+    ) -> Self {
+        let declared = catalogue::declared(tool);
+        let key = declared["runs_through"].as_str().unwrap_or(tool);
+        let remote = remote
+            .filter(|source| source.freshness == "fresh")
+            .and_then(|source| source.value[key]["models"].as_array());
+        let order = remote
+            .into_iter()
+            .flatten()
+            .chain(declared["models"].as_array().into_iter().flatten())
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect();
+        Self {
+            missing_tool: rows.is_none(),
+            rows: rows.unwrap_or_default(),
+            order,
         }
-        at_max(tool, model, catalogue::declared(tool)["models"].as_array()?)
+    }
+
+    pub(crate) fn strongest(&self, tool: &str, current: &str) -> Option<Choice> {
+        if self.missing_tool {
+            return None;
+        }
+        let mut ranked = self.order.iter().filter_map(|id| {
+            self.rows
+                .iter()
+                .find(|row| {
+                    row["alias"] == id.as_str()
+                        || row["id"]
+                            .as_str()
+                            .is_some_and(|offer| family(tool, offer) == family(tool, id))
+                })
+                .and_then(|row| row["id"].as_str())
+        });
+        let first = ranked.next();
+        let current = current.trim();
+        let (id, reason) = match first {
+            Some(id) => (id, None),
+            None if !current.is_empty() => (
+                current,
+                Some(if self.rows.is_empty() {
+                    "The account's list was unavailable, so I kept the chat model."
+                } else {
+                    "The catalogue could not rank the offers, so I kept the chat model."
+                }),
+            ),
+            None if self.rows.is_empty() => (
+                self.order.first().map_or("", String::as_str),
+                Some("The account's list was unavailable, so I used the first catalogue model."),
+            ),
+            None => (
+                "",
+                Some(
+                    "The catalogue could not rank the offers, so I used the tool's default model.",
+                ),
+            ),
+        };
+        let (model, effort) = self.at_max(tool, id);
+        let next = ranked
+            .find(|offer| family(tool, offer) != family(tool, id))
+            .map(|offer| self.at_max(tool, offer));
+        Some(Choice {
+            model,
+            effort,
+            next,
+            reason,
+        })
+    }
+
+    pub(crate) fn at_max(&self, tool: &str, model: &str) -> (String, String) {
+        let declared;
+        let rows = if self.rows.is_empty() {
+            declared = catalogue::declared(tool);
+            declared["models"].as_array().map_or(&[][..], Vec::as_slice)
+        } else {
+            &self.rows
+        };
+        let base = family(tool, model);
+        if tool == agy_acp::ID {
+            // Folded thinking levels take precedence over the generic flag.
+            for level in ACP_EFFORTS.iter().rev() {
+                let folded = format!("{base}-{level}");
+                if rows.iter().any(|row| row["id"] == folded) {
+                    return (folded, (*level).to_owned());
+                }
+            }
+        }
+        let Some(row) = rows
+            .iter()
+            .find(|row| row["id"] == base || row["alias"] == base)
+        else {
+            return (model.to_owned(), String::new());
+        };
+        let levels = clarp_backend::efforts(tool);
+        let depth = if tool == "codex" {
+            let end = levels
+                .iter()
+                .position(|level| *level == "max")
+                .map_or(0, |i| i + 1);
+            &levels[..end]
+        } else {
+            levels
+        };
+        let highest = depth.iter().rev().find(|level| {
+            row["supported_efforts"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|value| value.as_str() == Some(**level)))
+        });
+        (
+            base.to_owned(),
+            highest.copied().unwrap_or_default().to_owned(),
+        )
     }
 }
 
@@ -83,30 +181,4 @@ fn family<'a>(tool: &str, id: &'a str) -> &'a str {
         return base;
     }
     id
-}
-
-fn at_max(tool: &str, model: &str, rows: &[Value]) -> Option<(String, String)> {
-    let model = family(tool, model.trim());
-    if model.is_empty() {
-        return None;
-    }
-    // ACP gives a thinking level folded into the id precedence over a separate
-    // effort. Some families offer more levels than the generic flag accepts.
-    if tool == agy_acp::ID {
-        for level in ACP_EFFORTS.iter().rev() {
-            let folded = format!("{model}-{level}");
-            if rows.iter().any(|row| row["id"] == folded) {
-                return Some((folded, (*level).to_owned()));
-            }
-        }
-    }
-    let row = rows.iter().find(|row| row["id"] == model)?;
-    let supported = row["supported_efforts"].as_array();
-    let highest = clarp_backend::efforts(tool).iter().rev().find(|level| {
-        supported.is_none_or(|list| list.iter().any(|value| value.as_str() == Some(**level)))
-    });
-    Some((
-        model.to_owned(),
-        highest.copied().unwrap_or_default().to_owned(),
-    ))
 }

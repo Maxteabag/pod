@@ -3840,14 +3840,22 @@ the tool's own is used.
 - Set `provider` to `claude`, `codex` or `agy-acp` to choose a fixed Deep provider. Setting a
   different tool clears the old model and effort unless the request names new ones.
 - With `proactive_agent_model` (contract 360), set `provider` to `agent` to have Second Thought
-  and deep research each use the chat agent's provider. The Host picks the first model in
-  catalogue order that the account offers, using a fresh remote catalogue before the bundled
-  one. Compatibility entries alone never establish account access. If the offers cannot be
-  ranked, the Host keeps the agent's model. It requests the highest supported effort for that
-  model, including thinking levels in Antigravity model IDs. If the tool cannot run checks or
-  no usable model can be identified, it uses the Deep provider and model at maximum effort.
-  Shared Lingering sweeps always use the Deep settings. Choosing a fixed provider again ends
-  agent mode.
+  and deep research each use the chat agent's provider. Each asks just that tool. Claude Code
+  supplies its installed model menu, aliases, resolved names and effort levels. The first
+  available model in the fresh cached catalogue wins, followed by the bundled catalogue.
+  Offer order alone does not establish rank. Without a usable ranking the check stays with
+  the chat model. If both the model and the list are missing it tries the first catalogue
+  model on that same tool. A missing list alone never sends the chat to another provider.
+  The effort is the highest listed for the selected model while reasoning by itself.
+  Codex stops at `max` and skips delegation and long-running modes. Where no level is
+  known for that model, the tool chooses. Antigravity can encode the level in its model ID.
+  If Claude Code rejects a model before doing any work, the Host tries the next distinct
+  ranked offer once, then the shared Deep setting. An unsupported tool also falls back to
+  Deep. A delivered finding or edit reason explains a fallback, as do the Host log and
+  the audit entry when enabled. A silent check remains silent.
+  Lingering sweeps always use Deep. A judgment covering both a Lingering finding and
+  a Second Thought in the same call follows the chat agent. Choosing a fixed provider
+  again ends agent mode.
 - From contract 360, `fallback_provider` shows the Deep provider (read only). `model` and
   `effort` are the Deep settings in both modes. An empty effort uses the tool's default.
   Setting either field also changes it for other Deep janitors. Setting only
@@ -4000,7 +4008,8 @@ conversation a check read. Turning it off keeps what was written until it is cle
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
 - `provider`, `model` and `effort` (effort from contract 360) record the resolved request.
-  An empty effort leaves the choice to the tool. Older entries omit the field.
+  An empty effort leaves the choice to the tool. Older entries omit the field. When present,
+  `fallback` explains the choice and names the replacement.
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,

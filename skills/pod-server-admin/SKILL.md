@@ -559,12 +559,15 @@ turns a track or a chat off. The shapes are in the Host's `docs/protocol.md`, "P
 
 On a Host with `proactive_agent_model` (contract 360), when the owner asks, use
 `pod-admin proactive settings --set '{"provider":"agent"}'` to run Second Thought and deep
-research on the chat agent's provider at the highest supported effort. The Host uses the
+research on the chat agent's provider at its highest individual reasoning effort (at most
+`max` for Codex). The Host uses the
 first model in catalogue order that the account offers. If it cannot rank the offers, it
 keeps the agent's model. The switches and Deep janitor defaults stay as set. The same JSON
 works with `PUT /proactive-settings`.
-If the backend cannot run checks or has no usable model, the Host uses the Deep provider
-and model. Shared Lingering sweeps keep the Deep defaults. Read `pod-admin proactive settings`
+If there is no list or chat model, it tries that provider's first catalogue model.
+If Claude Code rejects the model before starting, it tries the next ranked model once.
+If both fail or the backend cannot run checks, it uses the Deep provider and model.
+The result, log and audit field `fallback` explain any change. Shared Lingering sweeps keep the Deep defaults. Read `pod-admin proactive settings`
 for the mode and the Deep values `fallback_provider`, `model` and `effort`. To return to a fixed
 provider, set `provider` to that tool (`claude`, `codex` or `agy-acp`). Setting `model` or
 `effort` in either mode changes the shared Deep defaults. An empty effort restores the tool's

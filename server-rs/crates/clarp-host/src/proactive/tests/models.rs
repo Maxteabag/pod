@@ -20,8 +20,8 @@ fn without_account_offers_both_checks_stay_on_the_agents_model_at_its_highest_ef
         ("claude", "claude-sonnet-5-6", "claude-sonnet-5-6", "max"),
         ("codex", "gpt-5.5", "gpt-5.5", "xhigh"),
         ("codex", "gpt-6-luna", "gpt-6-luna", "max"),
-        ("codex", "gpt-6.2-astra", "gpt-6.2-astra", "ultra"),
-        ("codex", "gpt-6.3-astra", "gpt-6.3-astra", "persistent"),
+        ("codex", "gpt-6.2-astra", "gpt-6.2-astra", "max"),
+        ("codex", "gpt-6.3-astra", "gpt-6.3-astra", "max"),
         (
             "agy-acp",
             "gemini-4-carbon-low",
@@ -34,14 +34,10 @@ fn without_account_offers_both_checks_stay_on_the_agents_model_at_its_highest_ef
             "gemini-4-neon-xhigh",
             "xhigh",
         ),
-        (
-            "agy-acp",
-            "gemini-pro-orchestrator",
-            "gemini-pro-orchestrator",
-            "high",
-        ),
     ] {
-        let tap = settings.clone().resolved(&models, &agent(backend, model));
+        let tap = settings
+            .clone()
+            .resolved(&models, &agent(backend, model), None);
         assert_eq!(tap.provider, backend);
         assert_eq!(tap.model_asked().as_deref(), Some(asked));
         assert_eq!(tap.effort_asked().as_deref(), Some(highest));
@@ -50,7 +46,7 @@ fn without_account_offers_both_checks_stay_on_the_agents_model_at_its_highest_ef
 }
 
 #[test]
-fn unsupported_agents_and_unknown_models_keep_the_deep_tool_and_model() {
+fn unsupported_agents_keep_the_deep_tool_and_explain_the_switch() {
     let models = crate::models::Shelf::default();
     let mut settings = Settings::default();
     settings
@@ -62,13 +58,13 @@ fn unsupported_agents_and_unknown_models_keep_the_deep_tool_and_model() {
         agent("grok", "grok"),
         agent("muse", "muse"),
         agent("deepseek", "deepseek"),
-        agent("agy-acp", "  "),
-        agent("claude", "unknown"),
     ] {
-        let tap = settings.clone().resolved(&models, &record);
+        let tap = settings.clone().resolved(&models, &record, None);
         assert_eq!(tap.provider, "codex");
         assert_eq!(tap.model, "gpt-5.5");
         assert_eq!(tap.effort, "xhigh");
+        assert!(tap.selection.fallback.contains(&record.backend));
+        assert!(tap.selection.fallback.contains("codex"));
     }
     assert_eq!(settings.effort, "medium");
 }
@@ -85,7 +81,7 @@ fn explicit_providers_keep_their_own_model_and_effort_and_clear_the_previous_too
         assert_eq!(settings.told(0)["provider"], provider);
         let tap = settings
             .clone()
-            .resolved(&models, &agent("codex", "gpt-5.5"));
+            .resolved(&models, &agent("codex", "gpt-5.5"), None);
         assert_eq!(tap.provider, provider);
         assert_eq!(tap.model, "chosen");
         assert_eq!(tap.effort, "medium");
@@ -93,4 +89,30 @@ fn explicit_providers_keep_their_own_model_and_effort_and_clear_the_previous_too
     settings.apply(&json!({"provider":"claude"})).unwrap();
     assert_eq!(settings.model, DEFAULT_MODEL);
     assert_eq!(settings.effort_asked(), None);
+}
+
+#[test]
+fn missing_lists_keep_the_tool_even_with_no_explicit_model() {
+    let shelf = crate::models::Shelf::default();
+    let settings = Settings {
+        follow_agent: true,
+        provider: "codex".into(),
+        ..Settings::default()
+    };
+    for (tool, current, expected) in [
+        ("claude", "", "fable"),
+        ("agy-acp", "", "gemini-4-neon-xhigh"),
+        ("codex", "", "gpt-6.3-astra"),
+        ("claude", "private-model", "private-model"),
+    ] {
+        let selected = settings
+            .clone()
+            .resolved(&shelf, &agent(tool, current), None);
+        assert_eq!(selected.provider, tool);
+        assert_eq!(selected.model, expected);
+        assert!(selected.selection.fallback.contains("unavailable"));
+        if !current.is_empty() {
+            assert_eq!(selected.effort_asked(), None);
+        }
+    }
 }

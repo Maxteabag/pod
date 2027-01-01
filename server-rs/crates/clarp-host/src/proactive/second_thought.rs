@@ -230,8 +230,8 @@ pub(super) async fn workspace(app: &App, member: &Member, turn: u64) -> Option<o
 async fn check(app: App, member: Arc<Member>, turn: Settled) {
     tokio::time::sleep(SETTLE).await;
     let began = Instant::now();
-    let settings = Settings::for_check(&app, &member.record.agent_id).await;
-    let verdict = run(&app, &settings, &member, &turn).await;
+    let mut settings = Settings::for_check(&app, &member.record.agent_id).await;
+    let verdict = run(&app, &mut settings, &member, &turn).await;
     eprintln!(
         "clarp-host: second thought for {} turn {}: {}",
         member.record.session, turn.id.0, verdict.outcome
@@ -249,7 +249,7 @@ async fn check(app: App, member: Arc<Member>, turn: Settled) {
     audit::record(&app, &entry);
 }
 
-async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settled) -> Verdict {
+async fn run(app: &App, settings: &mut Settings, member: &Arc<Member>, turn: &Settled) -> Verdict {
     let directory = app.fleet.directory();
     let runs = directory
         .by_id(&member.record.agent_id)
@@ -311,19 +311,20 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
     let Some(workspace) = workspace(app, member, turn.id.0).await else {
         return "error: agent unavailable".into();
     };
-    let provider = &settings.provider;
-    let acted =
-        match once::act_on(app, provider, &question, schema, &workspace, super::WITHIN).await {
-            Ok(acted) => acted,
-            Err(why) => {
-                eprintln!(
-                    "clarp-host: a second thought was not answered: {}",
-                    why.words()
-                );
-                return "error: no answer".into();
-            }
-        };
-    let steps = Steps::of(provider, &acted).await;
+    let acted = match settings
+        .act(app, member, question, schema, &workspace)
+        .await
+    {
+        Ok(acted) => acted,
+        Err(why) => {
+            eprintln!(
+                "clarp-host: a second thought was not answered: {}",
+                why.words()
+            );
+            return "error: no answer".into();
+        }
+    };
+    let steps = Steps::of(&settings.provider, &acted).await;
     let answer = acted.answer;
     let Some(thought) = Thought::read(&answer) else {
         return Verdict {
@@ -350,7 +351,8 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
         in_place,
     };
     let rewritten = revision.as_ref().map(|(revision, _)| revision.text.clone());
-    if let Some((revision, reply)) = revision {
+    if let Some((mut revision, reply)) = revision {
+        add_line(&mut revision.reason, &settings.selection.fallback);
         let (text, reason) = (revision.text.clone(), revision.reason.clone());
         if unseen::edit(app, member, turn.id, &reply, revision, &thought.for_agent).await {
             deep_research::follow(app, member, corrected(&text, true));
@@ -434,6 +436,7 @@ pub(super) async fn conclude(
     // The user may have begun a new conversation with the agent while it looked.
     let now = app.fleet.directory().named(&finding.agent_id).cloned();
     let member = now.as_deref().unwrap_or(member);
+    finding.fallback.clone_from(&settings.selection.fallback);
     let draft = found.message.clone().map(|message| Worded {
         message,
         language: found.language.clone(),
