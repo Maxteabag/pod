@@ -3,6 +3,7 @@
 
 mod backup;
 mod history;
+mod pictures;
 pub(crate) mod readiness;
 mod restore;
 mod unchanged;
@@ -81,10 +82,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         _ => false,
     };
 
-    let pictures = contact_pictures_status(
-        app.config.contact_pictures,
-        app.config.contact_pictures && app.ears.key("openai").is_some(),
-    );
+    let pictures = pictures::status(app);
     let push = apns_doctor(app);
     let android_push = app.android.doctor_status();
     let relay = app.connector.status();
@@ -344,13 +342,6 @@ fn disk_status(path: &Path) -> Value {
         }
     }
     value
-}
-
-fn contact_pictures_status(enabled: bool, has_key: bool) -> Value {
-    let warning = (enabled && !has_key).then_some(
-        "Contact pictures are enabled but no OpenAI key is configured. Configure one or turn off contact pictures."
-    );
-    json!({"enabled": enabled, "configured": enabled && has_key, "warning": warning})
 }
 
 fn apns_doctor(app: &App) -> Value {

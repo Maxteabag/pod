@@ -1,14 +1,14 @@
 //! Cache the result of a CLI login probe, including a macOS Keychain
 //! sign-in with no credential file. No account details are cached here.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Default)]
 pub(super) struct Cache {
     epoch: AtomicU64,
-    entries: tokio::sync::Mutex<BTreeMap<String, Seen>>,
+    claude: tokio::sync::Mutex<Option<Seen>>,
+    codex: tokio::sync::Mutex<Option<Seen>>,
 }
 
 struct Seen {
@@ -16,7 +16,7 @@ struct Seen {
     epoch: u64,
     program: PathBuf,
     stamp: Option<[u8; 32]>,
-    signed: bool,
+    signed: Result<bool, &'static str>,
 }
 
 impl Cache {
@@ -32,15 +32,19 @@ impl Cache {
         stamp: Option<[u8; 32]>,
         now: i64,
     ) -> Result<bool, &'static str> {
-        let mut entries = self.entries.lock().await;
+        let mut entry = match tool {
+            "claude" => self.claude.lock().await,
+            "codex" => self.codex.lock().await,
+            _ => return Err("unsupported sign-in check"),
+        };
         let epoch = self.epoch.load(Ordering::Acquire);
-        if let Some(seen) = entries.get(tool)
-            && (0..60_000).contains(&(now - seen.at))
+        if let Some(seen) = entry.as_ref()
+            && (0..if seen.signed.is_ok() { 60_000 } else { 15_000 }).contains(&(now - seen.at))
             && seen.epoch == epoch
             && seen.program == program
             && seen.stamp == stamp
         {
-            return Ok(seen.signed);
+            return seen.signed;
         }
         let id = tool.to_owned();
         let cli = program.clone();
@@ -50,21 +54,18 @@ impl Cache {
         .await
         .ok()
         .flatten()
-        .ok_or("sign-in could not be checked")?;
+        .ok_or("sign-in could not be checked");
         if epoch != self.epoch.load(Ordering::Acquire) {
             return Err("sign-in changed while it was checked");
         }
-        entries.insert(
-            tool.to_owned(),
-            Seen {
-                at: now,
-                epoch,
-                program,
-                stamp,
-                signed,
-            },
-        );
-        Ok(signed)
+        *entry = Some(Seen {
+            at: now,
+            epoch,
+            program,
+            stamp,
+            signed,
+        });
+        signed
     }
 }
 
@@ -95,7 +96,11 @@ mod tests {
         reply("unavailable");
         assert!(probe(60_001).await.is_err());
         reply(r#"{"loggedIn":true}"#);
-        assert_eq!(probe(60_002).await, Ok(true));
+        assert!(probe(60_002).await.is_err());
+        assert_eq!(probe(75_001).await, Ok(true));
+        cache.invalidate();
+        std::fs::write(&cli, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        assert_eq!(probe(80_000).await, Err("sign-in could not be checked"));
         std::fs::remove_dir_all(home).unwrap();
     }
 }

@@ -1,5 +1,7 @@
 //! Goal keeper update execution: one goal, one run, one pass over the keepers that are on.
 
+mod readiness;
+
 use super::asked::{
     REFS_OF_MESSAGES, TRIGGERS_SHOWN, asked, asked_again, jobs_not_shown, standing,
     steps_not_shown, utc,
@@ -163,19 +165,7 @@ async fn judged(
 ) -> Result<Answered, Ended> {
     let tool = tool_of_its_own(app, &run.model, &run.tool);
     let (model, effort) = (&run.model, &run.effort);
-    let resolved = janitor_defaults::for_job(
-        app,
-        janitor_defaults::Job::Agent,
-        IDENTITY.tier,
-        tool,
-        model,
-        effort,
-    )
-    .await
-    .map_err(|why| {
-        eprintln!("clarp-host: Goal keeper: {why}");
-        Ended::Failed(Cow::Borrowed("janitor_tool_unavailable"))
-    })?;
+    let resolved = readiness::resolve(app, tool, model, effort).await?;
     let mut tokens = Some(0_u64);
     let mut asking = prompt.clone();
     let mut asked_before = false;
@@ -613,24 +603,7 @@ async fn keep_goals(
         policy: policy.clone(),
     };
     if let Some(why) = readiness_error {
-        let recorded = app
-            .janitors
-            .with(app, |book, world, now_ms| {
-                let result = json!({"summary":why, "item_count":0, "target_count":ready.len()});
-                book.complete_run(
-                    &run.run_id,
-                    "failed",
-                    Some(&result),
-                    &why,
-                    Some(("failed", why.as_str())),
-                    world,
-                    now_ms,
-                )
-            })
-            .await;
-        if !matches!(recorded, Ok(Ok(_))) {
-            eprintln!("clarp-host: could not record Goal keeper readiness failure");
-        }
+        readiness::record_failure(app, &run, ready.len(), why).await;
         return (false, has_open);
     }
     let updates = ready.iter().map(|plan_id| {

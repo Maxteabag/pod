@@ -3,6 +3,7 @@
 
 use super::{JanitorDefaults, Tier, read};
 use crate::edge::App;
+use crate::logins::sign_in::Unavailable;
 use crate::proactive;
 
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ pub(crate) async fn choose<F>(
     ready: impl Fn(String) -> F + Send,
 ) -> Result<JanitorDefaults, String>
 where
-    F: std::future::Future<Output = Result<(), &'static str>> + Send,
+    F: std::future::Future<Output = Result<(), Unavailable>> + Send,
 {
     let mut missing = Vec::new();
     let first = preferred.backend.as_str();
@@ -57,7 +58,9 @@ where
             continue;
         }
         match ready(tool.to_owned()).await {
-            Ok(()) if tool == first => return Ok(preferred.clone()),
+            // An inconclusive check neither justifies moving the input away
+            // from the original tool nor establishes a new destination.
+            Ok(()) | Err(Unavailable::Unknown(_)) if tool == first => return Ok(preferred.clone()),
             Ok(()) => {
                 eprintln!(
                     "clarp-host: {} uses {tool} because {}",
@@ -108,8 +111,40 @@ pub(crate) async fn for_job(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use Unavailable::{NotReady, Unknown};
+
+    #[tokio::test]
+    async fn portable_unknown_login_never_moves_input_between_providers() {
+        let preferred = JanitorDefaults {
+            backend: "claude".into(),
+            model: "mine".into(),
+            ..Default::default()
+        };
+        let unavailable = Unknown("sign-in could not be checked");
+        let found = choose(Job::Reader, preferred.clone(), false, |tool| async move {
+            if tool == "claude" {
+                Err(unavailable)
+            } else {
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(found, preferred);
+        let failure = choose(Job::Reader, preferred, false, |tool| async move {
+            if tool == "claude" {
+                Err(NotReady("needs sign-in"))
+            } else {
+                Err(unavailable)
+            }
+        })
+        .await
+        .unwrap_err();
+        assert!(failure.contains("codex sign-in could not be checked"));
+    }
 
     #[tokio::test]
     async fn portable_reader_can_use_a_signed_in_dedicated_profile() {
@@ -124,7 +159,7 @@ mod tests {
                 if tool == "deepseek" {
                     Ok(())
                 } else {
-                    Err("no profile")
+                    Err(NotReady("no profile"))
                 }
             },
         )
@@ -147,9 +182,9 @@ mod tests {
         };
         let available = |tool: String| {
             std::future::ready(match tool.as_str() {
-                "claude" => Err("needs sign-in"),
+                "claude" => Err(NotReady("needs sign-in")),
                 "opencode" | "grok" => Ok(()),
-                _ => Err("is not installed"),
+                _ => Err(NotReady("is not installed")),
             })
         };
         let found = choose(Job::Reader, first.clone(), false, available)

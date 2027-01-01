@@ -44,76 +44,8 @@ pub fn keeps(app: &App) -> bool {
     app.config.accounts != Accounts::Follow
 }
 
-/// Check the local sign-in for the tool this job needs. No provider usage
-/// request is made. Keep CLI work off the async scheduler.
-pub(crate) async fn ready(app: &App, tool: &str, pinned: bool) -> Result<(), &'static str> {
-    ready_with(&app.sign_ins, app.clock.as_ref(), &app.limits, tool, pinned).await
-}
-
-pub(crate) async fn ready_with(
-    desk: &Desk,
-    clock: &(dyn Clock + Send + Sync),
-    limits: &Arc<crate::quota::Desk>,
-    tool: &str,
-    pinned: bool,
-) -> Result<(), &'static str> {
-    let tool = clarp_backend::canonical_id(tool);
-    if pinned {
-        // A custom provider can work even when its CLI's first-party login
-        // command says signed out. Never redirect a chosen model.
-        return if clarp_backend::program(tool).is_some_and(|p| !super::installed(&p)) {
-            Err("is not installed")
-        } else {
-            Ok(())
-        };
-    }
-    let program = clarp_backend::program(tool).ok_or("is unavailable")?;
-    let path = clarp_child::which(&program).ok_or("is not installed")?;
-    let home = crate::config::home();
-    let signed = match tool {
-        "claude" | "codex" => {
-            let now = clock.now_ms();
-            let stamp = super::files(&home)
-                .get(tool)
-                .and_then(|file| super::digest(file));
-            if let Some(known) = stamp.and_then(|s| limits.login_result(tool, s, now)) {
-                return known.then_some(()).ok_or("needs sign-in");
-            }
-            desk.local.check(tool, path, home, stamp, now).await?
-        }
-        "agy-acp" => desk.agy_status.lock().await.signed_in(clock, &home).await,
-        "grok" => {
-            let mut row = json!({});
-            desk.grok_status.tell(clock, &mut row).await;
-            row["logged_in"] == true
-        }
-        "opencode" | "deepseek" => {
-            let deepseek = tool == "deepseek";
-            tokio::task::spawn_blocking(move || {
-                if let Some(version) = crate::tool_check::version(&path)
-                    && !clarp_kernel::tool_setup::opencode_supported(&version)
-                {
-                    return Err("needs OpenCode 1.x");
-                }
-                if deepseek {
-                    return Ok(super::opencode::deepseek_ready(&home));
-                }
-                let other = clarp_backend::PROGRAMS.iter().any(|(id, _, _)| {
-                    !matches!(*id, "opencode" | "deepseek")
-                        && clarp_backend::program(id)
-                            .is_some_and(|program| super::installed(&program))
-                });
-                // An unsigned OpenCode is suitable for a single-tool installation,
-                // never an implicit destination for another provider's private input.
-                Ok(!other || !super::opencode::signed_provider_ids(&home).is_empty())
-            })
-            .await
-            .map_err(|_| "sign-in could not be checked")??
-        }
-        _ => return Err("has no verifiable sign-in for automatic selection"),
-    };
-    signed.then_some(()).ok_or("needs sign-in")
-}
+mod readiness;
+pub(crate) use readiness::{Unavailable, ready, ready_with};
 
 /// How long a sign-in may run here, in milliseconds: the reference's ten minutes, or what
 /// `CLARP_SIGN_IN_MOST_MS` says (for the Host's tests, which cannot wait ten minutes).

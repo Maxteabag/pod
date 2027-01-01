@@ -121,8 +121,13 @@ impl AgyStatus {
 }
 
 impl AgyCache {
-    pub(super) async fn signed_in(&mut self, clock: &dyn Clock, home: &Path) -> bool {
-        self.read(clock, home).await.state == "valid"
+    pub(super) async fn signed_in(&mut self, clock: &dyn Clock, home: &Path) -> Option<bool> {
+        let status = self.read(clock, home).await;
+        match status.state {
+            "valid" => Some(true),
+            "signed_out" if status.error.is_empty() => Some(false),
+            _ => None,
+        }
     }
 
     async fn read(&mut self, clock: &dyn Clock, home: &Path) -> AgyStatus {
