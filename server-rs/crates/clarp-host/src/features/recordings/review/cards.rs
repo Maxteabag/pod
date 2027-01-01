@@ -295,21 +295,98 @@ pub(super) async fn advance(
         job.announced = true;
         changed_state = true;
     }
-    let orphan=store::access(app,move|app,db|{
-        if load(db,&job.id)?.is_none(){return Ok(true)}
-        if changed_state{
-            save(db,&job)?;
-            // Reconcile once more in case the owner answered while the card was being posted.
-            db.execute("UPDATE recording_reviews SET due=0 WHERE id=? AND EXISTS (
-                SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
-            changed(app,&job);
-        }else{
-            db.execute("UPDATE recording_reviews SET due=? WHERE id=?",params![delay,job.id])?;
+    let orphan = store::access(app, move |app, db| {
+        let kept = keep_progress(db, &mut job, changed_state, delay)?;
+        if kept && changed_state {
+            changed(app, &job);
         }
-        Ok(false)
-    }).await?;
+        Ok(!kept)
+    })
+    .await?;
     if orphan {
         withdraw_orphans(app).await;
     }
     Ok(Some(0))
+}
+
+fn keep_progress(
+    db: &Connection,
+    job: &mut Review,
+    changed_state: bool,
+    delay: Option<i64>,
+) -> Answer<bool> {
+    let Some(current) = load(db, &job.id)? else {
+        return Ok(false);
+    };
+    if changed_state {
+        // The owner can ask for an immediate recheck while the worker is
+        // awaiting the activity note. Its old deadline must not win that race.
+        if job.needs_recheck() {
+            job.status = current.status;
+            job.retry_at_ms = current.retry_at_ms;
+        }
+        save(db, job)?;
+        // Reconcile once more in case the owner answered while the card was being posted.
+        db.execute("UPDATE recording_reviews SET due=0 WHERE id=? AND EXISTS (
+            SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
+    } else {
+        db.execute(
+            "UPDATE recording_reviews SET due=? WHERE id=?",
+            params![delay, job.id],
+        )?;
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn posting_an_activity_note_cannot_postpone_an_owner_retry() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE recording_reviews(id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL)",
+        )
+        .unwrap();
+        let mut before = Review {
+            id: "rec_in_flight".into(),
+            status: "waiting_primary".into(),
+            retry_at_ms: Some(60_000),
+            mended: Some("A provisional note.".into()),
+            backup: Some(backup::Backup {
+                phase: backup::Phase::Waiting,
+                engine: "local".into(),
+                chosen: "chosen".into(),
+                raw: "A provisional note.".into(),
+                local_ranges_ms: vec![],
+                speaker_segments: vec![],
+                timed_segments: vec![],
+                mended: None,
+                requests: vec![],
+            }),
+            ..Review::default()
+        };
+        db.execute(
+            "INSERT INTO recording_reviews VALUES(?,0,?)",
+            params![before.id, json!(before).to_string()],
+        )
+        .unwrap();
+        let mut retry = load(&db, &before.id).unwrap().unwrap();
+        retry.status = "queued".into();
+        retry.retry_at_ms = None;
+        save(&db, &retry).unwrap();
+        // The worker returns from writing its note with the pre-retry snapshot.
+        before.announced = true;
+        assert!(keep_progress(&db, &mut before, true, None).unwrap());
+        let latest = load(&db, &before.id).unwrap().unwrap();
+        assert!(latest.announced);
+        assert_eq!(latest.retry_at_ms, None);
+        assert_eq!(latest.status, "queued");
+        let due: i64 = db
+            .query_row("SELECT due FROM recording_reviews", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(due, 0);
+    }
 }
