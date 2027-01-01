@@ -176,8 +176,8 @@ The answer is 201 with `{"media_id":"med_example","sha256":"...",
 the operator to say, and 1 GiB where they do not (413 `media_too_large`).
 `limits.media_bytes` on the
 [peer card](../../contract/org/SPEC.md#5-shared-artifacts-library) says it too.
-Where the disk of the server would run low, it answers 507 `disk_low`. An
-empty body is refused (400 `empty_media`), and so is a form (415
+Where the disk of the server has no room for it beside the files that are on
+their way, it answers 507 `disk_low`. An empty body is refused (400 `empty_media`), and so is a form (415
 `raw_bytes_required`). Guests cannot upload. The same bytes are stored once, and
 get the same `media_id` whoever sends them with the same type.
 

@@ -204,7 +204,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 
 ### Files
 
-- `POST /v1/media` takes the bytes of a file -> `201 {"media_id","sha256","size_bytes","content_type"}`. It has at most as many as `limits.media_bytes` on the peer card says: 1 GiB, or what the operator chose (`413 media_too_large` with `max_bytes`). `507 disk_low` where the server's disk would run low.
+- `POST /v1/media` takes the bytes of a file -> `201 {"media_id","sha256","size_bytes","content_type"}`. It has at most as many as `limits.media_bytes` on the peer card says: 1 GiB, or what the operator chose (`413 media_too_large` with `max_bytes`). `507 disk_low` where the server's disk has no room for it beside the files that are on their way, and an administrator has to make some.
 - A file that takes long to send comes [in pieces](#files-in-pieces).
 - An artifact has a file in `media_id`, and names others as `/v1/media/<media_id>`, in its text or anywhere in its `payload`. One that its writer may not read is refused, with `404 media_not_found`, and in a payload with `400 media_not_readable`. A text that names such a file opens it to nobody.
 - A file opens to its sender, and to whoever reads an artifact that shows it or did at an earlier revision. It is kept for as long as one does, so that a version from before plays when it is restored. One that no artifact has ever shown is open to every member who has its ID.
@@ -214,9 +214,10 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 
 What has arrived stays, whatever becomes of the connection, and the app goes on from there. A server that has this names `media_uploads` among the capabilities of its peer card.
 
-- `POST /v1/media/uploads` `{"room_id","content_type","bytes","client_upload_id"}` -> `201 {"upload_id","received":0}`. `bytes` is how long the whole file is (`400 empty_media`, `413 media_too_large`). `room_id` is as with `POST /v1/media`, and may be missing. `client_upload_id` has 1 to 128 visible characters (`400 invalid_client_upload_id`) and is new for each file. The same one again answers `200` with that upload and how much of it is there, and for another file `409 client_upload_id_used`.
+- `POST /v1/media/uploads` `{"room_id","content_type","bytes","client_upload_id"}` -> `201 {"upload_id","received":0}`. `bytes` is how long the whole file is (`400 empty_media`, `413 media_too_large`). `room_id` is as with `POST /v1/media`, and may be missing. `client_upload_id` has 1 to 128 visible characters (`400 invalid_client_upload_id`) and is new for each file. The same one again answers `200` with that upload and how much of it is there, and for another file `409 client_upload_id_used`. `507 disk_low` where there is no room for all of it. One that has begun has its room, and the others get what is left.
 - `PUT /v1/media/uploads/:id?from=N` has the bytes of the file from the place `N` on, all that are left or some -> `200 {"upload_id","received"}`. Those that are there already are passed over, so two connections may bring the same ones. `409 wrong_offset` with `received` where something before them is missing, and `400 too_many_bytes` where the file would get longer than announced. Once it is whole, the answer is `201` with `upload_id`, `received` and all that `POST /v1/media` says.
 - `GET /v1/media/uploads/:id` -> `200` with the same. After a connection was lost, an app asks here or with its `client_upload_id` where to go on. Where everything has arrived and there is no `media_id` yet, a `PUT` from the end, without a body, waits for it.
+- After an hour in which nothing came, its room is for others. When it goes on, it has to fit again, and where it does not, the `PUT` or the same `client_upload_id` answers `507 disk_low`. What has arrived stays.
 - It is there for whoever began it, on any of their devices, and for nobody else (`404 upload_not_found`). What a Host began is its own. It goes when nobody has got on with it for seven days.
 
 ### What changes are told

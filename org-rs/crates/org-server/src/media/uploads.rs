@@ -15,6 +15,7 @@ use org_core::{now_ms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::io;
 use std::time::Duration;
 use tokio::task::{spawn_blocking, JoinError};
 
@@ -104,6 +105,17 @@ fn mine(conn: &Connection, who: &Principal, id: &str) -> Result<Upload, ApiError
     Ok(upload)
 }
 
+/// What is said where the disk has no room for the rest of a file.
+fn no_room(err: io::Error) -> ApiError {
+    let err = ApiError::from(err);
+    match err.code.as_str() {
+        "disk_low" => ApiError::disk_low(
+            "the server of the organization does not have enough room for the rest of this file. What has arrived stays, and it can go on later: ask an administrator",
+        ),
+        _ => err,
+    }
+}
+
 /// It is not one that nobody gets on with.
 fn touch(conn: &Connection, id: &str) -> Result<(), ApiError> {
     conn.execute(
@@ -114,6 +126,17 @@ fn touch(conn: &Connection, id: &str) -> Result<(), ApiError> {
 }
 
 impl Upload {
+    /// Makes sure of the room for what has not arrived. One that waited for too long has lost it.
+    fn goes_on(&self, state: &AppState) -> Result<(), ApiError> {
+        match self.media_id {
+            Some(_) => Ok(()),
+            None => {
+                let room = state.media.expect(&self.id, self.size_bytes);
+                room.map_err(no_room)
+            }
+        }
+    }
+
     /// How much of it is there, and the file itself once that is all. `None` where the file has
     /// been deleted since, with what showed it.
     fn said(&self, conn: &Connection, state: &AppState) -> Result<Option<Value>, ApiError> {
@@ -170,13 +193,14 @@ async fn begin(State(state): State<AppState>, session: Session, Json(wish): Json
                 ));
             }
             if let Some(said) = known.said(conn, &state)? {
+                known.goes_on(&state)?;
                 touch(conn, &known.id)?;
                 return Ok((StatusCode::OK, Json(said)));
             }
             conn.execute("DELETE FROM file_uploads WHERE id = ?1", [&known.id])?;
         }
-        state.media.check_disk(wish.bytes)?;
         let id = format!("upl_{}", uuid::Uuid::new_v4().simple());
+        state.media.expect(&id, wish.bytes)?;
         conn.execute(
             "INSERT INTO file_uploads (id, user_id, host_id, client_upload_id, room_id,
                                        content_type, size_bytes, touched_at)
@@ -229,6 +253,7 @@ async fn add(
 ) -> Answer {
     let upload = session.write(&state.db, |conn, who| {
         let upload = mine(conn, &who, &id)?;
+        upload.goes_on(&state)?;
         touch(conn, &id)?;
         Ok(upload)
     })?;
@@ -258,7 +283,8 @@ async fn add(
         let (media, id) = (state.media.clone(), id.clone());
         spawn_blocking(move || media.add(&id, at, &chunk))
             .await
-            .map_err(failed)??;
+            .map_err(failed)?
+            .map_err(no_room)?;
         at = end;
     }
     if upload.media_id.is_none() && state.media.arrived(&id)? == upload.size_bytes {

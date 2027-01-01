@@ -54,12 +54,9 @@ impl ApiError {
         Self::new(StatusCode::GONE, code, message)
     }
 
-    fn disk_low() -> Self {
-        Self::new(
-            StatusCode::INSUFFICIENT_STORAGE,
-            "disk_low",
-            "the disk of the server is nearly full, and nothing was stored",
-        )
+    /// The disk of the server has no room for something.
+    pub fn disk_low(said: &str) -> Self {
+        Self::new(StatusCode::INSUFFICIENT_STORAGE, "disk_low", said)
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
@@ -88,7 +85,9 @@ impl IntoResponse for ApiError {
 impl From<rusqlite::Error> for ApiError {
     fn from(err: rusqlite::Error) -> Self {
         match err.sqlite_error_code() {
-            Some(rusqlite::ErrorCode::DiskFull) => Self::disk_low(),
+            Some(rusqlite::ErrorCode::DiskFull) => Self::disk_low(
+                "the server of the organization has run out of room, and nothing was stored: ask an administrator",
+            ),
             _ => Self::internal(format!("database error: {err}")),
         }
     }
@@ -103,7 +102,9 @@ impl From<serde_json::Error> for ApiError {
 impl From<std::io::Error> for ApiError {
     fn from(err: std::io::Error) -> Self {
         match err.kind() {
-            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::disk_low(),
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::disk_low(
+                "the server of the organization does not have enough room for this file, and nothing of it was stored: ask an administrator",
+            ),
             _ => Self::internal(format!("io error: {err}")),
         }
     }

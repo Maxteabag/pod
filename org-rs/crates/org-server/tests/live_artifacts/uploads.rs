@@ -3,6 +3,7 @@ use super::*;
 use std::time::Duration;
 
 const UPLOADS: &str = "/v1/media/uploads";
+const HOUR: Duration = Duration::from_secs(3600);
 
 /// A file with other bytes at every place, so that a piece in the wrong one shows.
 fn film(length: u32) -> Vec<u8> {
@@ -20,6 +21,24 @@ fn wish(name: &str, length: usize) -> Value {
 }
 
 impl Org {
+    /// Asks whether a file of this length may come.
+    async fn wants(&self, who: &Person, name: &str, length: usize) -> Reply {
+        let head = request("POST", UPLOADS, who);
+        self.ask(with_json(head, wish(name, length).to_string()))
+            .await
+    }
+
+    /// Three quarters of what the disk has room for now. One such file fits, and two do not.
+    async fn large(&self, who: &Person) -> usize {
+        let mut most = 1 << 60;
+        while self.wants(who, "probe", most).await.status == 507 {
+            most = most / 8 * 7;
+        }
+        // Nobody gets on with this one.
+        tokio::time::advance(HOUR).await;
+        most / 4 * 3
+    }
+
     async fn begin(&self, who: &Person, name: &str, length: usize) -> Value {
         self.call("POST", UPLOADS, who, wish(name, length), 201)
             .await
@@ -128,6 +147,54 @@ async fn two_connections_at_once_make_one_file() {
     assert_eq!((one.status, two.status, &two.json()), (201, 201, &answer));
     assert_eq!(answer["sha256"], sha256_hex(&film));
     assert_eq!((disk.files().len(), org.count("media_blobs")), (1, 1));
+}
+
+/// Otherwise several would begin that do not all fit, and none of them would get to its end.
+#[tokio::test(start_paused = true)]
+async fn an_upload_has_its_room_until_nothing_has_come_for_an_hour() {
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = u64::MAX);
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let length = org.large(&alice).await;
+    let hers = org.begin(&alice, "film", length).await;
+    for _ in 0..3 {
+        tokio::time::advance(HOUR / 2).await;
+        org.piece(&alice, &hers, 0, torn(b"half")).await;
+        let his = org.wants(&bob, "film", length).await;
+        his.refused(507, "disk_low");
+    }
+    org.uploaded(&bob, "a small one").await;
+
+    tokio::time::advance(HOUR).await;
+    org.begin(&bob, "film", length).await;
+    // Hers has to fit again when it goes on. Nothing of it is lost when it does not.
+    let unread = stream::once(async { panic!("it was read") });
+    let unread = unread.map(|()| Ok::<Bytes, Infallible>(Bytes::new()));
+    let rest = org.piece(&alice, &hers, 4, Body::from_stream(unread)).await;
+    rest.refused(507, "disk_low");
+    let again = org.wants(&alice, "film", length).await;
+    again.refused(507, "disk_low");
+    tokio::time::advance(HOUR).await;
+    let again = org.wants(&alice, "film", length).await;
+    assert_eq!((again.status, &again.json()["received"]), (200, &json!(4)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_comes_at_once_has_its_room_while_it_comes() {
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = u64::MAX);
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let length = org.large(&alice).await;
+    let begun = stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"half"))]);
+    let hanging = Body::from_stream(begun.chain(stream::pending()));
+    let head = request("POST", MEDIA, &alice).header("content-length", length);
+    let mut coming = Box::pin(org.ask(head.body(hanging).unwrap()));
+    let soon = tokio::time::timeout(Duration::from_secs(1), &mut coming);
+    assert!(soon.await.is_err(), "it has not come to its end");
+    let his = org.wants(&bob, "film", length).await;
+    his.refused(507, "disk_low");
+    drop(coming);
+    org.begin(&bob, "film", length).await;
 }
 
 #[tokio::test]

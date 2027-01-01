@@ -206,9 +206,10 @@ impl AppState {
             Ok((org_id, org_name, plain_bootstrap))
         })?;
 
+        let max_file_bytes = media::largest_file(std::env::var("POD_ORG_MAX_FILE_MIB").ok())?;
         let media = match data_dir {
-            Some(dir) => media::MediaStore::open(dir)?,
-            None => media::MediaStore::temporary(),
+            Some(dir) => media::MediaStore::open(dir, max_file_bytes)?,
+            None => media::MediaStore::temporary(max_file_bytes),
         };
         let http_client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
@@ -234,7 +235,7 @@ impl AppState {
             org_events: Arc::default(),
             passing: tokio::sync::broadcast::Sender::new(256),
             media: Arc::new(media),
-            max_file_bytes: media::largest_file(std::env::var("POD_ORG_MAX_FILE_MIB").ok())?,
+            max_file_bytes,
             allow_loopback_outbound: false,
         };
 

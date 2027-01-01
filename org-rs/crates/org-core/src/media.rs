@@ -1,23 +1,22 @@
 //! The files of an organization. Each is kept once, under the SHA-256 of its bytes, in a directory
 //! that only the server opens. A name is made of the hash the server computed, never of anything
 //! that a client sent.
+mod disk;
+
 use crate::crypto::hex_encode;
 use crate::ApiError;
+use disk::Disk;
 use ring::digest::{Context, SHA256};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
 const MIB: u64 = 1024 * 1024;
-/// What stays free on the disk for everything else, the database first of all. On a small disk it
-/// is a twentieth of it.
-const STAYS_FREE: u64 = 1024 * MIB;
-
 /// How much of an upload is in the memory on its way to the disk. There may be many at once.
 const ON_ITS_WAY: usize = 64 * 1024;
 const PART: &str = "part";
@@ -38,45 +37,36 @@ pub fn largest_file(said: Option<String>) -> Result<u64, ApiError> {
         .ok_or_else(|| ApiError::internal("POD_ORG_MAX_FILE_MIB is a number of MiB, such as 1024"))
 }
 
-/// Fails where so much more would leave the disk too little for everything else.
-fn check_disk(dir: &Path, more: u64) -> io::Result<()> {
-    let disk = rustix::fs::statvfs(dir)?;
-    let free = disk.f_bavail.saturating_mul(disk.f_frsize);
-    let all = disk.f_blocks.saturating_mul(disk.f_frsize);
-    if more > free.saturating_sub(STAYS_FREE.min(all / 20)) {
-        return Err(ErrorKind::StorageFull.into());
-    }
-    Ok(())
-}
-
 /// What has arrived of a file, as far as this server has seen it: the hash and the length.
 type Seen = (Context, u64);
 
 pub struct MediaStore {
     root: PathBuf,
     temporary: bool,
+    disk: Arc<Disk>,
     /// Of the files that come in pieces. To read a large one again takes a small machine minutes.
     seen: Mutex<HashMap<String, Seen>>,
 }
 
 impl MediaStore {
-    /// The files that belong to the database in this directory.
-    pub(crate) fn open(data_dir: &Path) -> io::Result<Self> {
+    /// The files that belong to the database in this directory, and have so many bytes at most.
+    pub(crate) fn open(data_dir: &Path, largest: u64) -> io::Result<Self> {
         let root = data_dir.join("media");
         clear_abandoned(&root)?;
-        Ok(Self {
-            root,
-            temporary: false,
-            seen: Mutex::default(),
-        })
+        Ok(Self::at(root, false, largest))
     }
 
     /// For a database in memory: gone when that is.
-    pub(crate) fn temporary() -> Self {
+    pub(crate) fn temporary(largest: u64) -> Self {
         let name = format!("pod-org-media-{}", uuid::Uuid::new_v4().simple());
+        Self::at(std::env::temp_dir().join(name), true, largest)
+    }
+
+    fn at(root: PathBuf, temporary: bool, largest: u64) -> Self {
         Self {
-            root: std::env::temp_dir().join(name),
-            temporary: true,
+            disk: Arc::new(Disk::new(root.clone(), largest)),
+            root,
+            temporary,
             seen: Mutex::default(),
         }
     }
@@ -91,13 +81,16 @@ impl MediaStore {
     /// background, it could come after the upload was given up, and stay.
     pub fn receive(&self, length: Option<u64>) -> io::Result<Upload> {
         private_dir(&self.root)?;
-        check_disk(&self.root, length.unwrap_or_default())?;
         let name = uuid::Uuid::new_v4().simple().to_string();
-        let part = Part(self.root.join(name).with_extension(PART));
-        let mut file = File::from_std(private_file().create_new(true).open(&part.0)?);
+        self.disk.promise(&name, length.unwrap_or_default(), 0)?;
+        let part = Part {
+            path: self.root.join(&name).with_extension(PART),
+            name,
+            disk: self.disk.clone(),
+        };
+        let mut file = File::from_std(private_file().create_new(true).open(&part.path)?);
         file.set_max_buf_size(ON_ITS_WAY);
         Ok(Upload {
-            dir: self.root.clone(),
             part,
             file,
             hash: Context::new(&SHA256),
@@ -127,10 +120,11 @@ impl MediaStore {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Fails where the disk has no room for so much more.
-    pub fn check_disk(&self, more: u64) -> io::Result<()> {
+    /// Fails where the disk has no room for the rest of a file that comes in pieces. It has that
+    /// room from now on, for as long as something comes of it within every hour.
+    pub fn expect(&self, id: &str, bytes: u64) -> io::Result<()> {
         private_dir(&self.root)?;
-        check_disk(&self.root, more)
+        self.disk.promise(id, bytes, self.arrived(id)?)
     }
 
     /// How much is there of a file that comes in pieces.
@@ -145,7 +139,6 @@ impl MediaStore {
     /// bring the same ones at once, so each looks at what is there while no other adds anything.
     /// What is there is never written again: the file may have got its name by then, and be shown.
     pub fn add(&self, id: &str, from: u64, bytes: &[u8]) -> io::Result<()> {
-        self.check_disk(bytes.len() as u64)?;
         let mut options = private_file();
         let mut file = match options.append(true).create(from == 0).open(self.pieces(id)) {
             // What comes before them is not there.
@@ -161,6 +154,7 @@ impl MediaStore {
         let Some(new) = known.and_then(|known| bytes.get(known..)) else {
             return Ok(());
         };
+        self.disk.take(id, there, new.len() as u64)?;
         file.write_all(new)?;
         let mut seen = self.seen();
         let (hash, length) = seen
@@ -199,6 +193,7 @@ impl MediaStore {
     /// Takes away what came of a file of which no more is wanted.
     pub fn give_up(&self, id: &str) -> io::Result<()> {
         self.seen().remove(id);
+        self.disk.release(id);
         delete(&self.pieces(id))
     }
 
@@ -229,17 +224,22 @@ impl Drop for MediaStore {
     }
 }
 
-/// The name of a file on its way in. The file goes with it, unless it got its own name before.
-struct Part(PathBuf);
+/// A file on its way in. It goes with this, unless it got its own name before, and its room on the
+/// disk is for others then.
+struct Part {
+    path: PathBuf,
+    name: String,
+    disk: Arc<Disk>,
+}
 
 impl Drop for Part {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = fs::remove_file(&self.path);
+        self.disk.release(&self.name);
     }
 }
 
 pub struct Upload {
-    dir: PathBuf,
     part: Part,
     file: File,
     hash: Context,
@@ -267,10 +267,10 @@ impl Received {
 
 impl Upload {
     pub async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        // It may have said nothing of its length, and others come in beside it.
-        check_disk(&self.dir, bytes.len() as u64)?;
+        let (part, more) = (&self.part, bytes.len() as u64);
+        part.disk.take(&part.name, self.size_bytes, more)?;
         self.hash.update(bytes);
-        self.size_bytes += bytes.len() as u64;
+        self.size_bytes += more;
         self.file.write_all(bytes).await
     }
 
@@ -279,7 +279,7 @@ impl Upload {
         self.file.flush().await?;
         self.file.sync_all().await?;
         Ok(Received {
-            path: self.part.0.clone(),
+            path: self.part.path.clone(),
             _part: Some(self.part),
             _pieces: None,
             sha256: hex_encode(self.hash.finish().as_ref()),
