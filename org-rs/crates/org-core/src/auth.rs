@@ -502,26 +502,24 @@ pub fn issue_device_tokens(
     user_id: &str,
     device_id: &str,
 ) -> Result<(String, String), ApiError> {
+    issue_tokens(conn, user_id, device_id, None)
+}
+
+/// `follows` is the refresh token that they are given for.
+pub(crate) fn issue_tokens(
+    conn: &Connection,
+    user_id: &str,
+    device_id: &str,
+    follows: Option<&str>,
+) -> Result<(String, String), ApiError> {
+    let now = now_ms();
     let tokens = (
         format!("pod_at_{}", random_token_hex(24)),
         format!("pod_rt_{}", random_token_hex(32)),
     );
-    store_device_tokens(conn, &tokens, user_id, device_id, None)?;
-    Ok(tokens)
-}
-
-/// `follows` is the refresh token that they were given for.
-pub(crate) fn store_device_tokens(
-    conn: &Connection,
-    (access_token, refresh_token): &(String, String),
-    user_id: &str,
-    device_id: &str,
-    follows: Option<&str>,
-) -> Result<(), ApiError> {
-    let now = now_ms();
     for (token, kind, ttl) in [
-        (access_token, "access", ACCESS_TOKEN_TTL_MS),
-        (refresh_token, "refresh", REFRESH_TOKEN_TTL_MS),
+        (&tokens.0, "access", ACCESS_TOKEN_TTL_MS),
+        (&tokens.1, "refresh", REFRESH_TOKEN_TTL_MS),
     ] {
         conn.execute(
             "INSERT INTO tokens (token_hash, kind, user_id, device_id, expires_at, created_at, follows)
@@ -537,7 +535,7 @@ pub(crate) fn store_device_tokens(
             ],
         )?;
     }
-    Ok(())
+    Ok(tokens)
 }
 
 pub fn create_test_user_and_token(
