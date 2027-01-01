@@ -28,8 +28,10 @@
       "profile_revision": 1,
       "device_id": null,
       "host_id": "hst_alice",
+      "for_owner": true,
       "settings": {
-        "new_devices": "ask"
+        "new_devices": "ask",
+        "agents_read_chats": "invited"
       }
     }
   }

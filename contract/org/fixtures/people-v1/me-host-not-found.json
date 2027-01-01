@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/hosts/hst_unknown",
+    "body": {
+      "for_owner": false
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "host_not_found",
+      "message": "you have no such Host"
+    }
+  }
+}

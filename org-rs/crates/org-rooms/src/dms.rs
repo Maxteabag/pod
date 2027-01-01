@@ -9,8 +9,8 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
-use org_core::rooms::{self, last_seq, person_in, room_access, Kind, Since};
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal, Role};
+use org_core::rooms::{self, last_seq, person_in, room_access, Kind, RoomAccess, Since};
+use org_core::{now_ms, record_audit, settings, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
@@ -261,12 +261,13 @@ fn shown_in_list(message: &RoomMessage) -> Value {
     })
 }
 
-/// What the server has to say in the room about the other person.
+/// What the server has to say in the room: about the other person, and whose agents all read it.
 fn notices(
     conn: &Connection,
     room_id: &str,
     reader: &str,
     since: Since,
+    open: &[(String, i64)],
 ) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT type, user_id, ts_ms FROM dm_notices
@@ -279,7 +280,32 @@ fn notices(
             "ts_ms": row.get::<_, i64>(2)?,
         }))
     })?;
-    Ok(notices.collect::<Result<_, _>>()?)
+    let mut notices = notices.collect::<Result<Vec<_>, _>>()?;
+    // This holds now, also for whoever sees only what came after it was decided.
+    notices.extend(open.iter().map(|(user_id, decided_at)| {
+        let at = (*decided_at).max(since.ms);
+        json!({"type": "agents_read", "user_id": user_id, "ts_ms": at})
+    }));
+    notices.sort_by_key(|notice| notice["ts_ms"].as_i64());
+    Ok(notices)
+}
+
+/// The direct messages of this member, each with the other person in it and whether that one knows
+/// of it: that there is a room which nobody has written in yet is not for them to know.
+fn with_others(conn: &Connection, user_id: &str) -> Result<Vec<(String, String, bool)>, ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT room_id, CASE ?1 WHEN user_a THEN user_b ELSE user_a END FROM dm_pairs
+         WHERE ?1 IN (user_a, user_b)",
+    )?;
+    let pairs = stmt.query_map([user_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let pairs = pairs.collect::<Result<Vec<(String, String)>, _>>()?;
+    let mut found = Vec::new();
+    for (room_id, peer) in pairs {
+        let opened = Prefs::load(conn, &room_id, &peer)?.opened_at.is_some();
+        let known = opened || latest(conn, &room_id, Since::START)?.is_some();
+        found.push((room_id, peer, known));
+    }
+    Ok(found)
 }
 
 /// Somebody goes on as this member on a device that none of theirs vouched for. Those they talk to
@@ -289,23 +315,25 @@ pub fn tell_of_new_device(
     org_id: &str,
     who: &Principal,
 ) -> Result<(), ApiError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT room_id, CASE ?1 WHEN user_a THEN user_b ELSE user_a END FROM dm_pairs
-         WHERE ?1 IN (user_a, user_b)",
-    )?;
-    let pairs = stmt.query_map([&who.user_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let pairs = pairs.collect::<Result<Vec<(String, String)>, _>>()?;
     let now = now_ms();
-    for (room_id, peer) in pairs {
+    for (room_id, peer, known) in with_others(conn, &who.user_id)? {
         conn.execute(
             "INSERT INTO dm_notices (room_id, user_id, type, ts_ms) VALUES (?1, ?2, 'new_device', ?3)",
             params![room_id, who.user_id, now],
         )?;
-        let opened = Prefs::load(conn, &room_id, &peer)?.opened_at.is_some();
-        // That there is a room which nobody has written in yet is not for the other one to know.
-        if opened || latest(conn, &room_id, Since::START)?.is_some() {
+        if known {
             record_dm_updated(conn, org_id, &room_id, "device", Some(&peer))?;
         }
+    }
+    Ok(())
+}
+
+/// All agents of this member read their direct messages from now on, or only those let in do. Both
+/// people of each are told.
+pub fn tell_of_agents(conn: &Connection, org_id: &str, user_id: &str) -> Result<(), ApiError> {
+    for (room_id, _, known) in with_others(conn, user_id)? {
+        let audience = (!known).then_some(user_id);
+        record_dm_updated(conn, org_id, &room_id, "agents", audience)?;
     }
     Ok(())
 }
@@ -330,6 +358,7 @@ fn described(
     let called_at = org_calls::last_at(conn, who, room_id, access.since)?;
     let happened = last.as_ref().map(|message| message.ts_ms).max(called_at);
     let last_activity = happened.or(prefs.opened_at).unwrap_or(created_at);
+    let open = settings::open_to_agents(conn, room_id)?;
     let read = prefs.last_read_seq;
     Ok(json!({
         "room_id": room_id,
@@ -344,9 +373,10 @@ fn described(
         "max_hops": access.max_hops,
         "settings": person.then(|| prefs.settings()),
         "agents": seats::shown_to(conn, room_id, who)?,
+        "agents_of": open.iter().map(|(user_id, _)| user_id).collect::<Vec<_>>(),
         "active_call": org_calls::active(conn, state, who, room_id, access.since)?,
         "notices": if person {
-            notices(conn, room_id, &who.user_id, access.since)?
+            notices(conn, room_id, &who.user_id, access.since, &open)?
         } else {
             Vec::new()
         },
@@ -355,15 +385,17 @@ fn described(
 }
 
 /// Whether the caller's list has the room: once somebody wrote in it or called the other, or where
-/// they opened it themselves. That somebody else opened it is not for them to know. A device that
-/// began anew lists what happened since.
+/// they opened it themselves. That somebody else opened it is not for them to know, nor for a Host
+/// that reads all of theirs. A device that began anew lists what happened since.
 pub(crate) fn is_shown(
     conn: &Connection,
     who: &Principal,
     room_id: &str,
-    since: Since,
+    access: &RoomAccess,
 ) -> Result<bool, ApiError> {
-    if who.host_id.is_some()
+    let since = access.since;
+    let sits = who.host_id.is_some() && access.may_write;
+    if sits
         || latest(conn, room_id, since)?.is_some()
         || org_calls::last_at(conn, who, room_id, since)?.is_some()
     {
@@ -374,7 +406,10 @@ pub(crate) fn is_shown(
 }
 
 /// The rooms of the caller with one other person that they may read now.
-pub(crate) fn own(conn: &Connection, who: &Principal) -> Result<Vec<(String, Since)>, ApiError> {
+pub(crate) fn own(
+    conn: &Connection,
+    who: &Principal,
+) -> Result<Vec<(String, RoomAccess)>, ApiError> {
     let mut stmt =
         conn.prepare_cached("SELECT room_id FROM dm_pairs WHERE ?1 IN (user_a, user_b)")?;
     let ids = stmt.query_map([&who.user_id], |row| row.get(0))?;
@@ -382,7 +417,7 @@ pub(crate) fn own(conn: &Connection, who: &Principal) -> Result<Vec<(String, Sin
     let mut own = Vec::new();
     for id in ids {
         if let Some(access) = rooms::entered(conn, who, &id)? {
-            own.push((id, access.since));
+            own.push((id, access));
         }
     }
     Ok(own)
@@ -397,8 +432,8 @@ async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Va
             Session::require_person(who)?
         };
         let mut dms = Vec::new();
-        for (room_id, since) in own(conn, &who)? {
-            if is_shown(conn, &who, &room_id, since)? {
+        for (room_id, access) in own(conn, &who)? {
+            if is_shown(conn, &who, &room_id, &access)? {
                 dms.push(described(conn, &state, &who, &room_id)?);
             }
         }

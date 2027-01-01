@@ -4,7 +4,7 @@ use axum::routing::patch;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::settings::{self, Setting, NEW_DEVICES};
+use org_core::settings::{self, Setting, AGENTS_READ_CHATS, NEW_DEVICES};
 use org_core::{devices, record_audit, ApiError, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,11 +18,15 @@ pub(super) fn router() -> Router<AppState> {
 #[serde(deny_unknown_fields)]
 struct SettingsPatch {
     new_devices: Option<String>,
+    agents_read_chats: Option<String>,
 }
 
 impl SettingsPatch {
     fn named(&self) -> Result<Vec<(&'static Setting, &str)>, ApiError> {
-        let all = [(&NEW_DEVICES, &self.new_devices)];
+        let all = [
+            (&NEW_DEVICES, &self.new_devices),
+            (&AGENTS_READ_CHATS, &self.agents_read_chats),
+        ];
         let named = all.into_iter();
         let named = named.filter_map(|(setting, word)| Some((setting, word.as_deref()?)));
         let named: Vec<_> = named.collect();
@@ -55,6 +59,9 @@ async fn change(
         // Those that wait at this moment are new devices too.
         if let Some(from) = settings::new_device_reads_from(conn, &person.user_id)? {
             devices::let_in_waiting(conn, &person.user_id, from)?;
+        }
+        if changed.contains(&AGENTS_READ_CHATS.name()) {
+            org_rooms::tell_of_agents(conn, &state.org_id, &person.user_id)?;
         }
         if !changed.is_empty() {
             record_me_updated(conn, &state.org_id, &person.user_id, "settings")?;

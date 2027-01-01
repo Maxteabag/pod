@@ -151,12 +151,10 @@ impl Scene {
     }
 }
 
-#[tokio::test]
-async fn nobody_else_gets_in_by_any_door() {
-    let scene = Scene::new().await;
-    for caller in scene.others().await {
+async fn nobody_of_these_gets_in(scene: &Scene, others: Vec<Caller>) {
+    for caller in others {
         let before = scene.org.rows();
-        for door in doors(&scene, &caller.host) {
+        for door in doors(scene, &caller.host) {
             // Its owner is one of the two, so it may ask to be let in. That opens nothing.
             if !(caller.may_ask && door.route.ends_with("/agents/request")) {
                 scene.finds_closed(&caller, &door).await;
@@ -165,6 +163,33 @@ async fn nobody_else_gets_in_by_any_door() {
         scene.finds_nothing(&caller).await;
         assert!(scene.org.rows() == before, "{} left a trace", caller.name);
     }
+}
+
+#[tokio::test]
+async fn nobody_else_gets_in_by_any_door() {
+    let scene = Scene::new().await;
+    nobody_of_these_gets_in(&scene, scene.others().await).await;
+}
+
+/// What the two open to all of their own agents, they open to nobody else.
+#[tokio::test]
+async fn nobody_else_gets_in_where_all_agents_of_the_two_may() {
+    let scene = Scene::new().await;
+    for who in [&scene.alice, &scene.bob] {
+        let all = json!({"agents_read_chats":"all"});
+        let decided = scene.org.ask("PATCH", "/v1/me/settings", who).json(all);
+        decided.await.is(200);
+    }
+    let mut others = scene.others().await;
+    // Of their own Hosts each may read now, also one whose agent was sent away before.
+    others.retain(|caller| !caller.may_ask);
+    // Whoever signed in with her name approves Hosts in her name too.
+    let code = "device_not_approved";
+    let new = others.iter().find(|caller| caller.code == code).unwrap();
+    let strange = scene.org.host(&new.who).await;
+    let strange = Caller::machine("a Host that alice did not allow", &strange, true);
+    others.push(strange);
+    nobody_of_these_gets_in(&scene, others).await;
 }
 
 #[tokio::test]

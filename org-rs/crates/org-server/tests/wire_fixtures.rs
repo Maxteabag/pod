@@ -37,6 +37,7 @@ async fn the_examples_of_people_and_direct_messages() {
     wire.anew();
     dms::two_people_talk(&mut wire).await;
     dms::nobody_else_does(&mut wire).await;
+    dms::all_her_agents_read(&mut wire).await;
     dms::a_phone_is_lost(&mut wire).await;
     wire.anew();
     dms::two_people_talk(&mut wire).await;

@@ -133,6 +133,31 @@ pub async fn nobody_else_does(wire: &mut Wire) {
     .await;
 }
 
+/// alice opens her chats to all of her agents, and thinks better of it.
+pub async fn all_her_agents_read(wire: &mut Wire) {
+    let bob = wire.person("bob").clone();
+    let (room, seat) = (wire.real("room_alice_bob"), wire.real("seat_asked"));
+    let seat = format!("/v1/rooms/{room}/agents/{seat}");
+    wire.org.ask("DELETE", &seat, &bob).send("").await.is(200);
+    all(
+        wire,
+        &[
+            "me-settings-agents",
+            "dms-list-agents-read",
+            "artifact-seat-required",
+            "me-hosts",
+            "me-host-patch",
+            "me-host-not-found",
+        ],
+    )
+    .await;
+    wire.heard("event-me-updated-hosts").await;
+    let alice = wire.person("alice").clone();
+    let invited = json!({"agents_read_chats":"invited"});
+    let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
+    ask.json(invited).await.is(200);
+}
+
 /// The Host of alice was signed in on that phone, so its agent goes with it. The next device of
 /// hers begins anew, and bob is told so.
 pub async fn a_phone_is_lost(wire: &mut Wire) {

@@ -8,7 +8,7 @@ use org_core::auth::Session;
 use org_core::events::record_dm_updated;
 use org_core::people::agent_name;
 use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
+use org_core::{hosts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -138,23 +138,10 @@ fn host_not_found() -> ApiError {
     ApiError::not_found("host_not_found", "you have no such Host")
 }
 
-/// Whether this Host is the member's own and signed in. That of a group is not: others run it too.
-fn is_own_host(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
-    let own = conn
-        .prepare_cached(
-            "SELECT 1 FROM tokens WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2
-             AND revoked = 0 AND expires_at > ?3 AND NOT EXISTS
-                 (SELECT 1 FROM managed_hosts m WHERE m.id = ?1
-                  AND (m.disabled != 0 OR m.user_id IS NOT ?2))",
-        )?
-        .exists(params![host_id, user_id, now_ms()])?;
-    Ok(own)
-}
-
 /// Refuses whoever is not a Host that its member runs for themselves.
 pub(crate) fn own_host(conn: &Connection, who: &Principal) -> Result<String, ApiError> {
     if let Some(host) = who.host_id.as_ref().filter(|_| !who.is_runner) {
-        if is_own_host(conn, &who.user_id, host)? {
+        if hosts::is_own(conn, &who.user_id, host)? {
             return Ok(host.clone());
         }
     }
@@ -360,7 +347,7 @@ async fn invite(
         let agent = agent_name(&req.agent_name)?;
         let says = History::named(req.history.as_deref())?;
         rooms::require_open(conn, &room_id, &who.user_id)?;
-        if !is_own_host(conn, &who.user_id, &req.host_id)? {
+        if !hosts::is_own(conn, &who.user_id, &req.host_id)? {
             return Err(host_not_found());
         }
         let current = Seat::current(conn, &room_id, &req.host_id, &agent)?;
@@ -512,7 +499,7 @@ async fn answer(
             let history = History::chosen(says, Some(&seat))?;
             let start = Start::of(conn, &room_id, &room, history)?;
             rooms::require_open(conn, &room_id, &who.user_id)?;
-            if !is_own_host(conn, &who.user_id, &seat.host_id)? {
+            if !hosts::is_own(conn, &who.user_id, &seat.host_id)? {
                 return Err(host_not_found());
             }
             activate(conn, &seat.id, &start)?;

@@ -38,6 +38,7 @@
             "transcribe": "always"
           },
           "agents": [],
+          "agents_of": [],
           "active_call": null,
           "notices": [
             {

@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/hosts/hst_alice",
+    "body": {
+      "for_owner": false
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "host": {
+        "host_id": "hst_alice",
+        "name": "host-example",
+        "managed": false,
+        "for_owner": false
+      }
+    }
+  }
+}

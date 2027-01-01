@@ -4,6 +4,8 @@
 use org::*;
 use serde_json::{json, Value};
 
+#[path = "dms/all_agents.rs"]
+mod all_agents;
 #[path = "dms/files.rs"]
 mod files;
 #[path = "dms/messages.rs"]

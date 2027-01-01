@@ -318,7 +318,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Profiles
 
-- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id`, `host_id` and `settings`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `settings` is [what the member decided](#settings) for themselves, and `null` for a runner. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
+- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id`, `host_id`, `for_owner` and `settings`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `for_owner` tells a Host whether it [works for its owner](#hosts) in person, and is `null` for anybody else. `settings` is [what the member decided](#settings) for themselves, and `null` for a runner. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
 - `PATCH /v1/me` -> `{"display_name":"...","bio":"..."}`, either or both, with `If-Match`. `200` is the profile with its new `ETag`. `428 revision_required` without the header, `412 stale_revision` with the current `profile_revision` where it was changed meanwhile, `400 invalid_revision`, `invalid_display_name`, `invalid_bio` or `empty_patch`.
 - `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
 - `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.
@@ -354,10 +354,17 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `PATCH /v1/me/settings` takes any of them and answers `{"settings":{...}}` with all. What is left out stays as it is. Only an app that may read the member's direct messages changes them (`403 person_required`, `app_update_required`, `device_not_approved`). `400 invalid_settings`, `empty_patch`.
 - Their Hosts read them in `GET /v1/me`, and so know beforehand what an agent may do. Where one is missing the server is older and does not have it.
 - `new_devices` is `ask`, as it is for everybody at the start, or `open`. With `open`, a device that signs in anew reads at once what the app reads on which the member decided it, and so do their apps that wait at that moment. Nobody is told of a `new_device`. An app says beside it that whoever can sign in as the member then reads their messages, also somebody with a code from an administrator.
+- `agents_read_chats` is `invited`, as it is for everybody at the start, or `all`. With `all`, each Host that [works for the member](#hosts) reads all of their direct messages without a [seat](#agents): what was said, files, artifacts with their versions and transcripts, and it lists them and hears of them as the member does. It reads as far back as the app on which the member decided it. Which of its agents gets to see what is for the Host to say. To add anything, an agent is let in as before. The conversation tells both people: `agents_of` has the member, and `notices` a line.
+
+### Hosts
+
+- `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
+- One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
+- `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out. `hosts`: a Host came, or works for them now, or does not any more.
 
 ## Direct messages
 
@@ -369,8 +376,8 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 
 - `POST /v1/dms` `{"user_id":"..."}` -> the direct message with this member, `201` if it was made just now and `200` if it was there. Two who ask at once get the same room. `400 invalid_peer` for oneself, `404 member_not_found` for nobody and for a former member, `403 guest_forbidden` where one of the two is a guest.
 - `GET /v1/dms` -> `{"dms":[...]}`: the caller's own, the latest activity first. One that only the other person has opened is listed once there is a message or a call in it.
-- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
-- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation.
+- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `agents_of` (those of the two whose agents [may all read it](#settings)), `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
+- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation. `{"type":"agents_read","user_id","ts_ms"}` is there for each of the two who opened their chats to all of their agents, for as long as it is so.
 - `POST /v1/rooms` with `"kind":"dm"` opens the same room, for older clients. `400 dm_needs_two_people`, `dm_group_forbidden` or `dm_guest_forbidden`.
 - When one of the two leaves the organization the other one keeps what is there. `writable` is `false`, and to add anything is `409 peer_inactive`. Whoever comes back is in the same room again.
 - An invitation cannot name a direct message among its `room_ids` (`400 dm_invite_forbidden`), and an older one that does lets nobody in.
@@ -381,6 +388,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 | --- | --- |
 | Each of the two, in an app that may read their direct messages | Read, write, stop, resume, call. With a later `private_from_ms` they see what came since |
 | A Host with an agent that one of them let in | Read from the start of that agent's seat, write as that agent, stop |
+| A Host that works in person for one of the two who [opened their chats to all of their agents](#settings) | Read. To add anything is `403 agent_seat_required` |
 | Anybody else: owners and administrators of the organization, its groups, guests, runners, other Hosts, even of the two | Nothing. `403 room_forbidden` |
 
 - `404 room_not_found` is the answer for an ID that does not exist.

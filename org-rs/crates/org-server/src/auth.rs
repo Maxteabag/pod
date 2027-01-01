@@ -6,11 +6,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::events::record_me_updated;
 use org_core::renewal::{self, Renewal};
 use org_core::{
-    constant_time_eq, devices, get_meta_conn, now_ms, people, random_token_hex, random_user_code,
-    record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role,
-    SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
+    constant_time_eq, devices, get_meta_conn, hosts, now_ms, people, random_token_hex,
+    random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind,
+    NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -394,15 +395,16 @@ async fn device_approve(
         }
         forget_expired_device_codes(conn, now_ms())?;
 
-        let row: Option<(String, String, i64)> = conn
+        let row: Option<(String, String, i64, String)> = conn
             .query_row(
-                "SELECT device_code, status, expires_at FROM device_auth_sessions WHERE user_code = ?1",
+                "SELECT device_code, status, expires_at, host_name FROM device_auth_sessions
+                 WHERE user_code = ?1",
                 params![normalized_code],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| r.try_into(),
             )
             .optional()?;
 
-        let Some((device_code, status, expires_at)) = row else {
+        let Some((device_code, status, expires_at, host_name)) = row else {
             return Err(ApiError::not_found(
                 "user_code_not_found",
                 "device authorization code not found",
@@ -448,6 +450,8 @@ async fn device_approve(
             params![principal.user_id, host_id, host_token, device_code],
         )?;
 
+        hosts::came(conn, &principal.user_id, &host_id, &host_name)?;
+        record_me_updated(conn, &state.org_id, &principal.user_id, "hosts")?;
         record_audit(
             conn,
             Some(&principal.user_id),

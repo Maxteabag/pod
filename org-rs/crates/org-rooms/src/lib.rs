@@ -7,7 +7,7 @@ mod rooms;
 mod search;
 mod seats;
 
-pub use dms::{news, tell_of_new_device, wants_news};
+pub use dms::{news, tell_of_agents, tell_of_new_device, wants_news};
 pub use events::artifact_changed;
 pub use messages::{last_said, RoomMessage};
 pub use rooms::{all, listed};

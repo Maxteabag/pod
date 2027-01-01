@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/settings",
+    "body": {
+      "agents_read_chats": "all"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "settings": {
+        "new_devices": "ask",
+        "agents_read_chats": "all"
+      }
+    }
+  }
+}

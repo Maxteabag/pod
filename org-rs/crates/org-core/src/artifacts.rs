@@ -1,6 +1,6 @@
 //! What somebody may do with an artifact. To read one, to change it, to find it in a list, to open
 //! its files and to hear that it changed all come down to the answer of [`access`].
-use crate::rooms::{self, Kind};
+use crate::rooms::{self, Kind, RoomAccess};
 use crate::{ApiError, Principal, Role};
 use axum::http::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -82,7 +82,9 @@ pub fn authorize_publish(conn: &Connection, who: &Principal, scope: &str) -> Res
     let refusal = match scope.split_once(':').unwrap_or((scope, "")) {
         ("room", "") => return invalid("room scope requires the ID of the room"),
         ("room", room) => {
-            if rooms::room_access(conn, who, room)?.kind == Kind::Dm {
+            let access = rooms::room_access(conn, who, room)?;
+            access.require_write()?;
+            if access.kind == Kind::Dm {
                 rooms::require_open(conn, room, &who.user_id)?;
             }
             return Ok(());
@@ -152,7 +154,7 @@ fn seen_in(
     who: &Principal,
     room: &str,
     created_at: i64,
-) -> Result<(), ApiError> {
+) -> Result<RoomAccess, ApiError> {
     let access = rooms::room_access(conn, who, room).map_err(|err| match err.status {
         // That the room is not there is not for somebody to know who asked for an artifact.
         StatusCode::NOT_FOUND => rooms::forbidden(),
@@ -161,7 +163,7 @@ fn seen_in(
     if !access.since.admits(None, created_at) {
         return Err(rooms::forbidden());
     }
-    Ok(())
+    Ok(access)
 }
 
 /// Whether a scope outside of the rooms names somebody with this role in these groups. A guest is
@@ -226,16 +228,20 @@ pub fn access(
             access => Ok(access),
         };
     };
-    seen_in(conn, who, room, artifact.created_at)?;
+    let inside = seen_in(conn, who, room, artifact.created_at)?;
     let own = artifact.owner_user_id == who.user_id;
     match artifact.scope.strip_prefix("room:") {
-        Some(named) if named != room => seen_in(conn, who, named, artifact.created_at)?,
+        Some(named) if named != room => {
+            seen_in(conn, who, named, artifact.created_at)?;
+        }
         Some(_) => {}
         // One from before what is made in a direct message had the scope of it.
         None if own || who.can_read_scope(artifact.scope) => {}
         None => return Err(no_access()),
     }
-    Ok(if own {
+    Ok(if !inside.may_write {
+        Access::View
+    } else if own {
         Access::Own
     } else if who.is_external_guest() {
         Access::View

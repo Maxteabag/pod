@@ -10,6 +10,7 @@ pub mod devices;
 pub mod error;
 pub mod events;
 pub mod group_slug;
+pub mod hosts;
 pub mod hub;
 pub mod media;
 pub mod models;

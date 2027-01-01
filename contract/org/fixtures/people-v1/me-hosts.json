@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me/hosts"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "hosts": [
+        {
+          "host_id": "hst_alice",
+          "name": "host-example",
+          "managed": false,
+          "for_owner": true
+        }
+      ]
+    }
+  }
+}

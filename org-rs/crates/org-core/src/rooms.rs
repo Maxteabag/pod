@@ -3,7 +3,7 @@
 //! message has a rule of its own, in which neither a role nor a group has any say.
 use crate::auth::{app_update_required, device_not_approved, Session};
 use crate::devices::DeviceKind;
-use crate::{get_meta_conn, now_ms, set_meta_conn, ApiError, Principal};
+use crate::{get_meta_conn, now_ms, set_meta_conn, settings, ApiError, Principal};
 use axum::http::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -48,6 +48,20 @@ pub struct RoomAccess {
     pub stopped: bool,
     pub is_guest: bool,
     pub since: Since,
+    /// Whether they may add anything. A Host without a seat in the room only reads, if that.
+    pub may_write: bool,
+}
+
+impl RoomAccess {
+    pub fn require_write(&self) -> Result<(), ApiError> {
+        if self.may_write {
+            return Ok(());
+        }
+        Err(ApiError::forbidden(
+            "agent_seat_required",
+            "this takes an agent of the Host that sits in the room",
+        ))
+    }
 }
 
 pub fn not_found() -> ApiError {
@@ -94,9 +108,9 @@ pub fn room_access(
     room_id: &str,
 ) -> Result<RoomAccess, ApiError> {
     let room = load(conn, who, room_id)?;
-    let (kind, since) = match room.kind.as_str() {
+    let (kind, (since, may_write)) = match room.kind.as_str() {
         "dm" => (Kind::Dm, direct(conn, who, room_id, room.member.is_some())?),
-        "group" => (Kind::Group, group(who, &room)?),
+        "group" => (Kind::Group, (group(who, &room)?, true)),
         _ => return Err(forbidden()),
     };
     Ok(RoomAccess {
@@ -105,6 +119,7 @@ pub fn room_access(
         stopped: room.stopped,
         is_guest: who.is_external_guest() || room.member == Some(true),
         since,
+        may_write,
     })
 }
 
@@ -129,14 +144,15 @@ fn group(who: &Principal, room: &Room) -> Result<Since, ApiError> {
     Err(forbidden())
 }
 
-/// The two people, in apps of theirs, and the agents that one of them let in. Nobody else: no
-/// administrator, no group, and no Host for being its owner's.
+/// The two people, in apps of theirs, and the agents that one of them let in, into this room or
+/// into all of theirs. Nobody else: no administrator, no group, and no Host for being its owner's.
+/// The answer is from when on they see it, and whether they may add anything.
 fn direct(
     conn: &Connection,
     who: &Principal,
     room_id: &str,
     member: bool,
-) -> Result<Since, ApiError> {
+) -> Result<(Since, bool), ApiError> {
     if !member || who.is_runner {
         return Err(forbidden());
     }
@@ -152,13 +168,16 @@ fn direct(
             .query_row(params![room_id, host, who.user_id, who.agent], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })?;
-        return match (seq, ms) {
-            (Some(seq), Some(ms)) => Ok(Since { seq, ms }),
-            _ => Err(forbidden()),
-        };
+        let seat = seq.zip(ms).map(|(seq, ms)| Since { seq, ms });
+        let open = settings::host_reads_from(conn, who)?;
+        let open = open.map(|ms| Since { seq: 0, ms });
+        // Whichever shows more of it.
+        let since = seat.into_iter().chain(open);
+        let since = since.min_by_key(|since| (since.ms, since.seq));
+        return Ok((since.ok_or_else(forbidden)?, seat.is_some()));
     }
     match (who.device_kind, who.private_from_ms) {
-        (DeviceKind::App, Some(ms)) => Ok(Since { seq: 0, ms }),
+        (DeviceKind::App, Some(ms)) => Ok((Since { seq: 0, ms }, true)),
         (DeviceKind::App, None) => Err(device_not_approved()),
         (DeviceKind::Unknown, _) => Err(app_update_required()),
         (DeviceKind::Host, _) => Err(forbidden()),

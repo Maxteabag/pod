@@ -1,7 +1,7 @@
 //! What a member decides for themselves. Everybody starts with the careful word of each setting.
 //! Another one is theirs to choose, on an app that may read their direct messages, and nobody
 //! chooses it for them.
-use crate::{now_ms, ApiError, Principal};
+use crate::{hosts, now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -15,6 +15,13 @@ pub struct Setting {
 pub const NEW_DEVICES: Setting = Setting {
     name: "new_devices",
     words: &["ask", "open"],
+};
+
+/// Whether the Hosts that work for the member read all of their direct messages, or only those that
+/// an agent was let into.
+pub const AGENTS_READ_CHATS: Setting = Setting {
+    name: "agents_read_chats",
+    words: &["invited", "all"],
 };
 
 struct Decided {
@@ -107,7 +114,31 @@ pub fn new_device_reads_from(conn: &Connection, user_id: &str) -> Result<Option<
     NEW_DEVICES.opened(conn, user_id, "open")
 }
 
+/// From when on this Host reads the direct messages of its owner without a seat. `None`: it needs
+/// one in each of them.
+pub fn host_reads_from(conn: &Connection, host: &Principal) -> Result<Option<i64>, ApiError> {
+    let Some(opened) = AGENTS_READ_CHATS.opened(conn, &host.user_id, "all")? else {
+        return Ok(None);
+    };
+    let serves = hosts::serves_from(conn, host)?;
+    Ok(serves.map(|from| from.max(opened)))
+}
+
+/// Those in this room who opened their direct messages to all of their agents, and when.
+pub fn open_to_agents(conn: &Connection, room_id: &str) -> Result<Vec<(String, i64)>, ApiError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT m.user_id, s.decided_at FROM room_members m
+         JOIN member_settings s ON s.user_id = m.user_id AND s.name = ?2 AND s.word = 'all'
+         WHERE m.room_id = ?1 ORDER BY m.user_id",
+    )?;
+    let found = stmt.query_map([room_id, AGENTS_READ_CHATS.name], |row| row.try_into())?;
+    Ok(found.collect::<Result<_, _>>()?)
+}
+
 /// All of them, as the member is told and a Host of theirs.
 pub fn described(conn: &Connection, user_id: &str) -> Result<Value, ApiError> {
-    Ok(json!({"new_devices": NEW_DEVICES.word(conn, user_id)?}))
+    Ok(json!({
+        "new_devices": NEW_DEVICES.word(conn, user_id)?,
+        "agents_read_chats": AGENTS_READ_CHATS.word(conn, user_id)?,
+    }))
 }

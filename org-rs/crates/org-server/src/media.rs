@@ -158,7 +158,9 @@ fn authorize_upload(
     room: Option<&str>,
 ) -> Result<(), ApiError> {
     if let Some(room) = room {
-        if rooms::room_access(conn, principal, room)?.kind == Kind::Dm {
+        let access = rooms::room_access(conn, principal, room)?;
+        access.require_write()?;
+        if access.kind == Kind::Dm {
             rooms::require_open(conn, room, &principal.user_id)?;
         }
     }

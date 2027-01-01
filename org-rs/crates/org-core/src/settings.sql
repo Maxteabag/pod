@@ -26,3 +26,14 @@ BEGIN
     VALUES ('me_updated', NEW.user_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
         'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'devices'));
 END;
+
+-- What a member's own Hosts are called, and whether each works for its owner in person.
+CREATE TABLE IF NOT EXISTS member_hosts (
+    host_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT,
+    -- NULL: they said nothing of it, and it goes by the device on which they approved it.
+    for_owner INTEGER,
+    -- From when on the app reads on which they said that it does.
+    from_ms INTEGER
+);
