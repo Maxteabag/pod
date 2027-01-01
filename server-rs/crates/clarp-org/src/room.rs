@@ -219,6 +219,8 @@ pub enum Quiet {
     Stopped,
     /// Agents have answered each other as often as the room allows.
     HopLimit,
+    /// The agent is on another computer, and answers there.
+    Away,
 }
 
 /// What a message means to an agent in the room.
@@ -273,6 +275,21 @@ impl RoomMemory {
             self.to_agents += 1;
         }
         Heard::Answer { hop }
+    }
+
+    /// Takes in one message for an agent that answers nobody here now. It goes on with the room, and
+    /// a halt counts. What it is asked is passed over for good.
+    pub fn overhears(&mut self, message: &Verified, seat: &Seat<'_>) -> Heard {
+        match self.hears(message, seat) {
+            Heard::Answer { .. } => {
+                // No answer was given that counts.
+                let to_an_agent = u64::from(message.from_agent.is_some());
+                self.to_agents = self.to_agents.saturating_sub(to_an_agent);
+                Heard::Quiet(Quiet::Away)
+            }
+            Heard::Quiet(Quiet::HopLimit) => Heard::Quiet(Quiet::Away),
+            heard => heard,
+        }
     }
 
     /// `/stop` and `/resume`, written by a person: to every agent in the room, or to those the
