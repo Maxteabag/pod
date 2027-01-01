@@ -238,6 +238,52 @@ async fn what_was_made_in_a_direct_room_before_is_closed_to_everybody_else() {
     org.read(&launch, &carol).await.is(200);
 }
 
+/// Who reads the notes that alice had made in a direct room, by whom they had been marked for.
+/// Nobody is let in by being in that room alone.
+#[tokio::test]
+async fn nobody_in_a_direct_room_is_given_what_they_could_not_read_before() {
+    let to_group = "UPDATE artifacts SET scope = 'group:engineering'".to_string();
+    let without_bob = format!(
+        "{to_group}; DELETE FROM group_members
+         WHERE user_id = (SELECT id FROM users WHERE email = 'bob@example.test')"
+    );
+    // They are for the organization, and dave is in the room as its guest.
+    let with_a_guest = "UPDATE artifacts SET source_room_id =
+         (SELECT id FROM rooms WHERE name = 'With a guest') WHERE title = 'Marigold notes'";
+    for (change, name, may) in [
+        (to_group.as_str(), "bob", Some("edit")),
+        (&without_bob, "bob", None),
+        (with_a_guest, "dave", None),
+    ] {
+        let disk = before();
+        let old = Connection::open(disk.0.join("org.db")).unwrap();
+        old.execute_batch(change).unwrap();
+        drop(old);
+        let org = with_apps(&disk);
+        let notes = artifact(&org, "Marigold notes");
+        let file = org.look("SELECT media_id FROM artifacts WHERE title = 'Marigold notes'");
+        let file = format!("/v1/media/{}", people::text(&file));
+        let revision = format!("{notes}/revisions/1");
+
+        let reader = signed_in(&org, name);
+        let read = org.read(&notes, &reader).await;
+        match may {
+            Some(role) => assert_eq!(read.is(200)["sharing"]["my_role"], role, "{change}"),
+            None => read.refused(403, "forbidden"),
+        }
+        for (path, closed) in [(&revision, 403), (&file, 404)] {
+            let read = org.read(path, &reader).await.status;
+            let expected = if may.is_some() { 200 } else { closed };
+            assert_eq!(read, expected, "{change}: {path}");
+        }
+        // Whoever made them has them in any case, and nobody outside of the room does.
+        let own = org.get(&notes, &signed_in(&org, "alice")).await;
+        assert_eq!(own["sharing"]["my_role"], "owner", "{change}");
+        let outside = org.read(&notes, &signed_in(&org, "carol")).await;
+        outside.refused(403, "room_forbidden");
+    }
+}
+
 #[tokio::test]
 async fn what_was_shared_before_is_shared_with_the_same_people_and_no_more() {
     let disk = before();

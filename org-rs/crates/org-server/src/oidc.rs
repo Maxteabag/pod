@@ -183,6 +183,13 @@ async fn oidc_start(
             "only S256 PKCE code_challenge_method is supported",
         ));
     }
+    for (field, text, most) in [
+        ("redirect_uri", &req.redirect_uri, 2000),
+        ("code_challenge", &req.code_challenge, 128),
+        ("device_name", &req.device_name, 200),
+    ] {
+        crate::auth::short(field, text, most)?;
+    }
 
     let state_param = random_token_hex(20);
     let now = now_ms();

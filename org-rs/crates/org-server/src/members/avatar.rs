@@ -16,9 +16,9 @@ use rusqlite::{params, Connection};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
-/// How many pictures are taken apart at a time. Each may need several hundred megabytes for the
-/// moment that it takes.
-static AT_WORK: Semaphore = Semaphore::const_new(2);
+/// One picture is taken apart at a time. It may need a quarter of a gigabyte for that moment, and a
+/// small machine has one gigabyte for everything.
+static AT_WORK: Semaphore = Semaphore::const_new(1);
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -93,11 +93,13 @@ async fn set(
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&headers, body).await?;
     let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
-    let jpeg = {
-        let _turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
-        let work = tokio::task::spawn_blocking(move || picture::portrait(&file));
-        work.await.map_err(|err| failed(&err))??
-    };
+    let turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
+    let work = tokio::task::spawn_blocking(move || {
+        // It goes on to its end even if nobody waits for it any more, and so does its turn.
+        let _turn = turn;
+        picture::portrait(&file)
+    });
+    let jpeg = work.await.map_err(|err| failed(&err))??;
     let mut upload = state.media.receive()?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;

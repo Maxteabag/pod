@@ -1048,6 +1048,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "uuid",
+ "zune-jpeg",
 ]
 
 [[package]]

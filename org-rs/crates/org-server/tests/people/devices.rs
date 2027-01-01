@@ -213,3 +213,29 @@ async fn an_account_made_by_a_directory_belongs_to_whoever_used_it_first() {
     assert_eq!(other["user"]["id"], alice.id);
     assert_eq!(other["private_from_ms"], Value::Null);
 }
+
+/// Anybody can begin to sign in, and what they say of themselves is kept until they are done.
+#[tokio::test]
+async fn a_stranger_has_nothing_long_written_down() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let _idp = Idp::of(&org, &carol).await;
+    let host = json!({"host_name":"h".repeat(200),"host_public_key":"k".repeat(1000)});
+    let member = json!({"redirect_uri":"r".repeat(2000),"code_challenge":"c".repeat(128),
+        "device_name":"d".repeat(200)});
+    for (path, most, table) in [
+        ("/v1/auth/device/start", host, "device_auth_sessions"),
+        ("/v1/auth/oidc/start", member, "oidc_states"),
+    ] {
+        let nobody = Person::nobody();
+        for (field, text) in most.as_object().unwrap() {
+            let mut more = most.clone();
+            more[field] = json!(format!("{}x", text.as_str().unwrap()));
+            let refused = org.post(path, &nobody, more).await;
+            refused.refused(400, &format!("invalid_{field}"));
+        }
+        let kept = format!("SELECT count(*) FROM {table}");
+        assert_eq!(org.look(&kept), json!(0));
+        org.post(path, &nobody, most).await.is(200);
+    }
+}

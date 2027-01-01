@@ -174,7 +174,7 @@ pub(crate) fn page(
     ))?;
     let after = part.after.max(since.seq);
     let mut found = stmt.query(params![room_id, after, part.before, since.ms])?;
-    let mut page = Page::new(Some(most));
+    let mut page = Page::new(most);
     while let Some(row) = found.next()? {
         if !page.take(RoomMessage::from_row(row)?)? {
             break;
@@ -230,7 +230,7 @@ pub(crate) fn among(
     ))?;
     let mut found = stmt.query(params![serde_json::to_string(&ids)?, from, before])?;
     let since: HashMap<_, _> = rooms.iter().map(|(id, since)| (id, *since)).collect();
-    let mut seen = Page::new(Some(usize::MAX));
+    let mut seen = Page::new(usize::MAX);
     while let Some(row) = found.next()? {
         let message = RoomMessage::from_row(row)?;
         let since = since.get(&message.room_id);

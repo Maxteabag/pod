@@ -8,6 +8,9 @@ use serde::Serialize;
 /// From so many bytes on nothing more is added to an answer. A Host reads 16 MiB of one and knows
 /// nothing of what is larger, and the largest thing there is fits in between.
 pub const FULL: usize = 4 * 1024 * 1024;
+/// The same of a piece of an answer that has no such end. Each of them is read by itself, and the
+/// next one only when the one before is on its way.
+pub const PIECE: usize = 512 * 1024;
 
 /// How long this is in an answer.
 pub fn length(row: &impl Serialize) -> Result<usize, ApiError> {
@@ -21,30 +24,38 @@ pub struct Page<T> {
     pub rows: Vec<T>,
     /// Whether there is anything after the last of them.
     pub has_more: bool,
-    most: Option<usize>,
+    most: usize,
+    full: usize,
     bytes: usize,
 }
 
 impl<T: Serialize> Page<T> {
-    /// At most so many rows, one or more. `None`: the whole list, however large it is.
-    pub fn new(most: Option<usize>) -> Self {
+    /// At most so many rows, one or more.
+    pub fn new(most: usize) -> Self {
         Self {
             rows: Vec::new(),
             has_more: false,
             most,
+            full: FULL,
             bytes: 0,
+        }
+    }
+
+    /// One of the pieces in which somebody is sent the whole list.
+    pub fn piece() -> Self {
+        Self {
+            full: PIECE,
+            ..Self::new(usize::MAX)
         }
     }
 
     /// Takes the next row of the list, unless the page has ended before it.
     pub fn take(&mut self, row: T) -> Result<bool, ApiError> {
-        if let Some(most) = self.most {
-            if self.rows.len() >= most || self.bytes >= FULL {
-                self.has_more = true;
-                return Ok(false);
-            }
-            self.bytes += length(&row)?;
+        if self.rows.len() >= self.most || self.bytes >= self.full {
+            self.has_more = true;
+            return Ok(false);
         }
+        self.bytes += length(&row)?;
         self.rows.push(row);
         Ok(true)
     }

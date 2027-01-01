@@ -34,10 +34,10 @@ Required subcommands / flags:
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 3. **Token Refresh & Device Revocation:**
-   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets the same tokens, until one of them has been used or the old one has run out. After that it is `refresh_token_reused`, and the device is signed out. Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
+   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is signed out. Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
    - `DELETE /v1/devices/:device_id` (self or admin) -> `200 {"ok":true}`; revoked device's `access_token` IMMEDIATELY returns `401` on subsequent requests.
 4. **Personal `pod-host` Device Code Flow (`pod-host org join`):**
-   - `POST /v1/auth/device/start` -> `{"host_name":"...","host_public_key":"<b64?>","mode":"personal|runner"}` -> `200 {"device_code":"...","user_code":"XXXX-XXXX","expires_in":300,"interval":2}`
+   - `POST /v1/auth/device/start` -> `{"host_name":"...","host_public_key":"<b64?>","mode":"personal|runner"}` -> `200 {"device_code":"...","user_code":"XXXX-XXXX","expires_in":300,"interval":2}`. The name has at most 200 characters and the key 1000 (`400 invalid_host_name`, `invalid_host_public_key`).
    - `POST /v1/auth/device/approve` (authenticated human) -> `{"user_code":"XXXX-XXXX"}` -> `200 {"ok":true,"host_id":"..."}`
    - `POST /v1/auth/device/poll` -> `{"device_code":"..."}` -> `202 {"status":"authorization_pending"}` until approved, then `200 {"status":"approved","host_id":"...","host_token":"...","org_id":"...","org_public_key":"...","user_id":"..."}`.
 5. **Dedicated Shared Org Runner Enrollment (Org Admin/Owner only):**
@@ -73,7 +73,7 @@ for counts, retries and reactivation rules.
    - `PUT /v1/auth/oidc/config` -> `{"enabled":true,"issuer_url":"...","client_id":"...","jwks_uri":"...","authorization_endpoint":"...","token_endpoint":"...","group_claim":"groups","group_role_map":{"Sales":"member","Platform-Admins":"org_admin"}}` -> `200 {"ok":true}`
    - `GET /v1/auth/oidc/config` -> returns config (redacting any client secret).
 2. **OIDC PKCE Login & Callback:**
-   - `POST /v1/auth/oidc/start` -> `{"redirect_uri":"...","code_challenge":"...","code_challenge_method":"S256","device_name":"..."}` -> `200 {"state":"...","authorization_url":"..."}`
+   - `POST /v1/auth/oidc/start` -> `{"redirect_uri":"...","code_challenge":"...","code_challenge_method":"S256","device_name":"..."}` -> `200 {"state":"...","authorization_url":"..."}`. At most 2000, 128 and 200 characters for the address, the challenge and the name (`400 invalid_redirect_uri`, `invalid_code_challenge`, `invalid_device_name`).
    - `POST /v1/auth/oidc/callback` -> `{"state":"...","code":"...","code_verifier":"..."}` -> exchanges code with configured `token_endpoint` (supports local/mock OIDC IdP in tests!), verifies JWT RS256/ES256 signature against `jwks_uri`, `iss`, `aud`, `exp`, and PKCE `code_verifier`, auto-provisions/updates user + group memberships from `group_claim`, and returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 3. **SCIM 2.0 Provisioning (`/scim/v2/`, authenticated with Org Owner SCIM bearer token via `POST /v1/auth/scim/token`):**
    - `POST /scim/v2/Users` (create user), `GET /scim/v2/Users` (list), `PATCH /scim/v2/Users/:id` (update `active: false` -> **IMMEDIATELY revokes all active device tokens & host tokens for that user!**).
@@ -193,7 +193,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 
 ### Revisions
 
-- `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them. The last `revision` of a page goes back as `before`. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
+- `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them, or as many as 4 MiB hold. The last `revision` of a page goes back as `before`. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
 - `GET /v1/artifacts/:id/revisions/:revision` -> the whole artifact as it was then, and shared as it is now. `404 revision_not_found`.
 - `POST /v1/artifacts/:id/restore` `{"revision":3,"expected_revision":7,"updated_by_agent":null}` -> `200` with the artifact at revision 8 and `"restored_from":3`. Nothing in the history changes. If it is like that already, it stays at revision 7. `409 revision_conflict`.
 - `updated_by` is the member. `updated_by_agent` is the agent that wrote for them, by what their Host says of it, and so only a Host or a runner sends it (`400 agent_name_not_allowed`, `invalid_agent_name`). Clients show both, as in `agent-alice (alice's agent)`, and the agent never as a person.
@@ -328,7 +328,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Avatars
 
-- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 40 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
+- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 25 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
 - `DELETE /v1/me/avatar` -> the profile without one.
 - `GET /v1/members/:id/avatar` -> the image, with `ETag` and `Cache-Control: private, max-age=86400`, for whoever may see the member. `404 avatar_not_found` where there is none. `avatar_url` changes with the picture.
 
@@ -433,7 +433,8 @@ The conversation is stored on the organization's server and is not encrypted bet
 ### Rooms from before, and going back
 
 - Rooms of this kind that older servers made are taken over once. The newest of two active members becomes theirs. Any other stays readable for those in it, takes nothing new (`409 room_read_only`) and lets nobody in.
-- **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory from before the upgrade instead.
+- What was published from such a room gets the scope of the room, where everybody in it could read it. Anything else keeps its scope, and of those in the room only whom that names can read it.
+- **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory instead that you made with the server stopped, before the upgrade.
 
 ## What is new to an agent
 
@@ -448,7 +449,7 @@ them names `pull` and `event_subscriptions` among the capabilities of its peer c
 
 `GET /v1/pull?since=&include_rooms=1&agent_name=&payload=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
 
-- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
+- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it, and is sent while it is read. What breaks off has no end, and is not to be taken for the whole. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
 - `cursor` is a place in the log. Whoever asks for more with it than before, such as for the rooms or for another agent, is told of that from there on, and not of what was earlier.
 - `artifacts` are described as in `GET /v1/artifacts`, without their content, and with `payload=none` without their payload too. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
 - `rooms` is empty without `include_rooms=1`. With it, it has each room in which something is new, as `GET /v1/rooms` describes it, and in it `messages`, `artifacts` and `gone` of that room. An agent that was let in with `"history":"all"` finds what was there before in the history of the room.

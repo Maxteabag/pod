@@ -27,6 +27,7 @@ tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 base64.workspace = true
 http.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+zune-jpeg = "0.5.19"
 regex.workspace = true
 memchr = "2"
 reqwest.workspace = true
