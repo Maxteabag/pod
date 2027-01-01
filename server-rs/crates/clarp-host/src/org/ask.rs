@@ -7,12 +7,13 @@
 use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin};
+use clarp_org::Wake;
 use serde_json::Value;
 
 use super::artifacts;
 use super::people::picture::Picture;
 use super::people::{self, Words};
-use super::rooms::{History, Wish};
+use super::rooms::{History, Seat, Wish};
 use super::server::OrgRefusal;
 use super::who::Asker;
 use crate::bound_privacy::{Asked, Change, ask_for_org};
@@ -112,9 +113,10 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
     .await;
 }
 
-/// Tells an agent that its owner let it into the chat it had asked to come into, and what of it it
-/// may read. It hears that once, and nothing of what was written there: that it reads in the chat.
-pub(super) async fn was_let_in(app: &App, wish: &Wish, history: Option<History>) {
+/// Tells an agent that its owner let it into the chat it had asked to come into, what of it it may
+/// read, and what is answered there without it. It hears that once, and nothing of what was written
+/// there: that it reads in the chat.
+pub(super) async fn was_let_in(app: &App, wish: &Wish, seat: &Seat) {
     let Wish {
         org_id, room_id, ..
     } = wish;
@@ -123,7 +125,7 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, history: Option<History>)
         .as_ref()
         .map(|id| format!(" with {id}"))
         .unwrap_or_default();
-    let reads = match history {
+    let reads = match seat.history() {
         Some(History::New) => {
             "You read what comes from now on, and nothing from before: that holds for messages, \
              files and calls."
@@ -133,10 +135,17 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, history: Option<History>)
              there, and what was said in calls."
         }
     };
+    let whoever = match seat.wake {
+        Wake::Mention => "whoever mentions you",
+        Wake::Every => "whoever writes",
+    };
     let text = format!(
         "Your owner let you into the chat{with} that you asked for: the room {room_id} of \
-         {org_id}. You sit there from now on. {reads} Write there with: pod-admin org dm send \
-         --org {org_id} --room {room_id} --text TEXT"
+         {org_id}. You sit there from now on. {reads} From message {from} on, {whoever} there is \
+         answered in a turn apart from this conversation, which has the chat before it and sends \
+         its answer by itself: answer none of that from here as well. Write there of your own \
+         accord with: pod-admin org dm send --org {org_id} --room {room_id} --text TEXT",
+        from = seat.memory.after_seq + 1,
     );
     let id = format!("u-org-let-in-{room_id}-{}", wish.asked_at_ms);
     tell(app, &wish.agent_id, id, text).await;

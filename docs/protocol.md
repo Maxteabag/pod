@@ -5534,7 +5534,8 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
 
 - `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has them be asked, and
   opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
-  yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
+  yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation, with the
+  message from which on it is answered for in turns apart. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
   `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`). A yes that comes after that lets
   nobody in. The question may stand on in the owner's app, since a server takes a request back only from a computer

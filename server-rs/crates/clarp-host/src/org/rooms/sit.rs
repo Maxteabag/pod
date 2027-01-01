@@ -243,7 +243,7 @@ async fn sits_down(
     drop(one);
     stream::follow(app, &seat.org_id, &seat.room_id);
     if let Some(wish) = asked {
-        ask::was_let_in(app, &wish, seat.history()).await;
+        ask::was_let_in(app, &wish, &seat).await;
     }
     Ok(seat)
 }

@@ -136,7 +136,8 @@ it, never the user's.
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
-- What wakes you there is answered apart from this conversation, as in a room (below).
+- What wakes you there is answered apart from this conversation, as in a room (below). Do not answer it
+  from here as well: when you are let in, you are told from which message on that is so.
 - You read the whole chat, from before you came too: what both wrote and sent, artifacts with their
   versions, and what was said in calls. `dm history --before SEQ` goes further back. Where the user let you
   in for new messages only, `history` under `agents_here` is `new` and not `all`: you then read what came

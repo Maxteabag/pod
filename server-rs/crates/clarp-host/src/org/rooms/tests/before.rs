@@ -68,7 +68,13 @@ async fn an_agent_reads_all_of_a_chat_unless_its_owner_chooses_what_comes() {
     assert!(scene.read_by_hers().await.is_empty());
     org.answers(CHAT, HERS, true);
     scene.sits_and_is_told("from before you came too").await;
+    // What is asked of it there from here on is answered by its turns there, and not by both.
+    let next = before.as_u64().unwrap() + 1;
+    let apart =
+        format!("From message {next} on, whoever mentions you there is answered in a turn apart");
+    assert!(scene.told(HERS).await.contains(&apart), "{apart}");
     let after = org.say(CHAT, to(&[], "Said after."))["seq"].clone();
+    assert_eq!(after, next);
     let both = [before, after];
     assert_eq!(scene.read_by_hers().await, both);
     assert_eq!(scene.reads_as_told().await, "all");
