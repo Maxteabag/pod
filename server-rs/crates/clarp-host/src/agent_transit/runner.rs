@@ -20,6 +20,8 @@ pub(super) struct Shown {
 
 pub(super) struct Goal {
     pub(super) id: String,
+    /// The id of the row it leaves once it is done ([`super::row_of`]).
+    pub(super) row: Option<String>,
     pub(super) backend: String,
     pub(super) model: String,
     pub(super) effort: String,
@@ -77,11 +79,11 @@ pub(super) async fn run(
         tune.insert("session".into(), json!(before.agent_id));
         tune.insert("model".into(), json!(goal.model));
         tune.insert("effort".into(), json!(goal.effort));
-        match crate::roster::tune(app, &tune).await {
+        match crate::roster::tune_for(app, &tune, goal.row.clone()).await {
             Ok(_) => {
-                let at = app.clock.now_ms();
+                let id = super::row_id(goal.row.as_ref(), app.clock.now_ms());
                 let row = clarp_transit::same_backend_done_row(&goal.shown.model);
-                let _ = member.agent.note(format!("{TRANSIT_ROW}{at}"), row).await;
+                let _ = member.agent.note(id, row).await;
                 reach(&app.hub, app.clock.now_ms(), &goal.id, "done", &[]);
             }
             Err(refusal) => fail(app, member, &goal, "switching", refusal.answered().1).await,
@@ -151,6 +153,7 @@ async fn carry_at_boundary(
         summarized(app, member, budget).await
     };
     let change = Change {
+        row: goal.row.clone(),
         from: before.backend.clone(),
         backend: goal.backend.clone(),
         model: goal.model.clone(),

@@ -22,16 +22,19 @@
 //! not used is taken back. The log's write is the change: a Host that stops before its fleet
 //! record follows still runs the agent on the new tool when it opens it again, and the record
 //! follows then (`agent::Worker::open`). What the Host knows of changes is kept in memory: a
-//! Host started again has forgotten the finished ones.
+//! Host started again has forgotten the finished ones, and knows the change a request asks for
+//! again by the row it left in the agent's log (`row_of`).
 
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use clarp_actor::TRANSIT_ROW;
 use clarp_backend::transit;
 use clarp_kernel::roster as rules;
 pub use clarp_transit::{Changed, KEPT, Refused, TARGETS, TransitBook, TransitRecord};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::edge::{self, ApiError, App};
 use crate::fleet::Amend;
@@ -71,6 +74,9 @@ impl std::fmt::Debug for Progress {
 /// What the agent's own thread is asked to do: go on with this tool.
 #[derive(Debug, Clone)]
 pub struct Change {
+    /// The id of the row it leaves in the conversation, where the request that asks for it may
+    /// be asked again ([`row_of`]).
+    pub row: Option<String>,
     pub from: String,
     pub backend: String,
     pub model: String,
@@ -104,6 +110,7 @@ impl Change {
         };
         let model_shown = crate::fleet::non_empty(model).unwrap_or_else(|| "default".into());
         Self {
+            row: None,
             from: from.to_owned(),
             backend: backend.to_owned(),
             model: model.to_owned(),
@@ -118,6 +125,25 @@ impl Change {
             progress: Progress(Arc::new(|_| {})),
         }
     }
+
+    pub(crate) fn row_id(&self, now_ms: i64) -> String {
+        row_id(self.row.as_ref(), now_ms)
+    }
+}
+
+/// The id of the row that a change leaves in the agent's conversation. The change a request asked
+/// for is known by it after the Host started again, when [`BOOK`] is empty.
+fn row_of(agent_id: &str, request_id: &str) -> String {
+    let name = Sha256::digest(json!([agent_id, request_id]).to_string());
+    let name = name.iter().take(12).map(|byte| format!("{byte:02x}"));
+    format!("{TRANSIT_ROW}{}", name.collect::<String>())
+}
+
+/// A change no request named leaves a row of its moment.
+fn row_id(named: Option<&String>, now_ms: i64) -> String {
+    named
+        .cloned()
+        .unwrap_or_else(|| format!("{TRANSIT_ROW}{now_ms}"))
 }
 
 // ---- what the Host knows of changes ---------------------------------------------------------
@@ -278,15 +304,62 @@ pub(crate) async fn start(app: &App, asked: &Fields) -> Result<String, Refusal> 
     start_for(app, member, asked).await
 }
 
-async fn start_for(
+/// Whether the agent's log has the row of this request's change, and the agent as it is now: the
+/// answer waits until the agent is open, and until the fleet has taken what its log said of a
+/// move the record missed ([`Amend::ToolFollows`]).
+async fn left_its_row(
     app: &App,
     member: Arc<crate::fleet::Member>,
+    row: &str,
+) -> Result<(bool, Arc<crate::fleet::Member>), Refusal> {
+    let unread = |why: crate::agent::Unavailable| Refusal::Plain(why.into());
+    let left = member.agent.row_once_open(row.to_owned()).await;
+    let left = left.map_err(unread)?.is_some();
+    let agent_id = member.record.agent_id.clone();
+    // Changes nothing: it is answered after everything the fleet was told before.
+    let nothing = Amend::Tune {
+        model: None,
+        effort: None,
+        row: None,
+    };
+    let _ = app.fleet.amend_any(agent_id.clone(), nothing).await;
+    let now = app.fleet.directory().named(&agent_id).cloned();
+    Ok((left, now.unwrap_or(member)))
+}
+
+/// Answers a request whose change was made before the Host started again: as done.
+fn already(
+    record: &crate::fleet::AgentRecord,
+    request: Option<(String, String)>,
+    backend: String,
+    model: String,
+) -> String {
+    let id = crate::ids::uuid();
+    let state = TransitRecord {
+        agent_id: record.agent_id.clone(),
+        session: record.session.clone(),
+        transit_id: id.clone(),
+        backend,
+        model,
+        phase: "done".to_string(),
+        error: None,
+        // What it moved from, and how much came along, was told when it was made.
+        previous_backend: String::new(),
+        previous_model: String::new(),
+        carried: None,
+    };
+    book().begin_done(request, state.to_state_value());
+    id
+}
+
+async fn start_for(
+    app: &App,
+    mut member: Arc<crate::fleet::Member>,
     asked: &Fields,
 ) -> Result<String, Refusal> {
-    let before = member.record.clone();
     let request = optional(asked, "request_id")?
         .filter(|id| !id.is_empty())
-        .map(|id| (before.agent_id.clone(), id));
+        .map(|id| (member.record.agent_id.clone(), id));
     if let Some((agent_id, request_id)) = &request
         && let Some(id) = book().find_request(agent_id, request_id)
     {
@@ -296,6 +369,16 @@ async fn start_for(
         .unwrap_or_default()
         .to_ascii_lowercase();
     let backend = clarp_backend::canonical_id(&backend).to_owned();
+    let row = request.as_ref().map(|(agent, id)| row_of(agent, id));
+    if let Some(row) = &row {
+        let (left, now) = left_its_row(app, member, row).await?;
+        member = now;
+        if left {
+            let model = optional(asked, "model")?.unwrap_or_default();
+            return Ok(already(&member.record, request, backend, model));
+        }
+    }
+    let before = member.record.clone();
     // An agent bound to a provider of its own stays on it: moving it to another tool would
     // carry its conversation, and the summary of it, to other services. Its models are its
     // provider's deployments, which no catalogue lists.
@@ -330,17 +413,17 @@ async fn start_for(
         catalogue["providers"][clarp_backend::gateway::ID] =
             routing.provider_row(&crate::wire::to_the_second(app.clock.now_ms()));
     }
-    let Some(row) = catalogue["providers"].get(&backend).cloned() else {
+    let Some(tool) = catalogue["providers"].get(&backend).cloned() else {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_backend"));
     };
     // The machine's own Codex account says nothing of whether a provider of its own answers.
-    if !bound && row["available"] != true {
+    if !bound && tool["available"] != true {
         return Err(told(
             StatusCode::BAD_REQUEST,
-            clarp_transit::backend_unavailable_body(&row),
+            clarp_transit::backend_unavailable_body(&tool),
         ));
     }
-    let offered: Vec<&str> = row["models"]
+    let offered: Vec<&str> = tool["models"]
         .as_array()
         .into_iter()
         .flatten()
@@ -368,6 +451,12 @@ async fn start_for(
         None if valid.contains(&before.effort.as_str()) => before.effort.clone(),
         None => String::new(),
     };
+    // Its model was set, and the Host stopped before the row was written.
+    if let Some(row) = row.as_ref().filter(|_| before.tuned_by == row) {
+        let said = clarp_transit::same_backend_done_row(&clarp_transit::model_shown(&tool, &model));
+        let _ = member.agent.note(row.clone(), said).await;
+        return Ok(already(&before, request, backend, model));
+    }
     let same_backend = backend == before.backend;
     if same_backend && model == before.model && effort == before.effort {
         return Err(refused(StatusCode::BAD_REQUEST, "same_backend_and_model"));
@@ -386,18 +475,19 @@ async fn start_for(
         .get(&before.backend)
         .unwrap_or(&Value::Null);
     let shown = Shown {
-        backend: backend_shown(&row, &backend),
-        model: clarp_transit::model_shown(&row, &model),
+        backend: backend_shown(&tool, &backend),
+        model: clarp_transit::model_shown(&tool, &model),
         old_backend: backend_shown(old_row, &before.backend),
         old_model: clarp_transit::model_shown(old_row, &before.model),
     };
     let goal = Goal {
         id: crate::ids::uuid(),
+        row,
         backend,
         model,
         effort,
         preserve_selection: false,
-        tool_version: row["cli_version"]
+        tool_version: tool["cli_version"]
             .as_str()
             .and_then(clarp_transit::version_in),
         shown,
@@ -430,6 +520,12 @@ async fn begin(
     .to_state_value();
     {
         let mut book = book();
+        // The same request, asked twice at once.
+        if let Some((agent_id, request_id)) = &request
+            && let Some(id) = book.find_request(agent_id, request_id)
+        {
+            return Ok(id.to_string());
+        }
         if book.is_running(&before.agent_id) {
             return Err(refused(StatusCode::CONFLICT, "transit_running"));
         }
@@ -511,6 +607,7 @@ async fn retire_legacy_agent(app: &App, member: Arc<crate::fleet::Member>) -> Re
     let model = crate::fleet::non_empty(&record.model).unwrap_or_else(|| "default".into());
     let goal = Goal {
         id: crate::ids::uuid(),
+        row: None,
         backend: clarp_backend::agy_acp::ID.to_string(),
         model: record.model.clone(),
         effort: record.effort.clone(),

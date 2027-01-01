@@ -100,7 +100,10 @@ impl Fleet {
                 record.archived_at_ms = archived.then(|| self.now_ms());
                 record.archived_by = archived.then_some(by);
             }
-            Amend::Tune { model, effort } => {
+            Amend::Tune { model, effort, row } => {
+                if row.is_some() {
+                    record.tuned_by = row;
+                }
                 if let Some(model) = model {
                     record.model = model;
                 }

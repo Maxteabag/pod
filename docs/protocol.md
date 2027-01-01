@@ -1247,7 +1247,8 @@ keeps the catalogue's models beside it.
 
 **Start.** `POST /agent-transit {session, backend, model, effort?, request_id}` answers
 `202 {transit_id}`. The same `request_id` for the same agent answers the same `transit_id`
-and starts nothing. `model` is an id the tool's row lists (`""`: the tool's default). `effort`
+and starts nothing. Asked again after the Host started anew, a change that was done answers a new
+`transit_id`, `done` already, with `previous_backend` and `previous_model` empty and `carried` null. `model` is an id the tool's row lists (`""`: the tool's default). `effort`
 absent keeps the agent's effort where the target takes it. Refusals, after which nothing has
 started: `400 {error: "unknown_backend" | "unknown_model" | "same_backend_and_model"}`,
 `400 {error: "backend_unavailable", reason, until_ms?, unavailable_detail?}`,

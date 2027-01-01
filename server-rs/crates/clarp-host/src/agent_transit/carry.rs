@@ -168,7 +168,7 @@ pub(super) fn carry_with(
         },
         session,
         opening,
-        &row,
+        (change.row_id(now_ms), &row),
         now_ms,
     ) {
         Ok((Ok(()), out)) => Ok((Ok(changed), out)),
@@ -214,7 +214,7 @@ fn in_the_same_store(
         },
         session.clone(),
         None,
-        &row,
+        (change.row_id(now_ms), &row),
         now_ms,
     )? {
         (Ok(()), out) => {

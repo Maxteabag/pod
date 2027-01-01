@@ -1204,3 +1204,86 @@ fn the_record_of_an_agent_that_lives_elsewhere_stays_as_it_was() {
     let kept = stored(&setting, &session, |_| ());
     assert_eq!(runs_on(&kept), ["claude", "opus", ""], "{kept}");
 }
+
+/// What the tool sends to move an agent to Codex, the same each time it asks.
+fn move_call(setting: &Setting, session: &str, call_id: &str) -> Value {
+    json!({
+        "tool": "pod-admin",
+        "argv": ["agent", "transit", "--session", session, "--backend", "codex",
+                 "--model", "gpt-5.5", "--effort", "high"],
+        "cwd": setting.place.root.display().to_string(),
+        "env": {},
+        "call_id": call_id,
+    })
+}
+
+#[test]
+fn a_move_asked_for_again_after_a_restart_is_done_already() {
+    let setting = Setting::new("agent-transit-again");
+    let host = setting.start();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Again", "backend": "claude", "model": "opus"}),
+    );
+    let session = made["session"].as_str().unwrap().to_string();
+    talked(&host, &session);
+    let call = move_call(&setting, &session, "call-move-1");
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    let done = |answer: &Value| {
+        assert_eq!(answer["exit"], 0, "{answer}");
+        let state: Value = serde_json::from_str(answer["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(state["phase"], "done", "{state}");
+        assert_eq!(state["backend"], "codex", "{state}");
+    };
+
+    // The answer was lost with the Host.
+    host.kill();
+    let host = setting.start();
+    done(&host.post("/tools/run", call.clone()));
+    // So it is where the Host stopped before its record followed the log.
+    host.kill();
+    stored(&setting, &session, not_followed);
+    let host = setting.start();
+    done(&host.post("/tools/run", call));
+    assert_eq!(runs_on(&row(&host, &session)), ["codex", "gpt-5.5", "high"]);
+    let said = host_words(&host, &session);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Now on Codex"), "{said:?}");
+    assert_eq!(setting.rollouts().len(), 1);
+
+    // Another call for what the agent runs on already is refused as ever.
+    let other = host.post("/tools/run", move_call(&setting, &session, "call-move-2"));
+    assert_eq!(other["exit"], 1, "{other}");
+    assert!(
+        other.to_string().contains("same_backend_and_model"),
+        "{other}"
+    );
+}
+
+#[test]
+fn a_change_of_model_that_stopped_before_its_row_is_done_when_asked_for_again() {
+    use sha2::{Digest, Sha256};
+    let setting = Setting::new("agent-transit-model-again");
+    let session = moved_to_codex(&setting, "Model");
+    // As a Host leaves it that stops between the record's write of the change and its row.
+    stored(&setting, &session, |record| {
+        let name = json!([record["agent_id"], "model-1"]).to_string();
+        let name = Sha256::digest(name);
+        let name = name.iter().take(12).map(|byte| format!("{byte:02x}"));
+        record["tuned_by"] = json!(format!("agent-transit-{}", name.collect::<String>()));
+        record["effort"] = json!("low");
+    });
+    let ask = json!({"session": session, "backend": "codex", "model": "gpt-5.5",
+                     "effort": "low", "request_id": "model-1"});
+    for _ in 0..2 {
+        let host = setting.start();
+        let done = transit(&host, ask.clone());
+        assert_eq!(done["phase"], "done", "{done}");
+        assert_eq!(runs_on(&row(&host, &session)), ["codex", "gpt-5.5", "low"]);
+        // The move's row, and one of the change.
+        let said = host_words(&host, &session);
+        assert_eq!(said.len(), 2, "{said:?}");
+        host.kill();
+    }
+}

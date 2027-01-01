@@ -449,7 +449,8 @@ impl Desk {
                         let amended = app.fleet.amend_any(agent_id.clone(), tool).await?;
                         not_amended(app, amended);
                     }
-                    (agent_id, Amend::Tune { model, effort })
+                    let row = None;
+                    (agent_id, Amend::Tune { model, effort, row })
                 }
             };
             let amended = app.fleet.amend_any(agent_id, amend).await?;

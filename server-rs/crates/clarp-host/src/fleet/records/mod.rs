@@ -35,6 +35,11 @@ pub struct AgentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_set_at_ms: Option<i64>,
     pub cwd: String,
+    /// The row that the last named request for another model or effort leaves in the conversation
+    /// ([`crate::agent_transit`]): written after this, so that request is known by it where the
+    /// Host stopped in between.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuned_by: Option<String>,
     #[serde(default)]
     pub model: String,
     #[serde(default)]
@@ -444,6 +449,8 @@ pub enum Amend {
     Tune {
         model: Option<String>,
         effort: Option<String>,
+        /// The row that whoever asks for it writes next ([`AgentRecord::tuned_by`]).
+        row: Option<String>,
     },
     /// The MCP server names this agent's next turn may use.
     McpServers(Vec<String>),

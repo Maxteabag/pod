@@ -510,6 +510,7 @@ async fn an_agent_that_is_no_longer_the_same_is_not_thought_along_with() {
     let tune = crate::fleet::Amend::Tune {
         model: Some("claude-haiku-5-5".into()),
         effort: None,
+        row: None,
     };
     let tuned = stage.app.fleet.amend(session, tune).await.unwrap();
     assert!(tuned.is_ok());
