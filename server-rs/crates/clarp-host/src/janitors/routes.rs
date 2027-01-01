@@ -142,12 +142,24 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
     )
 }
 
+// Keep the descriptor so existing jobs can be inspected. Both apps
+// exclude non-creatable templates when offering new jobs.
+fn offered_templates(port: &impl JanitorsPort) -> Vec<Value> {
+    let mut offered = rules::templates().to_vec();
+    if port.switcher_unavailable().is_some()
+        && let Some(seats) = offered.iter_mut().find(|t| t["id"] == rules::SEATS_JOB)
+    {
+        seats["creatable"] = json!(false);
+    }
+    offered
+}
+
 /// `GET /janitors`: the janitors of this Host, and what a Host offers.
 async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
         Ok(janitors) => Json(json!({
             "janitors": janitors,
-            "templates": rules::templates().iter().filter(|job| job["id"] != rules::SEATS_JOB || port.switcher_unavailable().is_none()).collect::<Vec<_>>(),
+            "templates": offered_templates(&port),
             "triggers": rules::triggers(),
             "runtime_available": true,
             "providers": [],

@@ -293,10 +293,9 @@ impl Config {
         let mut intentions_auto_capture_flag = false;
         let mut modules_preset_flag: Option<String> = None;
         let mut accounts = clarp_kernel::recovery::Accounts::None;
-        let mut seats_tool = String::new();
-        let mut bundled_seats = false;
+        let mut owner_tool = None;
+        let mut private_tool = None;
         let mut seats_read_only = false;
-        let mut owner_tool = false;
         let (mut skills, mut skills_other_releases, mut skills_chosen_before) = (None, None, None);
         let mut logins_checked_every_ms = 5_000;
         let mut network_down_file = None;
@@ -355,21 +354,8 @@ impl Config {
                     accounts = clarp_kernel::recovery::Accounts::by_name(&named)
                         .ok_or(format!("--accounts {named}: none, follow or select"))?;
                 }
-                "--seats-tool" => {
-                    seats_tool = value("a program")?;
-                    if seats_tool == "off" {
-                        seats_tool.clear();
-                    }
-                    bundled_seats = false;
-                    owner_tool = true;
-                }
-                "--bundled-seats-tool" => {
-                    let private = value("a program")?;
-                    if !owner_tool {
-                        seats_tool = private;
-                        bundled_seats = true;
-                    }
-                }
+                "--seats-tool" => owner_tool = Some(value("a program")?),
+                "--bundled-seats-tool" => private_tool = Some(value("a program")?),
                 "--seats-read-only" => seats_read_only = true,
                 "--skills" => skills = Some(PathBuf::from(value("a directory")?)),
                 "--skills-other-releases" => {
@@ -604,6 +590,11 @@ impl Config {
             &module_docs,
         )?;
         let gateway = gateway::read_gateway_config(&module_docs)?;
+        let (seats_tool, bundled_seats) = match owner_tool {
+            Some(path) if path == "off" => (String::new(), false),
+            Some(path) => (path, false),
+            None => private_tool.map_or_else(Default::default, |path| (path, true)),
+        };
         Ok(Self {
             run_dir,
             listen: listen

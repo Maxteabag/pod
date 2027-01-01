@@ -120,7 +120,9 @@ fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_
             .as_array()
             .unwrap()
             .iter()
-            .any(|job| job["id"] == "account-hotseat")
+            .find(|job| job["id"] == "account-hotseat")
+            .expect("keep the descriptor for existing jobs")["creatable"]
+            != false
     };
     let confirm = json!({"enabled":true});
     let host = start("none");
