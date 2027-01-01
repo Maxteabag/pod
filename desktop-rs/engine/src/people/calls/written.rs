@@ -5,17 +5,20 @@
 use std::time::{Duration, Instant};
 
 use clarp_core::org_client::{CallId, OrgFailure, OrgKey, Standing, StandingAnswer};
-use clarp_core::people::{Asked, CALL_TEXT, Note, Question, Telling, ToSend};
+use clarp_core::people::{Asked, CALL_TEXT, Note, Telling, ToSend};
 
-use super::super::reading::Once;
-use super::super::{AGAIN, People, PeopleChange};
+use super::super::reading::Reading;
+use super::super::{AGAIN, People, PeopleChange, Remote};
 use super::LiveCall;
 
 /// What the person answered once for all calls in an organization.
 #[derive(Default)]
 pub(in crate::people) struct Agreed {
-    asking: Once,
+    asking: Reading,
     said: Option<StandingAnswer>,
+    /// What they decided last and who did it for them, until it can go.
+    next: Option<(Standing, Option<Remote>)>,
+    telling: bool,
     /// Why the last answer was not kept.
     problem: Option<String>,
 }
@@ -29,9 +32,10 @@ fn became<T>(answer: &Result<T, OrgFailure>) -> Result<(), Asked> {
 }
 
 impl LiveCall {
-    /// What the person is asked about writing it down.
-    pub fn question(&self) -> Option<Question> {
-        self.over.is_none().then(|| self.text.question()).flatten()
+    /// Whether the person is asked about writing it down, as they want to be
+    /// each time.
+    pub fn asks(&self) -> bool {
+        self.over.is_none() && self.text.asks()
     }
 
     /// Their last answer did not arrive.
@@ -52,12 +56,8 @@ impl LiveCall {
 impl People {
     // ---- in a call
 
-    pub fn answer_every_call(&mut self, yes: bool) {
-        self.about_text(|live| live.text.answer_every_call(yes));
-    }
-
-    pub fn answer_this_call(&mut self, yes: bool) {
-        self.about_text(|live| live.text.answer_this_call(yes));
+    pub fn answer_in_call(&mut self, yes: bool) {
+        self.about_text(|live| live.text.answer(yes));
     }
 
     /// The person does not want this call to be written down any more.
@@ -113,17 +113,7 @@ impl People {
     fn send_telling(&mut self, at: usize, number: u64, id: &CallId, telling: Telling) {
         let call = id.clone();
         let sent = match telling {
-            Telling::EveryCall(answer) => self.ask(at, move |client| async move { client.answer_standing(answer, CALL_TEXT).await }, move |people, at, answer| {
-                let became = became(&answer);
-                people.take_standing(at, answer);
-                people.text_told(number, telling, became);
-                // It counts for this call too, and that shows in it.
-                if people.calls.live(number).is_some() {
-                    people.read_call(at, call);
-                }
-            }),
             Telling::ThisCall(answer) => {
-                let call = call.clone();
                 self.ask(at, move |client| async move { client.consent(&call, answer).await }, move |people, at, answer| {
                     let became = became(&answer);
                     if let Ok(call) = answer {
@@ -133,7 +123,6 @@ impl People {
                 })
             }
             Telling::Sign(shown) => {
-                let call = call.clone();
                 self.ask(at, move |client| async move { client.show_sign(&call, shown).await }, move |people, at, answer| {
                     let became = became(&answer);
                     if let Ok(call) = answer {
@@ -168,15 +157,22 @@ impl People {
     }
 
     pub(in crate::people) fn read_standing(&mut self, at: usize) {
-        let org = &mut self.orgs[at];
-        if !org.abilities.transcripts || !org.agreed.asking.begin() {
+        if !self.orgs[at].abilities.transcripts {
             return;
         }
-        self.ask(at, |client| async move { client.standing().await }, |people, at, answer| {
+        let Some(turn) = self.orgs[at].agreed.asking.begin() else { return };
+        let asked = self.ask(at, |client| async move { client.standing().await }, move |people, at, answer| {
             let org = &mut people.orgs[at];
+            if !org.agreed.asking.waits_for(turn) {
+                return;
+            }
             let again = org.agreed.asking.end();
             match answer {
                 Ok(said) => {
+                    // What they decided arrived after all, or they did it elsewhere.
+                    if org.agreed.said.is_some_and(|before| before.answer != said.answer) {
+                        org.agreed.problem = None;
+                    }
                     org.agreed.said = Some(said);
                     people.tell(PeopleChange::Account);
                 }
@@ -187,29 +183,63 @@ impl People {
                 people.read_standing(at);
             }
         });
+        if !asked {
+            self.orgs[at].agreed.asking.drop_answer();
+        }
     }
 
     /// The person decides for all calls from now on, with the text before
-    /// them.
+    /// them. What they decide last is what holds.
     pub fn answer_standing(&mut self, org: &OrgKey, answer: Standing) {
         let Some(at) = self.at(org) else { return };
-        self.orgs[at].agreed.problem = None;
-        let sent = self.ask(at, move |client| async move { client.answer_standing(answer, CALL_TEXT).await }, |people, at, answer| {
-            people.orgs[at].agreed.problem = answer.as_ref().err().map(OrgFailure::sentence);
-            people.take_standing(at, answer);
-        });
-        if !sent {
-            self.orgs[at].agreed.problem = Some(OrgFailure::SignedOut.sentence());
-        }
+        let by = self.acting.clone();
+        let agreed = &mut self.orgs[at].agreed;
+        (agreed.problem, agreed.next) = (None, Some((answer, by)));
+        self.tell_standing(at);
         self.tell(PeopleChange::Account);
+    }
+
+    /// Two on their way could arrive in the other order, and then a yes
+    /// would outlive the no after it.
+    fn tell_standing(&mut self, at: usize) {
+        if self.orgs[at].agreed.telling {
+            return;
+        }
+        let Some((answer, by)) = self.orgs[at].agreed.next.take() else { return };
+        let before = self.acts_for(by);
+        let sent = self.ask(at, move |client| async move { client.answer_standing(answer, CALL_TEXT).await }, |people, at, answer| {
+            let agreed = &mut people.orgs[at].agreed;
+            (agreed.telling, agreed.problem) = (false, answer.as_ref().err().map(OrgFailure::sentence));
+            people.take_standing(at, answer);
+            // It counts for the call that is on, too, and that shows in it.
+            let run = people.orgs[at].run;
+            let on = people.calls.live.as_ref().filter(|live| live.over.is_none() && live.run == run);
+            if let Some(call) = on.and_then(|live| live.call.as_ref()).map(|call| call.id.clone()) {
+                people.read_call(at, call);
+            }
+            people.tell_standing(at);
+        });
+        self.acts_for(before);
+        let agreed = &mut self.orgs[at].agreed;
+        agreed.telling = sent;
+        if !sent {
+            agreed.problem = Some(OrgFailure::SignedOut.sentence());
+        }
     }
 
     fn take_standing(&mut self, at: usize, answer: Result<StandingAnswer, OrgFailure>) {
         match answer {
-            Ok(said) => self.orgs[at].agreed.said = Some(said),
-            // The text was another one by now, or something else changed.
-            Err(failure) if !failure.passes() => self.read_standing(at),
-            Err(_) => {}
+            Ok(said) => {
+                let agreed = &mut self.orgs[at].agreed;
+                agreed.said = Some(said);
+                // What is on its way may be from before that.
+                if agreed.asking.drop_answer() {
+                    self.read_standing(at);
+                }
+            }
+            // The text was another one by now, or it arrived and nobody here
+            // heard so.
+            Err(_) => self.read_standing(at),
         }
         self.tell(PeopleChange::Account);
     }

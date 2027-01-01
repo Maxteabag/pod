@@ -42,7 +42,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("Space turns it off", |_, window| choices(window) == [kept(true), off(GROUPS)], |_, _| {
             check(asked().last() == Some(&json!({"personal_agent_read": false})), &format!("the computer was asked for it alone: {:?}", asked()));
             let done = commanded("ui.computers.choose", json!({"arg0": 0, "arg1": 1, "arg2": true}));
-            check(done == Err("only the person at this computer can do that".to_owned()) && asked().len() == 2, &format!("an agent can’t turn it on: {done:?}"));
+            check(is_refused(&done) && asked().len() == 2, &format!("an agent can’t turn it on: {done:?}"));
             organization_decides("scrub", "never");
             press(Key::Space);
         }),

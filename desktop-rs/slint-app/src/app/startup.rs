@@ -142,7 +142,9 @@ pub(crate) fn run() {
         let (width, height, scale) = crate::headless::size_from_env();
         // The WebKit fixture runs with the normal window adapter inside
         // its own X server, while keeping test settings and instance isolation.
-        let native_preview = matches!(check.as_deref(), Some("web-timings" | "web-video" | "canvas-media" | "native-glass" | "artifact-canvas" | "inline-html-live" | "gallery-intentions" | "display-off"))
+        // One walk of `people` looks at that too, the others need no display.
+        let drawn = check.as_deref() == Some("people") && std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("drawn");
+        let native_preview = (drawn || matches!(check.as_deref(), Some("web-timings" | "web-video" | "canvas-media" | "native-glass" | "artifact-canvas" | "inline-html-live" | "gallery-intentions" | "display-off")))
             && std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1")
             && std::env::var_os("DISPLAY").is_some();
         let native_wayland = check.as_deref() == Some("native-glass")

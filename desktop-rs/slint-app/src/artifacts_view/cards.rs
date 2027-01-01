@@ -369,7 +369,7 @@ pub(super) fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> St
 }
 
 fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<CardHint> {
-    let armed_delete = ARMED_DELETE.with_borrow(|a| a.id() == Some(item.id.as_str()));
+    let armed_delete = ARMED_DELETE.with_borrow(|a| a.armed(&item.id));
     let input = CardHintInput {
         id: item.id.as_str(),
         kind: item.kind.as_str(),

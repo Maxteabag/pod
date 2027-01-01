@@ -134,10 +134,17 @@ pub(super) fn sent_form(thing: &Value) -> Value {
     ask
 }
 
-/// All of it is made in this kind of chat, which is then in front. The
-/// agent's have the IDs `thing-0`, `thing-1`, … in that order.
+/// All of it is made in this kind of chat, which is then in front.
 pub(super) fn made(side: Side, all: fn() -> Vec<Value>) -> Vec<Stage> {
-    let make = move |_: &Rc<App>, _: &AppWindow| {
+    let mut steps = vec![make(side, all)];
+    steps.extend(go(side.name(), if side == Side::Person { "org-alpha" } else { "" }, move || side.chat()));
+    steps
+}
+
+/// All of it is made in this kind of chat. The agent's have the IDs `thing-0`,
+/// `thing-1`, … in that order.
+pub(super) fn make(side: Side, all: fn() -> Vec<Value>) -> Stage {
+    when(format!("{side:?}: it is all made"), |_, _| true, move |_, _| {
         let (all, number) = (all(), all().len());
         match side {
             Side::Agent => {
@@ -153,7 +160,7 @@ pub(super) fn made(side: Side, all: fn() -> Vec<Value>) -> Vec<Stage> {
                 let chat: Value = serde_json::from_str(&chat.unwrap_or_default()).unwrap_or_default();
                 // Now they have the times of the replies they belong to.
                 check(chat["artifacts"].as_array().is_some_and(|all| all.len() == number), "Rachel makes all of it");
-                check(control("/__control/gallery", &json!({"artifacts": chat["artifacts"]})).is_ok(), "her profile lists them");
+                check(control("/__control/gallery", &json!({"artifacts": chat["artifacts"]})).is_ok(), "Rachel’s profile lists them");
             }
             Side::Person => {
                 // As the agent's: the first three hours ago, and one more each minute.
@@ -167,10 +174,7 @@ pub(super) fn made(side: Side, all: fn() -> Vec<Value>) -> Vec<Stage> {
                 }
             }
         }
-    };
-    let mut steps = vec![when(format!("{side:?}: it is all made"), |_, _| true, make)];
-    steps.extend(go(side.name(), if side == Side::Person { "org-alpha" } else { "" }, move || side.chat()));
-    steps
+    })
 }
 
 // ---- the cards
@@ -292,6 +296,11 @@ pub(super) fn panel(window: &AppWindow) -> Value {
 
 pub(super) fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
+}
+
+/// It is open and has the keyboard, which it gets a frame later.
+pub(super) fn is_beside(window: &AppWindow) -> bool {
+    is_open(window) && window.get_artifact_panel_focused()
 }
 
 /// True once `seen` has been the same for a moment.

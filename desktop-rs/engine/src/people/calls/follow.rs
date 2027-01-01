@@ -16,8 +16,6 @@ const CONNECT: Duration = Duration::from_secs(20);
 /// The organization's word may come this much later than the limit it is
 /// about.
 const LATE: Duration = Duration::from_secs(5);
-/// How long after it was given up a call can still turn up.
-const TURNS_UP: Duration = Duration::from_secs(60);
 
 fn ending(call: &Call, outgoing: bool) -> CallOver {
     match (call.state, call.end) {
@@ -58,10 +56,8 @@ impl People {
             // The person knows all about it.
         } else if news.caller == self.orgs[at].me {
             // One whose answer never came, and that nobody here waits for.
-            let gave_up = |(of, room, since): &(u64, _, Instant)| *of == run && *room == news.room && since.elapsed() < TURNS_UP;
-            if !over && self.calls.given_up.iter().any(gave_up) && !self.is_in_call() {
-                self.calls.settled.insert(news.call.clone());
-                self.say_goodbye(at, news.call.clone(), Goodbye::Cancel, 0);
+            if !over && self.calls.given_up.iter().any(|one| one.is_in(run, &news.room)) {
+                self.stop_given_up(at);
             }
         } else if news.state == Some(CallState::Ringing) {
             if self.carries_calls() {
@@ -280,9 +276,12 @@ impl People {
             return;
         }
         let number = self.new_call(at, &user, news.caller == org.me, news.video, false);
-        let id = news.call.clone();
+        let (id, left) = (news.call.clone(), news.call.clone());
         self.ask(at, move |client| async move { client.join_call(&id).await }, move |people, at, answer| {
-            let Some(live) = people.calls.live(number) else { return };
+            let Some(live) = people.calls.live(number) else {
+                // The person hung up meanwhile. Which call that was is known only here.
+                return people.say_goodbye(at, left, Goodbye::End, 0);
+            };
             match answer {
                 Ok(again) => {
                     live.muted = muted;

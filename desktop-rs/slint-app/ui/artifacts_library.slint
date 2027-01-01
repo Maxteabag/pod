@@ -80,6 +80,8 @@ export global ArtifactsLibraryBridge {
     callback open-chat(string);
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
+    // Others can read what is about to be deleted, and keep it.
+    in property <bool> delete-stays;
 }
 
 // One column plan for every row.
@@ -261,8 +263,12 @@ component ArtifactLibraryCard inherits Rectangle {
         if root.asking: VerticalLayout {
             alignment: center;
             TextButton {
-                // i18n: Artifacts Library, question in the row (verb phrase): permanently deletes the artifact
-                text: root.item.deleting ? @tr("Deleting…") : @tr("Confirm delete");
+                // i18n: Artifacts Library, in the row while its artifact is being deleted
+                text: root.item.deleting ? @tr("Deleting…")
+                    // i18n: confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
+                    : ArtifactsLibraryBridge.delete-stays ? @tr("Delete only here")
+                    // i18n: Artifacts Library, question in the row (verb phrase): permanently deletes the artifact
+                    : @tr("Confirm delete");
                 danger: true;
                 enabled: !root.item.deleting;
                 clicked => { root.delete(root.item.id); }

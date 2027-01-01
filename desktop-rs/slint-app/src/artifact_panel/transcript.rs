@@ -17,14 +17,14 @@ use crate::{App, AppWindow, control};
 thread_local! {
     /// The call whose transcript is on the panel.
     static SHOWN: RefCell<Option<(ChatKey, CallId)>> = const { RefCell::new(None) };
-    /// The transcript that was there last, and whether it was deleted here.
+    /// The transcript that was there last.
     static LAST: RefCell<Option<Last>> = const { RefCell::new(None) };
 }
 
 struct Last {
     org: OrgKey,
     id: String,
-    deleted: bool,
+    call: CallId,
 }
 
 pub(super) fn bind(bridge: &ArtifactPanelBridge<'_>) {
@@ -40,8 +40,8 @@ pub(crate) fn sync(app: &App, window: &AppWindow) {
     bridge.set_can_delete_transcript(now.is_some());
     if SHOWN.with_borrow(|shown| *shown != now) {
         bridge.set_asks_delete_transcript(false);
-        if let Some((org, id)) = on_panel.filter(|_| now.is_some()) {
-            LAST.set(Some(Last { org, id, deleted: false }));
+        if let (Some((org, id)), Some((_, call))) = (on_panel, now.clone()) {
+            LAST.set(Some(Last { org, id, call }));
         }
         SHOWN.set(now);
     }
@@ -49,10 +49,11 @@ pub(crate) fn sync(app: &App, window: &AppWindow) {
 
 /// Why a transcript went from the panel: nothing to whoever deleted it here,
 /// who knows. None for anything that is no transcript.
-pub(crate) fn why_gone(org: &OrgKey, id: &str) -> Option<String> {
+pub(crate) fn why_gone(app: &App, org: &OrgKey, id: &str) -> Option<String> {
     LAST.with_borrow(|last| {
         let last = last.as_ref().filter(|last| last.org == *org && last.id == id)?;
-        Some(if last.deleted { String::new() } else { transcript_deleted() })
+        let here = app.people.borrow().deletes_transcript(&last.call);
+        Some(if here { String::new() } else { transcript_deleted() })
     })
 }
 
@@ -78,11 +79,6 @@ fn delete(app: &Rc<App>, window: &AppWindow) {
     let Some((chat, call)) = SHOWN.with_borrow(Clone::clone).filter(|_| bridge.get_asks_delete_transcript()) else { return };
     if control::may_in(app, &chat, Act::Decide) {
         bridge.set_asks_delete_transcript(false);
-        LAST.with_borrow_mut(|last| {
-            if let Some(last) = last {
-                last.deleted = true;
-            }
-        });
         app.people.borrow_mut().delete_transcript(&chat, &call);
         people_view::settle(app, window);
     }

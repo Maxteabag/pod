@@ -269,7 +269,7 @@ impl People {
             (Err(failure), _) => decided.problem = Some(failure.sentence()),
             (Ok(()), Some(OwnWish::Host(id, acts))) => {
                 let hosts = decided.hosts.iter_mut().flatten();
-                hosts.filter(|host| host.id == id).for_each(|host| host.for_owner = acts && !host.managed);
+                hosts.filter(|host| host.id == id).for_each(|host| host.for_owner = acts);
             }
             // The devices that waited are let in with it.
             (Ok(()), Some(OwnWish::Setting(OwnSetting::NewDevices(true)))) => self.read_my_devices(at),

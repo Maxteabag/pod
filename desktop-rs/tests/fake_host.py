@@ -1094,7 +1094,7 @@ histories.shares = shares
 # The recordings and pictures in the folder of /__control/files are served,
 # also in parts: take-1.wav as /media/take-1-wav.
 given_folder = None
-GIVEN_KINDS = {"wav": "audio/wav", "png": "image/png"}
+GIVEN_KINDS = {"wav": "audio/wav", "png": "image/png", "webm": "video/webm"}
 
 
 def given_file(path):

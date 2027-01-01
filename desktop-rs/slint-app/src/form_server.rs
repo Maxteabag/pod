@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use clarp_core::tr;
+use clarp_core::{links::PAGE_INSIDE, tr};
 
 // i18n-screen: form card
 
@@ -27,6 +27,8 @@ const MAX_BODY: usize = 1 << 20;
 
 mod registry;
 mod sealed;
+#[cfg(feature = "embedded-webview")]
+pub(crate) use sealed::IN_EVERY_FRAME;
 pub(crate) use registry::{FormContext, cached_url, forget, reconcile, serve, stands};
 
 /// A form's event journal, and the Host its events belong to.
@@ -204,12 +206,17 @@ fn handle(stream: TcpStream, port: u16) {
                 if !form.active() { return expired(&stream); }
                 respond_with(&stream, 200, mime, "", [&before, &form.html, &after]);
             } else if form.context.sealed {
-                let extra = format!("Content-Security-Policy: {}\r\n", sealed::POLICY);
-                respond_with(&stream, 200, mime, &extra, [&sealed::page(&form.html), "", ""]);
+                let inside = format!("http://{own}/form/{token}/{PAGE_INSIDE}");
+                let extra = format!("Content-Security-Policy: {}{inside}\r\n", sealed::AROUND);
+                respond_with(&stream, 200, mime, &extra, [sealed::BEFORE, &inside, sealed::AFTER]);
             } else {
                 let extra = format!("Content-Security-Policy: {REPORT_POLICY}\r\n");
                 respond_with(&stream, 200, mime, &extra, [report_prefix(), &form.html, ""]);
             }
+        }
+        ("GET", PAGE_INSIDE) if form.context.sealed => {
+            let extra = format!("Content-Security-Policy: {}\r\n{}\r\n", sealed::POLICY, sealed::NOBODY);
+            respond_with(&stream, 200, "text/html; charset=utf-8", &extra, [sealed::INSIDE, &form.html, ""]);
         }
         ("POST", "log") => {
             let Some(events) = &form.events else {

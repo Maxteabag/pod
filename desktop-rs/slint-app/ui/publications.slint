@@ -65,6 +65,8 @@ export global PublicationsBridge {
     callback activate(int);
     callback delete(int);
     callback cancel-delete();
+    // Others can read what is about to be deleted, and keep it.
+    in property <bool> delete-stays;
     callback load-older();
     callback reload();
     callback move-image(int);
@@ -281,8 +283,10 @@ export component PublicationsPanel inherits Rectangle {
                             alignment: center;
                             TextButton {
                                 y: (parent.height - self.height) / 2;
-                                // i18n: publications panel, confirmation button on an armed row (verb phrase)
-                                text: @tr("Confirm delete");
+                                // i18n: confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
+                                text: PublicationsBridge.delete-stays ? @tr("Delete only here")
+                                    // i18n: publications panel, confirmation button on an armed row (verb phrase)
+                                    : @tr("Confirm delete");
                                 danger: true;
                                 clicked => { PublicationsBridge.delete(index); }
                             }

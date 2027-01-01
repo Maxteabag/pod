@@ -83,4 +83,6 @@ export global UpdatesBridge {
     callback open-chat(string);
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
+    // Others can read what is about to be deleted, and keep it.
+    in property <bool> delete-stays;
 }

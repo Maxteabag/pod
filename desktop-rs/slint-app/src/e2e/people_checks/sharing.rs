@@ -7,20 +7,20 @@ use slint::ComponentHandle;
 
 use super::history::{choose, line, lists, makers, publish, versions};
 use super::page::{choose_row, on_list, tab_to};
-use super::things::{card, drawn_card, file, is_open, made, reach};
+use super::things::{card, drawn_card, file, is_beside, is_open, made, reach};
 use super::versions::text;
 use super::*;
 use crate::{ArtifactPanelBridge, OrgBridge, ShareBridge, artifacts_view, playback, share_view};
 
 const PLAN: &str = "Count plan";
 /// As long as the plan, so that their cards can be compared.
-const TIDES: &str = "Tide table";
+pub(super) const TIDES: &str = "Tide table";
 const TALK: &str = "Lake talk";
 /// What bob lets the person read.
 const RULES: &str = "House rules";
 /// What these are called on the agent's computer.
 const PLAN_ID: &str = "thing-0";
-const TIDES_ID: &str = "thing-1";
+pub(super) const TIDES_ID: &str = "thing-1";
 const TALK_ID: &str = "thing-2";
 const AWAY: &str = "Still shared, will stop when connected";
 
@@ -33,6 +33,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     for part in [
         shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
         left_out(out), recording(out), theirs(out), saving::walk(out), on_the_page(out), driven(), choices::walk(out),
+        deleting::walk(out),
     ] {
         steps.extend(part);
     }
@@ -329,7 +330,7 @@ fn beside(out: &str) -> Vec<Stage> {
     };
     vec![
         when("the keyboard is on the plan", reach(PLAN), |_, _| type_text("o")),
-        when("O opens it beside the chat", |_, window| is_open(window) && text(window).contains("north shore"), move |_, window| {
+        when("O opens it beside the chat", |_, window| is_beside(window) && text(window).contains("north shore"), move |_, window| {
             check(bridge(window) == ["Shared with everyone in org-alpha", "", "Share…"], &format!("the panel says it too: {:?}", bridge(window)));
             check(drawn("artifact-panel-shared").is_some(), "with the same sign");
             shot(&read, "sharing-panel");
@@ -394,7 +395,10 @@ fn taken_back(out: &str) -> Vec<Stage> {
         when("Escape closes it", |_, window| is_down(window), |_, _| {
             org_does("alpha", "online", json!({}));
         }),
-        when("org-alpha is there, and nobody else reads the plan", |app, window| is_connected(app) && sign(window, PLAN) == quiet(""), |_, window| {
+        when("org-alpha is there, and nobody else reads the plan", |app, window| {
+            // The keyboard is back on its card by then.
+            is_connected(app) && sign(window, PLAN) == quiet("") && height(window, PLAN) >= BEFORE.get()
+        }, |_, window| {
             check(titled(PLAN).is_null(), "the organization does not have it any more");
             is_as_before(window, "its card is as high as before");
         }),
@@ -570,7 +574,7 @@ fn recording(out: &str) -> Vec<Stage> {
         }),
         when("Rachel’s second take goes there by itself", |_, _| titled(TALK)["revision"] == 2, move |app, _| {
             let sent = titled(TALK);
-            check(sent["artifact_id"] == *second.borrow(), "bob hears it under the name he knows");
+            check(sent["artifact_id"] == *second.borrow(), "bob hears it under the name from before");
             check(sent["version_label"] == "v2" && chapters_of(&sent) == ["Arrivals", "Nests", "Ice"] && has_its_files(&sent), &format!("all of it is there: {sent}"));
             app.focus_composer();
         }),
@@ -587,7 +591,7 @@ fn recording(out: &str) -> Vec<Stage> {
         }),
         when("the organization has the first take again", |_, _| titled(TALK)["revision"] == 3, move |app, window| {
             let sent = titled(TALK);
-            check(sent["artifact_id"] == *third.borrow(), "bob still hears it under the name he knows");
+            check(sent["artifact_id"] == *third.borrow(), "bob still hears it under the name from before");
             check(sent["version_label"] == "v1" && chapters_of(&sent) == ["Arrivals", "Nests"] && has_its_files(&sent), &format!("with its own files: {sent}"));
             let row = app.engine.borrow().artifact_row(TALK_ID).map(|row| row.clone().into_owned()).unwrap_or_default();
             check(row["url"] == "/media/v1-wav" && row["thumbnail_url"] == "/media/v1-cover-png" && row["chapters"].as_array().is_some_and(|all| all.len() == 2), &format!("so has the person: {} {}", row["url"], row["thumbnail_url"]));
@@ -696,14 +700,14 @@ fn driven() -> Vec<Stage> {
             let done = commanded("ui.share.look_for", json!({"arg0": "car"}));
             check(done.is_ok(), &format!("it can: {done:?}"));
         }),
-        when("it adds her", |_, window| offered(window) == ["carol"], |_, _| {
+        when("it adds carol", |_, window| offered(window) == ["carol"], |_, _| {
             let done = commanded("ui.share.add", json!({"arg0": 0}));
             check(done.is_ok(), &format!("it can: {done:?}"));
         }),
         when("the rest is the person’s", |_, window| people(window) == ["You: Owner", "carol: Can view", "bob: Can view"], move |app, window| {
             for (command, params) in [("ui.share.apply", json!({})), ("ui.share.stop_sharing", json!({})), ("ui.share.answer", json!({"arg0": true}))] {
                 let done = commanded(command, params);
-                let refused = command == "ui.share.stop_sharing" || done == Err("only the person at this computer can do that".to_owned());
+                let refused = command == "ui.share.stop_sharing" || is_refused(&done);
                 check(refused, &format!("{command}: {done:?}"));
             }
             check(wishes(app) == after.get() && is_up(window), "nothing was sent");

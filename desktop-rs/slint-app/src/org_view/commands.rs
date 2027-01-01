@@ -128,12 +128,17 @@ fn rings(app: &App) -> Result<ChatKey, String> {
 
 /// The stage takes the answer as from its buttons, and only from the member.
 fn consent(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
-    let action = match field(params, "answer")? {
-        "withdraw" => "turn-off",
-        answer @ ("always" | "never" | "yes" | "no") => answer,
-        _ => return Err("answer is always, never, yes, no or withdraw".into()),
+    let asks = app.people.borrow().call().map(|call| call.asks());
+    let action = match (field(params, "answer")?, asks) {
+        (_, None) => return Err("there is no call with a teammate".into()),
+        ("withdraw", _) => "turn-off",
+        ("no", _) => "no",
+        ("yes", Some(true)) => "yes",
+        ("yes", _) => return Err("this call asks nothing".into()),
+        _ => return Err("answer is yes, no or withdraw".into()),
     };
-    if call_view::act(app, window, action, "") { Ok(()) } else { Err("there is no call with a teammate".into()) }
+    call_view::act(app, window, action, "");
+    Ok(())
 }
 
 /// Whether what is asked for now is sent, and not left for the member to send.

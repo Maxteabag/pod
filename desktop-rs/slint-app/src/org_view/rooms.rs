@@ -324,7 +324,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let name = b.get_new_room_name().to_string();
         let kind = b.get_new_room_kind().to_string();
         let group = b.get_new_room_group().to_string();
-        let max_hops = b.get_new_room_max_hops().trim().parse::<i64>().unwrap_or(2);
         if name.trim().is_empty() {
             // i18n: Organization rooms, missing room name when creating a room
             set_error(&window, tr!("Enter a room name."));
@@ -336,7 +335,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             group_slug: (!group.trim().is_empty()).then(|| group.trim().to_owned()),
             member_user_ids: Vec::new(),
             guest_user_ids: Vec::new(),
-            max_hops,
         };
         set_busy(&window, true);
         let workspace = workspace::mark();

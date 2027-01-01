@@ -233,9 +233,13 @@ pub enum WebViewNavigation {
     Deny,
 }
 
+/// Under the address of a page: what somebody else wrote, in the frame of that page.
+pub const PAGE_INSIDE: &str = "inside";
+
 /// Decides whether an embedded WebView displaying `allowed_url` may navigate to `target`.
 /// Only the exact assigned loopback artifact URL (or `about:blank`) may load inside the
-/// WebView; external `http(s)` links are routed to the system browser; all other schemes
+/// WebView, and in its frame the page inside it, since WebKit asks about frames too;
+/// external `http(s)` links are routed to the system browser; all other schemes
 /// (`file://`, `javascript:`, `data:`, custom handlers) are denied.
 pub fn classify_webview_navigation(target: &str, allowed_url: &str) -> WebViewNavigation {
     let trimmed = target.trim();
@@ -252,7 +256,8 @@ pub fn classify_webview_navigation(target: &str, allowed_url: &str) -> WebViewNa
         && dest.scheme() == allowed.scheme()
         && dest.host_str() == allowed.host_str()
         && dest.port_or_known_default() == allowed.port_or_known_default()
-        && dest.path() == allowed.path()
+        && let Some(rest) = dest.path().strip_prefix(allowed.path())
+        && (rest.is_empty() || rest.strip_prefix('/') == Some(PAGE_INSIDE))
     {
         return WebViewNavigation::Allow;
     }

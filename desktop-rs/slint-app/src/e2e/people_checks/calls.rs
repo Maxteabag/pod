@@ -7,12 +7,12 @@ use clarp_calls::{Ask, Heard, Picture, Them, Whose};
 use slint::ComponentHandle;
 
 use super::page::{focused, tab_to};
-use super::things::{card, is_open, reach};
+use super::things::{card, is_beside, is_open, reach};
 use super::versions::text;
 use super::*;
 use crate::e2e::calls::stage as media;
 use crate::platform::desktop::{self, set_shown};
-use crate::{ArtifactPanelBridge, PersonBridge, StageBridge};
+use crate::{ArtifactPanelBridge, OrgBridge, PersonBridge, StageBridge};
 
 const SAID: &str = "Shall we ship on Friday?";
 const TRANSCRIPT: &str = "Call between alice and bob";
@@ -59,6 +59,11 @@ fn heard() -> Vec<Value> {
     log.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
 
+/// Whether the tone is what they heard last of the two.
+fn tone() -> Option<bool> {
+    heard().iter().rev().find_map(|sound| sound["ring"].as_bool())
+}
+
 /// What the organization was told about the sign, in order.
 fn signs() -> Vec<bool> {
     let about = |entry: &Value| entry["method"] == "POST" && entry["path"].as_str().is_some_and(|path| path.starts_with("/v1/calls/") && path.ends_with("/sign"));
@@ -99,7 +104,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(agents(out, 1));
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [makes(out), is_asked(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out)] {
+    for part in [makes(out), agrees(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out), is_asked(out)] {
         steps.extend(part);
     }
     steps.extend(go("Rachel", "", || Side::Agent.chat()));
@@ -144,7 +149,7 @@ fn agents(out: &str, round: usize) -> Vec<Stage> {
         when("an agent talks", |_, window| agent_talks(window), move |app, window| {
             let there: Vec<_> = bridge(window).get_people().iter().map(|agent| agent.session.to_string()).collect();
             check(there == ["rachel"], &format!("alone: {there:?}"));
-            check(!app.people.borrow().is_in_call() && bridge(window).get_question().is_empty() && drawn("call-sign:stage").is_none(), "nothing of a teammate's call is there");
+            check(!app.people.borrow().is_in_call() && !bridge(window).get_asks() && drawn("call-sign:stage").is_none(), "nothing of a teammate's call is there");
             shot(&out, &format!("call-agent-{round}"));
             bridge(window).invoke_stage_action("end".into(), "".into());
         }),
@@ -174,7 +179,7 @@ fn instead() -> Vec<Stage> {
             does("bob", "start");
         }),
         when("bob calls meanwhile", |app, _| drawn(&rings(app)).is_some(), |_, window| {
-            check(heard().last() == Some(&json!({"ring": false})), "no tone rings into the talk");
+            check(tone() == Some(false), "no tone rings into the talk");
             check(agent_talks(window), "and the agent goes on");
             ctrl_alt("y");
         }),
@@ -208,7 +213,7 @@ fn makes(out: &str) -> Vec<Stage> {
                 ("shortcut.call-person", json!({})),
             ] {
                 let done = commanded(command, params);
-                check(done.is_err() && media().engines() == 0, &format!("an agent calls nobody by {command}: {done:?}"));
+                check(is_refused(&done) && media().engines() == 0, &format!("an agent calls nobody by {command}: {done:?}"));
             }
             ctrl_alt("c");
         }),
@@ -228,42 +233,49 @@ fn is_sharp(window: &AppWindow) -> bool {
     bridge(window).get_people().row_data(0).is_some_and(|them| (them.portrait.size().width as f32 - side).abs() < 1.0)
 }
 
-/// The first call asks what becomes of it, and waits for nobody.
-fn is_asked(out: &str) -> Vec<Stage> {
-    let (out, later) = (out.to_owned(), out.to_owned());
-    let at = |id: &'static str| move |_: &AppWindow, at: Rect| drawn(id).is_some_and(|there| (there.0 - at.0).abs() < 2.0 && (there.1 - at.1).abs() < 2.0);
+/// The corner of what has the keyboard is the corner of this control.
+fn has_keyboard(id: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
+    move |_, at| drawn(id).is_some_and(|there| (there.0 - at.0).abs() < 2.0 && (there.1 - at.1).abs() < 2.0)
+}
+
+/// A call asks nothing of its own. The person was a member before there were
+/// calls, so they read on the Organization page what becomes of them, and
+/// until then nobody has agreed.
+fn agrees(out: &str) -> Vec<Stage> {
+    let (out, page, later) = (out.to_owned(), out.to_owned(), out.to_owned());
+    let asks = |window: &AppWindow| window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_some();
     vec![
-        when("they talk, and the question is there", |_, window| talks(window) && bridge(window).get_question() == "every" && drawn("call-question:call").is_some() && is_sharp(window), move |_, window| {
+        when("they talk, and the call says that it is not transcribed", |_, window| talks(window) && !bridge(window).get_note().is_empty() && is_sharp(window), move |_, window| {
             check(bridge(window).get_status().is_empty(), &format!("nothing is wrong: {:?}", bridge(window).get_status()));
-            check(!bridge(window).get_sign() && drawn("call-sign:stage").is_none(), "nothing is transcribed");
-            shot(&out, "call-asks");
+            check(bridge(window).get_note() == "Not transcribed. You can turn it on under Organization.", &format!("and where that can be changed: {:?}", bridge(window).get_note()));
+            check(!bridge(window).get_asks() && drawn("call-question:call").is_none(), "nothing is asked in a call");
+            check(!bridge(window).get_sign() && drawn("call-sign:stage").is_none() && answers().is_empty(), "and no answer is no");
+            shot(&out, "call-undecided");
+            let done = commanded("org.call.consent", json!({"answer": "yes"}));
+            check(done == Err("this call asks nothing".to_owned()), &format!("there is nothing to agree to here: {done:?}"));
+            ctrl("7");
+        }),
+        when("the Organization page is there", |_, window| window.get_surface() == "organization", |_, _| {
+            let done = commanded("org.switch", json!({"org_id": "org_alpha"}));
+            check(done.is_ok(), &format!("with this organization: {:?}", done.err()));
+        }),
+        when("it has the question", move |_, window| asks(window), move |_, _| {
+            shot(&page, "call-question-on-the-page");
             press(Key::Return);
-            press(Key::Space);
-            check(answers().is_empty() && bridge(window).get_question() == "every", &format!("Return and Space choose nothing: {:?}", answers()));
-            ctrl("k");
+            check(answers().is_empty(), &format!("Return chooses nothing: {:?}", answers()));
         }),
-        when("the command palette lies over the question", |_, window| window.get_switcher_open(), |_, window| {
-            press(Key::Tab);
-            type_text("x");
-            check(window.get_switcher_query() == "x", "the keyboard stays in the palette");
-            bridge(window).invoke_stage_action("always".into(), "".into());
-            check(answers().is_empty() && bridge(window).get_question() == "every", &format!("nobody agrees to what lies behind it: {:?}", answers()));
-            let done = commanded("ui.stage.stage_action", json!({"arg0": "always", "arg1": ""}));
-            check(done.is_err() && answers().is_empty(), &format!("no agent agrees for the person: {done:?}"));
-            let done = commanded("org.call.consent", json!({"answer": "always"}));
-            check(done.is_err() && answers().is_empty(), &format!("by no command: {done:?}"));
-            press(Key::Escape);
-        }),
-        when("Escape closes the palette", |_, window| !window.get_switcher_open(), |_, _| {}),
-        when("Tab reaches the answer", tab_to(at("call-question-yes:call")), |_, window| {
+        when("Tab reaches the answer", tab_to(has_keyboard("call-question-yes:organization")), |_, window| {
             check(focused(window).2 > 0.0, "it can be seen where the keyboard is");
             press(Key::Return);
         }),
-        when("both have agreed, and the sign is there", |_, _| drawn("call-sign:stage").is_some() && signs() == [true], |_, window| {
-            check(answers() == [json!({"answer": "always", "text_version": 2})], &format!("once for every call: {:?}", answers()));
-            check(says("call-sign:stage") == "Transcribing", "it says what happens");
+        when("both have agreed, and the sign is in the bar", |_, _| drawn("call-sign:bar").is_some() && signs() == [true], move |_, window| {
+            check(!asks(window) && answers() == [json!({"answer": "always", "text_version": 2})], &format!("once for every call: {:?}", answers()));
+            check(says("call-sign:bar") == "Transcribing", "it says what happens");
             check(heard().iter().filter(|sound| sound["notice"] == "en").count() == 1, &format!("and it was said aloud, once: {:?}", heard()));
-            check(bridge(window).get_question().is_empty(), "nothing is asked any more");
+            check(click("call-bar-open"), "Open takes the click");
+        }),
+        when("the page with the call has it too", |_, window| is_on_stage(window) && drawn("call-sign:stage").is_some(), |_, window| {
+            check(signs() == [true] && bridge(window).get_note().is_empty(), &format!("nobody was told that it went: {:?}", signs()));
             does("bob", "sign");
         }),
         when("it is written down", |_, _| kept()["transcript_state"] == "recording", move |_, window| {
@@ -295,7 +307,7 @@ fn elsewhere(out: &str) -> Vec<Stage> {
         when("a key mutes from anywhere", |_, window| bridge(window).get_muted(), |_, window| {
             check(media().asked().last() == Some(&Ask::Mute(true)), &format!("{:?}", media().asked().last()));
             let done = commanded("ui.stage.stage_action", json!({"arg0": "mute", "arg1": ""}));
-            check(done.is_err() && bridge(window).get_muted(), &format!("no agent opens the microphone: {done:?}"));
+            check(is_refused(&done) && bridge(window).get_muted(), &format!("no agent opens the microphone: {done:?}"));
             ctrl_alt("m");
         }),
         when("and opens it again", |_, window| !bridge(window).get_muted(), |_, _| press(Key::Escape)),
@@ -362,7 +374,7 @@ fn ends(out: &str) -> Vec<Stage> {
             app.focus_transcript();
         }),
         when("K reaches it", reach(TRANSCRIPT), |_, _| type_text("o")),
-        when("it is read beside the chat", |_, window| is_open(window) && text(window).contains(SAID), |_, window| {
+        when("it is read beside the chat", |_, window| is_beside(window) && text(window).contains(SAID), |_, window| {
             let panel = window.global::<ArtifactPanelBridge>();
             check(drawn("artifact-panel-edit-toggle").is_none() && panel.get_read_only(), &format!("and not written in: {:?}", text(window)));
             check(panel.get_share_label() == "Share a copy…", &format!("and others read a copy of it: {:?}", panel.get_share_label()));
@@ -408,19 +420,19 @@ fn takes(out: &str) -> Vec<Stage> {
         when("bob calls", |app, _| drawn(&rings(app)).is_some(), move |app, _| {
             check(says(&rings(app)) == "bob, Video call", &format!("with pictures: {:?}", says(&rings(app))));
             check(report().composer_focused, "the keyboard stays where the person writes");
-            check(heard().last() == Some(&json!({"ring": true})), &format!("it rings: {:?}", heard().last()));
+            check(tone() == Some(true), &format!("it rings: {:?}", heard().last()));
             shot(&out, "call-rings");
             let done = commanded("org.call.answer", json!({}));
-            check(done.is_err() && drawn(&rings(app)).is_some(), &format!("no agent answers: {done:?}"));
+            check(is_refused(&done) && drawn(&rings(app)).is_some(), &format!("no agent answers: {done:?}"));
             type_text("thought");
         }),
         when("every letter is in the message", |app, _| app.active_draft() == "half a thought", |_, _| ctrl_alt("y")),
         when("a key answers", |_, window| is_on_stage(window) && matches!(&media().asked()[..], [Ask::Join { camera: true, .. }]), |_, _| {
-            check(heard().last() == Some(&json!({"ring": false})), "it rings no more");
+            check(tone() == Some(false), "it rings no more");
             enter();
         }),
         when("they talk again", |_, window| talks(window), |_, window| {
-            check(bridge(window).get_question().is_empty(), "nobody is asked twice");
+            check(!bridge(window).get_asks(), "nobody is asked twice");
             does("bob", "sign");
         }),
         when("the sign comes up by itself", |_, _| drawn("call-sign:stage").is_some() && kept()["transcript_state"] == "recording", |_, _| {
@@ -521,6 +533,71 @@ fn reads(out: &str) -> Vec<Stage> {
     ]
 }
 
+/// What the person said in the newest call alone.
+fn agreed_here() -> Vec<Value> {
+    let call = kept()["call_id"].as_str().unwrap_or_default().to_owned();
+    posted("alpha", &format!("/v1/calls/{call}/consent")).into_iter().map(|entry| entry["body"]["answer"].clone()).collect()
+}
+
+/// The person wants to be asked in each call with bob.
+fn is_asked(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let asks = |window: &AppWindow| bridge(window).get_asks() && drawn("call-question:call").is_some();
+    // For all calls, in each one, or not.
+    let choose = |name: &'static str, index: i32, word: &'static str| vec![
+        when("the chat with bob has the keyboard", |_, window| window.get_overlay().is_empty() && window.get_surface() == "chats" && report().composer_focused, |_, _| ctrl("i")),
+        when("bob's profile has the choice", |_, window| window.get_overlay() == "person" && drawn("person-transcribe").is_some(), move |_, window| {
+            window.global::<PersonBridge>().invoke_set_transcribe(index);
+        }),
+        when(name, move |_, window| window.global::<PersonBridge>().get_transcribe_index() == index, move |_, _| {
+            let told = with_method("alpha", "PATCH", "/v1/rooms/room_alice_bob/settings");
+            check(told.last().is_some_and(|told| told["body"] == json!({"transcribe": word})), &format!("the organization keeps it: {:?}", told.last()));
+            press(Key::Escape);
+        }),
+        when("the profile is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+    ];
+    let mut steps = choose("they want to be asked in each call with bob", 2, "ask");
+    steps.extend([
+        when("bob may call", |_, _| report().composer_focused, |_, _| {
+            does("bob", "start");
+        }),
+        when("bob calls", |app, _| drawn(&rings(app)).is_some(), |_, _| ctrl_alt("y")),
+        when("the person answers", |_, window| is_on_stage(window) && matches!(&media().asked()[..], [Ask::Join { .. }]), |_, _| enter()),
+        when("they talk, and the question is there", move |_, window| talks(window) && asks(window) && is_sharp(window), move |_, window| {
+            check(!bridge(window).get_sign() && bridge(window).get_note().is_empty(), &format!("nothing is transcribed: {:?}", bridge(window).get_note()));
+            shot(&out, "call-asks");
+            press(Key::Return);
+            press(Key::Space);
+            check(agreed_here().is_empty() && bridge(window).get_asks(), &format!("Return and Space choose nothing: {:?}", agreed_here()));
+            ctrl("k");
+        }),
+        when("the command palette lies over the question", |_, window| window.get_switcher_open(), |_, window| {
+            press(Key::Tab);
+            type_text("x");
+            check(window.get_switcher_query() == "x", "the keyboard stays in the palette");
+            bridge(window).invoke_stage_action("yes".into(), "".into());
+            check(agreed_here().is_empty() && bridge(window).get_asks(), &format!("nobody agrees to what lies behind it: {:?}", agreed_here()));
+            for (command, params) in [("ui.stage.stage_action", json!({"arg0": "yes", "arg1": ""})), ("org.call.consent", json!({"answer": "yes"}))] {
+                let done = commanded(command, params);
+                check(is_refused(&done) && agreed_here().is_empty(), &format!("no agent agrees for the person by {command}: {done:?}"));
+            }
+            press(Key::Escape);
+        }),
+        when("Escape closes the palette", |_, window| !window.get_switcher_open(), |_, _| {}),
+        when("Tab reaches the answer", tab_to(has_keyboard("call-question-yes:call")), |_, window| {
+            check(focused(window).2 > 0.0, "it can be seen where the keyboard is");
+            press(Key::Return);
+        }),
+        when("both have agreed to this call", move |_, window| !asks(window) && drawn("call-sign:stage").is_some(), |_, _| {
+            check(agreed_here() == ["yes"] && answers().len() == 1, &format!("to this one alone: {:?} {:?}", agreed_here(), answers()));
+            ctrl_alt("k");
+        }),
+        when("the person hangs up, and the chat is there", |_, window| window.get_surface() == "chats" && bridge(window).get_mode().is_empty(), |app, _| app.focus_composer()),
+    ]);
+    steps.extend(choose("what holds for all calls holds with bob again", 0, "default"));
+    steps
+}
+
 /// What the desktop was asked to show while bob rings.
 fn popups(app: &App) -> Vec<Value> {
     let log = std::env::var_os("CLARP_TEST_NOTIFY_LOG").and_then(|path| std::fs::read_to_string(path).ok()).unwrap_or_default();
@@ -563,7 +640,7 @@ pub(super) fn behind() -> Vec<Stage> {
         when("a last call", |app, _| popups(app).len() == 3 && drawn(&rings(app)).is_some(), |app, _| presses(app, desktop::ANSWER)),
         when("its Answer takes the call", |_, window| is_on_stage(window) && matches!(&media().asked()[..], [Ask::Join { .. }]), |_, _| enter()),
         when("what was answered for every call holds", |_, window| talks(window) && drawn("call-sign:stage").is_some(), |_, window| {
-            check(bridge(window).get_question().is_empty(), "so nothing is asked");
+            check(!bridge(window).get_asks(), "so nothing is asked");
             ctrl_alt("m");
         }),
         when("the person is muted", |_, window| bridge(window).get_muted(), |_, _| crate::e2e::cut_off()),
@@ -580,7 +657,7 @@ pub(super) fn back() -> Vec<Stage> {
             enter();
         }),
         when("they talk again, and the sign is there", |_, window| talks(window) && drawn("call-sign:bar").is_some(), |_, window| {
-            check(bridge(window).get_muted() && bridge(window).get_question().is_empty(), "muted, with nothing to answer");
+            check(bridge(window).get_muted() && !bridge(window).get_asks(), "muted, with nothing to answer");
             does("bob", "sign");
         }),
         // The check ends here, and the app closes as ever.

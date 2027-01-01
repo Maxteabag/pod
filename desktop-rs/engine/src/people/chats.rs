@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::calls::Lines;
 use super::list::PREVIEW;
 use super::shelf::Shelf;
-use super::{AGAIN, Link, News, Organization, People, PeopleChange, now_ms};
+use super::{AGAIN, Link, News, Organization, People, PeopleChange, Remote, now_ms};
 
 /// How many messages are asked for at a time.
 const PAGE: usize = 50;
@@ -27,8 +27,10 @@ pub(super) struct Known {
     /// The choices the organization has. `chat.settings` shows those that are
     /// still on their way to it as well.
     settings: DirectSettings,
-    changing: Vec<(u64, Vec<DirectSetting>)>,
-    changes: u64,
+    /// With who chose it, if it was an agent. The first one is on its way
+    /// while `telling`.
+    changing: Vec<(Vec<DirectSetting>, Option<Remote>)>,
+    telling: bool,
     /// How many times the list had been asked for when a choice was taken. An
     /// answer to one of those may be from before it.
     settled: u64,
@@ -70,7 +72,7 @@ pub struct Person<'a> {
 impl Known {
     fn new(chat: DirectChat, since: u64) -> Self {
         let (settings, told) = (chat.settings, chat.last.as_ref().map_or(0, |last| last.seq));
-        Self { chat, since, settings, changing: Vec::new(), changes: 0, settled: 0, told, problem: None }
+        Self { chat, since, settings, changing: Vec::new(), telling: false, settled: 0, told, problem: None }
     }
 
     pub fn saved(chat: DirectChat) -> Self {
@@ -82,7 +84,7 @@ impl Known {
     }
 
     fn show_settings(&mut self) {
-        self.chat.settings = self.changing.iter().fold(self.settings, |settings, (_, changes)| settings.with(changes));
+        self.chat.settings = self.changing.iter().fold(self.settings, |settings, (changes, _)| settings.with(changes));
     }
 
     /// Takes what the list says that was asked for as number `asked`. What was
@@ -642,19 +644,33 @@ impl People {
     /// Holds at once, and goes back when the organization does not take it.
     pub fn change(&mut self, chat: &ChatKey, changes: Vec<DirectSetting>) {
         let Some((at, user)) = self.find(chat) else { return };
+        let by = self.acting.clone();
         let Some(known) = self.orgs[at].chats.get_mut(&user) else { return };
-        known.changes += 1;
-        known.changing.push((known.changes, changes.clone()));
+        known.changing.push((changes, by));
         known.problem = None;
         known.show_settings();
-        let (room, number) = (known.chat.room.clone(), known.changes);
         self.chat_changed(at, &user);
-        self.ask_about(at, &user, |client| async move { client.change_direct(&room, &changes).await }, move |known, answer| {
-            known.changing.retain(|(change, _)| *change != number);
+        self.tell_choice(at, &user);
+    }
+
+    /// Two on their way could arrive in the other order, so the next one
+    /// goes when the one before is answered.
+    fn tell_choice(&mut self, at: usize, user: &UserId) {
+        let Some(known) = self.orgs[at].chats.get_mut(user).filter(|known| !known.telling) else { return };
+        let Some((changes, by)) = known.changing.first().cloned() else { return };
+        known.telling = true;
+        let room = known.chat.room.clone();
+        let before = self.acts_for(by);
+        self.ask_about(at, user, |client| async move { client.change_direct(&room, &changes).await }, |known, answer| {
+            known.telling = false;
+            if !known.changing.is_empty() {
+                known.changing.remove(0);
+            }
             let answer = answer.map(|settings| known.settings = settings);
             known.show_settings();
             answer
         });
+        self.acts_for(before);
     }
 
     /// Stops the agents in a chat, or lets them go on. Nobody stops a person.
@@ -705,6 +721,7 @@ impl People {
                 Err(failure) => known.problem = Some(failure.sentence()),
             }
             people.chat_changed(at, &with);
+            people.tell_choice(at, &with);
         };
         if self.orgs[at].client.is_some() {
             self.ask(at, request, then);

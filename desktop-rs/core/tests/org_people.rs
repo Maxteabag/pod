@@ -5,7 +5,7 @@ use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
     AgentSeat, DirectChange, DirectFrom, DirectPost, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
-    OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
+    OrgCreateRoom, OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
     parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
     parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
     parse_profile, parse_read_mark, parse_rooms_list, parse_seat, parse_seats,
@@ -132,7 +132,9 @@ fn every_request_is_one_the_server_knows() {
     same("media-upload", &api.upload_direct_file(&room(), "text/plain"));
     same_file("media-upload", "release-notes.txt");
     same("artifact-create", &api.publish_direct_file(&room(), "Release notes", "med_notes"));
-    same("artifacts-in-room", &api.direct_artifacts(&room(), "release"));
+    let mut listed = api.direct_artifacts(&room(), "release", None);
+    listed.url = listed.url.replace("&limit=200", "");
+    same("artifacts-in-room", &listed);
 }
 
 /// The body of these is the file itself, which the client sends beside the
@@ -319,6 +321,20 @@ fn agents_in_a_chat_have_an_owner_and_a_start() {
     assert_eq!(parse_seat(&answer("agent-remove")).unwrap().state, SeatState::Removed);
 }
 
+/// Less than everything is somebody's choice, and is said where it was made.
+#[test]
+fn an_agent_reads_everything_where_nothing_else_is_said() {
+    let asks = parse_seat(&answer("agent-request")).unwrap();
+    assert_eq!((asks.state, asks.history), (SeatState::Requested, SeatHistory::New), "it says what it asks for");
+    let rows = answer("agents");
+    let mut seat = rows["agents"][0].as_object().unwrap().clone();
+    assert_eq!(parse_seat(&seat).unwrap().history, SeatHistory::New);
+    seat.insert("history".into(), json!("a word from a later server"));
+    assert_eq!(parse_seat(&seat).unwrap().history, SeatHistory::All, "nobody is told that it reads less than it may");
+    seat.remove("history");
+    assert_eq!(parse_seat(&seat).unwrap().history, SeatHistory::All);
+}
+
 #[test]
 fn marks_and_settings_come_back_as_they_count_now() {
     assert_eq!(parse_read_mark(&answer("read")), Some((1, 0)));
@@ -356,13 +372,22 @@ fn direct_messages_are_no_organization_rooms() {
     assert_eq!(listed.iter().map(|r| r.room_id.as_str()).collect::<Vec<_>>(), ["room_plans"]);
 }
 
+/// How often agents answer each other before a person has to say something is
+/// for the organization to know, as long as nobody chooses it for a room.
+#[test]
+fn a_new_room_names_no_number_that_nobody_chose() {
+    let room = OrgCreateRoom { name: "Lakes".into(), kind: "group".into(), ..Default::default() };
+    let sent = api().create_room(&room).body;
+    assert_eq!(sent, Some(json!({"name": "Lakes", "kind": "group", "member_user_ids": [], "guest_user_ids": []})));
+}
+
 #[test]
 fn a_server_says_what_it_can_do() {
     let card = parse_peer_card(&answer("peer-card"));
     let can = card.abilities();
     assert!(can.profiles && can.direct_messages && can.artifact_refs);
     assert!(!can.calls && !can.transcripts);
-    assert_eq!(can.media_bytes, Some(75 * 1024 * 1024));
+    assert_eq!(can.media_bytes, Some(1 << 30));
     let other = json!({"capabilities": ["calls", "call_transcripts"]});
     let can = parse_peer_card(other.as_object().unwrap()).abilities();
     assert!(can.calls && can.transcripts && !can.artifact_refs && !can.direct_messages);
@@ -403,6 +428,10 @@ fn what_may_go_through_later_is_told_from_what_never_will() {
     for status in [408, 429, 500, 503] {
         assert!(OrgFailure::read(status, "").passes(), "{status}");
     }
+    // Somebody has to make room first, so nobody waits for that without being told.
+    let full = OrgFailure::read(507, r#"{"error":"disk_low","message":"the disk of the server is nearly full, and nothing was stored"}"#);
+    assert!(!full.passes() && is_sentence(&full.sentence()));
+    assert_eq!(full.sentence(), "Your organization’s storage is full. One of its administrators has to make room.");
     assert_eq!(OrgFailure::read(401, ""), OrgFailure::SignedOut);
     assert!(!OrgFailure::SignedOut.passes());
     // Signing in again would not help.

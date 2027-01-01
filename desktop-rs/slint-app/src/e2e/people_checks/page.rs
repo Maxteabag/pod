@@ -241,7 +241,7 @@ fn room(out: &str) -> Vec<Stage> {
             page.invoke_select_room("room_plans".into());
         }),
         when("what was shared there has its cards", move |_, window| titles(window, 0) == ["Count plan, May", "Not shared with you"], move |_, window| {
-            check(cards(window, 0)[1].action.is_empty(), "there is nothing to do with what bob kept to himself");
+            check(cards(window, 0)[1].action.is_empty(), "there is nothing to do with what bob shares with nobody");
             shot(&out, "page-room");
         }),
         when("Tab reaches the card in the room", tab_to(on_first), |_, _| type_text("o")),

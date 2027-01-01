@@ -153,7 +153,7 @@ fn a_new_computer_waits_until_it_is_allowed() {
     let bob = desk.chat("bob");
     assert!(!desk.people.send(&bob, "Hello", Vec::new()));
 
-    // Another device of hers is there to allow it, so it cannot begin anew.
+    // Another device of alice's is there to allow it, so it cannot begin anew.
     desk.people.start_fresh(&key);
     desk.until("it is refused", |people| people.organizations()[0].account.device_problem.is_some());
     org.control("/__control/forget_device", json!({"id": "dev_phone"}));

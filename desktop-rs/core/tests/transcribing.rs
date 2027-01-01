@@ -100,10 +100,6 @@ impl Server {
     /// What one of the two sends. False when it is refused.
     fn hears(&mut self, who: usize, telling: Telling) -> bool {
         let fits = match telling {
-            Telling::EveryCall(answer) => {
-                self.people[who].standing = Some(answer);
-                self.text == TEXT
-            }
             _ if !self.on() => false,
             Telling::ThisCall(InCall::Yes) => {
                 let person = &mut self.people[who];
@@ -219,18 +215,23 @@ fn with_bob() -> Server {
     server
 }
 
+/// Whoever joins has read what becomes of calls. Somebody from before reads it
+/// where their organization is, and a call does not ask for it.
 #[test]
-fn whoever_was_never_asked_is_asked_with_the_text_and_nothing_happens_before() {
+fn who_has_not_decided_is_not_asked_in_a_call_and_that_counts_as_no() {
     let mut desk = Desk::new(with_bob());
-    assert_eq!(desk.app.question(), Some(clarp_core::people::Question::EveryCall));
-    desk.app.see(true);
+    assert!(!desk.app.asks());
+    desk.app.answer(true);
     assert!(desk.run().sent().is_empty(), "nobody answers for them");
-    assert_eq!((desk.app.sign(), desk.app.note()), (false, None));
+    assert_eq!((desk.app.sign(), desk.app.note()), (false, Some(Note::Undecided)));
 
-    desk.app.answer_every_call(true);
-    assert_eq!(desk.app.question(), None, "they have answered");
-    desk.run();
-    assert_eq!(desk.sent(), [Telling::EveryCall(Standing::Always), Telling::Sign(true)]);
+    // They read it while they talk, and the organization takes that for this call too.
+    desk.server.people[0].standing = Some(Standing::Always);
+    desk.server.settle();
+    desk.hear();
+    assert!(desk.run().sent().is_empty(), "nobody has heard yet that it is written down");
+    desk.app.see(true);
+    assert_eq!(desk.run().sent(), [Telling::Sign(true)]);
     assert!(desk.app.sign());
     desk.bob(Telling::Sign(true));
     desk.server.state = "active";
@@ -244,7 +245,7 @@ fn a_standing_yes_is_not_asked_about_again() {
     let mut server = with_bob();
     server.people[0].standing = Some(Standing::Always);
     let mut desk = Desk::new(server);
-    assert_eq!(desk.app.question(), None);
+    assert!(!desk.app.asks());
     assert!(desk.app.sign(), "the sign comes up with the call");
     assert!(desk.run().sent().is_empty(), "and nobody is told of it before it can be seen");
     desk.app.see(true);
@@ -257,15 +258,15 @@ fn somebody_who_wants_to_be_asked_is_asked_in_each_call() {
     server.people[0].standing = Some(Standing::Ask);
     server.state = "ringing";
     let mut desk = Desk::new(server);
-    assert_eq!(desk.app.question(), None, "a call that rings is answered first");
+    assert!(!desk.app.asks(), "a call that rings is answered first");
     desk.server.state = "active";
     desk.server.settle();
     desk.hear();
-    assert_eq!(desk.app.question(), Some(clarp_core::people::Question::ThisCall));
+    assert!(desk.app.asks());
     desk.app.see(true);
-    desk.app.answer_this_call(true);
+    desk.app.answer(true);
     assert_eq!(desk.run().sent(), [Telling::ThisCall(InCall::Yes), Telling::Sign(true)]);
-    assert_eq!(desk.app.question(), None);
+    assert!(!desk.app.asks());
 }
 
 #[test]
@@ -274,21 +275,49 @@ fn a_no_leaves_the_call_running_and_says_what_that_means() {
     server.people[0].standing = Some(Standing::Ask);
     let mut desk = Desk::new(server);
     desk.app.see(true);
-    desk.app.answer_this_call(false);
-    assert_eq!(desk.app.question(), None);
+    desk.app.answer(false);
+    assert!(!desk.app.asks());
     assert_eq!(desk.app.note(), Some(Note::NotTranscribed));
     assert_eq!(desk.run().sent(), [Telling::ThisCall(InCall::No)]);
     assert_eq!((desk.state(), desk.app.sign(), desk.app.note()), ((TranscriptState::Off, CallConsent::No), false, Some(Note::NotTranscribed)));
 }
 
+/// A chat with a setting of its own.
 #[test]
-fn never_again_counts_for_this_call_too() {
-    let mut desk = Desk::new(with_bob());
-    desk.app.see(true);
-    desk.app.answer_every_call(false);
-    let sent = desk.run().sent();
-    assert!(sent.contains(&Telling::EveryCall(Standing::Off)) && sent.contains(&Telling::ThisCall(InCall::No)), "{sent:?}");
-    assert_eq!(desk.app.note(), Some(Note::NotTranscribed));
+fn what_is_chosen_for_the_chat_goes_before_what_holds_for_all() {
+    for (chat, standing, asks, note) in [
+        (Transcribe::Never, None, false, Some(Note::NotTranscribed)),
+        (Transcribe::Never, Some(Standing::Always), false, Some(Note::NotTranscribed)),
+        (Transcribe::Ask, Some(Standing::Always), true, None),
+        // It means nothing before they have read what it means.
+        (Transcribe::Ask, None, false, Some(Note::Undecided)),
+        (Transcribe::Always, None, false, Some(Note::Undecided)),
+        (Transcribe::Default, Some(Standing::Off), false, Some(Note::NotTranscribed)),
+    ] {
+        let mut server = with_bob();
+        (server.people[0].chat, server.people[0].standing) = (chat, standing);
+        let desk = Desk::new(server);
+        assert_eq!((desk.app.asks(), desk.app.note()), (asks, note), "{chat:?} {standing:?}");
+    }
+}
+
+/// They change it while they talk, and the call is not known anew yet.
+#[test]
+fn what_was_just_decided_is_not_asked_about() {
+    let mut server = with_bob();
+    (server.people[0].chat, server.people[0].standing) = (Transcribe::Always, Some(Standing::Off));
+    server.available = false;
+    let mut desk = Desk::new(server);
+    desk.server.people[0].standing = Some(Standing::Always);
+    desk.server.available = true;
+    // Here the call says that it can be written down, and not yet who agreed.
+    let mut call = desk.server.call();
+    desk.app.take(&call);
+    desk.app.know(desk.server.standing());
+    assert!(!desk.app.asks(), "the organization takes it for a yes");
+    call.revision += 1;
+    desk.app.take(&call);
+    assert!(desk.app.asks(), "but it was for another text");
 }
 
 #[test]
@@ -299,7 +328,7 @@ fn the_others_no_says_no_more_than_that() {
     let mut desk = Desk::new(server);
     assert_eq!(desk.app.note(), Some(Note::NotTranscribed), "bob has not answered");
     desk.bob(Telling::ThisCall(InCall::No));
-    assert_eq!((desk.app.note(), desk.app.question()), (Some(Note::NotTranscribed), None));
+    assert_eq!((desk.app.note(), desk.app.asks()), (Some(Note::NotTranscribed), false));
 }
 
 #[test]
@@ -362,9 +391,9 @@ fn a_text_that_this_app_does_not_have_is_asked_about_by_nobody() {
     server.text = TEXT + 1;
     let mut desk = Desk::new(server);
     desk.app.see(true);
-    assert_eq!((desk.app.question(), desk.app.sign()), (None, false));
-    desk.app.answer_every_call(true);
-    desk.app.answer_this_call(true);
+    assert_eq!((desk.app.asks(), desk.app.sign()), (false, false));
+    assert_eq!(desk.app.note(), Some(Note::NotTranscribed), "nobody is sent to read what this app cannot show");
+    desk.app.answer(true);
     assert!(desk.run().sent().is_empty(), "there was nothing to answer");
 }
 
@@ -374,7 +403,7 @@ fn where_calls_are_not_written_down_nobody_is_asked() {
     server.available = false;
     let mut desk = Desk::new(server);
     desk.app.see(true);
-    assert_eq!((desk.app.question(), desk.app.note(), desk.app.sign()), (None, None, false));
+    assert_eq!((desk.app.asks(), desk.app.note(), desk.app.sign()), (false, None, false));
     assert!(desk.run().sent().is_empty());
 }
 
@@ -383,13 +412,13 @@ fn a_yes_that_got_lost_is_asked_for_again_and_a_no_is_repeated() {
     let mut server = with_bob();
     server.people[0].standing = Some(Standing::Ask);
     let mut desk = Desk::new(server);
-    desk.app.answer_this_call(true);
+    desk.app.answer(true);
     let ToSend::Now(yes) = desk.app.next(desk.now) else { panic!("it is sent") };
     desk.app.done(yes, Err(Asked::Lost), desk.now);
     assert_eq!(desk.app.next(desk.now), ToSend::Nothing, "nobody says yes again in their place");
-    assert_eq!((desk.app.question().is_some(), desk.app.is_lost()), (true, true), "they are asked again, and told why");
+    assert_eq!((desk.app.asks(), desk.app.is_lost()), (true, true), "they are asked again, and told why");
 
-    desk.app.answer_this_call(false);
+    desk.app.answer(false);
     assert!(!desk.app.is_lost());
     let ToSend::Now(no) = desk.app.next(desk.now) else { panic!("it is sent") };
     desk.app.done(no, Err(Asked::Lost), desk.now);
@@ -429,15 +458,17 @@ impl Chance {
 enum Under {
     Way(Telling),
     /// With how the call was when it was answered, if that arrives.
-    Back(Telling, bool, Box<Call>, StandingAnswer),
+    Back(Telling, bool, Box<Call>),
+    /// What they decided for all calls, as they did it elsewhere.
+    Decided(StandingAnswer),
     Lost(Telling),
 }
 
 #[derive(Default)]
 struct Person1 {
-    /// Times that they said yes, to all calls and to this one.
-    yes: [usize; 2],
-    sent: [usize; 2],
+    /// Times that they said yes to this call.
+    yes: usize,
+    sent: usize,
     objects: bool,
     sees: bool,
 }
@@ -465,29 +496,27 @@ fn anything_may_happen(seed: u64) {
             person.objects = true;
         }
         match if quiet { 9 + chance.below(3) } else { chance.below(13) } {
-            0 if app.question().is_some() => {
+            0 if app.asks() => {
                 let yes = chance.below(3) > 0;
-                story.push(format!("says {yes} to {:?}", app.question()));
-                match app.question() {
-                    Some(clarp_core::people::Question::EveryCall) => {
-                        person.yes[0] += usize::from(yes);
-                        app.answer_every_call(yes);
-                    }
-                    _ => {
-                        person.yes[1] += usize::from(yes);
-                        app.answer_this_call(yes);
-                    }
-                }
+                story.push(format!("says {yes}"));
+                person.yes += usize::from(yes);
+                app.answer(yes);
                 person.objects |= !yes;
                 regrets = yes && chance.below(3) == 0;
             }
             1 => {
                 // Pressed when there was nothing to answer.
-                let before = (app.question(), person.yes);
-                if before.0.is_none() {
-                    app.answer_this_call(true);
-                    app.answer_every_call(true);
+                if !app.asks() {
+                    app.answer(true);
                 }
+            }
+            12 if chance.below(3) == 0 => {
+                // On the page of the organization, or on their phone.
+                let answer = [Standing::Always, Standing::Always, Standing::Off][chance.below(3)];
+                story.push(format!("decides for all calls: {answer:?}"));
+                server.people[0].standing = Some(answer);
+                server.settle();
+                under.push(Under::Decided(server.standing()));
             }
             2 if chance.below(6) == 0 => {
                 // The button can be pressed in the moment in which it goes.
@@ -526,15 +555,13 @@ fn anything_may_happen(seed: u64) {
                         let fits = server.hears(0, telling);
                         story.push(format!("arrives: {telling:?} {fits} -> {:?}", server.transcript));
                         // It may have worked, and nobody here hears so.
-                        under.push(if !quiet && chance.below(6) == 0 { Under::Lost(telling) } else { Under::Back(telling, fits, Box::new(server.call()), server.standing()) });
+                        under.push(if !quiet && chance.below(6) == 0 { Under::Lost(telling) } else { Under::Back(telling, fits, Box::new(server.call())) });
                     }
-                    Under::Back(telling, fits, call, standing) => {
+                    Under::Back(telling, fits, call) => {
                         app.take(&call);
-                        if matches!(telling, Telling::EveryCall(_)) && fits {
-                            app.know(standing);
-                        }
                         app.done(telling, if fits { Ok(()) } else { Err(Asked::Refused) }, now);
                     }
+                    Under::Decided(standing) => app.know(standing),
                     Under::Lost(telling) => app.done(telling, Err(Asked::Lost), now),
                 }
             }
@@ -558,12 +585,11 @@ fn anything_may_happen(seed: u64) {
                 claimed = shown;
             }
             match telling {
-                Telling::EveryCall(Standing::Always) => person.sent[0] += 1,
-                Telling::ThisCall(InCall::Yes) => person.sent[1] += 1,
+                Telling::ThisCall(InCall::Yes) => person.sent += 1,
                 Telling::Sign(true) => assert!(person.sees && app.sign(), "seed {seed}: the sign cannot be seen\n{}", story.join("\n")),
                 _ => {}
             }
-            assert!(person.sent[0] <= person.yes[0] && person.sent[1] <= person.yes[1], "seed {seed}: nobody said yes\n{}", story.join("\n"));
+            assert!(person.sent <= person.yes, "seed {seed}: nobody said yes\n{}", story.join("\n"));
             under.push(Under::Way(telling));
             assert!(under.len() < 12, "seed {seed}: it sends without end\n{}", story.join("\n"));
         };
@@ -594,13 +620,11 @@ fn anything_may_happen(seed: u64) {
                 app.know(server.standing());
                 app.done(telling, if fits { Ok(()) } else { Err(Asked::Refused) }, now);
             }
-            Under::Back(telling, fits, call, standing) => {
+            Under::Back(telling, fits, call) => {
                 app.take(&call);
-                if fits && matches!(telling, Telling::EveryCall(_)) {
-                    app.know(standing);
-                }
                 app.done(telling, if fits { Ok(()) } else { Err(Asked::Refused) }, now);
             }
+            Under::Decided(_) => app.know(server.standing()),
             Under::Lost(telling) => app.done(telling, Err(Asked::Lost), now),
         }
     }

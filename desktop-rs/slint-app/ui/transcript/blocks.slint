@@ -159,7 +159,8 @@ export component Block inherits VerticalLayout {
             background: Palette.rule.with-alpha(0.7);
         }
         Rectangle {
-            height: Grid.u12 * ChatText.scale;
+            // What does not fit in one line, or has two, is read in full.
+            height: Math.max(Grid.u12 * ChatText.scale, sys-pill-row.preferred-height);
             width: Math.min(sys-pill-row.preferred-width, Math.max(Grid.u40, root.max-pill-width));
             border-radius: Design.card * ChatText.scale;
             background: Palette.raised.with-alpha(0.65);
@@ -168,6 +169,8 @@ export component Block inherits VerticalLayout {
             sys-pill-row := HorizontalLayout {
                 padding-left: Space.room * ChatText.scale;
                 padding-right: Space.medium * ChatText.scale;
+                padding-top: Space.pin * ChatText.scale;
+                padding-bottom: Space.pin * ChatText.scale;
                 spacing: Space.small * ChatText.scale;
                 Rectangle {
                     width: Grid.optical5 * ChatText.scale;
@@ -184,6 +187,7 @@ export component Block inherits VerticalLayout {
                     font-weight: 500;
                     vertical-alignment: center;
                     overflow: elide;
+                    wrap: word-wrap;
                 }
             }
         }

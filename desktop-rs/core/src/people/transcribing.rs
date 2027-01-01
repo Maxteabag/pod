@@ -1,5 +1,9 @@
-//! Whether a call may be written down: what the person is asked, what they
-//! said, and what the organization is told of it.
+//! Whether a call may be written down: what the person said beforehand and in
+//! it, and what the organization is told of it.
+//!
+//! A call asks nothing of its own. Whoever joined has read what becomes of
+//! calls, and somebody from before reads it where their organization is. Until
+//! then it is a no. Only who wants to be asked each time is asked here.
 //!
 //! It is a plain value, which is told what happens and says what is to be
 //! sent. Two things never happen, whatever comes in between: a yes that the
@@ -19,26 +23,18 @@ use crate::org_client::{
 /// which one is current.
 pub const CALL_TEXT: i64 = 2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Question {
-    /// For every call in the organization, with the text that says what it
-    /// means.
-    EveryCall,
-    /// For this one alone: the person wants to be asked each time.
-    ThisCall,
-}
-
 /// What is said where nothing is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
     NotTranscribed,
+    /// The person has not read yet what it means.
+    Undecided,
     /// Both agreed, and the other app does not show the sign.
     UntilTheirSign,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Telling {
-    EveryCall(Standing),
     ThisCall(InCall),
     /// Whether the person can see the sign.
     Sign(bool),
@@ -92,7 +88,6 @@ struct Rests {
     show: Rest,
     hide: Rest,
     object: Rest,
-    refuse: Rest,
 }
 
 pub struct Transcribing {
@@ -104,8 +99,6 @@ pub struct Transcribing {
     // What the person did.
     /// They can see the sign, and heard that the call is written down.
     seen: bool,
-    /// An answer for every call that is not sent yet.
-    every: Option<Standing>,
     /// A yes to this call that is not sent yet.
     yes: bool,
     /// They do not want this call to be written down.
@@ -116,9 +109,9 @@ pub struct Transcribing {
     answering: bool,
     /// It did not arrive, so the question is there again.
     lost: bool,
-    /// Whether this call is still to be asked about hangs on how it is next.
+    /// What they said beforehand has changed, and the call as it is known is
+    /// from before that.
     unsure: bool,
-    refusing: bool,
     objecting: bool,
     objection_heard: bool,
     showing: bool,
@@ -136,13 +129,11 @@ impl Transcribing {
             standing: None,
             chat: Transcribe::Default,
             seen: false,
-            every: None,
             yes: false,
             objects: false,
             answering: false,
             lost: false,
             unsure: false,
-            refusing: false,
             objecting: false,
             objection_heard: false,
             showing: false,
@@ -163,6 +154,7 @@ impl Transcribing {
 
     /// What the person answered once for all calls.
     pub fn know(&mut self, standing: StandingAnswer) {
+        self.unsure |= self.standing.is_some_and(|before| before.answer != standing.answer);
         self.standing = Some(standing);
     }
 
@@ -188,15 +180,16 @@ impl Transcribing {
     }
 
     fn rule(&self) -> Option<Rule> {
-        let Some(answer) = self.standing?.answer else { return Some(Rule::Unanswered) };
+        let answer = self.standing?.answer;
         let unasked = self.is_on() && self.mine().is_some_and(|mine| mine.consent == CallConsent::Unasked);
         Some(match (self.chat, answer) {
-            (Transcribe::Never, _) | (Transcribe::Default, Standing::Off) => Rule::Never,
-            (Transcribe::Ask, _) | (Transcribe::Default, Standing::Ask) => Rule::Ask,
+            (Transcribe::Never, _) | (Transcribe::Default, Some(Standing::Off)) => Rule::Never,
+            (_, None) => Rule::Unanswered,
+            (Transcribe::Ask, _) | (Transcribe::Default, Some(Standing::Ask)) => Rule::Ask,
             // It was chosen for another text, and so the organization does
             // not take it for a yes.
             (Transcribe::Always, _) if unasked && !self.unsure => Rule::Ask,
-            (Transcribe::Always, _) | (Transcribe::Default, Standing::Always) => Rule::Agreed,
+            (Transcribe::Always, _) | (Transcribe::Default, Some(Standing::Always)) => Rule::Agreed,
         })
     }
 
@@ -212,23 +205,16 @@ impl Transcribing {
 
     // ---- what the person sees
 
-    pub fn question(&self) -> Option<Question> {
-        let call = self.call.as_ref().filter(|call| !call.state.is_over() && call.transcript.available)?;
-        if self.objects || self.every.is_some() || self.yes || self.answering || self.refusing {
-            return None;
-        }
-        // One that rings here is answered first.
-        let outgoing = call.caller == self.me;
-        match self.rule()? {
-            Rule::Unanswered if self.standing?.text == CALL_TEXT && (outgoing || self.is_on()) => Some(Question::EveryCall),
-            Rule::Ask if self.is_on() && self.mine()?.consent == CallConsent::Unasked => Some(Question::ThisCall),
-            _ => None,
-        }
+    /// Whether they are asked about this call. One that rings is answered first.
+    pub fn asks(&self) -> bool {
+        let unasked = self.is_on() && self.mine().is_some_and(|mine| mine.consent == CallConsent::Unasked);
+        let answered = self.objects || self.yes || self.answering;
+        unasked && !answered && self.call.as_ref().is_some_and(|call| call.transcript.available) && self.rule() == Some(Rule::Ask)
     }
 
     /// The last answer did not arrive.
     pub fn is_lost(&self) -> bool {
-        self.lost && self.question().is_some()
+        self.lost && self.asks()
     }
 
     /// Whether the sign has to be there. That follows the organization and
@@ -242,15 +228,20 @@ impl Transcribing {
     pub fn note(&self) -> Option<Note> {
         let call = self.call.as_ref().filter(|call| self.is_on() && call.transcript.available)?;
         let (mine, theirs) = (self.mine()?, self.theirs()?);
-        if self.question().is_some() {
+        if self.asks() {
             return None;
         }
         if self.sign() {
             let waits = mine.sign_shown && !theirs.sign_shown && call.transcript.why == Some(TranscriptWhy::SignNotShown);
             return waits.then_some(Note::UntilTheirSign);
         }
-        let refused = self.objects || self.rule() == Some(Rule::Never);
-        (refused || mine.consent != CallConsent::Unasked).then_some(Note::NotTranscribed)
+        match self.rule() {
+            _ if self.objects => Some(Note::NotTranscribed),
+            // Another text is current than the one that this app can show.
+            Some(Rule::Unanswered) => Some(if self.standing?.text == CALL_TEXT { Note::Undecided } else { Note::NotTranscribed }),
+            Some(Rule::Never) => Some(Note::NotTranscribed),
+            _ => (mine.consent != CallConsent::Unasked).then_some(Note::NotTranscribed),
+        }
     }
 
     // ---- what the person does
@@ -260,21 +251,10 @@ impl Transcribing {
         self.seen = seen;
     }
 
-    pub fn answer_every_call(&mut self, yes: bool) {
-        let asked = self.question() == Some(Question::EveryCall);
+    pub fn answer(&mut self, yes: bool) {
         if !yes {
             self.object();
-        }
-        if asked {
-            self.every = Some(if yes { Standing::Always } else { Standing::Off });
-            self.lost = false;
-        }
-    }
-
-    pub fn answer_this_call(&mut self, yes: bool) {
-        if !yes {
-            self.object();
-        } else if self.question() == Some(Question::ThisCall) {
+        } else if self.asks() {
             (self.yes, self.lost) = (true, false);
         }
     }
@@ -285,7 +265,6 @@ impl Transcribing {
             return;
         }
         (self.objects, self.objection_heard, self.yes, self.lost) = (true, false, false, false);
-        self.every = self.every.filter(|answer| *answer == Standing::Off);
         self.rests.object = Rest::default();
     }
 
@@ -293,29 +272,23 @@ impl Transcribing {
 
     fn due(&self) -> Vec<Telling> {
         let mut due = Vec::new();
-        let over = self.is_over();
+        if self.is_over() {
+            return due;
+        }
         let (up, shown) = (self.sign() && self.seen, self.mine().is_some_and(|mine| mine.sign_shown));
-        if !over {
-            if !up && !self.hiding && (shown || self.showing && !self.taken_back) {
-                due.push(Telling::Sign(false));
-            }
-            let agreed = self.mine().is_some_and(|mine| mine.consent == CallConsent::Yes);
-            // A yes from before the no may arrive after it.
-            if self.objects && !self.objecting && (agreed || !self.objection_heard) {
-                due.push(Telling::ThisCall(if agreed { InCall::Withdrawn } else { InCall::No }));
-            }
+        if !up && !self.hiding && (shown || self.showing && !self.taken_back) {
+            due.push(Telling::Sign(false));
         }
-        // That it is never to be is for the next calls too.
-        if let Some(answer) = self.every.filter(|answer| !over || *answer == Standing::Off) {
-            due.push(Telling::EveryCall(answer));
+        let agreed = self.mine().is_some_and(|mine| mine.consent == CallConsent::Yes);
+        // A yes from before the no may arrive after it.
+        if self.objects && !self.objecting && (agreed || !self.objection_heard) {
+            due.push(Telling::ThisCall(if agreed { InCall::Withdrawn } else { InCall::No }));
         }
-        if !over {
-            if self.yes && self.is_on() {
-                due.push(Telling::ThisCall(InCall::Yes));
-            }
-            if up && !shown && !self.showing && !self.hiding {
-                due.push(Telling::Sign(true));
-            }
+        if self.yes && self.is_on() {
+            due.push(Telling::ThisCall(InCall::Yes));
+        }
+        if up && !shown && !self.showing && !self.hiding {
+            due.push(Telling::Sign(true));
         }
         due
     }
@@ -325,9 +298,8 @@ impl Transcribing {
             Telling::Sign(true) => Some(&mut self.rests.show),
             Telling::Sign(false) => Some(&mut self.rests.hide),
             Telling::ThisCall(InCall::No | InCall::Withdrawn) => Some(&mut self.rests.object),
-            Telling::EveryCall(Standing::Off) => Some(&mut self.rests.refuse),
             // A yes is sent once.
-            Telling::ThisCall(InCall::Yes) | Telling::EveryCall(_) => None,
+            Telling::ThisCall(InCall::Yes) => None,
         }
     }
 
@@ -340,8 +312,6 @@ impl Transcribing {
                 continue;
             }
             match telling {
-                Telling::EveryCall(Standing::Off) => (self.every, self.refusing) = (None, true),
-                Telling::EveryCall(_) => (self.every, self.answering) = (None, true),
                 Telling::ThisCall(InCall::Yes) => (self.yes, self.answering) = (false, true),
                 Telling::ThisCall(_) => self.objecting = true,
                 Telling::Sign(true) => (self.showing, self.taken_back) = (true, false),
@@ -357,18 +327,10 @@ impl Transcribing {
         let shown = self.mine().is_some_and(|mine| mine.sign_shown);
         let agreed = self.mine().is_some_and(|mine| mine.consent == CallConsent::Yes);
         let worked = match telling {
-            Telling::EveryCall(Standing::Off) => {
-                self.refusing = false;
-                if answer == Err(Asked::Lost) {
-                    self.every = Some(Standing::Off);
-                }
-                answer.is_ok()
-            }
-            Telling::EveryCall(_) | Telling::ThisCall(InCall::Yes) => {
+            Telling::ThisCall(InCall::Yes) => {
                 self.answering = false;
                 // A no that came after it has the last word.
                 self.lost = answer.is_err() && !self.objects;
-                self.unsure |= answer.is_ok() && matches!(telling, Telling::EveryCall(_));
                 true
             }
             Telling::ThisCall(_) => {

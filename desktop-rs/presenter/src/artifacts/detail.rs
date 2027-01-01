@@ -1,6 +1,7 @@
 // i18n-screen: artifacts
 
 use clarp_core::json::Object;
+use clarp_core::own_sharing::LeftThere;
 use clarp_core::tr;
 use clarp_engine::Hydration;
 use serde_json::Value;
@@ -23,7 +24,8 @@ pub struct CardHintInput<'a> {
     pub option_labels: Vec<String>,
     pub action: &'a str,
     pub browser: bool,
-    pub armed_delete: bool,
+    /// Delete was pressed once, and what the second press would leave.
+    pub armed_delete: Option<LeftThere>,
 }
 
 /// Projects the interactive shortcut hints for an inline artifact card.
@@ -91,12 +93,13 @@ pub fn project_card_hints(
         // i18n: audio card, key hint label: stops playback (imperative verb)
         hints.push(hint(&key_for("artifact-stop"), &tr!("verb" => "Stop"), "stop"));
     }
-    let delete_label = if input.armed_delete {
+    let delete_label = match input.armed_delete {
+        // i18n: confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
+        Some(LeftThere::Stays) => tr!("Delete only here"),
         // i18n: artifact card, second-press confirmation label beside Delete key (verb phrase)
-        tr!("Confirm delete")
-    } else {
+        Some(_) => tr!("Confirm delete"),
         // i18n: artifact card, key hint label: removes the artifact from Clarp (imperative verb)
-        tr!("verb" => "Delete")
+        None => tr!("verb" => "Delete"),
     };
     hints.push(hint(&key_for("artifact-discard"), &delete_label, "discard"));
     hints

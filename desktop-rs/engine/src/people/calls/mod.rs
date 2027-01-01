@@ -31,6 +31,15 @@ const TRIES: u32 = 3;
 /// How often a good-bye is said. The organization ends a call by itself when
 /// nobody is in it any more.
 const GOODBYES: u32 = 12;
+/// Before a call is asked for once more that came there before the good-bye
+/// to the one before it.
+const SOON: Duration = Duration::from_millis(250);
+/// How long after it was given up a call can still turn up.
+const TURNS_UP: Duration = Duration::from_secs(60);
+/// How far the organization's clock may be from the one of this computer.
+const CLOCKS: Duration = Duration::from_secs(2);
+/// What an organization says to somebody who it takes to be in a call.
+const IN_A_CALL: &str = "already_in_call";
 
 /// How a call stands, for the one who looks at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +141,7 @@ pub struct LiveCall {
     /// Since when they talk.
     pub since: Option<Instant>,
 
+    begun: Instant,
     run: u64,
     user: UserId,
     /// Who had this app call, where it was not the person themselves.
@@ -201,6 +211,30 @@ enum Goodbye {
     Replaced,
 }
 
+/// A call that was asked for, and given up before the organization had said
+/// which one it is. It may be there all the same.
+struct GivenUp {
+    run: u64,
+    room: RoomId,
+    since: Instant,
+    /// How long it had been asked for by then.
+    asked: Duration,
+}
+
+impl GivenUp {
+    fn is_in(&self, run: u64, room: &RoomId) -> bool {
+        self.run == run && self.room == *room && self.since.elapsed() < TURNS_UP
+    }
+
+    /// Whether it is the call that began then, by the organization's clock.
+    /// Whoever could not call from here may have taken their phone since.
+    fn began_at(&self, created_ms: i64) -> bool {
+        let age = Duration::from_millis(u64::try_from(chrono::Utc::now().timestamp_millis() - created_ms).unwrap_or_default());
+        let given_up = self.since.elapsed();
+        age + CLOCKS >= given_up && age <= given_up + self.asked + CLOCKS
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Calls {
     /// What carries them. Without it there are none.
@@ -213,9 +247,11 @@ pub(super) struct Calls {
     /// Calls that stopped ringing by themselves, before the organization said
     /// what became of them.
     rang_out: HashSet<CallId>,
-    /// Chats a call was asked for in, and given up before the organization
-    /// had said which one it is.
-    given_up: Vec<(u64, RoomId, Instant)>,
+    given_up: Vec<GivenUp>,
+    /// Calls that were left, until the organization has heard it.
+    leaving: HashSet<(u64, CallId)>,
+    /// Calls whose transcript the person deletes here, or has deleted.
+    deleting: HashSet<CallId>,
     /// Calls that are being read, and whether they are to be read again.
     reads: HashMap<CallId, bool>,
     /// Somebody looks at the time again in a moment.
@@ -231,6 +267,27 @@ impl Calls {
     /// The call that is going on, if it is this one.
     fn live_as(&mut self, id: &CallId) -> Option<&mut LiveCall> {
         self.live.as_mut().filter(|live| live.over.is_none() && live.call.as_ref().is_some_and(|call| call.id == *id))
+    }
+
+    /// Whether this person is in a call of this organization, or is making one.
+    fn is_in(&self, run: u64) -> bool {
+        self.live.as_ref().is_some_and(|live| live.over.is_none() && live.run == run)
+    }
+
+    /// Whether the organization may take this person to be in a call that they
+    /// have left.
+    fn is_leaving(&self, run: u64) -> bool {
+        self.leaving.iter().any(|(of, _)| *of == run) || self.given_up.iter().any(|one| one.is_in(run, &one.room))
+    }
+
+    /// Whether an organization does not know yet that this person has left.
+    fn is_unheard(&self) -> bool {
+        !self.leaving.is_empty() || self.given_up.iter().any(|one| one.since.elapsed() < TURNS_UP)
+    }
+
+    /// It is known now which one it was, or that there is none.
+    fn not_given_up(&mut self, run: u64, room: &RoomId) {
+        self.given_up.retain(|one| !one.is_in(run, room));
     }
 
     fn back(&self) -> Duration {
@@ -319,6 +376,10 @@ impl People {
         let ring = self.calls.rings.remove(place);
         let Some((at, user)) = self.find(chat) else { return false };
         let before = self.calls.live.take().filter(|live| live.over.is_none());
+        // Nobody here knows yet which one that is.
+        if let Some((live, at)) = before.as_ref().filter(|live| live.call.is_none()).and_then(|live| Some((live, self.place_of(live.run)?))) {
+            self.give_up(at, &live.user, live.begun);
+        }
         let number = self.new_call(at, &user, false, ring.video, camera);
         self.calls.settled.insert(ring.call.id.clone());
         if let Some(live) = self.calls.live(number) {
@@ -370,23 +431,27 @@ impl People {
                 self.say_goodbye(at, call.id.clone(), how, 0);
             }
             // Its answer says which one it was.
-            None => {
-                if let Some(known) = self.orgs[at].chats.get(&live.user) {
-                    self.calls.given_up.push((live.run, known.chat.room.clone(), Instant::now()));
-                }
-            }
+            None => self.give_up(at, &live.user, live.begun),
+        }
+    }
+
+    fn give_up(&mut self, at: usize, user: &UserId, begun: Instant) {
+        let org = &self.orgs[at];
+        self.calls.given_up.retain(|one| one.since.elapsed() < TURNS_UP);
+        if let Some(known) = org.chats.get(user) {
+            let room = known.chat.room.clone();
+            self.calls.given_up.push(GivenUp { run: org.run, room, since: Instant::now(), asked: begun.elapsed() });
         }
     }
 
     /// Before the app closes: the other person does not wait for somebody who
     /// is gone. It takes a second at most.
     pub fn leave_calls(&mut self) {
-        let Some(live) = self.calls.live.take().filter(|live| live.over.is_none()) else { return };
-        let Some(at) = self.place_of(live.run) else { return };
-        self.forget_note(at);
-        if let (Some(client), Some(call)) = (self.orgs[at].client.clone(), live.call) {
-            let word = async { tokio::time::timeout(Duration::from_secs(1), client.end_call(&call.id, false)).await };
-            let _ = self.runtime.block_on(word);
+        self.hang_up();
+        let begun = Instant::now();
+        while self.calls.is_unheard() && begun.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(10));
+            self.changes = self.pump();
         }
     }
 
@@ -452,6 +517,7 @@ impl People {
             levels: (0., 0.),
             trouble: None,
             since: None,
+            begun: Instant::now(),
             run: org.run,
             user: user.clone(),
             by: self.acting.clone().filter(|_| outgoing),
@@ -483,24 +549,34 @@ impl People {
 
     fn ask_for_call(&mut self, at: usize, number: u64, nonce: String, tries: u32) {
         let Some(live) = self.calls.live(number) else { return };
-        let (user, video, by) = (live.user.clone(), live.video, live.by.clone());
+        let (run, user, video, by) = (live.run, live.user.clone(), live.video, live.by.clone());
         let agent = by.as_ref().and_then(|by| by.agent.clone());
+        let leaving = self.calls.is_leaving(run);
         // However often it is asked for, it is for the same one.
         let before = self.acts_for(by);
         let asked = match self.orgs[at].chats.get(&user).map(|known| known.chat.room.clone()) {
             Some(room) => {
-                let name = nonce.clone();
+                let (name, there) = (nonce.clone(), room.clone());
                 self.ask(at, move |client| async move { client.start_call(&room, video, &name, agent.as_deref()).await }, move |people, at, answer| {
+                    let waited_for = people.calls.live(number).is_some();
                     match answer {
                         Ok(begun) => {
-                            people.calls.given_up.retain(|(run, room, _)| *run != people.orgs[at].run || *room != begun.call.room);
-                            if people.calls.live(number).is_none() {
-                                return people.say_goodbye(at, begun.call.id, Goodbye::Cancel, 0);
+                            people.calls.not_given_up(run, &there);
+                            if !waited_for {
+                                // Whoever calls somebody who is just calling them answers that
+                                // call, and may have taken it here meanwhile.
+                                if people.calls.live_as(&begun.call.id).is_none() {
+                                    people.say_goodbye(at, begun.call.id, Goodbye::Cancel, 0);
+                                }
+                                return;
                             }
                             people.calls.rings.retain(|ring| ring.call.id != begun.call.id);
                             people.enter(at, number, begun.call, begun.way_in);
                         }
-                        Err(failure) => people.not_begun(at, number, nonce, tries, &failure),
+                        Err(failure) if waited_for => people.not_begun(at, number, nonce, tries, leaving, &failure),
+                        // It may have arrived after all.
+                        Err(failure) if failure.passes() => people.stop_given_up(at),
+                        Err(_) => people.calls.not_given_up(run, &there),
                     }
                 })
             }
@@ -510,7 +586,7 @@ impl People {
                     people.chat_began(at, chat);
                     people.ask_for_call(at, number, nonce, tries);
                 }
-                Err(failure) => people.not_begun(at, number, nonce, tries, &failure),
+                Err(failure) => people.not_begun(at, number, nonce, tries, leaving, &failure),
             }),
         };
         self.acts_for(before);
@@ -521,11 +597,56 @@ impl People {
 
     /// The same name again makes no second call, if the first one arrived
     /// after all.
-    fn not_begun(&mut self, at: usize, number: u64, nonce: String, tries: u32, failure: &OrgFailure) {
-        if failure.passes() && !failure.is("too_many_calls") && tries + 1 < TRIES {
+    fn not_begun(&mut self, at: usize, number: u64, nonce: String, tries: u32, leaving: bool, failure: &OrgFailure) {
+        let Some((user, begun)) = self.calls.live(number).map(|live| (live.user.clone(), live.begun)) else { return };
+        if leaving && failure.is(IN_A_CALL) {
+            return self.leave_first(at, move |people, at| people.ask_for_call(at, number, nonce, tries));
+        }
+        let lost = failure.passes() && !failure.is("too_many_calls");
+        if lost && tries + 1 < TRIES {
             return self.after(at, AGAIN, move |people, at| people.ask_for_call(at, number, nonce, tries + 1));
         }
         self.end_call(number, CallOver::Refused(failure.sentence()));
+        if lost {
+            self.give_up(at, &user, begun);
+            self.stop_given_up(at);
+        }
+    }
+
+    /// Nobody here waits for a call, and one that was given up may still ring.
+    /// Where this person is in another one of the same organization by now, it
+    /// has found that out.
+    fn stop_given_up(&mut self, at: usize) {
+        if !self.calls.is_in(self.orgs[at].run) {
+            self.leave_first(at, |_, _| {});
+        }
+    }
+
+    /// Goes on with `then` once the organization should know that this person
+    /// has left the call before. One that they began elsewhere is not touched,
+    /// even if it is the reason why there can be no other one.
+    fn leave_first(&mut self, at: usize, then: impl FnOnce(&mut Self, usize) + Send + 'static) {
+        let (run, me, number) = (self.orgs[at].run, self.orgs[at].me.clone(), self.calls.number);
+        let Some(room) = self.calls.given_up.iter().find(|one| one.is_in(run, &one.room)).map(|one| one.room.clone()) else {
+            return self.after(at, SOON, then);
+        };
+        let there = room.clone();
+        self.ask(at, move |client| async move { client.calls(&there, None, 5).await }, move |people, at, answer| {
+            let Ok(page) = answer else { return people.after(at, AGAIN, then) };
+            // Otherwise another one was begun since, and may be among them.
+            if people.calls.number == number || !people.calls.is_in(run) {
+                let given_up = &people.calls.given_up;
+                let is_it = |call: &Call| given_up.iter().any(|one| one.is_in(run, &room) && one.began_at(call.created_ms));
+                let found: Vec<CallId> =
+                    page.calls.iter().filter(|call| call.caller == me && !call.state.is_over() && is_it(call)).map(|call| call.id.clone()).collect();
+                people.calls.not_given_up(run, &room);
+                for id in found {
+                    people.calls.settled.insert(id.clone());
+                    people.say_goodbye(at, id, Goodbye::Cancel, 0);
+                }
+            }
+            people.after(at, SOON, then);
+        });
     }
 
     fn send_answer(&mut self, number: u64) {
@@ -536,12 +657,14 @@ impl People {
         let Some(live) = self.calls.live(number) else { return };
         let (run, Some(id)) = (live.run, live.call.as_ref().map(|call| call.id.clone())) else { return };
         let Some(at) = self.place_of(run) else { return };
+        let leaving = self.calls.is_leaving(run);
         let asked = self.ask(at, move |client| async move { client.answer_call(&id).await }, move |people, at, answer| match answer {
             Ok(taken) => {
                 if people.calls.live(number).is_some() {
                     people.enter(at, number, taken.call, taken.way_in);
                 }
             }
+            Err(failure) if leaving && failure.is(IN_A_CALL) => people.leave_first(at, move |people, _| people.answer_there(number, tries)),
             Err(failure) if failure.passes() && tries + 1 < TRIES => {
                 people.after(at, AGAIN, move |people, _| people.answer_there(number, tries + 1));
             }
@@ -599,21 +722,27 @@ impl People {
     /// Says that this person does not want a call, or not any more, until the
     /// organization has heard it.
     fn say_goodbye(&mut self, at: usize, id: CallId, how: Goodbye, tries: u32) {
-        let again = id.clone();
-        self.ask(at, move |client| async move {
+        let (again, left) = (id.clone(), (self.orgs[at].run, id.clone()));
+        let heard = left.clone();
+        let asked = self.ask(at, move |client| async move {
             match how {
                 Goodbye::Cancel => client.cancel_call(&id).await,
                 Goodbye::Decline => client.decline_call(&id).await,
                 Goodbye::End => client.end_call(&id, false).await,
                 Goodbye::Replaced => client.end_call(&id, true).await,
             }
-        }, move |people, at, answer| match answer {
-            Ok(call) => people.take_call(at, call),
-            Err(failure) if failure.passes() && tries < GOODBYES => {
-                people.after(at, AGAIN * (tries + 1).min(5), move |people, at| people.say_goodbye(at, again, how, tries + 1));
+        }, move |people, at, answer| {
+            if answer.as_ref().is_err_and(OrgFailure::passes) && tries < GOODBYES {
+                return people.after(at, AGAIN * (tries + 1).min(5), move |people, at| people.say_goodbye(at, again, how, tries + 1));
             }
-            Err(_) => {}
+            people.calls.leaving.remove(&heard);
+            if let Ok(call) = answer {
+                people.take_call(at, call);
+            }
         });
+        if asked {
+            self.calls.leaving.insert(left);
+        }
     }
 
     // ---- an app that was gone for a moment

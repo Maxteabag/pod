@@ -117,3 +117,23 @@ fn opener_target_and_artifact_safety_reject_flags_schemes_and_executables() {
     assert_eq!(classify_webview_navigation("data:text/html,hi", allowed), WebViewNavigation::Deny);
     assert_eq!(classify_webview_navigation("custom-app://launch", allowed), WebViewNavigation::Deny);
 }
+
+#[test]
+fn the_side_panel_shows_the_page_inside_its_page_and_no_other() {
+    use clarp_core::links::{WebViewNavigation, classify_webview_navigation};
+
+    let here = "http://127.0.0.1:41234/form/abc123#panel";
+    // WebKit asks about what stands in a frame too.
+    assert_eq!(classify_webview_navigation("http://127.0.0.1:41234/form/abc123/inside", here), WebViewNavigation::Allow);
+    for other in [
+        "http://127.0.0.1:41234/form/other/inside",
+        "http://127.0.0.1:41234/form/abc123inside",
+        "http://127.0.0.1:41234/form/abc123/inside/more",
+        "http://127.0.0.1:41234/form/abc123/submit",
+        "http://127.0.0.1:41235/form/abc123/inside",
+        "https://127.0.0.1:41234/form/abc123/inside",
+    ] {
+        assert_eq!(classify_webview_navigation(other, here), WebViewNavigation::OpenExternal, "{other}");
+    }
+    assert_eq!(classify_webview_navigation("about:srcdoc", here), WebViewNavigation::Deny);
+}

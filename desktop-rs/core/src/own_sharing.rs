@@ -80,6 +80,28 @@ impl OwnShare {
     }
 }
 
+/// What becomes at its organization of an artifact that is thrown away on
+/// one's own computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftThere {
+    /// Nobody else had it.
+    Nothing,
+    /// Others were to read it no more, and that is still done.
+    Goes,
+    /// Whoever reads it there keeps it, as it was last.
+    Stays,
+}
+
+impl LeftThere {
+    pub fn of(row: &Value) -> Self {
+        match OwnShare::of(row) {
+            Some(share) if share.state == ShareState::Stopping || share.artifact_id.is_empty() => Self::Goes,
+            Some(_) => Self::Stays,
+            None => Self::Nothing,
+        }
+    }
+}
+
 fn number(row: &Object, name: &str) -> u64 {
     row.get(name).and_then(Value::as_u64).unwrap_or_default()
 }

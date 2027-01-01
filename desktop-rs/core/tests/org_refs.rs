@@ -5,7 +5,7 @@
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    ArtifactEdit, ArtifactRole, Audience, EditOutcome, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure,
+    ArtifactEdit, ArtifactList, ArtifactRole, Audience, EditOutcome, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure,
     OrgPublishArtifact, Sharing, SharingChange, artifact_to_json, parse_artifact_detail, parse_artifact_summary,
     parse_artifacts_list, parse_edit_outcome, parse_org_event, parse_sharing, sharing_after_conflict,
 };
@@ -163,6 +163,22 @@ fn an_artifact_says_what_it_is_and_what_is_in_it() {
 
     let listed = parse_artifacts_list(&answer("artifacts"));
     assert_eq!(listed.iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["audio"]);
+}
+
+/// A long list comes in parts, without what only the artifact itself has to
+/// say.
+#[test]
+fn a_list_goes_on_where_its_part_ended() {
+    let mut list = ArtifactList::default();
+    let asks = |list: &ArtifactList| address(&api().list_artifacts(None, None, list.goes_on()).url).1;
+    let wanted = |more: &[(&str, &str)]| [("payload", "none"), ("limit", "200")].iter().chain(more).map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect::<Vec<_>>();
+    assert_eq!(asks(&list), wanted(&[]));
+    assert!(list.take(&answer("artifacts-page")), "there is more");
+    assert_eq!(asks(&list), wanted(&[("before", "before_plan")]));
+    assert!(!list.take(&answer("artifacts-next-page")), "and then there is not");
+    let all = list.artifacts();
+    assert_eq!(all.iter().map(|one| one.title.as_str()).collect::<Vec<_>>(), ["Release plan", "Weekly update"]);
+    assert!(all.iter().all(|one| one.payload.is_empty()));
 }
 
 /// Whoever may decide who reads it is told of everybody, and anybody else of
@@ -345,7 +361,7 @@ fn sharing_names_the_people_and_what_everybody_may_do() {
 fn an_artifact_says_as_much_as_its_sharing() {
     let of = |name: &str| Sharing::of(&parse_artifact_summary(&answer(name)));
     assert_eq!(of("artifact-create"), parse_sharing(&answer("sharing")));
-    assert_eq!(of("artifact"), parse_sharing(&answer("sharing-member")), "bob hears of himself");
+    assert_eq!(of("artifact"), parse_sharing(&answer("sharing-member")), "bob hears of bob");
     let of_the_group = of("artifact-update-text").unwrap();
     assert_eq!(of_the_group.audience, Audience::Group("engineering".into()));
     // Nothing is said of what nobody can tell.

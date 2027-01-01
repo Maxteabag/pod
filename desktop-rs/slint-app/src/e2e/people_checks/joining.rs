@@ -64,7 +64,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             check(text.1 + text.3 <= button.1, &format!("above the button that joins: {text:?} {button:?}"));
             shot(&out, "join-agreement");
             let done = commanded("ui.org.submit_join", json!({}));
-            check(done.is_err() && paths("alpha").len() == 1, &format!("no agent agrees for the person: {done:?}"));
+            check(is_refused(&done) && paths("alpha").len() == 1, &format!("no agent agrees for the person: {done:?}"));
         }),
         when("another link takes the text away", |_, window| {
             // What was read is about the organization the link leads to.
@@ -94,7 +94,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             press(Key::Return);
             check(answers("beta").is_empty(), "Return chooses nothing");
             let done = commanded("ui.org.answer_about_calls", json!({"arg0": true}));
-            check(done.is_err() && answers("beta").is_empty(), &format!("no agent answers: {done:?}"));
+            check(is_refused(&done) && answers("beta").is_empty(), &format!("no agent answers: {done:?}"));
         }),
         when("Tab reaches the answer", tab_to(at("call-question-no:organization")), |_, _| press(Key::Return)),
         when("it is asked once", |_, window| !window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_none(), |app, _| {
@@ -109,7 +109,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             check(says("account-transcribe-note").starts_with("Calls in this organization are turned into text."), "with the same words");
             shot(&last, "join-account");
             let done = commanded("ui.account.set_transcribe", json!({"arg0": 0}));
-            check(done.is_err() && answers("beta").len() == 1, &format!("no agent changes it: {done:?}"));
+            check(is_refused(&done) && answers("beta").len() == 1, &format!("no agent changes it: {done:?}"));
             page.invoke_set_transcribe(0);
         }),
         when("and it is changed there", |app, _| standing(app, "org-beta") == Some(Standing::Always), |_, _| {

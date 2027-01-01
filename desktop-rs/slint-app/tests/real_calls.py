@@ -4,7 +4,7 @@
 The organization server, the media server, the transcriber and the simulated teammate are those of
 org-rs/scribe/sim, where one organization lives in networks of its own. The app is the real one, drawn without a
 screen, and its calls go through the same process as in a release. Only the microphone and the camera are made up:
-what alice says is played into a sound server of her own, and her camera draws.
+what alice says is played into a sound server for that alone, and the camera draws.
 
     python3 slint-app/tests/real_calls.py OUT --app PROGRAM --media PROGRAM --images NAME --tools IMAGE
 
@@ -122,7 +122,7 @@ class Pipe(socketserver.BaseRequestHandler):
 
 
 def sound_server():
-    """What alice says goes into `mouth`, and what she hears comes out at `room`."""
+    """What alice says goes into `mouth`, and what alice hears comes out at `room`."""
     subprocess.run(["pulseaudio", "--start", "--exit-idle-time=-1", "--disallow-exit=1"], check=True)
     for place in ("mouth", "room"):
         subprocess.run(["pactl", "load-module", "module-null-sink", f"sink_name={place}", "rate=48000", "channels=1"], check=True, stdout=subprocess.DEVNULL)
@@ -209,7 +209,7 @@ class Teammate:
     def does(self, what, ask):
         bob = self.box.bob
         if what == "approve":
-            # This computer is new, and another device of alice's says that it is hers.
+            # This computer is new, and another device of alice's says that it is alice's too.
             waiting = [one for one in self.box.alice.ask("GET", "/v1/me/devices")[1]["devices"] if one["kind"] == "app" and not one["approved"]]
             return [self.box.alice.ask("POST", f"/v1/me/devices/{one['device_id']}/approve", {})[0] for one in waiting]
         if what == "writes":

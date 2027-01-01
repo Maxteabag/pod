@@ -34,13 +34,13 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("bob says where to meet", |_, window| window.get_overlay().is_empty(), |_, _| {
             org_does("alpha", "say", json!({"from": "bob", "body": WORDS}));
         }),
-        when("his words are there", |_, window| bubble(&said(window)).is_some() && in_view(&said(window)), |_, window| rest(window)),
+        when("bob’s words are there", |_, window| bubble(&said(window)).is_some() && in_view(&said(window)), |_, window| rest(window)),
         when("they can be kept", |_, window| is_offered("msg-save-artifact", window), |_, window| {
             check(click(&format!("msg-save-artifact:{}", said(window))), "the button takes the click");
         }),
         when("the copy opens beside the chat", |_, window| is_open(window) && panel(window).get_title() == "Where to meet", move |_, window| {
             says(window, "Saved as artifact");
-            check(text(window).contains("before dusk"), &format!("with his words: {:?}", text(window)));
+            check(text(window).contains("before dusk"), &format!("with bob’s words: {:?}", text(window)));
             check(readers("Where to meet") == ["private"], &format!("nobody else can read it: {:?}", readers("Where to meet")));
             let row = titled("Where to meet");
             check(row["source_room_id"].is_null() && row["artifact_kind"] == "document", &format!("and it says nothing of the chat: {row}"));
@@ -53,7 +53,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("Shift+S asks who else reads it", |_, window| is_up(window) && people(window) == ["You: Owner"], |_, _| press(Key::Escape)),
         when("Escape goes back to the copy", |_, window| is_down(window) && is_open(window), |_, _| press(Key::Escape)),
         when("the next one closes the panel", |_, window| !is_open(window), |_, window| rest(window)),
-        when("his words can be opened beside the chat", |_, window| is_offered("msg-panel", window), |_, window| {
+        when("bob’s words can be opened beside the chat", |_, window| is_offered("msg-panel", window), |_, window| {
             check(click(&format!("msg-panel:{}", said(window))), "the button takes the click");
         }),
         when("they are there", |_, window| is_open(window) && panel(window).get_title() == "bob", |_, window| {
@@ -64,7 +64,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("what is typed is there", |_, window| panel(window).get_dirty(), |_, _| ctrl("s")),
         when("Ctrl+S keeps it as it is now", |_, window| is_open(window) && panel(window).get_title().starts_with("Tonight."), |app, window| {
             check(!panel(window).get_dirty() && text(window).contains("before dusk"), &format!("all of it: {:?}", text(window)));
-            check(saying(window, SAYS).is_some_and(|row| !words(&row).contains("Tonight")), "bob’s words stay as he wrote them");
+            check(saying(window, SAYS).is_some_and(|row| !words(&row).contains("Tonight")), "bob’s words stay as they were written");
             let made = kept_by_the_organization();
             let (pane, row) = (app.active_id().to_string(), said(window));
             let done = commanded("ui.block.save_message_artifact", json!({"arg0": pane, "arg1": row}));

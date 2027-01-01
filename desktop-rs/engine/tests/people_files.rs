@@ -137,6 +137,27 @@ fn a_file_that_cannot_be_sent_says_so_and_holds_its_message_back() {
 }
 
 #[test]
+fn a_full_organization_says_so_once_and_the_message_waits_for_the_person() {
+    let org = org("attach-full", &[]);
+    say(&org, "bob", "Send me the notes");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    org.control("/__control/fail", json!({"method": "POST", "path": "/v1/media", "status": 507, "error": "disk_low"}));
+    desk.people.attach(&bob, file(&org.dir, "notes.txt", "as they were"));
+    desk.until("it is kept", |people| ready(people, &bob));
+    assert!(desk.people.send_draft(&bob, "Here"));
+    desk.until("why it did not go", |people| rows(people, &bob).last().is_some_and(|row| row.delivery_failed));
+    let refused = rows(&desk.people, &bob).last().unwrap().clone();
+    assert!(refused.delivery_error.contains("storage is full"), "{}", refused.delivery_error);
+    desk.settle(Duration::from_millis(1500));
+    assert_eq!(org.requests("POST", "/v1/media").len(), 1, "it does not go over and over");
+
+    desk.people.retry(&bob, &refused.id);
+    desk.until("there is room again", |people| rows(people, &bob).iter().all(|row| !row.pending && !row.delivery_failed));
+    assert_eq!(on_server(&org, "bob"), ["Send me the notes", "Here"]);
+}
+
+#[test]
 fn a_copy_that_nothing_needs_any_more_is_removed() {
     let org = org("attach-orphan", &[]);
     say(&org, "bob", "Send me the notes");
@@ -190,6 +211,21 @@ fn what_came_with_a_message_has_its_name_also_without_a_connection() {
     desk.people.open(&bob);
     desk.until("the saved names", |people| people.talk(&bob).is_some_and(|_| titles(people) == ["Release notes, final", "Plan for everybody"]));
     assert_ne!(desk.people.organizations()[0].link, Link::Connected);
+}
+
+#[test]
+fn what_was_shared_in_a_chat_is_read_to_the_end() {
+    let org = org("shelf-parts", &[]);
+    say(&org, "bob", "Hi");
+    org.control("/__control/limits", json!({"page": 2}));
+    for title in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] {
+        let made = org.control_json("/__control/artifact", json!({"title": title, "content": "# Notes", "content_type": "text/markdown", "scope": "room:room_alice_bob"}));
+        org.control("/__control/say", json!({"from": "bob", "body": title, "artifacts": [made["artifact_id"]]}));
+    }
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.until("all five are there", |people| people.shared(&bob).count() == 5);
+    assert!(org.log().iter().all(|asked| !asked["path"].as_str().unwrap_or_default().starts_with("/v1/artifacts/")), "and none is asked for by itself");
 }
 
 #[test]

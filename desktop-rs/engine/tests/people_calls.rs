@@ -11,7 +11,7 @@ use clarp_calls::fake::Stage as Media;
 use clarp_calls::{Ask, Heard, Out, Picture, Them, Trouble, Whose};
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{CallState, DirectSetting, Standing, TranscriptState};
-use clarp_core::people::{Note, Question};
+use clarp_core::people::Note;
 use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange, Remote};
 use common::Host;
 use desk::{Desk, answered, connection, everything_in, org, say};
@@ -432,6 +432,29 @@ fn when_both_call_each_other_it_is_one_call() {
     assert_eq!(org.control_json("/__control/state", json!({}))["calls"].as_array().unwrap().len(), 1);
 }
 
+/// Their own call answers the other one's, which they have taken by the time
+/// they hear of it.
+#[test]
+fn whoever_takes_the_call_that_crossed_their_own_stays_in_it() {
+    let org = org("call-crossed-taken", &["--today"]);
+    let (mut desk, media, bob) = caller(&org);
+    org.control("/__control/hold", json!({"path": "/calls", "late": true}));
+    org.control("/__control/hold", json!({"path": "/calls"}));
+    assert!(desk.people.start_call(&bob, false));
+    call(&org, "bob", "start");
+    desk.until("bob calls too", |people| !people.rings().is_empty());
+    org.control("/__control/release", json!({"late": true}));
+    while kept(&org)["state"] != "connecting" {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(desk.people.answer_call(&bob, false));
+    desk.until("they are in it", |_| !asked_about(&org, "/answer").is_empty());
+    org.control("/__control/release", json!({}));
+    desk.settle(Duration::from_millis(500));
+    assert_eq!(kept(&org)["state"], "connecting", "nobody has hung up");
+    enter(&org, &mut desk, &media);
+}
+
 #[test]
 fn to_call_somebody_who_is_calling_answers_them() {
     let org = org("call-calls-back", &[]);
@@ -482,6 +505,170 @@ fn a_call_that_an_agent_asked_for_says_so() {
     assert_eq!((asked_by(&desk.people), &kept(&org)["started_by_agent"]), (None, &Value::Null));
     let asked = org.requests("POST", "/v1/rooms/room_alice_bob/calls");
     assert_eq!(asked.last().map(by), Some((Value::Null, Value::Null, Value::Null)));
+}
+
+/// The organization may hear of the new call before it hears that the one
+/// before it is over.
+#[test]
+fn whoever_hangs_up_can_call_again_at_once() {
+    let org = org("call-once-more", &["--today"]);
+    let (mut desk, _media, bob) = caller(&org);
+    let asked = |org: &Host| org.requests("POST", "/v1/rooms/room_alice_bob/calls").len();
+    let lost = json!({"method": "POST", "path": "/cancel", "status": 503, "error": "unavailable", "times": 2});
+    ring(&mut desk, false);
+    org.control("/__control/fail", lost.clone());
+    desk.people.hang_up();
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("it was too soon", |people| asked(&org) > 2 || over(people).is_some());
+    assert_eq!(stage(&desk.people), Some(CallStage::Asking), "they are in no other call");
+    desk.until("it rings once more", |people| stage(people) != Some(CallStage::Asking));
+    assert_eq!(stage(&desk.people), Some(CallStage::Ringing));
+
+    // The one before was given up before anybody knew which one it was.
+    desk.people.hang_up();
+    desk.until("nobody rings", |_| kept(&org)["state"] == "cancelled");
+    org.control("/__control/hold", json!({"path": "/calls"}));
+    desk.people.start_call(&bob, false);
+    desk.until("the organization has it", |_| kept(&org)["state"] == "ringing");
+    desk.people.hang_up();
+    let before = asked(&org);
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("the new one is there", |_| asked(&org) > before);
+    org.control("/__control/release", json!({}));
+    desk.until("it rings again", |people| stage(people) != Some(CallStage::Asking));
+    assert_eq!(stage(&desk.people), Some(CallStage::Ringing));
+}
+
+#[test]
+fn whoever_hangs_up_can_answer_somebody_else_at_once() {
+    let org = org("call-then-answer", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    say(&org, "carol", "hello");
+    let carol = desk.chat("carol");
+    org.control("/__control/call", json!({"between": ["carol", "alice"], "by": "carol", "does": "start"}));
+    desk.until("carol calls", |people| !people.rings().is_empty());
+    ring(&mut desk, false);
+    org.control("/__control/fail", json!({"method": "POST", "path": "/cancel", "status": 503, "error": "unavailable", "times": 2}));
+    desk.people.hang_up();
+    assert!(desk.people.answer_call(&carol, false));
+    desk.until("they are in it", |people| over(people).is_some() || people.call().and_then(|call| call.call()).is_some_and(|call| call.state != CallState::Ringing));
+    assert_eq!(over(&desk.people), None, "they are in no other call");
+}
+
+/// The organization has their own call already, and nobody here knows that.
+#[test]
+fn whoever_still_asks_for_a_call_can_answer_somebody_else() {
+    let org = org("call-asking-then-answer", &["--today"]);
+    let (mut desk, _media, bob) = caller(&org);
+    say(&org, "carol", "hello");
+    let carol = desk.chat("carol");
+    org.control("/__control/call", json!({"between": ["carol", "alice"], "by": "carol", "does": "start"}));
+    desk.until("carol calls", |people| !people.rings().is_empty());
+    org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("the organization has it", |_| kept(&org)["callee_user_id"] == "usr_bob");
+    assert!(desk.people.answer_call(&carol, false));
+    desk.until("they are in it", |people| over(people).is_some() || people.call().and_then(|call| call.call()).is_some_and(|call| call.state != CallState::Ringing));
+    assert_eq!(over(&desk.people), None, "they are in no other call");
+    assert_eq!(kept(&org)["state"], "cancelled", "nobody rings bob for nothing");
+}
+
+/// It was there, and nobody here ever heard of it.
+#[test]
+fn a_call_that_was_given_up_does_not_ring_on() {
+    let org = org("call-unheard", &["--today"]);
+    let (mut desk, _media, bob) = caller(&org);
+    let lost = |times: u32| org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true, "times": times}));
+    lost(3);
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("nothing came of it", |people| over(people).is_some());
+    desk.until("nobody rings any more", |_| kept(&org)["state"] == "cancelled");
+
+    // The person was faster than the app.
+    desk.people.hang_up();
+    lost(1);
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("the organization has it", |_| kept(&org)["state"] == "ringing");
+    desk.people.hang_up();
+    desk.until("nobody rings again", |_| kept(&org)["state"] == "cancelled");
+
+    // What there is could not be asked for at once.
+    let asked = || org.requests("GET", "/v1/rooms/room_alice_bob/calls").len();
+    let before = asked();
+    lost(3);
+    org.control("/__control/fail", json!({"method": "GET", "path": "/calls", "status": 503, "error": "unavailable"}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("nothing came of it either", |people| over(people).is_some());
+    desk.until("it was asked for", |_| asked() > before);
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(kept(&org)["state"], "ringing");
+    org.control("/__control/cut", json!({}));
+    desk.until("the list says that it is there", |_| kept(&org)["state"] == "cancelled");
+}
+
+/// Nobody there knows of the other organization, and so nobody says so.
+#[test]
+fn a_call_that_was_given_up_does_not_ring_on_while_they_talk_in_another_organization() {
+    let (alpha, beta) = (org("call-unheard-alpha", &["--today"]), org("call-unheard-beta", &["--org", "org-beta", "--today"]));
+    let (mut desk, _media, bob) = caller(&alpha);
+    say(&beta, "bob", "hello");
+    desk.join(connection(&beta, "org-beta"));
+    let other = desk.chat_in("org-beta", "bob");
+    desk.until("the other bob is there", |people| people.can_call(&other));
+    call(&beta, "bob", "start");
+    desk.until("the other bob calls", |people| !people.rings().is_empty());
+    alpha.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("the organization has it", |_| kept(&alpha)["state"] == "ringing");
+    assert!(desk.people.answer_call(&other, false));
+    desk.until("they are in the other one", |_| kept(&beta)["state"] == "connecting");
+    desk.until("nobody rings for nothing", |_| kept(&alpha)["state"] == "cancelled");
+    assert!(over(&desk.people).is_none() && desk.people.call().is_some_and(|call| call.chat == other));
+}
+
+/// Whoever could not call from here took their phone.
+#[test]
+fn a_call_from_the_phone_is_left_alone() {
+    let org = org("call-from-the-phone", &["--today"]);
+    let (mut desk, _media, bob) = caller(&org);
+    org.control("/__control/offline", json!({}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("nothing came of it", |people| over(people).is_some());
+    desk.settle(Duration::from_millis(3_500));
+    on_the_phone(&org, "start");
+    org.control("/__control/online", json!({}));
+    let asked = org.requests("GET", "/v1/rooms/room_alice_bob/calls").len();
+    desk.until("the app is back", |people| people.can_call(&bob) && org.requests("GET", "/v1/rooms/room_alice_bob/calls").len() > asked);
+    desk.settle(Duration::from_millis(500));
+    assert_eq!(kept(&org)["state"], "ringing");
+}
+
+/// Not even to call somebody else from here.
+#[test]
+fn a_call_from_the_phone_rings_on_when_somebody_else_is_called_from_here() {
+    let org = org("call-from-both", &["--today"]);
+    let (mut desk, _media, bob) = caller(&org);
+    say(&org, "carol", "hello");
+    let carol = desk.chat("carol");
+    desk.until("carol can be called", |people| people.can_call(&carol));
+    // The one from here never came there, and nobody can find that out yet.
+    for (method, times) in [("POST", 1), ("GET", 2)] {
+        org.control("/__control/fail", json!({"method": method, "path": "/calls", "status": 503, "error": "unavailable", "times": times}));
+    }
+    let asked = || org.requests("GET", "/v1/rooms/room_alice_bob/calls").len();
+    let before = asked();
+    assert!(desk.people.start_call(&bob, false));
+    desk.people.hang_up();
+    desk.until("it was asked for", |_| asked() > before);
+    desk.settle(Duration::from_millis(3_000));
+    on_the_phone(&org, "start");
+    desk.until("it was asked for once more", |_| asked() > before + 1);
+
+    assert!(desk.people.start_call(&carol, false));
+    desk.until("it did not begin", |people| over(people).is_some());
+    assert_eq!(over(&desk.people), Some(CallOver::Refused("You are already in a call.".into())));
+    desk.settle(Duration::from_millis(500));
+    assert_eq!((&kept(&org)["state"], &kept(&org)["callee_user_id"]), (&json!("ringing"), &json!("usr_bob")));
 }
 
 #[test]
@@ -553,7 +740,7 @@ fn what_the_person_turns_off_and_on_is_done_and_what_the_other_one_does_is_seen(
     assert!(live.muted && !live.speaker && !live.camera);
     media.say(Heard::Them(Some(Them { muted: true, camera: true })));
     media.say(Heard::Levels { mine: 0.25, theirs: 0.5 });
-    desk.until("bob is muted and shows himself", |people| people.call().is_some_and(|call| call.them == Some(Them { muted: true, camera: true })));
+    desk.until("bob is muted, and has the camera on", |people| people.call().is_some_and(|call| call.them == Some(Them { muted: true, camera: true })));
     assert_eq!(desk.people.call().unwrap().levels, (0.25, 0.5));
     media.show(Whose::Theirs, Picture { width: 1, height: 1, points: vec![1, 2, 3] });
     desk.changes.clear();
@@ -711,6 +898,26 @@ fn an_app_that_was_gone_for_a_moment_goes_in_again() {
 }
 
 #[test]
+fn whoever_hangs_up_while_the_app_goes_in_again_is_out_of_it() {
+    let org = org("call-crash-over", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.settle(Duration::from_millis(100));
+    let folder = desk.folder.clone();
+    drop(desk);
+
+    org.control("/__control/hold", json!({"path": "/join"}));
+    let (mut desk, media) = (Desk::new(&folder), Media::default());
+    desk.people.set_calls(Some(media.begin()));
+    desk.join(connection(&org, "org-alpha"));
+    desk.until("it goes in again", |people| people.is_in_call());
+    desk.people.hang_up();
+    org.control("/__control/release", json!({}));
+    desk.until("the organization knows that it is over", |_| kept(&org)["state"] == "ended");
+    assert_eq!((&kept(&org)["end_reason"], media.engines()), (&json!("hangup"), 0));
+}
+
+#[test]
 fn closing_the_app_hangs_up() {
     let org = org("call-quit", &[]);
     let (mut desk, media, _) = caller(&org);
@@ -718,6 +925,24 @@ fn closing_the_app_hangs_up() {
     desk.people.leave_calls();
     assert_eq!(kept(&org)["end_reason"], "hangup", "before the app is gone");
     assert!(desk.people.call().is_none());
+}
+
+/// The organization has it, and its answer is on the way.
+#[test]
+fn closing_the_app_ends_a_call_that_was_only_asked_for() {
+    let org = org("call-quit-early", &[]);
+    let (mut desk, _, bob) = caller(&org);
+    org.control("/__control/hold", json!({"path": "/calls"}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("the organization has it", |_| kept(&org)["state"] == "ringing");
+    std::thread::scope(|others| {
+        others.spawn(|| {
+            std::thread::sleep(Duration::from_millis(100));
+            org.control("/__control/release", json!({}));
+        });
+        desk.people.leave_calls();
+    });
+    assert_eq!(kept(&org)["state"], "cancelled", "before the app is gone");
 }
 
 #[test]
@@ -742,27 +967,28 @@ fn agreed(org: &Host) -> bool {
     kept(org)["transcript_state"] == "waiting" || kept(org)["transcript_state"] == "recording"
 }
 
+/// Whoever joins has read what becomes of calls. Somebody from before reads it
+/// under Organization, and until then it is a no.
 #[test]
-fn the_question_waits_for_an_answer_and_the_call_does_not_wait_for_the_question() {
+fn a_call_asks_nothing_and_an_answer_from_elsewhere_counts_for_it() {
     let org = org("call-asks", &[]);
     let (mut desk, media, _) = caller(&org);
     rules(&org, json!({"standing": {"bob": "always"}}));
     talk(&org, &mut desk, &media, false);
-    desk.until("the question is there", |people| people.call().unwrap().question() == Some(Question::EveryCall));
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it is known that they did not decide", |people| people.standing(&key).is_some_and(|standing| standing.available && standing.answer.is_none()));
     desk.people.sign_seen(true);
     desk.settle(Duration::from_millis(300));
+    assert_eq!(desk.people.call().map(|call| (call.asks(), call.note())), Some((false, Some(Note::Undecided))));
     assert_eq!((consent(&org).as_str(), sign(&org), agreed(&org)), ("unasked", false, false), "no answer is no");
 
-    desk.people.answer_every_call(true);
-    assert_eq!(desk.people.call().unwrap().question(), None);
+    desk.people.answer_standing(&key, Standing::Always);
     desk.until("both have agreed", |people| people.call().unwrap().sign());
     assert_eq!(consent(&org), "yes");
     desk.people.sign_seen(true);
     desk.until("the organization knows that the sign is there", |_| sign(&org));
     call(&org, "bob", "sign");
     desk.until("it is written down", |people| people.call().and_then(|call| call.call()).is_some_and(|call| call.transcript.state == TranscriptState::Recording));
-    let key = desk.people.organizations()[0].key.clone();
-    assert_eq!(desk.people.standing(&key).and_then(|standing| standing.answer), Some(Standing::Always));
 
     desk.people.stop_transcribing();
     desk.until("it is not any more", |people| !people.call().unwrap().sign());
@@ -778,7 +1004,7 @@ fn what_was_answered_once_holds_for_the_next_call_and_its_sign_is_asked_for_agai
     talk(&org, &mut desk, &media, false);
     desk.until("the sign is to be there", |people| people.call().unwrap().sign());
     assert_eq!(in_the_list(&desk.people), OnTheLine::IsTranscribed, "in the list too");
-    assert_eq!(desk.people.call().unwrap().question(), None, "nobody is asked twice");
+    assert!(!desk.people.call().unwrap().asks(), "nobody is asked twice");
     assert!(!sign(&org), "and nobody says that it is there before it is");
     desk.people.sign_seen(true);
     desk.until("the organization knows it", |_| sign(&org));
@@ -808,6 +1034,47 @@ fn an_answer_can_be_given_and_changed_without_a_call() {
     desk.people.answer_standing(&key, Standing::Always);
     desk.until("it did not arrive", |people| people.standing_problem(&key).is_some());
     assert_eq!(desk.people.standing(&key).unwrap().answer, Some(Standing::Off), "what counts is what the organization has");
+
+    // This one arrives, and nobody here hears so.
+    org.control("/__control/fail", json!({"method": "PUT", "path": "/transcription-consent", "times": 1, "after": true}));
+    desk.people.answer_standing(&key, Standing::Always);
+    desk.until("it is looked up", |people| people.standing(&key).unwrap().answer == Some(Standing::Always));
+    assert!(desk.people.standing_problem(&key).is_none(), "nothing is wrong then");
+}
+
+/// Two on their way at once could be taken in the other order, and then a yes
+/// would outlive the no that came after it.
+#[test]
+fn what_they_decide_last_is_what_holds() {
+    let org = org("call-mind", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it is known that nobody asked yet", |people| people.standing(&key).is_some_and(|standing| standing.available));
+    let told = || org.requests("PUT", "/v1/me/transcription-consent").iter().map(|asked| asked["body"]["answer"].clone()).collect::<Vec<_>>();
+    org.control("/__control/hold", json!({"path": "/transcription-consent"}));
+    for answer in [Standing::Always, Standing::Ask, Standing::Off] {
+        desk.people.answer_standing(&key, answer);
+    }
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(told(), ["always"], "the next one waits until that is answered");
+    org.control("/__control/release", json!({}));
+    desk.until("the last one holds", |people| people.standing(&key).unwrap().answer == Some(Standing::Off));
+    assert_eq!(told(), ["always", "off"], "and nobody is told what they passed over");
+}
+
+#[test]
+fn what_was_read_before_they_decided_changes_nothing() {
+    let org = org("call-late-answer", &[]);
+    org.control("/__control/hold", json!({"path": "GET /v1/me/transcription-consent"}));
+    let (mut desk, _media, _) = caller(&org);
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it is asked for", |_| !org.requests("GET", "/v1/me/transcription-consent").is_empty());
+    desk.settle(Duration::from_millis(200));
+    desk.people.answer_standing(&key, Standing::Always);
+    desk.until("it is kept", |people| people.standing(&key).is_some_and(|standing| standing.answer == Some(Standing::Always)));
+    org.control("/__control/release", json!({}));
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(desk.people.standing(&key).unwrap().answer, Some(Standing::Always), "the late answer is from before that");
 }
 
 // ---- in the chat
@@ -875,7 +1142,15 @@ fn a_transcript_can_be_deleted_for_both() {
     let (artifact, key) = (call.transcript.artifact.clone().unwrap(), desk.people.organizations()[0].key.clone());
     assert!(desk.people.call_of_transcript(&key, &artifact) == Some((bob.clone(), call.id.clone())));
     assert!(desk.people.call_of_transcript(&key, "art_other").is_none());
+    // The first time nobody hears it.
+    org.control("/__control/fail", json!({"method": "DELETE", "path": "/transcript", "status": 503, "error": "away"}));
+    desk.people.delete_transcript(&bob, &call.id);
+    assert!(desk.people.deletes_transcript(&call.id));
+    desk.until("it is still there", |people| !people.deletes_transcript(&call.id));
+    assert!(desk.changes.iter().any(|change| matches!(change, PeopleChange::NotDone(why) if !why.is_empty())), "and the person is told");
+    assert_eq!(kept(&org)["transcript_state"], "ready");
     desk.people.delete_transcript(&bob, &call.id);
     desk.until("it is gone", |people| people.calls_in(&bob).last().is_some_and(|call| call.transcript.state == TranscriptState::Deleted));
     assert_eq!(kept(&org)["transcript_artifact_id"], Value::Null);
+    assert!(desk.people.deletes_transcript(&call.id), "whoever did it knows why it is gone");
 }

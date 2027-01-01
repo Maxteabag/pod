@@ -15,7 +15,6 @@ use std::time::Duration;
 use clarp_core::audio::RecordingLease;
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::Act;
-use clarp_core::people::Question;
 use clarp_core::tr;
 use clarp_engine::people::{CallOver, CallStage, LiveCall, OnTheLine, PeopleChange, Whose};
 use clarp_presenter::people::{Shown, asked_for_call, call_note, call_status};
@@ -153,13 +152,13 @@ fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     let asks = match action {
         "mute" => muted,
         "camera" => !camera,
-        "always" | "never" | "yes" | "no" => true,
+        "yes" | "no" => true,
         _ => false,
     };
     if asks && !control::may_in(app, &chat, Act::Decide) {
         return;
     }
-    if matches!(action, "always" | "yes") && !can_be_read(app, window) {
+    if action == "yes" && !can_be_read(app, window) {
         return;
     }
     {
@@ -168,8 +167,7 @@ fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
             "mute" => people.mute_call(!muted),
             "camera" => people.call_camera(!camera),
             "speaker" => people.call_speaker(!speaker),
-            "always" | "never" => people.answer_every_call(action == "always"),
-            "yes" | "no" => people.answer_this_call(action == "yes"),
+            "yes" | "no" => people.answer_in_call(action == "yes"),
             "turn-off" => people.stop_transcribing(),
             _ => return,
         }
@@ -376,11 +374,7 @@ fn follow(app: &Rc<App>, window: &AppWindow) {
     bridge.set_asked(asked.unwrap_or_default().into());
     bridge.set_sign(call.sign());
     bridge.set_note(call.note().map(|note| call_note(note, &name)).unwrap_or_default().into());
-    bridge.set_question(match call.question() {
-        Some(Question::EveryCall) => "every",
-        Some(Question::ThisCall) => "this",
-        None => "",
-    }.into());
+    bridge.set_asks(call.asks());
     bridge.set_answer_lost(call.is_answer_lost());
     let (camera, speaks, muted) = (call.them.is_some_and(|them| them.camera), call.levels.1 > SPEAKS, call.them.is_some_and(|them| them.muted));
     let (mine_on, hung_up) = (call.camera, over == Some(CallOver::HungUp));
@@ -422,10 +416,10 @@ fn put_away(app: &Rc<App>, window: &AppWindow, id: u64) {
 
 fn clear(bridge: &StageBridge<'_>) {
     bridge.set_mode("".into());
-    for set in [StageBridge::set_status, StageBridge::set_elapsed, StageBridge::set_asked, StageBridge::set_note, StageBridge::set_question] {
+    for set in [StageBridge::set_status, StageBridge::set_elapsed, StageBridge::set_asked, StageBridge::set_note] {
         set(bridge, SharedString::new());
     }
-    for set in [StageBridge::set_sign, StageBridge::set_over, StageBridge::set_again, StageBridge::set_warns, StageBridge::set_answer_lost, StageBridge::set_camera] {
+    for set in [StageBridge::set_sign, StageBridge::set_asks, StageBridge::set_over, StageBridge::set_again, StageBridge::set_warns, StageBridge::set_answer_lost, StageBridge::set_camera] {
         set(bridge, false);
     }
     bridge.set_level(0.);

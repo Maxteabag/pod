@@ -543,7 +543,8 @@ export component Pane inherits Rectangle {
             backend: root.pane.backend;
             multi-speaker: root.pane.pair || root.pane.several-speakers;
             agent-name: root.pane.name;
-            pane-shown: root.visible && !root.showing-canvas;
+            // Beside an artifact there is no chat to keep the time for.
+            pane-shown: root.visible && !root.showing-canvas && !root.pane.is-artifact;
             pane-active: root.pane.active;
             measure: root.pane.measure;
             before: root.pane.before;

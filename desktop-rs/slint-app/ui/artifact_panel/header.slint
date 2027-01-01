@@ -83,7 +83,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     property <bool> names-organization: ArtifactPanelBridge.from-organization && OrgBridge.organizations.length > 1;
     // Who changed it stands in its history too: in a narrow panel the title
     // gets the room that the organization's name leaves.
-    property <bool> names-editor: !root.compact-actions && (!root.names-organization || root.width >= Grid.u280);
+    property <bool> narrow: root.width < Grid.u280;
+    property <bool> names-editor: !root.compact-actions && (!root.names-organization || !root.narrow);
     property <bool> has-utilities: root.show-source-view || ArtifactPanelBridge.reader-kind != ""
         || (ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code"
             || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"));
@@ -144,6 +145,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 label: ArtifactPanelBridge.organization-label;
                 letters: ArtifactPanelBridge.organization-letters;
                 tint: ArtifactPanelBridge.organization-color;
+                // Without this the title would have to go for "New version".
+                short: root.narrow && ArtifactPanelBridge.newer;
                 horizontal-stretch: 0;
                 max-width: root.width * 0.3;
                 padding-right: Space.small;
@@ -161,7 +164,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
             // In the line that is there anyway, so that what is read stays put.
             if ArtifactPanelBridge.newer: NewVersion {
-                short: root.compact-actions;
+                short: root.narrow;
                 context: "artifact-viewer";
                 keyboard: true;
                 family: Palette.chrome-family;

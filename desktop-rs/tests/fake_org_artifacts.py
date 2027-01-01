@@ -334,9 +334,7 @@ class Artifacts:
             rows = [row for row in self.artifacts.values() if self.role_of(row, me)
                     and (row["scope"] == scope if scope else not row["scope"].startswith("room:"))
                     and words in row["versions"][-1]["title"].casefold() and kind in (None, row["artifact_kind"])]
-            # A list says what there is, and not what is in it.
-            shown = [{key: value for key, value in self.shown(row, user=me).items() if key != "content"} for row in rows]
-            return 200, dict(artifacts=shown), {}
+            return 200, self.in_parts([self.shown(row, user=me) for row in rows], query), {}
         row = self.readable(rest[0], me, change=method == "PUT" and len(rest) == 1 or rest[1:] == ["restore"])
         tag = lambda: {"ETag": f'"{row["versions"][-1]["revision"]}"'}
         if len(rest) == 1:
@@ -373,6 +371,23 @@ class Artifacts:
                     self.change_sharing(row, body)
                 return 200, self.sharing_of(row, me), {}
         self.refuse(404, "not_found", "no such route")
+
+    def in_parts(self, rows, query):
+        """A list says what there is, and not what is in it. The newest comes first, and whoever asks for a part of it
+        hears where the next one begins. {"page"} in the control `limits` makes the parts small."""
+        rows = [{key: value for key, value in row.items() if key != "content"} for row in reversed(rows)]
+        if query.get("payload") == "none":
+            rows = [dict({key: value for key, value in row.items() if key != "payload"}, payload_left_out=True) for row in rows]
+        if "limit" not in query and "before" not in query:
+            return dict(artifacts=rows)
+        begin = 0
+        if "before" in query:
+            begin = next((at + 1 for at, row in enumerate(rows) if f"after_{row['artifact_id']}" == query["before"]), None)
+            if begin is None:
+                self.refuse(400, "invalid_paging", "before is not from this list")
+        page = rows[begin:begin + min(int(query.get("limit", "200")), 200, self.limits.get("page", 200))]
+        more = begin + len(page) < len(rows)
+        return dict(artifacts=page, has_more=more, next=f"after_{page[-1]['artifact_id']}" if more else None)
 
     def agent_of(self, body):
         """The agent that did it. Only its own computer may say so."""

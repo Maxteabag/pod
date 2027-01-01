@@ -116,7 +116,8 @@ fn fill(app: &App, window: &AppWindow) {
     bridge.set_groups(groups.join(", ").into());
     bridge.set_organization(person.organization.name.as_str().into());
     bridge.set_problem(person.problem.unwrap_or_default().into());
-    bridge.set_readers(presenter::readers(person.chat, person.organization.me(), person.name).into());
+    let org = person.organization;
+    bridge.set_readers(presenter::readers(person.chat, people.own_settings(&org.key), &people.acting_hosts(&org.key), org.me(), person.name).into());
     chosen(&bridge, &person);
     bridge.set_calls_offered(people.can_call(&chat));
     bridge.set_calls_missing(person.organization.abilities.calls && !people.carries_calls());
@@ -146,7 +147,7 @@ fn chosen(bridge: &PersonBridge<'_>, person: &Person<'_>) {
     bridge.set_device_note(presenter::device_note(direct).unwrap_or_default().into());
     let organization = person.organization;
     let agents = presenter::seats(direct, organization.me(), &organization.name).into_iter().map(|seat| PersonAgent {
-        seat: seat.id.into(), name: seat.name.into(), note: seat.note.into(), asks: seat.asks, removable: seat.removable,
+        seat: seat.id.into(), name: seat.name.into(), note: seat.note.into(), asks: seat.asks, asks_less: seat.asks_less, removable: seat.removable,
     });
     sync_model_rc(&bridge.get_agents(), agents.collect(), |agents| bridge.set_agents(agents));
     bridge.set_stop_label(presenter::stop_label(direct).unwrap_or_default().into());

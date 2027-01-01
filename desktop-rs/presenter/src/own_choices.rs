@@ -52,8 +52,8 @@ pub fn switches(choices: &Choices, organization: &str) -> Vec<Switch> {
         choices.agents_read,
         // i18n: Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
         tr!("Let all my agents read what is shared with everyone"),
-        // i18n: Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
-        tr!("And what is shared with your groups."),
+        // i18n: Organization, under the switch "Let all my agents read what is shared with everyone", which it continues. "They" are the agents, and "there" is the organization
+        tr!("They then read what teammates wrote there, and what is shared with your groups. Chats, rooms and calls still need an agent to be let in."),
     );
     [contact_details, agents_read].into_iter().flatten().collect()
 }

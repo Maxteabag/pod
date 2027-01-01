@@ -7,7 +7,7 @@ use std::time::Duration;
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    self, ActingHost, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
+    self, ActingHost, AgentSeat, ArtifactEdit, ArtifactList, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
     OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
 };
@@ -284,7 +284,13 @@ impl OrgHttpClient {
 
     /// What was shared in a chat of two people.
     pub async fn direct_artifacts(&self, room: &RoomId, query: &str) -> Answer<Vec<OrgArtifactSummary>> {
-        Ok(org_client::parse_artifacts_list(&self.asked(self.api.direct_artifacts(room, query)).await?))
+        let mut list = ArtifactList::default();
+        loop {
+            let part = self.asked(self.api.direct_artifacts(room, query, list.goes_on())).await?;
+            if !list.take(&part) {
+                return Ok(list.artifacts());
+            }
+        }
     }
 
     // ---- files on their way

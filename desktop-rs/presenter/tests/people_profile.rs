@@ -2,7 +2,7 @@
 
 use clarp_core::chat_key::{Session, UserId};
 use clarp_core::org_client::{
-    AgentSeat, DirectChat, DirectPeer, DirectSettings, EveryAgent, MUTED_FOR_GOOD, RoomId, SeatHistory, SeatState,
+    ActingHost, AgentSeat, DirectChat, DirectPeer, DirectSettings, EveryAgent, MUTED_FOR_GOOD, OwnSetting, OwnSettings, RoomId, SeatHistory, SeatState,
 };
 use clarp_presenter::mentions::{TriggerKind, compute_open, seated};
 use clarp_presenter::people::{Offer, Seat, device_note, invitation, mute_choices, mute_label, muted_until, offers, readers, seats, stop_label};
@@ -125,8 +125,8 @@ fn an_agent_in_the_chat_is_somebodys_agent() {
     assert_eq!(
         listed,
         [
-            Seat { id: "seat_1".into(), name: "alice’s agent “agent-alice”".into(), note: "Reads new messages only.".into(), asks: false, removable: true },
-            Seat { id: "seat_2".into(), name: "bob’s agent “agent-bob”".into(), note: "Reads everything in this chat.".into(), asks: false, removable: true },
+            Seat { id: "seat_1".into(), name: "alice’s agent “agent-alice”".into(), note: "Reads new messages only.".into(), asks: false, asks_less: false, removable: true },
+            Seat { id: "seat_2".into(), name: "bob’s agent “agent-bob”".into(), note: "Reads everything in this chat.".into(), asks: false, asks_less: false, removable: true },
         ]
     );
 }
@@ -136,10 +136,11 @@ fn an_agent_in_the_chat_is_somebodys_agent() {
 fn only_ones_own_agent_asks_for_a_yes() {
     let asking = |owner| seats(&chat(vec![seat("seat_1", owner, SeatHistory::All, SeatState::Requested)]), &user("alice"), "org-alpha");
     let own = asking("alice");
-    assert_eq!((own.len(), own[0].asks, own[0].removable), (1, true, false));
-    assert_eq!(own[0].note, "Asks to join and read everything in this chat.");
+    assert_eq!((own.len(), own[0].asks, own[0].asks_less, own[0].removable), (1, true, false, false));
+    assert_eq!(own[0].note, "Asks to join and read everything in this chat. “Allow everything” includes what bob wrote before.");
     let less = seats(&chat(vec![seat("seat_1", "alice", SeatHistory::New, SeatState::Requested)]), &user("alice"), "org-alpha");
-    assert_eq!(less[0].note, "Asks to join and read new messages only.");
+    assert_eq!(less[0].note, "Asks to join and read new messages only. “Allow everything” includes what bob wrote before.", "it can be let into more than it asks for");
+    assert!(less[0].asks_less, "and what it asks for is the first answer");
     assert!(asking("bob").is_empty());
 }
 
@@ -232,27 +233,46 @@ fn a_new_device_of_theirs_is_said() {
 #[test]
 fn it_says_who_can_read_the_chat() {
     let me = user("alice");
-    let said = readers(None, &me, "bob");
-    for word in ["Only the two of you", "agents you invite", "Administrators can see that you talk, not what you say."] {
-        assert!(said.contains(word), "{said}");
-    }
+    // What the member wants of all their chats is not the word of this one yet.
+    let own = Some(OwnSettings::default().with(OwnSetting::AgentsRead(true)));
+    let readers = |chat: &DirectChat| readers(Some(chat), own, &[], &me, "bob");
+    assert_eq!(readers(&chat(Vec::new())), "Only the two of you and agents you allow can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say.");
     let every = |who: &str| EveryAgent { owner: user(who), since_ms: NOW, managed: false };
     for (who, told) in [
-        (vec!["alice"], "all your agents and those bob invites"),
-        (vec!["bob"], "all of bob’s agents and those you invite"),
+        (vec!["alice"], "all your agents and those bob allows"),
+        (vec!["bob"], "all of bob’s agents and those you allow"),
         (vec!["bob", "alice"], "all your agents and bob’s"),
     ] {
         let open = DirectChat { agents_of: who.into_iter().map(every).collect(), ..chat(Vec::new()) };
-        assert!(readers(Some(&open), &me, "bob").contains(told), "{told}");
+        assert!(readers(&open).contains(told), "{told}");
     }
     // They see what is said after all, where the organization runs a
     // computer that reads along.
     let managed = EveryAgent { managed: true, ..every("bob") };
     let seat = AgentSeat { host_managed: true, ..seat("seat_1", "bob", SeatHistory::All, SeatState::Active) };
     for open in [DirectChat { agents_of: vec![managed], ..chat(Vec::new()) }, chat(vec![seat.clone()])] {
-        let said = readers(Some(&open), &me, "bob");
+        let said = readers(&open);
         assert!(said.ends_with("Administrators can see that you talk, and read what agents on the organization’s own computers read here."), "{said}");
     }
     let gone = chat(vec![AgentSeat { state: SeatState::Removed, ..seat }]);
-    assert!(readers(Some(&gone), &me, "bob").ends_with("not what you say."));
+    assert!(readers(&gone).ends_with("not what you say."));
+}
+
+/// What bob lets their agents do is known once the chat has begun.
+#[test]
+fn before_a_chat_has_begun_nothing_is_promised_for_the_other_one() {
+    let own = |all: bool| Some(OwnSettings::default().with(OwnSetting::AgentsRead(all)));
+    let host = |managed, for_owner| ActingHost { id: "hst_desk".into(), name: "desk".into(), managed, for_owner };
+    let said = |own, hosts: &[ActingHost]| readers(None, own, hosts, &user("alice"), "bob");
+    let either_way = "Your organization stores it. Administrators can see that you talk, and what you say only if a computer they run reads along.";
+    let invited = format!("Only the two of you and agents you allow can read this in Pod. {either_way}");
+    for own in [None, Some(OwnSettings::default()), own(false)] {
+        assert_eq!(said(own, &[host(true, true)]), invited, "{own:?}");
+    }
+    let all = format!("Only the two of you, all your agents and those bob allows can read this in Pod. {either_way}");
+    for hosts in [vec![], vec![host(false, true)], vec![host(true, false)]] {
+        assert_eq!(said(own(true), &hosts), all, "{hosts:?}");
+    }
+    let overseen = said(own(true), &[host(false, true), host(true, true)]);
+    assert!(overseen.ends_with("read what agents on the organization’s own computers read here."), "{overseen}");
 }

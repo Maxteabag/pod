@@ -413,7 +413,7 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     artifacts_view::copies::end(org, id);
     // Whoever signed out or left knows why.
     let member = app.people.borrow().organization(org).is_some();
-    let why = artifact_panel::why_transcript_gone(org, id).unwrap_or_else(gone);
+    let why = artifact_panel::why_transcript_gone(app, org, id).unwrap_or_else(gone);
     if member && (read || played) && !why.is_empty() {
         app.engine.borrow_mut().report_error(&why);
     }

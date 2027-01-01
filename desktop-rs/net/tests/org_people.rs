@@ -134,10 +134,12 @@ async fn org(prefer: &'static [&'static str]) -> Org {
     .await
 }
 
-/// Path and query, read the way a server reads them.
+/// Path and query, read the way a server reads them. This one gives a list all
+/// at once, and passes over how much of it is asked for at a time.
 fn address(path: &str) -> (String, Vec<(String, String)>) {
     let url = url::Url::parse(&format!("http://server{path}")).unwrap();
-    (url.path().to_owned(), url.query_pairs().into_owned().collect())
+    let asked = url.query_pairs().into_owned();
+    (url.path().to_owned(), asked.filter(|(name, value)| (name.as_str(), value.as_str()) != ("limit", "200")).collect())
 }
 
 fn user(name: &str) -> UserId {

@@ -41,6 +41,19 @@ component Choice inherits FollowSelect {
     changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
 }
 
+// The answer that lets one of the member's own agents in.
+component LetIn inherits KeyButton {
+    in property <string> seat;
+    // To everything, and not only to what is new.
+    in property <bool> all;
+    button-id: (root.all ? "person-agent-allow-all:" : "person-agent-allow:") + root.seat;
+    // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+    text: root.all ? @tr("Allow everything")
+        // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
+        : @tr("Allow new messages");
+    clicked => { PersonBridge.allow(root.seat, root.all); }
+}
+
 component Thing inherits FocusScope {
     in property <PersonThing> thing;
     callback opened();
@@ -309,10 +322,9 @@ export component PersonProfile inherits Modal {
                         }
                         Words { text: agent.note; font-size: ChromeText.note; }
                     }
-                    // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
-                    if agent.asks: KeyButton { button-id: "person-agent-allow-all:" + agent.seat; text: @tr("Allow everything"); clicked => { PersonBridge.allow(agent.seat, true); } }
-                    // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
-                    if agent.asks: KeyButton { button-id: "person-agent-allow:" + agent.seat; text: @tr("Allow new messages"); clicked => { PersonBridge.allow(agent.seat, false); } }
+                    // What it asks for comes first.
+                    if agent.asks: LetIn { seat: agent.seat; all: !agent.asks-less; }
+                    if agent.asks: LetIn { seat: agent.seat; all: agent.asks-less; }
                     // i18n: colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
                     if agent.asks: KeyButton { button-id: "person-agent-decline:" + agent.seat; text: @tr("Decline"); clicked => { PersonBridge.decline(agent.seat); } }
                     // i18n: colleague's profile, beside an agent in the chat: take it out of the chat (verb)

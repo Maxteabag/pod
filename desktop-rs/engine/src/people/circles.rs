@@ -168,7 +168,12 @@ impl People {
         let asked = id.clone();
         let begun = match want {
             Want::Readers(_) => self.ask(at, |client| async move { client.artifact_sharing(&asked).await }, move |people, at, answer| {
-                people.take_circle(at, id, want, answer, |known, sharing| known.sharing = Some(sharing));
+                people.take_circle(at, id, want, answer, |known, sharing| {
+                    // The person may have decided something else meanwhile.
+                    if known.sharing.as_ref().is_none_or(|now| now.revision <= sharing.revision) {
+                        known.sharing = Some(sharing);
+                    }
+                });
             }),
             Want::Rival(number) => {
                 let me = org.me.clone();

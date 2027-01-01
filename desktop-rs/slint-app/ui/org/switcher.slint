@@ -38,6 +38,8 @@ export component OrgTag inherits HorizontalLayout {
     in property <string> label: OrgBridge.org-label;
     in property <string> letters: OrgBridge.org-letter;
     in property <color> tint: OrgBridge.org-color;
+    // Where there is no room for its name, its mark is there.
+    in property <bool> short;
     min-width: 0px;
     vertical-stretch: 0;
     spacing: Space.small;
@@ -47,7 +49,7 @@ export component OrgTag inherits HorizontalLayout {
     // i18n: Organization pages, says which organization the room, artifact or approval beside it belongs to; {} is the organization's name
     accessible-label: @tr("Organization: {}", root.label);
     OrgEmblem { letters: root.letters; tint: root.tint; }
-    Text {
+    if !root.short: Text {
         min-width: 0px;
         horizontal-stretch: 1;
         overflow: elide;

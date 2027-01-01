@@ -2,12 +2,12 @@
 //! event streams and their files never meet.
 mod common;
 
-use clarp_core::org_client::{OrgConnection, OrgEvent};
+use clarp_core::org_client::{OrgArtifactSummary, OrgConnection, OrgEvent, RoomId};
 use clarp_net::credentials::Backend;
 use clarp_net::org::{OrgAccess, OrgEventSignal, OrgHttpClient, OrgRoomStreamSignal, Watch};
 use clarp_net::org_credentials;
 use clarp_net::org_media::{MAX_MEDIA_BYTES, OrgMediaError};
-use common::{Org, Reply, hex};
+use common::{Org, Reply, Request, hex};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,7 @@ async fn workspace(org: &'static str, token: &'static str) -> Org {
             "GET /v1/rooms HTTP/1.1" => {
                 Reply::json(json!({"rooms": [{"id": "room-shared", "name": format!("{org} room")}]}))
             }
-            "GET /v1/artifacts HTTP/1.1" => Reply::json(json!({"artifacts": [
+            line if line.starts_with("GET /v1/artifacts?") => Reply::json(json!({"artifacts": [
                 {"id": "plan", "org_id": org, "title": format!("{org} plan"), "revision": 1}
             ]})),
             "GET /v1/artifacts/plan HTTP/1.1" => Reply::json(json!({
@@ -35,6 +35,51 @@ async fn workspace(org: &'static str, token: &'static str) -> Org {
         }
     })
     .await
+}
+
+/// A list of three, of which two fit into one answer. The one that the first
+/// part ends with comes once more in the second.
+fn in_parts(request: &Request) -> Reply {
+    let rows = |ids: &[&str]| ids.iter().map(|id| json!({"id": id, "org_id": "org-alpha", "title": id, "revision": 1})).collect::<Vec<_>>();
+    match request.line.contains("before=after_second") {
+        false => Reply::json(json!({"artifacts": rows(&["third", "second"]), "has_more": true, "next": "after_second"})),
+        true => Reply::json(json!({"artifacts": rows(&["second", "first"]), "has_more": false, "next": null})),
+    }
+}
+
+fn names(list: &[OrgArtifactSummary]) -> Vec<&str> {
+    list.iter().map(|artifact| artifact.artifact_id.as_str()).collect()
+}
+
+/// What an organization shares can be a lot. Whoever only wants to know what
+/// there is does not ask for what is in it.
+#[tokio::test]
+async fn a_list_is_read_to_its_end_part_by_part() {
+    let org = Org::start(|request, _| in_parts(request)).await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice");
+    assert_eq!(names(&client.list_artifacts(Some("org"), Some("plan")).await.unwrap()), ["third", "second", "first"]);
+    let asked = org.lines();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|line| ["payload=none", "limit=200", "scope=org", "q=plan"].iter().all(|part| line.contains(part))), "{asked:?}");
+
+    let room = RoomId::new("room_alice_bob").unwrap();
+    assert_eq!(names(&client.direct_artifacts(&room, "").await.unwrap()), ["third", "second", "first"]);
+    let asked = org.lines().split_off(2);
+    assert_eq!(asked.len(), 2);
+    // A chat shows what is in them, as in the card of a recording.
+    assert!(asked.iter().all(|line| line.contains("limit=200") && !line.contains("payload")), "{asked:?}");
+}
+
+#[tokio::test]
+async fn a_list_ends_where_it_does_not_go_on() {
+    // An older organization gives all of it at once, and says nothing of parts.
+    let older = Org::start(|_, _| Reply::json(json!({"artifacts": [{"id": "plan", "org_id": "org-alpha", "title": "Plan"}]}))).await;
+    let client = OrgHttpClient::new(older.base.clone(), "access-alice");
+    assert_eq!((names(&client.list_artifacts(None, None).await.unwrap()), older.lines().len()), (vec!["plan"], 1));
+    // One that always names the same place would be read for ever.
+    let lost = Org::start(|_, _| Reply::json(json!({"artifacts": [{"id": "plan", "org_id": "org-alpha"}], "has_more": true, "next": "here"}))).await;
+    let client = OrgHttpClient::new(lost.base.clone(), "access-alice");
+    assert_eq!((names(&client.list_artifacts(None, None).await.unwrap()), lost.lines().len()), (vec!["plan"], 2));
 }
 
 fn changed(org: &str, revision: u64) -> Value {

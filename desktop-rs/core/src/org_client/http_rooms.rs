@@ -2,7 +2,7 @@ use serde_json::{Map, Value, json};
 
 use super::http::{OrgApiBuilder, encode_segment};
 use super::{
-    OrgApiRequest, OrgCreateRoom, OrgPublishArtifact, OrgSendRoomMessage, OrgTransferAgent,
+    ArtifactList, OrgApiRequest, OrgCreateRoom, OrgPublishArtifact, OrgSendRoomMessage, OrgTransferAgent,
 };
 
 impl OrgApiBuilder {
@@ -42,14 +42,17 @@ impl OrgApiBuilder {
     }
 
     // ---- Shared Artifacts
-    pub fn list_artifacts(&self, scope: Option<&str>, q: Option<&str>) -> OrgApiRequest {
-        let mut params = Vec::new();
+    /// What there is, and not what is in it. `after`: where the part before
+    /// this one ended.
+    pub fn list_artifacts(&self, scope: Option<&str>, q: Option<&str>, after: Option<&str>) -> OrgApiRequest {
+        let mut params = vec![("payload", "none".to_owned()), ("limit", ArtifactList::PART.to_string())];
         if let Some(s) = scope.map(str::trim).filter(|s| !s.is_empty() && *s != "all") {
             params.push(("scope", s.to_owned()));
         }
         if let Some(query) = q.map(str::trim).filter(|s| !s.is_empty()) {
             params.push(("q", query.to_owned()));
         }
+        params.extend(after.map(|place| ("before", place.to_owned())));
         OrgApiRequest {
             method: "GET",
             url: self.endpoint_with_query("/v1/artifacts", &params),
@@ -136,7 +139,6 @@ impl OrgApiBuilder {
         }
         body.insert("member_user_ids".into(), json!(room.member_user_ids));
         body.insert("guest_user_ids".into(), json!(room.guest_user_ids));
-        body.insert("max_hops".into(), json!(room.max_hops.max(0)));
         OrgApiRequest {
             method: "POST",
             url: self.endpoint("/v1/rooms"),

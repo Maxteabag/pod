@@ -11,6 +11,7 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     OrgAuditEntry, OrgSignedBundle,
 };
+use clarp_core::own_sharing::LeftThere;
 use clarp_core::stories::AgentStoryGroup;
 use clarp_engine::Hydration;
 use clarp_presenter::artifact_panel::{
@@ -574,28 +575,38 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     let data_detail = project_artifact_detail(&data_art, "t1", Hydration::Ready, None, |_| false).unwrap();
     assert!(data_detail["body"].as_str().unwrap().contains("======================== 120"));
 
-    let hints = project_card_hints(
-        &CardHintInput {
-            id: "a1",
-            kind: "audio",
-            pending: false,
-            approval: false,
-            allow_custom: false,
-            editing: false,
-            chosen: -1,
-            option_labels: vec![],
-            action: "Play",
-            browser: false,
-            armed_delete: true,
-        },
-        |act| match act {
-            "artifact-back" => "Left".into(),
-            "artifact-forward" => "Right".into(),
-            _ => "K".into(),
-        },
-    );
-    assert!(hints.iter().any(|h| h.key == "Left/Right" && h.action == "seek"));
-    assert!(hints.iter().any(|h| h.label == "Confirm delete"));
+    let hints = |armed_delete| {
+        project_card_hints(
+            &CardHintInput {
+                id: "a1",
+                kind: "audio",
+                pending: false,
+                approval: false,
+                allow_custom: false,
+                editing: false,
+                chosen: -1,
+                option_labels: vec![],
+                action: "Play",
+                browser: false,
+                armed_delete,
+            },
+            |act| match act {
+                "artifact-back" => "Left".into(),
+                "artifact-forward" => "Right".into(),
+                _ => "K".into(),
+            },
+        )
+    };
+    assert!(hints(None).iter().any(|h| h.key == "Left/Right" && h.action == "seek"));
+    for (armed, label) in [
+        (None, "Delete"),
+        (Some(LeftThere::Nothing), "Confirm delete"),
+        (Some(LeftThere::Goes), "Confirm delete"),
+        // Nobody is to think that it is gone for the others.
+        (Some(LeftThere::Stays), "Delete only here"),
+    ] {
+        assert!(hints(armed).iter().any(|h| h.action == "discard" && h.label == label), "{armed:?}");
+    }
 }
 
 #[test]

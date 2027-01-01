@@ -26,7 +26,7 @@ fn version(number: u64, author: Author) -> Version {
     Version { number, author, at_ms: at(20 + number as u32, 9), ..Default::default() }
 }
 
-/// alice, then her agent, then bob, who brought the first back today.
+/// alice, then alice's agent, then bob, who brought the first back today.
 fn page() -> VersionPage {
     let versions = vec![
         Version { restored_from: Some(1), ..version(4, member("bob")) },

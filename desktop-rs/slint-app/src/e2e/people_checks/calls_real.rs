@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use slint::ComponentHandle;
 
-use super::things::{card, is_open, reach};
+use super::things::{card, is_beside, is_open, reach};
 use super::versions::text;
 use super::*;
 use crate::{OrgBridge, StageBridge};
@@ -125,7 +125,7 @@ fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
         }),
         when("bob is heard", |_, window| bridge(window).get_level() > 0.0, |_, _| {}),
         // alice was here before, and wants to be asked each time.
-        when("alice is asked about this call", |_, window| bridge(window).get_question() == "this" && drawn("call-question-yes:call").is_some(), |_, _| {
+        when("alice is asked about this call", |_, window| bridge(window).get_asks() && drawn("call-question-yes:call").is_some(), |_, _| {
             check(click("call-question-yes:call"), "Yes takes the click");
             has_bob("consent", json!({"answer": "yes"}));
         }),
@@ -152,7 +152,7 @@ fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
 fn sees(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     vec![
-        when("alice turns her camera on", |_, window| talks(window), |_, _| {
+        when("alice turns the camera on", |_, window| talks(window), |_, _| {
             ctrl_alt("p");
             has_bob("camera", json!({"on": true}));
         }),
@@ -206,7 +206,7 @@ fn reads(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
         }),
         when("what was said comes below it", |_, window| card(window, TRANSCRIPT).is_some(), |app, _| app.focus_transcript()),
         when("K reaches it", reach(TRANSCRIPT), |_, _| type_text("o")),
-        when("it can be read", |_, window| is_open(window) && text(window).contains("bob"), move |_, window| {
+        when("it can be read", |_, window| is_beside(window) && text(window).contains("bob"), move |_, window| {
             has_lines(&text(window), &said.borrow());
             shot(&out, "real-call-transcript");
             press(Key::Escape);

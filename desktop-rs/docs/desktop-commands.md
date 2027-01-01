@@ -69,9 +69,10 @@ teammate whose chat is open, and `ui.composer_text` what is written there.
   `withdraw` turns transcription off for the rest of the call. All three leave
   everything else as it is.
 - `org.call.start` with `org_id`, `user_id` and `video`, `org.call.answer` with
-  `camera`, and `org.call.consent` with `always`, `never`, `yes` or `no` exist
-  for the person's own keys and for checks. From an agent they fail, unless the
-  member lets their agents call people or use this app.
+  `camera`, and `org.call.consent` with `yes` or `no` exist for the person's own
+  keys and for checks. From an agent they fail, unless the member lets their
+  agents call people or use this app. A call asks for a `yes` only where the
+  member wants to be asked in each call. Without a question it fails.
 
 The person at this computer writes to a teammate, calls one or takes their
 call, opens the microphone or the camera in a call, agrees to a call being turned
@@ -149,6 +150,12 @@ What lies in a chat with a teammate stays there. Its sheet is for a copy, which
 belongs to the member, has the newest version alone and says which chat it is
 from. The chat tells both that it was made. Nothing is shared when there is a
 newer version than the one that the member looked at.
+
+What a computer of the member shares stays with the others when it is deleted
+there, as it was last. The second press of Delete says so. Only the person at
+this computer deletes such an artifact (`ui.artifact.discard`,
+`ui.updates.delete_artifact`, `ui.artifactslibrary.delete_artifact` and the key
+for it). To take it from the others, stop sharing it first.
 
 ## Uploads
 

@@ -212,14 +212,11 @@ export component PersonStage inherits Pane {
             accessible-id: "call-note";
             accessible-label: self.text;
         }
-        if StageBridge.question != "": CallQuestion {
-            every: StageBridge.question == "every";
+        if StageBridge.asks: CallQuestion {
             name: root.them.name;
             lost: StageBridge.answer-lost;
             place: "call";
-            answered(yes) => {
-                StageBridge.stage-action(self.every ? (yes ? "always" : "never") : yes ? "yes" : "no", "");
-            }
+            answered(yes) => { StageBridge.stage-action(yes ? "yes" : "no", ""); }
         }
         PersonActions { }
     }

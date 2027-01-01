@@ -11,4 +11,4 @@ pub use attached::{Attachment, Attachments};
 pub use outbox::{Outbox, Outgoing, OutgoingFile};
 pub use store::{Place, Saved};
 pub use talk::{SAVED_MESSAGES, Talk, agents_name, wrote_for};
-pub use transcribing::{Asked, CALL_TEXT, Note, Question, Telling, ToSend, Transcribing};
+pub use transcribing::{Asked, CALL_TEXT, Note, Telling, ToSend, Transcribing};

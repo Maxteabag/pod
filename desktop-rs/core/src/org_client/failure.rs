@@ -70,12 +70,13 @@ impl OrgFailure {
         matches!(self, Self::Refused { code, .. } if code == wanted)
     }
 
-    /// Whether the same request, unchanged, can still go through later.
+    /// Whether the same request, unchanged, can still go through later. Where
+    /// somebody has to make room first, nobody is left waiting for that.
     pub fn passes(&self) -> bool {
         match self {
             Self::Unreachable => true,
             Self::SignedOut => false,
-            Self::Refused { status, .. } => matches!(status, 408 | 429 | 500..),
+            Self::Refused { status, .. } => matches!(status, 408 | 429 | 500..) && !self.is("disk_low"),
         }
     }
 
@@ -198,6 +199,8 @@ fn said(code: &str) -> Option<String> {
         "file_missing" => tr!("This file isn’t on this computer any more."),
         // i18n: a teammate's chat, a file is over the organization's size limit
         "media_too_large" => tr!("This file is too large for your organization."),
+        // i18n: a teammate's chat or sharing an artifact, the disk on which the organization keeps everything is nearly full
+        "disk_low" => tr!("Your organization’s storage is full. One of its administrators has to make room."),
         // i18n: a teammate's chat, the computer an agent runs on is not connected to the organization
         "host_not_found" => tr!("The agent’s computer isn’t connected to this organization."),
         // i18n: an agent was to do something for you in an organization, and you don't let your agents do that there

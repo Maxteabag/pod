@@ -165,12 +165,24 @@ pub(crate) fn again(app: &App, window: &AppWindow, dead: bool) {
     sync(window);
 }
 
+fn ends_access(signal: &OrgEventSignal) -> bool {
+    match signal {
+        OrgEventSignal::Event(OrgEvent::ArtifactGone(_)) => true,
+        OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)) => change.role.is_none(),
+        _ => false,
+    }
+}
+
 fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
     if !LINES.with_borrow(|lines| lines.get(key).is_some_and(|line| line.run == run)) {
         return;
     }
     app.people.borrow_mut().heard(key, signal.clone());
+    // In one step: nothing says that it is over while it can still be had.
+    if ends_access(&signal) {
+        crate::people_view::settle(&app, &window);
+    }
     let on_screen = OPEN.get() && STATE.with_borrow(|st| st.orgs.active.key() == *key);
     let told = LINES.with_borrow_mut(|lines| lines.get_mut(key)?.take(run, on_screen, signal));
     match told {

@@ -14,7 +14,7 @@ use super::copying::{CopyGiven, copy_given, copy_given_to_json};
 use super::http::encode_segment;
 use super::members::some;
 use super::parse::{opt_string, string_vec};
-use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
+use super::{ArtifactList, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
 
 /// The room two people's messages are in. Like a [`UserId`], it has no way to
 /// become text outside this crate, so that it cannot be sent to a Host.
@@ -416,7 +416,7 @@ pub fn parse_seat(obj: &Object) -> Option<AgentSeat> {
         host_id: string(obj, "host_id"),
         host_managed: boolean(obj, "host_managed"),
         agent: string(obj, "agent_name"),
-        history: if string(obj, "history") == "all" { SeatHistory::All } else { SeatHistory::New },
+        history: if string(obj, "history") == "new" { SeatHistory::New } else { SeatHistory::All },
         state: match string(obj, "state").as_str() {
             "requested" => SeatState::Requested,
             "active" => SeatState::Active,
@@ -653,8 +653,11 @@ impl OrgApiBuilder {
         self.send("POST", "/v1/artifacts", Some(body))
     }
 
-    /// The files, artifacts and transcripts of this chat.
-    pub fn direct_artifacts(&self, room: &RoomId, query: &str) -> OrgApiRequest {
-        self.get(self.endpoint_with_query("/v1/artifacts", &[("scope", room.scope()), ("q", query.to_owned())]))
+    /// The files, artifacts and transcripts of this chat, with what their
+    /// cards show. `after`: where the part before this one ended.
+    pub fn direct_artifacts(&self, room: &RoomId, query: &str, after: Option<&str>) -> OrgApiRequest {
+        let mut params = vec![("scope", room.scope()), ("q", query.to_owned()), ("limit", ArtifactList::PART.to_string())];
+        params.extend(after.map(|place| ("before", place.to_owned())));
+        self.get(self.endpoint_with_query("/v1/artifacts", &params))
     }
 }

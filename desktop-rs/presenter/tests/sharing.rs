@@ -421,7 +421,7 @@ fn what_was_left_out_is_told_by_what_it_was() {
 
 // ---- the sheet as it is drawn
 
-/// What is known of alice's artifact, in the one organization she is in.
+/// What is known of alice's artifact, where alice is in one organization.
 fn seen<'a>(sheet: Option<&'a Sheet>) -> Seen<'a> {
     Seen { title: "Field guide", organization: "org-alpha", sheet, ..Seen::default() }
 }

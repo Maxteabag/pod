@@ -344,6 +344,7 @@ fn not_fetched(id: &str, ticket: Uuid, error: &str) {
         pending.remove(id)
     });
     let Some(file) = file.filter(|file| file.source.current(&app.engine.borrow(), id)) else { return };
+    // i18n: artifact card and message at the edge of the window: a file could not be fetched; {} is the reason, a sentence of its own
     let said = tr!("Couldn't download it: {}", error);
     app.engine.borrow_mut().set_artifact_status(id, &said);
     if let Some(window) = crate::window().filter(|_| file.save) {

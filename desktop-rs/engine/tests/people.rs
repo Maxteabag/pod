@@ -7,8 +7,8 @@ mod desk;
 
 use std::time::Duration;
 
-use clarp_core::org_client::{DirectSetting, MUTED_FOR_GOOD, OrgKey};
-use clarp_engine::people::{Link, PeopleChange};
+use clarp_core::org_client::{DirectSetting, MUTED_FOR_GOOD, OrgKey, Transcribe};
+use clarp_engine::people::{Link, People, PeopleChange};
 use desk::{Desk, answered, connection, everything_in, on_server, org, rows, say, words};
 use serde_json::json;
 
@@ -246,6 +246,29 @@ fn a_choice_for_one_chat_holds_at_once_and_goes_back_when_it_is_refused() {
     assert!(!desk.people.chats()[0].muted);
     desk.until("it is muted again", |people| people.chats()[0].muted);
     assert!(desk.people.person(&bob).unwrap().problem.is_some(), "and says why");
+}
+
+/// Two on their way at once could be taken in the other order.
+#[test]
+fn of_two_choices_for_a_chat_the_last_one_holds() {
+    let org = org("people-two-choices", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    let told = || org.requests("PATCH", "/v1/rooms/room_alice_bob/settings").iter().map(|asked| asked["body"]["transcribe"].clone()).collect::<Vec<_>>();
+    let shown = |people: &People| people.person(&bob).unwrap().chat.map(|chat| chat.settings.transcribe);
+    org.control("/__control/hold", json!({"path": "/settings"}));
+    for choice in [Transcribe::Always, Transcribe::Never] {
+        desk.people.change(&bob, vec![DirectSetting::Transcribe(choice)]);
+    }
+    assert_eq!(shown(&desk.people), Some(Transcribe::Never), "at once");
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(told(), ["always"], "the next one waits until that is answered");
+    org.control("/__control/release", json!({}));
+    desk.until("the organization has the last one", |_| told() == ["always", "never"]);
+    desk.settle(Duration::from_millis(200));
+    assert_eq!(shown(&desk.people), Some(Transcribe::Never));
+    assert!(desk.people.person(&bob).unwrap().problem.is_none());
 }
 
 /// The list can be older than a choice that was taken while it was on its way.

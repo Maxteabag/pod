@@ -9,6 +9,7 @@ The native Pod desktop client: a Rust app with a Slint UI, no Qt.
 | `core` | protocol types, reducers, conversation sync, settings, launch options |
 | `net` | HTTP/SSE client for the Host and keyring credentials |
 | `engine` | UI-neutral app state and commands on top of `core`/`net` |
+| `calls` | sound and pictures of calls with teammates: what the app asks for, the process that carries them, a stand-in for tests |
 | `slint-app` | the window (`clarp-slint`): Slint views over `engine` plus the desktop platform (audio, tray, MPRIS, notifications) |
 
 ## Settings
@@ -112,16 +113,56 @@ credential store has one entry for each, named
 
 The name in the page's header opens the list of organizations. Each has its own
 letters and colour, there and beside every room, shared artifact and approval.
-While the page is open the app listens to the `GET /v1/events` stream of every
-organization it is signed in to. A changed artifact is drawn again in place, on
-the page and in the side panel; what happens in another organization is counted
-in the list until the member goes there. Access that a server refuses is renewed
-once with the refresh token, and the request is sent again.
+As long as it runs, the app listens to the `GET /v1/events` stream of every
+organization it is signed in to, one stream for each. A changed artifact is
+drawn again in place, on the page and in the side panel; what happens in another
+organization is counted in the list until the member goes there. Access that a
+server refuses is renewed once with the refresh token, and the request is sent
+again.
 
 An artifact's file comes from `/v1/media/{id}`. So do the pictures its Markdown
 names, as `![Plan](/v1/media/{id})`: they are drawn where they stand in the text.
 A picture at any other address stays text, because asking for it would tell its
 server who reads the artifact.
+
+## Teammates
+
+A chat with a teammate is an ordinary pane. What belongs to a chat is kept under
+a `ChatKey` (`core/src/chat_key.rs`): an agent's `Session`, or a teammate of one
+organization. Whatever talks to a Host takes a `Session`, so the compiler keeps
+a teammate's ID and words away from it. `engine/src/people` stands beside the
+engine and knows the chats, what waits to be sent and the calls;
+`slint-app/src/people_view` draws them.
+
+Each organization has a folder of its own for them (`core/src/people/store.rs`).
+It is deleted when the member signs out or leaves, and what the server no longer
+lets them read is deleted at once.
+
+What an agent may do for the member here is the member's to say, on the Account
+page, and at first it is nothing. `slint-app/src/control/mod.rs` asks before a
+command goes through; [the commands](docs/desktop-commands.md) say which ones
+need it.
+
+## Shared artifacts
+
+One's own artifact is shared through the Host that keeps it, and what only an
+organization has directly. `HistorySource` (`net/src/history.rs`) hides the
+difference from the version history. A page that somebody else wrote runs in a
+sandbox without any network (`slint-app/src/form_server/sealed.rs`).
+
+## Calls with teammates
+
+An app that is to carry calls is built with the feature `calls`. Without it, it
+says that calls are not available in this app.
+
+```sh
+cargo build --release -p clarp-slint --features calls
+```
+
+On Linux that takes clang 21 or newer and the library's own archive, unpacked
+where `LK_CUSTOM_WEBRTC` says. The library runs in a process of its own: the app
+starts itself once more with `--call-media`. The organization's server decides
+who is called, whether a call is over and whether it is transcribed.
 
 ## Build and run
 
@@ -145,7 +186,14 @@ slint-app/tests/shot.sh OUT.png SESSION  # one screenshot
 slint-app/tests/perf.sh [RUNS]           # launch-to-first-chat time and memory (release build)
 net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-keyring
 python3 slint-app/tests/org_multi.py OUT # two made-up organizations at once (needs `--features clarp-slint/e2e`)
+python3 slint-app/tests/people.py OUT    # teammates, sharing and calls, beside agents (the same feature)
+cargo test -p clarp-calls --features fake # the process that carries a call, with a stand-in for the library
 ```
+
+`people.py` takes several minutes. `PEOPLE_ONLY=sharing,calls` plays some of its
+scenes; `shared_drawn` needs `xvfb-run`, `xdotool` and a web view.
+`slint-app/tests/real_calls.py` calls over the real servers of
+`org-rs/scribe/sim`; its first lines say what it needs.
 
 `check.sh` prints `ok`/`FAIL` lines; read those, not the exit code alone.
 Screenshots land in `slint-app/docs/checks/` by default.

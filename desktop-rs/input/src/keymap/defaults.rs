@@ -238,6 +238,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("agent-search", &["Ctrl+Shift+E"], tr!("Search chats"), false, Always, false),
             b("model-picker", &["Ctrl+Alt+E"], tr!("Choose model"), false, Agent, false),
             b("workspace-menu", &["Ctrl+Alt+B"], tr!("Workspace menu"), false, Always, false),
+            // i18n: Keys (key context “Chats”): opens the menu of the plus button beside the message field (verb phrase)
             b("composer-menu", &["Ctrl+Alt+O"], tr!("Add context, files, or modes"), false, Chat, false),
 
             // i18n: customizable shortcut to show only the active chat transcript
@@ -290,7 +291,9 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
             b("balance", &["Ctrl+Alt+="], tr!("Balance panes"), false, Always, false),
             b("loaded-skills", &["Ctrl+Alt+I"], tr!("Skills & tools"), false, Agent, false),
+            // i18n: Keys (key context “Chats”): opens the list of everything that was made or sent in this chat (noun)
             b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Chat, false),
+            // i18n: Keys (key context “Chats”): opens the menu of this chat (noun)
             b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Chat, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its computer, in a terminal.
             b("agent-terminal", &["Ctrl+Alt+T"], tr!("Terminal"), false, Agent, false),
@@ -590,6 +593,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("viewer-list", &["Backspace"], tr!("All artifacts"), false, Always, true),
             b("viewer-previous", &["Left"], tr!("Previous artifact"), false, Always, true),
             b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
+            // i18n: Keys (artifact side panel): shows the version that came while an older one is open (verb phrase)
             b("newer-version", &["U"], tr!("Show new version"), false, Always, true),
             // i18n: Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
             b("share-artifact", &["Shift+S"], tr!("Share artifact"), false, Always, true),

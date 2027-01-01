@@ -2,7 +2,7 @@
 
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange};
-use clarp_core::own_sharing::{OwnShare, ShareRequest, ShareState, TakenOut, can_share};
+use clarp_core::own_sharing::{LeftThere, OwnShare, ShareRequest, ShareState, TakenOut, can_share};
 use serde_json::{Value, json};
 
 /// An artifact in the list of one's own computer, with how it stands.
@@ -52,6 +52,17 @@ fn it_says_how_it_stands() {
     assert_eq!(state(json!({"state": "stopping"})), ShareState::Stopping);
     assert_eq!(state(json!({"state": "revoked"})), ShareState::Revoked);
     assert_eq!(state(json!({"state": "a word from later"})), ShareState::Live);
+}
+
+/// To throw it away here is not to end that others read it.
+#[test]
+fn what_is_thrown_away_here_stays_with_whoever_reads_it() {
+    for state in ["live", "sending", "conflict", "unreachable", "revoked", "a word from later"] {
+        assert_eq!(LeftThere::of(&shared(json!({"state": state}))), LeftThere::Stays, "{state}");
+    }
+    assert_eq!(LeftThere::of(&shared(json!({"state": "stopping"}))), LeftThere::Goes);
+    assert_eq!(LeftThere::of(&shared(json!({"state": "sending", "org_artifact_id": null}))), LeftThere::Goes, "it never got there");
+    assert_eq!(LeftThere::of(&json!({"artifact_id": "plan", "org_sync": null})), LeftThere::Nothing);
 }
 
 /// What somebody wrote here while others wrote there began with an older

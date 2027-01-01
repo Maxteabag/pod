@@ -90,10 +90,6 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "Tillat denne datamaskinen på en annen av enhetene dine."
 
-#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
-msgid "And what is shared with your groups."
-msgstr "Og det som er delt med gruppene dine."
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
 msgid "Answer call"
@@ -170,7 +166,7 @@ msgstr "Samtaler i {} blir ikke transkribert."
 msgid "Calls don’t work on this computer."
 msgstr "Samtaler virker ikke på denne datamaskinen."
 
-#. shown before the button that joins an organization, as a question before the first call, and in Account. Every sentence has to stay, since this is what the person agrees to
+#. shown above the button that joins an organization, as a question to somebody who joined before there was such a text, and in Account. Every sentence has to stay, since this is what the person agrees to
 msgid ""
 "Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization’s own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account."
 msgstr ""
@@ -260,6 +256,10 @@ msgstr "Avslå"
 msgid "Declines the call that rings, or hangs up the one you are in."
 msgstr "Avviser anropet som ringer, eller legger på samtalen du er i."
 
+#. confirms that an artifact is deleted which others can read too: they keep it (verb phrase)
+msgid "Delete only here"
+msgstr "Slett bare her"
+
 #. side panel with what was said in a call with a colleague, question before it is deleted
 msgid ""
 "Delete this transcript? It goes for both of you. Backups and copies made earlier are not deleted."
@@ -278,7 +278,7 @@ msgstr "Slett transkripsjonen…"
 msgid "Don’t share"
 msgstr "Ikke del"
 
-#. call with a colleague, answer to "Transcribe calls with teammates?" (verb phrase)
+#. Organization, answer to "Transcribe calls with teammates?" (verb phrase)
 msgid "Don’t transcribe"
 msgstr "Ikke transkriber"
 
@@ -569,6 +569,10 @@ msgstr "Transkriberes ikke"
 msgid "Not transcribed until {} sees the sign too"
 msgstr "Transkriberes ikke før {} også ser skiltet"
 
+#. call with a colleague: nothing of it is written down, because the person has not read yet what that means. “Organization” is the name of the page that says it
+msgid "Not transcribed. You can turn it on under Organization."
+msgstr "Transkriberes ikke. Du kan slå det på under Organisasjon."
+
 #. artifacts gallery of a chat between people, empty state under a kind filter such as Images
 msgid "Nothing of this kind in this chat"
 msgstr "Ingenting av denne typen i denne chatten"
@@ -634,9 +638,9 @@ msgstr "Bare de som er med i chatten"
 msgid "Only the people who were in the call can read this."
 msgstr "Bare de som var med i samtalen, kan lese dette."
 
-#. colleague's profile, under "Who can read this chat?". The two of you: you and that person
-msgid "Only the two of you and agents you invite can read this in Pod."
-msgstr "Bare dere to og agenter dere inviterer, kan lese dette i Pod."
+#. colleague's profile, under "Who can read this chat?". The two of you: you and that person. "Agents you allow": both of you
+msgid "Only the two of you and agents you allow can read this in Pod."
+msgstr "Bare dere to og agenter dere slipper til, kan lese dette i Pod."
 
 #. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}
 msgid "Only the two of you and all your agents and {}’s can read this in Pod."
@@ -644,14 +648,15 @@ msgstr "Bare dere to og alle agentene til deg og {} kan lese dette i Pod."
 
 #. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
 msgid ""
-"Only the two of you, all of {}’s agents and those you invite can read this in Pod."
-msgstr "Bare dere to, alle agentene til {} og de du inviterer, kan lese dette i Pod."
+"Only the two of you, all of {}’s agents and those you allow can read this in Pod."
+msgstr ""
+"Bare dere to, alle agentene til {} og de du slipper til, kan lese dette i Pod."
 
 #. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
 msgid ""
-"Only the two of you, all your agents and those {} invites can read this in Pod."
+"Only the two of you, all your agents and those {} allows can read this in Pod."
 msgstr ""
-"Bare dere to, alle agentene dine og de som {} inviterer, kan lese dette i Pod."
+"Bare dere to, alle agentene dine og de som {} slipper til, kan lese dette i Pod."
 
 #. list of a shared artifact's versions: one that the others were never given
 msgid "Only you can see this version"
@@ -672,6 +677,10 @@ msgstr "Åpner profilen til personen du chatter med."
 #. Account page, section title (noun): the organizations you are a member of
 msgid "Organizations"
 msgstr "Organisasjoner"
+
+#. Updates page, question in the row before an artifact is deleted that other people can read too
+msgid "Others keep it. Delete it only here?"
+msgstr "Andre beholder det. Vil du slette det bare her?"
 
 #. over the differences between an artifact and what the others have of it, where there are none
 msgid "Others read the same"
@@ -883,6 +892,7 @@ msgstr "Vis flere personer"
 #. key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `newer-version`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)
+#. Keys (artifact side panel): shows the version that came while an older one is open (verb phrase)
 msgid "Show new version"
 msgstr "Vis ny versjon"
 
@@ -1030,6 +1040,12 @@ msgstr "Da kan de gjøre det du tillater ovenfor."
 msgid "They need no invitation then, and the people you write with can see that."
 msgstr "Da trenger de ingen invitasjon, og de du skriver med, kan se det."
 
+#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues. "They" are the agents, and "there" is the organization
+msgid ""
+"They then read what teammates wrote there, and what is shared with your groups. Chats, rooms and calls still need an agent to be let in."
+msgstr ""
+"Da leser de det kollegene dine har skrevet der, og det som er delt med gruppene dine. I chatter, rom og samtaler må en agent fortsatt slippes inn."
+
 #. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's
 msgid ""
 "They then see its screen and can press what you can, these settings included."
@@ -1162,7 +1178,7 @@ msgstr "Dette deles når {} kan nås."
 msgid "This won’t be shared."
 msgstr "Dette blir ikke delt."
 
-#. call with a colleague, question to somebody who has not decided about it yet
+#. Organization, question to somebody who joined before there were calls, and has not decided about it yet
 msgid "Transcribe calls with teammates?"
 msgstr "Vil du ha samtaler med kolleger transkribert?"
 
@@ -1441,11 +1457,23 @@ msgid ""
 msgstr ""
 "Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, og lese det agenter på organisasjonens egne datamaskiner leser her."
 
+#. colleague's profile, under "Who can read this chat?", before the first message: "it" is what you write, "they" are the administrators
+msgid ""
+"Your organization stores it. Administrators can see that you talk, and what you say only if a computer they run reads along."
+msgstr ""
+"Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, og hva dere sier bare hvis en datamaskin de driver, leser med."
+
 #. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
 msgid ""
 "Your organization stores it. Administrators can see that you talk, not what you say."
 msgstr ""
 "Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, ikke hva dere sier."
+
+#. a teammate's chat or sharing an artifact, the disk on which the organization keeps everything is nearly full
+msgid ""
+"Your organization’s storage is full. One of its administrators has to make room."
+msgstr ""
+"Lagringsplassen til organisasjonen er full. En av administratorene må frigjøre plass."
 
 #. after sharing an artifact, behind what was left out of what others see
 msgid "Your own copy is unchanged."
@@ -1821,6 +1849,10 @@ msgstr "{} sin"
 #. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
 msgid "{}’s agent"
 msgstr "{} sin agent"
+
+#. colleague's profile, under one's own agent that wants to come into the chat. The words in quotation marks are the button below it; {} is the colleague's name
+msgid "“Allow everything” includes what {} wrote before."
+msgstr "«Tillat alt» omfatter også det {} har skrevet før."
 
 #. Organization, below choices about your own agents: explains the answer "When you ask"
 msgid ""

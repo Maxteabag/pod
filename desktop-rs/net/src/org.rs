@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    self, OrgAgentTransferResult, OrgAgentTurnResult, OrgApiBuilder, OrgApiRequest,
+    self, ArtifactList, OrgAgentTransferResult, OrgAgentTurnResult, OrgApiBuilder, OrgApiRequest,
     OrgApprovalCard, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgAuditVerify,
     OrgAuthSession, OrgBundleFetch, OrgConnection, OrgCreateRoom, OrgDeviceApprove, OrgDevicePoll,
     OrgDeviceStart, OrgGroupCreated, OrgGroupPolicyInput, OrgHealth, OrgInviteCreated,
@@ -582,8 +582,13 @@ impl OrgHttpClient {
         scope: Option<&str>,
         q: Option<&str>,
     ) -> Result<Vec<OrgArtifactSummary>, String> {
-        let (_, _, obj) = self.send_object(self.api.list_artifacts(scope, q)).await?;
-        Ok(org_client::parse_artifacts_list(&obj))
+        let mut list = ArtifactList::default();
+        loop {
+            let (_, _, part) = self.send_object(self.api.list_artifacts(scope, q, list.goes_on())).await?;
+            if !list.take(&part) {
+                return Ok(list.artifacts());
+            }
+        }
     }
 
     pub async fn get_artifact(&self, id: &str) -> Result<OrgArtifactDetail, String> {

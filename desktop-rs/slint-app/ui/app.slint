@@ -666,6 +666,7 @@ export component AppWindow inherits Window {
                             jobs: UpdatesBridge.jobs;
                             artifacts: UpdatesBridge.artifacts;
                             selected-artifact <=> UpdatesBridge.selected-artifact;
+                            delete-stays: UpdatesBridge.delete-stays;
                             loading: UpdatesBridge.loading;
                             error: UpdatesBridge.error;
                             open-story(session) => { root.story-opened(session); }

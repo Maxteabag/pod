@@ -172,6 +172,8 @@ component ArtifactRow inherits Rectangle {
     callback scroll-visible(length, length);
     property <bool> scroll-pending;
     property <bool> asking: root.artifact.can-delete && root.artifact.confirm-delete;
+    // Others can read it, and keep it when it is deleted here.
+    in property <bool> stays;
     // What went wrong, else how far it has come or when it is.
     property <string> state: root.artifact.outcome != "" ? root.artifact.outcome
         : root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
@@ -221,8 +223,13 @@ component ArtifactRow inherits Rectangle {
                 text: root.artifact.form ? (root.source == "" ? "" : root.source + ". ") + @tr("Interactive form unavailable") : root.source;
                 font-size: ChromeText.small;
             }
-            // i18n: Updates page, question in the row before an artifact is deleted
-            if root.asking: Caption { text: @tr("Delete this for good?"); font-size: ChromeText.small; }
+            if root.asking: Caption {
+                // i18n: Updates page, question in the row before an artifact is deleted that other people can read too
+                text: root.stays ? @tr("Others keep it. Delete it only here?")
+                    // i18n: Updates page, question in the row before an artifact is deleted
+                    : @tr("Delete this for good?");
+                font-size: ChromeText.small;
+            }
         }
         if root.state != "" && !root.asking: Caption {
             min-width: Math.min(self.preferred-width, Grid.u100);
@@ -345,6 +352,7 @@ export component Updates inherits GlassPage {
     callback open-chat(string);
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
+    in property <bool> delete-stays;
     callback close();
     // Kept while the app is open, also when the page is not shown.
     property <UpdateFilter> filter: UpdateFilter.all;
@@ -633,6 +641,7 @@ export component Updates inherits GlassPage {
                             for artifact[index] in root.artifacts: publication := ArtifactRow {
                                 content-top: published.y + self.y;
                                 artifact: artifact;
+                                stays: root.delete-stays;
                                 accessible-role: button;
                                 accessible-id: "updates-publication:" + index;
                                 accessible-label: self.artifact.title;

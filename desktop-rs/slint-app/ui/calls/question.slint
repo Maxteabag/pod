@@ -7,7 +7,8 @@ import { CallText } from "text.slint";
 
 // Nothing is chosen beforehand, and both answers weigh the same.
 export component CallQuestion inherits Rectangle {
-    // About every call from now on, and not only this one.
+    // About every call from now on, where the organization is. In a call it is
+    // about that one alone.
     in property <bool> every;
     // Who the person talks with.
     in property <string> name;
@@ -21,7 +22,7 @@ export component CallQuestion inherits Rectangle {
         padding: Space.large;
         spacing: Space.room;
         Text {
-            // i18n: call with a colleague, question to somebody who has not decided about it yet
+            // i18n: Organization, question to somebody who joined before there were calls, and has not decided about it yet
             text: root.every ? @tr("Transcribe calls with teammates?")
                 // i18n: call with a colleague, question with the answers Yes and No, for this call alone
                 : @tr("Transcribe this call?");
@@ -53,7 +54,7 @@ export component CallQuestion inherits Rectangle {
             alignment: start;
             spacing: Space.normal;
             KeyButton {
-                // i18n: call with a colleague, answer to "Transcribe calls with teammates?" (adverb)
+                // i18n: Organization, answer to "Transcribe calls with teammates?" (adverb)
                 text: root.every ? @tr("Always")
                     // i18n: call with a colleague, answer to "Transcribe this call?"
                     : @tr("Yes");
@@ -61,7 +62,7 @@ export component CallQuestion inherits Rectangle {
                 clicked => { root.answered(true); }
             }
             KeyButton {
-                // i18n: call with a colleague, answer to "Transcribe calls with teammates?" (verb phrase)
+                // i18n: Organization, answer to "Transcribe calls with teammates?" (verb phrase)
                 text: root.every ? @tr("Don’t transcribe")
                     // i18n: call with a colleague, answer to "Transcribe this call?"
                     : @tr("No");

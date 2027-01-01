@@ -9,7 +9,8 @@
 //!
 //! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
-//! `page` for what is shared, `history`, `writing` and `rewriting` for what it
+//! `page` for what is shared, `drawn` for what the web view makes of it on a
+//! display of its own, `history`, `writing` and `rewriting` for what it
 //! was before and what the person makes of it, `sharing` for who they let read
 //! it, `copying` for what they give others of a chat, `calls`, `calls_behind`
 //! and `calls_back` for calls with a teammate,
@@ -26,6 +27,8 @@ mod calls_real;
 mod choices;
 mod copying;
 mod deciding;
+mod deleting;
+mod drawn;
 mod history;
 mod joining;
 mod page;
@@ -51,11 +54,12 @@ use super::native_ui_checks::{click, element};
 use super::{Rect, Stage, app_now, check, control, control_at, headless, posts, rect, report, requests, run_with_timeout, sends, shot, view};
 use crate::{App, AppWindow, MessageRow};
 
-/// How long one step may take on a busy machine.
+/// How long one step may take on a busy machine, which draws a frame or two in
+/// a second. Some go up through a whole chat, one key after the other.
 fn step() -> Duration {
     // Somebody talks there, and what they said is written down by another machine.
     let real = std::env::var("CLARP_CHECK_PASS").is_ok_and(|pass| pass == "calls_real");
-    Duration::from_secs(if real { 90 } else { 20 })
+    Duration::from_secs(if real { 90 } else { 45 })
 }
 
 thread_local! {
@@ -87,6 +91,7 @@ pub(super) fn run(out: String) {
         "calls_real" => calls_real::walk(&out),
         "joining" => joining::walk(&out),
         "deciding" => deciding::walk(&out),
+        "drawn" => drawn::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -142,7 +147,10 @@ fn when(
                 println!("     the list has {found:?}");
             }
             let pass = std::env::var("CLARP_CHECK_PASS").unwrap_or_default();
-            OUT.with_borrow(|out| { let _ = headless::save_frame(&format!("{out}/stuck-{pass}.png")); });
+            OUT.with_borrow(|out| {
+                let _ = headless::save_frame(&format!("{out}/stuck-{pass}.png"));
+                drawn::stuck(out);
+            });
         }
         false
     }))
@@ -256,10 +264,16 @@ fn org_does(word: &str, what: &str, ask: Value) -> Value {
     done.unwrap_or_default()
 }
 
-/// The requests an organization got, in order.
+/// The requests an organization got, in order. What a check prints of them
+/// is no place for the sign-in.
 fn asked(word: &str) -> Vec<Value> {
     let log = std::fs::read_to_string(fixture(word, "log")).unwrap_or_default();
-    log.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+    let entry = |line: &str| {
+        let mut entry: Value = serde_json::from_str(line).ok()?;
+        entry.as_object_mut()?.remove("token");
+        Some(entry)
+    };
+    log.lines().filter_map(entry).collect()
 }
 
 fn with_method(word: &str, method: &str, path: &str) -> Vec<Value> {
@@ -436,8 +450,16 @@ fn go(name: &'static str, about: &'static str, chat: impl Fn() -> ChatKey + 'sta
 }
 
 /// An agent, or another device of the member, asks for a command.
-fn commanded(command: &str, params: Value) -> Result<(), String> {
+fn commanded(command: &str, mut params: Value) -> Result<(), String> {
+    if let Some(key) = command.strip_prefix("shortcut.") {
+        params["action"] = json!(key);
+    }
     crate::control::commanded(|| crate::control::registry::DesktopCommandRegistry::named(command, params))
+}
+
+/// It was not done, because it is for the person alone.
+fn is_refused(done: &Result<(), String>) -> bool {
+    done.as_ref().is_err_and(|why| why == "only the person at this computer can do that")
 }
 
 /// The dialog or page that is open closes with Escape, and the keyboard is

@@ -130,6 +130,11 @@ impl Org {
         Self { base, seen }
     }
 
+    /// What was asked for, without how it was asked.
+    pub fn lines(&self) -> Vec<String> {
+        self.seen.lock().unwrap().iter().map(|request| request.line.clone()).collect()
+    }
+
     pub fn header(&self, name: &str) -> Vec<Option<String>> {
         self.seen.lock().unwrap().iter().map(|r| r.headers.get(name).cloned()).collect()
     }

@@ -130,7 +130,7 @@ fn a_photo_for_a_profile_is_an_upright_square_and_tells_no_place() {
     let has = |bytes: &[u8]| bytes.windows(13).any(|part| part == b"taken at home");
     assert!(has(&taken) && !has(&made));
 
-    let (_, small) = profile_picture(&photo(3000, 2000, 1)).unwrap();
+    let (_, small) = profile_picture(&photo(1300, 1100, 1)).unwrap();
     let small = image::load_from_memory(&small).unwrap();
     assert_eq!((small.width(), small.height()), (1024, 1024));
 }
@@ -144,11 +144,23 @@ fn a_picture_with_holes_keeps_them_and_what_is_no_picture_is_refused() {
     assert_eq!(profile_picture(b"notes about bob"), Err(NoPicture::Unreadable));
     assert_eq!(profile_picture(b"\xff\xd8\xff broken"), Err(NoPicture::Unreadable));
     // A small file can claim to fill the memory.
-    let mut vast = png(&clear);
-    vast[16..24].copy_from_slice(&[0, 1, 0, 0, 0, 1, 0, 0]);
-    let checksum = crc(&vast[12..29]);
-    vast[29..33].copy_from_slice(&checksum.to_be_bytes());
-    assert_eq!(profile_picture(&vast), Err(NoPicture::TooLarge));
+    assert_eq!(profile_picture(&claims_to_be(65_536, 65_536)), Err(NoPicture::TooLarge));
+}
+
+/// 48 megapixels are made smaller here, so nobody hears of a limit.
+#[test]
+fn a_photo_is_not_too_large_as_phones_take_them() {
+    assert_eq!(profile_picture(&claims_to_be(8_064, 6_048)), Err(NoPicture::Unreadable), "nothing is wrong but that it has no points");
+}
+
+/// A picture of a few bytes, whose beginning names this size.
+fn claims_to_be(width: u32, height: u32) -> Vec<u8> {
+    let mut file = png(&image::RgbaImage::from_pixel(60, 40, image::Rgba([10, 120, 200, 0])));
+    file[16..20].copy_from_slice(&width.to_be_bytes());
+    file[20..24].copy_from_slice(&height.to_be_bytes());
+    let checksum = crc(&file[12..29]);
+    file[29..33].copy_from_slice(&checksum.to_be_bytes());
+    file
 }
 
 fn crc(bytes: &[u8]) -> u32 {

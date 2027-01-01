@@ -28,7 +28,8 @@ fn each_choice_says_what_it_does() {
         Switch {
             matter: Matter::AgentsRead,
             label: "Let all my agents read what is shared with everyone".into(),
-            note: "And what is shared with your groups.".into(),
+            // Others wrote it, and it reaches agents that work for nobody but the person.
+            note: "They then read what teammates wrote there, and what is shared with your groups. Chats, rooms and calls still need an agent to be let in.".into(),
             on: true,
             free: true,
         },

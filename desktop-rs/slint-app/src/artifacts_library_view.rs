@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use clarp_core::artifact_libraries::Kind as LibraryKind;
+use clarp_core::own_sharing::LeftThere;
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
 use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
@@ -37,6 +38,7 @@ pub(crate) struct DeleteTarget {
     kind: String,
     version: Option<Value>,
     updated_at: i64,
+    there: LeftThere,
 }
 
 impl DeleteTarget {
@@ -68,7 +70,13 @@ impl DeleteTarget {
             kind: kind.to_owned(),
             version: row.get("version").cloned(),
             updated_at,
+            there: LeftThere::of(row),
         })
+    }
+
+    /// Others can read what is about to be deleted, and keep it.
+    pub(crate) fn stays(armed: &Option<Self>) -> bool {
+        armed.as_ref().is_some_and(|target| target.there == LeftThere::Stays)
     }
 
     pub(crate) fn armed_row<'a>(
@@ -93,6 +101,10 @@ impl DeleteTarget {
         session: &str,
     ) {
         let target = Self::read(engine, list, id, session);
+        // What others read too is not for an agent to throw away.
+        if target.as_ref().is_some_and(|target| target.there != LeftThere::Nothing) && !crate::control::by_a_person() {
+            return;
+        }
         if let Some(previous) = armed.take()
             && target.as_ref() == Some(&previous)
         {
@@ -548,6 +560,7 @@ pub fn show(app: &App, window: &AppWindow) {
         });
     }
     model_sync::sync_model_rc(&bridge.get_items(), rows, |m| bridge.set_items(m));
+    bridge.set_delete_stays(ARMED_DELETE.with_borrow(DeleteTarget::stays));
     if bridge.get_filter().as_str() != vm.filter.as_str() {
         bridge.set_filter(vm.filter.into());
     }

@@ -126,7 +126,7 @@ fn opens(out: &str) -> Vec<Stage> {
             let lines = lines(window);
             check(lines.iter().map(|(label, answer)| (label.as_str(), answer.as_str())).eq(wanted), &format!("everything begins closed: {lines:?}"));
             let done = agent(true, "ui.computers.answer", json!({"arg0": 0, "arg1": 1, "arg2": 2}));
-            check(done.is_err() && kept().is_empty(), &format!("an agent opens nothing for itself: {done:?}"));
+            check(is_refused(&done) && kept().is_empty(), &format!("an agent opens nothing for itself: {done:?}"));
         }),
         when("Tab goes to the first of them", tab_to(at("org-choice:0:0")), |_, _| press(Key::Space)),
         when("Space lets them read", |_, window| answer_to(window, "Read all your chats") == "on" && !kept().is_empty(), |_, window| {
@@ -163,7 +163,7 @@ fn writes(out: &str) -> Vec<Stage> {
             check(label.2 > 6.0 * row.speaker.chars().count() as f32, &format!("every word of that is there, however short the message: {label:?} in {bubble:?}"));
             shot(&out, "agent-wrote");
             let done = agent(false, "org.call.start", to_bob(json!({})));
-            check(done.is_err() && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
+            check(is_refused(&done) && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
             let done = agent(true, "org.call.start", to_bob(json!({})));
             check(done.is_ok(), &format!("but it does when the member asks for it: {done:?}"));
         }),
@@ -202,7 +202,7 @@ fn reaches() -> Vec<Stage> {
         when("the page is there again", |_, window| window.get_surface() == "organization" && lines(window).len() == 6, |_, window| picks(window, "Use this app for you", 1)),
         when("an agent that was asked may use the app", |_, window| answer_to(window, "Use this app for you") == "When you ask" && kept().len() == 3, |app, window| {
             let done = agent(false, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
-            check(done.is_err() && kept().len() == 3, &format!("and not by itself: {done:?}"));
+            check(is_refused(&done) && kept().len() == 3, &format!("and not by itself: {done:?}"));
             let done = agent(true, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
             check(done.is_ok(), &format!("it presses what the member can: {done:?}"));
             check(told(app, window)["active_person"].is_null(), "no other agent is told of bob");
@@ -266,7 +266,9 @@ fn devices(out: &str) -> Vec<Stage> {
             check(!window.global::<AccountBridge>().get_devices_open(), "new devices ask first");
             shot(&out, "account-new-devices");
             let done = commanded("ui.account.open_devices", json!({"arg0": true}));
-            check(done.is_err() && kept().len() == 5, &format!("no agent opens it: {done:?}"));
+            check(is_refused(&done) && kept().len() == 5, &format!("no agent opens it: {done:?}"));
+            let done = commanded("ui.account.start_fresh", json!({}));
+            check(is_refused(&done) && posted("alpha", "/v1/me/devices/start-fresh").is_empty(), &format!("nor does one decide from when on this computer reads: {done:?}"));
         }),
         when("Tab goes to it", tab_to(at("account-devices-open")), |_, _| press(Key::Space)),
         when("Space opens it", |_, window| window.global::<AccountBridge>().get_devices_open() && kept().len() == 6, |_, window| {
@@ -284,7 +286,7 @@ fn devices(out: &str) -> Vec<Stage> {
         when("an agent opens it", |_, _| agent(false, "org.account.open", json!({})).is_ok() && agent(false, "ui.account.open_devices", json!({"arg0": true})).is_ok(), |_, _| {}),
         when("a device waits in the other organization", |_, window| window.get_overlay() == "account" && another(window).is_some(), |_, window| {
             let done = agent(false, "ui.account.approve_device", json!({"arg0": another(window).unwrap_or_default()}));
-            check(done.is_err() && posted("beta", "/v1/me/devices/dev_new/approve").is_empty(), &format!("an agent lets nobody in there: {done:?}"));
+            check(is_refused(&done) && posted("beta", "/v1/me/devices/dev_new/approve").is_empty(), &format!("an agent lets nobody in there: {done:?}"));
             press(Key::Escape);
         }),
         when("the page is closed once more", |_, window| window.get_overlay().is_empty(), |_, _| {}),

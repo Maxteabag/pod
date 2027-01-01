@@ -177,6 +177,8 @@ pub fn call_note(note: Note, name: &str) -> String {
     match note {
         // i18n: call with a colleague: nothing of it is written down, because one of the two did not agree
         Note::NotTranscribed => tr!("Not transcribed"),
+        // i18n: call with a colleague: nothing of it is written down, because the person has not read yet what that means. “Organization” is the name of the page that says it
+        Note::Undecided => tr!("Not transcribed. You can turn it on under Organization."),
         // i18n: call with a colleague: both agreed, and the other person's app does not show the red sign "Transcribing" yet; {} is their name
         Note::UntilTheirSign => tr!("Not transcribed until {} sees the sign too", name),
     }

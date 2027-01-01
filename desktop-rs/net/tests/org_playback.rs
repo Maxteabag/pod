@@ -33,7 +33,7 @@ fn files(org: &Org, parts: bool) -> KeptFiles {
     KeptFiles::new(OrgHttpClient::new(org.base.clone(), "access-alice"), &abilities(parts), || {})
 }
 
-/// What her players read from.
+/// What alice's players read from.
 fn alices(org: &Org, parts: bool) -> MediaClient {
     files(org, parts).into()
 }

@@ -255,7 +255,7 @@ fn description(id: &str) -> String {
         "org.call.answer" => "Take the call of whoever rings first. For the person at this computer, and for agents that they let use this app.".into(),
         "org.call.decline" => "Decline the call of whoever rings first.".into(),
         "org.call.end" => "Hang up the call with a teammate.".into(),
-        "org.call.consent" => "Answer whether a call is transcribed: always, never, yes, no or withdraw. Anybody may withdraw. The rest is for the person at this computer, and for agents that they let use this app.".into(),
+        "org.call.consent" => "Say whether a call is transcribed: yes, where the call asks, no or withdraw. Anybody may withdraw. The rest is for the person at this computer, and for agents that they let use this app.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }

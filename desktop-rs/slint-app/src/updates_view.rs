@@ -304,6 +304,7 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_attention(m)
     });
     crate::model_sync::sync_model_rc(&bridge.get_snoozed(), snoozed, |m| bridge.set_snoozed(m));
+    bridge.set_delete_stays(ARMED_DELETE.with_borrow(DeleteTarget::stays));
     let active_jobs = jobs.iter().filter(|job| job.active).count() as i32;
     if bridge.get_active_jobs() != active_jobs {
         bridge.set_active_jobs(active_jobs);

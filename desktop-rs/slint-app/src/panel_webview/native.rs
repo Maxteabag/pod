@@ -399,6 +399,29 @@ fn hide(webview: &WebView) {
     let _ = webview.focus_parent();
 }
 
+/// Whether the page that stands at `allowed` may go to `target` itself. A link
+/// to somewhere else opens in the browser.
+fn may_go(target: String, allowed: &std::sync::Mutex<std::sync::Arc<str>>) -> bool {
+    let current = allowed.lock().map(|url| url.clone()).unwrap_or_default();
+    match clarp_core::links::classify_webview_navigation(&target, &current) {
+        clarp_core::links::WebViewNavigation::Allow => true,
+        clarp_core::links::WebViewNavigation::OpenExternal => {
+            let _ = slint::invoke_from_event_loop(move || {
+                // A navigation queued before a close or
+                // A → B → A switch belongs to the old load.
+                let active = LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|live| {
+                    live.visible && live.allowed_url.lock().is_ok_and(|url| {
+                        std::sync::Arc::ptr_eq(&url, &current)
+                    })
+                }));
+                if active { crate::view::open_link(&target); }
+            });
+            false
+        }
+        clarp_core::links::WebViewNavigation::Deny => false,
+    }
+}
+
 fn build_child(
     window: &slint::Window,
     bounds: PhysicalBounds,
@@ -709,31 +732,15 @@ pub fn sync(
     }
 
     let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::<str>::from(url)));
-    let nav_allowed = allowed_url.clone();
+    let (going, opening) = (allowed_url.clone(), allowed_url.clone());
     let built = build_child(window.window(), phys, url, url != "about:blank", |builder| {
             let builder = builder.with_background_color((255, 255, 255, 255))
-                .with_navigation_handler(move |target| {
-                    let current = nav_allowed
-                        .lock()
-                        .map(|g| g.clone())
-                        .unwrap_or_default();
-                    match clarp_core::links::classify_webview_navigation(&target, &current) {
-                        clarp_core::links::WebViewNavigation::Allow => true,
-                        clarp_core::links::WebViewNavigation::OpenExternal => {
-                            let _ = slint::invoke_from_event_loop(move || {
-                                // A navigation queued before a close or
-                                // A → B → A switch belongs to the old load.
-                                let active = LIVE.with(|slot| slot.borrow().as_ref().is_some_and(|live| {
-                                    live.visible && live.allowed_url.lock().is_ok_and(|url| {
-                                        std::sync::Arc::ptr_eq(&url, &current)
-                                    })
-                                }));
-                                if active { crate::view::open_link(&target); }
-                            });
-                            false
-                        }
-                        clarp_core::links::WebViewNavigation::Deny => false,
-                    }
+                .with_initialization_script_for_main_only(crate::form_server::IN_EVERY_FRAME, false)
+                .with_navigation_handler(move |target| may_go(target, &going))
+                // A link that wants a window of its own: the browser is that.
+                .with_new_window_req_handler(move |target, _| {
+                    may_go(target, &opening);
+                    wry::NewWindowResponse::Deny
                 });
             #[cfg(target_os = "linux")]
             let builder = if url == "about:blank" {

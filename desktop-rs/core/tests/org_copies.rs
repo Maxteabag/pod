@@ -34,7 +34,7 @@ fn for_everybody() -> SharingChange {
     SharingChange { audience: Audience::Everyone, audience_role: ArtifactRole::View, readers: Vec::new(), expected: 0 }
 }
 
-/// What bob makes for everybody of what alice sent him.
+/// What bob makes for everybody of what alice sent.
 fn made() -> OrgArtifactSummary {
     parse_artifact_detail(&answer("artifact-copy")).summary
 }

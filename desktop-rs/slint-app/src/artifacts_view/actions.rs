@@ -2,6 +2,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use clarp_core::own_sharing::LeftThere;
 use clarp_core::tr;
 use clarp_engine::{Engine, MediaPairing};
 use serde_json::Value;
@@ -135,6 +136,7 @@ struct Discard {
     kind: String,
     version: Option<Value>,
     updated_at: i64,
+    there: LeftThere,
 }
 
 impl Discard {
@@ -150,6 +152,7 @@ impl Discard {
             // Many artifact types have no version. Keep JSON types distinct.
             version: row.get("version").cloned(),
             updated_at: row["updated_at"].as_i64()?,
+            there: LeftThere::of(row),
         })
     }
 
@@ -166,6 +169,11 @@ pub(crate) struct DeleteConfirmation(Option<Discard>);
 impl DeleteConfirmation {
     pub(crate) fn id(&self) -> Option<&str> {
         self.0.as_ref().map(|d| d.id.as_str())
+    }
+
+    /// What would be left of `id`, where the second press is waited for.
+    pub(super) fn armed(&self, id: &str) -> Option<LeftThere> {
+        self.0.as_ref().filter(|d| d.id == id).map(|d| d.there)
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -270,7 +278,7 @@ mod tests {
         let replacement = offline();
         let original = || Discard::from_row(owner(&app, "one"), &document());
         for stage in [1, 2] {
-            for change in ["origin", "pairing", "version", "stamp", "session", "kind", "gone"] {
+            for change in ["origin", "pairing", "version", "stamp", "session", "kind", "shared", "gone"] {
                 let mut delete = DeleteConfirmation::default();
                 assert!(delete.step("x", original).unwrap().is_none());
                 let mut reads = 0;
@@ -288,6 +296,7 @@ mod tests {
                         "stamp" => row["updated_at"] = json!(9007199254740992_i64),
                         "session" => current.session = "another".into(),
                         "kind" => row["type"] = json!("question"),
+                        "shared" => row["org_sync"] = json!({"org_id": "org_alpha", "org_artifact_id": "art_1", "state": "live"}),
                         _ => return None,
                     }
                     Discard::from_row(current, &row)

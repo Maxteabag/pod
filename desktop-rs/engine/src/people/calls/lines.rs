@@ -146,15 +146,27 @@ impl People {
     /// For both people, and for good.
     pub fn delete_transcript(&mut self, chat: &ChatKey, call: &CallId) {
         let Some((at, user)) = self.find(chat) else { return };
-        let call = call.clone();
-        self.ask(at, move |client| async move { client.delete_transcript(&call).await }, move |people, at, answer| match answer {
+        let (asked, kept) = (call.clone(), call.clone());
+        let begun = self.ask(at, move |client| async move { client.delete_transcript(&asked).await }, move |people, at, answer| match answer {
             Ok(call) => {
                 let chat = people.orgs[at].chat_with(&user);
                 if people.orgs[at].talks.get_mut(&user).is_some_and(|open| open.calls.take(vec![call])) {
                     people.tell(PeopleChange::Conversation(chat));
                 }
             }
-            Err(failure) => people.tell(PeopleChange::NotDone(failure.sentence())),
+            Err(failure) => {
+                people.calls.deleting.remove(&kept);
+                people.tell(PeopleChange::NotDone(failure.sentence()));
+            }
         });
+        if begun {
+            self.calls.deleting.insert(call.clone());
+        }
+    }
+
+    /// Whether it is the person here who deletes the transcript of this call.
+    /// They need not be told why it is gone.
+    pub fn deletes_transcript(&self, call: &CallId) -> bool {
+        self.calls.deleting.contains(call)
     }
 }

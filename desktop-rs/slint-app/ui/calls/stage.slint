@@ -50,8 +50,8 @@ export global StageBridge {
     // It is written down now, which stands wherever the person looks.
     in property <bool> sign;
     in property <string> note;
-    // What the person is asked: "every" call, "this" one, or nothing.
-    in property <string> question;
+    // They want to be asked each time, and did not answer yet.
+    in property <bool> asks;
     in property <bool> answer-lost;
     in property <[RingingCall]> rings;
     // The page takes the keyboard when this goes up.

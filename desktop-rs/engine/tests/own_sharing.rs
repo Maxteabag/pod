@@ -27,7 +27,7 @@ fn place(org: &Host, name: &str) -> Place {
 }
 
 /// A computer of alice that works for these organizations. Nobody else reads
-/// its plan, and one of its agents asks her something.
+/// its plan, and one of its agents asks alice something.
 fn computer(name: &str, orgs: &[(&Host, &str)]) -> (Host, Driver) {
     let host = Host::start(name);
     let row = |(org, name): &(&Host, &str)| json!({"org_id": name.replace('-', "_"), "name": name, "url": org.base, "user_id": "usr_alice", "host_id": "hst_alice", "agents": []});

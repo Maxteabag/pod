@@ -178,7 +178,7 @@ fn an_answer_that_was_lost_is_found_again_by_sending_once_more() {
     talk.write(&wrote("c1", "Hello"));
     talk.sending("c1");
     // The connection broke before the answer: nobody knows whether it arrived.
-    // The organization has a message of hers that may be this one.
+    // The organization has a message of alice's that may be this one.
     talk.take(DirectFrom::Newest, page([said(1, "alice", "Hello"), said(2, "bob", "Hi")], false));
     assert_eq!(rows(&talk), [row("msg_2", "Hi", false), row("u-c1", "Hello", true)], "bob's words do not wait for that");
     assert_eq!(talk.next(), DirectFrom::After(2));

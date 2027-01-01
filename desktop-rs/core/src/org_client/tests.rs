@@ -210,14 +210,14 @@ fn request_builder_constructs_urls_headers_and_bodies() {
         .headers
         .contains(&("If-None-Match".into(), "\"deadbeef\"".into())));
 
-    let artifacts = api.list_artifacts(Some("group:sales"), Some("Q4 deck"));
+    let artifacts = api.list_artifacts(Some("group:sales"), Some("Q4 deck"), Some("after_plan"));
     assert_eq!(
         artifacts.url,
-        "https://org.acme.test/v1/artifacts?scope=group%3Asales&q=Q4+deck"
+        "https://org.acme.test/v1/artifacts?payload=none&limit=200&scope=group%3Asales&q=Q4+deck&before=after_plan"
     );
 
-    let all_artifacts = api.list_artifacts(Some("all"), None);
-    assert_eq!(all_artifacts.url, "https://org.acme.test/v1/artifacts");
+    let all_artifacts = api.list_artifacts(Some("all"), None, None);
+    assert_eq!(all_artifacts.url, "https://org.acme.test/v1/artifacts?payload=none&limit=200");
 
     let events = api.room_events("room_1", 42);
     assert_eq!(events.url, "https://org.acme.test/v1/rooms/room_1/events");

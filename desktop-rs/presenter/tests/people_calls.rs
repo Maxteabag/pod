@@ -129,6 +129,7 @@ fn what_became_of_its_transcript_stands_below_it() {
 #[test]
 fn nobody_is_named_for_a_no() {
     assert_eq!(call_note(clarp_core::people::Note::NotTranscribed, "bob"), "Not transcribed");
+    assert_eq!(call_note(clarp_core::people::Note::Undecided, "bob"), "Not transcribed. You can turn it on under Organization.");
     assert_eq!(call_note(clarp_core::people::Note::UntilTheirSign, "bob"), "Not transcribed until bob sees the sign too");
 }
 

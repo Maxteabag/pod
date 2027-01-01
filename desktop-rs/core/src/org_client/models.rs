@@ -337,7 +337,6 @@ pub struct OrgCreateRoom {
     pub group_slug: Option<String>,
     pub member_user_ids: Vec<String>,
     pub guest_user_ids: Vec<String>,
-    pub max_hops: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

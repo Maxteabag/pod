@@ -6,7 +6,7 @@
 use slint::ComponentHandle;
 
 use super::history::{line, makers, publish, versions};
-use super::things::{card, is_open, made, reach};
+use super::things::{card, is_beside, is_open, made, reach};
 use super::versions::{id_of, kept, text};
 use super::*;
 use crate::{ArtifactPanelBridge, people_view};
@@ -109,7 +109,7 @@ fn opened(side: Side) -> Vec<Stage> {
 
 fn saved(side: Side) -> Vec<Stage> {
     vec![
-        when(format!("{side:?}: the plan is beside the chat"), |_, window| is_open(window) && text(window).contains("north shore"), |_, window| {
+        when(format!("{side:?}: the plan is beside the chat"), |_, window| is_beside(window) && text(window).contains("north shore"), |_, window| {
             check(bridge(window).get_can_save_edit(), "a version of it can be saved");
             type_text("e");
         }),
@@ -151,7 +151,7 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
             press(Key::Escape);
         }),
         when(format!("{side:?}: Escape closes the panel"), |_, window| !is_open(window) && report().transcript_focused, |_, _| type_text("o")),
-        when(format!("{side:?}: it is there when the plan is opened again"), |_, window| is_open(window) && bridge(window).get_dirty(), |_, window| {
+        when(format!("{side:?}: it is there when the plan is opened again"), |_, window| is_beside(window) && bridge(window).get_dirty(), |_, window| {
             check(written(window).starts_with("Two boats. Bring a lamp."), &format!("every word of it: {:?}", written(window)));
             check(bridge(window).get_tab() == "source" && !bridge(window).get_editing(), "it is read, and not written in yet");
             check(click("artifact-panel-revert-edit"), "Revert takes the click");
@@ -174,9 +174,10 @@ fn other(side: Side) -> &'static str {
     if side == Side::Agent { "Rachel" } else { "bob" }
 }
 
-/// Both texts stand there, and the line over them asks.
-fn asks(window: &AppWindow) -> bool {
-    bridge(window).get_version_clash() && !line(window)[0].is_empty() && bridge(window).get_version_sides().row_count() > 0
+/// Both texts stand there, and the line over them asks. Who made the other
+/// one is read with the list of versions, which can come later.
+fn asks(side: Side, window: &AppWindow) -> bool {
+    bridge(window).get_version_clash() && line(window)[0].starts_with(other(side)) && bridge(window).get_version_sides().row_count() > 0
 }
 
 /// The person is asked which of the two texts stays.
@@ -201,7 +202,7 @@ fn clashes(side: Side, out: &str) -> Vec<Stage> {
             check(!bridge(window).get_newer(), "and the newer one is not offered over it");
             ctrl("s");
         }),
-        when(format!("{side:?}: the person is asked which one stays"), |_, window| asks(window) && drawn("reader-clash-theirs").is_some(), move |_, window| {
+        when(format!("{side:?}: the person is asked which one stays"), move |_, window| asks(side, window) && drawn("reader-clash-theirs").is_some(), move |_, window| {
             is_asked(side, window);
             check(drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some(), "they stand beside each other");
             check(drawn("artifact-panel-save-edit").is_none() && drawn("artifact-panel-revert-edit").is_none(), "there is one place to answer");
@@ -217,7 +218,7 @@ fn clashes(side: Side, out: &str) -> Vec<Stage> {
 
 fn chosen(side: Side) -> Vec<Stage> {
     vec![
-        when(format!("{side:?}: the question is there after the next start"), |_, window| asks(window), move |_, window| {
+        when(format!("{side:?}: the question is there after the next start"), move |_, window| asks(side, window), move |_, window| {
             is_asked(side, window);
             type_text("u");
         }),
@@ -226,7 +227,7 @@ fn chosen(side: Side) -> Vec<Stage> {
             check(text(window).contains("Start at dawn.") && !text(window).contains("Two boats."), &format!("it is theirs: {:?}", text(window)));
             type_text("r");
         }),
-        when(format!("{side:?}: R asks once more"), |_, window| asks(window), move |_, window| {
+        when(format!("{side:?}: R asks once more"), move |_, window| asks(side, window), move |_, window| {
             is_asked(side, window);
             ctrl("s");
         }),
@@ -315,7 +316,7 @@ fn goes_on() -> Vec<Stage> {
         }),
         when("the person hears that it was saved", |_, window| bridge(window).get_save_toast() == "Saved as version 8", |app, _| app.focus_transcript()),
         when("K goes back to the plan", reach(PLAN), |_, _| type_text("o")),
-        when("it says so", |_, window| is_open(window) && text(window).contains("And milk. Bring tea."), |_, window| {
+        when("it says so", |_, window| is_open(window) && ["And milk.", "Bring tea.", "End at the mill."].iter().all(|words| text(window).contains(words)), |_, window| {
             check(!bridge(window).get_dirty(), "and nothing waits any more");
             press(Key::Escape);
         }),
@@ -338,7 +339,7 @@ fn kept_back(out: &str) -> Vec<Stage> {
             app.focus_transcript();
         }),
         when("K reaches the long notes", reach(LONG), |_, _| type_text("o")),
-        when("they are read from their file", |_, window| is_open(window) && text(window).contains("Everything from the boat."), |_, window| {
+        when("they are read from their file", |_, window| is_beside(window) && text(window).contains("Everything from the boat."), |_, window| {
             type_text("e");
             check(!bridge(window).get_editing() && drawn("artifact-panel-edit-toggle").is_none(), "they are not written in here");
             check(!bridge(window).get_can_save_edit(), "and no version of them is saved here");
@@ -346,8 +347,7 @@ fn kept_back(out: &str) -> Vec<Stage> {
         }),
         when("the notes are closed", |_, window| !is_open(window) && report().transcript_focused, |_, _| {}),
         when("J reaches the rules", reach(RULES), |_, _| type_text("o")),
-        when("the rules are beside the chat", |_, window| is_open(window) && text(window).contains("Close the gate."), |_, window| {
-            type_text("e");
+        when("the rules are beside the chat", |_, window| is_beside(window) && text(window).contains("Close the gate."), |_, window| {
             check(!bridge(window).get_editing() && drawn("artifact-panel-edit-toggle").is_none(), "nobody but their writer changes them");
             org_does("alpha", "change_artifact", json!({"titled": RULES, "by": "bob", "content": "Close both gates.\n"}));
         }),

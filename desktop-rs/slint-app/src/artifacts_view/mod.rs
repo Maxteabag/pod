@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::names_shared;
+use clarp_core::own_sharing::LeftThere;
 use clarp_core::tr;
 use clarp_engine::{Change, Engine};
 use clarp_presenter::artifacts::{self as presenter, text};
@@ -216,6 +217,11 @@ pub(crate) fn control_decision(app: &App, id: &str, dismiss: bool, params: &Valu
 pub fn discard(app: &App, id: &str) {
     // An organization keeps it, and whoever shared it.
     if names_shared(id) {
+        return;
+    }
+    // What others read too is not for an agent to throw away.
+    let there = app.engine.borrow().artifact_row(id).map_or(LeftThere::Nothing, |row| LeftThere::of(&row));
+    if there != LeftThere::Nothing && !crate::control::by_a_person() {
         return;
     }
     // A replacement question must never turn the second Delete into a dismissal.

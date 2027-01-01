@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One organization's server, for tests of teammates and their chats.
 
-alice is who the app signs in as. bob and carol are her teammates, dave is a
+alice is who the app signs in as. bob and carol are teammates, dave is a
 guest, and --members adds more. The answers have the form of the wire examples
 in core/tests/fixtures/org. What the others do, and what goes wrong, is asked
 for under /__control. Every request is a line in the log, with what it carried.
@@ -73,7 +73,7 @@ class Org(Artifacts, Calls, Own):
         self.rooms, self.seats, self.media, self.artifacts = {}, {}, {}, {}
         self.given = {}
         self.events, self.streams, self.ended = [], 0, 0
-        self.faults, self.held, self.away, self.dismissed = [], set(), False, False
+        self.faults, self.held, self.late, self.away, self.dismissed = [], set(), set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False)}
         # Who may come in with which code. Each counts once.
         self.invites = {f"invite-{self.word}": me}
@@ -481,7 +481,7 @@ class Org(Artifacts, Calls, Own):
             host = self.hosts.get(body["host_id"])
             if host is None or host["owner"] != me:
                 raise Refused(404, "host_not_found", "you have no such Host")
-            row = self.seat(room_id, me, body["agent_name"], body.get("history", "new"), "active", body["host_id"])
+            row = self.seat(room_id, me, body["agent_name"], body.get("history", "all"), "active", body["host_id"])
             return 201, row, {}
         row = self.seats.get(rest[0]) if rest else None
         if row is None or row["room_id"] != room_id:
@@ -549,7 +549,7 @@ class Org(Artifacts, Calls, Own):
             self.tell("dm_updated", dict(room_id=room_id, change="closed"), (self.me,))
         elif what == "seat":
             room_id = self.room_of(self.me, ask["with"])
-            return self.seat(room_id, ask["owner"], ask["agent"], ask.get("history", "new"), ask.get("state", "active"))
+            return self.seat(room_id, ask["owner"], ask["agent"], ask.get("history", "all"), ask.get("state", "active"))
         elif what == "new_device":
             room_id = self.room_of(self.me, ask["with"])
             self.rooms[room_id]["notices"].append(dict(type="new_device", user_id=self.uid(ask["with"]), ts_ms=self.now()))
@@ -571,9 +571,13 @@ class Org(Artifacts, Calls, Own):
         elif what == "mend":
             self.faults.clear()
         elif what == "hold":
-            self.held.add(ask["path"])
+            # Its answer waits. With "late" the request itself does, and nobody here has it yet.
+            # {"path": ending} or {"path": "GET /v1/me"}
+            (self.late if ask.get("late") else self.held).add(ask["path"])
         elif what == "release":
-            self.held.clear()
+            self.late.clear()
+            if not ask.get("late"):
+                self.held.clear()
             self.changed.notify_all()
         elif what == "offline":
             self.away = True
@@ -684,6 +688,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET" and parts[:2] == ["v1", "rooms"] and parts[3:] == ["events"]:
             return self.stream(parts[2])
         with org.changed:
+            asked = f"{self.command} {path}"
+            org.changed.wait_for(lambda: not any(asked.endswith(late) for late in org.late) or org.away)
+            if org.away:
+                return self.hang_up()
             fault = org.fault(self.command, path)
             if fault and not fault.get("after"):
                 if not fault.get("status"):
@@ -696,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
             if fault:
                 # It happened, and the app never hears so.
                 return self.hang_up()
-            org.changed.wait_for(lambda: not any(path.endswith(held) for held in org.held) or org.away)
+            org.changed.wait_for(lambda: not any(asked.endswith(held) for held in org.held) or org.away)
             if org.away:
                 return self.hang_up()
         self.reply(status, answer, headers)

@@ -568,7 +568,8 @@ export component MediaBody inherits VerticalLayout {
             accessible-role: text;
             accessible-label: self.text;
         }
-        if root.artifact.newer: NewVersion {
+        // Among the keys it is there too.
+        if root.artifact.newer && !(root.show-hints && root.reached): NewVersion {
             measuring: root.measuring;
             keyboard: root.artifact.selected || root.reached;
             key-id: "card-newer:" + root.artifact.id;

@@ -7,10 +7,10 @@
 use slint::ComponentHandle;
 
 use super::deciding::agent;
-use super::history::{line, versions};
+use super::history::versions;
 use super::page::{choose_row, on_list, tab_to};
 use super::sharing::{is_down, is_up, offered, on, people, quiet, says, sheet, shift_s, sign};
-use super::things::{card, is_open, reach};
+use super::things::{card, is_beside, is_open, reach};
 use super::versions::text;
 use super::*;
 use crate::{ArtifactPanelBridge, OrgBridge};
@@ -32,7 +32,8 @@ fn id() -> String {
 }
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    let mut steps = vec![everybody(|_, _| {})];
+    // The person has the choices that everybody begins with.
+    let mut steps = vec![everybody(|_, _| { org_does("alpha", "own", json!({})); })];
     steps.extend(go("bob", "org-alpha", || person("org-alpha", "bob")));
     for part in [for_everybody(out), what_is_newer(out), by_an_agent(), by_bob(out), on_the_page(out)] {
         steps.extend(part);
@@ -125,11 +126,11 @@ fn what_is_newer(out: &str) -> Vec<Stage> {
     };
     let mut steps = vec![
         when("the keyboard is on the gate plan again", reach(GATE), |_, _| type_text("o")),
-        when("O opens it beside the chat", |_, window| is_open(window) && text(window).contains("dawn"), move |_, window| {
+        when("O opens it beside the chat", |_, window| is_beside(window) && text(window).contains("dawn"), move |_, window| {
             check(panel(window) == "Share a copy…", &format!("the panel offers a copy too: {:?}", panel(window)));
             org_does("alpha", "change_artifact", json!({"id": id(), "by": "bob", "content": "Open it at noon.\n"}));
         }),
-        when("the panel keeps what is read, and says that there is more", |_, window| !line(window)[0].is_empty() && text(window).contains("dawn"), |_, _| shift_s()),
+        when("the panel keeps what is read, and says that there is more", |_, window| window.global::<ArtifactPanelBridge>().get_newer() && text(window).contains("dawn"), |_, _| shift_s()),
     ];
     steps.extend(for_carol("first"));
     steps.extend([
@@ -152,7 +153,8 @@ fn what_is_newer(out: &str) -> Vec<Stage> {
             says(window, "Shared with carol in org-alpha");
             let copies = copies();
             let last = copies.last().cloned().unwrap_or_default();
-            let wanted = copies.len() == 2 && last["content"] == "Open it at noon.\n" && last["scope"] == "private" && last["members"] == json!([{"user_id": "usr_carol", "role": "view"}]);
+            let reads: Vec<_> = last["members"].as_array().into_iter().flatten().map(|one| [&one["user_id"], &one["role"]]).collect();
+            let wanted = copies.len() == 2 && last["content"] == "Open it at noon.\n" && last["scope"] == "private" && reads == [["usr_carol", "view"]];
             check(wanted, &format!("it is for carol alone: {last}"));
             check(last["revision"] == 1, "and has no earlier versions");
             press(Key::Escape);
@@ -182,7 +184,7 @@ fn by_an_agent() -> Vec<Stage> {
         }),
         when("it may share only when the person asks for it", |_, window| !sheet(window).get_widening().is_empty() && sheet(window).get_ready(), |_, window| {
             let done = agent(false, "ui.share.apply", json!({}));
-            check(done.is_err() && is_up(window) && asked_for().len() == 3, &format!("not by itself: {done:?}"));
+            check(is_refused(&done) && is_up(window) && asked_for().len() == 3, &format!("not by itself: {done:?}"));
             let done = agent(true, "ui.share.apply", json!({}));
             check(done.is_ok(), &format!("the person has asked it: {done:?}"));
         }),
@@ -218,7 +220,7 @@ fn by_bob(out: &str) -> Vec<Stage> {
             shot(&chat, "copy-by-bob");
             type_text("o");
         }),
-        when("O opens it beside the chat", |_, window| is_open(window) && text(window).contains("noon"), |_, _| type_text("h")),
+        when("O opens it beside the chat", |_, window| is_beside(window) && text(window).contains("noon"), |_, _| type_text("h")),
         when("H lists its one version, which says where it is from", |_, window| versions(window).len() == 1, move |_, window| {
             let only = versions(window).remove(0);
             check(only[3] == format!("{FROM_BOB}\nParts were changed or left out"), &format!("{only}"));

@@ -54,7 +54,7 @@ fn two_organizations(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let mut steps = vec![when("something is written to the bob of org-alpha", |_, _| report().composer_focused, |_, _| type_text("only for alpha"))];
     steps.extend(go("bob", "org-beta", || person("org-beta", "bob")));
-    steps.push(when("the bob of org-beta has a chat of his own", |_, window| saying(window, "hello from beta").is_some(), |app, window| {
+    steps.push(when("the bob of org-beta has another chat", |_, window| saying(window, "hello from beta").is_some(), |app, window| {
         check(rows(window).iter().all(|row| !words(row).contains("lakes")), "nothing of the other chat");
         check(app.active_draft().is_empty(), "the other draft stayed there");
         type_text("only for beta");
@@ -128,6 +128,14 @@ fn new_chat(out: &str) -> Vec<Stage> {
             check(view().can_send && rows(window).is_empty(), "the first message can be written");
             check(!listed(window), "looking at somebody puts nobody in the list");
             check(posted("alpha", "/v1/dms").is_empty(), "and tells the organization nothing");
+            ctrl("i");
+        }),
+        when("carol's profile promises nothing that only carol knows", |_, window| window.get_overlay() == "person", |_, window| {
+            let told = window.global::<PersonBridge>().get_readers();
+            check(told.contains("agents you allow") && told.ends_with("only if a computer they run reads along."), &format!("{told:?}"));
+            press(Key::Escape);
+        }),
+        when("back to the empty chat", |_, window| window.get_overlay().is_empty() && report().composer_focused, |_, _| {
             type_text("hi carol");
             press(Key::Return);
         }),
@@ -219,22 +227,28 @@ fn asks(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let agents = |window: &AppWindow| window.global::<PersonBridge>().get_agents().iter().map(|agent| (agent.seat.to_string(), agent.name.to_string(), agent.asks)).collect::<Vec<_>>();
     let seat = move |window: &AppWindow, name: &str| agents(window).into_iter().find(|(_, agent, _)| agent.contains(name)).map(|(seat, ..)| seat).unwrap_or_default();
+    // What it asks for stands first among the answers.
+    let answers = |seat: &str| ["person-agent-allow:", "person-agent-allow-all:"].map(|answer| drawn(&format!("{answer}{seat}")).unwrap_or_default());
     let mut steps = vec![
         when("two agents ask to come in", |_, _| report().composer_focused, |_, _| {
             org_does("alpha", "seat", json!({"with": "bob", "owner": "bob", "agent": "agent-bob", "state": "requested"}));
-            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice-2", "state": "requested"}));
+            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice-2", "state": "requested", "history": "new"}));
+            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice-3", "state": "requested"}));
             ctrl("i");
         }),
-        when("the profile says who asks", move |_, window| window.get_overlay() == "person" && agents(window).iter().any(|(_, name, asks)| name.contains("agent-alice-2") && *asks), move |_, window| {
+        when("the profile says who asks", move |_, window| window.get_overlay() == "person" && agents(window).iter().filter(|(_, name, asks)| name.contains("agent-alice-") && *asks).count() == 2, move |_, window| {
             let bridge = window.global::<PersonBridge>();
             check(bridge.get_name() == "bob" && bridge.get_status().contains("org-alpha") && !bridge.get_trouble(), &format!("whose profile it is: {:?} {:?}", bridge.get_name(), bridge.get_status()));
             check(!bridge.get_readers().is_empty(), "it says who can read the chat");
             check(!agents(window).iter().any(|(_, name, _)| name.contains("agent-bob")), "nobody is asked for bob");
+            let ([new, all], [less, more]) = (answers(&seat(window, "agent-alice-2")), answers(&seat(window, "agent-alice-3")));
+            check(new.2 > 0.0 && new.0 + new.2 <= all.0 && new.1 == all.1, &format!("who asks for new messages gets that offered first: {new:?} {all:?}"));
+            check(more.2 > 0.0 && more.0 + more.2 <= less.0 && more.1 == less.1, &format!("who says nothing asks for everything: {more:?} {less:?}"));
             shot(&out, "people-profile");
             let id = format!("person-agent-allow:{}", seat(window, "agent-alice-2"));
             check(click(&id), "Allow takes the click");
         }),
-        when("the yes reaches the organization", |_, _| asked("alpha").iter().any(|entry| entry["path"].as_str().is_some_and(|path| path.ends_with("/answer")) && entry["body"]["answer"] == "yes"), |_, _| {}),
+        when("the yes reaches the organization", |_, _| asked("alpha").iter().any(|entry| entry["path"].as_str().is_some_and(|path| path.ends_with("/answer")) && entry["body"]["answer"] == "yes" && entry["body"]["history"] == "new"), |_, _| {}),
         when("the agent is in", move |_, window| agents(window).iter().any(|(_, name, asks)| name.contains("agent-alice-2") && !asks), move |_, window| {
             let id = format!("person-agent-remove:{}", seat(window, "agent-alice-2"));
             check(click(&id), "Remove takes the click");
@@ -334,14 +348,14 @@ fn only_the_person() -> Vec<Stage> {
             app.set_draft_at(&app.active_id(), "", 0);
             crate::people_view::person::open(app, window, &person("org-alpha", "bob"));
             window.global::<PersonBridge>().invoke_pick_agent(0);
+            let ChatKey::Teammate { org, .. } = person("org-alpha", "bob") else { return };
+            // What is decided on the Account page is looked at while it is open.
             for (command, params) in [
                 ("ui.person.invite", json!({})),
                 ("ui.person.allow", json!({"arg0": "seat_1", "arg1": true})),
                 ("ui.person.decline", json!({"arg0": "seat_1"})),
                 ("ui.person.take_out", json!({"arg0": "seat_1"})),
-                ("ui.account.approve_device", json!({"arg0": "dev_phone"})),
-                ("ui.account.start_fresh", json!({})),
-                ("ui.account.leave", json!({"arg0": "org_alpha"})),
+                ("ui.account.leave", json!({"arg0": org.to_string()})),
             ] {
                 let answer = commanded(command, params);
                 check(answer.as_ref().is_err_and(|error| error.contains("only the person")), &format!("{command} is refused: {answer:?}"));

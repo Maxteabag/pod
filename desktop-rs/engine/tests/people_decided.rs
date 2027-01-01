@@ -237,8 +237,12 @@ fn a_computer_that_the_organization_runs_acts_once_the_person_says_so() {
     let lets = |people: &People| people.lets(&key, Act::Write, &agent(false));
     desk.settle(Duration::from_millis(300));
     assert!(!lets(&desk.people));
+    let on = |people: &People| people.acting_hosts(&key).iter().any(|host| host.id == "hst_shop" && host.for_owner);
     desk.people.decide(&key, OwnWish::Host("hst_shop".into(), true));
-    desk.until("it acts for them", lets);
+    desk.until("it acts for them", |people| {
+        assert!(on(people), "the switch stays where the person put it");
+        lets(people)
+    });
     desk.people.decide(&key, OwnWish::Host("hst_shop".into(), false));
     assert!(!lets(&desk.people), "at once");
     desk.until("the organization has it", |_| org.requests("PATCH", "/v1/me/hosts/hst_shop").len() == 2);

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use slint::ComponentHandle;
 
-use super::things::{card, elsewhere, file, is_open, reach};
+use super::things::{card, elsewhere, file, is_beside, is_open, reach};
 use super::*;
 use crate::{ArtifactItem, ArtifactPanelBridge, people_view, playback};
 
@@ -80,8 +80,8 @@ fn take(label: &str, title: &str, chapters: &[&str]) -> Value {
     })
 }
 
-/// Publishes something for alice alone, and sends it to her.
-fn sent(mut thing: Value, words: &str) {
+/// Publishes something for alice alone, and sends it there.
+pub(super) fn sent(mut thing: Value, words: &str) {
     thing["by"] = json!("bob");
     thing["scope"] = json!("private");
     let made = org_does("alpha", "artifact", thing);
@@ -100,7 +100,7 @@ fn changed(mut to: Value) {
 
 /// From now on nobody but bob may read it. What was said before is not to be
 /// taken for what is said of this.
-fn taken() {
+pub(super) fn taken() {
     if let Some(window) = crate::window() {
         window.invoke_dismiss_error();
     }
@@ -121,10 +121,28 @@ fn last(window: &AppWindow) -> ArtifactItem {
     rows(window).iter().rev().find_map(|row| row.artifacts.iter().next()).unwrap_or_default()
 }
 
+/// The card of what was shared last, whatever it says now.
+fn its_card(window: &AppWindow) -> Option<ArtifactItem> {
+    let its = |card: &ArtifactItem| people_view::names::named(&card.id).is_some_and(|(_, named)| named == id());
+    rows(window).iter().rev().find_map(|row| row.artifacts.iter().find(its))
+}
+
 /// The card says that it is over, the person is told, and there is nothing
 /// to be done with it.
 fn is_gone(window: &AppWindow) -> bool {
-    last(window).title == GONE
+    its_card(window).is_some_and(|card| card.title == GONE)
+}
+
+/// The same as `ready`, and a check that the card is there all the while.
+fn stays_until(ready: fn(&AppWindow) -> bool) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
+    let mut stays = true;
+    move |_, window| {
+        if stays && its_card(window).is_none() {
+            stays = false;
+            check(false, "its card stays where it is");
+        }
+        ready(window)
+    }
 }
 
 fn says_so(window: &AppWindow) {
@@ -249,7 +267,7 @@ fn read(out: &str) -> Vec<Stage> {
             sent(json!({"title": NOTES, "artifact_kind": "document", "content_type": "text/markdown", "content": "# Field notes\n\nThe herons are late."}), "My notes so far");
         }),
         when("K reaches the text", reach(NOTES), |_, _| type_text("o")),
-        when("it is read beside the chat", |_, window| is_open(window) && text(window).contains("The herons are late."), |_, window| {
+        when("it is read beside the chat", |_, window| is_beside(window) && text(window).contains("The herons are late."), |_, window| {
             check(!window.global::<ArtifactPanelBridge>().get_newer(), "it is the newest");
             changed(json!({"content": "# Field notes\n\nThe herons are back."}));
         }),
@@ -299,17 +317,25 @@ fn served() -> Vec<Stage> {
         }),
         when("K reaches the page", reach(PAGE), |_, _| type_text("b")),
         when("B opens it in the browser", move |_, _| page().is_some(), move |_, _| {
-            let shown = get(&page().unwrap_or_default());
-            let (head, body) = shown.split_once("\r\n\r\n").unwrap_or_default();
-            check(head.starts_with("HTTP/1.1 200") && body.contains("Herons by the week."), &format!("it is served: {}", head.lines().next().unwrap_or_default()));
-            check(head.to_lowercase().contains("default-src 'none'") && body.contains("sandbox=\"allow-scripts\""), "it is shut in a frame that reaches nothing");
-            check(!shown.contains("access-alpha") && !shown.contains("/v1/"), "and says nothing of the organization");
+            let url = page().unwrap_or_default();
+            let (ours, theirs) = (get(&url), get(&format!("{url}/inside")));
+            check(ours.starts_with("HTTP/1.1 200") && ours.contains(&format!("sandbox=\"allow-scripts\" src=\"{url}/inside\"")), &format!("a page of ours has a frame for it: {ours}"));
+            check(!ours.contains("Herons"), "where nothing of it stands outside");
+            let (told, body) = theirs.split_once("\r\n\r\n").unwrap_or_default();
+            check(told.starts_with("HTTP/1.1 200") && body.contains("Herons by the week."), &format!("it is served: {told}"));
+            for rule in ["sandbox allow-scripts;", "default-src 'none'", "Connection-Allowlist: ()"] {
+                check(told.contains(rule), &format!("it reaches nothing: {rule}"));
+            }
+            check([&ours, &theirs].iter().all(|shown| !shown.contains("access-alpha") && !shown.contains("/v1/")), "and says nothing of the organization");
             taken();
         }),
-        when("bob takes it back", |_, window| is_gone(window), move |_, window| {
+        when("bob takes it back", stays_until(is_gone), move |_, window| {
             check(last(window).action.is_empty(), "there is nothing to be done with its card");
-            let shown = get(&page().unwrap_or_default());
-            check(!shown.starts_with("HTTP/1.1 200") && !shown.contains("Herons"), &format!("the address leads nowhere: {}", shown.lines().next().unwrap_or("no answer")));
+            let url = page().unwrap_or_default();
+            for address in [format!("{url}/inside"), url] {
+                let shown = get(&address);
+                check(!shown.starts_with("HTTP/1.1 200") && !shown.contains("Herons"), &format!("the address leads nowhere: {}", shown.lines().next().unwrap_or("no answer")));
+            }
         }),
     ]
 }
@@ -392,7 +418,7 @@ fn taken_out() -> Vec<Stage> {
             org_does("alpha", "share_artifact", json!({"id": id(), "scope": "private", "members": [{"user_id": "usr_alice", "role": "edit"}]}));
         }),
         when("K reaches that text", reach(NESTS), |_, _| type_text("o")),
-        when("it is there to be read", |_, window| is_open(window) && text(window).contains("Nine in the reeds."), |_, _| open_elsewhere()),
+        when("it is there to be read", |_, window| is_beside(window) && text(window).contains("Nine in the reeds."), |_, _| open_elsewhere()),
         when("another program has this text too", |_, _| copy().is_some(), |_, _| {
             given(b"# Nests\n\nNine in the reeds.");
             type_text("e");

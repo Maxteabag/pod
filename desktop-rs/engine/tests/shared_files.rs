@@ -43,7 +43,7 @@ fn podcast(org: &Host) -> (String, String, String) {
     (made["artifact_id"].as_str().unwrap().to_owned(), sound, cover)
 }
 
-/// The app at alice's: her Host on one side, her organization on the other.
+/// The app at alice's: the Host on one side, the organization on the other.
 struct App {
     host: Host,
     driver: Driver,

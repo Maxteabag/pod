@@ -382,6 +382,7 @@ fn fill(app: &App, window: &AppWindow) {
     if bridge.get_has_more() != proj.has_more {
         bridge.set_has_more(proj.has_more);
     }
+    bridge.set_delete_stays(PANEL.with_borrow(|panel| DeleteTarget::stays(&panel.armed_delete)));
     let reduced = crate::profile_view::reduced_motion(app);
     if bridge.get_reduced_motion() != reduced {
         bridge.set_reduced_motion(reduced);

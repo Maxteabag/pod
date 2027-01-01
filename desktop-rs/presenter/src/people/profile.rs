@@ -1,7 +1,7 @@
 //! What a teammate's profile and the menu of their chat say and offer.
 
 use clarp_core::chat_key::{Session, UserId};
-use clarp_core::org_client::{DirectChat, MUTED_FOR_GOOD, SeatHistory, SeatState};
+use clarp_core::org_client::{ActingHost, DirectChat, MUTED_FOR_GOOD, OwnSettings, SeatHistory, SeatState};
 use clarp_core::people::agents_name;
 use clarp_core::tr;
 
@@ -71,6 +71,9 @@ pub struct Seat {
     pub note: String,
     /// It waits for this member's answer.
     pub asks: bool,
+    /// It asks for no more than the new messages. Of the two answers that let
+    /// it in, the one that it asks for comes first.
+    pub asks_less: bool,
     /// This member can take it out.
     pub removable: bool,
 }
@@ -95,12 +98,17 @@ pub fn seats(chat: &DirectChat, me: &UserId, organization: &str) -> Vec<Seat> {
             // i18n: colleague's profile, under an agent in the chat: it sees everything, also from before it came
             SeatHistory::All => tr!("Reads everything in this chat."),
         };
+        if asks {
+            note.push(' ');
+            // i18n: colleague's profile, under one's own agent that wants to come into the chat. The words in quotation marks are the button below it; {} is the colleague's name
+            note.push_str(&tr!("“Allow everything” includes what {} wrote before.", chat.peer.name));
+        }
         if seat.host_managed {
             note.push(' ');
             // i18n: colleague's profile, under an agent in the chat; {} is the organization's name. "Its" is the agent's
             note.push_str(&tr!("{} runs its computer and can see what it reads.", organization));
         }
-        Seat { id: seat.id.clone(), name: agents_name(&seat.owner_name, &seat.agent), note, asks, removable: !asks }
+        Seat { id: seat.id.clone(), name: agents_name(&seat.owner_name, &seat.agent), note, asks, asks_less: asks && seat.history == SeatHistory::New, removable: !asks }
     }).collect()
 }
 
@@ -165,24 +173,38 @@ pub fn device_note(chat: &DirectChat) -> Option<String> {
     chat.new_device_ms.map(|_| super::transcript::new_device(&chat.peer.name))
 }
 
-/// Who can read the chat of `me` with the person called `name`.
-pub fn readers(chat: Option<&DirectChat>, me: &UserId, name: &str) -> String {
-    let every: Vec<bool> = chat.into_iter().flat_map(|chat| &chat.agents_of).map(|every| every.owner == *me).collect();
-    let in_pod = match (every.contains(&true), every.contains(&false)) {
-        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person
-        (false, false) => tr!("Only the two of you and agents you invite can read this in Pod."),
+/// Who can read the chat of `me` with the person called `name`. What that
+/// person lets their agents do is known once the chat has begun. Until then
+/// it says what holds either way, and what `me` decided for all their chats.
+pub fn readers(chat: Option<&DirectChat>, own: Option<OwnSettings>, hosts: &[ActingHost], me: &UserId, name: &str) -> String {
+    let (mine, theirs, overseen) = match chat {
+        Some(chat) => {
+            let every = |mine: bool| chat.agents_of.iter().any(|every| (every.owner == *me) == mine);
+            // Whoever runs the computer that an agent is on reads what it reads.
+            let overseen = chat.agents_of.iter().any(|every| every.managed) || chat.agents().any(|seat| seat.host_managed);
+            (every(true), every(false), overseen)
+        }
+        None => {
+            let mine = own.and_then(|own| own.agents_read) == Some(true);
+            (mine, false, mine && hosts.iter().any(|host| host.managed && host.for_owner))
+        }
+    };
+    let in_pod = match (mine, theirs) {
+        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person. "Agents you allow": both of you
+        (false, false) => tr!("Only the two of you and agents you allow can read this in Pod."),
         // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
-        (true, false) => tr!("Only the two of you, all your agents and those {} invites can read this in Pod.", name),
+        (true, false) => tr!("Only the two of you, all your agents and those {} allows can read this in Pod.", name),
         // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
-        (false, true) => tr!("Only the two of you, all of {}’s agents and those you invite can read this in Pod.", name),
+        (false, true) => tr!("Only the two of you, all of {}’s agents and those you allow can read this in Pod.", name),
         // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}
         (true, true) => tr!("Only the two of you and all your agents and {}’s can read this in Pod.", name),
     };
-    // Whoever runs the computer that an agent is on reads what it reads.
-    let overseen = chat.is_some_and(|chat| chat.agents_of.iter().any(|every| every.managed) || chat.agents().any(|seat| seat.host_managed));
     let stored = if overseen {
         // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write, and the organization runs a computer with an agent that reads along
         tr!("Your organization stores it. Administrators can see that you talk, and read what agents on the organization’s own computers read here.")
+    } else if chat.is_none() {
+        // i18n: colleague's profile, under "Who can read this chat?", before the first message: "it" is what you write, "they" are the administrators
+        tr!("Your organization stores it. Administrators can see that you talk, and what you say only if a computer they run reads along.")
     } else {
         // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
         tr!("Your organization stores it. Administrators can see that you talk, not what you say.")

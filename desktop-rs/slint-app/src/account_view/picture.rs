@@ -40,8 +40,13 @@ pub(crate) fn dropped(window: &AppWindow, files: Vec<PathBuf>) {
 
 /// Something is held over the page, or not any more.
 pub(crate) fn hovered(window: &AppWindow, over: bool) {
+    window.global::<AccountBridge>().set_drop_here(over && is_wanted(window));
+}
+
+/// One picture at a time: of two on their way the older one could stay.
+fn is_wanted(window: &AppWindow) -> bool {
     let bridge = window.global::<AccountBridge>();
-    bridge.set_drop_here(over && bridge.get_editable());
+    bridge.get_editable() && bridge.get_upload() < 0.
 }
 
 fn read(path: &std::path::Path) -> Result<Vec<u8>, NoPicture> {
@@ -63,8 +68,7 @@ fn refused(why: NoPicture) {
 /// it to the organization whose profile was shown when it was chosen.
 fn take(bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send + 'static) {
     let Some(key) = PAGE.with_borrow(|page| page.key.clone().filter(|_| !page.preparing)) else { return };
-    let editable = crate::window().is_some_and(|window| window.global::<AccountBridge>().get_editable());
-    if !editable {
+    if !crate::window().is_some_and(|window| is_wanted(&window)) {
         return;
     }
     turn(|page| {

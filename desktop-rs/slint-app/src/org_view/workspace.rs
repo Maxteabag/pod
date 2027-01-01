@@ -87,7 +87,6 @@ impl OrgState {
         b.set_new_room_name("".into());
         b.set_new_room_kind("group".into());
         b.set_new_room_group("".into());
-        b.set_new_room_max_hops("2".into());
         b.set_shared_agents(Default::default());
         b.set_selected_agent_id("".into());
         b.set_selected_agent_name("".into());

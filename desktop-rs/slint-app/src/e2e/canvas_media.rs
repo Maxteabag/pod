@@ -13,6 +13,15 @@ thread_local! {
     static PROBE: RefCell<Value> = const { RefCell::new(Value::Null) };
 }
 
+/// What the page with a film or a recording said of it last.
+pub(super) fn probed() -> Value {
+    PROBE.with_borrow(Value::clone)
+}
+
+pub(super) fn forget_probe() {
+    PROBE.set(Value::Null);
+}
+
 pub(crate) fn probe(value: &str) {
     if let Ok(value) = serde_json::from_str(value) {
         PROBE.set(value);
@@ -62,7 +71,7 @@ fn matches_video_fixture(path: &std::path::Path) -> bool {
         .is_some_and(|(actual, expected)| actual == expected)
 }
 
-const PLAY: &str = r#"
+pub(super) const PLAY: &str = r#"
     const m = document.querySelector('video, audio');
     if (m?.paused) {
         m.muted = true;

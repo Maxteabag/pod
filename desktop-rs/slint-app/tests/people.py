@@ -8,12 +8,12 @@ organization of what belongs to the other one.
 
 Such scenes are played side by side: one where everything is done in both kinds
 of chat, one for what only people have, for the member's own page, and for two
-more starts of the app, and seven for what is shared: every kind of it on its
-card, and where it is listed, while it changes and is taken back, on the
-Organization page, what it was before, what the person writes in it, and who
-they let read it. Then there is one each for what the person gives others of a
-chat, for calls, for coming into an organization, and for what the member lets
-their agents do.
+more starts of the app, and eight for what is shared: every kind of it on its
+card, and where it is listed, how the web view draws it on a display of its own,
+while it changes and is taken back, on the Organization page, what it was
+before, what the person writes in it, and who they let read it. Then there is
+one each for what the person gives others of a chat, for calls, for coming into
+an organization, and for what the member lets their agents do.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -25,6 +25,7 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import struct
 import subprocess
@@ -55,6 +56,25 @@ def tone(path, seconds=1.0, pitch=8):
         sound.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(n / pitch))) for n in range(int(16000 * seconds))))
 
 
+# The process groups of the walks that are going on, and the fake Hosts.
+GOING = set()
+
+
+def end(group):
+    """A walk with everything that it started, or a fake Host."""
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def end_all(*_):
+    """Whoever ends this script early ends what it started too."""
+    for group in list(GOING):
+        end(group)
+    os._exit(1)
+
+
 def lines(path):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
@@ -81,7 +101,8 @@ class Scene:
         with self.beta.changed:
             self.beta.control("say", {"from": "bob", "body": "hello from beta", "ts_ms": START})
         self.host = subprocess.Popen(
-            [sys.executable, "tests/fake_host.py", "--port-file", scratch / "port", "--log", scratch / "host.log"], cwd=ROOT)
+            [sys.executable, "tests/fake_host.py", "--port-file", scratch / "port", "--log", scratch / "host.log"], cwd=ROOT, start_new_session=True)
+        GOING.add(self.host.pid)
         self.host_url = f"http://127.0.0.1:{self.wait_for(scratch / 'port')}"
         # The Host works for org-alpha, under the name that organization has for it.
         self.ask_host("orgs", dict(rows=[dict(
@@ -165,6 +186,10 @@ class Scene:
             for chapter in range(1, chapters + 1):
                 tone(folder / f"v{take}-{chapter}.wav", 1, 10 * chapter + take)
                 (folder / f"v{take}-{chapter}.png").write_bytes(png(8, (60, 40 * chapter, 90 * take)))
+        # A film of one color, and both under the names by which the Host has them.
+        (folder / "shore.webm").write_bytes((ROOT / "tests/fixtures/shore.webm").read_bytes())
+        for name in ("shore.webm", "v1.wav"):
+            (folder / name.replace(".", "-")).write_bytes((folder / name).read_bytes())
         (folder / "long.md").write_text("## Long notes\n\nEverything from the boat.\n")
         (folder / "counts").write_text("day,nests\n" + "".join(f"{day},{day * 7 % 13}\n" for day in range(1, 61)))
         # More than is read at a time.
@@ -172,18 +197,38 @@ class Scene:
         self.ask_host("files", dict(folder=str(folder)))
         return str(folder)
 
-    def run(self, part, **changes):
+    def display(self):
+        """A display for the walk that looks at it: what runs the app on it, and what the app has to know of it. The
+        web view stands in a window of its own, which nothing but a display has."""
+        keeps = self.scratch / "display"
+        keeps.mkdir()
+        return ["xvfb-run", "-a", f"--server-args=-screen 0 1280x800x24 -nolisten tcp -fbdir {keeps}"], dict(
+            CLARP_TEST_DISPLAY=str(keeps / "Xvfb_screen0"), CLARP_TEST_PRIVATE_X11="1", GDK_BACKEND="x11", WINIT_UNIX_BACKEND="x11",
+            SLINT_BACKEND="winit-software", XDG_SESSION_TYPE="x11", CLARP_NO_LIBMPV="1")
+
+    def run(self, part, on=(), **changes):
         binary = f"target/{os.environ.get('CLARP_CHECK_PROFILE', 'debug')}/clarp-slint"
         started = time.monotonic()
-        result = subprocess.run(
-            ["dbus-run-session", "--config-file=tests/private-bus.conf", "--", binary, "--check", "people", "--out", str(self.out)],
-            cwd=ROOT, env=dict(self.env, CLARP_CHECK_PASS=part, **changes), capture_output=True, text=True, timeout=400)
-        log = result.stdout + result.stderr
-        (self.out / f"people-{part}.log").write_text(log)
-        told = [f"== {part}"] + [line for line in result.stdout.splitlines() if line.startswith(("ok", "FAIL", "     ", "stuck"))]
+        keeps, beside = self.out / f"people-{part}.log", self.scratch / f"{part}.err"
+        with keeps.open("w") as says, beside.open("w") as complains:
+            walk = subprocess.Popen(
+                [*on, "dbus-run-session", "--config-file=tests/private-bus.conf", "--", binary, "--check", "people", "--out", str(self.out)],
+                cwd=ROOT, env=dict(self.env, CLARP_CHECK_PASS=part, **changes), stdout=says, stderr=complains, start_new_session=True)
+            GOING.add(walk.pid)
+            try:
+                ended = walk.wait(timeout=900)
+            except subprocess.TimeoutExpired:
+                # What it has told by then is kept.
+                end(walk.pid)
+                ended = walk.wait()
+            GOING.remove(walk.pid)
+        out = keeps.read_text(errors="replace")
+        log = out + beside.read_text(errors="replace")
+        keeps.write_text(log)
+        told = [f"== {part}"] + [line for line in out.splitlines() if line.startswith(("ok", "FAIL", "     ", "stuck"))]
         print("\n".join(told) + "\n", end="")
-        self.check(result.returncode == 0 and "E2E_PASS" in result.stdout, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
-        if "E2E_" not in result.stdout:
+        self.check(ended == 0 and "E2E_PASS" in out, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
+        if "E2E_" not in out:
             print(log[-3000:])
         for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta", "join-token", "invite-alpha"):
             self.check(secret not in log, f"{part}: {secret} is not in what the app wrote out")
@@ -246,6 +291,7 @@ class Scene:
     def close(self):
         self.host.terminate()
         self.host.wait(10)
+        GOING.remove(self.host.pid)
         for server in self.orgs.values():
             with server.org.changed:
                 server.org.away = True
@@ -289,11 +335,11 @@ def people_alone(scene):
         scene.run("alone", CLARP_BASE_URL=f"http://127.0.0.1:{closed.getsockname()[1]}")
 
 
-def shared(scene, *parts):
+def shared(scene, *parts, on=(), **changes):
     files = scene.files("aud1", "vid1", "csv1", "csv2", "img-a", "img-chart", "pages-2.pdf", "pages-3.pdf")
     for part in parts:
         # A recording is silent here, and lasts long enough to be stopped.
-        scene.run(part, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000")
+        scene.run(part, on, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000", **changes)
     scene.told_the_host()
     scene.told_the_organizations()
 
@@ -306,6 +352,12 @@ def shared_things(scene):
 def shared_lists(scene):
     """And listed beside the chat and in the gallery."""
     shared(scene, "lists")
+
+
+def shared_drawn(scene):
+    """The web view of the side panel really draws it."""
+    on, changes = scene.display()
+    shared(scene, "drawn", on=on, **changes)
 
 
 def shared_versions(scene):
@@ -397,7 +449,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, deciding)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_drawn, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, deciding)
     parts = [part for part in scenes if not only or part.__name__ in only]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]
@@ -406,4 +458,5 @@ def main(out, size="1280x800", language="en", theme=""):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, end_all)
     sys.exit(main(Path(sys.argv[1]).resolve(), *sys.argv[2:]))
