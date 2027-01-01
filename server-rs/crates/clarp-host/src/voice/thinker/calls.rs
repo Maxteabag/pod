@@ -292,6 +292,15 @@ impl Calls {
         lock(&self.0).get(id).cloned()
     }
 
+    /// Retire the ticket before admission. Dropping a kept reader can scan
+    /// the process group and remove its directory, which must not hold up Send.
+    pub(super) fn finish_message(&self, id: &str) {
+        let removed = lock(&self.0).remove(id);
+        if let Some(message) = removed {
+            tokio::task::spawn_blocking(move || message.end("the voice message was sent"));
+        }
+    }
+
     /// Ends those that are meant, and lets go of all they held.
     pub(super) fn end_where(&self, why: &str, is_meant: impl Fn(&Call) -> bool) {
         let meant: Vec<_> = lock(&self.0).extract_if(|_, call| is_meant(call)).collect();

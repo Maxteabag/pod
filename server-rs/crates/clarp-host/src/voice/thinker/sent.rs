@@ -81,9 +81,7 @@ pub(crate) fn taken(
     let found = call.sent(nonce, id);
     let voice = call.whose.call_id.is_none();
     if voice {
-        app.mouth
-            .thinkers
-            .end(&call.id, "the voice message was sent");
+        app.mouth.thinkers.finish_message(&call.id);
     }
     let found = found.filter(|_| {
         call.thinker.is_for(app, record)

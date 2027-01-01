@@ -87,6 +87,49 @@ async fn a_send_does_not_wait_for_what_is_still_looked_up() {
 }
 
 #[tokio::test]
+async fn a_sent_voice_message_disappears_before_reader_cleanup() {
+    let stage = Stage::new(
+        "voice-sent",
+        Limits {
+            lingers: Duration::ZERO,
+            ..Limits::default()
+        },
+    )
+    .await;
+    stage.answers(&[READS, FOUND]);
+    let calls = &stage.app.mouth.thinkers;
+    let message = Call::new(
+        Whose {
+            owner: "a-phone".into(),
+            call_id: None,
+        },
+        &stage.member().record,
+        Mode::Notes,
+        stage.thinker.clone(),
+    );
+    calls.begin(&stage.app, message.clone(), IDLE);
+    let nonce = message.nonce();
+    message.hear(&stage.app, &nonce, (1, "Is the lamp broken?"), Vec::new());
+    until("the reader is waiting", || {
+        let status = message.status();
+        status["receipts"] == 1 && status["status"] == "idle"
+    })
+    .await;
+    assert!(message.sent(&nonce, "m1").is_some());
+    calls.finish_message(&message.id);
+    assert!(calls.get(&message.id).is_none());
+    until("the reader is gone", || {
+        message.status()["status"] == "ended"
+            && stage
+                .thinker
+                .mind
+                .try_lock()
+                .is_ok_and(|mind| !mind.is_kept())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_call_that_falls_silent_is_let_go_with_its_model() {
     let stage = Stage::new("idle", Limits::default()).await;
     let calls = &stage.app.mouth.thinkers;

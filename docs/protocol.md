@@ -3228,7 +3228,7 @@ decides what to take up again.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
 
-### Live thinking in voice messages (`voice_message_thinking`, Host contract 350)
+### Live thinking in voice messages (`voice_message_thinking`, Host contract 351)
 
 Calls and dictated chat messages share the read-only helper described below. As in calls
 before this change, it runs on the agent's own model and effort when that tool supports
