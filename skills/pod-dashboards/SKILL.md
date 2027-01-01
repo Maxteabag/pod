@@ -23,6 +23,14 @@ Both modes can be **static** or **live-generated** on every open/refresh via a H
 
 ---
 
+## Pulse Lab
+
+With `pulse_lab_installed_tiers` (contract 372), `GET /pulse-lab` shows only installed
+Pulse dashboards that have a refresh action or service. An empty list is normal.
+`POST /pulse-lab/{tier}/refresh` waits for the action to confirm dispatch. A timeout
+leaves dispatch uncertain. Check the tier before retrying. An automatic schedule
+needs the matching user timer.
+
 ## Storage, IDs, and Discovery
 
 - **Directory on the Host**: `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/` (the Host's `--data` directory + `/dashboards`).
