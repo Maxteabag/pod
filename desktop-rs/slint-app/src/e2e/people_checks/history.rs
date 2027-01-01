@@ -3,11 +3,15 @@
 //! brought back, and that is undone. It is done by the same keys, and the
 //! panel has to show each version as it did when it was the newest.
 
+use i_slint_backend_testing::ElementQuery;
 use slint::ComponentHandle;
 
 use super::things::{all, is_open, made, panel, sent_form, size, still, title_of};
 use super::*;
 use crate::{ArtifactPanelBridge, NativeBridge};
+
+/// What the form asks in its first version, and in its second.
+const ASKS: [&str; 2] = ["Which boat tomorrow?", "Which boat on Friday?"];
 
 thread_local! {
     /// What the side panel showed of the first version, and of the second.
@@ -38,7 +42,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
 fn own() -> Vec<Value> {
     let mut all = all();
     all.push(json!({"type": "render_spec", "title": "Boat tomorrow", "summary": "Which one goes out.", "reference_id": "", "source_trace_id": "",
-        "render_payload": form("boat-1", "Which boat tomorrow?", &["Red", "Blue"])}));
+        "render_payload": form("boat-1", ASKS[0], &["Red", "Blue"])}));
     all.push(layout(1, 4));
     all
 }
@@ -115,7 +119,7 @@ fn changed(thing: &Value) -> Value {
         "directory" => json!({"relative_path": "counts/2027"}),
         "workflow_run" => json!({"completed_steps": 4, "current_step": "Done"}),
         "html_form" => json!({"content": "<h1>Season</h1><p>It was a <b>very good</b> one.</p><ul><li>North: 14</li></ul>"}),
-        "render_spec" => json!({"render_payload": form("boat-2", "Which boat on Friday?", &["Red", "Blue", "White"])}),
+        "render_spec" => json!({"render_payload": form("boat-2", ASKS[1], &["Red", "Blue", "White"])}),
         "native_ui" => layout(2, 6),
         // This window has no player in it, so the words about it say which one it is.
         _ => json!({"summary": "From the jetty this time."}),
@@ -154,6 +158,25 @@ fn is_drawn(window: &AppWindow) -> bool {
     }
 }
 
+/// It is written on the side panel, and not in the chat beside it.
+fn is_written(text: &str) -> bool {
+    let (Some(root), Some((left, ..))) = (crate::window(), drawn("artifact-panel-strip")) else { return false };
+    let text = text.to_owned();
+    ElementQuery::from_root(&root)
+        .match_predicate(move |e| e.size().height > 0.0 && e.absolute_position().x > left - 20.0 && e.accessible_label().is_some_and(|told| told == text.as_str()))
+        .find_first()
+        .is_some()
+}
+
+/// A form is drawn from rows that are kept beside it, so what is on the panel
+/// is read as well.
+fn asks(window: &AppWindow, version: usize) {
+    if bridge(window).get_mode() == "form" {
+        let written = ASKS.map(is_written);
+        check(written == [version == 1, version == 2], &format!("the panel asks what version {version} asks: {written:?}"));
+    }
+}
+
 /// Nobody can write in it, answer it or press anything in it.
 fn only_read(window: &AppWindow) -> bool {
     match bridge(window).get_mode().as_str() {
@@ -167,6 +190,14 @@ fn only_read(window: &AppWindow) -> bool {
 pub(super) fn versions(window: &AppWindow) -> Vec<Value> {
     let all = bridge(window).get_versions();
     all.iter().map(|row| json!([row.number, row.name.as_str(), row.summary.as_str(), row.note.as_str(), row.active, row.current])).collect()
+}
+
+/// All of them are read without scrolling, to their last line.
+pub(super) fn in_full(window: &AppWindow) -> bool {
+    let Some(list) = drawn("artifact-versions") else { return false };
+    bridge(window).get_versions().iter().all(|row| {
+        drawn(&format!("artifact-version:{}", row.number)).is_some_and(|row| row.1 >= list.1 - 1.0 && row.1 + row.3 <= list.1 + list.3 + 1.0)
+    })
 }
 
 /// Who made them.
@@ -222,6 +253,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             !lists(window) && is_open(window) && read.iter().any(|name| bridge(window).get_title() == name) && is_drawn(window) && first(seen(window))
         }, move |_, window| {
             SHOWN.with_borrow_mut(|shown| shown[0] = seen(window));
+            asks(window, 1);
             publish(side, at, &after, true);
         }),
         when(say("has a newer version"), move |_, window| {
@@ -235,6 +267,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             is_drawn(window) && SHOWN.with_borrow(|shown| seen(window) != shown[0]) && second(seen(window))
         }, |_, window| {
             SHOWN.with_borrow_mut(|shown| shown[1] = seen(window));
+            asks(window, 2);
             type_text("h");
         }),
         when(say("has two of them in its list"), |_, window| bridge(window).get_history_open() && versions(window).len() == 2, move |_, window| {
@@ -246,6 +279,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
         }),
         when(say("is what it was"), move |_, window| bridge(window).get_version_number() == 1 && before(seen(window)), move |_, window| {
             SHOWN.with_borrow(|shown| is_as("the first version is shown as it was", &seen(window), &shown[0]));
+            asks(window, 1);
             same(&older, seen(window));
             let [text, primary, _] = line(window);
             check(text.starts_with("Version 1,") && primary == "Restore", &format!("the line over it says which it is: {text:?} {primary:?}"));
@@ -258,6 +292,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             line(window)[0] == "Version 1 restored" && bridge(window).get_version_number() == 0 && versions(window).len() == 3 && restored(seen(window))
         }, |_, window| {
             SHOWN.with_borrow(|shown| is_as("the first version is the newest again", &seen(window), &shown[0]));
+            asks(window, 1);
             check(line(window)[1] == "Undo", &format!("it can be undone: {:?}", line(window)));
             if matches!(bridge(window).get_mode().as_str(), "form" | "native_ui") {
                 check(!only_read(window), "and it is for answering again");
@@ -270,6 +305,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             line(window)[0] == "Version 2 restored" && versions(window).len() == 4 && undone(seen(window))
         }, move |_, window| {
             SHOWN.with_borrow(|shown| is_as("the second version is the newest again", &seen(window), &shown[1]));
+            asks(window, 2);
             same(&rows, versions(window));
             press(Key::Escape);
             check(line(window)[0].is_empty() && bridge(window).get_history_open(), "Escape puts away what was said");

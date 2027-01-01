@@ -7,7 +7,7 @@
 use slint::ComponentHandle;
 
 use super::deciding::agent;
-use super::history::versions;
+use super::history::{in_full, versions};
 use super::page::{choose_row, on_list, tab_to};
 use super::sharing::{is_down, is_up, offered, on, people, quiet, says, sheet, shift_s, sign};
 use super::things::{card, is_beside, is_open, reach};
@@ -221,7 +221,7 @@ fn by_bob(out: &str) -> Vec<Stage> {
             type_text("o");
         }),
         when("O opens it beside the chat", |_, window| is_beside(window) && text(window).contains("noon"), |_, _| type_text("h")),
-        when("H lists its one version, which says where it is from", |_, window| versions(window).len() == 1, move |_, window| {
+        when("H lists its one version, down to where it is from", |_, window| versions(window).len() == 1 && in_full(window), move |_, window| {
             let only = versions(window).remove(0);
             check(only[3] == format!("{FROM_BOB}\nParts were changed or left out"), &format!("{only}"));
             shot(&panel, "copy-history");

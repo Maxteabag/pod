@@ -438,12 +438,15 @@ export component FormConfirmDialog inherits Modal {
 export component FormBody inherits VerticalLayout {
     in property <ArtifactItem> artifact;
     in property <bool> measuring;
-    // The card's id, assigned once (no binding): the rows' repeater must
+    // The card's id, assigned at first and when another form, or another
+    // version, takes its place (no binding): the rows' repeater must
     // depend on nothing that changes with the card's item, or a row changed
     // while the item is replaced is dropped (Slint ignores a row change
     // while the repeater's model binding is dirty and the model is the same).
     property <string> card;
+    property <string> named: root.artifact.id;
     init => { self.card = root.artifact.id; }
+    changed named => { self.card = self.named; }
     spacing: Space.small;
     // i18n: form card in the chat, shown while the form's content loads
     if root.artifact.spec-state == "loading": Text { text: @tr("Loading the form…"); color: Palette.muted; font-size: ChatText.detail; }

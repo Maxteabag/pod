@@ -171,8 +171,11 @@ export component VersionDrawer inherits Rectangle {
     in property <bool> beside;
     // What the band takes at most.
     in property <length> room;
-    property <length> band: Math.min(root.room, head.preferred-height
-        + Math.max(1, ArtifactPanelBridge.versions.length) * Grid.u32 + Space.small);
+    // How high the entries are, which have two lines or many. The list knows it
+    // once it has laid them out; until then a guess gives it room to begin.
+    property <length> laid-out;
+    property <length> band: Math.min(root.room, head.preferred-height + Space.small
+        + (root.laid-out > 0px ? root.laid-out : Math.max(1, ArtifactPanelBridge.versions.length) * Grid.u32));
     vertical-stretch: root.beside ? 1 : 0;
     min-height: root.beside ? 0px : root.band;
     preferred-height: root.beside ? 0px : root.band;
@@ -243,6 +246,7 @@ export component VersionDrawer inherits Rectangle {
             accessible-id: "artifact-versions";
             // i18n: artifact side panel: opens the list of what the artifact was before (noun)
             accessible-label: @tr("Version history");
+            changed content-height => { root.laid-out = self.content-height; }
             property <int> chosen: ArtifactPanelBridge.history-selected;
             changed chosen => {
                 if (self.chosen >= 0) { self.ensure-row-visible(self.chosen, ScrollBehavior.instant); }
