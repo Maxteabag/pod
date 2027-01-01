@@ -41,7 +41,7 @@ fn it_waits_in_the_settings_until_it_is_heard() {
     assert!(!text.contains("pod_at") && !text.contains("pod_rt"), "its tokens are secrets: {text}");
 
     first.forget(&mut here);
-    assert_eq!(Goodbye::waiting(&here), [second.clone()], "the other window's stays");
+    assert_eq!(Goodbye::waiting(&here), std::slice::from_ref(&second), "the other window's stays");
     second.forget(&mut here);
     assert!(here.get("org/goodbyes").is_none(), "nothing is left behind");
     let _ = std::fs::remove_dir_all(&folder);
