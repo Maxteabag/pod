@@ -99,8 +99,8 @@ export component AttentionCard inherits DecisionActions {
                 color: Palette.chrome-text;
                 font-size: ChromeText.hint;
                 wrap: word-wrap;
-                overflow: elide;
-                max-height: Grid.u30;
+                overflow: root.item.janitor ? clip : elide;
+                max-height: root.item.janitor ? Grid.unbounded : Grid.u30;
             }
             if root.item.recording != "": TextButton {
                 text: root.item.recording;
