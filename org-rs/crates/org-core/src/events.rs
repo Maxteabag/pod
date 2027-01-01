@@ -82,7 +82,7 @@ pub fn record_room_notice(
 }
 
 /// Says what about a direct message is to be read again. What a person decided for themselves is
-/// for their own devices, and they are the `audience`.
+/// for their own devices, and they are the `audience`. Whoever does not know of it is not told.
 pub fn record_dm_updated(
     conn: &Connection,
     org_id: &str,
