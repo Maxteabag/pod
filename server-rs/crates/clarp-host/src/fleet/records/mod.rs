@@ -661,6 +661,8 @@ pub struct PersonaSaid {
     pub personality: String,
     /// The picture it is given, in base64. Empty: none.
     pub picture: String,
+    /// Only a built-in persona that nobody has changed takes it.
+    pub only_original: bool,
 }
 
 /// A janitor that is made as one: who it is, and where it works.

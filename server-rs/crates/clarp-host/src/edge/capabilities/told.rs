@@ -10,6 +10,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `GET` and `POST /agent-profile`: how one agent speaks and the picture it wears, changed for
     // that agent and no contact.
     ("agent_profile_edit", 350),
+    // `POST /personas/update` changes the name, voice and personality of a built-in contact too,
+    // kept as the owner's version; `original_name` and `POST /personas/restore` are the way back.
+    ("built_in_contact_edit", 355),
     ("chat_view", 145),
     // Fork replies share the same conversation and carry their provider session ID.
     ("conversation_fork", 153),

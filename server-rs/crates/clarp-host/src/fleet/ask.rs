@@ -272,6 +272,12 @@ pub(super) enum Ask {
         by: crate::bound_privacy::Reader,
         answer: Answer<Result<serde_json::Value, String>>,
     },
+    /// A built-in persona is the original again. The inner error is why not, in words for the app.
+    PersonaRestore {
+        name: String,
+        by: crate::bound_privacy::Reader,
+        answer: Answer<Result<serde_json::Value, String>>,
+    },
     /// A picture made for a contact (`persona_avatar_generation.generate_for_persona`): kept
     /// on it where it still has neither picture nor symbol, and on the agents that go by it
     /// with none of their own. Answers its name where it was kept.
@@ -358,6 +364,7 @@ impl Ask {
             Self::Judged { .. } => "Judged",
             Self::Listed { .. } => "Listed",
             Self::PersonaWrite { .. } => "PersonaWrite",
+            Self::PersonaRestore { .. } => "PersonaRestore",
             Self::PictureMade { .. } => "PictureMade",
             Self::PortraitStatus { .. } => "PortraitStatus",
             Self::BeginPortraits { .. } => "BeginPortraits",
