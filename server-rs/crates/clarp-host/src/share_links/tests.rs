@@ -446,6 +446,31 @@ async fn what_is_very_large_is_brought_when_the_user_says_so() {
     assert_eq!(received(&scene.bob).await.len(), 1);
 }
 
+/// A Host that ran out of memory over it would do so at every start, if the yes still counted.
+#[tokio::test]
+async fn what_is_very_large_is_asked_about_again_after_a_start() {
+    let scene = Scene::new("links-large-again").await;
+    let many = json!({ "type": "object", "choices": vec![0; 600_000] });
+    let large = json!({ "content": "<p>Hello</p>", "version": "1", "answer_schema": many });
+    let url = sealed(&scene, "html_form", large, &[]);
+    let receipt = opens(&scene.bob, &url).await;
+    becomes(&scene.bob, &receipt, "asks").await;
+    let id = receipt["receipt_id"].as_str().unwrap();
+    let place = scene.bob.app.share_links.place().ok().unwrap();
+    // The yes is written down, and the Host stops before it is in the library.
+    assert!(place.agree(id).unwrap().unwrap().agreed);
+    super::start(&scene.bob.app, scene.bob.data.path());
+    settled().await;
+    let said = becomes(&scene.bob, &receipt, "asks").await;
+    assert_eq!(said["reason"], "very_large");
+    assert!(received(&scene.bob).await.is_empty());
+    assert!(!place.received(id).unwrap().agreed);
+    // The next yes counts like the first.
+    let path = format!("/received/{id}/go-on");
+    done(scene.bob.asks(Method::POST, &path, Value::Null).await);
+    becomes(&scene.bob, &receipt, "received").await;
+}
+
 async fn stops(host: &Host, receipt: &Value) -> Value {
     let path = format!("/received/{}", receipt["receipt_id"].as_str().unwrap());
     done(host.asks(Method::DELETE, &path, Value::Null).await)["received"].clone()

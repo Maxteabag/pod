@@ -14,6 +14,12 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 
+pub use addresses::in_text;
+
+mod addresses;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod addresses_tests;
 mod exif;
 mod film;
 mod matroska;
@@ -112,6 +118,18 @@ const DRAWN: [&str; 6] = [
     "image/vnd.microsoft.icon",
     "image/x-portable-pixmap",
 ];
+
+/// Whether a file with this at its start is a picture or a film that is looked through here, or
+/// one that would have to be.
+fn begins_like_one(head: &[u8]) -> bool {
+    head.starts_with(&[0xff, 0xd8, 0xff])
+        || head.starts_with(picture::PNG)
+        || (head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP"))
+        || head.starts_with(b"GIF8")
+        || head.starts_with(matroska::BEGINS)
+        || film::is_one(head)
+        || exif::is_tiff(head)
+}
 
 /// What a file says beside what it shows, by what it is and not by what it is called.
 ///

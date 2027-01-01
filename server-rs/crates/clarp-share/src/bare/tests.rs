@@ -26,7 +26,7 @@ impl Bytes for Of<'_> {
 }
 
 /// A camera's note: how the picture is turned, and where it was taken.
-fn note(turned: u8, place: bool) -> Vec<u8> {
+pub(super) fn note(turned: u8, place: bool) -> Vec<u8> {
     let mut note = b"MM\0*\0\0\0\x08\0\x02\x01\x12\0\x03\0\0\0\x01\0".to_vec();
     note.extend([turned, 0, 0]);
     note.extend(b"\x88\x25\0\x04\0\0\0\x01\0\0\0\x26\0\0\0\0");
@@ -37,7 +37,7 @@ fn note(turned: u8, place: bool) -> Vec<u8> {
     note
 }
 
-fn segment(marker: u8, said: &[u8]) -> Vec<u8> {
+pub(super) fn segment(marker: u8, said: &[u8]) -> Vec<u8> {
     let len = (said.len() as u16 + 2).to_be_bytes();
     [&[0xff, marker], &len[..], said].concat()
 }

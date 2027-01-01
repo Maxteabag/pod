@@ -4597,7 +4597,10 @@ All of these are for the administrator and devices of full scope. A refusal is `
   the text. It is sent as it is.
 - **Photos and films** go out without where and with what they were taken: everything in the file that is
   not the picture, its colors, how it is turned, its sound or its subtitles stays behind, also in a photo
-  written into the text as `data:`. Nothing is drawn anew. `taken_out` says that something was left out.
+  written into the text as `data:`, in whatever way a browser reads that address. A picture there that is
+  not understood is `notes_unread`, and the sender is told before anything is sent. What a script puts
+  together from pieces when the page runs is not found. Nothing is drawn anew. `taken_out` says that
+  something was left out.
   Subtitles in which a camera wrote its position stay behind too.
   Only an artifact of the type `file` is sent as the file it is, and `contains_place` says that it tells
   where it was taken. An app says either in one line before it is sent.
@@ -4627,8 +4630,8 @@ All of these are for the administrator and devices of full scope. A refusal is `
   app shortens them where it shows them on one line, and has them whole on the artifact's own page.
 - **`POST /received/{receipt_id}/go-on`** is the yes to a receipt in the state `asks`. Its `reason` is
   `very_large`: all of it is here, and its text alone is so much that opening it takes a good deal of this
-  computer's memory. It is opened when the user says so, however much it is, and waits until then. Nobody is
-  asked about how large its files are, and nobody is refused or asked when they send something.
+  computer's memory. It is opened when the user says so, however much it is, and waits until then. Where
+  the Host stops before it is in the library, it asks again after the start. Nobody is asked about how large its files are, and nobody is refused or asked when they send something.
 - **`DELETE /received/{receipt_id}`** stops what is still on its way, or what asks. Nothing of it stays, and
   the state is `stopped`. It is `stopping` in the answer while the line has still to let go. What is in the
   library by then stays there, and the answer says `received`. The same link opened again asks for it anew,

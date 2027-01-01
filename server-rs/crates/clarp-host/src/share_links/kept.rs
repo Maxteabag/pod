@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::receiving::VERY_LARGE;
 use crate::org::write_private;
 
 /// The code of a full disk, and of one that fails otherwise.
@@ -332,6 +333,18 @@ impl Place {
             self.write("received", receipt_id, &row)?;
         }
         Ok(Some(row))
+    }
+
+    /// Takes the yes to something very large back, so that the user is asked once more.
+    pub(super) fn ask_again(&self, receipt_id: &str) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(mut row) = self.received(receipt_id) else {
+            return Ok(());
+        };
+        row.agreed = false;
+        row.state = ReceivedState::Asks;
+        VERY_LARGE.clone_into(&mut row.why);
+        self.write("received", receipt_id, &row)
     }
 
     /// A mark that the user does not want this receipt after all, apart from its row like the one

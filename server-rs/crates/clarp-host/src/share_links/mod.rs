@@ -146,8 +146,12 @@ pub fn start(app: &App, data_dir: &Path) {
         }
     }
     for row in place.all_received() {
-        if !row.state.rests() || place.is_stopping(&row.receipt_id) {
+        // Opening it may be what stopped this Host: that is not done again without a word.
+        let again = row.agreed && row.state == ReceivedState::Downloading;
+        if place.is_stopping(&row.receipt_id) || !(again || row.state.rests()) {
             receive(app, &row.receipt_id);
+        } else if again && let Err(why) = place.ask_again(&row.receipt_id) {
+            eprintln!("share links: a question could not be put again: {why}");
         }
     }
     let (app, rows) = (app.clone(), place.all_sent());

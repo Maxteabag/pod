@@ -7,9 +7,6 @@ use std::io::{self, Read as _};
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use base64::Engine as _;
-use base64::alphabet::STANDARD;
-use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use clarp_ports::blobs::Blobs;
 use clarp_share::File;
 use clarp_share::bare::{self, Bare, Bytes, Part, Unread};
@@ -85,7 +82,7 @@ pub(super) fn files(
         let page = is_text(&file.content_type.to_ascii_lowercase());
         let page = page.then(|| page_of(&of, file.bytes)).transpose();
         let found = match page.map_err(|why| unread(&why.into()))?.flatten() {
-            Some(page) => parts_of(&page)?,
+            Some(page) => bare::in_text(&page).map_err(|why| unread(&why))?,
             None => {
                 let found = bare::look(&of, file.bytes, &file.content_type);
                 found.map_err(|why| unread(&why))?.parts
@@ -120,13 +117,12 @@ fn hash(mut of: impl io::Read) -> io::Result<String> {
     }
 }
 
-/// What a file is written after in a text.
-const WRITTEN: &str = ";base64,";
-
 /// The text with every photo that is written into it itself looked through like a file. `None`:
 /// it stays as it is.
 pub(super) fn in_text(text: &str) -> Result<Option<String>, ApiError> {
-    let Some(parts) = parts_of(text)? else {
+    const A_PICTURE: &str = "a picture in it";
+    let parts = bare::in_text(text).map_err(|why| refused(&why, A_PICTURE))?;
+    let Some(parts) = parts else {
         return Ok(None);
     };
     let mut out = String::new();
@@ -135,127 +131,7 @@ pub(super) fn in_text(text: &str) -> Result<Option<String>, ApiError> {
     Ok(Some(out))
 }
 
-const A_PICTURE: &str = "a picture in it";
-
-fn parts_of(text: &str) -> Result<Option<Vec<Part>>, ApiError> {
-    let (mut parts, mut kept) = (Vec::new(), 0);
-    let keep = |from: usize, to: usize| Part::Kept {
-        from: from as u64,
-        len: (to - from) as u64,
-    };
-    let low = text.to_ascii_lowercase();
-    for (at, _) in low.match_indices(WRITTEN) {
-        let from = at + WRITTEN.len();
-        if from < kept {
-            continue;
-        }
-        let begins = low[..at].rfind("data:").map(|begins| begins + 5);
-        let kind = begins.map(|begins| &low[begins..at]).unwrap_or_default();
-        let kind = kind.split(';').next().unwrap_or_default();
-        if let Some((len, bare)) = without_notes(&text[from..], kind)? {
-            parts.push(keep(kept, from));
-            parts.push(Part::Written(bare.into_bytes()));
-            kept = from + len;
-        }
-    }
-    if parts.is_empty() {
-        return Ok(None);
-    }
-    parts.push(keep(kept, text.len()));
-    Ok(Some(parts))
-}
-
-/// The file that is written at the start of this, without its notes, and how much of the text it
-/// was. `None`: it stays as it is.
-fn without_notes(text: &str, kind: &str) -> Result<Option<(usize, String)>, ApiError> {
-    let padded =
-        GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
-    let base64 = GeneralPurpose::new(&STANDARD, padded);
-    // Words on the next line may look like more of it: a picture that is whole without them is
-    // taken without them. What is cut off in a drawing cannot be told.
-    let mut ways = Vec::from(written(text));
-    if is_text(kind) {
-        ways.reverse();
-    }
-    let mut why = None;
-    for (len, written) in ways {
-        // One that cannot be read shows nothing either.
-        let Ok(bytes) = base64.decode(&written) else {
-            continue;
-        };
-        if bytes.is_empty() {
-            continue;
-        }
-        match bare_bytes(&bytes, kind) {
-            Ok(bare) => return Ok(bare.map(|bare| (len, base64.encode(bare)))),
-            Err(no) => why = Some(no),
-        }
-    }
-    why.map_or(Ok(None), Err)
-}
-
-fn bare_bytes(bytes: &[u8], kind: &str) -> Result<Option<Vec<u8>>, ApiError> {
-    if let Some(text) = str::from_utf8(bytes).ok().filter(|_| is_text(kind)) {
-        return Ok(in_text(text)?.map(String::into_bytes));
-    }
-    let found = bare::look(bytes, bytes.len() as u64, kind);
-    let found = found.map_err(|why| refused(&why, A_PICTURE))?;
-    let Some(parts) = found.parts else {
-        return Ok(None);
-    };
-    let mut bare = Vec::new();
-    let read = Bare::new(bytes, parts).read_to_end(&mut bare);
-    read.map_err(|why| refused(&why.into(), A_PICTURE))?;
-    Ok(Some(bare))
-}
-
 /// Texts, pages and drawings, which photos can be written into.
 fn is_text(kind: &str) -> bool {
     kind.starts_with("text/") || kind.starts_with("image/svg") || kind == "application/json"
-}
-
-/// How much of the text is one written file, and the file: its first line alone, and with the
-/// lines after it that belong to it. They are all of one length but the last.
-fn written(text: &str) -> [(usize, String); 2] {
-    let line = |from: usize| {
-        let of_it = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '/' | '=');
-        let len = text[from..].find(|ch| !of_it(ch));
-        len.map_or(text.len(), |len| from + len)
-    };
-    let first = line(0);
-    let (mut to, mut all, mut wide) = (first, text[..first].to_owned(), usize::MAX);
-    while !all.ends_with('=') {
-        let Some(from) = next_line(&text[to..]).map(|skipped| to + skipped) else {
-            break;
-        };
-        let end = line(from);
-        let len = end - from;
-        if len == 0 || len > wide {
-            break;
-        }
-        all.push_str(&text[from..end]);
-        to = end;
-        if wide != usize::MAX && len < wide {
-            break;
-        }
-        wide = len;
-    }
-    [(first, text[..first].to_owned()), (to, all)]
-}
-
-/// How far it is to the next line, as a page, a style or a drawing breaks one.
-fn next_line(text: &str) -> Option<usize> {
-    const BLANK: [&str; 7] = [" ", "\t", "\r", "\\", "&#13;", "&#xd;", "&#xD;"];
-    const BREAKS: [&str; 4] = ["\n", "&#10;", "&#xa;", "&#xA;"];
-    let (mut rest, mut broken) = (text, false);
-    loop {
-        let after = |all: &[&str]| all.iter().find_map(|one| rest.strip_prefix(one));
-        if let Some(left) = after(&BLANK) {
-            rest = left;
-        } else if let Some(left) = after(&BREAKS).filter(|_| !broken) {
-            (rest, broken) = (left, true);
-        } else {
-            return broken.then(|| text.len() - rest.len());
-        }
-    }
 }
