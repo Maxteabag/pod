@@ -18,6 +18,10 @@ pub struct Outgoing {
     /// Why the organization did not take it. It is sent again when the person
     /// says so. Without it, the message goes as soon as it can.
     pub failure: Option<String>,
+    /// The agent that wrote it in the person's name.
+    pub written_by: Option<String>,
+    /// The person asked that agent for it.
+    pub asked: bool,
 }
 
 /// A file goes in two steps before its message, and each is done once.
@@ -102,6 +106,7 @@ impl Outbox {
                 json!({
                     "to": to.wire(), "client_id": message.client_id, "text": message.text, "at_ms": message.at_ms,
                     "tried": message.tried, "failure": message.failure,
+                    "written_by": message.written_by, "asked": message.asked,
                     "files": message.files.iter().map(|file| json!({
                         "path": file.path, "name": file.name, "content_type": file.content_type,
                         "media_id": file.media_id, "artifact_id": file.artifact_id,
@@ -130,6 +135,8 @@ impl Outbox {
                 at_ms: integer(row, "at_ms"),
                 tried: boolean(row, "tried"),
                 failure: text(row, "failure"),
+                written_by: text(row, "written_by"),
+                asked: boolean(row, "asked"),
             };
             Some((UserId::new(&string(row, "to"))?, message))
         });

@@ -5,7 +5,8 @@ use std::sync::{Arc, LazyLock};
 
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{
-    AgentSeat, Call, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, RoomId, SeatHistory, SeatState, parse_call,
+    AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, EveryAgent, RoomId, SeatHistory,
+    SeatState, parse_call,
 };
 use clarp_core::people::{Outgoing, Talk};
 use clarp_core::presentation::PresentedRow;
@@ -26,6 +27,7 @@ fn said(seq: i64, from: &str, body: &str) -> DirectMessage {
         from: user(from),
         from_name: from.into(),
         agent: None,
+        written_by: None,
         body: body.into(),
         reply_to: None,
         artifacts: Vec::new(),
@@ -42,7 +44,7 @@ fn talk(messages: impl IntoIterator<Item = DirectMessage>, more: bool) -> Talk {
 }
 
 fn bob() -> Beside<'static> {
-    Beside { name: "bob", chat: None, me: &ALICE, calls: &[] }
+    Beside { name: "bob", chat: None, me: &ALICE, my_name: "alice", organization: "org-alpha", calls: &[] }
 }
 
 fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
@@ -57,6 +59,8 @@ fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
         settings: DirectSettings::default(),
         seats,
         active_call: None,
+        agents_of: Vec::new(),
+        copies: Vec::new(),
         new_device_ms,
         last_activity_ms: THEN,
     }
@@ -212,6 +216,33 @@ fn only_agents_that_are_in_the_chat_have_a_line() {
 }
 
 /// bob called at `ms`, and nobody took it unless `more` says otherwise.
+/// Both are told, and it stays where it began.
+#[test]
+fn whoever_lets_all_their_agents_read_is_told_of() {
+    let talk = talk([said(1, "bob", "Hi"), said(2, "alice", "Hello")], false);
+    let mut open = chat(None, Vec::new());
+    open.agents_of = vec![EveryAgent { owner: user("bob"), since_ms: THEN + 90_000 }, EveryAgent { owner: user("alice"), since_ms: 0 }];
+    let rows = shown(&talk, Beside { chat: Some(&open), ..bob() });
+    assert_eq!(bodies(&rows), [
+        "All your agents can read this chat, also what was said before.", "Hi",
+        "All of bob’s agents can read this chat, also what was said before.", "Hello",
+    ]);
+}
+
+#[test]
+fn what_was_given_to_others_is_told_of() {
+    let talk = talk([said(1, "bob", "Hi")], false);
+    let copy = |by: &str, agent: Option<&str>, to| CopyGiven { by: user(by), agent: agent.map(str::to_owned), title: "Lake plan".into(), to, ts_ms: THEN + 90_000 };
+    for (copy, told) in [
+        (copy("bob", None, CopiedTo::Everyone), "bob shared a copy of “Lake plan” from this chat with everybody in org-alpha."),
+        (copy("alice", Some("agent-alice"), CopiedTo::Group("sales".into())), "alice’s agent “agent-alice” shared a copy of “Lake plan” from this chat with the group sales."),
+        (copy("alice", None, CopiedTo::Some), "alice shared a copy of “Lake plan” from this chat with others."),
+    ] {
+        let open = DirectChat { copies: vec![copy], ..chat(None, Vec::new()) };
+        assert_eq!(bodies(&shown(&talk, Beside { chat: Some(&open), ..bob() })), ["Hi", told]);
+    }
+}
+
 fn call(ms: i64, more: Value) -> Call {
     let mut call = json!({
         "call_id": format!("call_{ms}"), "room_id": "room_alice_bob", "media": "audio", "state": "missed", "caller_user_id": "usr_bob",

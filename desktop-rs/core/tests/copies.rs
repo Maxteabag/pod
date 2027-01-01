@@ -66,6 +66,20 @@ fn every_copy_has_a_place_of_its_own() {
     assert!(!folder.contains("alpha") && !folder.contains("art_1"), "{folder}");
 }
 
+/// A file that is still on its way has said what will be in it.
+#[test]
+fn a_file_that_comes_piece_by_piece_has_the_same_place() {
+    let copies = Copies::shared(Path::new("/cache"), &alpha(), "art_1");
+    let sum = clarp_core::org_client::sha256_hex(TABLE);
+    assert_eq!(copies.place_of("Birds by lake.csv", &sum), Some(copies.place("Birds by lake.csv", TABLE).unwrap()));
+    assert_eq!(copies.place_of("../../Birds by lake.csv", &sum), copies.place_of("Birds by lake.csv", &sum));
+    for odd in ["", "abc", "../../../../../../../../../../../../../../etc", &"g".repeat(64)] {
+        assert_eq!(copies.place_of("a.csv", odd), None, "{odd}");
+    }
+    let own = Copies::Own { cache: "/cache".into(), owner: "host-a".into(), id: "clip".into() };
+    assert_eq!(own.place_of("a.csv", &sum), None);
+}
+
 /// What is one's own is filed as before.
 #[test]
 fn what_is_ones_own_has_the_place_it_had() {

@@ -17,6 +17,7 @@ mod account;
 mod attached;
 mod calls;
 mod chats;
+mod decided;
 mod choices;
 mod circles;
 mod disk;
@@ -53,6 +54,7 @@ pub use clarp_calls::{Begin, Picture as CallPicture, Them, Trouble, Whose};
 pub use calls::{CallOver, CallStage, LiveCall, Ring};
 pub use chats::{OnTheLine, Person, PersonRow};
 pub use choices::OwnChoices;
+pub use decided::{OwnWish, Remote};
 pub use invite::{OwnAgent, OwnComputer};
 pub use look_up::{Found, FoundPerson, Hit, Hits};
 pub use opened::Opened;
@@ -67,7 +69,7 @@ use reading::{Once, Reading};
 
 /// Before something that failed for a passing reason is asked for again.
 const AGAIN: Duration = Duration::from_secs(2);
-/// A computer that waits to be allowed is not told when it is, so it asks.
+/// A computer that waits to be allowed may not be told when it is, so it asks.
 const ALLOWED_YET: Duration = Duration::from_secs(20);
 
 /// One organization the person belongs to.
@@ -210,6 +212,8 @@ pub struct Organization {
     closed: HashSet<String>,
     own: invite::Own,
     chosen: choices::Chosen,
+    decided: decided::Decided,
+    asked: account::Asked,
     agreed: calls::Agreed,
     /// The call this computer was in when the app was last there, and whether
     /// the person was muted.
@@ -271,6 +275,9 @@ pub struct People {
     hits: look_up::Asking<DirectMessage, Hits>,
     finding: find::Finding,
     calls: calls::Calls,
+    driver: Option<decided::Driver>,
+    /// Who does what is asked for now, when it is not the person.
+    acting: Option<Remote>,
 }
 
 fn now_ms() -> i64 {
@@ -294,6 +301,8 @@ impl People {
             hits: Default::default(),
             finding: Default::default(),
             calls: Default::default(),
+            driver: None,
+            acting: None,
         }
     }
 
@@ -451,6 +460,7 @@ impl People {
                 self.read_list(at);
             }
             OrgEventSignal::Event(OrgEvent::Member(change)) => self.member_changed(at, &change),
+            OrgEventSignal::Event(OrgEvent::Own(change)) => self.own_changed(at, change),
             OrgEventSignal::Event(OrgEvent::Artifact(change)) => self.artifact_changed(at, &change),
             OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)) => self.access_changed(at, &change),
             OrgEventSignal::Event(OrgEvent::ArtifactGone(id)) => self.artifact_over(at, &id),
@@ -632,10 +642,17 @@ impl People {
         then: impl FnOnce(&mut Self, usize, Result<T, OrgFailure>) + Send + 'static,
     ) -> bool {
         let Some(client) = self.orgs[at].client.clone() else { return false };
+        let acting = self.acting.clone();
+        let client = match &acting {
+            Some(Remote { agent: Some(agent), asked }) => client.signed(agent, *asked),
+            _ => client,
+        };
         let (back, request) = (self.back(at), request(client));
         self.runtime.spawn(async move {
             let answer = request.await;
             back.send(move |people, at| {
+                // What follows from it is done for the same one.
+                let before = std::mem::replace(&mut people.acting, acting);
                 match &answer {
                     Err(OrgFailure::SignedOut) => people.link(at, Link::SignedOut),
                     Err(failure) if failure.is("device_not_approved") => people.must_wait(at),
@@ -643,6 +660,7 @@ impl People {
                     _ => {}
                 }
                 then(people, at, answer);
+                people.acting = before;
             });
         });
         true
@@ -706,6 +724,8 @@ impl Organization {
             own: Default::default(),
             chosen: Default::default(),
             agreed: Default::default(),
+            decided: Default::default(),
+            asked: Default::default(),
             was_in: None,
             unknown_rooms: HashMap::new(),
             other_rooms: HashSet::new(),

@@ -49,6 +49,11 @@ impl ApiClient {
 }
 
 impl OwnHost {
+    /// The same computer, and not only the one that is connected now.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.base == other.base && self.made_at == other.made_at
+    }
+
     /// The organizations it works for, and its agents there.
     pub async fn memberships(&self) -> Result<Vec<HostMembership>, HostRefusal> {
         Ok(parse_memberships(&self.ask(Method::GET, "/orgs", None).await?))

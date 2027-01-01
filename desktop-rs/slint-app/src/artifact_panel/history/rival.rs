@@ -17,10 +17,10 @@ use slint::{ComponentHandle, SharedString};
 use tokio::runtime::Handle;
 
 use super::compare::{Against, loading};
-use super::{Of, Place, ensure, wake, with};
+use super::{Of, Place, ensure, may_act, wake, with};
 use crate::people_view::names;
 use crate::platform::runtime;
-use crate::{App, AppWindow, ArtifactPanelBridge, control, updates_view};
+use crate::{App, AppWindow, ArtifactPanelBridge, updates_view};
 
 /// Which version others read, and where.
 #[derive(Clone, PartialEq)]
@@ -220,7 +220,7 @@ pub(super) fn against(app: &App, window: &AppWindow) -> Option<Against> {
 /// The person chose the one that stands.
 pub(super) fn decide(app: &App, window: &AppWindow, own: bool) {
     let Some(of) = with(|place| (!place.is_busy()).then(|| place.of.clone())).flatten() else { return };
-    if !control::by_a_person() || !ensure(app) {
+    if !may_act(app, window) || !ensure(app) {
         return;
     }
     let mine = (!own && of.is_text(app)).then(|| mine(app, window, &of));

@@ -45,6 +45,8 @@ pub struct OrgHttpClient {
     editor_etag: Option<String>,
     pub(crate) renewal: Option<Renewal>,
     pub(crate) watch: Watch,
+    /// The agent of the person's that this is for, and whether they asked it.
+    pub(crate) by_agent: Option<(String, bool)>,
 }
 
 /// Why a policy was not saved.
@@ -85,6 +87,7 @@ impl OrgHttpClient {
             editor_etag: None,
             renewal: None,
             watch: Watch::default(),
+            by_agent: None,
         }
     }
 

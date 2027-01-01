@@ -32,6 +32,7 @@ pub mod module_words;
 pub mod modules;
 pub mod org;
 pub mod org_governance;
+pub mod own_agents;
 pub mod own_choices;
 pub mod people;
 pub mod ports;

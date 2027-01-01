@@ -290,6 +290,7 @@ component WorkSection inherits VerticalLayout {
 }
 
 export component OrgOverviewTab inherits VerticalLayout {
+    property <bool> joins: !OrgBridge.signed-in || OrgBridge.join-form || OrgBridge.join-input != "";
     min-width: 0px;
     min-height: 0px;
     body := OrgBody {
@@ -324,7 +325,8 @@ export component OrgOverviewTab inherits VerticalLayout {
             // i18n: Organization overview, label of the groups the member administers (verb, he or she manages)
             if OrgBridge.user-admin-groups-label != "": OrgFact { label: @tr("Manages"); value: OrgBridge.user-admin-groups-label; }
         }
-        if OrgBridge.signed-in && OrgBridge.asks-about-calls: CallQuestion {
+        // One thing at a time: whoever comes with an invitation joins first.
+        if OrgBridge.signed-in && OrgBridge.asks-about-calls && !root.joins: CallQuestion {
             every: true;
             lost: OrgBridge.calls-answer-lost;
             place: "organization";
@@ -335,7 +337,7 @@ export component OrgOverviewTab inherits VerticalLayout {
             at: at;
             reached(top, span) => { body.reveal(top - body.top, span); }
         }
-        if !OrgBridge.signed-in || OrgBridge.join-form || OrgBridge.join-input != "": JoinForm {
+        if root.joins: JoinForm {
             cancellable: OrgBridge.signed-in;
             closed => { OrgBridge.join-form = false; }
         }

@@ -92,6 +92,12 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     for part in [makes(out), is_asked(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(), reads(out)] {
         steps.extend(part);
     }
+    steps.extend(go("Rachel", "", || Side::Agent.chat()));
+    steps.push(when("nothing of bob is left in the chat with an agent", |_, _| true, |_, window| {
+        let pane = window.get_panes().iter().find(|pane| pane.active).unwrap_or_default();
+        check(!pane.no_agent && !pane.can_call && !pane.backend.is_empty(), &format!("it is an agent's: {} {} {:?}", pane.no_agent, pane.can_call, pane.backend));
+        check(drawn(&format!("pane-call:{}", pane.id)).is_none(), "nobody calls it from there");
+    }));
     steps.extend(agents(out, 2));
     steps
 }

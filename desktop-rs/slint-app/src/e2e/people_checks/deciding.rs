@@ -1,0 +1,244 @@
+//! What the member lets their agents do for them, and what an agent that
+//! drives this window then does: exactly that, by its name, and nothing of it
+//! once the member has taken it back.
+
+use clarp_engine::people::Remote;
+use slint::ComponentHandle;
+
+use super::page::{focused, tab_to};
+use super::*;
+use crate::{AccountBridge, ComputersBridge, OrgBridge, PersonBridge};
+
+const READERS: &str = "All your agents can read this chat, also what was said before.";
+
+/// An agent on the member's computer asks for a command. `asked`: the member
+/// asked it for that.
+fn agent(asked: bool, command: &str, params: Value) -> Result<(), String> {
+    let remote = Remote { agent: Some("agent-alice".into()), asked };
+    crate::control::commanded_by(remote, || crate::control::registry::DesktopCommandRegistry::named(command, params))
+}
+
+fn to_bob(more: Value) -> Value {
+    let mut params = json!({"org_id": "org_alpha", "user_id": "usr_bob"});
+    params.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+    params
+}
+
+/// What the organization was asked to keep.
+fn kept() -> Vec<Value> {
+    with_method("alpha", "PATCH", "/v1/me/settings").into_iter().map(|entry| entry["body"].clone()).collect()
+}
+
+/// The lines under the first heading: what each says, and its answer.
+fn lines(window: &AppWindow) -> Vec<(String, String)> {
+    let section = window.global::<ComputersBridge>().get_computers().row_data(0).unwrap_or_default();
+    section.choices.iter().map(|choice| {
+        let answer = usize::try_from(choice.answer).ok().and_then(|at| choice.answers.row_data(at));
+        (choice.label.to_string(), answer.map_or_else(|| if choice.on { "on" } else { "off" }.to_owned(), |answer| answer.to_string()))
+    }).collect()
+}
+
+fn answer_to(window: &AppWindow, label: &str) -> String {
+    lines(window).into_iter().find(|(line, _)| line == label).map(|(_, answer)| answer).unwrap_or_default()
+}
+
+/// The member picks an answer: 0 is never, 1 when they ask, 2 always.
+fn picks(window: &AppWindow, label: &str, answer: i32) {
+    let at = lines(window).iter().position(|(line, _)| line == label).and_then(|at| i32::try_from(at).ok());
+    check(at.is_some(), &format!("{label} can be chosen"));
+    window.global::<ComputersBridge>().invoke_answer(0, at.unwrap_or(-1), answer);
+}
+
+fn at(control: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
+    move |_, row| drawn(control).is_some_and(|it| {
+        row.0 <= it.0 + 1.0 && row.0 + row.2 >= it.0 + it.2 - 1.0 && row.1 <= it.1 + 1.0 && row.1 + row.3 >= it.1 + it.3 - 1.0 && row.3 < 3.0 * it.3
+    })
+}
+
+/// What was sent to bob, and by whom it says it was written.
+fn sent() -> Vec<(String, Value)> {
+    posted("alpha", "/v1/rooms/room_alice_bob/messages").iter().map(|entry| (entry["body"]["body"].as_str().unwrap_or_default().to_owned(), entry["body"]["written_by_agent"].clone())).collect()
+}
+
+fn says_who_reads(window: &AppWindow) -> bool {
+    rows(window).iter().any(|row| row.author == "system" && words(row) == READERS)
+}
+
+fn told(app: &App, window: &AppWindow) -> Value {
+    crate::control::state(app, window)["ui"].clone()
+}
+
+pub(super) fn walk(out: &str) -> Vec<Stage> {
+    let mut steps = vec![everybody(|_, _| {
+        org_does("alpha", "own", json!({}));
+    })];
+    steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
+    for part in [theirs(), closed(), opens(out), writes(out), reaches(), ends(), devices(out)] {
+        steps.extend(part);
+    }
+    steps
+}
+
+/// bob lets their agents read and write too.
+fn theirs() -> Vec<Stage> {
+    vec![
+        when("bob's agents begin to read and to write", |_, _| report().composer_focused, |_, _| {
+            org_does("alpha", "agents_read", json!({"user": "bob", "on": true}));
+            org_does("alpha", "say", json!({"from": "bob", "written_by": "agent-bob", "body": "bob is away today"}));
+        }),
+        when("the chat says so", |_, window| {
+            let reads = rows(window).iter().any(|row| row.author == "system" && words(row) == "All of bob’s agents can read this chat, also what was said before.");
+            reads && saying(window, "bob is away today").is_some()
+        }, |_, window| {
+            let row = saying(window, "bob is away today").unwrap_or_default();
+            check(row.author == "assistant" && row.speaker == "“agent-bob” wrote this in bob’s name", &format!("nobody takes it for bob's own: {:?}", row.speaker));
+        }),
+    ]
+}
+
+/// Before anybody has chosen anything.
+fn closed() -> Vec<Stage> {
+    vec![
+        when("the page is opened", |_, _| report().composer_focused, |app, window| {
+            let told = told(app, window);
+            check(told["active_person"].is_null() && told["composer_text"] == "", &format!("the computer hears nothing of bob: {}", told["active_person"]));
+            let done = agent(true, "org.dm.send", to_bob(json!({"text": "On my way"})));
+            check(done.is_ok() && sent().is_empty() && view().draft == "On my way", &format!("what an agent writes waits for the member: {done:?} {:?}", view().draft));
+            let chat = crate::control::composer_chat(app).expect("the chat with bob");
+            app.engine.borrow_mut().set_draft(&chat, "");
+            app.replace_draft(&chat, "", None);
+            ctrl("7");
+        }),
+        when("its overview is chosen", |_, window| window.get_surface() == "organization" && window.global::<OrgBridge>().get_signed_in() && !window.global::<OrgBridge>().get_busy(), |_, window| {
+            window.global::<OrgBridge>().invoke_select_tab("connect".into());
+        }),
+    ]
+}
+
+/// The member lets their agents do something.
+fn opens(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    vec![
+        when("the page says what agents may do", |_, window| lines(window).len() == 6, |_, window| {
+            let wanted = [
+                ("Read all your chats", "off"), ("Send messages for you", "Never"), ("Let agents into your chats", "When you ask"),
+                ("Share from your chats", "When you ask"), ("Call people for you", "When you ask"), ("Use this app for you", "Never"),
+            ];
+            let lines = lines(window);
+            check(lines.iter().map(|(label, answer)| (label.as_str(), answer.as_str())).eq(wanted), &format!("everything begins closed: {lines:?}"));
+            let done = agent(true, "ui.computers.answer", json!({"arg0": 0, "arg1": 1, "arg2": 2}));
+            check(done.is_err() && kept().is_empty(), &format!("an agent opens nothing for itself: {done:?}"));
+        }),
+        when("Tab goes to the first of them", tab_to(at("org-choice:0:0")), |_, _| press(Key::Space)),
+        when("Space lets them read", |_, window| answer_to(window, "Read all your chats") == "on" && !kept().is_empty(), |_, window| {
+            check(kept() == [json!({"agents_read_chats": "all"})], &format!("the organization keeps it: {:?}", kept()));
+            check(at("org-choice:0:0")(window, focused(window)), "the keyboard stays");
+        }),
+        when("Tab goes to the next", tab_to(at("org-answer:0:1")), move |_, window| {
+            shot(&out, "agents-may");
+            picks(window, "Send messages for you", 2);
+        }),
+        when("they may write by themselves", |_, window| answer_to(window, "Send messages for you") == "Always" && kept().len() == 2, |_, _| {
+            check(kept().last() == Some(&json!({"agents_may": {"write": "always"}})), &format!("{:?}", kept().last()));
+            ctrl("1");
+        }),
+    ]
+}
+
+/// An agent writes to bob in the member's name.
+fn writes(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    vec![
+        when("the chat with bob says who reads along", |_, window| window.get_surface() == "chats" && report().composer_focused && says_who_reads(window), |_, _| {
+            let done = commanded("org.dm.send", to_bob(json!({"text": "Who is this?"})));
+            check(done.is_ok() && sent().is_empty() && view().draft == "Who is this?", &format!("nobody writes without a name: {done:?}"));
+            let done = agent(false, "org.dm.send", to_bob(json!({"text": "On my way"})));
+            check(done.is_ok(), &format!("an agent does: {done:?}"));
+        }),
+        when("it is sent", |_, window| mine(window, "On my way").is_some_and(|row| !row.pending), move |_, window| {
+            check(sent() == [("On my way".to_owned(), json!("agent-alice"))], &format!("with the agent's name: {:?}", sent()));
+            check(view().draft == "Who is this?", "what the member was writing stays");
+            let row = mine(window, "On my way").unwrap_or_default();
+            check(row.speaker == "“agent-alice” wrote this in your name", &format!("it says so: {:?}", row.speaker));
+            shot(&out, "agent-wrote");
+            let done = agent(false, "org.call.start", to_bob(json!({})));
+            check(done.is_err() && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
+            ctrl("i");
+        }),
+        when("bob's profile says who reads the chat", |_, window| window.get_overlay() == "person", |_, window| {
+            let told = window.global::<PersonBridge>().get_readers();
+            check(told.contains("all your agents and bob’s"), &format!("{told:?}"));
+            press(Key::Escape);
+        }),
+        when("the profile is closed", |_, window| window.get_overlay().is_empty(), |_, _| ctrl("7")),
+    ]
+}
+
+/// An agent uses the app as the member does.
+fn reaches() -> Vec<Stage> {
+    vec![
+        when("the page is there again", |_, window| window.get_surface() == "organization" && lines(window).len() == 6, |_, window| picks(window, "Use this app for you", 1)),
+        when("an agent that was asked may use the app", |_, window| answer_to(window, "Use this app for you") == "When you ask" && kept().len() == 3, |app, window| {
+            let done = agent(false, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
+            check(done.is_err() && kept().len() == 3, &format!("and not by itself: {done:?}"));
+            let done = agent(true, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
+            check(done.is_ok(), &format!("it presses what the member can: {done:?}"));
+            check(told(app, window)["active_person"].is_null(), "no other agent is told of bob");
+        }),
+        when("it has changed this very page", |_, window| answer_to(window, "Read all your chats") == "off" && kept().len() == 4, |_, window| picks(window, "Use this app for you", 2)),
+        when("now every agent may", |_, window| answer_to(window, "Use this app for you") == "Always" && kept().len() == 5, |_, _| ctrl("1")),
+        when("nobody reads along any more", |_, window| window.get_surface() == "chats" && report().composer_focused && !says_who_reads(window), |app, window| {
+            let told = told(app, window);
+            check(told["active_person"]["user_id"] == "usr_bob" && told["composer_text"] == "Who is this?", &format!("with whom, and what is written: {} {}", told["active_person"], told["composer_text"]));
+            ctrl("7");
+        }),
+    ]
+}
+
+/// This computer does not act for the member any more.
+fn ends() -> Vec<Stage> {
+    let computer = |window: &AppWindow| {
+        let sections = window.global::<ComputersBridge>().get_computers();
+        sections.row_data(1).and_then(|section| section.choices.row_data(0)).unwrap_or_default()
+    };
+    vec![
+        when("its own computer is listed", move |_, window| computer(window).label == "Let its agents act for you" && computer(window).on, |_, window| {
+            window.global::<ComputersBridge>().invoke_choose(1, 0, false);
+        }),
+        when("it acts no more", move |_, window| !computer(window).on && !with_method("alpha", "PATCH", "/v1/me/hosts/hst_alice").is_empty(), |app, window| {
+            check(told(app, window)["active_person"].is_null(), "and is told of nobody");
+            let done = agent(true, "org.dm.send", to_bob(json!({"text": "Still me"})));
+            check(done.is_ok() && sent().len() == 1, &format!("what it writes waits for the member again: {done:?}"));
+            // On their phone.
+            org_does("alpha", "own", json!({"agents_read_chats": "all"}));
+        }),
+        when("the page follows another device of the member", |_, window| {
+            let now = ["Read all your chats", "Send messages for you", "Use this app for you"].map(|line| answer_to(window, line));
+            now == ["on", "Never", "Never"]
+        }, |_, _| {}),
+    ]
+}
+
+/// Whether a new device reads everything is chosen on the member's own page.
+fn devices(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    vec![
+        when("the words wait below the member's own", |_, _| view().draft.contains("Still me"), |_, _| {
+            check(view().draft.starts_with("Who is this?"), &format!("{:?}", view().draft));
+            check(commanded("org.account.open", json!({})).is_ok(), "the member's page opens");
+        }),
+        when("it offers the choice", |_, window| window.get_overlay() == "account" && window.global::<AccountBridge>().get_devices_offered() && drawn("account-devices-open").is_some(), move |_, window| {
+            check(!window.global::<AccountBridge>().get_devices_open(), "new devices ask first");
+            shot(&out, "account-new-devices");
+            let done = commanded("ui.account.open_devices", json!({"arg0": true}));
+            check(done.is_err() && kept().len() == 5, &format!("no agent opens it: {done:?}"));
+        }),
+        when("Tab goes to it", tab_to(at("account-devices-open")), |_, _| press(Key::Space)),
+        when("Space opens it", |_, window| window.global::<AccountBridge>().get_devices_open() && kept().len() == 6, |_, window| {
+            check(kept().last() == Some(&json!({"new_devices": "open"})), &format!("{:?}", kept().last()));
+            check(window.global::<AccountBridge>().get_devices_problem().is_empty(), "nothing went wrong");
+            press(Key::Escape);
+        }),
+        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+    ]
+}

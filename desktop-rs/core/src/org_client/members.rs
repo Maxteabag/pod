@@ -12,11 +12,12 @@ use crate::json::{Object, array, boolean, integer, object, string};
 use super::failure::{bio_rule, name_rule};
 use super::http::encode_segment;
 use super::parse::{opt_string, string_vec};
-use super::{OrgApiBuilder, OrgApiRequest, OrgPeerCard};
+use super::{OrgApiBuilder, OrgApiRequest, OrgPeerCard, OwnSettings, parse_own_settings};
 
-/// Characters a name and a bio can have.
+/// Characters a name can have.
 pub const NAME_LIMIT: usize = 80;
-pub const BIO_LIMIT: usize = 280;
+/// Characters a bio can have where the organization does not say it.
+const BIO_LIMIT: usize = 280;
 
 /// What a server can do beyond rooms and artifacts, as it says itself.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +29,15 @@ pub struct OrgAbilities {
     pub artifact_refs: bool,
     /// The largest file it takes, where it says so.
     pub media_bytes: Option<u64>,
+    /// How many characters somebody can say about themselves, where it says
+    /// so.
+    pub bio_chars: Option<usize>,
+}
+
+impl OrgAbilities {
+    pub fn bio_limit(&self) -> usize {
+        self.bio_chars.unwrap_or(BIO_LIMIT)
+    }
 }
 
 impl OrgPeerCard {
@@ -40,6 +50,7 @@ impl OrgPeerCard {
             transcripts: can("call_transcripts"),
             artifact_refs: can("artifact_refs"),
             media_bytes: self.media_bytes,
+            bio_chars: self.bio_chars.and_then(|most| usize::try_from(most).ok()),
         }
     }
 }
@@ -86,6 +97,8 @@ impl fmt::Debug for OrgMember {
 pub struct OrgProfile {
     pub member: OrgMember,
     pub email: String,
+    /// None where the organization does not know them.
+    pub settings: Option<OwnSettings>,
 }
 
 impl fmt::Debug for OrgProfile {
@@ -193,11 +206,12 @@ pub fn check_name(text: &str) -> Result<String, String> {
     if fits { Ok(name.to_owned()) } else { Err(name_rule()) }
 }
 
-/// The bio as it will be saved. It can have lines, and be empty.
-pub fn check_bio(text: &str) -> Result<String, String> {
+/// The bio as it will be saved. It can have lines, and be empty. `most`: how
+/// many characters the organization takes.
+pub fn check_bio(text: &str, most: usize) -> Result<String, String> {
     let bio = text.trim().replace("\r\n", "\n");
     let odd = |c: char| hidden(c) && !matches!(c, '\n' | '\t');
-    if bio.chars().count() <= BIO_LIMIT && !bio.chars().any(odd) { Ok(bio) } else { Err(bio_rule()) }
+    if bio.chars().count() <= most && !bio.chars().any(odd) { Ok(bio) } else { Err(bio_rule(most)) }
 }
 
 // ---- answers
@@ -240,7 +254,7 @@ pub fn parse_member(obj: &Object) -> Option<OrgMember> {
 }
 
 pub fn parse_profile(obj: &Object) -> Option<OrgProfile> {
-    Some(OrgProfile { member: parse_member(obj)?, email: string(obj, "email") })
+    Some(OrgProfile { member: parse_member(obj)?, email: string(obj, "email"), settings: parse_own_settings(obj) })
 }
 
 pub fn parse_members(obj: &Object) -> OrgMemberPage {

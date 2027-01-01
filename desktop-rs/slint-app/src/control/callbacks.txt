@@ -177,6 +177,7 @@ ChatMenu opened void string
 ChatMenu pick void string,string
 ChatMenu search_in_chat void -
 ChatMenu switch_history void string,string
+ComputersBridge answer void int,int,int
 ComputersBridge choose void int,int,bool
 ConnectionBridge add_managed_host void string
 ConnectionBridge connect_host void string,string
@@ -591,6 +592,7 @@ AccountBridge sign_in void string
 AccountBridge ask_leave void string
 AccountBridge leave void string
 AccountBridge join void -
+AccountBridge open_devices void bool
 AccountBridge set_transcribe void int
 ShareBridge open void string
 ShareBridge follow void string

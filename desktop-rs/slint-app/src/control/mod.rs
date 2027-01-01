@@ -12,8 +12,11 @@ mod settings;
 mod voice;
 
 use crate::{App, AppWindow};
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::{Act, OrgKey};
 use clarp_core::panes::Content;
 use clarp_engine::Engine;
+use clarp_engine::people::Remote;
 use clarp_net::control::Channel;
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
@@ -24,15 +27,16 @@ use std::{
 };
 
 thread_local! {
-    /// What runs now was asked for by an agent or another device.
-    static COMMANDED: Cell<bool> = const { Cell::new(false) };
-    /// It asked for something that only the person may do.
+    /// Who asked for what runs now, where that is not the person at this
+    /// window but a computer of theirs, or an agent on it.
+    static REMOTE: RefCell<Option<Remote>> = const { RefCell::new(None) };
+    /// It asked for something that it may not do.
     static REFUSED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The chat that is written in: the one in the active pane, or beside the
 /// artifact panel while the reader is there.
-pub(crate) fn composer_chat(app: &App) -> Option<clarp_core::chat_key::ChatKey> {
+pub(crate) fn composer_chat(app: &App) -> Option<ChatKey> {
     composer::chat(app)
 }
 
@@ -40,16 +44,48 @@ pub(crate) fn composer_chat(app: &App) -> Option<clarp_core::chat_key::ChatKey> 
 /// is a command too, so without this an agent could speak as its owner. Asked
 /// only for what the person alone may do: whoever else asks for that is told.
 pub(crate) fn by_a_person() -> bool {
-    // A check drives a call through its commands, in the place of a person.
-    #[cfg(feature = "e2e")]
-    if std::env::var_os("CLARP_CHECK_COMMANDS_SPEAK").is_some() {
-        return true;
-    }
-    let person = !COMMANDED.get();
+    let person = speaks_as_a_person() || REMOTE.with_borrow(Option::is_none);
     if !person {
         REFUSED.set(true);
     }
     person
+}
+
+/// A check drives a call through its commands, in the place of a person.
+fn speaks_as_a_person() -> bool {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CLARP_CHECK_COMMANDS_SPEAK").is_some() {
+        return true;
+    }
+    false
+}
+
+/// Whether what runs now may do this for the person in `org`. They may, and
+/// so may an agent that they let do it. Whoever else asks for that is told.
+pub(crate) fn may(app: &App, org: &OrgKey, act: Act) -> bool {
+    let may = lets(app, org, act);
+    if !may {
+        REFUSED.set(true);
+    }
+    may
+}
+
+/// The same for the chat with a teammate.
+pub(crate) fn may_in(app: &App, chat: &ChatKey, act: Act) -> bool {
+    match chat {
+        ChatKey::Teammate { org, .. } => may(app, org, act),
+        ChatKey::Agent(_) => true,
+    }
+}
+
+/// The same, where there is another way for whoever may not.
+pub(crate) fn lets(app: &App, org: &OrgKey, act: Act) -> bool {
+    speaks_as_a_person() || REMOTE.with_borrow(|remote| remote.as_ref().is_none_or(|remote| app.people.borrow().lets(org, act, remote)))
+}
+
+/// Somebody drives this window for the person.
+pub(crate) fn is_remote() -> bool {
+    REMOTE.with_borrow(Option::is_some)
 }
 
 /// A call with an agent goes on, or with Oracle.
@@ -62,18 +98,41 @@ pub(crate) fn leave_agents() {
     voice::leave();
 }
 
-/// Runs what an agent or another device asked for.
+/// Runs what an agent or another device asked for, which does not say who it
+/// is.
+#[cfg(any(test, feature = "e2e"))]
 pub(crate) fn commanded<R>(run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
-    struct Before(bool);
+    commanded_by(Remote::default(), run)
+}
+
+/// Runs what `remote` asked for.
+pub(crate) fn commanded_by<R>(remote: Remote, run: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+    fn acts(remote: Option<Remote>) -> Option<Remote> {
+        // What an organization is asked meanwhile is asked by the same one.
+        if let Some(app) = crate::app()
+            && let Ok(mut people) = app.people.try_borrow_mut()
+        {
+            people.acts_for(remote.clone());
+        }
+        REMOTE.replace(remote)
+    }
+    struct Before(Option<Remote>);
     impl Drop for Before {
         fn drop(&mut self) {
-            COMMANDED.set(self.0);
+            acts(self.0.take());
         }
     }
-    let _before = Before(COMMANDED.replace(true));
+    let _before = Before(acts(Some(remote)));
     REFUSED.set(false);
     let done = run();
     if REFUSED.take() { Err("only the person at this computer can do that".into()) } else { done }
+}
+
+/// Who a command is from, as far as the computer says it: which agent, and
+/// whether the person asked it for that in their own chat with it.
+fn sender(command: &Value) -> Remote {
+    let agent = command["by_agent"].as_str().filter(|agent| !agent.is_empty());
+    Remote { agent: agent.map(str::to_owned), asked: agent.is_some() && command["turn"] == "owner" }
 }
 
 fn now() -> i64 {
@@ -135,10 +194,14 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         }
     };
     let playback = crate::playback::audio::snapshot(app, w);
-    let ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_item":item,
+    let mut ui = json!({"audio_playback":playback,"route":routes::current(&engine,w),"active_chat":engine.selected_session().as_str(),"active_item":item,
         "active_sheet":sheet,"dialog":overlay.as_str(),"popover":popover,"composer_text":composer::told(app),"search_query":search.as_str(),
         "theme_studio_open":sheet=="theme-studio","sidebar_open":w.get_sidebar_visible(),"artifacts_panel_open":panel,
         "visible_tabs":actions,"window_focus":crate::platform::desktop::window_focused(),"call":voice::state()});
+    // This is for every agent on that computer.
+    if let (Some(told), Some(ui)) = (person_on_screen(app, &Remote::default()), ui.as_object_mut()) {
+        ui.extend(told);
+    }
     let active = hosts.iter().find(|h| h["active"] == true).map(|h| &h["id"]);
     let (organizations, organization_page) = crate::org_view::commands::describe(&engine, &app.people.borrow(), w);
     json!({"device_id":device,"name":std::env::var("HOSTNAME").or_else(|_|std::env::var("COMPUTERNAME")).unwrap_or_else(|_|"Pod Desktop".into()),
@@ -148,6 +211,15 @@ fn snapshot(app: &App, w: &AppWindow, device: &str) -> Value {
         "panes":panes(&engine),"hosts":hosts,"settings":settings::read(app,w),
         "organizations":organizations,"organization_page":organization_page,
         "ui":ui,"supported_actions":registry::legacy_ids()})
+}
+
+/// The chat with a teammate that is open and what is written in it, for who
+/// may use this app for the person. Nobody else hears of it.
+fn person_on_screen(app: &App, remote: &Remote) -> Option<serde_json::Map<String, Value>> {
+    let chat = app.active_teammate()?;
+    let person = app.people.borrow().person_for(&chat, remote)?;
+    let written = app.engine.borrow().draft(&chat);
+    json!({"active_person": person, "composer_text": written}).as_object().cloned()
 }
 
 /// The panes as the Host is told of them. Of a teammate's it hears that one
@@ -421,10 +493,19 @@ impl Batch {
             crate::pump_now(app);
             let mut updated = snapshot(app, w, &self.device);
             attach_catalog(&mut updated, composer::chat(app).is_some());
+            let told = DesktopCommandRegistry::outcome(app, &command).filter(|_| error.is_null());
             let result = if command["action"] == "audio.status" && error.is_null() {
                 updated["ui"]["audio_playback"].clone()
             } else {
-                json!({})
+                let mut told = told.unwrap_or_else(|| json!({}));
+                // An agent that was asked for something may see what it does
+                // there. That goes to this agent, and to no other.
+                if updated["ui"]["active_person"].is_null()
+                    && let Some(seen) = person_on_screen(app, &sender(&command))
+                {
+                    told["ui"] = Value::Object(seen);
+                }
+                told
             };
             let receipt = json!({"device_id":self.device,"status":if error.is_null(){"applied"}else{"failed"},"result":result,"error":error,"state":updated});
             let tx = self.net.clone();
@@ -521,7 +602,20 @@ async fn legacy(
 
 #[cfg(test)]
 mod tests {
-    use super::{ATTENDED, Cell, UNATTENDED, by_a_person, commanded, pace};
+    use super::{ATTENDED, Cell, Remote, UNATTENDED, by_a_person, commanded, pace, sender};
+    use serde_json::json;
+
+    #[test]
+    fn a_command_says_who_it_is_from_as_far_as_its_computer_knows() {
+        let agent = |asked| Remote { agent: Some("agent-alice".into()), asked };
+        assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": "owner"})), agent(true));
+        assert_eq!(sender(&json!({"by_agent": "agent-alice", "turn": "other"})), agent(false));
+        assert_eq!(sender(&json!({"by_agent": "agent-alice"})), agent(false));
+        // That the person asked for it is said of an agent, or of nobody.
+        for older in [json!({}), json!({"turn": "owner"}), json!({"by_agent": "", "turn": "owner"})] {
+            assert_eq!(sender(&older), Remote::default(), "{older}");
+        }
+    }
 
     #[test]
     fn whoever_asks_for_what_only_the_person_may_do_is_told() {

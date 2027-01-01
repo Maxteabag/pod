@@ -2,6 +2,7 @@
 
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{Call, CallId, CallPage, OrgFailure, OrgKey, RoomId};
+use serde_json::Value;
 
 use super::super::reading::Once;
 use super::super::{People, PeopleChange};
@@ -21,7 +22,21 @@ pub(in crate::people) struct Lines {
     asking: Once,
 }
 
+/// So many calls of a chat are kept for when the organization is away.
+const KEPT: usize = 200;
+
 impl Lines {
+    pub(in crate::people) fn saved(&self) -> Value {
+        let skip = self.calls.len().saturating_sub(KEPT);
+        Value::Array(self.calls.iter().skip(skip).filter_map(Call::saved).collect())
+    }
+
+    /// What was kept. The organization may know more of it, and may have said
+    /// so already.
+    pub(in crate::people) fn restore(&mut self, saved: &Value) {
+        self.take(saved.as_array().into_iter().flatten().filter_map(Call::restore).collect());
+    }
+
     /// The newest ones were read since the app began.
     pub(super) fn is_read(&self) -> bool {
         self.read
@@ -91,6 +106,7 @@ impl People {
             }
             open.calls.read = true;
             if open.calls.take(page.calls) {
+                org.unsaved.talks.insert(user.clone());
                 self.tell(PeopleChange::Conversation(chat));
             }
         }

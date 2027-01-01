@@ -23,6 +23,15 @@ pub struct OwnChoices {
     /// A change is on its way there.
     busy: bool,
     computer: OwnComputer,
+    /// Empty where it does not say.
+    host_id: String,
+}
+
+impl OwnChoices {
+    /// What the organization calls this computer, where it is known.
+    pub fn host_id(&self) -> Option<&str> {
+        Some(self.host_id.as_str()).filter(|id| !id.is_empty())
+    }
 }
 
 /// What the person's computers said of one organization.
@@ -46,14 +55,15 @@ impl People {
             self.runtime.spawn(async move {
                 let Ok(said) = host.memberships().await else { return };
                 // Whoever it belongs to there decides for it.
-                let its_own = said.iter().any(|row| row.org == org && row.user.as_ref() == Some(&me));
-                let choices = if its_own { host.choices(&org).await } else { Ok(Choices::default()) };
-                back.send(move |people, at| people.take_choices(at, asked, computer, choices));
+                let its_own = said.into_iter().find(|row| row.org == org && row.user.as_ref() == Some(&me));
+                let choices = if its_own.is_some() { host.choices(&org).await } else { Ok(Choices::default()) };
+                let host_id = its_own.map(|row| row.host_id).unwrap_or_default();
+                back.send(move |people, at| people.take_choices(at, asked, computer, host_id, choices));
             });
         }
     }
 
-    fn take_choices(&mut self, at: usize, asked: u64, computer: OwnComputer, answer: Result<Choices, OrgFailure>) {
+    fn take_choices(&mut self, at: usize, asked: u64, computer: OwnComputer, host_id: String, answer: Result<Choices, OrgFailure>) {
         let chosen = &mut self.orgs[at].chosen;
         if chosen.asked != asked {
             return;
@@ -64,7 +74,7 @@ impl People {
             // A change that is on its way answers for all of them.
             (Ok(_), Some(known)) if chosen.said[known].busy => return,
             (Ok(choices), known) if choices != Choices::default() => {
-                let now = OwnChoices { id, name: computer.name.clone(), choices, problem: None, busy: false, computer };
+                let now = OwnChoices { id, name: computer.name.clone(), choices, problem: None, busy: false, computer, host_id };
                 match known {
                     Some(known) => chosen.said[known] = now,
                     None => chosen.said.push(now),

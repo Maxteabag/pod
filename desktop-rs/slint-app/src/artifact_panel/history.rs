@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use clarp_core::org_client::Act;
 use clarp_core::tr;
 use clarp_core::versions::{Version, VersionPage};
 use clarp_engine::Unsaved;
@@ -684,12 +685,21 @@ fn answered(app: &App, window: &AppWindow, wanted: fn(&Choice) -> bool) -> bool 
     at.is_some()
 }
 
+/// The history says that the person did it. So they do it themselves, or an
+/// agent that uses this app for them where an organization keeps the artifact.
+fn may_act(app: &App, window: &AppWindow) -> bool {
+    match things::keeper_of_panel(window) {
+        Some(org) => control::may(app, &org, Act::Decide),
+        None => control::by_a_person(),
+    }
+}
+
 /// Makes version `number` the one that counts. Nothing is lost, so nobody is
 /// asked whether they are sure.
 fn restore(app: &App, window: &AppWindow, number: u64) {
     let Some(of) = with(|place| place.of.clone()) else { return };
     let ready = with(|place| !place.is_busy() && place.history.current() > 0);
-    if ready != Some(true) || !of.may_change(app) || keeps_a_draft(window) || !control::by_a_person() || !ensure(app) {
+    if ready != Some(true) || !of.may_change(app) || keeps_a_draft(window) || !may_act(app, window) || !ensure(app) {
         return;
     }
     with(|place| {

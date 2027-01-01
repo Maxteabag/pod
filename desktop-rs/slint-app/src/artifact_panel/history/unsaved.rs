@@ -12,8 +12,8 @@ use clarp_presenter::history as words;
 use clarp_presenter::history::reading::Reading;
 use slint::{ComponentHandle, SharedString};
 
-use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, is_elsewhere, rival, show, show_save_toast, viewer, with};
-use crate::{App, AppWindow, ArtifactPanelBridge, control, updates_view};
+use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, is_elsewhere, may_act, rival, show, show_save_toast, viewer, with};
+use crate::{App, AppWindow, ArtifactPanelBridge, updates_view};
 
 thread_local! {
     /// What was still being saved or brought back when the person went on to
@@ -73,7 +73,7 @@ fn keep(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let from = with(|place| place.base.unwrap_or(place.mounted)).filter(|from| *from > 0);
     let Some(from) = from.filter(|_| canvas::can_save(&bridge) && !is_busy()) else { return };
-    if !control::by_a_person() || !ensure(app) {
+    if !may_act(app, window) || !ensure(app) {
         return;
     }
     let edit = ArtifactEdit { content: Some(bridge.get_edit_text().into()), ..ArtifactEdit::on(from) };

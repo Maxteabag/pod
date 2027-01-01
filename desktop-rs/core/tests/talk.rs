@@ -20,6 +20,7 @@ fn said(seq: i64, from: &str, body: &str) -> DirectMessage {
         from: user(from),
         from_name: from.into(),
         agent: None,
+        written_by: None,
         body: body.into(),
         reply_to: None,
         artifacts: Vec::new(),
@@ -88,6 +89,17 @@ fn an_agent_is_marked_as_somebodys_and_never_as_a_person() {
         ("assistant", "alice’s agent “agent-alice”"),
     ], "one's own agent is not oneself");
     assert!(talk.several_speakers());
+}
+
+/// They stay that person's words, and nobody takes them for written by hand.
+#[test]
+fn what_an_agent_wrote_in_a_persons_name_says_so() {
+    let mut talk = talk();
+    let written = |seq, from: &str, agent: &str| DirectMessage { written_by: Some(agent.into()), ..said(seq, from, "On my way") };
+    talk.take(DirectFrom::Newest, page([written(1, "bob", "agent-bob"), written(2, "alice", "agent-alice")], false));
+    let names: Vec<_> = talk.conversation().rows().iter().map(|m| (m.role.as_str(), m.sender_name.as_str())).collect();
+    assert_eq!(names, [("assistant", "“agent-bob” wrote this in bob’s name"), ("user", "“agent-alice” wrote this in your name")]);
+    assert!(talk.several_speakers(), "so each row says who wrote it");
 }
 
 #[test]

@@ -97,15 +97,6 @@ component PersonActions inherits HorizontalLayout {
 // portrait in the place of the pictures.
 export component PersonStage inherits Pane {
     property <StagePerson> them: StageBridge.people[0];
-    property <int> wanted: StageBridge.wants-keyboard;
-    changed wanted => { keys.focus(); }
-    init => { keys.focus(); }
-    // Tab goes on from here to the buttons, and no letter does anything.
-    keys := FocusScope {
-        width: 0px;
-        height: 0px;
-        key-pressed(event) => { reject }
-    }
     VerticalLayout {
         padding: Grid.u9;
         spacing: Grid.u5;

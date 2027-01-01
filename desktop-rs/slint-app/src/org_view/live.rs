@@ -100,7 +100,7 @@ impl Line {
                         format!("room:{}", notice.room_id)
                     }
                     // A person's chat counts what is new in it by itself.
-                    OrgEvent::Room(_) | OrgEvent::Member(_) | OrgEvent::Direct(_) | OrgEvent::Call(_) => return None,
+                    OrgEvent::Room(_) | OrgEvent::Member(_) | OrgEvent::Direct(_) | OrgEvent::Call(_) | OrgEvent::Own(_) => return None,
                 };
                 self.unseen.insert(what).then_some(Told::Elsewhere)
             }

@@ -5,9 +5,9 @@
 
 use slint::ComponentHandle;
 
-use super::things::{all, is_open, made, panel, sent_form, still, title_of};
+use super::things::{all, is_open, made, panel, sent_form, size, still, title_of};
 use super::*;
-use crate::ArtifactPanelBridge;
+use crate::{ArtifactPanelBridge, NativeBridge};
 
 thread_local! {
     /// What the side panel showed of the first version, and of the second.
@@ -17,8 +17,11 @@ thread_local! {
 pub(super) fn walk(out: &str) -> Vec<Stage> {
     let mut steps = vec![everybody(|_, _| {
         check(control("/__control/artifact-history", &json!({"on": true})).is_ok(), "the computer keeps what artifacts were");
+        let forms = control("/__control/render-spec-clients", &json!({"minimums": {"ios": 74, "desktop": 1}}));
+        check(forms.is_ok(), "and it has this app draw forms");
     })];
     for side in Side::BOTH {
+        let all: fn() -> Vec<Value> = if side == Side::Agent { own } else { all };
         steps.extend(made(side, all));
         steps.push(when(format!("{side:?}: Ctrl+Alt+A lists what the chat has"), |_, _| report().composer_focused, |_, _| ctrl_alt("a")));
         for (at, thing) in all().into_iter().enumerate() {
@@ -30,6 +33,46 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     steps
 }
 
+/// One of each kind, and the two that only the person's own computer has as
+/// what they are: an organization is sent neither forms nor layouts.
+fn own() -> Vec<Value> {
+    let mut all = all();
+    all.push(json!({"type": "render_spec", "title": "Boat tomorrow", "summary": "Which one goes out.", "reference_id": "", "source_trace_id": "",
+        "render_payload": form("boat-1", "Which boat tomorrow?", &["Red", "Blue"])}));
+    all.push(layout(1, 4));
+    all
+}
+
+/// What a form holds.
+fn form(version: &str, asks: &str, boats: &[&str]) -> Value {
+    let named: Vec<String> = boats.iter().map(|boat| boat.to_lowercase()).collect();
+    let options: Vec<_> = boats.iter().zip(&named).map(|(label, value)| json!({"value": value, "label": label})).collect();
+    json!({
+        "version": version, "catalog": "clarp.form", "catalog_version": 1,
+        "spec": {"root": "root", "state": {"twice": true}, "elements": {
+            "root": {"type": "stack", "props": {}, "children": ["asks", "boat", "why", "twice"]},
+            "asks": {"type": "heading", "props": {"text": asks, "level": 1}},
+            "boat": {"type": "choice", "props": {"label": "Boat", "value": {"$bindState": "/boat"}, "options": options}},
+            "why": {"type": "text_field", "props": {"label": "Why", "placeholder": "In a few words", "multiline": true, "value": {"$bindState": "/why"}}},
+            "twice": {"type": "toggle", "props": {"label": "Count twice", "value": {"$bindState": "/twice"}}}}},
+        "submit": {"intent": "boat", "label": "Send"},
+        "answer_schema": {"type": "object", "required": ["boat"], "properties": {
+            "boat": {"type": "string", "enum": named}, "why": {"type": "string", "maxLength": 200}, "twice": {"type": "boolean"}}},
+    })
+}
+
+/// A layout, as a computer lists it: what it holds is at the top as well.
+fn layout(revision: u64, boats: u64) -> Value {
+    let held = json!({
+        "schema": "pod_ui_v1", "revision": revision, "has_command": false, "has_action_command": false,
+        "desktop_layout": {"header": {"title": "The north shore now", "subtitle": "From the jetty"}, "blocks": [
+            {"type": "stats", "columns": 2, "items": [{"label": "Boats", "value": boats}, {"label": "Seals", "value": 11}]}]},
+    });
+    let mut row = held.clone();
+    (row["type"], row["title"], row["payload"]) = (json!("native_ui"), json!("Watch post"), held);
+    row
+}
+
 /// The other end makes a newer version of it, which is then `thing`. `at` is
 /// its place among what was made in this chat.
 pub(super) fn publish(side: Side, at: usize, thing: &Value, agent: bool) {
@@ -39,7 +82,9 @@ pub(super) fn publish(side: Side, at: usize, thing: &Value, agent: bool) {
             for name in ["type", "title", "summary", "version_label"] {
                 fields.remove(name);
             }
-            let set = json!({"title": thing["title"], "summary": thing["summary"].as_str().unwrap_or_default(), "version_label": thing["version_label"], "payload": fields});
+            // What a form or a layout holds is kept as it is.
+            let held = fields.remove("render_payload").or_else(|| fields.remove("payload")).unwrap_or_else(|| fields.clone().into());
+            let set = json!({"title": thing["title"], "summary": thing["summary"].as_str().unwrap_or_default(), "version_label": thing["version_label"], "payload": held});
             let done = control("/__control/artifact-history", &json!({"id": format!("thing-{at}"), "session": "rachel", "set": set}));
             check(done.is_ok(), &format!("Rachel makes a newer version of {}: {:?}", title_of(thing), done.err()));
         }
@@ -63,12 +108,15 @@ fn changed(thing: &Value) -> Value {
         "code_change" => json!({"additions": 3,
             "diff": "diff --git a/count.rs b/count.rs\n--- a/count.rs\n+++ b/count.rs\n@@ -1,2 +1,4 @@\n fn count() {\n-    0\n+    let seen = 1;\n+    let twice = seen;\n+    twice\n"}),
         "countdown" => json!({"target_at": "2036-05-15T09:30:00Z"}),
-        "file" if thing["mime_type"] == "image/png" => json!({"url": "/media/img-chart"}),
+        "file" if thing["mime_type"] == "image/png" => json!({"url": "/media/img-chart", "size_bytes": size("img-chart")}),
+        "file" if thing["mime_type"] == "application/pdf" => json!({"url": "/media/pages-3.pdf", "size_bytes": size("pages-3.pdf")}),
         "file" => json!({"url": "/media/csv2", "size_bytes": 33}),
         "release" => json!({"build": "13", "content": "## What’s new\n\n- counts at night\n- and in fog"}),
         "directory" => json!({"relative_path": "counts/2027"}),
         "workflow_run" => json!({"completed_steps": 4, "current_step": "Done"}),
         "html_form" => json!({"content": "<h1>Season</h1><p>It was a <b>very good</b> one.</p><ul><li>North: 14</li></ul>"}),
+        "render_spec" => json!({"render_payload": form("boat-2", "Which boat on Friday?", &["Red", "Blue", "White"])}),
+        "native_ui" => layout(2, 6),
         // This window has no player in it, so the words about it say which one it is.
         _ => json!({"summary": "From the jetty this time."}),
     };
@@ -95,6 +143,15 @@ fn seen(window: &AppWindow) -> Value {
     all.pop();
     all.push(json!(bridge(window).get_source_text().as_str()));
     all.into()
+}
+
+/// Nobody can write in it, answer it or press anything in it.
+fn only_read(window: &AppWindow) -> bool {
+    match bridge(window).get_mode().as_str() {
+        "form" => bridge(window).get_form_item().spec_read_only,
+        "native_ui" => window.global::<NativeBridge>().get_earlier(),
+        _ => bridge(window).get_read_only(),
+    }
 }
 
 /// The list of versions, but for who made them and when.
@@ -183,7 +240,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             same(&older, seen(window));
             let [text, primary, _] = line(window);
             check(text.starts_with("Version 1,") && primary == "Restore", &format!("the line over it says which it is: {text:?} {primary:?}"));
-            check(bridge(window).get_read_only(), "nobody writes in it");
+            check(only_read(window), "nobody writes in it");
             let (out, name) = picture.split_once('|').unwrap_or_default();
             shot(out, name);
             type_text("r");
@@ -193,6 +250,9 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
         }, |_, window| {
             SHOWN.with_borrow(|shown| is_as("the first version is the newest again", &seen(window), &shown[0]));
             check(line(window)[1] == "Undo", &format!("it can be undone: {:?}", line(window)));
+            if matches!(bridge(window).get_mode().as_str(), "form" | "native_ui") {
+                check(!only_read(window), "and it is for answering again");
+            }
             check(versions(window)[0][3] == "Restored from version 1", &format!("the list says where it came from: {}", versions(window)[0]));
             check(makers(window)[0].starts_with("person "), &format!("and who brought it back: {:?}", makers(window)[0]));
             type_text("r");

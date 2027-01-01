@@ -22,6 +22,7 @@ import zlib
 
 from fake_org_artifacts import Artifacts
 from fake_org_calls import Calls
+from fake_org_own import Own  # noqa: E402
 
 DAY = 86_400_000
 START = 1_767_225_600_000
@@ -48,7 +49,7 @@ class Refused(Exception):
         self.status, self.body = status, {"error": code, "message": message or code, **more}
 
 
-class Org(Artifacts, Calls):
+class Org(Artifacts, Calls, Own):
     Refused = Refused
 
     def __init__(self, name="org-alpha", log=None, members=0, capabilities=None, me="alice", today=False):
@@ -79,6 +80,7 @@ class Org(Artifacts, Calls):
         self.names_agents = False
         self.last_seq = 0
         self.begin_calls()
+        self.begin_own()
 
     # ---- the server's own state. Callers hold `changed`.
 
@@ -160,19 +162,21 @@ class Org(Artifacts, Calls):
             peer=dict(user_id=self.uid(peer), kind="human", display_name=self.members[peer]["display_name"],
                       avatar_url=self.picture_link(peer), status=self.members[peer]["status"]),
             last_message=last and dict(seq=last["seq"], from_user_id=last["from_user_id"], from_agent=last["from_agent"],
+                                       written_by_agent=last["written_by_agent"],
                                        preview=last["body"][:120], ts_ms=last["ts_ms"]),
             last_read_seq=read, unread=self.unread(room, user), writable=self.members[peer]["status"] == "active",
             stopped=room["stopped"], max_hops=2, settings=room["settings"][user], agents=agents,
-            active_call=self.active_call(room_id, user), notices=[row for row in room["notices"] if row["user_id"] != self.uid(user)],
+            active_call=self.active_call(room_id, user), notices=[row for row in room["notices"] if row["type"] != "new_device" or row["user_id"] != self.uid(user)] + self.read_notices(room),
+            **self.agents_of(room),
             last_activity_ms=max(last["ts_ms"] if last else room["created"], self.last_call_at(room_id, user)))
 
     def unread(self, room, user):
         read = room["reads"].get(user, 0)
         own = self.uid(user)
-        return sum(row["seq"] > read and (row["from_user_id"] != own or bool(row["from_agent"]))
+        return sum(row["seq"] > read and (row["from_user_id"] != own or bool(row["from_agent"] or row["written_by_agent"]))
                    for row in room["messages"])
 
-    def post(self, room_id, user, body, agent=None, artifacts=(), client_id=None, reply_to=None, mentions=(), at=None):
+    def post(self, room_id, user, body, agent=None, artifacts=(), client_id=None, reply_to=None, mentions=(), at=None, written_by=None):
         room = self.rooms[room_id]
         if client_id and (user, client_id) in room["clients"]:
             return 200, room["clients"][user, client_id]
@@ -181,6 +185,7 @@ class Org(Artifacts, Calls):
         self.last_seq += 3
         row = dict(id=f"msg_{self.word}_{self.last_seq}", seq=self.last_seq, room_id=room_id,
                    from_user_id=self.uid(user), from_display_name=self.members[user]["display_name"], from_agent=agent,
+                   written_by_agent=written_by,
                    trust_tier="internal", body=body, mentions=list(mentions), reply_to=reply_to, hop_count=1 if agent else 0,
                    artifacts=list(artifacts), ts_ms=ts_ms, org_signature="c2lnbmVkIGJ5IHRoZSBvcmdhbml6YXRpb24=")
         room["messages"].append(row)
@@ -244,10 +249,19 @@ class Org(Artifacts, Calls):
         if headers.get("Authorization") != f"Bearer {self.access}" or "dev_desktop" not in self.devices:
             raise Refused(401, "unauthorized", "sign in again")
         me, device = self.me, self.devices["dev_desktop"]
+        agent = self.agent_of(headers)
+        if (method, parts[:2], parts[3:]) == ("POST", ["v1", "rooms"], ["messages"]) and body.get("written_by_agent"):
+            self.leaves("write", agent)
+            if self.room_for(parts[2], me)["stopped"]:
+                raise Refused(409, "room_stopped", "room is halted; resume before posting messages")
+        elif agent and method != "GET" and parts[:2] == ["v1", "rooms"] and parts[3:4] == ["agents"]:
+            self.leaves("seat", agent)
         if path == "/v1/me":
             if method == "PATCH":
                 self.change_profile(me, headers, body)
-            return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
+            return 200, dict(self.profile(me), **self.own_settings()), {"ETag": f'"{self.members[me]["revision"]}"'}
+        if parts[:2] == ["v1", "me"] and parts[2] in ("settings", "hosts"):
+            return 200, self.own_route(method, parts[2:], body), {}
         if path == "/v1/me/avatar":
             self.set_picture(me, body if method == "PUT" else None, headers.get("Content-Type", ""))
             return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
@@ -258,6 +272,7 @@ class Org(Artifacts, Calls):
         if (method, parts[:2]) == ("DELETE", ["v1", "devices"]) and len(parts) == 3:
             if self.devices.pop(parts[2], None) is None:
                 raise Refused(404, "device_not_found", "device not found")
+            self.own_changed("devices")
             return 200, dict(ok=True), {}
         if parts[:2] == ["v1", "members"]:
             return self.member_route(parts[2:], query)
@@ -336,11 +351,13 @@ class Org(Artifacts, Calls):
             if any(row["private_from_ms"] is not None and row["kind"] == "app" for row in others):
                 raise Refused(409, "approved_device_exists", "allow this device on one that you already use")
             self.devices["dev_desktop"]["private_from_ms"] = self.now()
+            self.own_changed("devices")
             return dict(device=shown("dev_desktop"))
         if method == "POST" and len(rest) == 2 and rest[1] == "approve":
             if rest[0] not in self.devices:
                 raise Refused(404, "device_not_found", "device not found")
             self.devices[rest[0]]["private_from_ms"] = 0
+            self.own_changed("devices")
             return dict(device=shown(rest[0]))
         raise Refused(404, "not_found", "no such route")
 
@@ -422,7 +439,8 @@ class Org(Artifacts, Calls):
                 if artifact not in self.artifacts or self.role_of(self.artifacts[artifact], me) is None:
                     raise Refused(400, "artifact_not_readable", "you may not read this")
             status, row = self.post(room_id, me, body["body"], None, body.get("artifacts", []),
-                                    body.get("client_message_id"), body.get("reply_to"), body.get("mentions", []))
+                                    body.get("client_message_id"), body.get("reply_to"), body.get("mentions", []),
+                                    written_by=body.get("written_by_agent"))
             return status, row, {}
         if (method, rest) == ("PUT", ["read"]):
             before = room["reads"].get(me, 0)
@@ -490,7 +508,7 @@ class Org(Artifacts, Calls):
     # ---- what the others do, and what goes wrong
 
     def control(self, what, ask):
-        for control in (self.artifact_control, self.call_control):
+        for control in (self.artifact_control, self.call_control, self.own_control):
             done = control(what, ask)
             if done is not None:
                 return done
@@ -508,7 +526,7 @@ class Org(Artifacts, Calls):
             bodies = ask.get("bodies") or [ask.get("body", "hello")]
             # "ts_ms" is the time of the first, and "step_ms" what lies between two.
             times = [ask["ts_ms"] + ask.get("step_ms", 0) * n if "ts_ms" in ask else None for n in range(len(bodies))]
-            rows = [self.post(room_id, user, body, ask.get("agent"), ask.get("artifacts", ()), at=at)[1]
+            rows = [self.post(room_id, user, body, ask.get("agent"), ask.get("artifacts", ()), at=at, written_by=ask.get("written_by"))[1]
                     for body, at in zip(bodies, times)]
             return dict(room_id=room_id, messages=rows)
         if what == "read":
@@ -538,8 +556,10 @@ class Org(Artifacts, Calls):
         elif what == "device":
             self.devices.setdefault(ask["id"], dict(user=self.me, name=ask.get("name", ""), kind="app", approved=False,
                                                     private_from_ms=None)).update(ask.get("set", {}))
+            self.own_changed("devices")
         elif what == "forget_device":
             self.devices.pop(ask["id"])
+            self.own_changed("devices")
         elif what == "capabilities":
             self.capabilities = [name for name in ask.get("capabilities", self.capabilities) if name not in ask.get("without", ())]
         elif what == "limits":
@@ -653,6 +673,7 @@ class Handler(BaseHTTPRequestHandler):
         org.record(dict(method=self.command, path=path, query=query, bytes=len(raw), body=body if plain else None,
                         if_match=self.headers.get("If-Match"), range=self.headers.get("Range"),
                         if_range=self.headers.get("If-Range"), type=self.headers.get("Content-Type"),
+                        by_agent=self.headers.get("Pod-By-Agent"), turn=self.headers.get("Pod-Turn"),
                         token=self.headers.get("Authorization", "").removeprefix("Bearer "), away=org.away))
         if org.away:
             return self.hang_up()

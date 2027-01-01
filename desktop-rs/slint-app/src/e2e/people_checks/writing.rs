@@ -129,6 +129,8 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: E writes on"), |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", |_, window| {
             check(line(window)[0].is_empty(), "what was said before is gone");
+            // The cursor is where the person was, unless the text was away in between.
+            ctrl(Key::Home);
             type_text("Two boats. ");
             press(Key::Escape);
         }),
@@ -236,7 +238,10 @@ fn chosen(side: Side) -> Vec<Stage> {
 /// version.
 fn both_write(side: Side) -> Vec<Stage> {
     vec![
-        when(format!("{side:?}: the list of versions is closed"), |_, window| !bridge(window).get_history_open() && is_open(window), |app, _| app.focus_composer()),
+        when(format!("{side:?}: the list of versions is closed"), |_, window| !bridge(window).get_history_open() && is_open(window), |app, window| {
+            // From the panel, as its own pane, to the chat beside it.
+            crate::commands::run(app, window, "focus-composer");
+        }),
         when(format!("{side:?}: the person writes in the chat"), |_, _| report().composer_focused, move |_, _| {
             type_text("half");
             publish(side, 0, &saying_now(AT_NIGHT), false);

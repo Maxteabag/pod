@@ -289,7 +289,7 @@ def people_alone(scene):
 
 
 def shared(scene, *parts):
-    files = scene.files("aud1", "vid1", "csv1", "csv2", "img-a", "img-chart")
+    files = scene.files("aud1", "vid1", "csv1", "csv2", "img-a", "img-chart", "pages-2.pdf", "pages-3.pdf")
     for part in parts:
         # A recording is silent here, and lasts long enough to be stopped.
         scene.run(part, CLARP_TEST_FILES=files, CLARP_TEST_SILENT_CLIP_MS="15000")
@@ -360,6 +360,13 @@ def joining(scene):
     scene.check(b"invite-alpha" not in kept, "the code is left nowhere on this computer")
 
 
+def deciding(scene):
+    """What the member lets their agents do for them, and what an agent then does."""
+    scene.run("deciding")
+    # The computer may be told of a chat now. It is not told by the walk, which asks the app what it would say.
+    scene.told_the_organizations()
+
+
 def play(part, out, *look):
     """One scene from its start to its end. Answers what failed."""
     with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
@@ -382,7 +389,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, calls, joining)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, calls, joining, deciding)
     parts = [part for part in scenes if not only or part.__name__ in only]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]

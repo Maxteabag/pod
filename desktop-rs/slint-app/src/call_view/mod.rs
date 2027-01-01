@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use clarp_core::audio::RecordingLease;
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::Act;
 use clarp_core::people::Question;
 use clarp_core::tr;
 use clarp_engine::people::{CallOver, CallStage, LiveCall, OnTheLine, PeopleChange, Whose};
@@ -139,18 +140,27 @@ pub(crate) fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
 }
 
 fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
-    let Some((muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.muted, call.speaker, call.camera)) else { return };
+    let Some((chat, muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.chat.clone(), call.muted, call.speaker, call.camera)) else { return };
+    // Whoever drives this window may close the microphone and the camera, and
+    // say that nothing is to be written down. To open them, and to agree, is
+    // for the person, or for whom they let do it.
+    let asks = match action {
+        "mute" => muted,
+        "camera" => !camera,
+        "always" | "never" | "yes" | "no" => true,
+        _ => false,
+    };
+    if asks && !control::may_in(app, &chat, Act::Decide) {
+        return;
+    }
     {
         let mut people = app.people.borrow_mut();
         match action {
-            // Whoever drives this window may close the microphone and the
-            // camera, and never opens them.
-            "mute" if !muted || control::by_a_person() => people.mute_call(!muted),
-            "camera" if camera || control::by_a_person() => people.call_camera(!camera),
+            "mute" => people.mute_call(!muted),
+            "camera" => people.call_camera(!camera),
             "speaker" => people.call_speaker(!speaker),
-            // Nobody agrees in the person's place.
-            "always" | "never" if control::by_a_person() => people.answer_every_call(action == "always"),
-            "yes" | "no" if control::by_a_person() => people.answer_this_call(action == "yes"),
+            "always" | "never" => people.answer_every_call(action == "always"),
+            "yes" | "no" => people.answer_this_call(action == "yes"),
             "turn-off" => people.stop_transcribing(),
             _ => return,
         }
@@ -159,14 +169,13 @@ fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     sync(app, window);
 }
 
-/// Calls somebody, which only the person does. Somebody who is calling is
-/// answered instead.
+/// Calls somebody. Somebody who is calling is answered instead.
 pub(crate) fn start(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, video: bool) {
     let rings = app.people.borrow().rings().iter().any(|ring| ring.chat == *chat);
     if rings {
         return answer(app, window, chat, video);
     }
-    if !control::by_a_person() {
+    if !control::may_in(app, chat, Act::Call) {
         return;
     }
     if is_talking() || control::talks_with_agents() {
@@ -183,7 +192,7 @@ pub(crate) fn start(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, video: bo
 /// Takes the call of somebody who rings. Any other call is left for it.
 pub(crate) fn answer(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, camera: bool) {
     let Some(video) = app.people.borrow().rings().iter().find(|ring| ring.chat == *chat).map(|ring| ring.video) else { return };
-    if !control::by_a_person() {
+    if !control::may_in(app, chat, Act::Decide) {
         return;
     }
     control::leave_agents();

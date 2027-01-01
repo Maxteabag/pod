@@ -251,6 +251,23 @@ export component PersonProfile inherits Modal {
                         toggled(on) => { PersonBridge.set-notify(on); }
                     }
                 }
+                if PersonBridge.calls-missing: SettingRow {
+                    // i18n: colleague's profile, row label (noun, plural): audio and video calls with them
+                    label: @tr("Calls");
+                    label-width: root.label-width;
+                    Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        // i18n: colleague's profile, beside "Calls": this app was made without the part that carries calls
+                        text: @tr("Not available in this app");
+                        color: Palette.muted;
+                        font-size: ChromeText.detail;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                        accessible-id: "person-no-calls";
+                        accessible-label: self.text;
+                    }
+                }
                 if PersonBridge.calls-offered: SettingRow {
                     KeyToggle {
                         horizontal-stretch: 1;

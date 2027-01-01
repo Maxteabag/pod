@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::Act;
 use clarp_core::tr;
 use clarp_engine::people::{PeopleChange, SavedWords};
 use slint::ComponentHandle;
@@ -30,7 +31,7 @@ thread_local! {
 pub(crate) fn save(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, row: &str, text: &str) {
     let twice = GOING.with_borrow(|going| going.iter().any(|going| going.chat == *chat && going.row == row && going.text == text));
     // It is kept in the person's name.
-    if twice || text.trim().is_empty() || !crate::control::by_a_person() {
+    if twice || text.trim().is_empty() || !crate::control::may_in(app, chat, Act::Decide) {
         return;
     }
     let going = Going { chat: chat.clone(), row: row.to_owned(), text: text.to_owned(), place: Place::now(app, window) };

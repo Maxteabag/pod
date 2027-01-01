@@ -56,4 +56,5 @@ fn several_computers_are_told_apart() {
     i18n::set_current("en");
     assert_eq!(heading("workstation", false), "On your computer");
     assert_eq!(heading("workstation", true), "On workstation");
+    assert_eq!(heading("", true), "On a computer without a name");
 }

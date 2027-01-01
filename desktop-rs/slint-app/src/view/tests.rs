@@ -594,6 +594,7 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
         from: user(from),
         from_name: (*from).into(),
         agent: None,
+        written_by: None,
         body: (*body).into(),
         reply_to: None,
         artifacts: Vec::new(),
@@ -608,7 +609,7 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
     });
     let direct = clarp_core::org_client::parse_direct_chat(direct.as_object().unwrap());
     let me = user("alice");
-    let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref(), me: &me, calls: &[] };
+    let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref(), me: &me, my_name: "alice", organization: "org-alpha", calls: &[] };
     let rows = clarp_presenter::people::rows(&talk, &beside, |_| None);
     super::RowCache::default().rows(&rows, false, &std::collections::HashSet::new(), "", None, None)
 }

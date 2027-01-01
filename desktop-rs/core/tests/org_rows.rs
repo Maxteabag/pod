@@ -271,7 +271,7 @@ fn a_folder_opens_nothing_here() {
 /// Every kind that a computer shares is shown as what it is.
 #[test]
 fn every_kind_that_is_shared_is_shown_as_itself() {
-    for kind in ["audio", "code_change", "countdown", "data", "directory", "document", "file", "html_form", "release", "research", "story", "video", "workflow_run"] {
+    for kind in ["audio", "code_change", "countdown", "data", "directory", "document", "file", "html_form", "release", "research", "video", "workflow_run"] {
         assert_eq!(row(&artifact(kind, "text/markdown", json!({})), "words")["type"], kind);
     }
     let run = artifact("workflow_run", "text/markdown", json!({
@@ -279,6 +279,27 @@ fn every_kind_that_is_shared_is_shown_as_itself() {
     }));
     let row = row(&run, "");
     assert_eq!((&row["status"], &row["run_id"], &row["completed_steps"]), (&json!("active"), &json!("42"), &json!(2)));
+}
+
+/// A chat and its lists leave out an agent's own stories, which have their own
+/// place. Whoever gets one from somebody sees what is in it.
+#[test]
+fn a_story_is_the_picture_the_film_or_the_words_in_it() {
+    let shown = |content_type: &str, file: Option<&str>| {
+        let mut it = artifact("story", content_type, json!({"url": "/v1/media/med_1", "media_kind": "image", "thumbnail_url": "/v1/media/med_small"}));
+        it.media_id = file.map(str::to_owned);
+        row(&it, "Lake survey: what was counted")
+    };
+    let picture = shown("image/png", Some("med_1"));
+    assert_eq!((&picture["type"], &picture["url"], &picture["summary"]), (&json!("file"), &json!("/v1/media/med_1"), &json!("What was counted")));
+    let film = shown("video/mp4", Some("med_1"));
+    assert_eq!((&film["type"], &film["thumbnail_url"]), (&json!("video"), &json!("/v1/media/med_small")));
+    assert_eq!(film["summary"], "What was counted", "its words say that again");
+    let words = shown("text/markdown", None);
+    assert_eq!((&words["type"], &words["content"]), (&json!("document"), &json!("Lake survey: what was counted")));
+    for row in [picture, film, words] {
+        assert!(clarp_core::artifact_summary::shows_in_chat(row["type"].as_str().unwrap()));
+    }
 }
 
 /// Nobody said what it is, or it is something this app does not know: then

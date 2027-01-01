@@ -1,0 +1,282 @@
+//! What the person decides in an organization about their own devices, agents
+//! and computers. The organization keeps it. A choice is shown at once, and
+//! goes back where the organization does not take it.
+//!
+//! It also says what may be done here in the person's place by who drives
+//! this window for them.
+
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::{Act, ActingHost, OrgFailure, OrgKey, OwnSetting, OwnSettings};
+use clarp_core::own_host::HostMembership;
+use serde_json::Value;
+
+use super::invite::OwnComputer;
+use super::reading::Reading;
+use super::{Organization, People, PeopleChange};
+
+/// One of them, as it is to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnWish {
+    Setting(OwnSetting),
+    /// Whether the agents on this computer act for the person.
+    Host(String, bool),
+}
+
+impl OwnWish {
+    /// Both say something about the same thing.
+    fn is_about(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Setting(OwnSetting::AgentsMay(one, _)), Self::Setting(OwnSetting::AgentsMay(other, _))) => one == other,
+            (Self::Setting(one), Self::Setting(other)) => std::mem::discriminant(one) == std::mem::discriminant(other),
+            (Self::Host(one, _), Self::Host(other, _)) => one == other,
+            _ => false,
+        }
+    }
+}
+
+/// One of the person's computers drives this app, or an agent on it does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Remote {
+    /// The agent's name. None where the computer does not say.
+    pub agent: Option<String>,
+    /// The person asked that agent for it, in their own chat with it.
+    pub asked: bool,
+}
+
+/// The computer whose commands this app runs.
+pub(super) struct Driver {
+    computer: OwnComputer,
+    /// The organizations it works for, once it was asked.
+    memberships: Option<Vec<HostMembership>>,
+}
+
+#[derive(Default)]
+pub(super) struct Decided {
+    /// None until they were read.
+    hosts: Option<Vec<ActingHost>>,
+    asking: Reading,
+    /// What the organization does not have yet, and who decided it if it was
+    /// an agent. The first one is on its way.
+    wished: Vec<(OwnWish, Option<Remote>)>,
+    problem: Option<String>,
+}
+
+impl Organization {
+    fn kept(&self) -> Option<OwnSettings> {
+        self.profile.as_ref()?.settings
+    }
+
+    /// With what the person wishes.
+    fn wanted(&self) -> Option<OwnSettings> {
+        Some(self.decided.wished.iter().fold(self.kept()?, |now, (wish, _)| match wish {
+            OwnWish::Setting(change) => now.with(*change),
+            OwnWish::Host(..) => now,
+        }))
+    }
+
+    fn wanted_hosts(&self) -> Vec<ActingHost> {
+        let mut hosts = self.decided.hosts.clone().unwrap_or_default();
+        for host in &mut hosts {
+            let wish = self.decided.wished.iter().rev().find_map(|(wish, _)| match wish {
+                OwnWish::Host(id, acts) if *id == host.id => Some(*acts),
+                _ => None,
+            });
+            host.for_owner = wish.unwrap_or(host.for_owner) && !host.managed;
+        }
+        hosts
+    }
+}
+
+impl People {
+    /// Another device of the person may have changed them.
+    pub fn look_at_decided(&mut self, org: &OrgKey) {
+        let Some(at) = self.at(org) else { return };
+        self.orgs[at].decided.problem = None;
+        self.read_profile(at);
+        self.read_acting_hosts(at);
+    }
+
+    /// Only an organization that keeps such settings has the list.
+    pub(super) fn read_acting_hosts(&mut self, at: usize) {
+        if self.orgs[at].kept().is_none() {
+            return;
+        }
+        let Some(turn) = self.orgs[at].decided.asking.begin() else { return };
+        let asked = self.ask(at, |client| async move { client.acting_hosts().await }, move |people, at, answer| {
+            let decided = &mut people.orgs[at].decided;
+            if !decided.asking.waits_for(turn) {
+                return;
+            }
+            let again = decided.asking.end();
+            if let Ok(hosts) = answer {
+                decided.hosts = Some(hosts);
+                people.learn_driver();
+                people.tell(PeopleChange::Account);
+            }
+            if again {
+                people.read_acting_hosts(at);
+            }
+        });
+        if !asked {
+            self.orgs[at].decided.asking.drop_answer();
+        }
+    }
+
+    /// The profile was read: the first time it says that there are such
+    /// settings, the computers are asked for too.
+    pub(super) fn profile_said(&mut self, at: usize) {
+        if self.orgs[at].decided.hosts.is_none() {
+            self.read_acting_hosts(at);
+        }
+    }
+
+    /// Only where the person's messages are read, something is decided too.
+    fn decides(&self, org: &OrgKey) -> Option<&Organization> {
+        self.organization(org).filter(|org| !org.waits)
+    }
+
+    /// As the person wants them. None where the organization keeps none.
+    pub fn own_settings(&self, org: &OrgKey) -> Option<OwnSettings> {
+        self.decides(org)?.wanted()
+    }
+
+    /// The person's computers in `org`, as they want them.
+    pub fn acting_hosts(&self, org: &OrgKey) -> Vec<ActingHost> {
+        self.decides(org).map(Organization::wanted_hosts).unwrap_or_default()
+    }
+
+    /// Why the last choice did not hold.
+    pub fn decided_problem(&self, org: &OrgKey) -> Option<&str> {
+        self.organization(org)?.decided.problem.as_deref()
+    }
+
+    // ---- who else may act here
+
+    /// The computer whose commands this app runs from now on.
+    pub fn driven_by(&mut self, computer: Option<OwnComputer>) {
+        let same = self.driver.as_ref().zip(computer.as_ref()).is_some_and(|(known, now)| known.computer.is_same(now));
+        if !same {
+            self.driver = computer.map(|computer| Driver { computer, memberships: None });
+        }
+        self.learn_driver();
+    }
+
+    /// What the organizations call it only matters once one of the person's
+    /// computers does not act for them any more: it may be that one.
+    fn learn_driver(&self) {
+        let matters = self.orgs.iter().position(|org| org.wanted_hosts().iter().any(|host| !host.for_owner && !host.managed));
+        let Some((at, driver)) = matters.zip(self.driver.as_ref().filter(|driver| driver.memberships.is_none())) else { return };
+        let (computer, back) = (driver.computer.clone(), self.back(at));
+        self.runtime.spawn(async move {
+            if let Ok(said) = computer.host.memberships().await {
+                back.send(move |people, _| {
+                    if let Some(driver) = people.driver.as_mut().filter(|driver| driver.computer.is_same(&computer)) {
+                        driver.memberships = Some(said);
+                    }
+                });
+            }
+        });
+    }
+
+    /// Whether `remote` may do this for the person in `org`. What is opened
+    /// holds once the organization has it, and what is closed at once.
+    pub fn lets(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
+        let Some((org, driver)) = self.decides(org).zip(self.driver.as_ref()) else { return false };
+        // A computer that an organization runs does nothing for the person,
+        // and a message that could not say who wrote it is not written.
+        if driver.computer.managed_by.is_some() || act == Act::Write && remote.agent.is_none() {
+            return false;
+        }
+        let Some(kept) = &org.decided.hosts else { return false };
+        let called = driver.memberships.iter().flatten().find(|row| row.org == org.key && row.user.as_ref() == Some(&org.me) && !row.host_id.is_empty());
+        // Once one of the computers acts for the person no more, each has to
+        // show that it is another one.
+        let is_out = |hosts: &[ActingHost]| hosts.iter().any(|host| !host.for_owner && match called {
+            Some(row) => host.id == row.host_id,
+            None => !host.managed,
+        });
+        let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, remote.asked));
+        !is_out(kept) && !is_out(&org.wanted_hosts()) && allows(org.kept()) && allows(org.wanted())
+    }
+
+    /// Who a chat is with, for who may use this app for the person.
+    pub fn person_for(&self, chat: &ChatKey, remote: &Remote) -> Option<Value> {
+        let ChatKey::Teammate { org, .. } = chat else { return None };
+        if self.lets(org, Act::Decide, remote) { self.own_settings(org)?.person(chat, remote.asked) } else { None }
+    }
+
+    /// What is asked for from now on is asked for by `remote`, and the
+    /// organization hears that. None for the person. Answers who it was before.
+    pub fn acts_for(&mut self, remote: Option<Remote>) -> Option<Remote> {
+        std::mem::replace(&mut self.acting, remote)
+    }
+
+    // ---- what the person decides
+
+    /// The last choice about each holds.
+    pub fn decide(&mut self, org: &OrgKey, wish: OwnWish) {
+        let Some(at) = self.at(org).filter(|_| self.own_settings(org).is_some()) else { return };
+        let (decided, by) = (&mut self.orgs[at].decided, self.acting.clone());
+        decided.problem = None;
+        let idle = decided.wished.is_empty();
+        // The one on its way is answered first. Two on their way could arrive
+        // in the other order.
+        match decided.wished.iter().skip(1).position(|(other, _)| other.is_about(&wish)) {
+            Some(other) => decided.wished[other + 1] = (wish, by),
+            None => decided.wished.push((wish, by)),
+        }
+        if idle {
+            self.tell_wish(at);
+        }
+        self.learn_driver();
+        self.tell(PeopleChange::Account);
+    }
+
+    fn tell_wish(&mut self, at: usize) {
+        let Some((wish, by)) = self.orgs[at].decided.wished.first().cloned() else { return };
+        let before = self.acts_for(by);
+        let sent = match wish {
+            OwnWish::Setting(change) => self.ask(at, move |client| async move { client.change_own_settings(change).await }, |people, at, answer| {
+                let done = answer.map(|now| {
+                    if let Some(profile) = &mut people.orgs[at].profile {
+                        profile.settings = Some(now);
+                    }
+                });
+                people.wish_told(at, done);
+            }),
+            OwnWish::Host(host, acts) => self.ask(at, move |client| async move { client.let_host_act(&host, acts).await }, |people, at, answer| {
+                people.wish_told(at, answer);
+            }),
+        };
+        self.acts_for(before);
+        if !sent {
+            let decided = &mut self.orgs[at].decided;
+            decided.wished.clear();
+            decided.problem = Some(OrgFailure::SignedOut.sentence());
+        }
+    }
+
+    fn wish_told(&mut self, at: usize, done: Result<(), OrgFailure>) {
+        let decided = &mut self.orgs[at].decided;
+        let wish = (!decided.wished.is_empty()).then(|| decided.wished.remove(0).0);
+        match (done, wish) {
+            (Err(failure), _) => decided.problem = Some(failure.sentence()),
+            (Ok(()), Some(OwnWish::Host(id, acts))) => {
+                let hosts = decided.hosts.iter_mut().flatten();
+                hosts.filter(|host| host.id == id).for_each(|host| host.for_owner = acts && !host.managed);
+            }
+            // The devices that waited are let in with it.
+            (Ok(()), Some(OwnWish::Setting(OwnSetting::NewDevices(true)))) => self.read_my_devices(at),
+            _ => {}
+        }
+        // What is on its way may have been written before that.
+        if self.orgs[at].asked.profile.drop_answer() {
+            self.read_profile(at);
+        }
+        if self.orgs[at].decided.asking.drop_answer() {
+            self.read_acting_hosts(at);
+        }
+        self.tell_wish(at);
+        self.tell(PeopleChange::Account);
+    }
+}

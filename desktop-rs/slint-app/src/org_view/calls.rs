@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 
-use clarp_core::org_client::Standing;
+use clarp_core::org_client::{Act, Standing};
 use clarp_core::people::CALL_TEXT;
 use clarp_engine::people::{People, PeopleChange};
 use slint::ComponentHandle;
@@ -20,12 +20,12 @@ thread_local! {
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_answer_about_calls(|yes| {
-        // Nobody agrees in the member's place.
-        if !crate::control::by_a_person() {
-            return;
-        }
         crate::with_window(|app, window| {
             let org = STATE.with_borrow(|st| st.orgs.active.key());
+            // Nobody agrees in the member's place whom they do not let do it.
+            if !crate::control::may(app, &org, Act::Decide) {
+                return;
+            }
             ANSWERED.set(true);
             app.people.borrow_mut().answer_standing(&org, if yes { Standing::Always } else { Standing::Off });
             people_view::settle(app, window);

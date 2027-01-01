@@ -6,14 +6,14 @@
 use std::rc::Rc;
 
 use clarp_core::chat_key::{ChatKey, UserId};
-use clarp_core::org_client::{OrgConnection, OrgKey, OrgPublishArtifact, ProfileChange, canonical_origin};
+use clarp_core::org_client::{Act, OrgConnection, OrgKey, OrgPublishArtifact, ProfileChange, canonical_origin};
 use clarp_engine::Engine;
 use clarp_engine::people::People;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
 use super::{STATE, artifacts, auth, know_connections, live, put_invitation, show_tab, switcher};
-use crate::control::field;
+use crate::control::{self, field};
 use crate::control::registry::DesktopCommand;
 use crate::launch::protocol::Link;
 use crate::{App, AppWindow, OrgBridge, OrgGovBridge, account_view, call_view, people_view};
@@ -29,7 +29,7 @@ pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, 
         }
         DesktopCommand::OrgProfile => profile(app, window, params),
         DesktopCommand::OrgDirectOpen => {
-            let chat = teammate(app, params)?;
+            let chat = met(app, params)?;
             people_view::open(app, window, &chat);
             Ok(())
         }
@@ -113,6 +113,14 @@ fn teammate(app: &App, params: &Value) -> Result<ChatKey, String> {
     Ok(ChatKey::Teammate { org, user })
 }
 
+/// The same, where the two have met: a chat with somebody new is begun by the
+/// member, or by an agent that uses this app for them.
+fn met(app: &App, params: &Value) -> Result<ChatKey, String> {
+    let chat = teammate(app, params)?;
+    let known = app.people.borrow().person(&chat).is_some_and(|person| person.chat.is_some());
+    if known || control::may_in(app, &chat, Act::Decide) { Ok(chat) } else { Err("there is no chat with this teammate yet".into()) }
+}
+
 /// The chat of whoever rings first.
 fn rings(app: &App) -> Result<ChatKey, String> {
     app.people.borrow().rings().first().map(|ring| ring.chat.clone()).ok_or_else(|| "nobody calls".into())
@@ -128,9 +136,27 @@ fn consent(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), Stri
     if call_view::act(app, window, action, "") { Ok(()) } else { Err("there is no call with a teammate".into()) }
 }
 
-/// Puts words where the member can read them and send them.
+/// Whether what is asked for now is sent, and not left for the member to send.
+fn sends(app: &App, chat: &ChatKey) -> bool {
+    let ChatKey::Teammate { org, .. } = chat else { return false };
+    control::is_remote() && control::lets(app, org, Act::Write)
+}
+
+/// What the receipt of a command says besides that it was done.
+pub(crate) fn outcome(command: DesktopCommand, app: &App, params: &Value) -> Option<Value> {
+    (command == DesktopCommand::OrgDirectSend).then(|| json!({"sent": teammate(app, params).is_ok_and(|chat| sends(app, &chat))}))
+}
+
+/// Writes to a teammate for the member, where they let their agents do that.
+/// Everybody else puts the words where the member can read them and send them.
 fn write(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
     let (chat, text) = (teammate(app, params)?, field(params, "text")?);
+    if sends(app, &chat) {
+        let sent = app.people.borrow_mut().send(&chat, text, Vec::new());
+        people_view::settle(app, window);
+        return if sent { Ok(()) } else { Err("nothing can be sent to this teammate now".into()) };
+    }
+    let chat = met(app, params)?;
     people_view::open(app, window, &chat);
     app.add_to_draft(&chat, text);
     Ok(())

@@ -389,6 +389,16 @@ impl DesktopCommandRegistry {
         Self::execute(DesktopCommand::Shortcut, Input::Shortcut(app, w, action)).is_ok()
     }
 
+    /// What came of a command, where its receipt says more than that it was
+    /// done.
+    pub(super) fn outcome(app: &Rc<App>, c: &Value) -> Option<Value> {
+        let command = Self::find(c["action"].as_str()?).ok()?;
+        super::REMOTE.with_borrow_mut(|remote| *remote = Some(super::sender(c)));
+        let told = crate::org_view::commands::outcome(command, app, &c["params"]);
+        super::REMOTE.take();
+        told
+    }
+
     pub(super) async fn remote(
         app: &Rc<App>,
         w: &AppWindow,
@@ -423,7 +433,7 @@ impl DesktopCommandRegistry {
         } else {
             Input::Remote(app, w, params)
         };
-        if super::commanded(|| Self::execute(cmd, input))?.is_none() {
+        if super::commanded_by(super::sender(c), || Self::execute(cmd, input))?.is_none() {
             super::legacy(app, w, net, c, generation).await?
         }
         Ok(())

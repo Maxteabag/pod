@@ -1,0 +1,58 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_alice",
+            "kind": "human",
+            "display_name": "alice",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": {
+            "seq": 3,
+            "from_user_id": "usr_alice",
+            "from_agent": "agent-alice",
+            "written_by_agent": null,
+            "preview": "The migration test is green",
+            "ts_ms": 1767225600000
+          },
+          "last_read_seq": 1,
+          "unread": 2,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 2,
+          "settings": {
+            "muted_until": 1767229200000,
+            "notify": "none",
+            "calls": "silent",
+            "transcribe": "always"
+          },
+          "agents": [],
+          "agents_of": [
+            "usr_alice"
+          ],
+          "active_call": null,
+          "notices": [
+            {
+              "type": "agents_read",
+              "user_id": "usr_alice",
+              "ts_ms": 1767225600000
+            }
+          ],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}

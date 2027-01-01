@@ -120,10 +120,12 @@ fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
             has_bob("answer", json!({}));
         }),
         when("they talk", |_, window| talks(window), |_, window| {
-            check(bridge(window).get_question().is_empty(), "alice has answered when she joined");
-            check(!bridge(window).get_sign(), "and bob did not agree yet");
+            check(!bridge(window).get_sign(), "nothing is written down yet");
         }),
-        when("bob is heard", |_, window| bridge(window).get_level() > 0.0, |_, _| {
+        when("bob is heard", |_, window| bridge(window).get_level() > 0.0, |_, _| {}),
+        // alice was here before, and wants to be asked each time.
+        when("alice is asked about this call", |_, window| bridge(window).get_question() == "this" && drawn("call-question-yes:call").is_some(), |_, _| {
+            check(click("call-question-yes:call"), "Yes takes the click");
             has_bob("consent", json!({"answer": "yes"}));
         }),
         when("both have agreed, and the sign is there", |_, _| drawn("call-sign:stage").is_some(), |_, _| {}),
@@ -217,7 +219,6 @@ fn is_called(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     vec![
         when("alice writes", |_, _| report().composer_focused, |_, _| {
-            has_bob("camera", json!({"on": true}));
             has_bob("calls", json!({"media": "video"}));
         }),
         when("bob calls", |_, _| drawn(&rings()).is_some(), |_, _| ctrl_alt("y")),

@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use clarp_core::org_client::Act;
 use clarp_engine::people::PeopleChange;
 use clarp_engine::sharing::{Outcome, SharingProblem};
 use slint::ComponentHandle;
@@ -315,18 +316,19 @@ fn act(run: impl FnOnce(&App, &mut Open)) {
     });
 }
 
-/// Who can read it is for the person to say, and for nobody who drives this
-/// window for them.
+/// Who can read it is for the person to say, or for whom they let do it.
 fn go_on(app: &App, window: &AppWindow, next: Option<Next>) {
+    let org = with(|open| open.org().cloned()).flatten();
+    let may = || org.as_ref().map_or_else(control::by_a_person, |org| control::may(app, org, Act::Share));
     match next {
         Some(Next::Close) => return close(app, window),
         Some(Next::Ask) => {
             with(|open| open.asks = true);
         }
-        Some(Next::Write(change)) if control::by_a_person() => {
+        Some(Next::Write(change)) if may() => {
             with(|open| open.writes(change));
         }
-        Some(Next::Stop) if control::by_a_person() => {
+        Some(Next::Stop) if may() => {
             with(Open::stops);
         }
         _ => {}

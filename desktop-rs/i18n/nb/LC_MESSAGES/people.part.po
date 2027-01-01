@@ -1,6 +1,6 @@
-#. Account, rule for the text a person writes about themselves
-msgid "A bio has up to 280 visible characters."
-msgstr "Teksten om deg kan ha opptil 280 synlige tegn."
+#. Account, rule for the text a person writes about themselves; {} is a number such as 280
+msgid "A bio has up to {} visible characters."
+msgstr "Teksten om deg kan ha opptil {} synlige tegn."
 
 #. a teammate's chat, somebody tried to open one with themselves
 msgid "A chat needs another person."
@@ -37,9 +37,21 @@ msgstr "Legg til filer"
 msgid "Add people"
 msgstr "Legg til personer"
 
+#. a teammate's chat, an agent was to write there although the agents in it were stopped
+msgid "Agents are stopped in this chat."
+msgstr "Agentene er stoppet i denne chatten."
+
 #. colleague's profile, section title: agents that you or the colleague brought into this chat
 msgid "Agents in this chat"
 msgstr "Agenter i denne chatten"
+
+#. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
+msgid "All of {}’s agents can read this chat, also what was said before."
+msgstr "Alle agentene til {} kan lese denne chatten, også det som er sagt før."
+
+#. a line in the chat with a teammate: the user lets every agent of theirs read all their chats
+msgid "All your agents can read this chat, also what was said before."
+msgstr "Alle agentene dine kan lese denne chatten, også det som er sagt før."
 
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
@@ -83,6 +95,12 @@ msgstr "Svar først på om samtalene dine kan transkriberes."
 msgid "Answer without camera"
 msgstr "Svar uten kamera"
 
+#. Account page, below the switch "Let new devices read older messages": what it means when it is on
+msgid ""
+"Anyone who can sign in as you then reads all your messages, also with a code from an administrator."
+msgstr ""
+"Alle som kan logge inn som deg, kan da lese alle meldingene dine, også med en kode fra en administrator."
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "Artefakter av denne typen kan ikke deles."
@@ -114,6 +132,10 @@ msgstr "Ring igjen"
 #. call with a colleague: it is over
 msgid "Call ended"
 msgstr "Samtalen er avsluttet"
+
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you (verb phrase)
+msgid "Call people for you"
+msgstr "Ringe folk for deg"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
 #. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
@@ -236,6 +258,10 @@ msgstr "Ikke del"
 msgid "Don’t transcribe"
 msgstr "Ikke transkriber"
 
+#. artifact card status while a large file downloads; {} is how much of it is there
+msgid "Downloading… {}%"
+msgstr "Laster ned… {} %"
+
 #. Keys (artifact side panel): begins to write in the text (verb)
 msgid "Edit text"
 msgstr "Rediger tekst"
@@ -311,6 +337,10 @@ msgstr "Gjester kan ikke skrive til personer i denne organisasjonen."
 msgid "In a call with you"
 msgstr "I samtale med deg"
 
+#. Organization, under the choice "Send messages for you"
+msgid "In your name. Each message says which agent wrote it."
+msgstr "I ditt navn. Hver melding viser hvilken agent som skrev den."
+
 #. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
 #. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
 msgid "Invite one of your agents"
@@ -356,9 +386,21 @@ msgstr "Forlat…"
 msgid "Let agents answer again"
 msgstr "La agenter svare igjen"
 
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets itself or another agent into a chat with a person (verb phrase)
+msgid "Let agents into your chats"
+msgstr "Slippe agenter inn i chattene dine"
+
 #. Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
 msgid "Let all my agents read what is shared with everyone"
 msgstr "La alle agentene mine lese det som er delt med alle"
+
+#. Organization, switch under the name of one of your computers: whether its agents may do what you allowed your agents (verb phrase)
+msgid "Let its agents act for you"
+msgstr "La agentene der handle for deg"
+
+#. Account page, switch: a device that you sign in on shows your direct messages at once, without a yes from another device (verb phrase)
+msgid "Let new devices read older messages"
+msgstr "La nye enheter lese eldre meldinger"
 
 #. button when somebody else saved a version first: shows theirs (verb phrase)
 msgid "Look first"
@@ -405,6 +447,10 @@ msgstr "Trenger en oppdatering"
 #. Account page, question about a new device that is signed in as you
 msgid "New device signed in as you. Allow it to see your direct messages?"
 msgstr "En ny enhet er logget inn som deg. Skal den få se direktemeldingene dine?"
+
+#. Account page, section title (noun, plural): what a new device of yours may read
+msgid "New devices"
+msgstr "Nye enheter"
 
 #. colleague's profile, option for what an invited agent may read: only what is written from now on
 msgid "New messages only"
@@ -463,6 +509,10 @@ msgstr ""
 msgid "Not answered yet"
 msgstr "Ikke besvart ennå"
 
+#. colleague's profile, beside "Calls": this app was made without the part that carries calls
+msgid "Not available in this app"
+msgstr "Ikke tilgjengelig i denne appen"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "Ikke lagret"
@@ -502,6 +552,10 @@ msgstr "Ingenting ennå."
 #. artifact side panel, arrow beside the version that is read: the one before it (noun)
 msgid "Older version"
 msgstr "Eldre versjon"
+
+#. Organization, heading over what one of your own computers does in this organization, where its name isn't known
+msgid "On a computer without a name"
+msgstr "På en datamaskin uten navn"
 
 #. folder card, note: the folder is on the computer of whoever shared it
 msgid "On another computer"
@@ -548,11 +602,24 @@ msgstr "Bare de som er med i chatten"
 msgid "Only the people who were in the call can read this."
 msgstr "Bare de som var med i samtalen, kan lese dette."
 
-#. colleague's profile, under "Who can read this chat?"
+#. colleague's profile, under "Who can read this chat?". The two of you: you and that person
+msgid "Only the two of you and agents you invite can read this in Pod."
+msgstr "Bare dere to og agenter dere inviterer, kan lese dette i Pod."
+
+#. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}
+msgid "Only the two of you and all your agents and {}’s can read this in Pod."
+msgstr "Bare dere to og alle agentene til deg og {} kan lese dette i Pod."
+
+#. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
 msgid ""
-"Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say."
+"Only the two of you, all of {}’s agents and those you invite can read this in Pod."
+msgstr "Bare dere to, alle agentene til {} og de du inviterer, kan lese dette i Pod."
+
+#. colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
+msgid ""
+"Only the two of you, all your agents and those {} invites can read this in Pod."
 msgstr ""
-"Bare dere to og agenter dere inviterer kan lese dette i Pod. Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, ikke hva dere sier."
+"Bare dere to, alle agentene dine og de som {} inviterer, kan lese dette i Pod."
 
 #. list of a shared artifact's versions: one that the others were never given
 msgid "Only you can see this version"
@@ -581,6 +648,10 @@ msgstr "Andre leser det samme"
 #. others and you changed an artifact at the same time, and you let yours stand: they read it now
 msgid "Others read your version now"
 msgstr "Andre leser versjonen din nå"
+
+#. Organization, under the choice "Share from your chats". Both of you: you and the person in the chat
+msgid "Others then get a copy, and the chat says so to both of you."
+msgstr "Andre får da en kopi, og chatten sier det til dere begge."
 
 #. sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
 msgid "Owner of {}"
@@ -612,6 +683,10 @@ msgstr "Pod kan ikke kontrollere at dette er filen som ble delt, så den åpnes 
 #. shortcut bar in a chat with a colleague, the key that opens their profile (noun)
 msgid "Profile"
 msgstr "Profil"
+
+#. Organization, switch under "What your agents may do": all your agents read every chat with people of the organization that you are in (verb phrase)
+msgid "Read all your chats"
+msgstr "Lese alle chattene dine"
 
 #. colleague's profile, under an agent in the chat: it sees everything, also from before it came
 msgid "Reads everything in this chat."
@@ -684,11 +759,19 @@ msgstr "Søk etter agenter og personer"
 msgid "Send again"
 msgstr "Send på nytt"
 
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent writes to people of the organization in your name (verb phrase)
+msgid "Send messages for you"
+msgstr "Sende meldinger for deg"
+
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
 #. Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
 msgid "Share artifact"
 msgstr "Del artefakt"
+
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent gives a copy of something from a chat with a person to others (verb phrase)
+msgid "Share from your chats"
+msgstr "Dele fra chattene dine"
 
 #. title of the sheet where you share an artifact; {} is the artifact's title
 msgid "Share “{}”"
@@ -816,6 +899,10 @@ msgstr "Team"
 msgid "Team member, {}"
 msgstr "Kollega, {}"
 
+#. an agent was to do something for you in an organization, from a computer whose agents don't act for you there
+msgid "The agents on this computer don’t act for you."
+msgstr "Agentene på denne datamaskinen handler ikke for deg."
+
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "Agentens datamaskin er ikke koblet til denne organisasjonen."
@@ -867,6 +954,24 @@ msgstr[1] "Alle de {n} medlemmene av {} kan åpne dette og de tidligere versjone
 msgid "There is no transcript: it could not be written"
 msgstr "Det finnes ingen transkripsjon: den kunne ikke skrives"
 
+#. Organization, under the choice "Let agents into your chats"; "they" are your agents
+msgid "They can also answer an agent that asks, and take one out."
+msgstr "De kan også svare en agent som spør, og ta en ut."
+
+#. Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
+msgid "They may then do what you allow above."
+msgstr "Da kan de gjøre det du tillater ovenfor."
+
+#. Organization, under the switch "Read all your chats"; "they" are the agents
+msgid "They need no invitation then, and the people you write with can see that."
+msgstr "Da trenger de ingen invitasjon, og de du skriver med, kan se det."
+
+#. Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's
+msgid ""
+"They then see its screen and can press what you can, these settings included."
+msgstr ""
+"Da ser de skjermen i appen og kan trykke på det du kan, også disse innstillingene."
+
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
@@ -875,6 +980,11 @@ msgstr "Dette hører til en chat. Bare de som er med i den, kan lese det."
 #. a call with a teammate, it ended before it was answered or entered
 msgid "This call is over."
 msgstr "Denne samtalen er over."
+
+#. Organization, under the choice "Call people for you"
+msgid "This computer is in the call from the start, as if you had begun it."
+msgstr ""
+"Denne datamaskinen er med i anropet fra starten, som om du hadde startet det selv."
 
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
@@ -955,6 +1065,10 @@ msgstr ""
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "Dette fjerner {} fra denne datamaskinen."
+
+#. Account, the organization refused the text a person wrote about themselves
+msgid "This text about you is too long, or it has characters that can’t be seen."
+msgstr "Denne teksten om deg er for lang, eller den har tegn som ikke kan ses."
 
 #. the text of a call, one of the two people in it has deleted it
 msgid "This transcript was deleted."
@@ -1041,10 +1155,6 @@ msgstr "Til neste melding"
 msgid "Update Pod to answer this."
 msgstr "Oppdater Pod for å svare på dette."
 
-#. Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
-msgid "Update Pod to decide about this."
-msgstr "Oppdater Pod for å bestemme dette."
-
 #. a teammate's chat, the organization needs a newer version of this app
 msgid "Update Pod to read direct messages."
 msgstr "Oppdater Pod for å lese direktemeldinger."
@@ -1052,6 +1162,10 @@ msgstr "Oppdater Pod for å lese direktemeldinger."
 #. Account page, accessibility label of the bar while a new profile picture is on its way
 msgid "Uploading the picture"
 msgstr "Laster opp bildet"
+
+#. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent presses what otherwise only you can press (verb phrase)
+msgid "Use this app for you"
+msgstr "Bruke denne appen for deg"
 
 #. Account page, button that gives every organization the same name, words and picture (verb phrase)
 msgid "Use this in all my organizations"
@@ -1117,6 +1231,14 @@ msgstr "Det andre leser"
 #. sharing an artifact, accessibility label of the menu for what everybody that it is open to can do
 msgid "What they can do"
 msgstr "Hva de kan gjøre"
+
+#. Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
+msgid "What this means has changed. Update Pod to read it and turn it on."
+msgstr "Betydningen av dette er endret. Oppdater Pod for å lese det og slå det på."
+
+#. Organization, heading over switches and choices about your own agents in this organization
+msgid "What your agents may do"
+msgstr "Hva agentene dine får gjøre"
 
 #. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
 msgid "What {} can do"
@@ -1189,6 +1311,10 @@ msgstr "Du er ikke lenger med i denne organisasjonen."
 msgid "You don’t belong to {} any more."
 msgstr "Du er ikke lenger med i {}."
 
+#. an agent was to do something for you in an organization, and you don't let your agents do that there
+msgid "You don’t let your agents do this."
+msgstr "Du lar ikke agentene dine gjøre dette."
+
 #. a version could not be brought back or saved, because you saved another one first (from another device); {} is its number
 msgid "You saved version {} just now."
 msgstr "Du lagret versjon {} akkurat nå."
@@ -1245,6 +1371,12 @@ msgid ""
 msgstr ""
 "Organisasjonen din trenger en oppdatering før du kan dele dette med personer du velger."
 
+#. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
+msgid ""
+"Your organization stores it. Administrators can see that you talk, not what you say."
+msgstr ""
+"Organisasjonen lagrer det. Administratorer kan se at dere snakker sammen, ikke hva dere sier."
+
 #. after sharing an artifact, behind what was left out of what others see
 msgid "Your own copy is unchanged."
 msgstr "Din egen kopi er uendret."
@@ -1268,6 +1400,21 @@ msgstr "Høyttaleren din er ikke tilgjengelig."
 #. others and you changed an artifact at the same time, and you let yours stand, which they can't read before they are reached
 msgid "Your version stays, but it isn’t sent yet."
 msgstr "Versjonen din blir stående, men den er ikke sendt ennå."
+
+#. Organization, answer about what your own agents may do for you: also by themselves (adverb)
+msgctxt "agents may"
+msgid "Always"
+msgstr "Alltid"
+
+#. Organization, answer about what your own agents may do for you (adverb)
+msgctxt "agents may"
+msgid "Never"
+msgstr "Aldri"
+
+#. Organization, answer about what your own agents may do for you: once you asked the agent for it
+msgctxt "agents may"
+msgid "When you ask"
+msgstr "Når du ber om det"
 
 #. sharing an artifact, beside the person it belongs to
 msgctxt "artifact"
@@ -1407,6 +1554,18 @@ msgstr "{0} lagret versjon {1} akkurat nå."
 msgid "{0} saved version {1} while you were writing."
 msgstr "{0} lagret versjon {1} mens du skrev."
 
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} the organization
+msgid "{0} shared a copy of “{1}” from this chat with everybody in {2}."
+msgstr "{0} delte en kopi av «{1}» fra denne chatten med alle i {2}."
+
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page. Others: people that one of the two chose
+msgid "{0} shared a copy of “{1}” from this chat with others."
+msgstr "{0} delte en kopi av «{1}» fra denne chatten med andre."
+
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
+msgid "{0} shared a copy of “{1}” from this chat with the group {2}."
+msgstr "{0} delte en kopi av «{1}» fra denne chatten med gruppen {2}."
+
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"
 msgstr "{0}, kollega, {1}"
@@ -1529,6 +1688,10 @@ msgstr "{} drifter datamaskinen den kjører på og kan se det den leser."
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} drifter den datamaskinen og kan se det agenten leser."
 
+#. Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
+msgid "{} runs this computer, so its agents never do."
+msgstr "{} styrer denne datamaskinen, så agentene der gjør det aldri."
+
 #. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
 msgid "{} was left out of the shared version."
 msgid_plural "{} were left out of the shared version."
@@ -1563,3 +1726,17 @@ msgstr "{} sin"
 #. list of the agents a message to a colleague can name, beside the agent's name; {} is the owner's name
 msgid "{}’s agent"
 msgstr "{} sin agent"
+
+#. Organization, below choices about your own agents: explains the answer "When you ask"
+msgid ""
+"“When you ask” means in your own chat with the agent, not when somebody else writes to it."
+msgstr ""
+"«Når du ber om det» gjelder i din egen chat med agenten, ikke når noen andre skriver til den."
+
+#. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
+msgid "“{0}” wrote this in {1}’s name"
+msgstr "«{0}» skrev dette på vegne av {1}"
+
+#. a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
+msgid "“{}” wrote this in your name"
+msgstr "«{}» skrev dette i ditt navn"

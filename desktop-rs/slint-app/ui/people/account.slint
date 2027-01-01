@@ -5,7 +5,7 @@ import { AgentAvatar } from "../avatar.slint";
 import { FollowSelect } from "../agent_controls.slint";
 import { Field, PlainEditor } from "../fields.slint";
 import { IconButton } from "../kit/buttons.slint";
-import { FocusBody, FocusPlace, KeyButton } from "../kit/focus.slint";
+import { FocusBody, FocusPlace, KeyButton, KeyToggle } from "../kit/focus.slint";
 import { SettingRow, SettingSection } from "../profile/rows.slint";
 import { OrgEmblem } from "../org/switcher.slint";
 import { CallText } from "../calls/text.slint";
@@ -349,7 +349,7 @@ export component AccountDialog inherits Modal {
             if AccountBridge.transcripts-offered: SettingSection {
                 // i18n: Account page, section title (noun): what you chose for calls with colleagues
                 title: @tr("Calls");
-                if AccountBridge.transcribe-note == "": SettingRow {
+                if AccountBridge.transcribe-choices.length > 0: SettingRow {
                     // i18n: Account page, row label (noun): whether what is said in your calls becomes text
                     label: @tr("Transcription");
                     FollowSelect {
@@ -371,6 +371,27 @@ export component AccountDialog inherits Modal {
                     text: AccountBridge.transcribe-problem;
                     color: Palette.danger;
                     accessible-id: "account-transcribe-problem";
+                }
+            }
+            if AccountBridge.devices-offered: SettingSection {
+                // i18n: Account page, section title (noun, plural): what a new device of yours may read
+                title: @tr("New devices");
+                KeyToggle {
+                    control-id: "account-devices-open";
+                    // i18n: Account page, switch: a device that you sign in on shows your direct messages at once, without a yes from another device (verb phrase)
+                    label: @tr("Let new devices read older messages");
+                    checked: AccountBridge.devices-open;
+                    toggled(on) => { AccountBridge.open-devices(on); }
+                }
+                Note {
+                    // i18n: Account page, below the switch "Let new devices read older messages": what it means when it is on
+                    text: @tr("Anyone who can sign in as you then reads all your messages, also with a code from an administrator.");
+                    accessible-id: "account-devices-note";
+                }
+                if AccountBridge.devices-problem != "": Note {
+                    text: AccountBridge.devices-problem;
+                    color: Palette.danger;
+                    accessible-id: "account-devices-problem";
                 }
             }
             SettingSection {

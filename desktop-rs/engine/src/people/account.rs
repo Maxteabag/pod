@@ -1,10 +1,11 @@
 //! Who one is in an organization, and the devices one is signed in on.
 
 use clarp_core::attachments;
-use clarp_core::org_client::{OrgDevice, OrgFailure, OrgKey, OrgProfile, ProfileChange, check_bio, check_name};
+use clarp_core::org_client::{OrgDevice, OrgFailure, OrgKey, OrgProfile, OwnChange, ProfileChange, check_bio, check_name};
 
 use clarp_core::tr;
 
+use super::reading::{Once, Reading};
 use super::{Link, People, PeopleChange};
 
 /// What is going on with one's account, for its page.
@@ -16,6 +17,13 @@ pub struct Account {
     pub upload: Option<(u64, u64)>,
     pub picture_problem: Option<String>,
     pub device_problem: Option<String>,
+}
+
+/// What is being asked about the person themselves.
+#[derive(Default)]
+pub(super) struct Asked {
+    pub(super) profile: Reading,
+    devices: Once,
 }
 
 /// Why there is no profile to change in an organization.
@@ -42,20 +50,59 @@ impl People {
         self.tell(PeopleChange::Account);
     }
 
+    /// One of the person's devices changed something about them.
+    pub(super) fn own_changed(&mut self, at: usize, change: OwnChange) {
+        let about = |one| change == one || change == OwnChange::Other;
+        if about(OwnChange::Settings) {
+            self.read_profile(at);
+        }
+        if about(OwnChange::Hosts) {
+            self.read_acting_hosts(at);
+        }
+        if about(OwnChange::Devices) {
+            self.read_my_devices(at);
+            // It may be this computer that was let in.
+            if self.orgs[at].waits {
+                self.read_list(at);
+            }
+        }
+    }
+
     pub(super) fn read_profile(&mut self, at: usize) {
-        self.ask(at, |client| async move { client.my_profile().await }, |people, at, answer| {
+        let Some(turn) = self.orgs[at].asked.profile.begin() else { return };
+        let asked = self.ask(at, |client| async move { client.my_profile().await }, move |people, at, answer| {
+            let reading = &mut people.orgs[at].asked.profile;
+            if !reading.waits_for(turn) {
+                return;
+            }
+            let again = reading.end();
             if let Ok(profile) = answer {
                 people.take_profile(at, profile);
             }
+            if again {
+                people.read_profile(at);
+            }
         });
+        if !asked {
+            self.orgs[at].asked.profile.drop_answer();
+        }
+    }
+
+    /// The answer to a change of it. What the person decided is taken only
+    /// where it was asked for: this one may be older than that.
+    fn profile_changed(&mut self, at: usize, profile: OrgProfile) {
+        self.take_profile(at, OrgProfile { settings: None, ..profile });
     }
 
     fn take_profile(&mut self, at: usize, profile: OrgProfile) {
         let org = &mut self.orgs[at];
         // An answer to an older question can come last.
         if org.profile.as_ref().is_none_or(|known| known.member.revision <= profile.member.revision) {
-            org.profile = Some(profile);
+            // Only who asks about themselves is told what they have decided.
+            let settings = profile.settings.or_else(|| org.profile.as_ref()?.settings);
+            org.profile = Some(OrgProfile { settings, ..profile });
             org.unsaved.list = true;
+            self.profile_said(at);
         }
         self.tell(PeopleChange::Account);
     }
@@ -64,8 +111,9 @@ impl People {
     /// were changed elsewhere since they were shown.
     pub fn save_profile(&mut self, key: &OrgKey, change: ProfileChange) {
         let Some(at) = self.at(key) else { return };
+        let most = self.orgs[at].abilities.bio_limit();
         let checked = change.name.as_deref().map(check_name).transpose().and_then(|name| {
-            Ok(ProfileChange { name, bio: change.bio.as_deref().map(check_bio).transpose()? })
+            Ok(ProfileChange { name, bio: change.bio.as_deref().map(|bio| check_bio(bio, most)).transpose()? })
         });
         let org = &mut self.orgs[at];
         let ready = match (checked, &org.profile) {
@@ -89,7 +137,7 @@ impl People {
                     match answer {
                         Ok(profile) => {
                             let key = org.key.clone();
-                            people.take_profile(at, profile);
+                            people.profile_changed(at, profile);
                             if let Some(picture) = picture {
                                 people.set_picture(&key, &attachments::content_type("", &picture), picture.to_vec());
                             }
@@ -162,7 +210,7 @@ impl People {
             let account = &mut people.orgs[at].account;
             account.upload = None;
             match answer {
-                Ok(profile) => people.take_profile(at, profile),
+                Ok(profile) => people.profile_changed(at, profile),
                 Err(failure) => account.picture_problem = Some(failure.sentence()),
             }
             people.tell(PeopleChange::Account);
@@ -178,12 +226,22 @@ impl People {
     // ---- devices
 
     pub(super) fn read_my_devices(&mut self, at: usize) {
-        self.ask(at, |client| async move { client.my_devices().await }, |people, at, answer| {
+        if !self.orgs[at].asked.devices.begin() {
+            return;
+        }
+        let asked = self.ask(at, |client| async move { client.my_devices().await }, |people, at, answer| {
+            let again = people.orgs[at].asked.devices.end();
             if let Ok(devices) = answer {
                 people.orgs[at].devices = devices;
                 people.tell(PeopleChange::Account);
             }
+            if again {
+                people.read_my_devices(at);
+            }
         });
+        if !asked {
+            self.orgs[at].asked.devices.end();
+        }
     }
 
     /// Lets another device of this person read their chats.

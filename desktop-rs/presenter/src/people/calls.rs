@@ -169,6 +169,9 @@ pub fn call_note(note: Note, name: &str) -> String {
 /// What the person can answer once for all calls in an organization. That
 /// they did not answer yet is among it, since none of the others says so.
 pub fn standing_choices(standing: &StandingAnswer) -> Vec<Choice> {
+    if !standing.available {
+        return Vec::new();
+    }
     let is = |answer| standing.answer == Some(answer);
     let mut choices = vec![
         // i18n: Account, Transcription: the person's calls are turned into text (a state)
@@ -182,6 +185,10 @@ pub fn standing_choices(standing: &StandingAnswer) -> Vec<Choice> {
         // i18n: Account, Transcription: the person decides in each call whether it is turned into text
         Some(Standing::Ask) => choices.insert(1, Choice { value: "ask", label: tr!("Ask in each call"), current: true }),
         Some(Standing::Always | Standing::Off) => {}
+    }
+    // Nobody agrees to words that this app cannot show them.
+    if standing.text != CALL_TEXT {
+        choices.retain(|choice| choice.current || choice.value == "off");
     }
     choices
 }
@@ -211,12 +218,12 @@ pub fn transcribe_setting(value: &str) -> Transcribe {
     }
 }
 
-/// Why there is nothing to choose.
+/// Why there is nothing to choose, or not all of it.
 pub fn standing_note(standing: &StandingAnswer, organization: &str) -> Option<String> {
     if !standing.available {
         // i18n: Account, Transcription: the organization does not turn calls into text; {} is its name
         return Some(tr!("Calls at {} are not transcribed.", organization));
     }
     // i18n: Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
-    (standing.text != CALL_TEXT).then(|| tr!("Update Pod to decide about this."))
+    (standing.text != CALL_TEXT).then(|| tr!("What this means has changed. Update Pod to read it and turn it on."))
 }

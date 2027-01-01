@@ -68,9 +68,29 @@ pub struct Call {
     pub transcript: CallTranscript,
     /// One that is lower than what was seen is old.
     pub revision: i64,
+    said: AsSaid,
+}
+
+/// The answer itself, to keep it. It names people, so no log has it.
+#[derive(Clone, PartialEq, Eq)]
+struct AsSaid(Object);
+
+impl fmt::Debug for AsSaid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("..")
+    }
 }
 
 impl Call {
+    /// For what this computer keeps. None while it goes on.
+    pub fn saved(&self) -> Option<Value> {
+        self.state.is_over().then(|| Value::Object(self.said.0.clone()))
+    }
+
+    pub fn restore(saved: &Value) -> Option<Self> {
+        read_call(saved.as_object()?).filter(|call| call.state.is_over())
+    }
+
     pub fn person(&self, user: &UserId) -> Option<&CallPerson> {
         self.people.iter().find(|one| one.user == *user)
     }
@@ -439,6 +459,7 @@ fn read_call(obj: &Object) -> Option<Call> {
             available: boolean(&transcription, "available"),
         },
         revision: integer(obj, "revision"),
+        said: AsSaid(obj.clone()),
     })
 }
 
@@ -500,7 +521,8 @@ pub fn parse_standing(obj: &Object) -> Option<StandingAnswer> {
         _ => None,
     };
     Some(StandingAnswer {
-        answer: answer.filter(|_| time(obj, "text_version") == Some(text)),
+        // A yes is to the words that were read. A no needs none.
+        answer: answer.filter(|answer| *answer == Standing::Off || time(obj, "text_version") == Some(text)),
         text,
         available: boolean(obj, "available"),
     })

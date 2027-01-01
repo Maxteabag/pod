@@ -46,7 +46,11 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
             let done = commanded("org.join", json!({"link": link()}));
             check(done.is_ok(), &format!("anybody may fill in the form: {:?}", done.err()));
         }),
-        when("the link fills in the form", |_, window| window.get_surface() == "organization" && drawn("org-invite-join").is_some(), |_, window| {
+        when("the link fills in the form", |_, window| {
+            let page = window.global::<OrgBridge>();
+            window.get_surface() == "organization" && page.get_signed_in() && !page.get_busy() && drawn("org-invite-join").is_some()
+        }, |_, window| {
+            check(drawn("call-question:organization").is_none(), "one thing at a time");
             check(asked("alpha").is_empty(), "nobody there was told anything yet");
             check(!window.global::<OrgBridge>().get_join_agreement(), "and nothing is said of calls before it is known");
             check(click("org-invite-join"), "the button takes the click");
@@ -101,7 +105,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("the member's own page has the answer", |_, window| window.get_overlay() == "account" && drawn("account-transcribe").is_some(), move |_, window| {
             let page = window.global::<AccountBridge>();
             let choices: Vec<_> = page.get_transcribe_choices().iter().map(|choice| choice.to_string()).collect();
-            check(choices == ["On", "Off"] && page.get_transcribe_index() == 1, &format!("{choices:?}, {}", page.get_transcribe_index()));
+            check(choices == ["On for my calls", "Off"] && page.get_transcribe_index() == 1, &format!("{choices:?}, {}", page.get_transcribe_index()));
             check(says("account-transcribe-note").starts_with("Calls in this organization are turned into text."), "with the same words");
             shot(&last, "join-account");
             let done = commanded("ui.account.set_transcribe", json!({"arg0": 0}));

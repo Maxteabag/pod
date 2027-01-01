@@ -1,0 +1,197 @@
+//! What a member decides in one organization about their own devices, agents
+//! and computers. The organization keeps it, and only an app of the member
+//! changes it. What an organization leaves out, or says in a word that this
+//! app does not know, is not offered for change.
+
+use serde_json::{Value, json};
+
+use crate::chat_key::ChatKey;
+use crate::json::{Object, array, boolean, object, string};
+
+use super::http::encode_segment;
+use super::parse::opt_string;
+use super::{OrgApiBuilder, OrgApiRequest};
+
+/// Something that an agent can do in the member's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    /// Write somebody a message.
+    Write,
+    /// Let an agent into a chat, answer one that asks, take one out.
+    Seat,
+    /// Give a copy of something from a chat to others.
+    Share,
+    Call,
+    /// Press the switches and answer the questions in the member's app.
+    Decide,
+}
+
+impl Act {
+    pub const ALL: [Self; 5] = [Self::Write, Self::Seat, Self::Share, Self::Call, Self::Decide];
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Write => "write",
+            Self::Seat => "seat",
+            Self::Share => "share",
+            Self::Call => "call",
+            Self::Decide => "decide",
+        }
+    }
+}
+
+/// Whether an agent does it without the member's own hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum May {
+    Never,
+    /// Once the member has asked the agent for it, in their own chat with it.
+    Asked,
+    /// Also when somebody else wrote to the agent, or nobody did.
+    Always,
+}
+
+impl May {
+    pub const ALL: [Self; 3] = [Self::Never, Self::Asked, Self::Always];
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Never => "never",
+            Self::Asked => "asked",
+            Self::Always => "always",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnSettings {
+    /// A new sign-in of the member reads all their messages at once.
+    pub new_devices: Option<bool>,
+    /// All their agents read the chats that they are in.
+    pub agents_read: Option<bool>,
+    may: [Option<May>; Act::ALL.len()],
+}
+
+/// One of them, as it is to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnSetting {
+    NewDevices(bool),
+    AgentsRead(bool),
+    AgentsMay(Act, May),
+}
+
+/// What one of the member's devices changed about them, this one too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnChange {
+    Settings,
+    /// Somebody signed in as them, or one of their devices was let in or
+    /// signed out.
+    Devices,
+    /// A computer came, or acts for them now, or does not any more.
+    Hosts,
+    /// Something a later server has a word for.
+    Other,
+}
+
+pub(super) fn own_change(data: &Object) -> OwnChange {
+    match string(data, "change").as_str() {
+        "settings" => OwnChange::Settings,
+        "devices" => OwnChange::Devices,
+        "hosts" => OwnChange::Hosts,
+        _ => OwnChange::Other,
+    }
+}
+
+impl OwnSettings {
+    pub fn may(&self, act: Act) -> Option<May> {
+        self.may[act as usize]
+    }
+
+    /// Whether an agent does this now. `asked`: the member asked it for that.
+    /// Who may use the app for the member may do each of the rest too, since
+    /// it could change these settings first.
+    pub fn allows(&self, act: Act, asked: bool) -> bool {
+        [act, Act::Decide].into_iter().filter_map(|act| self.may(act)).any(|may| may == May::Always || may == May::Asked && asked)
+    }
+
+    /// Agents may see and do something in the member's app that is about
+    /// people.
+    pub fn reaches_app(&self) -> bool {
+        [Act::Write, Act::Decide].into_iter().any(|act| self.allows(act, true))
+    }
+
+    /// Who a chat is with, for a computer whose agents use the app for the
+    /// member. This is the only way by which a teammate's ID leaves for one.
+    pub fn person(&self, chat: &ChatKey, asked: bool) -> Option<Value> {
+        let ChatKey::Teammate { org, user } = chat else { return None };
+        self.allows(Act::Decide, asked).then(|| json!({"org_id": org.org_id, "origin": org.origin, "user_id": user.wire()}))
+    }
+
+    pub fn with(mut self, change: OwnSetting) -> Self {
+        match change {
+            OwnSetting::NewDevices(open) => self.new_devices = Some(open),
+            OwnSetting::AgentsRead(all) => self.agents_read = Some(all),
+            OwnSetting::AgentsMay(act, may) => self.may[act as usize] = Some(may),
+        }
+        self
+    }
+}
+
+fn one_of(word: &str, off: &str, on: &str) -> Option<bool> {
+    (word == on).then_some(true).or_else(|| (word == off).then_some(false))
+}
+
+pub fn parse_own_settings(obj: &Object) -> Option<OwnSettings> {
+    let settings = obj.get("settings")?.as_object()?;
+    let agents = object(settings, "agents_may");
+    Some(OwnSettings {
+        new_devices: one_of(&string(settings, "new_devices"), "ask", "open"),
+        agents_read: one_of(&string(settings, "agents_read_chats"), "invited", "all"),
+        may: Act::ALL.map(|act| {
+            let word = string(&agents, act.word());
+            May::ALL.into_iter().find(|may| may.word() == word)
+        }),
+    })
+}
+
+fn body(change: OwnSetting) -> Value {
+    match change {
+        OwnSetting::NewDevices(open) => json!({"new_devices": if open { "open" } else { "ask" }}),
+        OwnSetting::AgentsRead(all) => json!({"agents_read_chats": if all { "all" } else { "invited" }}),
+        OwnSetting::AgentsMay(act, may) => json!({"agents_may": {act.word(): may.word()}}),
+    }
+}
+
+/// A computer that is signed in to the organization for the member.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActingHost {
+    pub id: String,
+    /// Empty for one from before that was kept.
+    pub name: String,
+    /// The organization runs it, and so its agents never act for the member.
+    pub managed: bool,
+    /// Its agents may do what the member allows their agents.
+    pub for_owner: bool,
+}
+
+pub fn parse_acting_hosts(obj: &Object) -> Vec<ActingHost> {
+    let host = |row: &Object| {
+        let managed = boolean(row, "managed");
+        Some(ActingHost { id: opt_string(row, "host_id")?, name: string(row, "name"), managed, for_owner: boolean(row, "for_owner") && !managed })
+    };
+    array(obj, "hosts").iter().filter_map(|row| host(row.as_object()?)).collect()
+}
+
+impl OrgApiBuilder {
+    /// The rest of them stays as it is.
+    pub fn change_own_settings(&self, change: OwnSetting) -> OrgApiRequest {
+        self.send("PATCH", "/v1/me/settings", Some(body(change)))
+    }
+
+    pub fn acting_hosts(&self) -> OrgApiRequest {
+        self.get(self.endpoint("/v1/me/hosts"))
+    }
+
+    pub fn let_host_act(&self, host: &str, for_owner: bool) -> OrgApiRequest {
+        self.send("PATCH", &format!("/v1/me/hosts/{}", encode_segment(host)), Some(json!({"for_owner": for_owner})))
+    }
+}

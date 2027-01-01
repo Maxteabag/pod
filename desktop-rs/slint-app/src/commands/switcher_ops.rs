@@ -339,6 +339,13 @@ pub fn surface_takes_keyboard(window: &AppWindow) -> bool {
         "dashboards" => window.invoke_focus_dashboards(),
         "organization" => window.invoke_focus_organization(),
         "settings" => window.invoke_focus_settings(),
+        "calls" | "oracle" | "meetings" => {
+            let stage = window.global::<crate::StageBridge>();
+            stage.set_wants_keyboard(stage.get_wants_keyboard().wrapping_add(1));
+            // The page takes it once it has heard of that, and the key that is
+            // on its way is for it already.
+            i_slint_core::properties::ChangeTracker::run_change_handlers();
+        }
         _ => return false,
     }
     true

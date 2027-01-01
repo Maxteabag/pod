@@ -376,6 +376,8 @@ pub struct OrgPeerCard {
     pub capabilities: Vec<String>,
     /// The largest file it takes, where it says so.
     pub media_bytes: Option<u64>,
+    /// How many characters a member can say about themselves.
+    pub bio_chars: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

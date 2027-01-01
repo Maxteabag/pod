@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat};
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{AgentSeat, Call, DirectChat, SeatHistory};
+use clarp_core::org_client::{AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, SeatHistory};
 use clarp_core::people::{Talk, agents_name};
 use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
@@ -28,8 +28,10 @@ pub struct Beside<'a> {
     /// Who else reads the chat, and since when. None before one of the two
     /// said something.
     pub chat: Option<&'a DirectChat>,
-    /// Who looks at it.
+    /// Who looks at it, and what they are called there.
     pub me: &'a UserId,
+    pub my_name: &'a str,
+    pub organization: &'a str,
     /// The calls of the two.
     pub calls: &'a [Call],
 }
@@ -65,7 +67,7 @@ pub fn rows<'a>(talk: &Talk, beside: &Beside<'_>, title: impl Fn(&str) -> Option
             present(at, message)
         })
         .collect();
-    let mut lines = beside.chat.filter(|_| !rows.is_empty()).map(|chat| lines(&rows, beside.name, chat)).unwrap_or_default();
+    let mut lines = beside.chat.filter(|_| !rows.is_empty()).map(|chat| lines(&rows, beside, chat)).unwrap_or_default();
     lines.extend(calls(&rows, beside));
     // Where one belongs can be above what is read here.
     lines.retain(|(at, _)| *at > 0 || !conversation.has_more());
@@ -77,7 +79,8 @@ pub fn rows<'a>(talk: &Talk, beside: &Beside<'_>, title: impl Fn(&str) -> Option
 }
 
 /// What is said between the messages, each with the row it stands before.
-fn lines(rows: &[Arc<PresentedRow>], name: &str, chat: &DirectChat) -> Vec<(usize, Message)> {
+fn lines(rows: &[Arc<PresentedRow>], beside: &Beside<'_>, chat: &DirectChat) -> Vec<(usize, Message)> {
+    let (name, me) = (beside.name, beside.me);
     let since = |time: &str| rows.iter().position(|row| row.message.timestamp.as_str() >= time).unwrap_or(rows.len());
     let device = chat.new_device_ms.map(iso).map(|time| (since(&time), line(format!("new-device-{time}"), new_device(name), time)));
     let agents = chat.agents().map(|seat| {
@@ -93,7 +96,41 @@ fn lines(rows: &[Arc<PresentedRow>], name: &str, chat: &DirectChat) -> Vec<(usiz
         let time = rows.get(at).map(|row| &row.message.timestamp).filter(|next| **next < time).cloned().unwrap_or(time);
         (at, line(format!("agent-{}", seat.id), joined(seat), time))
     });
-    device.into_iter().chain(agents).collect()
+    let every = chat.agents_of.iter().map(|every| {
+        let (mine, time) = (every.owner == *me, iso(every.since_ms));
+        (since(&time), line(format!("agents-of-{}", if mine { "me" } else { "peer" }), all_read(name, mine), time))
+    });
+    let copies = chat.copies.iter().map(|copy| {
+        let (mine, time) = (copy.by == *me, iso(copy.ts_ms));
+        let id = format!("copy-{}-{}", if mine { "me" } else { "peer" }, copy.ts_ms);
+        (since(&time), line(id, given(copy, mine, beside), time))
+    });
+    device.into_iter().chain(agents).chain(every).chain(copies).collect()
+}
+
+/// Said where somebody began to let all their agents read along.
+fn all_read(name: &str, mine: bool) -> String {
+    if mine {
+        // i18n: a line in the chat with a teammate: the user lets every agent of theirs read all their chats
+        tr!("All your agents can read this chat, also what was said before.")
+    } else {
+        // i18n: a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
+        tr!("All of {}’s agents can read this chat, also what was said before.", name)
+    }
+}
+
+/// Said where others got a copy of something from the chat.
+fn given(copy: &CopyGiven, mine: bool, beside: &Beside<'_>) -> String {
+    let (person, organization) = (if mine { beside.my_name } else { beside.name }, beside.organization);
+    let who = copy.agent.as_ref().map_or_else(|| person.to_owned(), |agent| agents_name(person, agent));
+    match &copy.to {
+        // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} the organization
+        CopiedTo::Everyone => tr!("{0} shared a copy of “{1}” from this chat with everybody in {2}.", who, copy.title, organization),
+        // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
+        CopiedTo::Group(group) => tr!("{0} shared a copy of “{1}” from this chat with the group {2}.", who, copy.title, group),
+        // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page. Others: people that one of the two chose
+        CopiedTo::Some => tr!("{0} shared a copy of “{1}” from this chat with others.", who, copy.title),
+    }
 }
 
 /// A call stands where it was made.

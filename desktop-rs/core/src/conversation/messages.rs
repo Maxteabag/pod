@@ -2,7 +2,7 @@
 
 use crate::protocol::Message;
 
-use super::{Conversation, LoadKind, Signal, now_iso};
+use super::{Conversation, LoadKind, Role, Signal, now_iso};
 
 impl Conversation {
     /// Takes rows of a chat between people. They have numbers like a Host's
@@ -46,6 +46,13 @@ impl Conversation {
         self.insert(at, vec![message]);
         self.emit(Signal::CountChanged);
         self.emit(Signal::RowsAppended { from_current_user: true });
+    }
+
+    /// Somebody else wrote a message that waits.
+    pub fn say_who_wrote(&mut self, client_message_id: &str, sender: String) {
+        let Some(row) = self.index_of(&format!("u-{client_message_id}")) else { return };
+        let message = Message { sender_name: sender, ..self.messages[row].clone() };
+        self.update(row, message, vec![Role::SenderName]);
     }
 
     pub fn add_optimistic(&mut self, client_message_id: &str, text: &str) {

@@ -7,9 +7,9 @@ use std::time::Duration;
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    self, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
+    self, ActingHost, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
-    OrgPublishArtifact, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
+    OrgPublishArtifact, OwnSetting, OwnSettings, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
 };
 use clarp_core::versions::{Version, VersionPage};
 use futures_util::stream::try_unfold;
@@ -42,8 +42,26 @@ pub(crate) fn read<T>(found: Option<T>) -> Answer<T> {
     found.ok_or_else(|| unread(&"a field is missing"))
 }
 
+/// A name as a header can have it: `Åse` is `%C3%85se`.
+fn in_a_header(name: &str) -> String {
+    name.bytes().map(|byte| if byte.is_ascii_graphic() && byte != b'%' { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect()
+}
+
 impl OrgHttpClient {
-    pub(crate) async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
+    /// For what one of the person's agents does in their place: the
+    /// organization writes down which one, and whether the person asked it
+    /// for that.
+    pub fn signed(&self, agent: &str, asked: bool) -> Self {
+        let mut signed = self.clone();
+        signed.by_agent = Some((in_a_header(agent), asked));
+        signed
+    }
+
+    pub(crate) async fn asked(&self, mut request: OrgApiRequest) -> Answer<Object> {
+        if let Some((agent, asked)) = &self.by_agent {
+            request.headers.push(("Pod-By-Agent".to_owned(), agent.clone()));
+            request.headers.push(("Pod-Turn".to_owned(), if *asked { "owner" } else { "other" }.to_owned()));
+        }
         let ask = |request| async move {
             // The reason went to the log, without the address: that names people.
             let (status, _, body) = self.send_raw(request).await.map_err(|_| OrgFailure::Unreachable)?;
@@ -65,6 +83,20 @@ impl OrgHttpClient {
             Err(failure) if failure.passes() || failure == OrgFailure::SignedOut => Err(failure),
             Err(_) => Ok(OrgAbilities::default()),
         }
+    }
+
+    /// Answers all of them as they are then.
+    pub async fn change_own_settings(&self, change: OwnSetting) -> Answer<OwnSettings> {
+        read(org_client::parse_own_settings(&self.asked(self.api.change_own_settings(change)).await?))
+    }
+
+    /// The computers that are signed in for this person.
+    pub async fn acting_hosts(&self) -> Answer<Vec<ActingHost>> {
+        Ok(org_client::parse_acting_hosts(&self.asked(self.api.acting_hosts()).await?))
+    }
+
+    pub async fn let_host_act(&self, host: &str, for_owner: bool) -> Answer<()> {
+        self.asked(self.api.let_host_act(host, for_owner)).await.map(drop)
     }
 
     pub async fn my_profile(&self) -> Answer<OrgProfile> {

@@ -1,0 +1,21 @@
+{
+  "as": "nobody",
+  "request": {
+    "method": "GET",
+    "path": "/healthz"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "org_id": "org_alpha",
+      "org_name": "org-alpha",
+      "public_key": "example",
+      "version": "1",
+      "transcription": {
+        "text_version": 2,
+        "locality": "local"
+      }
+    }
+  }
+}

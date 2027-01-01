@@ -452,7 +452,7 @@ export component TranscriptRow inherits TranscriptLane {
             // ellipsis. The title elides within a fixed-height line on hover.
             action-clearance: root.leading-copy || (root.reply-body && root.tight-track && !root.message.work-open
                 && !bubble.hovered && !root.copied && !root.saved-artifact) ? 0px : root.action-clearance;
-            author: root.outgoing
+            author: root.outgoing && root.message.speaker == ""
                 // i18n: chat, byline for the reader's own messages (pronoun)
                 ? @tr("select text" => "You")
                 : root.message.speaker != "" ? root.message.speaker

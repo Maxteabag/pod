@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::CallId;
+use clarp_core::org_client::{Act, CallId};
 use slint::ComponentHandle;
 
 use super::ArtifactPanelBridge;
@@ -50,15 +50,13 @@ pub(super) fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     true
 }
 
-/// It is gone for somebody else too, so only the person at this computer does
-/// it, and only after the question.
+/// It is gone for somebody else too, so it is done only after the question,
+/// and by nobody whom the person does not let do it.
 fn delete(app: &Rc<App>, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_asks_delete_transcript() || !control::by_a_person() {
-        return;
-    }
-    bridge.set_asks_delete_transcript(false);
-    if let Some((chat, call)) = SHOWN.with_borrow(Clone::clone) {
+    let Some((chat, call)) = SHOWN.with_borrow(Clone::clone).filter(|_| bridge.get_asks_delete_transcript()) else { return };
+    if control::may_in(app, &chat, Act::Decide) {
+        bridge.set_asks_delete_transcript(false);
         app.people.borrow_mut().delete_transcript(&chat, &call);
         people_view::settle(app, window);
     }

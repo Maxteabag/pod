@@ -18,7 +18,10 @@ pub struct Switch {
 /// What stands over the choices of a computer. `several`: the person has more
 /// than one in this organization.
 pub fn heading(computer: &str, several: bool) -> String {
-    if several {
+    if several && computer.trim().is_empty() {
+        // i18n: Organization, heading over what one of your own computers does in this organization, where its name isn't known
+        tr!("On a computer without a name")
+    } else if several {
         // i18n: Organization, heading over what one of your own computers does in this organization; {} is the computer's name
         tr!("On {}", computer)
     } else {

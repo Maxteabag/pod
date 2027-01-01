@@ -141,6 +141,15 @@ fn what_the_person_answered_for_all_calls_is_there_to_be_changed() {
     assert_eq!(choices(&standing(Some(Standing::Always), true, 2)), [("On for my calls".into(), true), ("Off".into(), false)]);
     assert_eq!(choices(&standing(Some(Standing::Off), true, 2)), [("On for my calls".into(), false), ("Off".into(), true)]);
     assert_eq!(choices(&standing(Some(Standing::Ask), true, 2)), [("On for my calls".into(), false), ("Ask in each call".into(), true), ("Off".into(), false)]);
+    assert!(choices(&standing(None, false, 2)).is_empty(), "nothing is written down there");
+}
+
+/// To say yes somebody has to read what to. To say no, nothing.
+#[test]
+fn whoever_cannot_read_the_newest_text_can_still_turn_it_off() {
+    assert_eq!(choices(&standing(None, true, 3)), [("Not answered yet".into(), true), ("Off".into(), false)]);
+    assert_eq!(choices(&standing(Some(Standing::Always), true, 3)), [("On for my calls".into(), true), ("Off".into(), false)], "as another device has it");
+    assert_eq!(choices(&standing(Some(Standing::Off), true, 3)), [("Off".into(), true)]);
 }
 
 #[test]
@@ -159,5 +168,5 @@ fn a_chat_can_differ_from_what_holds_for_all_calls() {
 fn where_there_is_nothing_to_choose_it_says_why() {
     assert_eq!(standing_note(&standing(None, true, 2), "org-alpha"), None);
     assert_eq!(standing_note(&standing(None, false, 2), "org-alpha").as_deref(), Some("Calls at org-alpha are not transcribed."));
-    assert_eq!(standing_note(&standing(None, true, 3), "org-alpha").as_deref(), Some("Update Pod to decide about this."));
+    assert_eq!(standing_note(&standing(None, true, 3), "org-alpha").as_deref(), Some("What this means has changed. Update Pod to read it and turn it on."));
 }

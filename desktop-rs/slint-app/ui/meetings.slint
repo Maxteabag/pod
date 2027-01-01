@@ -1,7 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { GlassPage } from "glass.slint";
-import { Wave } from "calls/stage.slint";
+import { PageKeys, Wave } from "calls/stage.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { Field, Editor } from "fields.slint";
 import { ToggleRow } from "agent_controls.slint";
@@ -90,6 +90,7 @@ component MeetingRow inherits Rectangle {
 
 export component Meetings inherits GlassPage {
     callback close();
+    PageKeys { }
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;

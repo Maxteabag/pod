@@ -165,8 +165,20 @@ pub fn device_note(chat: &DirectChat) -> Option<String> {
     chat.new_device_ms.map(|_| super::transcript::new_device(&chat.peer.name))
 }
 
-/// Who can read a chat of two people.
-pub fn readers() -> String {
-    // i18n: colleague's profile, under "Who can read this chat?"
-    tr!("Only the two of you and agents you invite can read this in Pod. Your organization stores it. Administrators can see that you talk, not what you say.")
+/// Who can read the chat of `me` with the person called `name`.
+pub fn readers(chat: Option<&DirectChat>, me: &UserId, name: &str) -> String {
+    let every: Vec<bool> = chat.into_iter().flat_map(|chat| &chat.agents_of).map(|every| every.owner == *me).collect();
+    let in_pod = match (every.contains(&true), every.contains(&false)) {
+        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person
+        (false, false) => tr!("Only the two of you and agents you invite can read this in Pod."),
+        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
+        (true, false) => tr!("Only the two of you, all your agents and those {} invites can read this in Pod.", name),
+        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}. Those: agents
+        (false, true) => tr!("Only the two of you, all of {}’s agents and those you invite can read this in Pod.", name),
+        // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}
+        (true, true) => tr!("Only the two of you and all your agents and {}’s can read this in Pod.", name),
+    };
+    // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
+    let stored = tr!("Your organization stores it. Administrators can see that you talk, not what you say.");
+    format!("{in_pod} {stored}")
 }

@@ -40,6 +40,10 @@ fn the_list_and_the_people_are_the_same_after_a_restart() {
     // The line about a new device is said once.
     assert_eq!(read.chats[0].new_device_ms, None);
     read.chats[0].new_device_ms = saved.chats[0].new_device_ms;
+    // What they let their agents do was so then, and may be closed since.
+    let kept = |saved: &Saved| saved.me.as_ref().and_then(|me| me.settings);
+    assert!(kept(&saved).is_some() && kept(&read).is_none());
+    read.me.as_mut().unwrap().settings = kept(&saved);
     assert_eq!(read, saved);
     assert_eq!(Saved::from_json(&json!("?")), Saved::default());
 }
@@ -106,6 +110,7 @@ fn what_was_not_sent_is_there_after_a_restart_with_its_files() {
     };
     outbox.push(user("bob"), Outgoing { files: vec![file], failure: Some("No.".into()), ..message("b1", "æøå\nline") });
     outbox.push(user("carol"), message("c1", ""));
+    outbox.push(user("carol"), Outgoing { written_by: Some("agent-alice".into()), asked: true, ..message("c2", "On my way") });
     let read = Outbox::restore(&again(&outbox.saved()));
     assert!(read == outbox);
     assert_eq!(read.to(&user("bob")).count(), 1);

@@ -13,7 +13,7 @@ use clarp_core::org_client::{DirectPost, OrgFailure};
 use clarp_core::people::{Outgoing, OutgoingFile};
 use clarp_net::org_people::Sent;
 
-use super::{Organization, People, PeopleChange, disk, now_ms};
+use super::{Organization, People, PeopleChange, Remote, disk, now_ms};
 
 /// The most bytes a file can have that this organization takes.
 pub(super) fn most(org: &Organization) -> u64 {
@@ -115,6 +115,8 @@ impl People {
             files,
             client_id: uuid::Uuid::new_v4().to_string(),
             at_ms: now_ms(),
+            written_by: self.acting.as_ref().and_then(|remote| remote.agent.clone()),
+            asked: self.acting.as_ref().is_some_and(|remote| remote.asked),
             ..Outgoing::default()
         };
         if let Some(open) = org.talks.get_mut(user).filter(|open| open.restored) {
@@ -125,7 +127,10 @@ impl People {
         let chat = org.chat_with(user);
         self.talk_changed(at, user, false);
         self.tell(PeopleChange::Chats);
-        self.seen(&chat);
+        // Whoever writes has read what stands above it. An agent is not them.
+        if message.written_by.is_none() {
+            self.seen(&chat);
+        }
         message
     }
 
@@ -170,9 +175,18 @@ impl People {
         }
     }
 
+    /// A message goes as from whoever wrote it. It may have waited, and
+    /// somebody else does something by now.
+    fn step(&mut self, at: usize, user: UserId, message: Outgoing) {
+        let writer = message.written_by.clone().map(|agent| Remote { agent: Some(agent), asked: message.asked });
+        let before = self.acts_for(writer);
+        self.next_step(at, user, message);
+        self.acts_for(before);
+    }
+
     /// The next thing to be done for a message: the chat, each file's bytes,
     /// each file's artifact, and then the message itself.
-    fn step(&mut self, at: usize, user: UserId, message: Outgoing) {
+    fn next_step(&mut self, at: usize, user: UserId, message: Outgoing) {
         let org = &mut self.orgs[at];
         let id = message.client_id;
         let Some(chat) = org.chats.get(&user).map(|known| &known.chat) else {
@@ -217,9 +231,9 @@ impl People {
             open.talk.sending(&id);
         }
         let artifacts: Vec<String> = message.files.into_iter().filter_map(|file| file.artifact_id).collect();
-        let (text, name) = (message.text, id.clone());
+        let (text, name, writer) = (message.text, id.clone(), message.written_by);
         self.ask(at, |client| async move {
-            let post = DirectPost { body: &text, agents: &agents, artifacts: &artifacts, client_id: &name };
+            let post = DirectPost { body: &text, agents: &agents, artifacts: &artifacts, client_id: &name, written_by: writer.as_deref() };
             client.post_direct(&room, &post).await
         }, move |people, at, answer| {
             let answer = answer.map(|message| {
@@ -280,6 +294,8 @@ impl People {
         let Some(client_id) = org.talks.get_mut(&user).and_then(|open| open.talk.again(row)) else { return };
         if let Some(message) = org.outbox.find(&client_id) {
             message.failure = None;
+            // By now the person wants it, whoever wrote it.
+            message.asked = true;
             org.unsaved.outbox = true;
         }
         self.talk_changed(at, &user, false);

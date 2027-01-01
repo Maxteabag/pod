@@ -1,11 +1,13 @@
 import { Space } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { KeyToggle } from "../kit/focus.slint";
+import { FollowSelect } from "../agent_controls.slint";
 import { ComputersBridge, ComputerChoices } from "../people/models.slint";
 import { OrgHead, OrgDivider } from "parts.slint";
 
-// What one of the member's own computers does in this organization. What the
-// organization decides itself is shown, and can't be changed.
+// What the member's agents may do, or what one of their own computers does in
+// this organization. What the organization decides itself is shown, and can't
+// be changed.
 export component OwnComputer inherits VerticalLayout {
     in property <ComputerChoices> computer;
     in property <int> at;
@@ -18,7 +20,27 @@ export component OwnComputer inherits VerticalLayout {
     OrgHead { title: root.computer.heading; }
     OrgDivider { }
     for choice[row] in root.computer.choices: VerticalLayout {
-        KeyToggle {
+        if choice.answers.length > 0: HorizontalLayout {
+            spacing: Space.room;
+            cross-axis-alignment: center;
+            Text {
+                min-width: 0px;
+                horizontal-stretch: 1;
+                text: choice.label;
+                color: Palette.chrome-text;
+                font-size: ChromeText.hint;
+                wrap: word-wrap;
+            }
+            FollowSelect {
+                accessible-label: choice.label;
+                accessible-id: "org-answer:" + root.at + ":" + row;
+                model: choice.answers;
+                index: choice.answer;
+                selected => { ComputersBridge.answer(root.at, row, self.current-index); }
+                changed has-focus => { if (self.has-focus) { root.reached(self.absolute-position.y, self.height); } }
+            }
+        }
+        if choice.answers.length == 0: KeyToggle {
             control-id: "org-choice:" + root.at + ":" + row;
             label: choice.label;
             checked: choice.on;
@@ -35,6 +57,15 @@ export component OwnComputer inherits VerticalLayout {
             font-size: ChromeText.detail;
             wrap: word-wrap;
         }
+    }
+    if root.computer.footer != "": Text {
+        accessible-role: text;
+        accessible-label: self.text;
+        min-width: 0px;
+        text: root.computer.footer;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
     }
     if root.computer.problem != "": Text {
         accessible-role: text;

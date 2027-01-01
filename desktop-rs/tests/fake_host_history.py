@@ -119,10 +119,16 @@ class Histories:
         if held is not None:
             if "version_label" not in change:
                 artifact["version_label"] = ""
+            if restored_from and artifact["type"] == "native_ui":
+                # The counter of its live changes only ever goes up.
+                held = {**held, "revision": before["payload"]["revision"] + 1}
             if artifact["type"] == "render_spec":
                 artifact["render_payload"] = held if restored_from else {**self.held(artifact), **held}
             if isinstance(artifact.get("payload"), dict):
                 artifact["payload"] = held if restored_from else {**artifact["payload"], **held}
+            if artifact["type"] == "native_ui":
+                # Its row says at the top what it holds.
+                artifact.update(artifact.get("payload") or {})
             for name in self.fields if restored_from else ():
                 artifact.pop(name, None)
             artifact.update({name: value for name, value in held.items() if name in self.fields})

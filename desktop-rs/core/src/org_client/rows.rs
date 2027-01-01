@@ -79,10 +79,6 @@ const KINDS: &[(&str, &[Field])] = &[
         ("version", Text), ("build", Text), ("commit", Text), ("repository", Text), ("source_url", Link), ("content", Text), ("status", Text),
     ]),
     ("research", &[("sources", Rows(SOURCE, leads))]),
-    ("story", &[
-        ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("duration_ms", Number), ("thumbnail_url", File),
-        ("media_kind", Text),
-    ]),
     ("video", &[
         ("url", File), ("mime_type", Text), ("file_name", Text), ("size_bytes", Number), ("duration_ms", Number), ("width", Number),
         ("height", Number), ("thumbnail_url", File), ("poster_url", File),
@@ -93,6 +89,15 @@ const KINDS: &[(&str, &[Field])] = &[
     ]),
 ];
 
+/// What an agent shows of its day, for the strip beside the chats of its own
+/// computer. Somebody else gets the picture or the film in it, or its words.
+const STORY: &str = "story";
+
+/// What came as its content says in words what its fields say.
+fn is_known(kind: &str) -> bool {
+    kind == STORY || KINDS.iter().any(|(known, _)| *known == kind)
+}
+
 /// The kinds that are a text.
 fn is_text(kind: &str) -> bool {
     matches!(kind, "document" | "research" | "html_form")
@@ -100,7 +105,7 @@ fn is_text(kind: &str) -> bool {
 
 /// The kinds that are a file.
 fn is_file(kind: &str) -> bool {
-    matches!(kind, "audio" | "video" | "file" | "story")
+    matches!(kind, "audio" | "video" | "file")
 }
 
 /// What this is to this app: what its maker says, where that is known here,
@@ -112,7 +117,7 @@ fn shown_as(artifact: &OrgArtifactSummary, content: Option<&str>) -> (&'static s
     }
     let plain = plain_type(&artifact.content_type);
     let words = is_words(&plain);
-    let told = !artifact.kind.is_empty() && content.is_some_and(|text| !text.trim().is_empty());
+    let told = !artifact.kind.is_empty() && artifact.kind != STORY && content.is_some_and(|text| !text.trim().is_empty());
     let kind = match plain.split_once('/') {
         _ if plain == "text/html" => "html_form",
         Some(("audio", _)) if artifact.media_id.is_some() => "audio",
@@ -205,7 +210,7 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
     // A recording is played, so what was said about one stands in its summary,
     // unless its kind is known: then it only says its fields in words.
     let recording = matches!(kind, "audio" | "video");
-    if recording && artifact.kind != kind {
+    if recording && !is_known(&artifact.kind) {
         let mut told: Vec<&str> = [artifact.summary.trim(), content.unwrap_or_default().trim()].into();
         told.dedup();
         told.retain(|told| !told.is_empty());

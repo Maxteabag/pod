@@ -2,7 +2,7 @@
 //! that of its row in the list, and by shortcut.
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{DirectSetting, DirectSettings, MUTED_FOR_GOOD};
+use clarp_core::org_client::{Act, DirectSetting, DirectSettings, MUTED_FOR_GOOD};
 use clarp_core::tr;
 use clarp_presenter::people as presenter;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -95,11 +95,11 @@ pub(crate) fn set(app: &App, chat: &ChatKey, change: DirectSetting) {
     app.people.borrow_mut().change(chat, vec![change]);
 }
 
-/// Stops the agents in the chat, or lets them go on, which only the person
-/// does. False without one: nobody stops a person.
+/// Stops the agents in the chat, which anybody may, or lets them go on. False
+/// without one: nobody stops a person.
 pub(crate) fn toggle_agents(app: &App, chat: &ChatKey) -> bool {
     let stopped = app.people.borrow().person(chat).and_then(|person| person.chat).filter(|direct| presenter::stop_label(direct).is_some()).map(|direct| direct.stopped);
-    let Some(stopped) = stopped.filter(|stopped| !stopped || crate::control::by_a_person()) else { return false };
+    let Some(stopped) = stopped.filter(|stopped| !stopped || crate::control::may_in(app, chat, Act::Decide)) else { return false };
     app.people.borrow_mut().stop(chat, !stopped);
     true
 }
@@ -114,13 +114,12 @@ pub(crate) fn agents_go_on(app: &App, chat: &ChatKey) -> bool {
     app.people.borrow().person(chat).and_then(|person| person.chat).is_some_and(|direct| !direct.stopped && presenter::stop_label(direct).is_some())
 }
 
-/// The message that was refused last goes once more. It speaks for the
-/// person, so only they ask for it.
+/// The message that was refused last goes once more. It speaks for the person.
 pub(crate) fn retry_latest(app: &App, chat: &ChatKey) -> bool {
     let row = app.people.borrow().conversation(chat).and_then(|conversation| {
         conversation.rows().iter().rev().find(|message| message.role == "user" && message.delivery_failed).map(|message| message.id.clone())
     });
-    let Some(row) = row.filter(|_| crate::control::by_a_person()) else { return false };
+    let Some(row) = row.filter(|_| crate::control::may_in(app, chat, Act::Write)) else { return false };
     app.people.borrow_mut().retry(chat, &row);
     true
 }

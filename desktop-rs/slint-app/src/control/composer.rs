@@ -2,6 +2,7 @@
 //! beside the artifact panel while the reader is in the panel, which has none.
 
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::Act;
 use slint::SharedString;
 
 use crate::{App, AppWindow};
@@ -39,8 +40,9 @@ pub(super) fn send(app: &App, w: &AppWindow, text: Option<&str>) -> Result<(), S
     if words.trim().is_empty() {
         return Err("empty draft".into());
     }
-    // An agent may write a draft, and never speaks as its owner.
-    if chat(app).is_some_and(|chat| chat.is_teammate()) {
+    // An agent may write a draft. What it sends to a teammate says who wrote
+    // it, and only goes where the person lets it.
+    if chat(app).is_some_and(|chat| !super::may_in(app, &chat, Act::Write)) {
         return Err("only the person at this computer can send to a teammate".into());
     }
     w.invoke_send(pane(app), words.into(), false);

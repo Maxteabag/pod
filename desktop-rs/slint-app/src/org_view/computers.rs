@@ -1,30 +1,42 @@
-//! What the member's own computers do in the organization on screen: whether
-//! they leave out contact details of what the member shares, and whether all
-//! of the member's agents read what everybody there can.
+//! What the member's agents may do for them in the organization on screen, and
+//! what each of their own computers does there: whether its agents act for the
+//! member, whether it leaves out contact details of what the member shares,
+//! and whether all of its agents read what everybody there can.
 
 use std::cell::RefCell;
 
+use clarp_core::org_client::{Act, May, OrgKey};
 use clarp_core::own_choices::Matter;
-use clarp_engine::people::{OwnChoices, PeopleChange};
+use clarp_engine::people::{OwnChoices, People, PeopleChange};
+use clarp_presenter::own_agents::{self, About, Value};
 use clarp_presenter::own_choices::{heading, switches};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{STATE, switcher};
 use crate::control::bindings::*;
 use crate::model_sync::{reuse_nested_model_rc, sync_model_rc_with};
-use crate::{App, AppWindow, ComputerChoice, ComputerChoices, ComputersBridge, OrgBridge};
+use crate::{App, AppWindow, ComputerChoice, ComputerChoices, ComputersBridge, OrgBridge, control};
+
+/// What one line on the page is about.
+#[derive(Debug, Clone, PartialEq)]
+enum Subject {
+    /// The organization keeps it.
+    Own(About),
+    /// This computer keeps it.
+    Computer(String, Matter),
+}
 
 thread_local! {
-    /// The computers that are drawn, each with the choices it has.
-    static DRAWN: RefCell<Vec<(String, Vec<Matter>)>> = const { RefCell::new(Vec::new()) };
+    /// The lines that are drawn, by what they stand under.
+    static DRAWN: RefCell<Vec<Vec<Subject>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn wire(window: &AppWindow) {
-    window.global::<ComputersBridge>().bind_choose(|computer, choice, on| {
-        // Who reads what the member shares is for them to say, and for nobody
-        // who drives this window.
-        if crate::control::by_a_person() {
-            crate::with_window(|app, _| choose(app, computer, choice, on));
+    let bridge = window.global::<ComputersBridge>();
+    bridge.bind_choose(|section, row, on| choose(section, row, Value::On(on)));
+    bridge.bind_answer(|section, row, answer| {
+        if let Some(may) = usize::try_from(answer).ok().and_then(|answer| May::ALL.get(answer)) {
+            choose(section, row, Value::OneOf(*may));
         }
     });
 }
@@ -33,8 +45,8 @@ fn is_shown(window: &AppWindow) -> bool {
     window.get_surface() == "organization" && window.global::<OrgBridge>().get_active_tab() == "connect"
 }
 
-/// Shows what is known, and asks the computers again. They come and go while
-/// somebody looks.
+/// Shows what is known, and asks the organization and the computers again.
+/// They come and go while somebody looks.
 pub(crate) fn load(app: &App, window: &AppWindow) {
     if !is_shown(window) {
         return;
@@ -42,54 +54,146 @@ pub(crate) fn load(app: &App, window: &AppWindow) {
     super::calls::draw(app, window);
     let org = STATE.with_borrow(|st| st.orgs.active.key());
     let computers = app.engine.borrow().own_computers();
-    app.people.borrow_mut().look_at_choices(&org, computers);
+    {
+        let mut people = app.people.borrow_mut();
+        people.look_at_decided(&org);
+        people.look_at_choices(&org, computers);
+    }
     draw(app, window);
 }
 
 pub(crate) fn people_changed(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
     let org = STATE.with_borrow(|st| st.orgs.active.key());
-    if changes.iter().any(|change| matches!(change, PeopleChange::OwnChoices(of) if *of == org)) {
+    let concerned = |change: &PeopleChange| match change {
+        PeopleChange::OwnChoices(of) => *of == org,
+        PeopleChange::Account => is_shown(window),
+        _ => false,
+    };
+    if changes.iter().any(concerned) {
         draw(app, window);
     }
 }
 
-fn choose(app: &App, computer: i32, choice: i32, on: bool) {
-    let chosen = DRAWN.with_borrow(|drawn| {
-        let (id, matters) = drawn.get(usize::try_from(computer).ok()?)?;
-        Some((id.clone(), *matters.get(usize::try_from(choice).ok()?)?))
+/// Who reads what the member writes and shares, and who acts for them, is for
+/// them to say.
+fn choose(section: i32, row: i32, value: Value) {
+    let subject = DRAWN.with_borrow(|drawn| {
+        let section = drawn.get(usize::try_from(section).ok()?)?;
+        section.get(usize::try_from(row).ok()?).cloned()
     });
-    if let Some((id, matter)) = chosen {
+    let Some(subject) = subject else { return };
+    crate::with_window(|app, window| {
         let org = STATE.with_borrow(|st| st.orgs.active.key());
-        app.people.borrow_mut().choose(&org, &id, matter, on);
-    }
+        if !control::may(app, &org, Act::Decide) {
+            return;
+        }
+        match (subject, value) {
+            (Subject::Computer(id, matter), Value::On(on)) => app.people.borrow_mut().choose(&org, &id, matter, on),
+            (Subject::Own(about), value) => {
+                if let Some(wish) = about.wish(value) {
+                    app.people.borrow_mut().decide(&org, wish);
+                }
+            }
+            _ => {}
+        }
+        crate::people_view::settle(app, window);
+    });
+}
+
+/// What is said of the member's agents, or of one of their computers.
+#[derive(Default)]
+struct Section {
+    heading: String,
+    rows: Vec<(Subject, ComputerChoice)>,
+    problem: String,
+    footer: String,
 }
 
 fn draw(app: &App, window: &AppWindow) {
     let (org, organization) = STATE.with_borrow(|st| (st.orgs.active.key(), switcher::name(&st.orgs.active)));
-    let people = app.people.borrow();
-    let known = people.choices(&org);
-    let several = known.len() > 1;
-    let (drawn, rows): (Vec<_>, Vec<_>) = known.iter().map(|computer| row(computer, several, &organization)).unzip();
-    DRAWN.set(drawn);
+    let sections = sections(&app.people.borrow(), &org, &organization);
+    DRAWN.set(sections.iter().map(|section| section.rows.iter().map(|(subject, _)| subject.clone()).collect()).collect());
+    let rows = sections.into_iter().map(|section| ComputerChoices {
+        heading: section.heading.into(),
+        choices: ModelRc::new(VecModel::from(section.rows.into_iter().map(|(_, choice)| choice).collect::<Vec<_>>())),
+        problem: section.problem.into(),
+        footer: section.footer.into(),
+    });
     let bridge = window.global::<ComputersBridge>();
     // The one that has the keyboard stays.
     let same = |old: &ComputerChoices, new: &mut ComputerChoices| reuse_nested_model_rc(&old.choices, &mut new.choices);
-    sync_model_rc_with(&bridge.get_computers(), rows, same, |model| bridge.set_computers(model));
+    sync_model_rc_with(&bridge.get_computers(), rows.collect(), same, |model| bridge.set_computers(model));
 }
 
-fn row(computer: &OwnChoices, several: bool, organization: &str) -> ((String, Vec<Matter>), ComputerChoices) {
-    let switches = switches(&computer.choices, organization);
-    let matters = switches.iter().map(|switch| switch.matter).collect();
-    let choices: Vec<_> = switches.into_iter().map(|switch| ComputerChoice {
-        label: switch.label.into(),
-        note: switch.note.into(),
-        on: switch.on,
-        free: switch.free,
-    }).collect();
-    let shown = ComputerChoices {
-        heading: heading(&computer.name, several).into(),
-        choices: ModelRc::new(VecModel::from(choices)),
-        problem: computer.problem.as_deref().unwrap_or_default().into(),
+/// The agents first, then each computer, also one that is not connected.
+fn sections(people: &People, org: &OrgKey, organization: &str) -> Vec<Section> {
+    let mut sections = Vec::new();
+    let calls = people.organization(org).is_some_and(|org| org.abilities.calls);
+    let agents = people.own_settings(org).map(|own| own_agents::agents(&own, calls)).unwrap_or_default();
+    if !agents.is_empty() {
+        sections.push(Section {
+            heading: own_agents::agents_heading(),
+            footer: own_agents::agents_footer(&agents),
+            problem: people.decided_problem(org).unwrap_or_default().to_owned(),
+            rows: agents.into_iter().map(own_row).collect(),
+        });
+    }
+    let (near, mut hosts) = (people.choices(org), people.acting_hosts(org));
+    let several = near.len().max(hosts.len()) > 1;
+    for computer in near {
+        let host = computer.host_id().and_then(|id| hosts.iter().position(|host| host.id == id)).map(|at| hosts.remove(at));
+        let acts = host.map(|host| own_row(own_agents::host(&host, organization)));
+        sections.push(Section {
+            heading: heading(&computer.name, several),
+            rows: acts.into_iter().chain(rows(computer, organization)).collect(),
+            problem: computer.problem.clone().unwrap_or_default(),
+            ..Section::default()
+        });
+    }
+    sections.extend(hosts.iter().map(|host| Section {
+        heading: heading(&host.name, several),
+        rows: vec![own_row(own_agents::host(host, organization))],
+        ..Section::default()
+    }));
+    sections
+}
+
+fn own_row(row: own_agents::Row) -> (Subject, ComputerChoice) {
+    let (on, answer) = match row.value {
+        Value::On(on) => (on, None),
+        Value::OneOf(may) => (false, May::ALL.iter().position(|other| *other == may)),
     };
-    ((computer.id.clone(), matters), shown)
+    let choice = ComputerChoice {
+        label: row.label.into(),
+        note: row.note.into(),
+        on,
+        free: row.free,
+        answers: if answer.is_some() { answers() } else { ModelRc::default() },
+        answer: answer.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
+    };
+    (Subject::Own(row.about), choice)
+}
+
+/// One list for every line: a line that says the same as before is not drawn
+/// anew under the keyboard.
+fn answers() -> ModelRc<SharedString> {
+    thread_local! {
+        static ANSWERS: RefCell<ModelRc<SharedString>> = RefCell::default();
+    }
+    let now = own_agents::answers().map(SharedString::from);
+    ANSWERS.with_borrow_mut(|known| {
+        // In another language they are others.
+        if !known.iter().eq(now.iter().cloned()) {
+            *known = ModelRc::from(now);
+        }
+        known.clone()
+    })
+}
+
+fn rows(computer: &OwnChoices, organization: &str) -> Vec<(Subject, ComputerChoice)> {
+    let row = |switch: clarp_presenter::own_choices::Switch| {
+        let choice = ComputerChoice { label: switch.label.into(), note: switch.note.into(), on: switch.on, free: switch.free, ..ComputerChoice::default() };
+        (Subject::Computer(computer.id.clone(), switch.matter), choice)
+    };
+    switches(&computer.choices, organization).into_iter().map(row).collect()
 }

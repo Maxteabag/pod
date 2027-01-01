@@ -20,6 +20,7 @@ fn hit(from: &str, agent: Option<&str>, body: &str) -> Hit {
             from: user(from),
             from_name: from.into(),
             agent: agent.map(str::to_owned),
+            written_by: None,
             body: body.into(),
             reply_to: None,
             artifacts: Vec::new(),

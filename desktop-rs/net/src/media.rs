@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use clarp_core::org_client::{OrgAbilities, media_id};
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{OnceCell, watch};
 
 use crate::api::{MAX_PART, read_part, strong_etag};
@@ -149,6 +150,36 @@ impl KeptFiles {
                 }
                 Keeper::Host { host, paired } => whole_of_host(host, *paired, path).await,
             }
+        }).await
+    }
+
+    /// Writes the file at `path` to the disk as it comes, since it may be
+    /// larger than what this computer can hold at once. `open` hears its
+    /// checksum and says where it goes. What it gives with that comes back
+    /// once all of the file is there, and is the one that was shared. `told`
+    /// hears how much is there, and of how much.
+    pub async fn save<T: Send + 'static>(
+        &self, path: &str, open: impl FnOnce(&str) -> Result<(std::fs::File, T), String> + Send + 'static, mut told: impl FnMut(u64, Option<u64>) + Send,
+    ) -> Result<T, MediaReadError> {
+        let failed = |error: std::io::Error| MediaReadError::Rejected(error.to_string());
+        self.0.until_over(async {
+            let Keeper::Organization(organization) = &self.0.keeper else { return Err("Only files of an organization come like this".into()) };
+            let found = organization.find(file_of(path)?).await?;
+            let (sum, size) = (found.sum().to_owned(), found.size);
+            let mut coming = found.coming(organization.most)?;
+            let opened = tokio::task::spawn_blocking(move || open(&sum)).await.map_err(|error| error.to_string());
+            let (file, place) = opened.flatten().map_err(MediaReadError::Rejected)?;
+            let (mut file, mut here) = (tokio::fs::File::from_std(file), 0);
+            while let Some(piece) = coming.next().await? {
+                let piece = piece.as_ref();
+                file.write_all(piece).await.map_err(failed)?;
+                here += piece.len() as u64;
+                told(here, size);
+            }
+            file.flush().await.map_err(failed)?;
+            // Nobody else can have it while it is open here.
+            drop(file.into_std().await);
+            Ok(place)
         }).await
     }
 

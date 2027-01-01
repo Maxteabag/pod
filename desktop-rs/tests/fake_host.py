@@ -2605,6 +2605,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
         if url.path == "/media/reader.pdf":
             return self.reply_bytes(200, reader_pdf(), "application/pdf")
+        pages = re.fullmatch(r"/media/pages-([1-9])\.pdf", url.path)
+        if pages:
+            return self.reply_bytes(200, reader_pdf(int(pages[1])), "application/pdf")
         if url.path == "/media/inline-early":
             time.sleep(1.5)
             return self.reply_bytes(200, solid_png(2400, 1200, (45, 155, 90, 255)), "image/png")

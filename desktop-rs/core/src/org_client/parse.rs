@@ -505,6 +505,7 @@ pub fn parse_peer_card(obj: &Object) -> OrgPeerCard {
         protocol_version: string(obj, "protocol_version"),
         capabilities: string_vec(obj, "capabilities"),
         media_bytes: object(obj, "limits").get("media_bytes").and_then(Value::as_u64).filter(|most| *most > 0),
+        bio_chars: object(obj, "limits").get("bio_chars").and_then(Value::as_u64).filter(|most| *most > 0),
     }
 }
 

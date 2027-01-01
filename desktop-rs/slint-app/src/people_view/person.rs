@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{DirectSetting, OrgArtifactSummary, SeatHistory, Transcribe};
+use clarp_core::org_client::{Act, DirectSetting, OrgArtifactSummary, SeatHistory, Transcribe};
 use clarp_core::tr;
 use clarp_engine::people::Person;
 use clarp_presenter::org_governance::{readable_slug, role_name};
@@ -116,9 +116,10 @@ fn fill(app: &App, window: &AppWindow) {
     bridge.set_groups(groups.join(", ").into());
     bridge.set_organization(person.organization.name.as_str().into());
     bridge.set_problem(person.problem.unwrap_or_default().into());
-    bridge.set_readers(presenter::readers().into());
+    bridge.set_readers(presenter::readers(person.chat, person.organization.me(), person.name).into());
     chosen(&bridge, &person);
     bridge.set_calls_offered(people.can_call(&chat));
+    bridge.set_calls_missing(person.organization.abilities.calls && !people.carries_calls());
     bridge.set_transcripts_offered(people.can_call(&chat) && person.organization.abilities.transcripts);
     invite::fill(app, &bridge, &chat, &person);
     let shared: Vec<_> = people.shared(&chat).take(NEWEST).map(|artifact| thing(&chat, artifact)).collect();
@@ -168,11 +169,11 @@ fn act(run: impl FnOnce(&Rc<App>, &AppWindow, &ChatKey)) {
     });
 }
 
-/// What an agent is let into is for the person to say, and for nobody who
-/// drives this window for them.
+/// What an agent is let into is for the person to say, or for whom they let
+/// do it.
 fn seats(run: impl FnOnce(&mut clarp_engine::people::People, &ChatKey)) {
     act(|app, _, chat| {
-        if control::by_a_person() {
+        if control::may_in(app, chat, Act::Seat) {
             run(&mut app.people.borrow_mut(), chat);
         }
     });
@@ -212,7 +213,7 @@ pub(crate) fn wire(window: &AppWindow) {
         let Some(choice) = usize::try_from(index).ok().and_then(|index| choices.get(index)) else { return };
         let setting = presenter::transcribe_setting(choice.value);
         // All but one of them can come to a yes.
-        if setting == Transcribe::Never || crate::control::by_a_person() {
+        if setting == Transcribe::Never || control::may_in(app, chat, Act::Decide) {
             menu::set(app, chat, DirectSetting::Transcribe(setting));
         }
     }));

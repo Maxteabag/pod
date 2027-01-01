@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::Act;
 use clarp_core::people::Attachment as Waiting;
 use clarp_engine::people::{NewFile, People, PeopleChange};
 use slint::SharedString;
@@ -166,8 +167,9 @@ pub(crate) fn put_in_front(app: &Rc<App>, chat: &ChatKey) {
 /// they are, otherwise it is the message's row.
 pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) -> Option<SharedString> {
     let chat = with(app, pane)?;
-    // Whoever drives this window may write a draft, and never speaks as its owner.
-    if !crate::control::by_a_person() || !app.people.borrow_mut().send_draft(&chat, text) {
+    // Whoever drives this window may write a draft. What they send says who
+    // wrote it, and only goes where the person lets them.
+    if !crate::control::may_in(app, &chat, Act::Write) || !app.people.borrow_mut().send_draft(&chat, text) {
         return Some(SharedString::new());
     }
     list::visited(app, &chat);
@@ -181,19 +183,17 @@ pub(crate) fn send(app: &Rc<App>, window: &AppWindow, pane: &str, text: &str) ->
     Some(row.unwrap_or_default().into())
 }
 
-/// A message that was refused goes once more. It speaks for the person, so
-/// only they ask for it.
+/// A message that was refused goes once more. It speaks for the person.
 pub(crate) fn send_again(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
-    if let Some(chat) = with(app, pane).filter(|_| crate::control::by_a_person()) {
+    if let Some(chat) = with(app, pane).filter(|chat| crate::control::may_in(app, chat, Act::Write)) {
         app.people.borrow_mut().retry(&chat, row);
         settle(app, window);
     }
 }
 
-/// Words that did not arrive are gone with this, so only the person who
-/// wrote them gives them up.
+/// Words that did not arrive are gone with this.
 pub(crate) fn remove_unsent(app: &Rc<App>, window: &AppWindow, pane: &str, row: &str) {
-    if let Some(chat) = with(app, pane).filter(|_| crate::control::by_a_person()) {
+    if let Some(chat) = with(app, pane).filter(|chat| crate::control::may_in(app, chat, Act::Decide)) {
         app.people.borrow_mut().discard(&chat, row);
         settle(app, window);
     }

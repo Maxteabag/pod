@@ -237,6 +237,8 @@ fn a_row_says_who_said_the_last_thing() {
     assert_eq!(line(&agent).preview, "bob's agent \"agent-bob\": See you at nine");
     let lines = PersonRow { preview: "one\n\n  two".into(), ..person("bob") };
     assert_eq!(line(&lines).preview, "one two");
+    let marked = PersonRow { preview: "## Plan\nHere it is: **Count plan**, in [the notes](https://org.example.test)".into(), ..person("bob") };
+    assert_eq!(line(&marked).preview, "Plan Here it is: Count plan, in the notes", "as an agent's line reads");
     let call = PersonRow { preview: String::new(), own: true, ..person("bob") };
     assert_eq!(line(&call).preview, "", "nothing was said yet");
 }

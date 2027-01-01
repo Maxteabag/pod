@@ -73,6 +73,14 @@ impl Copies {
             Self::Shared(folder) => Ok(folder.join(sum(bytes)?).join(safe_cache_filename(name, "artifact"))),
         }
     }
+
+    /// The same place for a file of an organization that is still on its way,
+    /// by its checksum.
+    pub fn place_of(&self, name: &str, checksum: &str) -> Option<PathBuf> {
+        let Self::Shared(folder) = self else { return None };
+        let sum = checksum.get(..NAMED_BY).filter(|sum| sum.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        Some(folder.join(sum.to_ascii_lowercase()).join(safe_cache_filename(name, "artifact")))
+    }
 }
 
 /// The person may not read artifact `id` of `org` any more.
@@ -119,9 +127,12 @@ fn is_as_written(path: &Path) -> bool {
     folder == FILMS || name(Some(path)).starts_with(UNFINISHED) || File::open(path).is_ok_and(|file| sum(file).is_ok_and(|sum| sum == folder))
 }
 
+/// So many digits of its checksum name a file.
+const NAMED_BY: usize = 32;
+
 /// What names a file by all that is in it.
 fn sum(mut file: impl Read) -> Result<String, String> {
     let mut sum = Sha256::new();
     io::copy(&mut file, &mut sum).map_err(|error| error.to_string())?;
-    Ok(sum.finalize().iter().take(16).map(|byte| format!("{byte:02x}")).collect())
+    Ok(sum.finalize().iter().take(NAMED_BY / 2).map(|byte| format!("{byte:02x}")).collect())
 }

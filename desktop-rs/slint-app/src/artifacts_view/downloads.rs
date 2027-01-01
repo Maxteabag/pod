@@ -1,6 +1,5 @@
 //! Artifact file downloads and external file/directory opening.
 
-use clarp_core::copies::Copies;
 use clarp_core::tr;
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 use serde_json::Value;
@@ -75,6 +74,8 @@ struct OpenFile {
     video: bool,
     save: bool,
     transfer: Option<tokio::task::AbortHandle>,
+    /// What its card says meanwhile.
+    said: String,
 }
 
 thread_local! {
@@ -128,10 +129,7 @@ pub(crate) fn settle_files(app: &App) {
                 if let Some(request) = file.request.take() {
                     engine.abandon_transcript_image(&request);
                 }
-                if engine.artifact_preview_source(id).is_some_and(|(p, _)| p == file.source.pairing)
-                    // i18n: Attachment status while the selected file downloads.
-                    && engine.artifact_status(id) == tr!("Downloading…")
-                {
+                if engine.artifact_preview_source(id).is_some_and(|(p, _)| p == file.source.pairing) && engine.artifact_status(id) == file.said {
                     engine.set_artifact_status(id, "");
                 }
                 return false;
@@ -167,7 +165,7 @@ pub(crate) fn settle_files(app: &App) {
                             let result = stage_download(&name, &bytes);
                             let _ = slint::invoke_from_event_loop(move || finish_save(&id, ticket, result));
                         } else {
-                            let staged = copies.and_then(|copies| stage_copy(&copies, &name, &bytes));
+                            let staged = copies.and_then(|copies| StagedCopy::write(&copies, &name, &bytes)).map(openable);
                             let _ = slint::invoke_from_event_loop(move || finish_open(&id, ticket, || staged?()));
                         }
                     });
@@ -273,17 +271,85 @@ fn finish_open(id: &str, ticket: Uuid, publish: impl FnOnce() -> Result<PathBuf,
     crate::pump_now(&app);
 }
 
-/// Stage a complete file before publishing the name. Two revisions of the
-/// same artifact cannot replace each other's already-open files. The answer
-/// publishes it, and says what to open.
-fn stage_copy(copies: &Copies, name: &str, bytes: &[u8]) -> Result<impl FnOnce() -> Result<PathBuf, String> + Send + use<>, String> {
-    let copy = StagedCopy::write(copies, name, bytes)?;
-    let safe = copy.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
-    Ok(move || {
+/// Takes a complete file, since two revisions of the same artifact cannot
+/// replace each other's already-open files. The answer publishes its name,
+/// and says what to open.
+fn openable(copy: StagedCopy) -> impl FnOnce() -> Result<PathBuf, String> + Send {
+    let safe = copy.opens();
+    move || {
         let path = copy.publish()?;
-        // A user can inspect scripts or unknown files without executing them.
         Ok(if safe { path } else { path.parent().ok_or("invalid cache path")?.to_owned() })
-    })
+    }
+}
+
+/// What an organization keeps may be very large. It goes to the disk as it
+/// comes, and its card says how much of it is there.
+fn fetch_shared(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid, save: bool) -> Option<tokio::task::AbortHandle> {
+    // An earlier version of one's own is on a computer.
+    if crate::people_view::things::own(id).is_some() {
+        return None;
+    }
+    let files = engine.shared_keeper(id)?.files.clone()?;
+    let copies = if save { None } else { Some(copies::of(id, "").ok()?) };
+    let (name, path, id) = (source.name.clone(), source.url.clone(), id.to_owned());
+    let begin = move |sum: &str| {
+        let begun = match copies {
+            Some(copies) => StagedCopy::begin(copies.place_of(&name, sum).ok_or("invalid cache path")?),
+            None => StagedCopy::begin_download(&clarp_core::dirs::downloads(), &name),
+        };
+        begun.map(|(copy, file)| (file, copy))
+    };
+    let (waits, mut said) = (id.clone(), 0);
+    let told = move |here: u64, size: Option<u64>| {
+        let percent = size.filter(|size| *size >= LARGE).map_or(0, |size| here * 100 / size);
+        if percent != said {
+            said = percent;
+            let id = waits.clone();
+            let _ = slint::invoke_from_event_loop(move || so_far(&id, ticket, percent));
+        }
+    };
+    let task = crate::platform::runtime::handle().spawn(async move {
+        let fetched = files.save(&path, begin, told).await;
+        let _ = slint::invoke_from_event_loop(move || match fetched {
+            Err(error) => not_fetched(&id, ticket, &error.message()),
+            Ok(copy) if save => finish_save(&id, ticket, Ok(copy.into_parts())),
+            Ok(copy) => finish_open(&id, ticket, openable(copy)),
+        });
+    });
+    Some(task.abort_handle())
+}
+
+/// From this size on it is said how much of a file is there.
+const LARGE: u64 = 4 << 20;
+
+fn so_far(id: &str, ticket: Uuid, percent: u64) {
+    let Some(app) = crate::app() else { return };
+    // i18n: artifact card status while a large file downloads; {} is how much of it is there
+    let said = tr!("Downloading… {}%", percent);
+    let waits = FETCHING.with_borrow_mut(|pending| {
+        let file = pending.get_mut(id).filter(|file| file.ticket == ticket)?;
+        file.said.clone_from(&said);
+        Some(())
+    });
+    if waits.is_some() {
+        app.engine.borrow_mut().set_artifact_status(id, &said);
+        crate::pump_now(&app);
+    }
+}
+
+fn not_fetched(id: &str, ticket: Uuid, error: &str) {
+    let Some(app) = crate::app() else { return };
+    let file = FETCHING.with_borrow_mut(|pending| {
+        pending.get(id).filter(|file| file.ticket == ticket)?;
+        pending.remove(id)
+    });
+    let Some(file) = file.filter(|file| file.source.current(&app.engine.borrow(), id)) else { return };
+    let said = tr!("Couldn't download it: {}", error);
+    app.engine.borrow_mut().set_artifact_status(id, &said);
+    if let Some(window) = crate::window().filter(|_| file.save) {
+        crate::artifact_panel::show_save_toast(&window, &said);
+    }
+    crate::pump_now(&app);
 }
 
 fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> Option<tokio::task::AbortHandle> {
@@ -331,7 +397,8 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
         }
         let ticket = Uuid::new_v4();
         let video = purpose == "video";
-        let transfer = if video && cfg!(any(target_os = "macos", windows)) { save_video(&engine, &id, &source, ticket) } else { None };
+        let film = video && cfg!(any(target_os = "macos", windows));
+        let transfer = if film { save_video(&engine, &id, &source, ticket) } else { fetch_shared(&engine, &id, &source, ticket, save) };
         let request = if transfer.is_none() {
             engine.fetch_artifact_preview(&id, &source.pairing, &tagged_path(&source.url, ticket))
         } else {
@@ -341,7 +408,8 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
             return;
         }
         // i18n: artifact card status while its file downloads from the computer
-        engine.set_artifact_status(&id, &tr!("Downloading…"));
+        let said = tr!("Downloading…");
+        engine.set_artifact_status(&id, &said);
         pending.insert(
             id,
             OpenFile {
@@ -351,6 +419,7 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
                 video,
                 save,
                 transfer,
+                said,
             },
         );
     });

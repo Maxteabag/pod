@@ -62,6 +62,10 @@ pub struct DirectChat {
     pub seats: Vec<AgentSeat>,
     /// A call that rings or goes on.
     pub active_call: Option<CallNews>,
+    /// Those of the two whose agents all read it, without being let in.
+    pub agents_of: Vec<EveryAgent>,
+    /// What one of the two gave to others.
+    pub copies: Vec<CopyGiven>,
     /// When the other person began to read this on a new device, if this
     /// person was not told of it before.
     pub new_device_ms: Option<i64>,
@@ -88,6 +92,40 @@ impl fmt::Debug for DirectChat {
     }
 }
 
+/// One of the two lets all their agents read the chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EveryAgent {
+    pub owner: UserId,
+    /// Since when, where the organization says it.
+    pub since_ms: i64,
+}
+
+/// Others were given a copy of something that was shared in the chat.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CopyGiven {
+    pub by: UserId,
+    /// The agent that did it for them.
+    pub agent: Option<String>,
+    pub title: String,
+    pub to: CopiedTo,
+    pub ts_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopiedTo {
+    Everyone,
+    Group(String),
+    /// People who were chosen one by one.
+    Some,
+}
+
+/// Without what it was: this ends up in messages.
+impl fmt::Debug for CopyGiven {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CopyGiven").field("by", &self.by).field("ts_ms", &self.ts_ms).finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct DirectPeer {
     pub user: UserId,
@@ -102,6 +140,8 @@ pub struct DirectLast {
     pub from: UserId,
     /// Set when an agent of `from` said it.
     pub agent: Option<String>,
+    /// The agent that wrote it in the name of `from`.
+    pub written_by: Option<String>,
     pub preview: String,
     pub ts_ms: i64,
 }
@@ -249,6 +289,9 @@ pub struct DirectMessage {
     pub from_name: String,
     /// Set when an agent of `from` wrote it.
     pub agent: Option<String>,
+    /// The agent that wrote it in the name of `from`, who asked for that or
+    /// lets it.
+    pub written_by: Option<String>,
     pub body: String,
     pub reply_to: Option<String>,
     pub artifacts: Vec<String>,
@@ -328,9 +371,28 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
     // think somebody has left.
     let person = super::parse_member(&peer)?;
     let last = object(obj, "last_message");
-    let new_device = array(obj, "notices").iter().filter_map(Value::as_object).rev().find_map(|notice| {
-        (string(notice, "type") == "new_device").then(|| integer(notice, "ts_ms"))
-    });
+    let said = array(obj, "notices");
+    let notices: Vec<&Object> = said.iter().filter_map(Value::as_object).collect();
+    let of = |kind: &'static str| notices.iter().filter(move |notice| string(notice, "type") == kind);
+    let new_device = of("new_device").next_back().map(|notice| integer(notice, "ts_ms"));
+    let every = |owner: UserId| {
+        let since = of("agents_read").rfind(|notice| string(notice, "user_id") == owner.wire());
+        EveryAgent { since_ms: since.map_or(0, |notice| integer(notice, "ts_ms")), owner }
+    };
+    let copy = |notice: &&Object| {
+        let scope = string(notice, "scope");
+        Some(CopyGiven {
+            by: UserId::new(&string(notice, "user_id"))?,
+            agent: opt_string(notice, "by_agent"),
+            title: string(notice, "title"),
+            to: match scope.strip_prefix("group:") {
+                Some(group) => CopiedTo::Group(group.to_owned()),
+                None if scope == "org" => CopiedTo::Everyone,
+                None => CopiedTo::Some,
+            },
+            ts_ms: integer(notice, "ts_ms"),
+        })
+    };
     Some(DirectChat {
         room: RoomId::new(&string(obj, "room_id"))?,
         peer: DirectPeer { user: person.user, name: person.name, active: person.active, picture: person.picture },
@@ -338,6 +400,7 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
             seq: integer(&last, "seq"),
             from,
             agent: opt_string(&last, "from_agent"),
+            written_by: opt_string(&last, "written_by_agent"),
             preview: string(&last, "preview"),
             ts_ms: integer(&last, "ts_ms"),
         }),
@@ -348,6 +411,8 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
         settings: settings(&object(obj, "settings")),
         seats: parse_seats(obj),
         active_call: obj.get("active_call").and_then(Value::as_object).and_then(super::calls::call_news),
+        agents_of: string_vec(obj, "agents_of").iter().filter_map(|user| UserId::new(user)).map(every).collect(),
+        copies: of("shared").filter_map(copy).collect(),
         new_device_ms: new_device,
         last_activity_ms: integer(obj, "last_activity_ms"),
     })
@@ -403,6 +468,7 @@ pub fn parse_direct_message(obj: &Object) -> Option<DirectMessage> {
         from: UserId::new(&string(obj, "from_user_id"))?,
         from_name: string(obj, "from_display_name"),
         agent: opt_string(obj, "from_agent"),
+        written_by: opt_string(obj, "written_by_agent"),
         body: string(obj, "body"),
         reply_to: opt_string(obj, "reply_to"),
         artifacts: string_vec(obj, "artifacts"),
@@ -433,7 +499,7 @@ pub(crate) fn message_to_json(message: &DirectMessage) -> Value {
     json!({
         "id": message.id, "seq": message.seq, "room_id": message.room.wire(),
         "from_user_id": message.from.wire(), "from_display_name": message.from_name,
-        "from_agent": message.agent, "body": message.body, "reply_to": message.reply_to,
+        "from_agent": message.agent, "written_by_agent": message.written_by, "body": message.body, "reply_to": message.reply_to,
         "artifacts": message.artifacts, "ts_ms": message.ts_ms,
     })
 }
@@ -450,7 +516,7 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
         },
         "last_message": chat.last.as_ref().map(|last| json!({
             "seq": last.seq, "from_user_id": last.from.wire(), "from_agent": last.agent,
-            "preview": last.preview, "ts_ms": last.ts_ms,
+            "written_by_agent": last.written_by, "preview": last.preview, "ts_ms": last.ts_ms,
         })),
         "last_read_seq": chat.last_read_seq, "unread": chat.unread,
         "writable": chat.writable, "stopped": chat.stopped,
@@ -472,8 +538,25 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
                 SeatState::Unknown => "",
             },
         })).collect::<Vec<_>>(),
+        "agents_of": chat.agents_of.iter().map(|every| every.owner.wire()).collect::<Vec<_>>(),
+        "notices": notices_of(chat),
         "last_activity_ms": chat.last_activity_ms,
     })
+}
+
+/// Who reads along, and what was given away, is said without the
+/// organization too.
+fn notices_of(chat: &DirectChat) -> Vec<Value> {
+    let every = chat.agents_of.iter().map(|every| json!({"type": "agents_read", "user_id": every.owner.wire(), "ts_ms": every.since_ms}));
+    let copies = chat.copies.iter().map(|copy| {
+        let scope = match &copy.to {
+            CopiedTo::Everyone => "org".to_owned(),
+            CopiedTo::Group(group) => format!("group:{group}"),
+            CopiedTo::Some => "private".to_owned(),
+        };
+        json!({"type": "shared", "user_id": copy.by.wire(), "by_agent": copy.agent, "title": copy.title, "scope": scope, "ts_ms": copy.ts_ms})
+    });
+    every.chain(copies).collect()
 }
 
 // ---- requests
@@ -502,6 +585,8 @@ pub struct DirectPost<'a> {
     /// Makes sending it again harmless: the server answers with the message
     /// it already has.
     pub client_id: &'a str,
+    /// The agent that wrote it in the person's name.
+    pub written_by: Option<&'a str>,
 }
 
 impl OrgApiBuilder {
@@ -533,6 +618,9 @@ impl OrgApiBuilder {
         }
         if !post.artifacts.is_empty() {
             message.insert("artifacts".into(), json!(post.artifacts));
+        }
+        if let Some(agent) = post.written_by {
+            message.insert("written_by_agent".into(), json!(agent));
         }
         self.send("POST", &room.path("/messages"), Some(Value::Object(message)))
     }

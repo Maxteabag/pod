@@ -8,8 +8,8 @@ use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use clarp_core::org_client::{OrgKey, ProfileChange, Standing};
-use clarp_engine::people::{Organization, PeopleChange};
+use clarp_core::org_client::{Act, OrgKey, OwnSetting, ProfileChange, Standing};
+use clarp_engine::people::{Organization, OwnWish, PeopleChange};
 use clarp_presenter::people as presenter;
 use slint::ComponentHandle;
 
@@ -253,6 +253,11 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
         bridge.set_transcribe_problem(people.standing_problem(&known.key).unwrap_or_default().into());
     }
 
+    let open = page.key.as_ref().and_then(|key| people.own_settings(key)).and_then(|own| own.new_devices);
+    bridge.set_devices_offered(open.is_some());
+    bridge.set_devices_open(open == Some(true));
+    bridge.set_devices_problem(page.key.as_ref().and_then(|key| people.decided_problem(key)).unwrap_or_default().into());
+
     let waits = known.filter(|known| known.waits);
     bridge.set_waiting(waits.map(|known| presenter::waiting(&known.devices)).unwrap_or_default().into());
     bridge.set_fresh_offered(waits.is_some_and(|known| presenter::starts_fresh(&known.devices)));
@@ -292,12 +297,14 @@ fn named(app: &Rc<App>, id: &str) -> Option<OrgKey> {
     organizations::mine(app).into_iter().map(|org| org.key).find(|key| key.to_string() == id)
 }
 
-/// What decides who reads the member's chats is for them to say, and for
-/// nobody who drives this window for them.
+/// What decides who reads the member's chats is for them to say, or for whom
+/// they let do it.
 fn by_the_member(run: impl FnOnce(&Rc<App>, &OrgKey)) {
-    if control::by_a_person() {
-        act(run);
-    }
+    act(|app, key| {
+        if control::may(app, key, Act::Decide) {
+            run(app, key);
+        }
+    });
 }
 
 fn saved(org: &Organization) -> Words {
@@ -330,10 +337,10 @@ fn save_everywhere() {
 }
 
 fn leave(id: &str) {
-    if !control::by_a_person() {
-        return;
-    }
     crate::with_window(|app, window| {
+        if named(app, id).is_some_and(|key| !control::may(app, &key, Act::Decide)) {
+            return;
+        }
         // Only what the person was asked about.
         let asked = PAGE.with_borrow_mut(|page| page.leaving.take());
         if let Some(key) = named(app, id).filter(|key| asked.as_ref() == Some(key)) {
@@ -410,6 +417,9 @@ pub(crate) fn wire(window: &AppWindow) {
             _ => return,
         };
         app.people.borrow_mut().answer_standing(key, answer);
+    }));
+    bridge.bind_open_devices(|open| by_the_member(move |app, key| {
+        app.people.borrow_mut().decide(key, OwnWish::Setting(OwnSetting::NewDevices(open)));
     }));
 }
 

@@ -5,7 +5,7 @@ use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
     AgentSeat, DirectChange, DirectFrom, DirectPost, DirectSetting, MemberChange, OrgApiBuilder, OrgApiRequest, OrgEvent,
-    OrgFailure, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
+    OrgFailure, OwnChange, ProfileChange, RoomId, SeatHistory, SeatState, Transcribe, check_bio, check_name,
     parse_device, parse_devices, parse_direct_chat, parse_direct_chats, parse_direct_message, parse_direct_page,
     parse_direct_search, parse_direct_settings, parse_member, parse_members, parse_org_event, parse_peer_card,
     parse_profile, parse_read_mark, parse_rooms_list, parse_seat, parse_seats,
@@ -109,7 +109,7 @@ fn every_request_is_one_the_server_knows() {
     same("history-tail", &api.direct_history(&room(), DirectFrom::Newest, 1));
     same("history-before", &api.direct_history(&room(), DirectFrom::Before(2), 50));
     same("history-after", &api.direct_history(&room(), DirectFrom::After(1), 50));
-    let written = |body, client_id| DirectPost { body, agents: &[], artifacts: &[], client_id };
+    let written = |body, client_id| DirectPost { body, agents: &[], artifacts: &[], client_id, written_by: None };
     same("message-post", &api.post_direct(&room(), &written("Shall we ship on Friday?", "example-1")));
     let notes = ["art_notes".to_owned()];
     same("message-with-file", &api.post_direct(&room(), &DirectPost { artifacts: &notes, ..written("Here are the release notes", "example-2") }));
@@ -157,7 +157,7 @@ fn a_search_goes_back_page_by_page_in_one_chat_or_all() {
 #[test]
 fn a_message_says_which_agents_it_is_for() {
     let named = ["agent-alice".to_owned(), "Dora Grey".to_owned()];
-    let post = DirectPost { body: "@agent-alice and @Dora Grey, have a look", agents: &named, artifacts: &[], client_id: "example-3" };
+    let post = DirectPost { body: "@agent-alice and @Dora Grey, have a look", agents: &named, artifacts: &[], client_id: "example-3", written_by: None };
     assert_eq!(api().post_direct(&room(), &post).body.unwrap()["mentions"], json!(["@agent-alice", "@Dora Grey"]));
 
     let chat = |state: &str| {
@@ -445,11 +445,11 @@ fn names_and_bios_follow_the_servers_rule() {
     for bad in ["", "   ", &"a".repeat(81), "alice\u{202e}", "al\u{200b}ice", "al\nice", "al\u{7}ice", "\u{feff}alice", "a\u{e0041}"] {
         assert!(is_sentence(&check_name(bad).unwrap_err()), "{bad:?}");
     }
-    assert_eq!(check_bio("Release planning\n\tand tests"), Ok("Release planning\n\tand tests".into()));
-    assert_eq!(check_bio(""), Ok(String::new()), "a bio can be taken away");
-    assert_eq!(check_bio(&"b".repeat(280)), Ok("b".repeat(280)));
+    assert_eq!(check_bio("Release planning\n\tand tests", 280), Ok("Release planning\n\tand tests".into()));
+    assert_eq!(check_bio("", 280), Ok(String::new()), "a bio can be taken away");
+    assert_eq!(check_bio(&"b".repeat(280), 280), Ok("b".repeat(280)));
     for bad in [&"b".repeat(281), "x\u{202e}", "x\u{2066}", "x\u{200b}", "x\u{0}"] {
-        assert!(is_sentence(&check_bio(bad).unwrap_err()), "{bad:?}");
+        assert!(is_sentence(&check_bio(bad, 280).unwrap_err()), "{bad:?}");
     }
 }
 
@@ -487,6 +487,9 @@ fn members_and_chats_say_what_changed() {
         let Some(OrgEvent::Direct(change)) = event(name) else { panic!("{name}") };
         assert_eq!((change.room, change.change), (room(), wanted), "{name}");
     }
+    for (name, wanted) in [("event-me-updated-settings", OwnChange::Settings), ("event-me-updated-devices", OwnChange::Devices), ("event-me-updated-hosts", OwnChange::Hosts)] {
+        assert_eq!(event(name), Some(OrgEvent::Own(wanted)), "{name}");
+    }
     let Some(OrgEvent::Room(notice)) = event("event-room-notice") else { panic!() };
     assert_eq!((notice.room_id.as_str(), notice.notice.as_str(), notice.seq), ("room_alice_bob", "message", 1));
 }
@@ -501,6 +504,7 @@ fn a_change_without_a_word_for_it_still_says_that_something_changed() {
     assert!(matches!(member, Some(OrgEvent::Member(change)) if change.change == MemberChange::Other));
     let chat = told("dm_updated", json!({"org_id": "org_alpha", "room_id": "room_alice_bob", "change": "painted"}));
     assert!(matches!(chat, Some(OrgEvent::Direct(change)) if change.change == DirectChange::Other));
+    assert_eq!(told("me_updated", json!({"org_id": "org_alpha", "change": "moods"})), Some(OrgEvent::Own(OwnChange::Other)));
     assert_eq!(told("member_updated", json!({"org_id": "org_alpha"})), None, "nobody");
     assert_eq!(told("dm_updated", json!({"org_id": "org_alpha"})), None, "no chat");
 }

@@ -8,6 +8,9 @@ export struct ComputerChoice {
     on: bool,
     // The member decides it, and not the organization for everybody.
     free: bool,
+    // One of several answers, in the place of a switch.
+    answers: [string],
+    answer: int,
 }
 
 export struct ComputerChoices {
@@ -15,12 +18,15 @@ export struct ComputerChoices {
     choices: [ComputerChoice],
     // Why the last change was not made.
     problem: string,
+    footer: string,
 }
 
-// For the organization on screen (org_view/computers).
+// For the organization on screen (org_view/computers): what the member's
+// agents may do, and then what each of their computers does.
 export global ComputersBridge {
     in property <[ComputerChoices]> computers;
     callback choose(int, int, bool);
+    callback answer(int, int, int);
 }
 
 // i18n-screen: Colleague's profile
@@ -64,6 +70,8 @@ export global PersonBridge {
     in property <int> mute-index;
     in property <bool> notify;
     in property <bool> calls-offered;
+    // Their organization has calls, and this app was built without them.
+    in property <bool> calls-missing;
     in property <bool> ring;
     in property <bool> transcripts-offered;
     in property <[string]> transcribe-choices;
@@ -170,6 +178,12 @@ export global AccountBridge {
     in property <string> transcribe-note;
     in property <string> transcribe-problem;
     callback set-transcribe(int);
+    // Whether a new device of theirs reads everything at once. Absent where
+    // the organization does not let them choose it.
+    in property <bool> devices-offered;
+    in property <bool> devices-open;
+    in property <string> devices-problem;
+    callback open-devices(bool);
     callback open();
     callback close();
     callback choose-profile(int);

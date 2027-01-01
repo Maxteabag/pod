@@ -4,6 +4,7 @@ use std::cmp::Reverse;
 
 use clarp_core::chat_preview;
 use clarp_core::json::Object;
+use clarp_core::text::plain_preview_text;
 use clarp_core::tr;
 use clarp_engine::people::{OnTheLine, PersonRow};
 use serde_json::json;
@@ -98,7 +99,8 @@ pub struct Line {
 }
 
 pub fn line(row: &PersonRow) -> Line {
-    let words = row.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Its signs are for the chat, where they are drawn.
+    let words = plain_preview_text(&row.preview).split_whitespace().collect::<Vec<_>>().join(" ");
     let preview = match &row.agent {
         // i18n: chat list, a teammate's row, in place of the last message while that person calls you
         _ if row.now == OnTheLine::Rings => tr!("Calling you…"),

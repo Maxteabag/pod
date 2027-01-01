@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
-use clarp_core::chat_key::{ChatKey, names_teammate};
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::Act;
 use clarp_core::panes::Content;
 use clarp_core::tr;
 use clarp_engine::Change;
@@ -544,8 +545,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let chat = teammate.as_ref().map_or_else(|| selected.to_string(), |chat| app.name_for(chat));
             let one = !chat.is_empty() && !chat.starts_with("pair:");
             let target = crate::platform::audio::with(|audio| audio.recording().then(|| audio.recording_target())).flatten();
-            // Only the person speaks to a teammate, and says when it is enough.
-            if names_teammate(target.as_deref().unwrap_or(&chat)) && !crate::control::by_a_person() {
+            // The person speaks to a teammate, and says when it is enough.
+            let to = app.teammate(target.as_deref().unwrap_or(&chat));
+            if to.is_some_and(|to| !crate::control::may_in(app, &to, Act::Decide)) {
                 return false;
             }
             if target.is_some() || (one && !crate::launch_view::is_instant_open()) {

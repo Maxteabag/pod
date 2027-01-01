@@ -13,7 +13,8 @@
 //! was before and what the person makes of it, `sharing` for who they let read
 //! it, `calls`, `calls_behind` and `calls_back` for calls with a teammate,
 //! `calls_real` for one over the real servers, which another script starts,
-//! `joining` for coming into an organization, `again` for a start while one is
+//! `joining` for coming into an organization, `deciding` for what the member
+//! lets their agents do, `again` for a start while one is
 //! away, `alone` without a Host.
 
 mod account;
@@ -22,6 +23,7 @@ mod both;
 mod calls;
 mod calls_real;
 mod choices;
+mod deciding;
 mod history;
 mod joining;
 mod page;
@@ -81,6 +83,7 @@ pub(super) fn run(out: String) {
         "calls_back" => calls::back(),
         "calls_real" => calls_real::walk(&out),
         "joining" => joining::walk(&out),
+        "deciding" => deciding::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -299,6 +302,12 @@ fn bubble(row: &str) -> Option<Rect> {
     let row = element(&format!("row:{row}"))?;
     let bubble = row.query_descendants().match_predicate(|e| e.type_name().is_some_and(|name| name == "HoverBubble")).find_first();
     bubble.map(|bubble| rect(&bubble))
+}
+
+/// Nothing in the open chat moves any more.
+fn at_rest() -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
+    let mut still = things::still();
+    move |_, window| still(rows(window).iter().map(|row| json!(bubble(&row.id))).collect())
 }
 
 fn drawn(id: &str) -> Option<Rect> {

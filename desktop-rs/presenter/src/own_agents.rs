@@ -1,0 +1,148 @@
+//! What the person's agents and computers may do for them in an organization,
+//! as they choose it.
+
+use clarp_core::org_client::{Act, May, ActingHost, OwnSetting, OwnSettings};
+use clarp_core::tr;
+use clarp_engine::people::OwnWish;
+
+// i18n-screen: Organization > Overview
+
+/// What a choice is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum About {
+    /// All their agents read the chats they are in.
+    Readers,
+    Act(Act),
+    /// The agents on this computer act for them.
+    Host(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Value {
+    On(bool),
+    OneOf(May),
+}
+
+impl About {
+    /// What is asked of the organization. None for an answer to something
+    /// else.
+    pub fn wish(&self, value: Value) -> Option<OwnWish> {
+        match (self, value) {
+            (Self::Readers, Value::On(all)) => Some(OwnWish::Setting(OwnSetting::AgentsRead(all))),
+            (Self::Act(act), Value::OneOf(may)) => Some(OwnWish::Setting(OwnSetting::AgentsMay(*act, may))),
+            (Self::Host(host), Value::On(acts)) => Some(OwnWish::Host(host.clone(), acts)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub about: About,
+    pub label: String,
+    pub note: String,
+    pub value: Value,
+    /// The person decides it.
+    pub free: bool,
+}
+
+/// Over the choices about all of the person's agents.
+pub fn agents_heading() -> String {
+    // i18n: Organization, heading over switches and choices about your own agents in this organization
+    tr!("What your agents may do")
+}
+
+/// Below them, where one of the answers is meant.
+pub fn agents_footer(rows: &[Row]) -> String {
+    if rows.iter().any(|row| matches!(row.value, Value::OneOf(_))) {
+        // i18n: Organization, below choices about your own agents: explains the answer "When you ask"
+        tr!("“When you ask” means in your own chat with the agent, not when somebody else writes to it.")
+    } else {
+        String::new()
+    }
+}
+
+/// The answers, in the order of [`May::ALL`].
+pub fn answers() -> [String; May::ALL.len()] {
+    [
+        // i18n: Organization, answer about what your own agents may do for you (adverb)
+        tr!("agents may" => "Never"),
+        // i18n: Organization, answer about what your own agents may do for you: once you asked the agent for it
+        tr!("agents may" => "When you ask"),
+        // i18n: Organization, answer about what your own agents may do for you: also by themselves (adverb)
+        tr!("agents may" => "Always"),
+    ]
+}
+
+/// What the organization lets the person choose. `calls`: people can be
+/// called there.
+pub fn agents(own: &OwnSettings, calls: bool) -> Vec<Row> {
+    let readers = own.agents_read.map(|all| Row {
+        about: About::Readers,
+        // i18n: Organization, switch under "What your agents may do": all your agents read every chat with people of the organization that you are in (verb phrase)
+        label: tr!("Read all your chats"),
+        // i18n: Organization, under the switch "Read all your chats"; "they" are the agents
+        note: tr!("They need no invitation then, and the people you write with can see that."),
+        value: Value::On(all),
+        free: true,
+    });
+    let acts = Act::ALL.into_iter().filter(|act| *act != Act::Call || calls).filter_map(|act| {
+        let may = own.may(act)?;
+        let (label, note) = words(act);
+        Some(Row { about: About::Act(act), label, note, value: Value::OneOf(may), free: true })
+    });
+    readers.into_iter().chain(acts).collect()
+}
+
+fn words(act: Act) -> (String, String) {
+    match act {
+        Act::Write => (
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent writes to people of the organization in your name (verb phrase)
+            tr!("Send messages for you"),
+            // i18n: Organization, under the choice "Send messages for you"
+            tr!("In your name. Each message says which agent wrote it."),
+        ),
+        Act::Seat => (
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent lets itself or another agent into a chat with a person (verb phrase)
+            tr!("Let agents into your chats"),
+            // i18n: Organization, under the choice "Let agents into your chats"; "they" are your agents
+            tr!("They can also answer an agent that asks, and take one out."),
+        ),
+        Act::Share => (
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent gives a copy of something from a chat with a person to others (verb phrase)
+            tr!("Share from your chats"),
+            // i18n: Organization, under the choice "Share from your chats". Both of you: you and the person in the chat
+            tr!("Others then get a copy, and the chat says so to both of you."),
+        ),
+        Act::Call => (
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent rings somebody of the organization for you (verb phrase)
+            tr!("Call people for you"),
+            // i18n: Organization, under the choice "Call people for you"
+            tr!("This computer is in the call from the start, as if you had begun it."),
+        ),
+        Act::Decide => (
+            // i18n: Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent presses what otherwise only you can press (verb phrase)
+            tr!("Use this app for you"),
+            // i18n: Organization, under the choice "Use this app for you"; "they" are your agents, "its" is the app's
+            tr!("They then see its screen and can press what you can, these settings included."),
+        ),
+    }
+}
+
+/// Whether the agents on one of the person's computers act for them.
+pub fn host(host: &ActingHost, organization: &str) -> Row {
+    Row {
+        about: About::Host(host.id.clone()),
+        // i18n: Organization, switch under the name of one of your computers: whether its agents may do what you allowed your agents (verb phrase)
+        label: tr!("Let its agents act for you"),
+        note: if host.managed {
+            // i18n: Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
+            tr!("{} runs this computer, so its agents never do.", organization)
+        } else {
+            // i18n: Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
+            tr!("They may then do what you allow above.")
+        },
+        value: Value::On(host.for_owner && !host.managed),
+        free: !host.managed,
+    }
+}

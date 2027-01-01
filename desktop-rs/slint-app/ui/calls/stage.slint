@@ -152,6 +152,17 @@ export component Actions inherits HorizontalLayout {
     }
 }
 
+// Has the keyboard on a page with calls while nothing else there does: the
+// app's own keys go on working, and Tab leads from here to the buttons.
+export component PageKeys inherits FocusScope {
+    property <int> wanted: StageBridge.wants-keyboard;
+    changed wanted => { self.focus(); }
+    init => { self.focus(); }
+    width: 0px;
+    height: 0px;
+    key-pressed(event) => { reject }
+}
+
 export component CenterStage inherits Pane {
     in property <bool> oracle;
     property <bool> here: StageBridge.mode == (oracle ? "oracle" : "calls");

@@ -23,6 +23,8 @@ struct Asked {
     access: String,
     content_type: String,
     length: Option<usize>,
+    /// The agent that asks for the person, and whether they asked it to.
+    agent: [String; 2],
     body: Vec<u8>,
 }
 
@@ -55,6 +57,7 @@ impl Org {
                         access: String::new(),
                         content_type: String::new(),
                         length: None,
+                        agent: Default::default(),
                         body: Vec::new(),
                     };
                     loop {
@@ -68,6 +71,8 @@ impl Org {
                             "authorization" => request.access = value,
                             "content-type" => request.content_type = value,
                             "content-length" => request.length = value.parse().ok(),
+                            "pod-by-agent" => request.agent[0] = value,
+                            "pod-turn" => request.agent[1] = value,
                             "transfer-encoding" => panic!("the server is told how long it is"),
                             _ => {}
                         }
@@ -168,6 +173,22 @@ async fn a_member_reads_and_changes_their_profile() {
     assert!(org.asked().iter().all(|asked| asked.access == "Bearer access-alice"));
 }
 
+/// The organization writes down which agent it was, whatever it is called.
+#[tokio::test]
+async fn what_an_agent_does_says_so() {
+    let org = org(&["me"]).await;
+    let person = org.client();
+    person.signed("agent-alice", true).my_profile().await.unwrap();
+    person.signed("Åse 100%", false).my_profile().await.unwrap();
+    person.my_profile().await.unwrap();
+    let by: Vec<_> = org.asked().into_iter().map(|asked| asked.agent).collect();
+    assert_eq!(by, [["agent-alice", "owner"], ["%C3%85se%20100%25", "other"], ["", ""]]);
+    for name in ["agent-invite-for-owner", "message-in-owners-name"] {
+        let example: Value = serde_json::from_slice(&std::fs::read(examples().join(format!("{name}.json"))).unwrap()).unwrap();
+        assert_eq!(example["request"]["headers"], json!({"Pod-By-Agent": by[0][0], "Pod-Turn": by[0][1]}), "{name}");
+    }
+}
+
 #[tokio::test]
 async fn a_picture_goes_as_it_is_with_its_type_and_its_length() {
     let org = org(&["me-avatar-put", "me-avatar-delete"]).await;
@@ -217,7 +238,7 @@ async fn a_chat_is_opened_read_and_written_in() {
     assert_eq!(client.direct_chats().await.unwrap()[0].unread, 1);
     assert_eq!(client.open_direct(&user("bob")).await.unwrap().room, room());
     assert!(client.direct_history(&room(), DirectFrom::Newest, 1).await.unwrap().more);
-    let written = DirectPost { body: "Shall we ship on Friday?", agents: &[], artifacts: &[], client_id: "example-1" };
+    let written = DirectPost { body: "Shall we ship on Friday?", agents: &[], artifacts: &[], client_id: "example-1", written_by: None };
     let message = client.post_direct(&room(), &written).await.unwrap();
     assert_eq!((message.id.as_str(), message.seq), ("msg_1", 1));
     assert_eq!(client.mark_read(&room(), 1).await.unwrap(), (1, 0));
@@ -328,7 +349,7 @@ async fn asks_a_server_that_is_away() {
     let _ = client.member_of(&bob).await;
     let _ = client.member_picture(&bob, "1").await;
     let _ = client.search_direct("marigold", Some(&room()), None, 0).await;
-    let written = DirectPost { body: "marigold", agents: &["marigold".to_owned()], artifacts: &[], client_id: "example-1" };
+    let written = DirectPost { body: "marigold", agents: &["marigold".to_owned()], artifacts: &[], client_id: "example-1", written_by: None };
     let _ = client.post_direct(&room(), &written).await;
     let _ = client.upload_direct_file(&room(), "text/plain", &examples().join("release-notes.txt"), progress().0).await;
     let _ = client.upload_direct_file(&room(), "text/plain", Path::new("/no/such/marigold.txt"), progress().0).await;

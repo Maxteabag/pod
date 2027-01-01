@@ -156,7 +156,7 @@ impl Known {
     /// Takes what a page of the chat has beyond the list, which comes soon.
     fn hear(&mut self, messages: &[DirectMessage], me: &UserId) {
         for message in messages.iter().filter(|message| message.seq > self.last_seq()).collect::<Vec<_>>() {
-            let theirs = message.from != *me || message.agent.is_some();
+            let theirs = message.from != *me || message.agent.is_some() || message.written_by.is_some();
             self.chat.unread += i64::from(theirs && message.seq > self.chat.last_read_seq);
             self.say(message);
         }
@@ -169,6 +169,7 @@ impl Known {
             seq: message.seq,
             from: message.from.clone(),
             agent: message.agent.clone(),
+            written_by: message.written_by.clone(),
             preview: message.body.chars().take(PREVIEW).collect(),
             ts_ms: message.ts_ms,
         });
@@ -185,7 +186,8 @@ impl Known {
     fn news(&mut self, org: &clarp_core::org_client::OrgKey, me: &UserId, my_name: &str) -> Option<News> {
         let last = self.chat.last.as_ref().filter(|last| last.seq > self.told)?;
         self.told = last.seq;
-        let theirs = last.from != *me || last.agent.is_some();
+        // The person did not write it, though it is in their name.
+        let theirs = last.from != *me || last.agent.is_some() || last.written_by.is_some();
         let settings = &self.chat.settings;
         if !theirs || self.chat.unread == 0 || !settings.notify || settings.muted(now_ms()) {
             return None;
@@ -193,7 +195,7 @@ impl Known {
         let name = if last.from == *me { my_name } else { &self.chat.peer.name };
         Some(News {
             chat: ChatKey::Teammate { org: org.clone(), user: self.chat.peer.user.clone() },
-            title: last.agent.as_ref().map_or_else(|| name.to_owned(), |agent| agents_name(name, agent)),
+            title: last.agent.as_ref().or(last.written_by.as_ref()).map_or_else(|| name.to_owned(), |agent| agents_name(name, agent)),
             text: last.preview.clone(),
             seq: last.seq,
         })
@@ -201,7 +203,7 @@ impl Known {
 }
 
 impl Organization {
-    fn my_name(&self) -> &str {
+    pub fn my_name(&self) -> &str {
         self.profile.as_ref().map_or("", |profile| &profile.member.name)
     }
 
@@ -258,11 +260,18 @@ impl People {
                     preview: waiting.map_or_else(|| last.map(|last| last.preview.clone()).unwrap_or_default(), |message| {
                         message.text.chars().take(PREVIEW).collect()
                     }),
-                    own: waiting.is_some() || last.is_some_and(|last| last.from == org.me && last.agent.is_none()),
-                    agent: last.filter(|_| waiting.is_none()).and_then(|last| {
-                        let owner = if last.from == org.me { org.my_name() } else { org.name_of(user) };
-                        last.agent.as_ref().map(|agent| agents_name(owner, agent))
-                    }),
+                    own: waiting.map_or_else(
+                        || last.is_some_and(|last| last.from == org.me && last.agent.is_none() && last.written_by.is_none()),
+                        |message| message.written_by.is_none(),
+                    ),
+                    agent: match (waiting, last) {
+                        (Some(message), _) => message.written_by.as_ref().map(|agent| agents_name(org.my_name(), agent)),
+                        (None, Some(last)) => {
+                            let owner = if last.from == org.me { org.my_name() } else { org.name_of(user) };
+                            last.agent.as_ref().or(last.written_by.as_ref()).map(|agent| agents_name(owner, agent))
+                        }
+                        (None, None) => None,
+                    },
                     at_ms: waiting.map_or(listed, |message| message.at_ms.max(listed)),
                     unread: chat.map_or(0, |chat| chat.unread),
                     failed,
@@ -516,6 +525,7 @@ impl People {
         if let Some(talk) = saved.and_then(|saved| Talk::restore(org.me.clone(), saved)) {
             open.talk = talk;
             open.shelf = saved.and_then(Value::as_object).map(Shelf::restore).unwrap_or_default();
+            open.calls.restore(saved.map_or(&Value::Null, |saved| &saved["calls"]));
         }
         open.restored = true;
         for message in org.outbox.to(user) {
@@ -827,6 +837,7 @@ impl Open {
     pub fn saved(&self) -> Value {
         let mut saved = self.talk.saved();
         saved["artifacts"] = self.shelf.saved();
+        saved["calls"] = self.calls.saved();
         saved
     }
 }

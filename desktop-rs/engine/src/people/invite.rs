@@ -30,6 +30,10 @@ pub struct OwnComputer {
 }
 
 impl OwnComputer {
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        self.server_id == other.server_id && self.host.is_same(&other.host)
+    }
+
     /// Tells it from the person's other computers.
     pub(super) fn id(&self) -> String {
         self.server_id.clone().unwrap_or_default()
@@ -64,9 +68,18 @@ impl Engine {
         self.own_computer(self.server_name().to_owned(), None).into_iter().chain(peers).collect()
     }
 
+    /// The computer whose commands drive this app, if one is connected.
+    pub fn driver(&self) -> Option<OwnComputer> {
+        self.connected_computer(self.server_name().to_owned(), None)
+    }
+
     fn own_computer(&self, name: String, server_id: Option<String>) -> Option<OwnComputer> {
+        self.connected_computer(name, server_id).filter(|_| self.host_mode_info().org_rooms)
+    }
+
+    fn connected_computer(&self, name: String, server_id: Option<String>) -> Option<OwnComputer> {
         let mode = self.host_mode_info();
-        let host = self.api.own_host().filter(|_| self.connected && mode.org_rooms)?;
+        let host = self.api.own_host().filter(|_| self.connected)?;
         let managed_by = mode.is_managed().then(|| mode.managed_org_name.clone().unwrap_or_default());
         Some(OwnComputer { name, managed_by, server_id, host })
     }

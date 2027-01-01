@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use clarp_core::chat_key::{ChatKey, Session};
-use clarp_core::org_client::SeatHistory;
+use clarp_core::org_client::{Act, SeatHistory};
 use clarp_engine::people::Person;
 use clarp_presenter::people::{Offer, invitation, offers};
 
@@ -42,9 +42,9 @@ pub(super) fn pick_history(history: SeatHistory) {
 }
 
 /// Brings the chosen agent in. To let somebody else read what two people
-/// write is for the person to do, and for nobody who drives this window.
+/// write is for the person to do, or for whom they let do it.
 pub(super) fn invite(app: &App, chat: &ChatKey) {
-    if !crate::control::by_a_person() {
+    if !crate::control::may_in(app, chat, Act::Seat) {
         return;
     }
     let choice = CHOICE.take();

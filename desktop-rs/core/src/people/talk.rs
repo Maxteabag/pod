@@ -48,6 +48,18 @@ fn iso(ms: i64) -> String {
     DateTime::from_timestamp_millis(ms).unwrap_or_default().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// Said over what an agent wrote in a person's name. `mine`: in that of who
+/// reads it.
+pub fn wrote_for(agent: &str, name: &str, mine: bool) -> String {
+    if mine {
+        // i18n: a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
+        tr!("“{}” wrote this in your name", agent)
+    } else {
+        // i18n: a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
+        tr!("“{0}” wrote this in {1}’s name", agent, name)
+    }
+}
+
 /// How an agent in a chat of people is named, and never as a person.
 pub fn agents_name(owner: &str, agent: &str) -> String {
     // i18n: a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
@@ -98,7 +110,7 @@ impl Talk {
 
     /// Whether the rows need to say who wrote them.
     pub fn several_speakers(&self) -> bool {
-        self.messages.values().any(|message| message.agent.is_some())
+        self.messages.values().any(|message| message.agent.is_some() || message.written_by.is_some())
     }
 
     /// The artifacts that came with messages, each with its message's row.
@@ -202,10 +214,11 @@ impl Talk {
     fn row(&self, message: &DirectMessage) -> Message {
         let own = message.from == self.me && message.agent.is_none();
         let name = self.names.get(&message.from).unwrap_or(&message.from_name);
-        let sender = match &message.agent {
-            Some(agent) => agents_name(name, agent),
-            None if own => String::new(),
-            None => name.clone(),
+        let sender = match (&message.agent, &message.written_by) {
+            (Some(agent), _) => agents_name(name, agent),
+            (None, Some(agent)) => wrote_for(agent, name, own),
+            (None, None) if own => String::new(),
+            (None, None) => name.clone(),
         };
         Message {
             id: self.row_of(message).to_owned(),
@@ -228,6 +241,9 @@ impl Talk {
             return;
         }
         self.rows.add_waiting(&message.client_id, &message.text, &iso(message.at_ms));
+        if let Some(agent) = &message.written_by {
+            self.rows.say_who_wrote(&message.client_id, wrote_for(agent, "", true));
+        }
         if message.tried {
             self.asked.insert(message.client_id.clone());
         }

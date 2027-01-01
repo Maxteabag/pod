@@ -38,7 +38,9 @@ manages is told of that organization only.
 
 Of other people the state says nothing. A chat with a teammate is an empty
 `active_chat` and an empty `session` in `panes`, and what is written there is
-left out of `ui.composer_text`.
+left out of `ui.composer_text`. Where the member lets their agents use this app
+for them, `ui.active_person` has the `org_id`, `origin` and `user_id` of the
+teammate whose chat is open, and `ui.composer_text` what is written there.
 
 - `org.switch` with `org_id` shows another organization. Two servers can use the
   same ID; `origin`, as the state gives it, tells them apart.
@@ -56,19 +58,22 @@ left out of `ui.composer_text`.
   member is called in that organization. An empty `bio` clears it. The receipt
   means that it was asked for; `profile` in `organizations` says how it went.
 - `org.dm.open` with `org_id` and `user_id` shows the chat with a teammate. They
-  hear nothing of it.
+  hear nothing of it. A chat with somebody new is begun by the member, or by an
+  agent that they let use this app for them.
 - `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
-  text in its composer, below what is written there. It never sends.
+  text in its composer, below what is written there. Where the member lets their
+  agents send messages for them it is sent, and the message says which agent
+  wrote it. `sent` in the receipt's `result` says which of the two it was.
 - `org.call.decline` declines the call of whoever rings first, and `org.call.end`
   hangs up a call with a teammate. `org.call.consent` with the `answer`
   `withdraw` turns transcription off for the rest of the call. All three leave
   everything else as it is.
 - `org.call.start` with `org_id`, `user_id` and `video`, `org.call.answer` with
   `camera`, and `org.call.consent` with `always`, `never`, `yes` or `no` exist
-  for the person's own keys and for checks. An agent never calls, answers or
-  agrees for its owner: from anybody else they fail.
+  for the person's own keys and for checks. From an agent they fail, unless the
+  member lets their agents call people or use this app.
 
-Only the person at this computer writes to a teammate, calls one or takes their
+The person at this computer writes to a teammate, calls one or takes their
 call, opens the microphone or the camera in a call, agrees to a call being turned
 into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`),
 starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
@@ -77,6 +82,16 @@ organization and decides what their own computer does in one
 (`ui.computers.choose`). The callbacks behind those buttons are in the catalog
 like all others. A command that reaches one, also by a key or a click it sends,
 fails and says that only the person can do that.
+
+An organization can keep what the member lets their agents do for them: send
+messages, let agents into chats, share from chats, call people, and use this
+app. Each is never, when the member asks, or always (`ui.computers.answer`).
+Where one of them is allowed, the command does what it says, and the
+organization hears which agent did it. A command says that itself: `by_agent` is
+the agent's name, and `turn` is `owner` when the member asked for it in their own
+chat with that agent. Without a name no message is sent. A computer that an
+organization runs is never allowed any of it, and neither is one that the member
+has taken it from.
 
 ## Versions of an artifact
 

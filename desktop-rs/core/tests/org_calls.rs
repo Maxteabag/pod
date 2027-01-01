@@ -87,7 +87,9 @@ fn same(name: &str, request: &OrgApiRequest) {
     assert_eq!(request.method, wanted["method"], "{name}: method");
     assert_eq!(address(&request.url), address(&format!("{BASE}{}", wanted["path"].as_str().unwrap())), "{name}: address");
     assert_eq!(request.body.as_ref(), wanted.get("body"), "{name}: body");
-    assert!(request.headers.iter().any(|(header, value)| header == "Authorization" && *value == format!("Bearer {TOKEN}")), "{name}: access");
+    let access: Vec<_> = request.headers.iter().filter(|(header, _)| header == "Authorization").map(|(_, value)| value.clone()).collect();
+    let wanted = if example["as"] == "nobody" { Vec::new() } else { vec![format!("Bearer {TOKEN}")] };
+    assert_eq!(access, wanted, "{name}: access");
 }
 
 #[test]
@@ -115,7 +117,7 @@ fn every_request_is_one_the_server_knows() {
     assert_eq!(api.sign(&first, false).body, Some(json!({"shown": false})));
 
     same("transcription-consent", &api.standing());
-    same("transcription-consent-answer", &api.answer_standing(Standing::Always, 1));
+    same("transcription-consent-answer", &api.answer_standing(Standing::Always, 2));
     assert_eq!(api.answer_standing(Standing::Off, 2).body, Some(json!({"answer": "off", "text_version": 2})));
 
     same("call-transcript", &api.transcript(&first));
@@ -303,13 +305,32 @@ fn a_call_says_whether_it_is_written_down() {
     assert!(!without.transcript.available);
 }
 
-/// No answer counts as no, and so does one to a text that is not the current.
+/// A chat is read without its organization too, and its calls with it. One
+/// that went on is over by then, and how is not known here.
+#[test]
+fn a_call_that_is_over_is_kept_as_it_was() {
+    for name in ["call-ended", "call-missed", "call-decline"] {
+        let over = call(name);
+        assert_eq!(Call::restore(&over.saved().unwrap()), Some(over), "{name}");
+    }
+    for name in ["call-start", "call-active"] {
+        assert_eq!(call(name).saved(), None, "{name}");
+    }
+    for odd in [json!(null), json!({}), json!({"call_id": "call_first"}), json!("call")] {
+        assert_eq!(Call::restore(&odd), None, "{odd}");
+    }
+}
+
+/// No answer counts as no, and so does a yes to a text that is not the
+/// current. A no needs no text, and stays one when there is another.
 #[test]
 fn a_standing_answer_holds_for_the_text_it_was_given_to() {
     let of = |name: &str| parse_standing(&answer(name)).unwrap();
     let given = of("transcription-consent");
-    assert_eq!((given.answer, given.text, given.available), (Some(Standing::Always), 1, true));
-    assert_eq!(of("transcription-consent-answer"), given);
+    assert_eq!((given.answer, given.text, given.available), (Some(Standing::Always), 2, true));
+    for same in ["transcription-consent-answer", "transcription-consent-joined"] {
+        assert_eq!(of(same), given, "{same}");
+    }
     assert_eq!(of("transcription-consent-unanswered").answer, None);
     let nothing_to_ask = of("transcription-consent-unavailable");
     assert_eq!((nothing_to_ask.answer, nothing_to_ask.available), (None, false));
@@ -319,8 +340,9 @@ fn a_standing_answer_holds_for_the_text_it_was_given_to() {
         body.extend(change.as_object().unwrap().clone());
         parse_standing(&body).unwrap()
     };
-    let older = with(json!({"text_version": 1, "current_text_version": 2}));
-    assert_eq!((older.answer, older.text), (None, 2));
+    let older = |answer| with(json!({"answer": answer, "text_version": 1, "current_text_version": 2}));
+    assert_eq!((older("always").answer, older("ask").answer, older("always").text), (None, None, 2));
+    assert_eq!(older("off").answer, Some(Standing::Off));
     assert_eq!(with(json!({"answer": "ask"})).answer, Some(Standing::Ask));
     assert_eq!(with(json!({"answer": "off"})).answer, Some(Standing::Off));
     for word in [json!("ALWAYS"), json!("sure"), json!(1)] {
@@ -341,7 +363,10 @@ fn whoever_joins_says_which_text_they_read() {
     assert_eq!(health(json!({"transcription": {"text_version": 2, "locality": "local"}})), Some(2));
     assert_eq!(health(json!({})), None, "calls there do not become text");
     assert_eq!(health(json!({"transcription": {"text_version": "2"}})), None);
-    let nobody = OrgApiBuilder::new("https://org-alpha.example.test", "");
+    assert_eq!(parse_healthz(&answer("health")).call_text, Some(2));
+    let nobody = OrgApiBuilder::new(BASE, "");
+    same("health", &nobody.healthz());
+    same("auth-join-agreed", &nobody.join_invite("code_erin", "erin phone", None, Some(2)));
     let body = |agreed| nobody.join_invite("code_erin", "erin desktop", None, agreed).body.unwrap();
     assert_eq!(body(Some(2)), json!({"code": "code_erin", "device_name": "erin desktop", "device_kind": "app", "transcription_text_version": 2}));
     assert_eq!(body(None), json!({"code": "code_erin", "device_name": "erin desktop", "device_kind": "app"}));

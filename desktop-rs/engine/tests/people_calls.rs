@@ -611,6 +611,10 @@ fn a_call_ends_when_the_person_is_taken_out() {
     let (mut desk, media, _) = caller(&org);
     talk(&org, &mut desk, &media, false);
     org.control("/__control/dismiss", json!({}));
+    desk.until("nothing that they hold counts any more", |people| over(people).is_some());
+    // The app asks for a new sign-in, and is told why there is none.
+    desk.removed.push(connection(&org, "org-alpha").key());
+    desk.tell();
     desk.until("it is over", |people| over(people) == Some(CallOver::Removed));
     assert_eq!(media.asked().last(), Some(&Ask::Leave));
 }
@@ -766,6 +770,31 @@ fn the_calls_of_a_chat_are_there_and_follow_what_happens() {
     desk.until("the new one is there too", |people| people.calls_in(&bob).last().is_some_and(|call| call.state == CallState::Ended));
     assert_eq!(desk.people.calls_in(&bob).len(), 3);
     assert!(desk.changes.contains(&PeopleChange::Conversation(bob.clone())));
+}
+
+/// The app starts while the organization is away.
+#[test]
+fn the_calls_of_a_chat_are_there_without_the_organization() {
+    let org = org("call-lines-offline", &[]);
+    say(&org, "bob", "hello");
+    for (at, state) in [(1_000, "missed"), (2_000, "ended")] {
+        org.control("/__control/call", json!({"by": "bob", "does": "past", "state": state, "ts_ms": at, "lasted_ms": 60_000}));
+    }
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.until("they are there", |people| people.calls_in(&bob).len() == 2);
+    let before = desk.people.calls_in(&bob).to_vec();
+    desk.people.flush();
+    drop(desk);
+
+    org.control("/__control/offline", json!({}));
+    let mut desk = Desk::at(&org);
+    desk.people.open(&bob);
+    desk.until("they are there again", |people| people.calls_in(&bob).len() == 2);
+    assert_eq!(desk.people.calls_in(&bob), before);
+    org.control("/__control/online", json!({}));
+    org.control("/__control/call", json!({"by": "bob", "does": "past", "state": "declined", "ts_ms": 3_000}));
+    desk.until("and what came since", |people| people.calls_in(&bob).len() == 3);
 }
 
 #[test]

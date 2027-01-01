@@ -316,6 +316,41 @@ async fn a_viewer_gets_the_whole_file_once_it_is_checked() {
     }
 }
 
+/// It may be larger than what this computer can hold at once.
+#[tokio::test]
+async fn a_file_for_another_program_goes_to_the_disk_as_it_comes() {
+    let file = recording(300_000);
+    let org = with_file(&file).await;
+    let folder = std::env::temp_dir().join(format!("pod-file-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let place = folder.join("recording.mp3");
+    let save = async |files: &KeptFiles, address: &str| {
+        let (place, told) = (place.clone(), Arc::new(std::sync::Mutex::new(Vec::new())));
+        let hears = told.clone();
+        let open = move |sum: &str| Ok((std::fs::File::create(place).map_err(|error| error.to_string())?, sum.to_owned()));
+        let sum = files.save(address, open, move |here, size| hears.lock().unwrap().push((here, size))).await;
+        let told = told.lock().unwrap().clone();
+        (sum, told)
+    };
+    for parts in [true, false] {
+        let files = files(&org, parts);
+        let (sum, told) = save(&files, FILE).await;
+        assert_eq!(format!("\"{}\"", sum.unwrap()), tag_of(&file));
+        assert!(std::fs::read(&place).unwrap() == file);
+        assert!(told.is_sorted() && told.last() == Some(&(300_000, Some(300_000))), "{told:?}");
+        assert!(matches!(save(&files, "/media/med_1").await.0, Err(MediaReadError::Rejected(_))));
+        let full = files.save(FILE, |_| Err::<(std::fs::File, ()), _>("No space left".to_owned()), |_, _| {}).await;
+        assert_eq!(full.unwrap_err().message(), "No space left");
+        files.retire();
+        assert!(matches!(save(&files, FILE).await.0, Err(MediaReadError::Rejected(_))), "not once it was taken back");
+    }
+    // Another file than the one that was shared.
+    let tag = format!("\"{}\"", "0".repeat(64));
+    let org = Org::start(move |request, _| part(request, &file, &tag)).await;
+    assert!(matches!(save(&files(&org, true), FILE).await.0, Err(MediaReadError::Interrupted(_))));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Files that only come whole are large. A podcast has one for each chapter,
 /// and none of them stays when its player is closed.
 #[tokio::test]

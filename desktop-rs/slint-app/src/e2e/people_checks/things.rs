@@ -29,8 +29,6 @@ enum Opens {
 /// One of each kind, as the agent's computer keeps it.
 fn things() -> Vec<(Opens, Value)> {
     use Opens::{Beside, Elsewhere, Folder, Nowhere, Plays};
-    // A computer says how large each file is.
-    let size = |path: &str| std::fs::metadata(file(path)).map(|file| file.len()).unwrap_or_default();
     vec![
         (Plays, json!({"type": "audio", "title": "Morning round", "summary": "Who saw what.", "url": "/media/aud1", "mime_type": "audio/mpeg",
             "file_name": "round.mp3", "duration_ms": 72000, "size_bytes": size("aud1")})),
@@ -49,6 +47,8 @@ fn things() -> Vec<(Opens, Value)> {
         (Beside, json!({"type": "file", "title": "Counts", "url": "/media/csv1", "mime_type": "text/csv", "file_name": "counts.csv", "size_bytes": 22})),
         (Beside, json!({"type": "file", "title": "Map", "url": "/media/img-a", "mime_type": "image/png", "file_name": "map.png",
             "size_bytes": size("img-a")})),
+        (Beside, json!({"type": "file", "title": "Tide tables", "url": "/media/pages-2.pdf", "mime_type": "application/pdf", "file_name": "tides.pdf",
+            "size_bytes": size("pages-2.pdf")})),
         (Beside, json!({"type": "release", "title": "Counting 2.4", "version": "2.4.0", "build": "12", "commit": "4560a8ed", "repository": "lakes",
             "content": "## What’s new\n\n- counts at night"})),
         (Folder, json!({"type": "directory", "title": "All counts", "root": "workspace", "relative_path": "counts/2026"})),
@@ -94,6 +94,11 @@ pub(super) fn lists(out: &str) -> Vec<Stage> {
 pub(super) fn file(path: &str) -> String {
     let folder = std::env::var("CLARP_TEST_FILES").unwrap_or_default();
     format!("{folder}/{}", path.trim_start_matches("/media/"))
+}
+
+/// A computer says how large each file is.
+pub(super) fn size(path: &str) -> u64 {
+    std::fs::metadata(file(path)).map(|file| file.len()).unwrap_or_default()
 }
 
 /// What bob shares `thing` with, in the form in which a computer sends it to
@@ -228,6 +233,41 @@ fn is_text(card: &ArtifactItem) -> bool {
     matches!(card.kind.as_str(), "document" | "research")
 }
 
+/// The pages of a PDF, what a form asks, or what a layout says.
+fn inside(window: &AppWindow) -> Value {
+    let panel = window.global::<ArtifactPanelBridge>();
+    match panel.get_mode().as_str() {
+        "pdf" => {
+            let pages: Vec<_> = panel.get_pdf_pages().iter().map(|page| {
+                let (size, pixels) = (page.image.size(), page.image.to_rgba8());
+                // Each page has its own color, and no words in the middle.
+                let middle = (size.height / 2 * size.width + size.width / 2) as usize;
+                json!([page.number, size.width, size.height, pixels.and_then(|all| all.as_slice().get(middle).map(|pixel| [pixel.r, pixel.g, pixel.b]))])
+            }).collect();
+            // Until all of them are there it is another one each time.
+            let coming = (!panel.get_pdf_status().is_empty()).then(|| chrono::Utc::now().timestamp_micros());
+            json!([panel.get_pdf_page_count(), pages, coming])
+        }
+        "form" => {
+            let one = |leaf: &crate::FormLeaf| {
+                let options: Vec<_> = leaf.options.iter().map(|option| option.label.to_string()).collect();
+                json!([leaf.kind.as_str(), leaf.text.as_str(), leaf.value.as_str(), leaf.on, leaf.chosen, options])
+            };
+            panel.get_form_item().spec_rows.iter().map(|row| json!([one(&row.leaf), row.cells.iter().map(|cell| one(&cell)).collect::<Vec<_>>()])).collect()
+        }
+        "native_ui" => {
+            let layout = window.global::<crate::NativeBridge>();
+            let lanes = layout.get_bands().iter().flat_map(|band| band.lanes.iter().collect::<Vec<_>>()).collect::<Vec<_>>();
+            let blocks: Vec<_> = lanes.iter().flat_map(|lane| lane.blocks.iter().collect::<Vec<_>>()).map(|block| {
+                let numbers: Vec<_> = block.metrics.iter().map(|metric| json!([metric.label.as_str(), metric.value.as_str()])).collect();
+                json!([block.kind.as_str(), block.title.as_str(), block.body.as_str(), numbers])
+            }).collect();
+            json!([layout.get_title().as_str(), layout.get_subtitle().as_str(), layout.get_loading(), layout.get_error().as_str(), blocks])
+        }
+        _ => Value::Null,
+    }
+}
+
 /// What the side panel shows.
 pub(super) fn panel(window: &AppWindow) -> Value {
     let panel = window.global::<ArtifactPanelBridge>();
@@ -243,7 +283,7 @@ pub(super) fn panel(window: &AppWindow) -> Value {
     json!([
         [panel.get_open(), panel.get_mode().as_str(), panel.get_kind().as_str(), panel.get_title().as_str(), panel.get_subtitle().as_str()],
         overview, text, panel.get_code_block().text.as_str(), panel.get_table_body().row_count(), pictures,
-        [panel.get_pdf_error().as_str(), panel.get_webview_hint().as_str(), panel.get_plan_outcome().as_str()],
+        inside(window), [panel.get_pdf_error().as_str(), panel.get_webview_hint().as_str(), panel.get_plan_outcome().as_str()],
         [panel.get_browser(), panel.get_can_open_external(), panel.get_can_save_file(), panel.get_has_source(), panel.get_read_only()],
     ])
 }

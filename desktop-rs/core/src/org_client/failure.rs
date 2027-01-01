@@ -166,7 +166,8 @@ fn said(code: &str) -> Option<String> {
         // i18n: a setting of one's own computer that the organization has decided for all its members
         "org_policy_forbids" => tr!("Your organization decides this for everyone."),
         "invalid_display_name" => name_rule(),
-        "invalid_bio" => bio_rule(),
+        // i18n: Account, the organization refused the text a person wrote about themselves
+        "invalid_bio" => tr!("This text about you is too long, or it has characters that can’t be seen."),
         // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
         "unsupported_image" => tr!("Choose a JPEG, PNG or WebP picture."),
         // i18n: Account, the chosen picture is over the organization's limit
@@ -199,6 +200,12 @@ fn said(code: &str) -> Option<String> {
         "media_too_large" => tr!("This file is too large for your organization."),
         // i18n: a teammate's chat, the computer an agent runs on is not connected to the organization
         "host_not_found" => tr!("The agent’s computer isn’t connected to this organization."),
+        // i18n: an agent was to do something for you in an organization, and you don't let your agents do that there
+        "agents_may_not" => tr!("You don’t let your agents do this."),
+        // i18n: an agent was to do something for you in an organization, from a computer whose agents don't act for you there
+        "host_may_not" => tr!("The agents on this computer don’t act for you."),
+        // i18n: a teammate's chat, an agent was to write there although the agents in it were stopped
+        "room_stopped" => tr!("Agents are stopped in this chat."),
         // i18n: a teammate's chat, the question whether an agent may join was answered already
         "seat_answered" => tr!("This has been answered already."),
         // i18n: calling a teammate, who talks with somebody else. It is not said with whom
@@ -232,7 +239,7 @@ pub(super) fn name_rule() -> String {
     tr!("A name has 1 to 80 visible characters.")
 }
 
-pub(super) fn bio_rule() -> String {
-    // i18n: Account, rule for the text a person writes about themselves
-    tr!("A bio has up to 280 visible characters.")
+pub(super) fn bio_rule(most: usize) -> String {
+    // i18n: Account, rule for the text a person writes about themselves; {} is a number such as 280
+    tr!("A bio has up to {} visible characters.", most)
 }

@@ -12,7 +12,7 @@ use crate::{App, AppWindow};
 
 /// The organization has left out what the person muted.
 pub(super) fn arrived(app: &Rc<App>, window: &AppWindow, news: &News) {
-    tell(app, window, &news.chat, &news.title, &news.text);
+    tell(app, window, &news.chat, &news.title, &clarp_core::text::plain_preview_text(&news.text));
 }
 
 /// Tells of something in a chat with somebody, unless it is being looked at.

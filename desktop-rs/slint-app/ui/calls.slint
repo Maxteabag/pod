@@ -7,7 +7,7 @@ import { IconButton, TextButton } from "kit/buttons.slint";
 import { Divider, SectionTitle } from "kit/cards.slint";
 import { PageHeader } from "kit/page_header.slint";
 import { Field } from "fields.slint";
-import { StageBridge, StagePerson, Pane, CenterStage, Label, Wave } from "calls/stage.slint";
+import { StageBridge, StagePerson, Pane, CenterStage, Label, PageKeys, Wave } from "calls/stage.slint";
 import { PersonStage } from "calls/person.slint";
 
 // i18n-screen: calls
@@ -65,6 +65,7 @@ component Person inherits Rectangle {
 
 export component Calls inherits GlassPage {
     callback close();
+    PageKeys { }
     VerticalLayout {
         PageHeader {
             title: @tr("Calls");

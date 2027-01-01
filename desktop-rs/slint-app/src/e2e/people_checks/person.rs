@@ -101,9 +101,10 @@ fn new_chat(out: &str) -> Vec<Stage> {
             check(report().composer_focused, "the keyboard went back to the composer");
             ctrl_shift("n");
         }),
-        when("agents and people are in one list", move |_, window| {
+        when("agents and people are in one list, and bob with a picture", move |_, window| {
             let names = names(window);
             ["Paula", "carol", "bob"].iter().all(|name| names.iter().any(|listed| listed == name))
+                && window.global::<LaunchHub>().get_rows().iter().any(|row| row.name == "bob" && row.portrait.size().width > 0)
         }, move |_, window| {
             check(!names(window).iter().any(|name| name == "dave" || name == "alice"), &format!("no guest, and not the member: {:?}", names(window)));
             shot(&out, "people-new-chat");
@@ -199,6 +200,8 @@ fn seated(out: &str) -> Vec<Stage> {
         when("its answer is an agent's", |_, window| saying(window, "Three so far.").is_some(), move |_, window| {
             let row = saying(window, "Three so far.").unwrap_or_default();
             check(row.author == "assistant" && row.speaker.contains("agent-alice") && row.speaker.contains("alice"), &format!("with its owner's name: {:?}", row.speaker));
+        }),
+        when("the messages have come to rest", at_rest(), move |_, _| {
             shot(&out, "people-agent-in-chat");
             ctrl("h");
         }),
@@ -360,7 +363,8 @@ fn only_the_person() -> Vec<Stage> {
             check(app.active_chat() == Some(person("org-beta", "bob")), "the chat it names is open");
             check(commanded("org.dm.send", json!({"org_id": "org_alpha", "user_id": "usr_bob", "text": "a draft"})).is_ok(), "org.dm.send");
             check(app.active_chat() == Some(person("org-alpha", "bob")) && app.active_draft() == "a draft", &format!("it is a draft: {:?}", app.active_draft()));
-            for (org, user) in [("org_alpha", "usr_alice"), ("org_gamma", "usr_bob"), ("org_alpha", "not an ID")] {
+            // And nobody new is written to, or even opened, for the person.
+            for (org, user) in [("org_alpha", "usr_alice"), ("org_gamma", "usr_bob"), ("org_alpha", "not an ID"), ("org_alpha", "usr_dave")] {
                 let answer = commanded("org.dm.send", json!({"org_id": org, "user_id": user, "text": "a draft"}));
                 check(answer.as_ref().is_err_and(|error| !error.contains(user)), &format!("{org} {user}: {answer:?}"));
             }

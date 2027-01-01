@@ -1,5 +1,6 @@
 //! Live ticking, picture decode refreshes, and workspace pane tree synchronization.
 
+use clarp_core::chat_key::ChatKey;
 use clarp_core::panes::PaneArea;
 use clarp_engine::Change;
 use slint::Model;
@@ -190,6 +191,9 @@ impl App {
                     // measured heights so switching back is instant, then
                     // restore any cached state for the newly selected session.
                     let previous = std::mem::replace(&mut pane.content, row.content.clone());
+                    if previous.chat().is_some_and(ChatKey::is_teammate) {
+                        pane.view = super::teammate::left(&pane.view);
+                    }
                     pane.session = row.content.session();
                     let prev_count = pane.messages.row_count();
                     crate::scroll_journal::reset(&pane.id, "chat", prev_count);

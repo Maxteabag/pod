@@ -209,8 +209,9 @@ class Teammate:
     def does(self, what, ask):
         bob = self.box.bob
         if what == "approve":
-            waiting = [one for one in self.box.alice.ask("GET", "/v1/me/devices")[1]["devices"] if not one.get("approved", True) or one.get("state") == "pending"]
-            return [self.box.alice.ask("POST", f"/v1/me/devices/{one.get('device_id') or one['id']}/approve", {})[0] for one in waiting]
+            # This computer is new, and another device of alice's says that it is hers.
+            waiting = [one for one in self.box.alice.ask("GET", "/v1/me/devices")[1]["devices"] if one["kind"] == "app" and not one["approved"]]
+            return [self.box.alice.ask("POST", f"/v1/me/devices/{one['device_id']}/approve", {})[0] for one in waiting]
         if what == "rings":
             # Somebody at this computer has just called.
             rang = bob.wait("ring", 15, self.mark)

@@ -2,7 +2,7 @@
 
 use clarp_core::chat_key::{Session, UserId};
 use clarp_core::org_client::{
-    AgentSeat, DirectChat, DirectPeer, DirectSettings, MUTED_FOR_GOOD, RoomId, SeatHistory, SeatState,
+    AgentSeat, DirectChat, DirectPeer, DirectSettings, EveryAgent, MUTED_FOR_GOOD, RoomId, SeatHistory, SeatState,
 };
 use clarp_presenter::mentions::{TriggerKind, compute_open, seated};
 use clarp_presenter::people::{Offer, Seat, device_note, invitation, mute_choices, mute_label, muted_until, offers, readers, seats, stop_label};
@@ -26,6 +26,8 @@ fn chat(seats: Vec<AgentSeat>) -> DirectChat {
         settings: DirectSettings::default(),
         seats,
         active_call: None,
+        agents_of: Vec::new(),
+        copies: Vec::new(),
         new_device_ms: None,
         last_activity_ms: NOW,
     }
@@ -228,8 +230,18 @@ fn a_new_device_of_theirs_is_said() {
 
 #[test]
 fn it_says_who_can_read_the_chat() {
-    let said = readers();
+    let me = user("alice");
+    let said = readers(None, &me, "bob");
     for word in ["Only the two of you", "agents you invite", "Administrators can see that you talk, not what you say."] {
         assert!(said.contains(word), "{said}");
+    }
+    let every = |who: &str| EveryAgent { owner: user(who), since_ms: NOW };
+    for (who, told) in [
+        (vec!["alice"], "all your agents and those bob invites"),
+        (vec!["bob"], "all of bob’s agents and those you invite"),
+        (vec!["bob", "alice"], "all your agents and bob’s"),
+    ] {
+        let open = DirectChat { agents_of: who.into_iter().map(every).collect(), ..chat(Vec::new()) };
+        assert!(readers(Some(&open), &me, "bob").contains(told), "{told}");
     }
 }

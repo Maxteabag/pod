@@ -133,7 +133,7 @@ impl App {
         let talk = people.talk(chat);
         // Nothing is left of an organization that was left.
         if let Some((person, talk)) = people.person(chat).zip(talk) {
-            let beside = Beside { name: person.name, chat: person.chat, me: person.organization.me(), calls: people.calls_in(chat) };
+            let beside = Beside { name: person.name, chat: person.chat, me: person.organization.me(), my_name: person.organization.my_name(), organization: &person.organization.name, calls: people.calls_in(chat) };
             presented = written(talk, &beside, |id| people.artifact(chat, id).map(|artifact| artifact.title.as_str()));
             pane.view.several_speakers = talk.several_speakers();
             pane.view.loading_messages = talk.conversation().loading();
@@ -311,6 +311,12 @@ fn own(view: &PaneView) -> PaneView {
     }
 }
 
+/// What is left of it for the chat that comes next: how a person is drawn is
+/// nothing that an agent's chat would change back.
+pub(super) fn left(view: &PaneView) -> PaneView {
+    PaneView { no_agent: false, several_speakers: false, loading_messages: false, messages_failed: false, ..own(view) }
+}
+
 /// The addresses a message names. A file it names is one on the computer of
 /// whoever wrote it, and none here.
 fn sources(text: &str) -> Vec<Citation> {
@@ -383,5 +389,17 @@ mod tests {
             ..PaneView::default()
         };
         assert!(left == wanted);
+    }
+
+    #[test]
+    fn nothing_of_a_teammate_stays_for_the_agent_that_comes_after() {
+        let person = PaneView {
+            id: "main".into(), session: "teammate:3".into(), width: 0.5, shown: true, active: true, no_agent: true,
+            name: "bob".into(), can_call: true, several_speakers: true, quiet_status: true, availability: "Away".into(),
+            loading_messages: true, messages_failed: true, artifact_count: 4,
+            ..PaneView::default()
+        };
+        let wanted = PaneView { id: "main".into(), session: "teammate:3".into(), width: 0.5, shown: true, active: true, ..PaneView::default() };
+        assert!(super::left(&person) == wanted);
     }
 }

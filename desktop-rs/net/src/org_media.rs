@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use clarp_core::org_client::{format_api_error, sha256_hex};
+use clarp_core::org_client::format_api_error;
 use clarp_core::tr;
+use sha2::{Digest, Sha256};
 
 use crate::MediaReadError;
 use crate::org::OrgHttpClient;
@@ -101,23 +102,46 @@ impl OrgMedia {
     }
 
     /// The whole file, of `most` bytes. `told` hears how many are here.
-    pub(crate) async fn read(mut self, most: u64, told: impl Fn(u64)) -> Result<Vec<u8>, OrgMediaError> {
+    pub(crate) async fn read(self, most: u64, told: impl Fn(u64)) -> Result<Vec<u8>, OrgMediaError> {
+        let size = self.size.unwrap_or(0);
+        let mut coming = self.coming(most)?;
+        let mut bytes = Vec::with_capacity(size as usize);
+        while let Some(piece) = coming.next().await? {
+            bytes.extend_from_slice(piece.as_ref());
+            told(bytes.len() as u64);
+        }
+        Ok(bytes)
+    }
+
+    /// The file piece by piece, of `most` bytes.
+    pub(crate) fn coming(self, most: u64) -> Result<Coming, OrgMediaError> {
         if self.size.is_some_and(|size| size > most) {
             return Err(OrgMediaError::TooLarge);
         }
-        let mut bytes = Vec::with_capacity(self.size.unwrap_or(0).min(most) as usize);
-        loop {
-            let next = tokio::time::timeout(SILENCE, self.response.chunk()).await.map_err(|e| incomplete(&e))?;
-            let Some(chunk) = next.map_err(|e| incomplete(&e.without_url()))? else { break };
-            if (bytes.len() + chunk.len()) as u64 > most {
-                return Err(OrgMediaError::TooLarge);
-            }
-            bytes.extend_from_slice(&chunk);
-            told(bytes.len() as u64);
-        }
-        if self.sum != sha256_hex(&bytes) {
-            return Err(incomplete(&"the checksum differs"));
-        }
-        Ok(bytes)
+        Ok(Coming { response: self.response, sum: self.sum, came: Sha256::new(), left: most })
+    }
+}
+
+/// A file on its way.
+pub(crate) struct Coming {
+    response: reqwest::Response,
+    sum: String,
+    came: Sha256,
+    /// So much more may come.
+    left: u64,
+}
+
+impl Coming {
+    /// The next piece. None once all of them came, and made the file that was
+    /// shared: half of one, or another one, is an error.
+    pub(crate) async fn next(&mut self) -> Result<Option<impl AsRef<[u8]> + use<>>, OrgMediaError> {
+        let next = tokio::time::timeout(SILENCE, self.response.chunk()).await.map_err(|e| incomplete(&e))?;
+        let Some(piece) = next.map_err(|e| incomplete(&e.without_url()))? else {
+            let sum: String = self.came.finalize_reset().iter().map(|byte| format!("{byte:02x}")).collect();
+            return if sum == self.sum { Ok(None) } else { Err(incomplete(&"the checksum differs")) };
+        };
+        self.left = self.left.checked_sub(piece.len() as u64).ok_or(OrgMediaError::TooLarge)?;
+        self.came.update(&piece);
+        Ok(Some(piece))
     }
 }

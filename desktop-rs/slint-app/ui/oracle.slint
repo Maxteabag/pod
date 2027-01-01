@@ -1,11 +1,12 @@
 import { Grid } from "@beauty/tokens.slint";
 import { GlassPage } from "glass.slint";
 import { PageHeader } from "kit/page_header.slint";
-import { CenterStage } from "calls/stage.slint";
+import { CenterStage, PageKeys } from "calls/stage.slint";
 
 // i18n-screen: calls
 export component Oracle inherits GlassPage {
     callback close();
+    PageKeys { }
     VerticalLayout {
         header := PageHeader {
             // i18n: page title: the voice call that brings in agents (a name, left as is)

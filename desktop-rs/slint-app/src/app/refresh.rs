@@ -27,6 +27,9 @@ impl App {
         if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::ServerInfo | Change::Connection)) {
             crate::recordings::wake();
             crate::org_view::computers::load(self, &window);
+            // Whose commands this window runs, for what its agents may do.
+            let driver = self.engine.borrow().driver();
+            self.people.borrow_mut().driven_by(driver);
         }
         if changes.contains(&Change::Processes) {
             crate::hubs::processes_changed(self, &window);
