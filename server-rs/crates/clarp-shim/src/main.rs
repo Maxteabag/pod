@@ -50,6 +50,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 use clarp_shim::process_stat::Process;
 use clarp_shim::{EXIT_NOT_STARTED, EXIT_TURN_TAKEN, SOCKET_ENV};

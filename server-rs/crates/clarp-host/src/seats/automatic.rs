@@ -361,6 +361,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         },
     );
     let mut switched = false;
+    let mut login_busy = false;
     if let Ok(body) = &read
         && mode == "automatic"
     {
@@ -379,7 +380,8 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             if resume::switch_wanted(tool, target).is_ok() {
                 let answer =
                     switching::perform(app, tool, target, Some((active, &run, &last))).await;
-                if answer.1["reason"] == "superseded" {
+                login_busy = answer.1["reason"] == "login_busy";
+                if login_busy || answer.1["reason"] == "superseded" {
                     action = "noop".into();
                 } else {
                     switched = answer.1["switched"] == true;
@@ -397,7 +399,9 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     }
     let superseded = action == "noop" && decision["action"] != "noop";
     let (text, normal) = seat_switch::report(tool, &decision, mode, switched);
-    let mut summary = if superseded {
+    let mut summary = if login_busy {
+        format!("{tool}: the login is in use. Checking again at the next scheduled check.")
+    } else if superseded {
         format!(
             "{tool}: the default account was switched while this check ran; deciding again at the next check"
         )

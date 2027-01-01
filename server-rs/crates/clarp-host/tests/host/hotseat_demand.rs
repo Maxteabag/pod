@@ -125,3 +125,57 @@ fn a_pending_switch_does_not_block_turns_behind_a_snapshot() {
         switching.join().unwrap();
     });
 }
+
+#[test]
+fn a_switch_waiting_for_a_running_turn_does_not_stop_readings() {
+    let place = Place::new("review-guard-held");
+    let tool = seat_tool(&place);
+    seats_said(&place);
+    let host = place.start_with(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--seats-tool",
+            tool.to_str().unwrap(),
+        ],
+    );
+    // Stands for a Codex turn at work: it holds the login lock shared until it ends.
+    std::thread::scope(|scope| {
+        let turn = std::fs::File::create(place.root.join("data/account-codex.lock")).unwrap();
+        turn.lock_shared().unwrap();
+        let switching = scope.spawn(|| {
+            host.ask(
+                "POST",
+                "/hotseat/switch",
+                Some(&json!({"provider":"codex","alias":"other"})),
+            )
+        });
+        wait_for("switch queued", || {
+            host.get("/hotseat/desk")["switches"][0]["state"] == "running"
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let reading = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while !reading.is_finished() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let asked = seats_asked(&place);
+        let pending = host.get("/hotseat/desk");
+        // The active login may have changed while the switch waited.
+        std::fs::write(
+            place.root.join("codex.said"),
+            r#"{"accounts":[{"alias":"other","active":true,"is_active":true}]}"#,
+        )
+        .unwrap();
+        turn.unlock().unwrap();
+        reading.join().unwrap();
+        let (_, answer) = switching.join().unwrap();
+        assert!(
+            asked.iter().any(|s| s.starts_with("tui ")),
+            "no reading in 8 s: {asked:?}"
+        );
+        assert_eq!(pending["switches"][0]["waiting_for"], "login");
+        assert_eq!(answer["reason"], "already_active", "{answer}");
+    });
+}

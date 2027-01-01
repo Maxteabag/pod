@@ -136,18 +136,16 @@ impl Service {
         .map_err(std::io::Error::other)?
     }
 
-    pub async fn switch_lock(&self) -> Option<std::fs::File> {
+    pub async fn switch_file(&self) -> Option<std::fs::File> {
         let path = self.login_lock.clone()?;
         tokio::task::spawn_blocking(move || {
-            let file = std::fs::OpenOptions::new()
+            std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create(true)
                 .truncate(false)
                 .open(path)
-                .ok()?;
-            file.lock().ok()?;
-            Some(file)
+                .ok()
         })
         .await
         .ok()

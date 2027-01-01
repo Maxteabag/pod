@@ -32,11 +32,70 @@ pub(super) async fn manual(app: &App, tool: String, alias: String) -> resume::An
             500,
             json!({"ok":false,"error":"switch_error","provider":tool,"alias":alias}),
         ),
-        Err(_) => (
-            202,
-            json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":tool,"alias":alias,
-            "message":"The switch is still running. The desk shows how it ended."}),
-        ),
+        Err(_) => {
+            let state = app.seats.state.lock().await;
+            let message = match state.running.get(&tool) {
+                Some(current) if current["alias"] != alias => {
+                    "Waiting for the previous account switch to finish."
+                }
+                Some(current) if current["waiting_for"] == "login" => {
+                    "Waiting for work using this account to finish."
+                }
+                Some(current) if current["waiting_for"] == "hotseat" => {
+                    "Waiting for Hotseat to finish checking accounts."
+                }
+                _ => "The switch is still running. The desk shows how it ended.",
+            };
+            (
+                202,
+                json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":tool,"alias":alias,
+            "message":message}),
+            )
+        }
+    }
+}
+
+async fn waiting(desk: &Desk, tool: &str, record: &Value, reason: Option<&str>) {
+    let mut status = record.clone();
+    if let Some(reason) = reason {
+        status["waiting_for"] = json!(reason);
+    }
+    desk.state.lock().await.running.insert(tool.into(), status);
+}
+
+// Queue once per provider. Wait in the FIFO command queue without holding
+// the login, and in the OS lock queue without holding the command. At either
+// wakeup only *try* the other lock. The active account is read under both.
+async fn reserve<'a>(
+    desk: &'a Desk,
+    pool: &crate::pool::Service,
+    manual: bool,
+    record: &Value,
+) -> Result<(tokio::sync::MutexGuard<'a, ()>, std::fs::File), std::io::ErrorKind> {
+    use std::io::ErrorKind;
+    let mut file = pool.switch_file().await.ok_or(ErrorKind::Other)?;
+    loop {
+        if manual {
+            waiting(desk, pool.tool(), record, Some("hotseat")).await;
+        }
+        let command = desk.credential_command.lock().await;
+        match file.try_lock() {
+            Ok(()) => return Ok((command, file)),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.kind()),
+            Err(std::fs::TryLockError::WouldBlock) => drop(command),
+        }
+        if !manual {
+            return Err(ErrorKind::WouldBlock);
+        }
+        waiting(desk, pool.tool(), record, Some("login")).await;
+        file = tokio::task::spawn_blocking(move || file.lock().map(|()| file))
+            .await
+            .map_err(|_| ErrorKind::Other)?
+            .map_err(|e| e.kind())?;
+        if let Ok(command) = desk.credential_command.try_lock() {
+            return Ok((command, file));
+        }
+        file.unlock().map_err(|e| e.kind())?;
     }
 }
 
@@ -50,25 +109,32 @@ pub(super) async fn perform(
         return unavailable(tool, target);
     };
     let desk = &app.seats;
-    let _serial = desk.switches[usize::from(tool == "codex")].lock().await;
+    let queue = &desk.switches[usize::from(tool == "codex")];
+    let busy = || (409, json!({"reason":"login_busy"}));
+    let _serial = if expected.is_some() {
+        let Ok(guard) = queue.try_lock() else {
+            return busy();
+        };
+        guard
+    } else {
+        queue.lock().await
+    };
     let now = app.clock.now_ms();
     let mut record = json!({"provider":tool,"alias":target,"requested_at":now,"finished_at":null,"state":"running","from":null});
-    if expected.is_none() {
-        desk.state
-            .lock()
-            .await
-            .running
-            .insert(tool.into(), record.clone());
-    }
-    // Do not hold up turns behind a quota read. Reserve the command
-    // first, then hold both locks through the active check and switch.
-    let command = desk.credential_command.lock().await;
     let mut stop = desk.stopping.subscribe();
-    let lock = tokio::select! {
+    let reservation = tokio::select! {
         biased;
-        _ = stop.wait_for(|stopped| *stopped) => None,
-        lock = pool.switch_lock() => lock,
+        _ = stop.wait_for(|stopped| *stopped) => Err(std::io::ErrorKind::Interrupted),
+        result = reserve(desk, pool, expected.is_none(), &record) => result,
     };
+    let (command, lock) = match reservation {
+        Ok((guard, file)) => (Some(guard), Some(file)),
+        Err(std::io::ErrorKind::WouldBlock) if expected.is_some() => return busy(),
+        Err(_) => (None, None),
+    };
+    if expected.is_none() {
+        waiting(desk, tool, &record, None).await;
+    }
     let active_args: &[&str] = if tool == "claude" {
         &["list", "--json"]
     } else {
@@ -91,11 +157,7 @@ pub(super) async fn perform(
         Ok(from) => {
             record["from"] = json!(from);
             if expected.is_none() {
-                desk.state
-                    .lock()
-                    .await
-                    .running
-                    .insert(tool.into(), record.clone());
+                waiting(desk, tool, &record, None).await;
             }
             if let Some((was, run, last)) = expected {
                 let mut state = desk.state.lock().await;
