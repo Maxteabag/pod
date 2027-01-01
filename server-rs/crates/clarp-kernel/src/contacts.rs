@@ -278,10 +278,24 @@ pub struct Wearer<'a> {
     pub voice_id: &'a str,
 }
 
+/// Whether a contact is one of the janitors': by the tier its row gives it, else by its name's.
+/// Janitors run on Codex, but their names and faces say what they are: an agent that is none
+/// gets one only where whoever makes it says the name.
+fn of_janitors(contact: &Contact<'_>) -> bool {
+    let given = folded(contact.tier.trim());
+    let tier = if given.is_empty() {
+        personas::tier(contact.name)
+    } else {
+        given.as_str()
+    };
+    matches!(tier, "janitor" | "janitors")
+}
+
 /// The contacts an agent of a tool may take (`contact_assignment.available_contacts`), in
 /// the order of the personas: those no other agent goes by, whose tier allows the tool, and
 /// whose Cartesia voice no other agent speaks with. `exclude`: the agent asking, whose own
-/// contact counts as free.
+/// contact counts as free. The janitors' contacts are in no pool, where the Python Host had
+/// them in Codex's: a pool is only ever read for an agent that is no janitor.
 pub fn pool<'a>(
     contacts: &[Contact<'a>],
     agents: &[Wearer<'_>],
@@ -303,6 +317,7 @@ pub fn pool<'a>(
     contacts
         .iter()
         .filter(|contact| !occupied.contains(&folded(contact.name)))
+        .filter(|contact| !of_janitors(contact))
         .filter(|contact| allows(contact.name, backend, contact.tier).0)
         .filter(|contact| {
             said::resolve_voice(Some(contact.voice_id), "cartesia")
