@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use crate::crypto::{canonical_json, verify_signed};
 use crate::shield::TrustTier;
 
-/// How many agent-to-agent answers a room allows when its server does not say.
-pub const DEFAULT_MAX_HOPS: u64 = 2;
+/// So many times in a row agents answer each other, or change what they follow, before a person has
+/// a part in it again, where no room's server says another number.
+pub const DEFAULT_MAX_HOPS: u64 = 20;
 
 /// A message as the organization's server sends it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

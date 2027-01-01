@@ -218,12 +218,6 @@ impl Now {
         seat.map_or(self.persona(), |seat| seat.name_of(&self.agent.record))
     }
 
-    fn max_hops(&self) -> u64 {
-        self.seat
-            .as_ref()
-            .map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops)
-    }
-
     fn followed(&self) -> String {
         followed(
             &self.of.to,
@@ -312,6 +306,21 @@ impl Now {
         }
     }
 
+    /// How many changes in a row by agents there are to be before a person has a part in it again:
+    /// as many as the room has answers, where it is one's and the agent sits there.
+    async fn max_hops(&self, app: &App, there: &Value) -> Result<u64, OrgRefusal> {
+        let scope = there["scope"].as_str().unwrap_or_default();
+        let seat = match (&self.seat, scope.strip_prefix("room:")) {
+            (Some(seat), _) => return Ok(seat.max_hops),
+            (None, Some(room_id)) => {
+                let (org_id, agent_id) = (&self.of.org_id, &self.of.agent_id);
+                rooms::seat_in(app, org_id, room_id, agent_id).await?
+            }
+            (None, None) => None,
+        };
+        Ok(seat.map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops))
+    }
+
     async fn at_an_artifact(&self, app: &App, id: &str, span: Span) -> Result<(), OrgRefusal> {
         let of = &self.of;
         let there = artifacts::open_to(app, &self.org, &of.agent_id, id).await?;
@@ -348,13 +357,11 @@ impl Now {
             id: id.to_owned(),
             revision: changed.revision,
             made,
+            max_hops: self.max_hops(app, &changed.there).await?,
         };
-        let wakes = what.wakes(&mut of.memory.clone(), self.max_hops());
+        let wakes = what.wakes(&mut of.memory.clone());
         if wakes != Wakes::Yes {
-            change(app, &of.id, |of| {
-                what.is_past(&mut of.memory, self.max_hops())
-            })
-            .await?;
+            change(app, &of.id, |of| what.is_past(&mut of.memory)).await?;
             if wakes == Wakes::HopLimit {
                 let entry = self.entry_at("hop_limit", id, &changed.there);
                 self.notes(app, entry).await;
@@ -569,7 +576,7 @@ impl Now {
             about: news.about.take(),
             done: Vec::new(),
         };
-        let shown = Shown::new(app, &self.of.id, self.max_hops(), what);
+        let shown = Shown::new(app, &self.of.id, what);
         let asked = std::mem::take(&mut news.asked);
         let mut behind = Behind::Subscription {
             hands,

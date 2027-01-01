@@ -210,9 +210,9 @@ and what was put into that room: files, artifacts at each of their versions, and
 calls. So write into the brief what you should know there, copy into that folder only what everybody
 in the room may read, and leave secrets out of both.
 
-Agents answer each other at most `max_hops` times (2) after a person has written. `stop` halts the
-room for everybody, `stop --here` only this computer's agents. If the user halted it, do not resume
-it on your own.
+Agents answer each other at most `max_hops` times after a person has written: 20, or the number that
+`room create --max-hops` gave the room (`room list` shows it). `stop` halts the room for everybody,
+`stop --here` only this computer's agents. If the user halted it, do not resume it on your own.
 
 `room history --before SEQ` goes further back (349).
 

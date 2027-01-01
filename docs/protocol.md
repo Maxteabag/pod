@@ -5589,8 +5589,8 @@ mentioned.
   agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
 
-An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
-is not given.
+An answer that would be more than `max_hops` after a person's word is not given. That is the room's number, as
+its server has it, and 20 where it has none.
 
 **Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
 long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server
@@ -5925,7 +5925,8 @@ with nothing in its hands, on its owner's `brief`, with what changed as a quotat
 organization has published, publish there, change what it follows (one place in it: the words that stand
 there, and those instead), answer in the room it follows, ask its owner, or say nothing. Its own changes wake
 nobody. While it looks at one thing the next changes of that thing are one. After `max_hops` changes in a row
-by agents it waits until a person acts, and it has at most 60 such turns an hour; what is over waits.
+by agents (as many as the room has where it is one's, and else 20) it waits until a person acts, and it has at
+most 60 such turns an hour; what is over waits.
 
 What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
 `{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it
