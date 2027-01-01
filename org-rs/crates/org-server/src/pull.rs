@@ -3,7 +3,9 @@
 //! so that whoever reads it need not ask for each of them.
 use crate::artifacts;
 use crate::events::{look, Logged, Next};
+use crate::pieces::{self, Writer};
 use axum::extract::{Query, State};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
@@ -11,7 +13,7 @@ use org_core::events::{
     last_place, place_before, ACCESS_CHANGED, ARTIFACT_CREATED, ARTIFACT_DELETED, ARTIFACT_UPDATED,
     ROOM_NOTICE,
 };
-use org_core::paging::{length, FULL};
+use org_core::paging::{length, FULL, PIECE};
 use org_core::people::agent_name;
 use org_core::rooms::Since;
 use org_core::{ApiError, AppState, Principal};
@@ -19,6 +21,8 @@ use org_rooms::RoomMessage;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::vec::IntoIter;
 
 /// A number from here on is a time in milliseconds, in September of 2020 or later. No log gets
 /// that long.
@@ -196,23 +200,7 @@ impl Answer<'_> {
         Ok(())
     }
 
-    /// Everything that is there for the reader, and of each room what was said last.
-    fn everything(&mut self, limit: i64) -> Result<(), ApiError> {
-        if self.has_rooms {
-            let conn = self.conn;
-            for id in org_rooms::all(conn)? {
-                if let Some(room) = self.room(&id)? {
-                    room.messages = org_rooms::last_said(conn, &id, room.since, limit as usize)?;
-                }
-            }
-        }
-        for id in artifacts::all(self.conn)? {
-            self.artifact(&id)?;
-        }
-        Ok(())
-    }
-
-    fn json(self, cursor: i64, has_more: bool, from_start: bool) -> Value {
+    fn json(self, cursor: i64, has_more: bool) -> Value {
         let rooms = self.rooms.into_iter().map(|room| {
             let mut listed = room.listed;
             listed["messages"] = json!(room.messages);
@@ -224,7 +212,7 @@ impl Answer<'_> {
             "org_id": self.org_id,
             "cursor": cursor.to_string(),
             "has_more": has_more,
-            "from_start": from_start,
+            "from_start": false,
             "artifacts": self.artifacts,
             "gone": self.gone,
             "rooms": rooms.collect::<Vec<_>>(),
@@ -286,21 +274,145 @@ async fn find(
     }
 }
 
+/// How many artifacts are looked at in one go, however few of them are for the reader.
+const LOOKED_AT: usize = 200;
+
+/// Everything that is there for somebody, and of each room what was said last. That may be a lot,
+/// so it is sent in pieces, each of them read by itself.
+struct Everything {
+    state: AppState,
+    session: Session,
+    asked: Asked,
+    limit: i64,
+    is_lean: bool,
+}
+
+impl Everything {
+    fn read<T>(
+        &self,
+        read: impl FnOnce(&Connection, &Principal) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        self.session.read(&self.state.db, |conn, who| {
+            read(conn, &self.asked.reader(who)?)
+        })
+    }
+
+    fn answer(self) -> Result<Response, ApiError> {
+        // What changes from here on is told again to whoever goes on from this place.
+        let (place, ids, rooms) = self.read(|conn, _| {
+            let rooms = match self.asked.has_rooms() {
+                true => org_rooms::all(conn)?,
+                false => Vec::new(),
+            };
+            Ok((last_place(conn)?, artifacts::all(conn)?, rooms))
+        })?;
+        Ok(pieces::answer(move |answer| {
+            self.write(answer, place, ids.into_iter(), rooms)
+        }))
+    }
+
+    async fn write(
+        self,
+        mut answer: Writer,
+        place: i64,
+        mut ids: IntoIter<String>,
+        rooms: Vec<String>,
+    ) -> Result<Writer, ApiError> {
+        let head = json!({"org_id": self.state.org_id, "cursor": place.to_string(),
+            "has_more": false, "from_start": true, "gone": []});
+        answer.open(&head, "artifacts").await?;
+        let mut of_rooms: HashMap<String, Vec<String>> = HashMap::new();
+        while ids.len() > 0 {
+            let mut open = Vec::new();
+            for (id, room, listed) in self.some(&mut ids)? {
+                match room {
+                    None => open.push(listed),
+                    Some(room) => of_rooms.entry(room).or_default().push(id),
+                }
+            }
+            answer.rows(&open).await?;
+            tokio::task::yield_now().await;
+        }
+        answer.text(r#"],"rooms":["#);
+        let mut between = "";
+        for room in rooms {
+            let Some(listed) = self.room(&room)? else {
+                continue;
+            };
+            answer.text(between);
+            between = ",";
+            answer.open(&listed, "artifacts").await?;
+            let mut ids = of_rooms.remove(&room).unwrap_or_default().into_iter();
+            while ids.len() > 0 {
+                let some = self.some(&mut ids)?.into_iter();
+                let some: Vec<_> = some.map(|(_, _, listed)| listed).collect();
+                answer.rows(&some).await?;
+            }
+            answer.text("]}");
+        }
+        answer.text("]}");
+        Ok(answer)
+    }
+
+    /// The next of these artifacts, as many as go into a piece, each with its ID and the room that
+    /// it belongs to.
+    fn some(
+        &self,
+        ids: &mut IntoIter<String>,
+    ) -> Result<Vec<(String, Option<String>, Value)>, ApiError> {
+        self.read(|conn, reader| {
+            let (mut some, mut bytes) = (Vec::new(), 0);
+            for id in ids.by_ref().take(LOOKED_AT) {
+                let org_id = &self.state.org_id;
+                let listed = artifacts::listed(conn, reader, org_id, &id, self.is_lean)?;
+                if let Some((room, listed)) = listed {
+                    bytes += length(&listed)?;
+                    some.push((id, room, listed));
+                }
+                if bytes >= PIECE {
+                    break;
+                }
+            }
+            Ok(some)
+        })
+    }
+
+    /// The room with what was said in it last, if the reader has it.
+    fn room(&self, id: &str) -> Result<Option<Value>, ApiError> {
+        self.read(|conn, reader| {
+            let Some((mut listed, since)) = org_rooms::listed(conn, reader, id)? else {
+                return Ok(None);
+            };
+            let said = org_rooms::last_said(conn, id, since, self.limit as usize)?;
+            listed["messages"] = json!(said);
+            listed["gone"] = json!([]);
+            Ok(Some(listed))
+        })
+    }
+}
+
 async fn pull(
     State(state): State<AppState>,
     session: Session,
     Query(asked): Query<Asked>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let limit = asked.limit.clamp(1, 500);
     let is_lean = artifacts::is_lean(asked.payload.as_deref())?;
     let from = session.read(&state.db, |conn, who| {
         asked.reader(who)?;
         asked.place(conn)
     })?;
-    let found = match from {
-        Some(from) => Some(find(&state, &session, &asked, limit, from).await?),
-        None => None,
+    let Some(from) = from else {
+        let everything = Everything {
+            state,
+            session,
+            asked,
+            limit,
+            is_lean,
+        };
+        return everything.answer();
     };
+    let mut found = find(&state, &session, &asked, limit, from).await?;
     let answer = session.read(&state.db, |conn, who| {
         let reader = asked.reader(who)?;
         let mut answer = Answer {
@@ -314,10 +426,6 @@ async fn pull(
             gone: Vec::new(),
             rooms: Vec::new(),
         };
-        let Some(mut found) = found else {
-            answer.everything(limit)?;
-            return Ok(answer.json(last_place(conn)?, false, true));
-        };
         for (place, thing) in found.things {
             // What is left is for the next answer, and so is every event from there on.
             if answer.bytes >= FULL {
@@ -326,7 +434,7 @@ async fn pull(
             }
             answer.thing(thing)?;
         }
-        Ok(answer.json(found.place, found.has_more, false))
+        Ok(answer.json(found.place, found.has_more))
     })?;
-    Ok(Json(answer))
+    Ok(Json(answer).into_response())
 }

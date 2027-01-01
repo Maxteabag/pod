@@ -429,3 +429,89 @@ pathlib.Path(__file__).with_name('hook-reply').write_text(json.dumps(reply))
         "0"
     );
 }
+
+/// Issue 1040. The end notice of a command that fails at once stands in the transcript before
+/// its launch and its receipt. The job ends as failed, also when the Host has read past the
+/// notice and is then started again before the launch is there.
+#[test]
+fn an_end_notice_before_its_launch_ends_the_job_on_the_host() {
+    let place = Place::new("provider-early-notice");
+    let cwd = place.root.join("work");
+    let sid = "5f0c5f0e-3a86-4a86-9c55-0d6a2f3f7c11";
+    let project = place
+        .root
+        .join(".claude/projects")
+        .join(clarp_backend::past::claude_project(cwd.to_str().unwrap()));
+    std::fs::create_dir_all(&project).unwrap();
+    let transcript = project.join(format!("{sid}.jsonl"));
+    std::fs::write(&transcript, "").unwrap();
+    let append = |rows: &[Value]| {
+        let text: String = rows.iter().map(|row| format!("{row}\n")).collect();
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&transcript)
+            .unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+    };
+    let launch = |tool: &str, at: i64| {
+        json!({"type":"assistant","timestamp":clarp_host::wire::iso(at),"sessionId":sid,
+            "message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":tool,
+            "input":{"run_in_background":true,"description":"Fails at once"}}]}})
+    };
+    let receipt = |tool: &str, at: i64| {
+        json!({"type":"user","timestamp":clarp_host::wire::iso(at),"sessionId":sid,
+            "message":{"content":[{"type":"tool_result","tool_use_id":tool}]},
+            "toolUseResult":{"backgroundTaskId":format!("{tool}-task")}})
+    };
+    let failed = |tool: &str, at: i64| {
+        json!({"type":"queue-operation","operation":"enqueue","timestamp":clarp_host::wire::iso(at),
+            "sessionId":sid,"content":format!("<task-notification><task-id>{tool}-task</task-id>\
+            <tool-use-id>{tool}</tool-use-id><status>failed</status></task-notification>")})
+    };
+    let env = [("HOME", place.root.to_str().unwrap())];
+    let flags = ["--janitors-checked-every-ms", "100"];
+    let host = place.start_in("", &flags, &env);
+    let made = host.post(
+        "/agents",
+        json!({"backend":"claude","name":"Fixture","cwd":cwd,"resume_session_id":sid}),
+    );
+    let session = made["session"].as_str().unwrap();
+    let job = |host: &Host, tool: &str| {
+        host.get("/background-jobs")["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["session"] == session && j["metadata"]["tool_use_id"] == tool)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    let ended = |host: &Host, tool: &str| {
+        wait_for("the job to end", || {
+            !job(host, tool)["terminal_at"].is_null()
+        });
+        let job = job(host, tool);
+        assert_eq!(job["status"], "failed", "{job}");
+        assert_eq!(job["terminal_reason"], "provider_failed", "{job}");
+        assert_eq!(job["outcome_state"], "failed", "{job}");
+    };
+    let at = now_ms() + 1;
+    append(&[
+        failed("once", at + 400),
+        launch("once", at),
+        receipt("once", at + 40),
+    ]);
+    ended(&host, "once");
+
+    // The job of a later record shows that the Host has read past the notice.
+    let at = now_ms() + 1;
+    append(&[failed("split", at + 400), launch("marker", at)]);
+    wait_for("the Host to read past the notice", || {
+        !job(&host, "marker").is_null()
+    });
+    assert!(job(&host, "split").is_null());
+    host.kill();
+    let host = place.start_in("", &flags, &env);
+    append(&[launch("split", at), receipt("split", at + 40)]);
+    ended(&host, "split");
+    assert!(job(&host, "marker")["terminal_at"].is_null());
+}

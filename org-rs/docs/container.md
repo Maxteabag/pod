@@ -48,6 +48,6 @@ A push names the sender and the room. The words of a message are in it only for 
 
 To move an organization, stop it, copy the whole directory and start it in the new place. Never run both copies.
 
-Copy the directory before you update to a new version. An older server must not run on data that a newer one has used: it would let administrators into [direct messages](../../contract/org/SPEC.md#rooms-from-before-and-going-back).
+Before you update to a new version, stop the server and copy the whole directory. A copy made while it runs can lack what was written last, and this copy is the only way back. An older server must not run on data that a newer one has used: it would let administrators into [direct messages](../../contract/org/SPEC.md#rooms-from-before-and-going-back).
 
 An older image kept its data in `/var/lib/pod-org-host` and listened on 8787. Mount the same volume at `/data` and publish 8789.

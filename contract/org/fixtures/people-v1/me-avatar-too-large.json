@@ -12,7 +12,7 @@
     "status": 413,
     "body": {
       "error": "image_too_large",
-      "message": "a picture has at most 5 MiB and 40 megapixels"
+      "message": "a picture has at most 5 MiB and 25 megapixels"
     }
   }
 }

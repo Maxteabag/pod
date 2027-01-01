@@ -5,17 +5,25 @@ use axum::http::StatusCode;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits, RgbImage};
+use image::{
+    DynamicImage, GenericImageView, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits,
+    RgbImage,
+};
 use org_core::ApiError;
 use std::io::Cursor;
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::{JpegDecoder, JpegScale};
 
 pub(super) const CONTENT_TYPE: &str = "image/jpeg";
 /// The largest file, in bytes.
 pub(super) const MAX_BYTES: usize = 5 * 1024 * 1024;
-/// A small file can hold a picture that fills the memory. Its size is looked at first.
-const MAX_PIXELS: u64 = 40_000_000;
-/// At most four channels of two bytes each, and as much again to work in.
-const MAX_MEMORY: u64 = MAX_PIXELS * 16;
+/// A small file can hold a picture that fills the memory. Its size is looked at first. The largest
+/// that a phone takes by itself has 24 million pixels.
+const MAX_PIXELS: u64 = 25_000_000;
+/// It takes up to twelve bytes for each of them to unpack a file, by what kind of file it is.
+const MAX_MEMORY: u64 = MAX_PIXELS * 12;
 const SIDE: u32 = 512;
 const QUALITY: u8 = 85;
 
@@ -31,7 +39,7 @@ pub(super) fn too_large() -> ApiError {
     ApiError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
         "image_too_large",
-        "a picture has at most 5 MiB and 40 megapixels",
+        "a picture has at most 5 MiB and 25 megapixels",
     )
 }
 
@@ -45,29 +53,18 @@ fn refusal(err: ImageError) -> ApiError {
 /// The square in the middle, upright, on white where it is transparent, as a JPEG.
 pub(super) fn portrait(file: &[u8]) -> Result<Vec<u8>, ApiError> {
     // By what it is, and not by what it is said to be.
-    let mut reader = ImageReader::new(Cursor::new(file)).with_guessed_format()?;
-    let Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP) = reader.format() else {
-        return Err(unsupported());
+    let reader = ImageReader::new(Cursor::new(file)).with_guessed_format()?;
+    let (image, orientation) = match reader.format() {
+        Some(ImageFormat::Jpeg) => reduced(file)?,
+        Some(ImageFormat::Png | ImageFormat::WebP) => whole(reader)?,
+        _ => return Err(unsupported()),
     };
-    let mut limits = Limits::no_limits();
-    limits.max_alloc = Some(MAX_MEMORY);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(refusal)?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(too_large());
-    }
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = DynamicImage::from_decoder(decoder).map_err(refusal)?;
-    let side = width.min(height);
-    if side == 0 {
-        return Err(unsupported());
-    }
     // The middle stays the middle however it is turned, so there is less to turn if it is cut out
     // first.
-    image = image.crop_imm((width - side) / 2, (height - side) / 2, side, side);
-    image.apply_orientation(orientation);
-    let small = imageops::resize(&on_white(image), SIDE, SIDE, FilterType::CatmullRom);
+    let mut middle = DynamicImage::from(middle(&image));
+    drop(image);
+    middle.apply_orientation(orientation);
+    let small = imageops::resize(&middle.into_rgb8(), SIDE, SIDE, FilterType::CatmullRom);
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, QUALITY)
         .encode_image(&small)
@@ -75,17 +72,79 @@ pub(super) fn portrait(file: &[u8]) -> Result<Vec<u8>, ApiError> {
     Ok(jpeg)
 }
 
-fn on_white(image: DynamicImage) -> RgbImage {
-    if !image.color().has_alpha() {
-        return image.into_rgb8();
+fn check_size(width: u64, height: u64) -> Result<(), ApiError> {
+    match width * height {
+        0 => Err(unsupported()),
+        pixels if pixels > MAX_PIXELS => Err(too_large()),
+        _ => Ok(()),
     }
-    let image = image.into_rgba8();
-    RgbImage::from_fn(image.width(), image.height(), |x, y| {
-        let [r, g, b, alpha] = image.get_pixel(x, y).0;
-        let over = |channel: u8| {
-            let (channel, alpha) = (u16::from(channel), u16::from(alpha));
-            ((channel * alpha + 255 * (255 - alpha) + 127) / 255) as u8
-        };
-        [over(r), over(g), over(b)].into()
+}
+
+/// What is in a PNG or WebP file, and how it is to be turned.
+fn whole(mut reader: ImageReader<Cursor<&[u8]>>) -> Result<(DynamicImage, Orientation), ApiError> {
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(MAX_MEMORY);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(refusal)?;
+    let (width, height) = decoder.dimensions();
+    check_size(width.into(), height.into())?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let image = DynamicImage::from_decoder(decoder).map_err(refusal)?;
+    Ok((image, orientation))
+}
+
+/// The same of a JPEG, as photos are. It is made smaller while it is unpacked, as far as more than
+/// enough is left of it, and so takes little memory.
+fn reduced(file: &[u8]) -> Result<(DynamicImage, Orientation), ApiError> {
+    let options = DecoderOptions::default()
+        .set_strict_mode(false)
+        .set_max_width(usize::MAX)
+        .set_max_height(usize::MAX)
+        .jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(file), options);
+    decoder.decode_headers().map_err(|_| unsupported())?;
+    let (width, height) = decoder.dimensions().ok_or_else(unsupported)?;
+    check_size(width as u64, height as u64)?;
+    let side = width.min(height);
+    let scale = [JpegScale::Eighth, JpegScale::Quarter, JpegScale::Half]
+        .into_iter()
+        .find(|scale| side / scale.denominator() >= 2 * SIDE as usize);
+    decoder.set_options(options.jpeg_set_scale(scale));
+    let size = decoder.output_buffer_size().ok_or_else(unsupported)?;
+    let mut pixels = vec![0; size];
+    decoder
+        .decode_into(&mut pixels)
+        .map_err(|_| unsupported())?;
+    let (width, height) = decoder.output_dimensions().ok_or_else(unsupported)?;
+    let image = RgbImage::from_raw(width as u32, height as u32, pixels).ok_or_else(unsupported)?;
+    let orientation = decoder
+        .exif()
+        .and_then(|exif| Orientation::from_exif_chunk(exif));
+    Ok((
+        image.into(),
+        orientation.unwrap_or(Orientation::NoTransforms),
+    ))
+}
+
+/// The square in the middle, on white where it is transparent. A large one is made smaller on the
+/// way, for there may be no room for a second one of its size.
+fn middle(image: &DynamicImage) -> RgbImage {
+    let (width, height) = image.dimensions();
+    let side = width.min(height);
+    let (left, top) = ((width - side) / 2, (height - side) / 2);
+    // Each pixel is the mean of a square of so many by so many, which leaves enough to work with.
+    let step = (side / (2 * SIDE)).max(1);
+    RgbImage::from_fn(side / step, side / step, |x, y| {
+        let mut sum = [0; 3];
+        for at in 0..step * step {
+            let (dx, dy) = (at % step, at / step);
+            let pixel = image.get_pixel(left + x * step + dx, top + y * step + dy);
+            let [colors @ .., alpha] = pixel.0.map(u32::from);
+            for (sum, color) in sum.iter_mut().zip(colors) {
+                *sum += color * alpha + 255 * (255 - alpha);
+            }
+        }
+        let all = 255 * step * step;
+        sum.map(|sum| ((sum + all / 2) / all) as u8).into()
     })
 }

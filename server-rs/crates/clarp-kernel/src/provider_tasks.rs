@@ -38,14 +38,20 @@ fn field<'a>(body: &'a str, tag: &str) -> &'a str {
 /// Typed evidence is transient. Its serialization is the reference action,
 /// not a journal record. Notice and Finished share outcome words but only a
 /// queue notice must prove a prior receipt for its task.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
     pub tool: String,
     pub at: i64,
     #[serde(flatten)]
     pub event: Event,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+impl Evidence {
+    /// Whether both are of the same task of the same tool call.
+    fn names(&self, other: &Self) -> bool {
+        self.tool == other.tool && self.event.fields().1 == other.event.fields().1
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Event {
     Notice {
@@ -74,17 +80,17 @@ pub enum Event {
         exit_code: Option<serde_json::Number>,
     },
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Launch {
     Launching,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Running {
     Running,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
     Completed,

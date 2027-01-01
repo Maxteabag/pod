@@ -1,5 +1,6 @@
 //! The list of artifacts in parts, and without what is large in it.
 use super::*;
+use futures_util::StreamExt;
 use std::collections::BTreeSet;
 
 /// As much as a Host reads of one answer. Of one that is larger it knows nothing.
@@ -148,6 +149,40 @@ async fn a_list_is_as_it_was_for_whoever_asks_for_no_more() {
     ] {
         let refused = scene.read("erin", &format!("{ARTIFACTS}?{asked}")).await;
         refused.refused(400, code);
+    }
+}
+
+/// A long list is sent in pieces. Where it breaks off, nobody takes what came of it for all.
+#[tokio::test]
+async fn a_list_that_breaks_off_is_not_taken_for_a_whole_one() {
+    let scene = Scene::memory().await;
+    for _ in 0..24 {
+        let fields = json!({"scope":"org","payload":{"text":"x".repeat(1_000_000)}});
+        scene.publish("alice", fields).await;
+    }
+    for path in [ARTIFACTS, "/v1/pull"] {
+        let asked = scene.org.ask("GET", path, scene.who("erin"));
+        let mut answer = asked.open("").await.into_data_stream();
+        let mut came = answer.next().await.unwrap().unwrap().to_vec();
+        // What erin may read ends while she reads it.
+        scene
+            .org
+            .sql("UPDATE users SET active = 0 WHERE display_name = 'erin'");
+        let mut broke_off = false;
+        while let Some(piece) = answer.next().await {
+            match piece {
+                Ok(piece) => came.extend(piece),
+                Err(_) => broke_off = true,
+            }
+        }
+        assert!(broke_off, "{path}: {} bytes", came.len());
+        assert!(came.len() < 8_000_000, "{path}: {} bytes", came.len());
+        scene
+            .org
+            .sql("UPDATE users SET active = 1 WHERE display_name = 'erin'");
+        scene
+            .org
+            .sql("UPDATE tokens SET revoked = 0; UPDATE devices SET revoked = 0");
     }
 }
 

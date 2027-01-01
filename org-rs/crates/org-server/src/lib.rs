@@ -13,6 +13,7 @@ mod media;
 mod members;
 pub mod oidc;
 mod operator_target;
+mod pieces;
 pub mod policy;
 mod pull;
 pub mod push;

@@ -3706,6 +3706,157 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
     assert_eq!(replacement(&actor), None);
 }
 
+/// The records a Claude transcript has of one background command, and a read of some of them.
+mod background_command {
+    use super::*;
+    use clarp_kernel::provider_tasks as rules;
+    use serde_json::Value;
+
+    pub const NATIVE: &str = "fixture";
+    /// 2026-01-01T00:00:00Z, when the commands of these tests start.
+    pub const START: i64 = 1_767_225_600_000;
+
+    fn at(ms: i64) -> String {
+        format!("2026-01-01T00:00:{:02}.{:03}Z", ms / 1000, ms % 1000)
+    }
+    pub fn launch(tool: &str, ms: i64) -> Value {
+        json!({"type":"assistant","timestamp":at(ms),"message":{"content":[{"type":"tool_use",
+            "name":"Bash","id":tool,"input":{"run_in_background":true,"description":"Check"}}]}})
+    }
+    pub fn receipt(tool: &str, task: &str, ms: i64) -> Value {
+        json!({"type":"user","timestamp":at(ms),"message":{"content":[{"type":"tool_result",
+            "tool_use_id":tool}]},"toolUseResult":{"backgroundTaskId":task}})
+    }
+    pub fn failed(tool: &str, task: &str, ms: i64) -> Value {
+        json!({"type":"queue-operation","operation":"enqueue","timestamp":at(ms),"content":format!(
+            "<task-notification><task-id>{task}</task-id><tool-use-id>{tool}</tool-use-id>\
+             <status>failed</status></task-notification>")})
+    }
+    /// One read to the end of the transcript, which found `records` new.
+    pub fn read(actor: &mut Actor, records: &[Value], now: i64) {
+        let mut visit = actor
+            .provider_session(NATIVE)
+            .cloned()
+            .unwrap_or_default()
+            .visit(NATIVE.into());
+        visit.bound_at = START;
+        visit.cursor.offset += records.len() as u64;
+        visit.eof = true;
+        visit.actions = records
+            .iter()
+            .flat_map(|record| rules::parse_actions(NATIVE, "project", record, now))
+            .collect();
+        actor.apply_provider_visit(visit, now, || 1).unwrap();
+    }
+    pub fn job(actor: &Actor, tool: &str) -> Option<clarp_kernel::jobs::Job> {
+        let id = rules::job_id(&actor.profile().agent_id, NATIVE, tool);
+        actor.jobs().get(&id).cloned()
+    }
+}
+
+/// Issue 1040. A command that fails at once has its end notice in the transcript before the
+/// launch and the receipt. The job ends as failed however the three are read, and also when
+/// the Host restarts between them.
+#[test]
+fn an_end_notice_written_before_its_launch_ends_the_job() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    // The receipt can also be stamped after the notice that came before it.
+    for received in [40, 450] {
+        let records = [
+            failed("tool", "task", 400),
+            launch("tool", 0),
+            receipt("tool", "task", received),
+        ];
+        for (name, reads, restart) in [
+            ("early-notice-one-read", &[3][..], false),
+            ("early-notice-each-read", &[1, 1, 1], false),
+            ("early-notice-restart", &[1, 2], true),
+            ("early-notice-restarts", &[1, 1, 1], true),
+        ] {
+            let mut world = World::new(&format!("{name}-{received}"));
+            let mut actor = world.open();
+            let mut unread = &records[..];
+            for count in reads {
+                let (found, rest) = unread.split_at(*count);
+                unread = rest;
+                read(&mut actor, found, START + 3_500);
+                if restart {
+                    drop(actor);
+                    actor = world.open();
+                }
+            }
+            let job = job(&actor, "tool").unwrap();
+            assert_eq!(job.status, JobStatus::Failed, "{name}");
+            assert_eq!(job.terminal_reason, "provider_failed", "{name}");
+            assert_eq!(job.outcome_state(), "failed", "{name}");
+            assert_eq!(job.terminal_at_ms, Some(START + received.max(400)));
+            let told = actor.job_timeline(&job.id, 10).unwrap();
+            assert_eq!(told.len(), 3, "{name}");
+            let session = actor.provider_session(NATIVE).unwrap();
+            assert!(session.early.is_empty(), "{name}");
+        }
+    }
+}
+
+/// A notice whose launch never comes is forgotten, and until then it ends no job but the one
+/// with both its tool and its task.
+#[test]
+fn an_end_notice_without_its_launch_ends_no_other_job_and_is_forgotten() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    let mut world = World::new("early-notice-alone");
+    let mut actor = world.open();
+    let kept = |actor: &Actor| actor.provider_session(NATIVE).unwrap().early.len();
+    let now = START + 3_500;
+    // One from before the conversation was the agent's can have no job here.
+    let mut before = failed("older", "older-task", 0);
+    before["timestamp"] = json!("2025-12-31T23:59:59Z");
+    let notices = [
+        before,
+        failed("tool", "task", 400),
+        failed("late", "late-task", 400),
+    ];
+    read(&mut actor, &notices, now);
+    assert_eq!(kept(&actor), 2);
+    // The same task under another tool, and the same tool with another task.
+    let others = [
+        launch("other", 0),
+        receipt("other", "task", 40),
+        launch("tool", 0),
+        receipt("tool", "other-task", 40),
+    ];
+    read(&mut actor, &others, now + 1);
+    for tool in ["other", "tool"] {
+        assert_eq!(job(&actor, tool).unwrap().status, JobStatus::Running);
+    }
+    assert_eq!(kept(&actor), 2);
+    read(&mut actor, &[], now + 600_000);
+    assert_eq!(kept(&actor), 2);
+    read(&mut actor, &[], now + 600_001);
+    assert_eq!(kept(&actor), 0);
+    let late = [launch("late", 0), receipt("late", "late-task", 40)];
+    read(&mut actor, &late, now + 600_002);
+    assert!(job(&actor, "late").unwrap().terminal_at_ms.is_none());
+}
+
+/// The usual order: the notice comes after the receipt, ends the job there and is not kept.
+#[test]
+fn an_end_notice_after_its_receipt_ends_the_job_and_is_not_kept() {
+    use background_command::*;
+    let mut world = World::new("notice-in-order");
+    let mut actor = world.open();
+    let started = [launch("tool", 0), receipt("tool", "task", 40)];
+    read(&mut actor, &started, START + 3_500);
+    let ends = [failed("tool", "foreign", 300), failed("tool", "task", 400)];
+    read(&mut actor, &ends, START + 7_000);
+    let job = job(&actor, "tool").unwrap();
+    assert_eq!(job.terminal_reason, "provider_failed");
+    assert_eq!(job.terminal_at_ms, Some(START + 400));
+    assert_eq!(actor.job_timeline(&job.id, 10).unwrap().len(), 3);
+    assert!(actor.provider_session(NATIVE).unwrap().early.is_empty());
+}
+
 #[test]
 fn incoming_goal_events_keep_disjoint_ids_and_reject_a_collision_atomically() {
     use clarp_actor::Kept;

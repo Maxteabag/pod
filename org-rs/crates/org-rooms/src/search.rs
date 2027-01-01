@@ -41,7 +41,7 @@ async fn search(
 ) -> Result<Json<Value>, ApiError> {
     let q = query.q.trim().to_lowercase();
     let mut before = query.before;
-    let mut page = Page::new(Some(query.limit.clamp(1, 200)));
+    let mut page = Page::new(query.limit.clamp(1, 200));
     while !page.has_more && before.is_none_or(|before| before > 0) {
         // The right to a room is asked for anew with each part.
         let (part, from) = session.read(&state.db, |conn, who| {

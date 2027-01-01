@@ -159,6 +159,26 @@ async fn a_picture_stands_upright_and_does_not_tell_where_it_was_taken() {
     }
 }
 
+/// A photo is made smaller while it is unpacked. What was on it is still where it was.
+#[tokio::test]
+async fn a_large_photo_is_cut_and_turned_as_a_small_picture_is() {
+    let org = Org::memory();
+    let alice = org.found("alice").await;
+    // Black at both ends, which the square in the middle leaves out.
+    let wide = RgbImage::from_fn(3200, 2100, |x, _| match x {
+        0..540 | 2660.. => Rgb([0, 0, 0]),
+        _ if x < 1600 => RED,
+        _ => BLUE,
+    });
+    let photo = with_exif(&encoded(wide, ImageFormat::Jpeg), 6, "marigold lane");
+    put(&org, &alice, photo).await.is(200);
+    let image = shown(&org, &alice, &alice).await;
+    for x in [4, 507] {
+        looks(&image, (x, 4), RED);
+        looks(&image, (x, 507), BLUE);
+    }
+}
+
 #[tokio::test]
 async fn what_is_not_a_whole_picture_is_refused() {
     let org = Org::memory();
@@ -214,13 +234,16 @@ fn claims_to_be(width: u32, height: u32) -> Vec<u8> {
 async fn a_picture_that_is_too_large_is_refused_before_it_is_read() {
     let org = Org::memory();
     let alice = org.found("alice").await;
-    for (width, height) in [(8000, 5001), (100_000, 100_000), (u32::MAX >> 1, 2)] {
+    for (width, height) in [(5000, 5001), (100_000, 100_000), (u32::MAX >> 1, 2)] {
         let reply = put(&org, &alice, claims_to_be(width, height)).await;
         reply.refused(413, "image_too_large");
     }
-    // Within the limit it is read, and found not to be one.
-    let reply = put(&org, &alice, claims_to_be(8000, 5000)).await;
-    reply.refused(415, "unsupported_image");
+    // Within the limit it is read, and found not to be one. Phones take them as large as the
+    // second.
+    for (width, height) in [(5000, 5000), (5712, 4284)] {
+        let reply = put(&org, &alice, claims_to_be(width, height)).await;
+        reply.refused(415, "unsupported_image");
+    }
 
     let reply = put(&org, &alice, vec![0; 5 * MIB + 1]).await;
     reply.refused(413, "image_too_large");

@@ -460,10 +460,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE devices ADD COLUMN private_from_ms INTEGER DEFAULT 0",
         // 1: the identity provider said who holds it.
         "ALTER TABLE devices ADD COLUMN by_login INTEGER NOT NULL DEFAULT 0",
-        // The refresh token that was exchanged for this one, until this one is used.
+        // The refresh token that this one was given for, until something given for that is used.
         "ALTER TABLE tokens ADD COLUMN follows TEXT",
-        // What a refresh token was exchanged for was made with this, and none of it is used yet.
-        "ALTER TABLE tokens ADD COLUMN seed TEXT",
     ];
     add_columns(conn, &alters)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
@@ -601,6 +599,7 @@ const MEMBERSHIP_INVARIANTS: &str = r#"
 CREATE INDEX IF NOT EXISTS member_groups_by_user ON group_members(user_id);
 CREATE INDEX IF NOT EXISTS pending_invite_email ON invites(email COLLATE NOCASE)
     WHERE used = 0 AND revoked = 0;
+CREATE INDEX IF NOT EXISTS tokens_by_follows ON tokens(follows) WHERE follows IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS keep_active_owner_update
 BEFORE UPDATE OF role, active ON users
 WHEN OLD.role = 'org_owner' AND OLD.active = 1

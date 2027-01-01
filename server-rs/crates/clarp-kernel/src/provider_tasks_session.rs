@@ -43,6 +43,16 @@ pub struct Session {
     #[serde(default)]
     pub following: std::collections::VecDeque<FinalRead>,
     pub links: std::collections::BTreeMap<String, TurnLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub early: Vec<EarlyNotice>,
+}
+/// An end notice that stands in the transcript before the receipt of its task, as that of a
+/// command that fails at once can. It waits here for the receipt, across a restart too: the
+/// cursor has passed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlyNotice {
+    pub seen_at: i64,
+    pub notice: Evidence,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct JournalEntry {
@@ -74,6 +84,39 @@ impl Session {
             actions: vec![],
             eof: false,
         }
+    }
+    /// Keeps an end notice whose task has no receipt yet. `job` is that of its tool, if any. A
+    /// notice older than the binding can have no job here.
+    pub fn keep_early(&mut self, notice: &Evidence, job: Option<&crate::jobs::Job>, now: i64) {
+        let waits = matches!(notice.event, Event::Notice { .. })
+            && valid_id(&notice.tool)
+            && notice.at >= self.bound_at
+            && job.is_none_or(|job| job.metadata["provider_task_id"] == "")
+            && !self.early.iter().any(|kept| kept.notice.names(notice));
+        if waits {
+            self.early.push(EarlyNotice {
+                seen_at: now,
+                notice: notice.clone(),
+            });
+        }
+    }
+    /// The end notice that waited for this receipt. A task ends no earlier than its receipt.
+    pub fn take_early(&mut self, receipt: &Evidence) -> Option<Evidence> {
+        if !matches!(receipt.event, Event::Receipt { .. }) {
+            return None;
+        }
+        let found = self
+            .early
+            .iter()
+            .position(|kept| kept.notice.names(receipt))?;
+        let mut notice = self.early.remove(found).notice;
+        notice.at = notice.at.max(receipt.at);
+        Some(notice)
+    }
+    /// Forgets the notices whose receipt did not come in time. Only a read to the end of the
+    /// transcript can say so: after a restart the receipt may still be unread.
+    pub fn forget_early(&mut self, now: i64) {
+        self.early.retain(|kept| !stale(kept.seen_at, now));
     }
     pub fn newest_owner(&self) -> Option<Attempt> {
         self.following

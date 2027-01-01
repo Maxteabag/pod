@@ -20,7 +20,7 @@ pub(super) fn not_found() -> ApiError {
 pub(super) struct Paging {
     /// Only those before this one.
     before: Option<i64>,
-    /// Left out: all of them.
+    /// Left out: all of them, unless there is too much in them for one answer.
     limit: Option<i64>,
 }
 
@@ -32,6 +32,7 @@ pub(super) async fn list(
     Query(paging): Query<Paging>,
 ) -> Result<Json<Value>, ApiError> {
     let most = paging.limit.map(|limit| limit.clamp(1, MOST) as usize);
+    let most = most.unwrap_or(usize::MAX);
     let page = session.read(&state.db, |conn, who| {
         Artifact::readable(conn, &who, &id)?;
         let mut stmt = conn.prepare_cached(&format!(
