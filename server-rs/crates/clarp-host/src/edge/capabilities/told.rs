@@ -17,6 +17,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `POST /personas/update` changes the name, voice and personality of a built-in contact too,
     // kept as the owner's version; `original_name` and `POST /personas/restore` are the way back.
     ("built_in_contact_edit", 355),
+    // A changed built-in contact says its `revision`; an update or a restore with `if_revision` is
+    // refused where another version stands there by now.
+    ("built_in_contact_revision", 368),
     // `POST /transcribe` for a janitor (`X-Transcription-Session`): a recording it writes down,
     // heard as its owner set the Host to hear and answered to nobody.
     ("transcribe_for_janitor", 366),

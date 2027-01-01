@@ -3460,7 +3460,11 @@ stored values to the map shape and writes only rows that sound the same under ev
   What is empty stays. The contact says `original_name` while anything of it is changed, and
   `POST /personas/restore` `{name}` makes it the original again: `409` while another contact has
   the original's name. With `only_original: true` a change is `409` for all but a built-in contact
-  that nobody has changed: so an app hands a version on without replacing another. Of a built-in
+  that nobody has changed: so an app hands a version on without replacing another. A changed one
+  also says `revision`, the same for the same content (feature `built_in_contact_revision`, contract
+  368); an update or a restore with `if_revision` is `409` unless that is what stands there, so an
+  app never replaces or takes back a version its user has not seen. A Host from before that says no
+  `revision` and ignores `if_revision`. Of a built-in
   contact's change only the symbol and the picture reach an agent that is there already; one made
   under the contact's other name keeps all it has when the contact goes back.
 

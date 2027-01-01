@@ -67,7 +67,14 @@ fn said(fields: &Map<String, Value>, voice_id: String) -> PersonaSaid {
         personality: text(fields, "personality"),
         picture: text(fields, "avatar_base64"),
         only_original: fields.get("only_original") == Some(&Value::Bool(true)),
+        if_revision: if_revision(fields),
     }
+}
+
+/// The version of a changed built-in persona that an app says it has seen (`if_revision`).
+fn if_revision(fields: &Map<String, Value>) -> Option<String> {
+    let seen = fields.get("if_revision").and_then(Value::as_str);
+    seen.map(str::to_string)
 }
 
 /// A change that the rules refuse is answered 409 with the rule's words.
@@ -120,7 +127,8 @@ pub(crate) async fn made(app: &App, asked: &Map<String, Value>) -> Result<Value,
 /// change an entry in this shared catalog under the same rules as the owner. The agents that
 /// go by the persona's name change with it, but for what they were given themselves; an
 /// agent's change leaves out one whose words it may not read. With `only_original: true` it is
-/// refused (409) for all but a built-in persona that nobody has changed.
+/// refused (409) for all but a built-in persona that nobody has changed, and with `if_revision`
+/// for all but the version that is told with that `revision`.
 async fn update(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -144,7 +152,8 @@ async fn update(
 
 /// `POST /personas/restore` with `{name}`, the name it has now: a built-in persona is the
 /// original again. Who may ask is as for a change. Refused (409) where the original's name is
-/// another persona's by now, and for a persona that is not built in.
+/// another persona's by now, for a persona that is not built in, and with `if_revision` as a
+/// change is.
 async fn restore(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -152,9 +161,10 @@ async fn restore(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
-    let name = text(&object(&body)?, "name");
-    let restored = app.fleet.persona_restore(name, by.into_reader()).await?;
-    let persona = restored.map_err(refused)?;
+    let asked = object(&body)?;
+    let (name, seen) = (text(&asked, "name"), if_revision(&asked));
+    let restored = app.fleet.persona_restore(name, seen, by.into_reader());
+    let persona = restored.await?.map_err(refused)?;
     Ok(Json(json!({ "persona": persona })))
 }
 

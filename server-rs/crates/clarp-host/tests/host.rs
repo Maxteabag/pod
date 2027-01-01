@@ -24111,6 +24111,12 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
     dressed["avatar_symbol"] = json!("bolt");
     dressed["original_name"] = json!("Mike");
     dressed["avatar_url"] = json!("/persona-avatars/builtin-mike?v=b2917681b4f4fee3");
+    let revision = changed["persona"]["revision"].clone();
+    assert!(
+        revision.as_str().is_some_and(|told| !told.is_empty()),
+        "{changed}"
+    );
+    dressed["revision"] = revision;
     assert_eq!(changed["persona"], dressed);
     let picture = fetch(
         &host,

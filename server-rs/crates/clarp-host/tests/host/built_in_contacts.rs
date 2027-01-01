@@ -149,6 +149,55 @@ fn a_version_handed_over_by_an_app_never_replaces_one_that_is_there() {
 }
 
 #[test]
+fn a_version_that_an_app_has_not_seen_is_neither_replaced_nor_taken_back() {
+    let place = Place::new("built-in-seen");
+    let host = place.start();
+    let save = |name: &str, words: &str, seen: &Value| {
+        let asked = json!({
+            "original_name": name, "name": name, "voice_id": "", "avatar_symbol": "",
+            "personality": words, "if_revision": seen,
+        });
+        host.ask("POST", "/personas/update", Some(&asked))
+    };
+    let restore = |name: &str, seen: &Value| {
+        let asked = json!({ "name": name, "if_revision": seen });
+        host.ask("POST", "/personas/restore", Some(&asked))
+    };
+    let original = contact(&host);
+    assert_eq!(original["revision"], Value::Null, "told of a changed one");
+    let first = save("Rachel", "First.", &Value::Null).1["persona"].clone();
+    let seen = first["revision"].clone();
+    assert!(!seen.as_str().unwrap().is_empty());
+
+    // Who has seen what is there may change it, and what is there is another from then on.
+    let (status, second) = save("Rachel", "Second.", &seen);
+    assert_eq!(status, 200, "{second}");
+    let second = second["persona"].clone();
+    assert_ne!(second["revision"], seen);
+    let (status, why) = save("Rachel", "Third.", &seen);
+    assert_eq!(status, 409, "{why}");
+    assert_eq!(restore("Rachel", &seen).0, 409);
+    assert_eq!(contact(&host), second);
+
+    // The same content is the same version, whatever was there between.
+    save("Rachel", "First.", &second["revision"]);
+    assert_eq!(contact(&host), first);
+    assert_eq!(restore("Rachel", &seen).0, 200);
+    assert_eq!(contact(&host), original);
+    assert_eq!(save("Rachel", "Late.", &seen).0, 409, "it was taken back");
+
+    // Nor does it go to the owner's own contact that has the name by now.
+    let other = json!({
+        "original_name": "Rachel", "name": "Ragna", "voice_id": "", "avatar_symbol": "",
+        "personality": "",
+    });
+    host.post("/personas/update", other);
+    let own = json!({ "name": "Rachel", "personality": "My own.", "generate_avatar": false });
+    host.ask("POST", "/personas", Some(&own));
+    assert_eq!(save("Rachel", "First.", &seen).0, 409);
+}
+
+#[test]
 fn a_janitors_contact_under_another_name_is_still_given_to_nobody_who_named_none() {
     let place = Place::new("built-in-janitor");
     let host = place.start();
