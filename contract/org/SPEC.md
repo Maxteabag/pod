@@ -423,6 +423,7 @@ The conversation is stored on the organization's server and is not encrypted bet
 ### Rooms from before, and going back
 
 - Rooms of this kind that older servers made are taken over once. The newest of two active members becomes theirs. Any other stays readable for those in it, takes nothing new (`409 room_read_only`) and lets nobody in.
+- What was published from such a room gets the scope of the room, where everybody in it could read it. Anything else keeps its scope, and of those in the room only whom that names can read it.
 - **Do not go back to an older server with the same data.** It knows none of these rules and lets every administrator into direct messages. Restore the copy of the data directory instead that you made with the server stopped, before the upgrade.
 
 ## What is new to an agent

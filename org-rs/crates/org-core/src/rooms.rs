@@ -316,9 +316,16 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
                      HAVING count(*) = 2 AND sum(m.is_guest = 0 AND u.active != 0
                                                  AND u.role != 'external_guest') = 2))
              WHERE n = 1;
-             -- What was made in one of them was marked for more readers than were in it.
+             -- What was made in one of them was marked for more readers than were in it. Where
+             -- somebody in the room is not among those, it keeps its mark and stays closed to them.
              UPDATE artifacts SET scope = 'room:' || source_room_id
-             WHERE scope != 'private' AND source_room_id IN (SELECT id FROM rooms WHERE kind = 'dm');",
+             WHERE scope != 'private' AND source_room_id IN (SELECT id FROM rooms WHERE kind = 'dm')
+               AND NOT EXISTS (
+                   SELECT 1 FROM room_members m JOIN users u ON u.id = m.user_id
+                   WHERE m.room_id = source_room_id AND (u.role = 'external_guest' OR scope != 'org'
+                       AND u.role NOT IN ('org_owner', 'org_admin') AND NOT EXISTS (
+                           SELECT 1 FROM group_members g JOIN groups s ON s.id = g.group_id
+                           WHERE g.user_id = u.id AND scope = 'group:' || s.slug)));",
         )?;
         set_meta_conn(conn, PAIRED, "1")?;
     }
