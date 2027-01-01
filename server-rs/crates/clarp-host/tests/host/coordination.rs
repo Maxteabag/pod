@@ -1879,3 +1879,350 @@ fn a_helpers_own_chat_shows_the_turns_other_agents_start_unless_the_user_hid_it(
     let prompt = from_boss("hal", "and the deploy", "to-hal-hidden");
     assert!(prompt.contains(reminder), "{prompt}");
 }
+
+#[test]
+fn delayed_prompt_survives_host_restart_without_an_installed_scheduler() {
+    let place = Place::new("host-delayed-prompt");
+    stand_in(&place);
+    let start = || start_host(&place, &[]);
+    let host = start();
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let text = "Check the files with $HOME and %n";
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--to",
+            "maple",
+            "--delay",
+            "2s",
+            "--text",
+            text,
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    let deliveries = |host: &Host| {
+        host.get("/log?session=maple&limit=100")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["role"] == "user" && row["origin"] == "automation" && row["text"] == text
+            })
+            .count()
+    };
+    assert_eq!(deliveries(&host), 0);
+    host.kill();
+    let host = start();
+    wait_for("scheduled delivery after restart", || {
+        deliveries(&host) == 1
+    });
+    host.kill();
+    let host = start();
+    // A second, new wake is also a barrier for the recovered queue.
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--to",
+            "maple",
+            "--delay",
+            "0s",
+            "--text",
+            "second wake",
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    wait_for("second wake", || {
+        host.get("/log?session=maple&limit=100")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["role"] == "user" && row["text"] == "second wake")
+    });
+    assert_eq!(deliveries(&host), 1);
+}
+
+#[test]
+fn a_failed_prompt_is_told_to_its_sender_once() {
+    let place = Place::new("prompt-receipt");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--server",
+            "missing-peer",
+            "--delay",
+            "0s",
+            "--text",
+            "A particular reminder",
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    wait_for("a delivery failure in the sender's chat", || {
+        rows_of(&host, "maple").values().any(|row| {
+            row["text"].as_str().is_some_and(|s| {
+                s.contains("A particular reminder")
+                    && s.contains("oak")
+                    && s.contains("unknown or disabled peer")
+            })
+        })
+    });
+    let next = |message: &str, id: &str| {
+        host.send("maple", message, id);
+        let read = || std::fs::read_to_string(tokens.join("maple.prompt")).unwrap_or_default();
+        wait_for("sender read the message", || read().contains(message));
+        read()
+    };
+    assert_eq!(
+        next("read the first receipt", "one")
+            .matches("A particular reminder")
+            .count(),
+        1
+    );
+    assert!(!next("read the next message", "two").contains("A particular reminder"));
+}
+
+#[test]
+fn one_offs_are_separate_from_cron_and_follow_the_sender() {
+    let place = Place::new("prompt-profile");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    for (name, session) in [("Maple", "maple"), ("Oak", "oak")] {
+        host.post(
+            "/agents",
+            json!({"name":name,"session":session,"backend":"claude"}),
+        );
+    }
+    let words = "💬".repeat(401);
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--delay",
+            "10m",
+            "--text",
+            &words,
+        ],
+    );
+    assert_eq!(exit, 0, "{err}");
+    let id = out
+        .lines()
+        .find_map(|line| line.strip_prefix("id="))
+        .unwrap();
+    let profile = "/agent-schedules/one-offs?session=maple";
+    let listed = host.get(profile);
+    let row = &listed["prompts"][0];
+    assert_eq!(row["id"], id, "{listed}");
+    assert_eq!(row["preview"], format!("{}…", "💬".repeat(400)));
+    assert_eq!(row["to"], "oak");
+    assert_eq!(
+        host.get("/agent-schedules/one-offs?session=oak")["prompts"],
+        json!([])
+    );
+    assert_eq!(
+        host.get("/agent-schedules?session=maple")["schedules"],
+        json!([])
+    );
+
+    host.send("oak", "Start a verified turn.", "oak-turn");
+    let mut token = String::new();
+    wait_for("Oak's turn token", || {
+        token = std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
+        !token.is_empty()
+    });
+    let headers = [("X-Clarp-Turn", token.as_str())];
+    let other = fetch(&host, &host.token, "GET", profile, &headers, b"");
+    assert_ne!(other.status, 200);
+    assert!(!String::from_utf8_lossy(&other.body).contains("💬"));
+    let cancel = "/agent-schedules/one-offs/cancel";
+    let request = json!({"id":id});
+    assert_ne!(asked(&host, cancel, &headers, &request).0, 200);
+    assert_eq!(host.post(cancel, request)["removed"], id);
+    assert_eq!(host.get(profile)["prompts"], json!([]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_owner_can_see_and_stop_an_old_timer_without_rescheduling_it() {
+    let place = Place::new("prompt-old");
+    let unit = "clarp-prompt-0123456789ab";
+    let root = place.root.to_str().unwrap();
+    let exe = format!("{root}/tools/pod-admin");
+    let start = json!({"type":"a(sasbttttuii)","data":[[exe,[exe,"prompt","--to","oak","--text","See you again","--from","maple"],false,0,0,0,0,0,0,0]]});
+    program(
+        &place.root.join("busctl"),
+        &format!("#!/bin/sh\n[ \"$7\" = ExecStart ] || exit 1\necho '{start}'\n"),
+    );
+    let timers = json!([{"unit":format!("{unit}.timer"),"next":4_102_444_800_000_000_i64}]);
+    program(
+        &place.root.join("systemctl"),
+        &format!(
+            r#"#!/bin/sh
+case "$2" in
+  list-timers) if [ -e '{root}/stopped' ]; then echo '[]'; else echo '{timers}'; fi ;;
+  stop) [ "$3" = '{unit}.timer' ] || exit 1; echo "$3" > '{root}/stopped' ;;
+  *) exit 1 ;;
+esac
+"#
+        ),
+    );
+    let path = format!("{root}:/usr/bin:/bin");
+    let host = place.start_without(
+        "fixture-owner-token",
+        &[],
+        &[("PATH", &path), ("CLARP_SHARE_DIR", root)],
+        &[],
+    );
+    let run = |args: &[&str]| tool(&host, &place.root, None, args);
+    let list = || {
+        let (exit, out, err) = run(&["pod-admin", "prompt", "--list"]);
+        assert_eq!(exit, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let listed = list();
+    assert_eq!(listed["prompts"][0]["id"], unit, "{listed}");
+    assert_eq!(listed["prompts"][0]["legacy"], true);
+    assert_eq!(listed["prompts"][0]["preview"], "See you again");
+    assert_eq!(listed["prompts"][0]["due_ms"], 4_102_444_800_000_i64);
+    assert_ne!(
+        run(&["pod-admin", "prompt", "--cancel", "clarp-prompt-*"]).0,
+        0
+    );
+    assert_eq!(run(&["pod-admin", "prompt", "--cancel", unit]).0, 0);
+    assert_eq!(list()["prompts"], json!([]));
+}
+
+#[test]
+fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
+    let place = Place::new("prompt-retry");
+    stand_in(&place);
+    let host = start_host_as(
+        &place,
+        &["--schedules-checked-every-ms", "200"],
+        "fixture-owner-token",
+    );
+    for (name, session) in [("Maple", "maple"), ("Oak", "oak")] {
+        host.post(
+            "/agents",
+            json!({"name":name,"session":session,"backend":"claude"}),
+        );
+    }
+    let log = place
+        .root
+        .join("data/agents")
+        .join(&ids_of(&host)["oak"])
+        .join("log.db");
+    let log = rusqlite::Connection::open(log).unwrap();
+    log.busy_timeout(Duration::from_secs(10)).unwrap();
+    log.execute_batch(
+        "CREATE TRIGGER refused BEFORE INSERT ON item WHEN NEW.key LIKE 'u-%'
+                       BEGIN SELECT RAISE(FAIL, 'no space left'); END",
+    )
+    .unwrap();
+    // Exercise the same transient refusal on the HTTP send path first.
+    let unavailable = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({"session":"oak","client_msg_id":"probe","text":"probe"})),
+    );
+    assert_eq!(unavailable.0, 503, "{unavailable:?}");
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--delay",
+            "0s",
+            "--text",
+            "remind once",
+        ],
+    );
+    assert_eq!(exit, 0, "{err}");
+    let id = out
+        .lines()
+        .find_map(|line| line.strip_prefix("id="))
+        .unwrap();
+    let list = || host.get("/agent-schedules/one-offs?session=maple")["prompts"].clone();
+    wait_for("a reason while the reminder is pending", || {
+        let rows = list();
+        rows[0]["id"] == id && rows[0]["status"] == "pending" && rows[0]["reason"].is_string()
+    });
+    let notices = || {
+        rows_of(&host, "maple")
+            .values()
+            .filter(|row| {
+                row["text"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("remind once"))
+            })
+            .count()
+    };
+    wait_for("one retry notice", || notices() == 1);
+    log.execute_batch("DROP TRIGGER refused").unwrap();
+    wait_for("the retry to be accepted", || list() == json!([]));
+    let delivered = rows_of(&host, "oak");
+    assert_eq!(delivered[&format!("u-{id}")]["text"], "remind once");
+    assert_eq!(
+        delivered
+            .values()
+            .filter(|row| row["role"] == "user" && row["text"] == "remind once")
+            .count(),
+        1
+    );
+    assert_eq!(notices(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_user_bus_means_no_old_timers_to_warn_about() {
+    let place = Place::new("no-session-bus");
+    program(&place.root.join("systemctl"), "#!/bin/sh\nexit 1\n");
+    let path = format!("{}:/usr/bin:/bin", place.root.display());
+    let host = place.start_without(
+        "fixture-owner-token",
+        &[],
+        &[("PATH", &path)],
+        &["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"],
+    );
+    let (exit, out, err) = tool(&host, &place.root, None, &["pod-admin", "prompt", "--list"]);
+    assert_eq!(exit, 0, "{err}");
+    let shown: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["prompts"], json!([]));
+    assert!(shown["warning"].is_null(), "{shown}");
+}
