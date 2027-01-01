@@ -303,6 +303,10 @@ fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static s
         {
             Some("no active audio")
         }
+        // Only the local Accounts UI may give consent or submit a sign-in code.
+        Callback(i) if CALLBACKS[i].0 == "ui.provider.account_action" => {
+            Some("use Accounts on this device")
+        }
         Callback(i) if !bindings::bound(i) => Some("window unavailable"),
         Set | Append | Clear | Send | Stop | Record | Work | Scroll if !chat => Some("open a chat"),
         StudioClose | Token | Preview | Save | Reset if overlay != "theme-studio" => {

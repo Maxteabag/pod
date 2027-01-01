@@ -384,6 +384,9 @@ export component AccountsPanel inherits ScrollView {
             }
         }
         if ProviderBridge.accounts-message != "": ProviderDetail { text: ProviderBridge.accounts-message; }
+        if ProviderBridge.accounts-enable: ProviderDetail {
+            text: @tr("Switching applies to this computer. Any switcher you enabled can start working again.");
+        }
         if ProviderBridge.accounts-enable: TextButton {
             text: @tr("Turn on switching");
             enabled: !ProviderBridge.accounts-busy && ProviderBridge.signing == "";

@@ -191,6 +191,24 @@ fn accounts(app: &App, window: &AppWindow) {
     let mut rows = Vec::new();
     let switches = &desk["switching"];
     let mut notice = page.notice.clone();
+    if notice.is_empty() && switches["can_enable"] == true {
+        notice = switches["saved"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(provider, count)| {
+                format!(
+                    "You have {count} {} accounts.",
+                    if provider == "codex" {
+                        "Codex"
+                    } else {
+                        "Claude"
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
     if notice.is_empty() {
         notice = switches["message"].as_str().unwrap_or_default().to_string();
     }
