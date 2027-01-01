@@ -9,8 +9,11 @@ const TURN: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
 /// The recorded Host had one process for each turn. Here a process can run several.
 fn fixture() -> Value {
     let recorded = include_str!("fixtures/provider-background-tasks.json");
-    serde_json::from_str(&recorded.replace("Its Claude turn ended", "Its Claude process ended"))
-        .unwrap()
+    serde_json::from_str(&recorded.replace(
+        "Its Claude turn ended, and the task ended with it. No completion record; outcome unknown",
+        "Its Claude process ended without a completion record. The task may still run",
+    ))
+    .unwrap()
 }
 #[test]
 fn the_parent_transcript_reveals_only_matching_background_bash_evidence() {

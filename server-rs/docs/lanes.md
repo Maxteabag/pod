@@ -727,7 +727,7 @@ watcher, below), and while there is one:
   command has ended. There is no time limit on that: a server left running keeps its process;
 - a change of the login file ends it only when the login is another one (`Request::CheckLogin`).
 
-What still ends it, and the commands with it: another login, a terminal on the conversation, a
+What still ends it (its commands may run on, but nobody follows them): another login, a terminal on the conversation, a
 move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
 MCP servers changed, or it asks for the tool's own model or effort again after another).
 

@@ -185,14 +185,14 @@ reported a task ID, and unknown means evidence is missing or stale. A stopped
 session without a completion record has unknown outcome, and cancelled means the agent
 ended the command itself. When the Claude process that
 launched a task exits, the task is shown stopped right away
-(`provider_turn_exited_without_result`), fenced to that exact process: a
+(`provider_turn_exited_without_result`), though it may still run, fenced to that exact process: a
 later turn on the same conversation is not affected. That process exits with its turn,
 unless the Host keeps it between turns (`claude_chat_lane`): then a task runs on across
 later turns until it ends, and the process stays for as long as one runs, so end a server
 you no longer need. A watcher (the `Monitor` tool) does not keep it: it is heard during the turn
 and ended shortly after, so a watcher that must go on belongs in a durable Pod job. Another login, a terminal on the conversation, a move or `/compact`
-still ends the process and its tasks: work that must survive those belongs in
-a durable Pod job. A task with no provider
+still ends the process. Its tasks may run on, but nobody follows them any more: work whose end
+you must hear of belongs in a durable Pod job. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by
 a CLI session Pod did not start) is shown stopped too
 (`provider_task_evidence_lost`), outcome unknown. Both stops are provisional;
