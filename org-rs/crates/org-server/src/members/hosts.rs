@@ -62,7 +62,7 @@ async fn sign_out(
 ) -> Result<StatusCode, ApiError> {
     state.db.write(|conn| {
         let person = session.person(conn)?;
-        telling_of_agents(conn, &state.org_id, &person.user_id, || {
+        let computer = telling_of_agents(conn, &state.org_id, &person.user_id, || {
             hosts::sign_out(conn, &person.user_id, &id)
         })?;
         record_audit(
@@ -71,7 +71,7 @@ async fn sign_out(
             "member.host_sign_out",
             &id,
             "success",
-            &person.noting(json!({})),
+            &person.noting(json!({"revoked_device_id": computer})),
         )
     })?;
     state.org_events.send_replace(());

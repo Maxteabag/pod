@@ -1,6 +1,6 @@
 //! The Hosts of a member. One that works for them in person may do for its owner what they allow
 //! their agents: read their chats, or act in their name. Not every Host that they approved does.
-use crate::devices::DeviceKind;
+use crate::devices::{self, DeviceKind};
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
@@ -200,16 +200,35 @@ pub(crate) fn forget(conn: &Connection, host_id: &str) -> Result<(), ApiError> {
 }
 
 /// Signs a Host of the member out.
-pub fn sign_out(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
+///
+/// A computer that joined by itself is a device too, on which it approved its Host. That one goes
+/// along, or the computer could do so again. The answer names it.
+pub fn sign_out(
+    conn: &Connection,
+    user_id: &str,
+    host_id: &str,
+) -> Result<Option<String>, ApiError> {
     if !is_own(conn, user_id, host_id)? {
         return Err(not_found());
+    }
+    let computer: Option<String> = conn
+        .prepare_cached(
+            "SELECT d.id FROM tokens t JOIN devices d ON d.id = t.approved_by_device_id
+             WHERE t.kind = 'host' AND t.host_id = ?1 AND t.user_id = ?2 AND t.revoked = 0
+               AND d.user_id = ?2 AND d.kind = 'host' AND d.revoked = 0",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))
+        .optional()?;
+    if let Some(computer) = &computer {
+        devices::sign_out(conn, user_id, computer, false)?;
     }
     conn.execute(
         "UPDATE tokens SET revoked = 1
          WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0",
         [host_id, user_id],
     )?;
-    forget(conn, host_id)
+    forget(conn, host_id)?;
+    Ok(computer)
 }
 
 /// Says whether this Host works for its owner in person from now on. One that does reads what the
