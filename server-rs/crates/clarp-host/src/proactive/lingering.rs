@@ -40,8 +40,8 @@ whole as `notebook` (or empty to keep it as it is).
 
 Below are the new messages since you last looked, across {read} of their chats (the user's messages \
 verbatim, agent replies as short excerpts), with the taps that reached them there (one you sent last \
-time and do not see here did not arrive).{left_out} The `clarp-memory` and `pod-sessions` skills find \
-the whole of a conversation.
+time and do not see here did not arrive).{left_out} Use the `pod-sessions` skill for history. Where search is enabled, \
+`pod-admin search` finds messages in conversations you can read.
 
 {reach}
 
@@ -451,5 +451,32 @@ impl Answer {
                 .unwrap_or_default()
                 .to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod portable_tests {
+    use super::PROMPT;
+    use crate::proactive::REACH;
+
+    #[test]
+    fn portable_history_instructions_only_recommend_shipped_skills() {
+        let instructions = PROMPT.replace("{reach}", REACH);
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../skills/manifest.json")).unwrap();
+        for name in instructions.split('`').skip(1).step_by(2).filter(|word| {
+            word.ends_with("-memory") || word.ends_with("-sessions") || word.ends_with("-agents")
+        }) {
+            assert!(
+                manifest["skills"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|item| item["id"] == name),
+                "unavailable skill {name}"
+            );
+        }
+        assert!(instructions.contains("pod-admin search"));
     }
 }

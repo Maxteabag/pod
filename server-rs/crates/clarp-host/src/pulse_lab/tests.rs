@@ -1,43 +1,5 @@
 use super::*;
 
-fn test_router(data_dir: PathBuf, now_ms: i64) -> Router {
-    let dir_get = data_dir.clone();
-    let dir_patch = data_dir.clone();
-    let dir_refresh = data_dir;
-    Router::new()
-        .route(
-            "/pulse-lab",
-            get(move || {
-                let d = dir_get.clone();
-                async move { Json(build_snapshot(&d, now_ms, false)) }
-            })
-            .patch(move |Json(req): Json<PatchPulseLabRequest>| {
-                let d = dir_patch.clone();
-                async move { apply_patch(&d, now_ms, req, false).map(Json) }
-            }),
-        )
-        .route(
-            "/pulse-lab/{tier}/refresh",
-            post(move |AxumPath(tier): AxumPath<String>| {
-                let _d = dir_refresh.clone();
-                async move {
-                    let Some(spec) = find_tier_spec(&tier) else {
-                        return Err(ApiError::new(
-                            StatusCode::NOT_FOUND,
-                            format!("unknown Pulse Lab tier: {tier}"),
-                        ));
-                    };
-                    Ok(Json(json!({
-                        "ok": true,
-                        "tier": spec.id,
-                        "dashboard_id": spec.dashboard_id,
-                        "status": "running",
-                    })))
-                }
-            }),
-        )
-}
-
 use axum::body::Body;
 use axum::http::Request;
 use tower::ServiceExt;
@@ -52,20 +14,32 @@ fn temp_dir(label: &str) -> PathBuf {
             .as_nanos()
     ));
     std::fs::create_dir_all(&dir).unwrap();
+    for name in [
+        "pulse-briefing",
+        "dynamic-pulse",
+        "fluid-pulse",
+        "fantasy-pulse",
+    ] {
+        let dash = dir.join("dashboards").join(name);
+        std::fs::create_dir_all(&dash).unwrap();
+        std::fs::write(dash.join("dashboard.json"), r#"{"action_command":"true"}"#).unwrap();
+    }
     dir
 }
 
 #[test]
 fn every_tier_carries_the_lab_flask() {
-    let snapshot = build_snapshot(&temp_dir("icons"), 0, false);
+    let dir = temp_dir("icons");
+    let snapshot = build_snapshot(&dir, 0, false);
     assert_eq!(snapshot.tiers.len(), 4);
     for tier in snapshot.tiers {
         assert_eq!(tier.icon, "flask", "{}", tier.id);
     }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn fresh_install_defaults_all_four_tiers_to_disabled() {
+fn installed_tiers_default_to_disabled() {
     let dir = temp_dir("fresh");
     let snap = build_snapshot(&dir, 1_800_000_000_000, false);
     assert_eq!(snap.tiers.len(), 4);
@@ -257,111 +231,133 @@ fn reads_live_telemetry_from_cache_and_refresh_state_files() {
 }
 
 #[tokio::test]
-async fn http_routes_get_patch_and_refresh_work_end_to_end() {
-    let dir = temp_dir("http");
-    let app = test_router(dir.clone(), 1_800_000_000_000);
+async fn portable_pulse_lists_only_installed_actions_and_checks_exit_status() {
+    let place = crate::unkept::at_the_port::place("pulse-actions");
+    let state = place.app().await;
+    let dir = &state.config.data_dir;
+    assert!(build_snapshot(dir, 0, false).tiers.is_empty());
+    let dash = dir.join("dashboards/dynamic-pulse");
+    std::fs::create_dir_all(&dash).unwrap();
+    let app = routes().with_state(state.clone());
+    for (cmd, expected) in [
+        ("exit 7", StatusCode::BAD_GATEWAY),
+        (
+            "test \"$CLARP_ACTION\" = refresh_now && touch started",
+            StatusCode::OK,
+        ),
+    ] {
+        std::fs::write(
+            dash.join("dashboard.json"),
+            json!({"action_command":cmd}).to_string(),
+        )
+        .unwrap();
+        let snapshot = build_snapshot(dir, 0, false);
+        assert_eq!(snapshot.tiers.len(), 1);
+        assert_eq!(snapshot.tiers[0].id, "dynamic");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/pulse-lab/dynamic/refresh")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert!(dash.join("started").is_file());
+}
 
-    // GET /pulse-lab defaults all OFF
-    let res = app
-        .clone()
+#[tokio::test]
+async fn portable_pulse_missing_dashboard_does_not_acknowledge_refresh() {
+    let place = crate::unkept::at_the_port::place("pulse-absent");
+    let state = place.app().await;
+    let response = routes()
+        .with_state(state.clone())
         .oneshot(
-            Request::builder()
-                .uri("/pulse-lab")
+            Request::post("/pulse-lab/fluid/refresh")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let body: PulseLabResponse = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(body.tiers.len(), 4);
-    assert!(body.tiers.iter().all(|t| !t.enabled));
-
-    // PATCH /pulse-lab toggles pulse ON
-    let res = app
-        .clone()
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let dir = state.config.data_dir.clone();
+    let response = routes()
+        .with_state(state)
         .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri("/pulse-lab")
+            Request::patch("/pulse-lab")
                 .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({
-                        "tier": "pulse",
-                        "enabled": true,
-                        "interval_mins": 15,
-                        "model": "gemini-4-neon"
-                    })
-                    .to_string(),
-                ))
+                .body(Body::from(r#"{"tier":"fluid","enabled":true}"#))
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let updated: PulseLabResponse = serde_json::from_slice(&bytes).unwrap();
-    assert!(updated.tiers[0].enabled);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(!store_path(&dir).exists());
+}
 
-    // PATCH /pulse-lab rejects weak model with 400
-    let res = app
+#[tokio::test]
+async fn portable_pulse_all_installed_tiers_dispatch_in_their_own_directory() {
+    let place = crate::unkept::at_the_port::place("pulse-four");
+    let state = place.app().await;
+    let root = state.config.data_dir.join("dashboards");
+    let app = routes().with_state(state);
+    let dashboards = [
+        ("pulse", "pulse-briefing"),
+        ("dynamic", "dynamic-pulse"),
+        ("fluid", "fluid-pulse"),
+        ("fantasy", "fantasy-pulse"),
+    ];
+    for (_, id) in dashboards {
+        let dir = root.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("dashboard.json"),
+            json!({"action_command":"sh ./refresh"}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("refresh"),
+            r#"test "$CLARP_ACTION" = refresh_now &&
+            test "$CLARP_PAYLOAD" = '{}' &&
+            test "$PWD" = "$CLARP_DATA_DIR/dashboards/$CLARP_DASHBOARD_ID" &&
+            echo "$CLARP_DASHBOARD_ID" > dispatched"#,
+        )
+        .unwrap();
+    }
+    let response = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri("/pulse-lab")
-                .header("content-type", "application/json")
-                .body(Body::from(
-                    json!({
-                        "tier": "fluid",
-                        "model": "gemini-2.5-flash"
-                    })
-                    .to_string(),
-                ))
-                .unwrap(),
-        )
+        .oneshot(Request::get("/pulse-lab").body(Body::empty()).unwrap())
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
-
-    // POST /pulse-lab/pulse/refresh returns 200 running
-    let res = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/pulse-lab/pulse/refresh")
-                .body(Body::empty())
-                .unwrap(),
-        )
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let payload: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(payload["ok"], true);
-    assert_eq!(payload["tier"], "pulse");
-    assert_eq!(payload["status"], "running");
-
-    // POST /pulse-lab/nope/refresh returns 404
-    let res = app
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri("/pulse-lab/nope/refresh")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(res.status(), StatusCode::NOT_FOUND);
-
-    let _ = std::fs::remove_dir_all(&dir);
+    let snapshot: PulseLabResponse = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(snapshot.tiers.len(), dashboards.len());
+    for (tier, id) in dashboards {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(format!("/pulse-lab/{tier}/refresh"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(payload["status"], "running");
+        assert_eq!(payload["dashboard_id"], id);
+        assert_eq!(
+            std::fs::read_to_string(root.join(id).join("dispatched"))
+                .unwrap()
+                .trim(),
+            id
+        );
+    }
 }

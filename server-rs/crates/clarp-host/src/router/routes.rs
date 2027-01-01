@@ -24,12 +24,12 @@ fn unavailable(why: Unavailable) -> Response {
 
 /// The providers a router of this Host can be set to: its tools, each with whether its
 /// program is there to be started.
-fn providers() -> Value {
+pub(crate) fn providers(canonical_ids: bool) -> Value {
     let rows = TOOLS.iter().map(|(tool, label)| {
         let program = clarp_backend::program(tool);
         let catalog_backend = clarp_backend::canonical_id(tool);
         json!({
-            "id": tool, "label": label,
+            "id": if canonical_ids { catalog_backend } else { *tool }, "label": label,
             "detail": format!("Asks {label} on this computer."),
             "kind": "backend", "catalog_backend": catalog_backend,
             "installed": program.is_some_and(|program| logins::installed(&program)),
@@ -60,7 +60,7 @@ async fn settings(State(app): State<App>) -> Response {
     });
     match decided.await {
         Ok((recent, ignored)) => Json(json!({
-            "settings": shown, "providers": providers(), "recent_decisions": recent,
+            "settings": shown, "providers": providers(false), "recent_decisions": recent,
             "ignored_decisions": ignored,
         }))
         .into_response(),

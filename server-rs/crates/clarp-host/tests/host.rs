@@ -12459,6 +12459,35 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
 }
 
 #[test]
+fn portable_stale_pulse_setting_can_be_cleared_without_a_timer() {
+    let place = Place::new("stale-pulse");
+    let dir = place.root.join("data");
+    let dashboard = dir.join("dashboards/fluid-pulse");
+    std::fs::create_dir_all(&dashboard).unwrap();
+    std::fs::write(
+        dashboard.join("dashboard.json"),
+        r#"{"action_command":"true"}"#,
+    )
+    .unwrap();
+    let store = dir.join("pulse_lab.json");
+    std::fs::write(&store, r#"{"tiers":{"fluid":{"enabled":true}}}"#).unwrap();
+    let host = place.start();
+    let lab = host.get("/pulse-lab");
+    assert_eq!(lab["tiers"][0]["enabled"], false);
+    let patch = |enabled| {
+        host.ask(
+            "PATCH",
+            "/pulse-lab",
+            Some(&json!({"tier":"fluid","enabled":enabled})),
+        )
+    };
+    assert_eq!(patch(false).0, 200);
+    assert_eq!(patch(true).0, 503);
+    let saved: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(saved["tiers"]["fluid"]["enabled"], false);
+}
+
+#[test]
 fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let place = Place::new("janitors");
     let host = place.start();
@@ -12493,10 +12522,16 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             first["templates"].as_array().unwrap().len(),
             first["triggers"].as_array().unwrap().len(),
             &first["runtime_available"],
-            &first["providers"],
         ),
-        (6, 8, &json!(true), &json!([]))
+        (6, 8, &json!(true))
     );
+    let providers = first["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(providers, PICKED);
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
         assert_eq!(
@@ -17709,6 +17744,8 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
         work.to_str().unwrap(),
         "brief.md",
         "--clarp-agent",
+        "--backend",
+        "claude",
         "--title",
         "Counting",
     ]);
@@ -17871,6 +17908,18 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
             .any(|msg| msg["params"]["configId"] == "thought_level"
                 && msg["params"]["value"] == "high")
     );
+
+    // With no override a fresh helper inherits the actual parent tool.
+    let (code, out, err) = run(&[
+        "start",
+        "inherited",
+        work.to_str().unwrap(),
+        "brief.md",
+        "--clarp-agent",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(lineage("inherited")["backend"], row(&maker)["backend"]);
+    assert_eq!(lineage("inherited")["backend"], "scripted");
 }
 
 /// One answer as it came: its status, its headers under their names in small letters, its

@@ -59,7 +59,7 @@ PROGRESS_MAX = 200
 POLL_SEC = 30
 WATCH_HEARTBEAT_SEC = 180
 WATCH_BACKOFF_MAX_SEC = 180
-CLARP_BACKENDS = ("claude", "codex", "grok", "agy-acp", "opencode", "deepseek")
+CLARP_BACKENDS = ("claude", "codex", "grok", "agy-acp", "opencode", "deepseek", "muse")
 
 
 def _backend_alias(value: str) -> str:
@@ -265,8 +265,10 @@ def start_clarp_agent(a: argparse.Namespace, workdir: pathlib.Path, prompt: path
                 _admin("model", "--effort", a.effort, "--session", helper)
             _admin("agent", "helper-state", helper, "running", "--from", parent)
         else:
+            backend = _start_backend(a.backend)
+            _check_effort(backend, a.effort)
             create = ["agent", "create", a.name, "--parent", parent, "--role", "helper",
-                      "--cwd", str(workdir), "--backend", a.backend]
+                      "--cwd", str(workdir), "--backend", backend]
             if model:
                 create += ["--model", model]
             if a.effort:
@@ -545,6 +547,16 @@ def _backend_of(session: str) -> str:
         return ""
 
 
+def _start_backend(requested: str | None) -> str:
+    if requested:
+        return requested
+    parent = _parent()
+    backend = _backend_alias(_backend_of(parent)) if parent else ""
+    if not backend:
+        sys.exit("Cannot determine the parent tool. Supply --backend to start a worker.")
+    return backend
+
+
 def _check_effort(backend: str, effort) -> None:
     """--effort is a separate setting except on AGY, whose model id carries it."""
     if effort and backend == "agy":
@@ -559,14 +571,14 @@ def start(a: argparse.Namespace) -> int:
         sys.exit(f"no such workdir: {workdir}")
     if not prompt.is_file() or not prompt.read_text().strip():
         sys.exit(f"empty prompt file: {prompt}")
-    _check_effort(a.backend, a.effort)
     if a.effort and not a.clarp_agent:
         sys.exit("--effort needs --clarp-agent (it is set on the helper agent)")
     if a.clarp_agent:
         # No model: the Host gives the helper the owner's default for its tool.
         return start_clarp_agent(a, workdir.resolve(), prompt, a.model or "")
+    a.backend = _start_backend(a.backend)
     if a.backend not in ("claude", "codex"):
-        sys.exit("without --clarp-agent, --backend must be claude or codex")
+        sys.exit(f"Use --pod-agent for {a.backend}. A raw worker requires Claude or Codex.")
     if not shutil.which("systemd-run"):
         print("needs systemd (Linux); on macOS use launchctl submit", file=sys.stderr)
         return 3
@@ -628,7 +640,7 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("start")
     s.add_argument("name"); s.add_argument("workdir"); s.add_argument("prompt_file")
     s.add_argument("--model")
-    s.add_argument("--backend", type=_backend_alias, choices=CLARP_BACKENDS, default="claude")
+    s.add_argument("--backend", type=_backend_alias, choices=CLARP_BACKENDS)
     s.add_argument("--effort", help="reasoning effort where supported by the helper's backend")
     s.add_argument("--title")
     s.add_argument("--pod-agent", "--clarp-agent", dest="clarp_agent", action="store_true",
