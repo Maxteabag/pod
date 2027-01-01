@@ -345,8 +345,8 @@ impl Standing {
         })
     }
 
-    pub fn holds(&self, current: Terms) -> bool {
-        self.said().is_some_and(|said| said.holds(current))
+    pub fn counts(&self, current: Terms) -> bool {
+        self.said().is_some_and(|said| said.counts(current))
     }
 }
 

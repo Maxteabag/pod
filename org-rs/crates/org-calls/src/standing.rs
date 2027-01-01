@@ -49,16 +49,18 @@ pub fn joined(
         |row| row.get(0),
     )?;
     if joins {
-        keep(conn, user_id, Answer::Always, Some(terms))?;
+        keep(conn, user_id, Answer::Always, TEXT_VERSION, Some(terms))?;
     }
     Ok(())
 }
 
-/// `terms` is what they had before them. `None`: nothing that could be agreed to.
+/// `text_version` is the text that they had before them, and `terms` what it was about. `None`:
+/// nothing that could be agreed to.
 fn keep(
     conn: &Connection,
     user_id: &str,
     answer: Answer,
+    text_version: i64,
     terms: Option<Terms>,
 ) -> Result<(), ApiError> {
     conn.execute(
@@ -67,7 +69,7 @@ fn keep(
         params![
             user_id,
             answer.as_str(),
-            TEXT_VERSION,
+            text_version,
             terms.map(|terms| terms.locality.as_str()),
             now_ms()
         ],
@@ -85,18 +87,18 @@ fn described(conn: &Connection, state: &AppState, user_id: &str) -> Result<Value
     let text_version = latest
         .as_ref()
         .map_or(TEXT_VERSION, |latest| latest.text_version);
-    // One that does not hold any more is as if they had never been asked.
-    let holds = latest.filter(|latest| match current_terms(state) {
-        Some(current) => latest.holds(current),
-        None => latest.text_version == TEXT_VERSION,
+    // One that does not count any more is as if they had never been asked.
+    let counts = latest.filter(|latest| match current_terms(state) {
+        Some(current) => latest.counts(current),
+        None => latest.answer == Some(Answer::Off) || latest.text_version == TEXT_VERSION,
     });
-    let answer = holds.as_ref().and_then(|latest| latest.answer);
+    let answer = counts.as_ref().and_then(|latest| latest.answer);
     Ok(json!({
         "answer": answer.map(Answer::as_str),
         "text_version": text_version,
         "current_text_version": TEXT_VERSION,
         "locality": locality.map(Locality::as_str),
-        "answered_at": holds.filter(|_| answer.is_some()).map(|latest| latest.answered_at),
+        "answered_at": counts.filter(|_| answer.is_some()).map(|latest| latest.answered_at),
         "available": terms.is_some(),
         "reason": reason,
     }))
@@ -126,13 +128,14 @@ async fn answer(
         let answer = Answer::parse(&req.answer).ok_or_else(|| {
             ApiError::bad_request("invalid_answer", "answer is 'always', 'ask' or 'off'")
         })?;
-        if req.text_version != TEXT_VERSION {
+        if req.text_version != TEXT_VERSION && answer != Answer::Off {
             return Err(ApiError::conflict(
                 "consent_text_outdated",
                 "another text is current; show that one and ask again",
             ));
         }
-        keep(conn, &who.user_id, answer, current_terms(&state))?;
+        let terms = current_terms(&state);
+        keep(conn, &who.user_id, answer, req.text_version, terms)?;
         let errands = reconsider(conn, &state, &who.user_id)?;
         Ok((described(conn, &state, &who.user_id)?, errands))
     })?;

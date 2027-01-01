@@ -97,6 +97,25 @@ fn another_text_is_another_question_and_another_engine_is_not() {
 }
 
 #[test]
+fn a_no_stays_one_whatever_the_text_says() {
+    let off = Some(said(Answer::Off, LOCAL));
+    for (chat, expected) in [
+        (said(Setting::Default, LOCAL), Rule::Never),
+        (said(Setting::Always, LOCAL), Rule::Ask),
+        // This they chose with the present text before them.
+        (
+            said(Setting::Always, NEXT),
+            Rule::Agreed(Source::ChatSetting),
+        ),
+    ] {
+        assert_eq!(rule(off, chat, NEXT), expected, "{chat:?}");
+    }
+    let ask = Some(said(Answer::Ask, LOCAL));
+    let default = said(Setting::Default, LOCAL);
+    assert_eq!(rule(ask, default, NEXT), Rule::Unanswered);
+}
+
+#[test]
 fn a_yes_in_the_call_is_one_to_what_was_shown_there() {
     let source = Source::Call;
     let yes = Consent::Yes {
@@ -156,7 +175,8 @@ fn answers(given: Terms, now: Terms) -> bool {
 impl Account {
     /// Takes in what they have said by now, for a call that is on.
     fn hear(&mut self, now: Terms) {
-        let Some((standing, _)) = self.standing.filter(|(_, terms)| answers(*terms, now)) else {
+        let told = |(said, terms): &(Answer, Terms)| *said == Answer::Off || answers(*terms, now);
+        let Some((standing, _)) = self.standing.filter(told) else {
             // They have not been told what this is, so a yes from before was to something else.
             self.in_call = self.in_call.filter(|(yes, _)| !yes);
             self.agrees = false;

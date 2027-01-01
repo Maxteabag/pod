@@ -67,6 +67,14 @@ async fn everybody_answers_the_question_themselves_and_once() {
             .await
             .refused(409, "consent_text_outdated");
     }
+    // A no needs no text, so an app that knows only an earlier one can say it too.
+    let off = json!({"answer":"off","text_version":1});
+    let taken = put(&s.alice).json(off).await.is(200);
+    assert_eq!(
+        (&taken["answer"], &taken["text_version"]),
+        (&json!("off"), &json!(1))
+    );
+    assert_eq!(s.org.get(STANDING, &s.alice).await, taken);
     let host = s.org.host(&s.alice).await;
     let always = json!({"answer":"always","text_version":2});
     put(&host)

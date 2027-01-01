@@ -79,6 +79,13 @@ impl<T> Said<T> {
     }
 }
 
+impl Said<Answer> {
+    /// A no needs no text, and so it stays one when there is another.
+    pub(crate) fn counts(&self, current: Terms) -> bool {
+        self.what == Answer::Off || self.holds(current)
+    }
+}
+
 /// What it means for a call, before the person says anything in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -94,7 +101,7 @@ pub enum Rule {
 /// `standing` is the latest answer to the question itself. The setting of the conversation takes
 /// its place, but only for somebody who has answered it.
 pub fn rule(standing: Option<Said<Answer>>, chat: Said<Setting>, current: Terms) -> Rule {
-    let Some(standing) = standing.filter(|standing| standing.holds(current)) else {
+    let Some(standing) = standing.filter(|standing| standing.counts(current)) else {
         return Rule::Unanswered;
     };
     match (chat.what, standing.what) {
