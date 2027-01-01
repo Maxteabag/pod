@@ -312,6 +312,7 @@
   },
   {
    "id": "recording-review",
+   "function_id": "recordings",
    "host_worker": true,
    "default_tier": "deep",
    "versioned_instructions": true,

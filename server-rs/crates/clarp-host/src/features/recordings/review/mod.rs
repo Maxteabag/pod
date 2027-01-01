@@ -8,6 +8,7 @@ use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
 
+mod backup;
 pub(super) mod cards;
 mod model;
 pub(super) mod worker;
@@ -98,9 +99,10 @@ pub(super) fn install(db: &Connection) -> Answer<()> {
     Ok(())
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Delivery {
+    Verify,
     Ask,
     Pending,
     Sent,
@@ -108,8 +110,10 @@ enum Delivery {
     Held,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Request {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    corrects: Option<String>,
     id: String,
     agent_id: String,
     conversation_id: String,
@@ -132,6 +136,8 @@ struct Request {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Review {
+    #[serde(default)]
+    backup: Option<backup::Backup>,
     id: String,
     live_session: Option<String>,
     status: String,
@@ -155,7 +161,7 @@ struct Review {
 impl Review {
     /// Routing evidence belongs to the janitor's private ledger and conversation.
     fn text_view(&self) -> Value {
-        json!({"id":self.id,"status":self.status,"raw":self.raw,"mended":self.mended,
+        json!({"id":self.id,"status":self.status,"backup":self.backup.as_ref().map(backup::Backup::text_view),"raw":self.raw,"mended":self.mended,
                "speaker_segments":self.speaker_segments,"engine":self.engine,
                "retry_at_ms":self.retry_at_ms,"attempts":self.attempts})
     }
@@ -179,7 +185,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         || (job.mended.is_some() && !job.announced)
     {
         Some(0)
-    } else if job.mended.is_none() {
+    } else if job.mended.is_none() || job.needs_recheck() {
         Some(job.retry_at_ms.unwrap_or(0))
     } else {
         None
@@ -226,7 +232,7 @@ async fn speech_changed(app: &App) {
         return;
     }
     if let Err(why)=store::access(app,|_,db|{
-        db.execute("UPDATE recording_reviews SET due=0 WHERE due>0 AND json_extract(body,'$.status')='waiting_transcription'",[])?;
+        db.execute("UPDATE recording_reviews SET due=0 WHERE due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary')",[])?;
         Ok(())
     }).await{eprintln!("recording review wake failed: {}",why.message())}
     wake(app);

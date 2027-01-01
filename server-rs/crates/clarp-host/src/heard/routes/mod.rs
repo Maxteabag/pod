@@ -349,11 +349,18 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             recorded_for,
             &requested,
             Some(&trace),
+            false,
             (&audio, &content_type),
         )
         .await
         .map_err(failed)?;
-        (result.said, None, id, result.fallback)
+        let report = recorded_for.filter(|m| m.record.is_janitor).map(|_| {
+            json!({
+                "effective_engine":result.engine,
+                "backup_for":result.backup_for
+            })
+        });
+        (result.said, report, id, result.fallback)
     };
     let model_used = engine_fallback
         .as_ref()
@@ -497,8 +504,17 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     Ok(answer)
 }
 
+pub(crate) struct JanitorTranscript {
+    pub engine: String,
+    pub raw: String,
+    pub speakers: Vec<(usize, String)>,
+    /// The first permitted engine, when a later local engine heard this clip.
+    pub backup_for: Option<String>,
+}
+
 struct SessionResult {
     said: Heard,
+    backup_for: Option<String>,
     engine: String,
     speakers: Vec<(usize, String)>,
     fallback: Option<Value>,
@@ -512,6 +528,7 @@ async fn hear_session(
     member: Option<&Arc<crate::fleet::Member>>,
     requested: &str,
     trace: Option<&str>,
+    primary_only: bool,
     clip: (&axum::body::Bytes, &str),
 ) -> Result<(SessionResult, i64), Told> {
     let ears = &app.ears;
@@ -524,7 +541,11 @@ async fn hear_session(
         ""
     };
     let mut plan = ears.order(requested, &own, directory, long);
-    if janitor {
+    if primary_only {
+        // A second hearing may use only the owner's current choice. Running
+        // the same backup again cannot independently verify its own words.
+        plan.order.fallbacks.clear();
+    } else if janitor {
         // A Janitor's audio can reach the selected service once. Fallbacks
         // must be on this machine, even after a language-set refusal.
         plan.order
@@ -567,7 +588,8 @@ pub(crate) async fn transcribe_for_janitor(
     agent_id: &str,
     audio: axum::body::Bytes,
     kind: &str,
-) -> Result<(String, String, Vec<(usize, String)>), &'static str> {
+    primary_only: bool,
+) -> Result<JanitorTranscript, &'static str> {
     let directory = app.fleet.directory();
     let member = directory
         .janitor(agent_id)
@@ -581,23 +603,33 @@ pub(crate) async fn transcribe_for_janitor(
             .hear(app, &audio, kind)
             .await
             .map_err(|_| "managed_speech_unavailable")?;
-        return Ok((
-            report["effective_engine"]
+        return Ok(JanitorTranscript {
+            engine: report["effective_engine"]
                 .as_str()
                 .unwrap_or_default()
                 .to_owned(),
-            heard::joined(&said.segments),
-            vec![],
-        ));
+            raw: heard::kept(&heard::joined(&said.segments)),
+            speakers: Vec::new(),
+            backup_for: None,
+        });
     }
-    let (result, _) = hear_session(app, &directory, Some(member), "", None, (&audio, kind))
-        .await
-        .map_err(|_| "speech_unavailable")?;
-    Ok((
-        result.engine,
-        heard::joined(&result.said.segments),
-        result.speakers,
-    ))
+    let (result, _) = hear_session(
+        app,
+        &directory,
+        Some(member),
+        "",
+        None,
+        primary_only,
+        (&audio, kind),
+    )
+    .await
+    .map_err(|_| "speech_unavailable")?;
+    Ok(JanitorTranscript {
+        engine: result.engine,
+        raw: heard::kept(&heard::joined(&result.said.segments)),
+        speakers: result.speakers,
+        backup_for: result.backup_for,
+    })
 }
 
 /// Use one upload and the ordinary kernel plan. Language-set recovery is
@@ -625,6 +657,7 @@ async fn hear_chat(
             engine_order::listed_before(session, engine)
         );
     }
+    let first = order.first().copied().unwrap_or_default();
     let mut order = engine_order::ChatOrder::new(order);
     let mut attempted = Vec::new();
     while let Some((model, has_fallback)) = order.attempt() {
@@ -639,6 +672,13 @@ async fn hear_chat(
                 };
                 return Ok(SessionResult {
                     said,
+                    backup_for: (model != first).then(|| {
+                        if first.is_empty() {
+                            own.as_deref().unwrap_or("local").to_owned()
+                        } else {
+                            first.to_owned()
+                        }
+                    }),
                     engine: engine.to_owned(),
                     speakers: observed.speaker_segments,
                     fallback: None,
@@ -673,6 +713,7 @@ async fn hear_chat(
                     said,
                     engine,
                     speakers: Vec::new(),
+                    backup_for: None,
                     fallback,
                 });
             }

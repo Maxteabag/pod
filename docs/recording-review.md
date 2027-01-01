@@ -38,6 +38,32 @@ Host tries available local models within speech policy. If those fail, the
 Janitor writes a waiting notice in its conversation and retries with backoff.
 A second provider's credentials never grant permission to send it the audio.
 
+## Checking a local backup
+
+A recording is one complete upload. If a later local engine hears it, the Host
+commits the provisional transcript, the engine that heard it and the obligation
+to recheck it together. On a Janitor upload to `POST /transcribe`, the response
+names the engine in `stt.effective_engine` and the unavailable first choice in
+`stt.backup_for` when a backup was used.
+
+The model judges which requests were reliably heard. Only reliable, clear
+requests eligible for automatic delivery may go ahead. The others wait for
+the chosen service. A retry follows the current speech settings and never
+falls through to another backup. If it is the same engine as the backup,
+requests still require confirmation.
+
+The second review compares both transcripts and accounts for each earlier
+request by ID. It can dismiss a false reading, carry a deferred request
+forward, record new work or send a single correction to the original agent.
+The original receipt stays in the private ledger. A missing audio file leaves
+deferred requests as questions for the owner. Explicit deletion of the
+recording and its review continues to withdraw open questions.
+
+The review response includes `backup` when used, with its raw text, corrected
+text, speaker segments, engine and phase. Label the local text as provisional
+while waiting. The top-level text becomes the chosen service's version after
+it returns. Keep the backup available with the original text.
+
 ## Choosing the upload before recording
 
 With `recording_upload_options`, fetch `GET /recordings/upload-options` before a new take.

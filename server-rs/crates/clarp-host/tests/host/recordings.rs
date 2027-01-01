@@ -1445,7 +1445,7 @@ fn recording_review_instructions_survive_settings_changes_and_restore_independen
 }
 
 #[test]
-fn recording_review_falls_back_and_hands_off_once_in_both_modes() {
+fn recording_review_selected_local_hands_off_once_in_both_modes() {
     let place = Place::new("review-delivery");
     let (failed, first) = scribe_stand_in(r#"{"error":"outage"}"#);
     let (heard, next) = scribe_stand_in(r#"{"text":"wrong cloud"}"#);
@@ -1496,7 +1496,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             "--whisper-worker",
             worker.to_str().unwrap(),
             "--transcription-engine",
-            "openrouter:microsoft/mai-transcribe-2.5",
+            "local",
         ],
         &[
             ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
@@ -1661,7 +1661,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     wait_for("custom reply interpreted", || {
         ledger(&path)["requests"][2]["status"] == "dismissed"
     });
-    assert_eq!(first.lock().unwrap().len(), 2);
+    assert!(first.lock().unwrap().is_empty());
     assert!(next.lock().unwrap().is_empty());
     wait_for("delivery in the janitor's activity log", || {
         host.get(&format!("/log?session={session}&limit=100"))
@@ -2025,5 +2025,180 @@ fn recording_review_borrows_the_janitors_speech_policy_without_a_second_cloud_at
             .map(|rows| rows.count())
             .unwrap_or_default(),
         0
+    );
+}
+
+#[test]
+fn recording_review_rechecks_backup_after_restart_and_preserves_unverifiable_requests() {
+    let place = Place::new("review-second-hearing");
+    let (outage, first) = speech_reply_stand_in("503 Unavailable", "{}");
+    let (recovered, second) =
+        scribe_stand_in(r#"{"text":"Count goats. Check the map.","words":[]}"#);
+    let worker = place.root.join("local.sh");
+    std::fs::write(
+        &worker,
+        WHISPER_STAND_IN.replace(
+            "Open the log of $bytes bytes.",
+            "Count boats. Check the map. Delete the map.",
+        ),
+    )
+    .unwrap();
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+target=clip["agents"][0]["agent_id"]
+def row(text, **fields):
+    return dict(agent_id=target, text=text, excerpt=text, clear=True, owner_certain=True, requires_approval=False, **fields)
+if "earlier" in clip:
+    prior=clip["earlier"]
+    assert prior["raw"]=="Count boats. Check the map. Delete the map."
+    assert clip["raw"]=="Count goats. Check the map."
+    sent,held,deleted=prior["requests"]
+    assert [sent["status"],held["status"],deleted["status"]]==["sent","verify","verify"]
+    answer=dict(mended=clip["raw"],requests=[row("Check the map.",previous_id=held["id"])],
+        settled=[dict(id=sent["id"],correction="It was goats, not boats."),dict(id=deleted["id"],correction="")])
+else:
+    assert clip["backup"]["chosen"]=="elevenlabs:scribe_v3"
+    remove=row("Delete the map.",reliable=True)
+    remove["requires_approval"]=True
+    answer=dict(mended=clip["raw"],requests=[row("Count boats.",reliable=True),row("Check the map.",reliable=False),remove])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let start = |endpoint: &str| {
+        place.start_in(
+            OWNER,
+            &[
+                "--whisper-python",
+                "sh",
+                "--whisper-worker",
+                worker.to_str().unwrap(),
+                "--transcription-engine",
+                "elevenlabs:scribe_v3",
+            ],
+            &[
+                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+                ("ELEVEN_API_KEY", "test"),
+                ("CLARP_SCRIBE_ENDPOINT", endpoint),
+            ],
+        )
+    };
+    let host = start(&outage);
+    let target = host.new_agent("Harbor");
+    host.send(&target, "sleep 60", "busy");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let path = save_for_review(&host, "provisional", false);
+    let missing = save_for_review(&host, "missing", false);
+    let ledger = |path: &str| -> Value {
+        let db = rusqlite::Connection::open_with_flags(
+            place.root.join("data/recordings.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let body: String = db
+            .query_row(
+                "SELECT body FROM recording_reviews WHERE id=?",
+                [path.split('/').nth(2).unwrap()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    for clip in [&path, &missing] {
+        wait_for("provisional receipt and a durable retry", || {
+            ledger(clip)["announced"] == true
+        });
+        let job = ledger(clip);
+        assert_eq!(job["requests"][0]["status"], "sent");
+        for n in [1, 2] {
+            assert_eq!(job["requests"][n]["status"], "verify");
+            assert!(job["requests"][n]["decision_id"].is_null());
+        }
+        let view = host.get(clip);
+        assert_eq!(view["backup"]["phase"], "waiting");
+        assert_eq!(view["backup"]["engine"], view["engine"]);
+        assert!(view["backup"].get("requests").is_none());
+        assert!(view["retry_at_ms"].is_number());
+    }
+    let file = host.get(missing.trim_end_matches("/review"))["file_path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sent = ledger(&path)["requests"][0]["id"].clone();
+    assert_eq!(first.lock().unwrap().len(), 2);
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let callback = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Transcription-Session", worker.as_str()),
+        ],
+        b"synthetic clip",
+    );
+    assert_eq!(callback.status, 200);
+    let heard: Value = serde_json::from_slice(&callback.body).unwrap();
+    assert_eq!(heard["stt"]["backup_for"], "elevenlabs:scribe_v3");
+    assert_eq!(heard["stt"]["effective_engine"], host.get(&path)["engine"]);
+    // While the service is down a recheck must not call the backup again.
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("failed recheck leaves the same plan deferred", || {
+        ledger(&path)["attempts"] == 1
+    });
+    assert_eq!(ledger(&path)["requests"][1]["status"], "verify");
+    assert_eq!(ledger(&path)["requests"][0]["id"], sent);
+    assert_eq!(first.lock().unwrap().len(), 4);
+    host.kill();
+    std::fs::remove_file(file).unwrap();
+    let host = start(&recovered);
+    for clip in [&path, &missing] {
+        assert_eq!(host.ask("POST", &format!("{clip}/retry"), None).0, 200);
+    }
+    wait_for("backup requests reconciled", || {
+        let checked = ledger(&path);
+        checked["backup"]["phase"] == "checked"
+            && checked["announced"] == true
+            && ledger(&missing)["requests"][2]["decision_id"].is_string()
+    });
+    let checked = ledger(&path);
+    assert_eq!(checked["backup"]["requests"][0]["id"], sent);
+    let deliveries = checked["requests"].as_array().unwrap();
+    assert_eq!(deliveries.len(), 2);
+    assert!(deliveries.iter().all(|r| r["status"] == "sent"));
+    assert!(deliveries.iter().any(|r| r["corrects"] == sent));
+    assert!(deliveries.iter().any(|r| r["text"] == "Check the map."));
+    let view = host.get(&path);
+    assert_eq!(view["raw"], "Count goats. Check the map.");
+    assert_eq!(
+        view["backup"]["raw"],
+        "Count boats. Check the map. Delete the map."
+    );
+    assert_eq!(view["engine"], "elevenlabs:scribe_v3");
+    assert_eq!(host.get(&missing)["backup"]["phase"], "missing");
+    assert_eq!(second.lock().unwrap().len(), 1);
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 409);
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={target}"))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
     );
 }

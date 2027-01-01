@@ -54,6 +54,7 @@ async fn ask(
     row: &Request,
     title: &str,
     recording: &str,
+    missing_audio: bool,
 ) -> Answer<String> {
     if let Some(card) = lookup(member, row) {
         return Ok(card.decision_id);
@@ -64,10 +65,11 @@ async fn ask(
         .map(|m| m.record.persona.clone())
         .unwrap_or_else(|| row.session.clone());
     let about = json!({"kind":"recording","id":recording});
-    let question = row
-        .follow_up
-        .as_deref()
-        .unwrap_or("Who should handle this request?");
+    let question = row.follow_up.as_deref().unwrap_or(if missing_audio {
+        "The audio is missing. Is this request from the local backup right?"
+    } else {
+        "Who should handle this request?"
+    });
     let mut fields = json!({
         "title":title, "reference_id":reference(row),
         "about":about,"payload":{"about":about},
@@ -181,12 +183,16 @@ pub(super) async fn advance(
     let mut changed_state = false;
     let mut delay = None;
     let now = app.clock.now_ms();
+    let missing_audio = job
+        .backup
+        .as_ref()
+        .is_some_and(|b| b.phase == backup::Phase::Missing);
     for row in &mut job.requests {
         if row.status != Delivery::Ask {
             continue;
         }
         let Some(id) = row.decision_id.as_ref() else {
-            row.decision_id = Some(ask(app, &member, row, title, &job.id).await?);
+            row.decision_id = Some(ask(app, &member, row, title, &job.id, missing_audio).await?);
             changed_state = true;
             break;
         };
@@ -218,7 +224,7 @@ pub(super) async fn advance(
         let sent: Vec<_> = job
             .requests
             .iter()
-            .filter(|r| r.status == Delivery::Sent)
+            .filter(|r| r.status == Delivery::Sent && r.corrects.is_none())
             .map(|r| r.session.as_str())
             .collect();
         let waiting = job
@@ -232,11 +238,26 @@ pub(super) async fn advance(
             .filter(|r| r.status == Delivery::Held)
             .count();
         let mut parts = Vec::new();
+        if let Some(backup) = &job.backup {
+            match backup.phase {
+                backup::Phase::Waiting=>parts.push(format!("Local backup ({}). I’ll check the recording again with the chosen speech service.",backup.engine)),
+                backup::Phase::Missing=>parts.push("The audio is missing. I couldn’t verify the local backup.".into()),
+                backup::Phase::Checked=>parts.push("Checked the local backup against the chosen speech service.".into()),
+                backup::Phase::Comparing=>{}
+            }
+        }
         if job.live_session.is_some() {
             parts.push("Live Agent handled requests".into())
         }
         if !sent.is_empty() {
             parts.push(format!("Sent to {}", sent.join(", ")))
+        }
+        for correction in job
+            .requests
+            .iter()
+            .filter(|r| r.status == Delivery::Sent && r.corrects.is_some())
+        {
+            parts.push(format!("Sent a correction to {}", correction.session));
         }
         if waiting > 0 {
             parts.push(format!("{waiting} waiting for your answer"))
@@ -255,8 +276,9 @@ pub(super) async fn advance(
             )
         }
         let key = format!(
-            "review:{}:{}",
+            "review:{}:{}:{}",
             job.id,
+            job.status,
             model::revision(&json!(job.requests).to_string())
         );
         member
