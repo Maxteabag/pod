@@ -191,6 +191,24 @@ fn accounts(app: &App, window: &AppWindow) {
     let mut rows = Vec::new();
     let switches = &desk["switching"];
     let mut notice = page.notice.clone();
+    if notice.is_empty() && switches["can_enable"] == true {
+        notice = switches["saved"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(provider, count)| {
+                format!(
+                    "You have {count} {} accounts.",
+                    if provider == "codex" {
+                        "Codex"
+                    } else {
+                        "Claude"
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
     if notice.is_empty() {
         notice = switches["message"].as_str().unwrap_or_default().to_string();
     }
@@ -201,7 +219,12 @@ fn accounts(app: &App, window: &AppWindow) {
         let auth = page.auth["backends"]
             .as_array()
             .and_then(|list| list.iter().find(|row| row["id"] == id));
-        let signed = auth.is_some_and(|r| r["logged_in"] == true);
+        let signed = auth.is_some_and(|r| {
+            r["installed"] == true
+                && (r["logged_in"] == true
+                    || r["credential_present"] == true
+                    || (id == "claude" && !page.claude))
+        });
         let mut any = false;
         for a in desk["accounts"]
             .as_array()
@@ -249,7 +272,8 @@ fn accounts(app: &App, window: &AppWindow) {
         if signed || any {
             let detail = if !any {
                 auth.and_then(|r| r["account"].as_str())
-                    .unwrap_or("Signed in")
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("Current account")
             } else {
                 ""
             };

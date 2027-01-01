@@ -93,6 +93,23 @@ cp "$here/next" "$HOME/auth.json"
         "alex"
     );
     assert!(!place.root.join("seat-tool.asked").exists());
+    let _ = std::fs::remove_file(&payload);
+    let id = "changed-saved-profile";
+    post(id, "start");
+    wait_for("a second challenge", || {
+        post(id, "poll")["user_code"] == "ABCD-12345"
+    });
+    let updated = root.join("profiles/work/auth.json");
+    std::fs::write(&updated, auth("rotated")).unwrap();
+    std::fs::write(&payload, auth("third")).unwrap();
+    wait_for("a changed inventory refusal", || {
+        post(id, "poll")["message"]
+            .as_str()
+            .is_some_and(|s| s.contains("changed"))
+    });
+    assert!(!root.join("profiles/third").exists());
+    assert_eq!(std::fs::read_to_string(updated).unwrap(), auth("rotated"));
+    assert_eq!(std::fs::read_to_string(live).unwrap(), auth("alex"));
 }
 
 #[cfg(target_os = "linux")]

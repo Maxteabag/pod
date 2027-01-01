@@ -27,6 +27,13 @@ Otherwise it chooses an existing `hotseat` from the owner's PATH before
 the private copy so one tool manages the profiles. If that choice fails,
 Pod reports it in Accounts and keeps the choice.
 
+In Accounts, choose **Add another account** for Codex or, on Linux, Claude.
+The new sign-in uses a separate folder. Pod also saves the account you use
+now so you can switch back. If the browser signs you into the same account,
+sign out in the browser or use a private window. The name comes from the
+address. Rename it on the account’s page. Changing that label leaves the
+profile directory and login unchanged.
+
 The private copy stays idle for a service with fewer than two saved profiles.
 Opening Accounts can read quotas for services with several saved profiles.
 Choose **Turn on switching** to allow account changes on this computer.
