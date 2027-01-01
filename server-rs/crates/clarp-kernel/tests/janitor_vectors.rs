@@ -93,12 +93,21 @@ fn the_catalogue_matches_the_contract_fixture() {
             "defaults":{"coalesce_seconds":3}
         }),
     );
+    // Recordings contributes its own template and trigger independently of
+    // the three core roles recorded by the legacy Host.
+    let recording: Value =
+        serde_json::from_str(include_str!("fixtures/recording-review-template.json")).unwrap();
+    templates.as_array_mut().unwrap().push(recording);
+    triggers.as_array_mut().unwrap().push(json!({
+        "trigger_id":"recording-saved","version":1,"kind":"event",
+        "name":"After a recording is saved","defaults":{}
+    }));
     assert_eq!(json!(janitors::templates()), templates);
     assert_eq!(json!(janitors::triggers()), triggers);
     assert_eq!(json!(janitors::turn_templates()), vectors["turn_templates"]);
     assert_eq!(json!(janitors::roles()), vectors["roles"]);
-    assert_eq!(janitors::templates().len(), 6);
-    assert_eq!(janitors::triggers().len(), 8);
+    assert_eq!(janitors::templates().len(), 7);
+    assert_eq!(janitors::triggers().len(), 9);
     for (template, file) in vectors["portraits"].as_object().unwrap() {
         assert_eq!(janitors::portrait(template), file.as_str().unwrap());
     }

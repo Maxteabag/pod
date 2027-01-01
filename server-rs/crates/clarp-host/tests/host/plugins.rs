@@ -167,7 +167,7 @@ fn first_imported_sweep_sees_only_allowed_messages_and_never_rearms_old_timers()
     program(
         &model,
         r#"#!/usr/bin/env python3
-import json,sys
+import datetime,json,sys
 assert '--ignore-user-config' in sys.argv and 'read-only' in sys.argv
 data=json.load(sys.stdin)
 assert len(data["legacy"])==4
@@ -175,6 +175,8 @@ assert data["notebook"]=="Made-up note"
 assert "kept out" not in str(data)
 msg=next(x for x in data["messages"] if x["text"]=="Check the telescope")
 answer={"notebook":"One observation","schedule":[{"key":"sky","reference":msg["reference"],"at":"2040-05-12T12:00:00Z","note":"The telescope booking opens today."}],"cancel":[]}
+when=datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=3)
+answer["schedule"].append({"key":"visit","reference":msg["reference"],"at":when.isoformat(),"note":"The viewing window begins now."})
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
@@ -225,9 +227,29 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         json!({"revision":imported["revision"]}),
     );
     let scheduled = format!("{ROOT}/scheduled");
-    wait_for("new wake", || {
-        host.get(&scheduled)["scheduled_messages"][0]["key"] == "sky"
-    });
+    let mentions = |h: &Host, chat: &str| {
+        h.turns(chat)
+            .into_iter()
+            .filter(|t| {
+                t["origin"] == "automation"
+                    && t["role"] == "user"
+                    && t["text"].as_str().is_some_and(|text| {
+                        text.contains("sky-1")
+                            && text.contains("not an order")
+                            && text.contains("The viewing window begins now.")
+                    })
+            })
+            .count()
+    };
+    wait_for(
+        "quoted note admitted to its source chat and retired",
+        || {
+            let pending = host.get(&scheduled);
+            mentions(&host, &allowed) == 1
+                && pending["scheduled_messages"].as_array().unwrap().len() == 1
+        },
+    );
+    assert_eq!(mentions(&host, &other), 0);
     let listed = host.get(&scheduled);
     assert_eq!(listed["scheduled_messages"].as_array().unwrap().len(), 1);
     let url = format!("{scheduled}/sky?revision={}", listed["revision"]);
@@ -236,6 +258,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     drop(host);
     let again = place.start_with_token(OWNER);
     assert_eq!(again.get(&scheduled)["scheduled_messages"], json!([]));
+    assert_eq!(mentions(&again, &allowed), 1);
 }
 
 #[test]

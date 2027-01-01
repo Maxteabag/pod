@@ -43,7 +43,7 @@ fn fresh_host_advertises_its_default_modules_and_contract_233() {
 
     // The default seeds built-in janitors and opens search.db.
     let janitors = host.get("/janitors")["janitors"].as_array().unwrap().len();
-    assert_eq!(janitors, clarp_kernel::janitors::roles().len());
+    assert_eq!(janitors, clarp_kernel::janitors::roles().len() + 1);
     wait_for("search.db created on default Host", || {
         place
             .root
@@ -506,7 +506,7 @@ fn goals_owns_keeper_seed_even_without_the_janitors_module() {
     assert_eq!(host.ask("GET", "/janitors/clarp-goal-keeper", None).0, 404);
     assert_eq!(
         host.get("/janitors")["janitors"].as_array().unwrap().len(),
-        clarp_kernel::janitors::roles().len() - 1
+        clarp_kernel::janitors::roles().len() // Goal keeper out, Recordings in
     );
 
     host.kill();
