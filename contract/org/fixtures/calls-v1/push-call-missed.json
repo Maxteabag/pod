@@ -12,11 +12,17 @@
           "body": "Missed call from alice"
         },
         "sound": "default",
-        "thread-id": "org_alpha/room_alice_bob"
+        "thread-id": "org_alpha/room_alice_bob",
+        "mutable-content": 1
       },
+      "body_loc_key": "notify.body.call_missed",
+      "body_loc_args": [
+        "alice"
+      ],
       "kind": "org-call-missed",
       "org_id": "org_alpha",
       "origin": "https://org-alpha.example.test",
+      "device_id": "dev_bob_phone",
       "call_id": "call_third",
       "room_id": "room_alice_bob",
       "caller_name": "alice",

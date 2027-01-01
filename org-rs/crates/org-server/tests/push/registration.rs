@@ -47,6 +47,25 @@ async fn an_app_says_how_its_phone_is_reached_and_takes_it_back() {
     assert_eq!(reached(&org), json!({}));
 }
 
+/// It goes back to the app as it was said, for the app looks it up among those that it knows.
+#[tokio::test]
+async fn the_address_of_the_organization_may_have_its_port() {
+    let (org, _, bob) = one().await;
+    for origin in [
+        "https://org-alpha.example.test:443",
+        "HTTPS://Org-Alpha.example.test/",
+        "http://127.0.0.1:80",
+        "http://127.0.0.1:8080",
+        "https://[2001:DB8::1]:443",
+    ] {
+        let mut body = registration("bob");
+        body["origin"] = json!(origin);
+        register(&org, &bob, body).await.is(200);
+        let kept = org.look("SELECT json_array(origin) FROM push_devices");
+        assert_eq!(kept, json!([origin]));
+    }
+}
+
 #[tokio::test]
 async fn what_is_no_way_to_a_phone_is_refused() {
     let (org, _, bob) = one().await;
@@ -66,6 +85,8 @@ async fn what_is_no_way_to_a_phone_is_refused() {
         ("origin", json!("org-alpha.example.test")),
         ("origin", json!("file:///etc")),
         ("origin", json!("https://org-alpha.example.test/a?b=c")),
+        ("origin", json!("https://org-alpha.example.test:443/a")),
+        ("origin", json!("https://bob@org-alpha.example.test:443")),
         ("origin", json!(format!("https://{long}.example.test"))),
     ] {
         let mut body = registration("bob");

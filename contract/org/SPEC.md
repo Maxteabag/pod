@@ -466,8 +466,10 @@ A server whose operator has set up a way to phones names `org_push` on its peer 
 
 - `PUT /v1/me/push` `{"platform":"ios","environment":"production|sandbox","alert_grant","voip_grant","features":["org_call/1"],"origin":"https://...","previews":false}` registers the device of the session, and `DELETE /v1/me/push` forgets it. The grants are what the push relay gave the phone for this organization. An organization that sends to Apple itself takes `alert_token` and `voip_token` instead. `origin` is the address at which the app knows the organization and comes back in every push. `400 invalid_push`.
 - A registration ends with its device, and with the membership.
-- A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
+- A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `device_id`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
 - The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
+- Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name.
+- `device_id` is the device whose session registered the phone. An app that has signed in anew since then shows none that is for another device.
 - Only direct messages are told to phones, and not what is said in other rooms.
 
 ### What administrators see
@@ -539,9 +541,9 @@ A server with calls names `calls` on its peer card, and `call_transcripts` too w
 
 - `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `started_by_agent`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `revision`.
 - `ring` says whether the one who reads it is being rung. It is `false` for the caller, and for a callee whose `calls` is `silent` in this conversation.
+- `started_by_agent` is the agent of the caller that asked their app to call, and `null` where they did it themselves. An app shows it to both.
 - `people` holds the caller and then the callee: `user_id`, `display_name`, `connected`, `joined_at`, `left_at`, `consent`, `consent_source`, `sign_shown`.
 - `transcription` says beforehand whether this call can become text: `available`, the `reason` why not (`not_configured`, `turned_off`, `engine_not_allowed`), and the `locality` of the engine (`local`, `hosted`).
-- `started_by_agent` is the agent of the caller that asked their app to call, and `null` where they did it themselves. An app shows it to both.
 - `revision` goes up with every change. What has a lower one than the client has seen is old.
 
 | `state` | What it means | What comes next |
@@ -560,9 +562,9 @@ These limits hold without a client. A server that was stopped meanwhile finds th
 Only a person does these, in an app that may read the direct message. A Host or an agent gets `403 person_required`.
 
 - `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
+  - An agent rings somebody through an app of its owner that is open: its Host asks the app, which begins the call as if its owner had tapped, with `"started_by_agent":"agent-alice"`. So its owner is in the call from the start. `400 invalid_agent_name`.
   - If the other person was calling at that moment, this answers their call: `200` with `"crossed":true`.
   - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after thirty calls to one person within a minute, which nobody makes by hand.
-  - An agent rings somebody through an app of its owner that is open: its Host asks the app, which begins the call as if its owner had tapped, with `"started_by_agent":"agent-alice"`. So its owner is in the call from the start. `400 invalid_agent_name`.
 - `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
 - `POST /v1/calls/:id/decline`, `/cancel` and `/end` -> `{"call"}`. All three mean "I do not want this call, or not any more". What becomes of it depends on who says so and when: `cancelled` by the caller and `declined` by the callee while it rings, `ended` afterwards. A call that is over answers `200` as it is.
 - `POST /v1/calls/:id/join` -> `{"call","join"}`: another way in for the device that is in the call, to come back after it was cut off.
@@ -600,7 +602,7 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 `{"kind":"org-call","org_id","origin","call_id","room_id","caller_name","media","expires_at"}`
 
 - It expires with the ring, and at most 44 seconds after it is sent, because a relay takes no call for longer than 45 seconds by its own clock. `expires_at` in it can therefore be up to a second before that of the call. The app then reads the call, and stops ringing if it is over.
-- Any other device gets an ordinary alert of the kind `org-call-alert` with the same fields, and so does one whose VoIP push cannot be delivered while it still rings.
+- Any other device gets an ordinary [alert](#notifications) of the kind `org-call-alert` with the same fields and `device_id`, and so does one whose VoIP push cannot be delivered while it still rings.
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
 - `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.
 
