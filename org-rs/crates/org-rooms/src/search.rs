@@ -1,5 +1,5 @@
-//! Finds what was said in the direct messages of the caller. The word that is looked for is not
-//! written down anywhere.
+//! Finds what was said in the direct messages of the caller. What they look for is not written down
+//! anywhere.
 use crate::dms;
 use crate::messages::{among, last_number, RoomMessage};
 use axum::extract::{Query, State};
@@ -7,6 +7,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::paging::Page;
+use org_core::search::Sought;
 use org_core::{rooms, ApiError, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,7 +40,7 @@ async fn search(
     session: Session,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let q = query.q.trim().to_lowercase();
+    let sought = Sought::new(&query.q);
     let mut before = query.before;
     let mut page = Page::new(query.limit.clamp(1, 200));
     while !page.has_more && before.is_none_or(|before| before > 0) {
@@ -55,7 +56,7 @@ async fn search(
                     own.map(|(id, access)| (id, access.since)).collect()
                 }
             };
-            if q.is_empty() {
+            if sought.is_empty() {
                 return Err(ApiError::bad_request("empty_query", "q is required"));
             }
             let end = last_number(conn)? + 1;
@@ -68,7 +69,7 @@ async fn search(
             Ok((part.rows, from))
         })?;
         before = Some(from);
-        let matching = |message: &RoomMessage| message.body.to_lowercase().contains(&q);
+        let matching = |message: &RoomMessage| sought.is_in(&message.body);
         for message in part.into_iter().filter(matching) {
             if !page.take(message)? {
                 break;

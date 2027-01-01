@@ -8,6 +8,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::paging;
 use org_core::people::{self, Profile};
+use org_core::search::Sought;
 use org_core::{hosts, record_audit, settings, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
@@ -194,7 +195,7 @@ async fn list(
     let limit = query.limit.unwrap_or(PAGE).clamp(1, PAGE);
     let after = query.after.as_deref();
     let after = after.map(|mark| paging::place(mark, "after")).transpose()?;
-    let q = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
+    let sought = Sought::new(query.q.as_deref().unwrap_or_default());
     let mut members = session.read(&state.db, |conn, principal| {
         if principal.is_external_guest() {
             return Err(ApiError::forbidden(
@@ -202,7 +203,7 @@ async fn list(
                 "external guests cannot list the members",
             ));
         }
-        people::page(conn, q, after.as_ref(), limit + 1)
+        people::page(conn, &sought, after.as_ref(), limit + 1)
     })?;
     let more = members.len() > limit;
     members.truncate(limit);

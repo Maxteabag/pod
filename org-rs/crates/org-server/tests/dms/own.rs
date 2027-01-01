@@ -129,6 +129,10 @@ async fn what_was_said_is_found_by_the_two_and_only_among_their_own() {
     assert_eq!(found, "TEA with carol");
     let (found, _) = search(carol, "q=tea").await;
     assert_eq!(found, "TEA with carol");
+    let (found, _) = search(alice, "q=5%20tea").await;
+    assert_eq!(found, "Tea number 5");
+    let (found, _) = search(alice, "q=tea%20coffee").await;
+    assert_eq!(found, "");
     let (found, _) = search(bob, "q=carol").await;
     assert_eq!(found, "");
     org.read("/v1/dms/search?q=%20", alice)

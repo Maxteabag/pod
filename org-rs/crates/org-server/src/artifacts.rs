@@ -14,6 +14,7 @@ use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED};
 use org_core::paging::{self, Page};
 use org_core::rooms::room_access;
+use org_core::search::Sought;
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use org_merge::Version;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -557,7 +558,7 @@ struct ListQuery {
 /// What somebody wants to have in a list.
 struct Wanted {
     scope: Option<String>,
-    q: Option<String>,
+    sought: Sought,
     kind: Option<String>,
     is_lean: bool,
 }
@@ -581,7 +582,8 @@ impl Wanted {
             room_access(conn, who, room)?;
         }
         // What may be large is only read where it is of use.
-        let content = if self.q.is_some() { "a.content" } else { "''" };
+        let is_search = !self.sought.is_empty();
+        let content = if is_search { "a.content" } else { "''" };
         let payload = if self.is_lean {
             "NULL"
         } else {
@@ -611,9 +613,9 @@ impl Wanted {
             if access == Access::None {
                 continue;
             }
-            if let Some(q) = &self.q {
+            if is_search {
                 let text = [&*version.title, &version.summary, &version.content].join("\n");
-                if !text.to_lowercase().contains(q) {
+                if !self.sought.is_in(&text) {
                     continue;
                 }
             }
@@ -639,7 +641,7 @@ async fn list_artifacts(
     };
     let wanted = Wanted {
         scope: given(query.scope),
-        q: given(query.q).map(|q| q.to_lowercase()),
+        sought: Sought::new(&query.q.unwrap_or_default()),
         kind: given(query.kind),
         is_lean: is_lean(query.payload.as_deref())?,
     };

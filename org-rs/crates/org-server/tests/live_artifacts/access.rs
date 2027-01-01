@@ -53,6 +53,29 @@ async fn scopes_and_grants_say_who_reads_and_who_writes() {
     }
 }
 
+/// Whoever looks for something knows some of its words, and not where each of them is.
+#[tokio::test]
+async fn an_artifact_is_found_by_its_words_wherever_they_are() {
+    let org = Org::memory();
+    let alice = org.member("alice");
+    let words = json!({"title":"Prices of spring","summary":"For the shop",
+        "content":"Marigold seeds\ncost nine."});
+    let prices = org.publish(&alice, words).await;
+    for (q, is_found) in [
+        ("marigold", true),
+        ("MARIGOLD%20prices", true),
+        ("shop%20%20seed%0Aspring", true),
+        ("marigold%20tulip", false),
+        ("nine%20cost%20of%20tulips", false),
+    ] {
+        let found = org.get(&format!("{ARTIFACTS}?q={q}"), &alice).await;
+        let found = found["artifacts"].as_array().unwrap();
+        let ids: Vec<_> = found.iter().map(|one| &one["id"]).collect();
+        let expected = is_found.then_some(&prices["artifact_id"]);
+        assert_eq!(ids, Vec::from_iter(expected), "{q}");
+    }
+}
+
 #[tokio::test]
 async fn nothing_is_open_without_a_session_or_an_artifact() {
     let org = Org::memory();
