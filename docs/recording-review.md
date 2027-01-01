@@ -107,7 +107,15 @@ The activity note counts requests waiting for verification. After an hour,
 try the chosen service once more before turning each deferred request into
 an ordinary question about the unverified reading. Keep retrying the
 transcript while the service is unavailable. A successful recheck leaves
-open questions answerable under their original IDs. When the source may be another
+open questions under their original IDs. A corrected handoff revises the
+same question. Only an answer to the new revision authorizes it, including
+when the owner answered while the comparison was running. A delayed
+automatic delivery waits for verification. A request missing from the
+better hearing is withdrawn. The reader sees earlier refusals and the
+owner’s answers. Any unmatched request alongside an open or refused
+question requires a decision.
+
+When the source may be another
 speaker, the question says so. Approving the handoff never authorizes an
 outside message, purchase or deletion.
 

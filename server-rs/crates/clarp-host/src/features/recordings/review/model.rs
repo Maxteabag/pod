@@ -153,10 +153,6 @@ pub(super) async fn plan(
             .is_some_and(|b| job.engine.as_ref() == Some(&b.engine));
     let mut requests = Vec::new();
     for proposed in answer.requests {
-        let target = agents
-            .iter()
-            .find(|a| a.agent_id == proposed.agent_id)
-            .ok_or("unknown_recipient")?;
         if proposed.text.trim().is_empty() {
             return Err("empty_request");
         }
@@ -179,10 +175,23 @@ pub(super) async fn plan(
             Some(
                 job.requests
                     .iter()
-                    .find(|r| r.id == previous_id && r.status == Delivery::Verify)
+                    .find(|r| r.id == previous_id)
                     .ok_or("unknown_previous_id")?,
             )
         };
+        // A destination can be temporarily unavailable under Lockdown.
+        // Its existing ID still names the same request. Delivery rechecks eligibility.
+        let target = agents
+            .iter()
+            .copied()
+            .find(|a| a.agent_id == proposed.agent_id)
+            .or_else(|| {
+                previous
+                    .filter(|r| r.agent_id == proposed.agent_id)
+                    .and_then(|r| directory.by_id(&r.agent_id))
+                    .map(|m| &m.record)
+            })
+            .ok_or("unknown_recipient")?;
         let requires_approval =
             proposed.requires_approval || previous.is_some_and(|r| r.requires_approval);
         let automatic = matches!(settings.handoff, Handoff::SendClear)
@@ -195,6 +204,8 @@ pub(super) async fn plan(
                 || format!("review-{}", crate::ids::hex(16)),
                 |r| r.id.clone(),
             ),
+            card_change: CardChange::None,
+            owner_answer: None,
             corrects: None,
             agent_id: target.agent_id.clone(),
             session: target.session.clone(),
@@ -220,12 +231,13 @@ pub(super) async fn plan(
         });
     }
     if comparing {
-        backup::reconcile(job, &mut requests, answer.settled)?;
         if same_engine {
             for request in &mut requests {
                 request.status = Delivery::Ask;
             }
         }
+        backup::reconcile(job, &mut requests, answer.settled)?;
+        job.announced = false;
     }
     if let Some(b) = job.backup.as_mut() {
         if comparing {

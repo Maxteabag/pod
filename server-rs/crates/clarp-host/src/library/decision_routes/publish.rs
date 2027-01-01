@@ -40,7 +40,11 @@ pub(crate) async fn publish_request(
     member: &Member,
     request: Want,
 ) -> Result<Value, ApiError> {
-    let asked = ask_agent(member, request).await?.artifact;
+    let done = ask_agent(member, request).await?;
+    if !done.changed {
+        return Ok(done.artifact);
+    }
+    let asked = done.artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()
         && asked["decision"]["status"] == "pending"
         && let Err(why) = app

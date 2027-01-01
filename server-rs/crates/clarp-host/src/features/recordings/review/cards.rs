@@ -1,7 +1,7 @@
 //! A recording refers to ordinary Decision artifacts by stable request and round.
 //! The artifact is authoritative across lost acknowledgements and Host restarts.
 use super::*;
-use crate::library::{DecisionRequest, asked_of};
+use crate::library::{DecisionRequest, Want, ask_of, asked_of, publish_request};
 use clarp_kernel::artifacts::{Artifact, decisions::Decision};
 
 fn ours(card: &Artifact) -> bool {
@@ -56,8 +56,11 @@ async fn ask(
     recording: &str,
     default_question: &str,
 ) -> Answer<String> {
-    if let Some(card) = lookup(member, row) {
-        return Ok(card.decision_id);
+    let existing = lookup(member, row);
+    if let Some(card) = &existing
+        && row.card_change != CardChange::Revise
+    {
+        return Ok(card.decision_id.clone());
     }
     let name = app
         .member(&row.session)
@@ -102,9 +105,29 @@ async fn ask(
         guard: None,
         host_managed_answer: true,
     };
-    let result = asked_of(app, member, request)
+    let result = if let Some(card) = existing {
+        if !matches!(card.status.as_str(), "pending" | "answered")
+            || card.answer["option_id"] == "skip"
+        {
+            // A refusal is still a refusal, even if it arrived during the read.
+            return Ok(card.decision_id);
+        }
+        let mut updated = ask_of(request.fields);
+        updated.host_managed_answer = true;
+        publish_request(
+            app,
+            member,
+            Want::ReviseQuestion {
+                decision_id: card.decision_id,
+                expected_revision: card.revision,
+                ask: Box::new(updated),
+            },
+        )
         .await
-        .map_err(|why| bad(why.message()))?;
+    } else {
+        asked_of(app, member, request).await
+    }
+    .map_err(|why| bad(why.message()))?;
     result["decision"]["decision_id"]
         .as_str()
         .map(str::to_owned)
@@ -123,6 +146,11 @@ async fn answer(
     row: &mut Request,
     d: &Decision,
 ) -> Result<(), &'static str> {
+    row.owner_answer = Some(if d.answer.is_null() {
+        json!({"action":d.resolved_choice})
+    } else {
+        d.answer.clone()
+    });
     if d.status != "answered" || d.resolved_by != "user" {
         row.status = Delivery::Dismissed;
         return Ok(());
@@ -203,6 +231,15 @@ pub(in crate::features::recordings) async fn withdraw_orphans(app: &App) {
     }
 }
 
+async fn withdraw(app: &App, member: &crate::fleet::Member, id: &str) -> Answer<()> {
+    let mut body = serde_json::Map::new();
+    body.insert("session".into(), json!(member.record.session));
+    crate::library::decide(app, &format!("{id}/withdraw"), None, None, &body)
+        .await
+        .map(|_| ())
+        .map_err(|why| bad(why.message()))
+}
+
 pub(super) async fn advance(
     app: &App,
     mut job: Review,
@@ -228,12 +265,25 @@ pub(super) async fn advance(
         }
         _ => "Who should handle this request?",
     };
+    let awaiting_primary = job.awaiting_primary();
     for row in &mut job.requests {
         if row.status != Delivery::Ask {
             continue;
         }
+        if row.card_change == CardChange::Withdraw {
+            if let Some(card) = lookup(&member, row)
+                && card.status == "pending"
+            {
+                withdraw(app, &member, &card.decision_id).await?;
+            }
+            row.card_change = CardChange::None;
+            row.status = Delivery::Dismissed;
+            changed_state = true;
+            break;
+        }
         let Some(id) = row.decision_id.as_ref() else {
             row.decision_id = Some(ask(app, &member, row, title, &job.id, question).await?);
+            row.card_change = CardChange::None;
             changed_state = true;
             break;
         };
@@ -243,7 +293,21 @@ pub(super) async fn advance(
             changed_state = true;
             break;
         };
-        if let Some(due) = row.deliver_after {
+        if row.card_change == CardChange::Revise {
+            ask(
+                app,
+                &member,
+                row,
+                title,
+                &job.id,
+                "The transcript changed. Who should handle the corrected request?",
+            )
+            .await?;
+            row.card_change = CardChange::None;
+            changed_state = true;
+            break;
+        }
+        if !awaiting_primary && let Some(due) = row.deliver_after {
             let withdrawn = card.status == "cancelled" && card.resolved_choice == "withdrawn";
             if card.status == "pending" || withdrawn {
                 if !withdrawn && due > now {
@@ -252,16 +316,9 @@ pub(super) async fn advance(
                 }
                 // Claim the pending card before retrying. If the owner has
                 // already answered, resolve the answer on the next pass.
-                if !withdrawn {
-                    let mut body = serde_json::Map::new();
-                    body.insert("session".into(), json!(member.record.session));
-                    if crate::library::decide(app, &format!("{id}/withdraw"), None, None, &body)
-                        .await
-                        .is_err()
-                    {
-                        delay = Some(now + 1000);
-                        continue;
-                    }
+                if !withdrawn && withdraw(app, &member, id).await.is_err() {
+                    delay = Some(now + 1000);
+                    continue;
                 }
                 row.deliver_after = None;
                 row.decision_id = None;

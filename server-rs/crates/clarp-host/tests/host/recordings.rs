@@ -3013,7 +3013,27 @@ exit 1
 
 #[test]
 fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_restart() {
-    let place = Place::new("review-expired");
+    check_question_after_recovery("same");
+}
+
+#[test]
+fn recording_review_revises_in_place_and_rejects_stale_consent() {
+    check_question_after_recovery("changed");
+    check_question_after_recovery("during");
+}
+
+#[test]
+fn recording_review_refusal_prevents_automatic_rephrased_work() {
+    check_question_after_recovery("refused");
+}
+
+#[test]
+fn recording_review_blocked_retry_cannot_outrun_the_chosen_service() {
+    check_question_after_recovery("delayed");
+}
+
+fn check_question_after_recovery(case: &str) {
+    let place = Place::new(&format!("review-expired-{case}"));
     let host = place.start_with_token(OWNER);
     let path = save_for_review(&host, "unconfirmed", true);
     let target = host.new_agent("Moss");
@@ -3026,7 +3046,7 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
         .unwrap();
     let id = path.split('/').nth(2).unwrap();
     let text = "Send the itinerary.";
-    let job = json!({
+    let mut job = json!({
         "id":id,"status":"waiting_primary","attempts":4,"raw":text,"speakers":"speakers not told apart",
         "mended":text,"announced":true,"verification_deadline_ms":1,
         "backup":{"phase":"waiting","chosen":"elevenlabs:scribe_v3","engine":"local","raw":text,
@@ -3035,6 +3055,18 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
              "session":target,"text":text,"excerpt":text,"status":"verify","confirmed":false,
              "requires_approval":true,"owner_certain":false}]
     });
+    if case == "delayed" {
+        job["announced"] = json!(false);
+        job["retry_at_ms"] = json!(4_000_000_000_000i64);
+        let row = &mut job["requests"][0];
+        row["status"] = json!("ask");
+        row["conversation_id"] =
+            host.get(&format!("/log?session={target}"))["conversation_id"].clone();
+        row["requires_approval"] = json!(false);
+        row["owner_certain"] = json!(true);
+        row["delivery_issue"] = json!("Lockdown");
+        row["deliver_after"] = json!(1);
+    }
     assert_eq!(
         host.ask(
             "PATCH",
@@ -3045,25 +3077,53 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
         200
     );
     let model = place.root.join("comparison");
+    std::fs::write(place.root.join("scenario"), case).unwrap();
     program(
         &model,
         r#"#!/usr/bin/env python3
 import json,sys
 clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
 row,=clip["earlier"]["requests"]
-assert row["status"]=="ask"
-answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
+from pathlib import Path
+import time
+root=Path(__file__).parent
+case=(root/"scenario").read_text()
+if case=="during":
+    (root/"started").touch()
+    for i in range(500):
+        if (root/"resume").exists(): break
+        time.sleep(.02)
+refused=case=="refused"
+assert row["status"]==("dismissed" if refused else "ask")
+if refused: assert row["owner_answer"]["option_id"]=="skip"
+updated=dict(previous_id="" if refused else row["id"],agent_id=row["agent_id"],text=clip["raw"],excerpt=clip["raw"],
+             clear=True,owner_certain=case!="same",requires_approval=case=="same")
+answer=dict(mended=clip["raw"],requests=[updated],settled=[dict(id=row["id"],correction="")] if refused else [])
+if case=="delayed":
+    assert row["delivery_issue"]=="Lockdown"
+    answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
     );
-    let (url, calls) = scripted_speech(
-        vec![
-            ("503 Service Unavailable", "{}"),
-            ("200 OK", r#"{"text":"Send the itinerary tomorrow."}"#),
-        ],
-        Duration::ZERO,
-    );
+    let (url, calls) = if case == "delayed" {
+        scribe_stand_in(r#"{"text":"Only the wind."}"#)
+    } else {
+        scripted_speech(
+            vec![
+                ("503 Service Unavailable", "{}"),
+                (
+                    "200 OK",
+                    if case == "same" {
+                        r#"{"text":"Send the itinerary."}"#
+                    } else {
+                        r#"{"text":"Send the itinerary tomorrow."}"#
+                    },
+                ),
+            ],
+            Duration::ZERO,
+        )
+    };
     host.kill();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
     db.execute(
@@ -3086,6 +3146,22 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         .unwrap()
         .to_owned();
     let cards = format!("/artifacts?session={who}&type=question&full=1");
+    if case == "delayed" {
+        wait_for("delivery blocked while the waiting card is present", || {
+            host.get(&cards).to_string().contains("Lockdown")
+        });
+        host.post(&format!("{path}/retry"), json!({}));
+        wait_for(
+            "the better hearing withdraws the unsupported handoff",
+            || {
+                host.get(&path)["backup"]["phase"] == "checked"
+                    && host.get(&cards)["artifacts"][0]["decision"]["status"] == "cancelled"
+            },
+        );
+        assert_eq!(calls.lock().unwrap().len(), 1);
+        assert!(host.conversation(&target).is_empty());
+        return;
+    }
     wait_for("question about the overdue hearing", || {
         host.get(&cards).to_string().contains("couldn’t verify")
     });
@@ -3111,27 +3187,76 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         "try before asking after a sleep"
     );
     assert!(host.get(&path)["retry_at_ms"].is_number());
+    let card = question["decision_id"].as_str().unwrap();
+    let resolve = |rev: i64, option: &str| {
+        host.ask(
+            "POST",
+            &format!("/decisions/{card}/resolve"),
+            Some(&json!({"expected_revision":rev,"answer":{"option_id":option}})),
+        )
+        .0
+    };
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    let current = || {
+        let body: String = db
+            .query_row("SELECT body FROM recording_reviews WHERE id=?", [id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        serde_json::from_str::<Value>(&body).unwrap()["requests"][0].clone()
+    };
+    if case == "refused" {
+        assert_eq!(resolve(1, "skip"), 200);
+        wait_for("refused request recorded", || {
+            current()["status"] == "dismissed"
+        });
+    }
     host.post(&format!("{path}/retry"), json!({}));
-    wait_for("chosen service returns while the question is open", || {
+    if case == "during" {
+        wait_for("comparison in flight", || {
+            place.root.join("started").exists()
+        });
+        assert_eq!(resolve(1, "send"), 200);
+        std::fs::write(place.root.join("resume"), "").unwrap();
+    }
+    wait_for("chosen service returns with an existing request", || {
         host.get(&path)["backup"]["phase"] == "checked"
     });
-    assert_eq!(host.get(&path)["raw"], "Send the itinerary tomorrow.");
     assert_eq!(calls.lock().unwrap().len(), 2);
-    let card = question["decision_id"].as_str().unwrap();
-    host.post(
-        &format!("/decisions/{card}/resolve"),
-        json!({"expected_revision":1,"answer":{"option_id":"skip"}}),
-    );
-    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
-    wait_for("original card still answers the same request", || {
-        db.query_row(
-            "SELECT json_extract(body,'$.requests[0].status') FROM recording_reviews WHERE id=?",
-            [id],
-            |r| r.get::<_, String>(0),
-        )
-        .unwrap()
-            == "dismissed"
-    });
+    if case == "refused" {
+        wait_for("new work alongside a refusal needs the owner", || {
+            current()["decision_id"].is_string()
+        });
+        assert_eq!(current()["status"], "ask");
+        assert_ne!(current()["decision_id"], card);
+    } else {
+        let revised = || host.get(&cards)["artifacts"][0]["decision"].clone();
+        if case != "same" {
+            wait_for("revised card under the same ID", || {
+                revised()["context"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("tomorrow"))
+            });
+            assert_ne!(resolve(1, "send"), 200);
+        }
+        let seen = revised();
+        assert_eq!(seen["decision_id"], card);
+        assert_eq!(seen["status"], "pending");
+        assert_eq!(current()["id"], "review-synthetic");
+        let revision = seen["revision"].as_i64().unwrap();
+        assert_eq!(
+            revision,
+            match case {
+                "same" => 1,
+                "during" => 3,
+                _ => 2,
+            }
+        );
+        assert_eq!(resolve(revision, "skip"), 200);
+        wait_for("owner’s answer applies to only this version", || {
+            current()["status"] == "dismissed"
+        });
+    }
     assert!(host.conversation(&target).is_empty());
 }
 

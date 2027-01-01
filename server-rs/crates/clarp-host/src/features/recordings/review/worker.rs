@@ -410,9 +410,11 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
     };
     let (source, key) = (id.to_owned(), row.id.clone());
     store::access(app, move |app, db| {
-        if let Some(mut job) = load(db, &source)?
-            && let Some(request) = job.requests.iter_mut().find(|r| r.id == key)
-        {
+        if let Some(mut job) = load(db, &source)? {
+            let waiting = job.awaiting_primary();
+            let Some(request) = job.requests.iter_mut().find(|r| r.id == key) else {
+                return Ok(());
+            };
             match refusal {
                 None => {
                     request.status = Delivery::Sent;
@@ -420,6 +422,10 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
                     request.delivery_issue = None;
                     request.deliver_after = None;
                 }
+                Some((_, Some(when))) if waiting => request.reopen(
+                    format!("Delivery to {name} is on hold. I’ll check the recording with your chosen service before retrying."),
+                    Some(when),
+                ),
                 Some((reason, when)) => request.reopen(reason, when),
             }
             job.announced = false;

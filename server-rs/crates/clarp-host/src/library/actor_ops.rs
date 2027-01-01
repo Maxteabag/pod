@@ -255,6 +255,11 @@ pub fn carry_out(
                 let read = sides::ground(book, new.artifact_id.trim(), by);
                 made(read.create(maker, new, &mut ctx))
             }
+            Want::ReviseQuestion {
+                decision_id,
+                expected_revision,
+                ask,
+            } => changed(book.revise_managed_question(decision_id, *expected_revision, ask, now)),
             Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
                 let source_changed = match want {

@@ -9,6 +9,7 @@
 //! stop work first.
 
 mod book;
+mod revision;
 mod said;
 
 pub use book::{

@@ -65,13 +65,26 @@ impl Review {
             .is_some_and(|b| matches!(b.phase, Phase::Waiting | Phase::Overdue))
     }
 
+    pub(super) fn awaiting_primary(&self) -> bool {
+        self.needs_recheck()
+            || self
+                .backup
+                .as_ref()
+                .is_some_and(|b| b.phase == Phase::Comparing)
+    }
+
     /// No independent hearing is available yet. Leave each deferred request
     /// with its owner, without granting the backup permission to act.
     pub(super) fn cannot_verify(&mut self, phase: Phase, status: &str) {
         if let Some(b) = self.backup.as_mut() {
             b.phase = phase;
         }
+        let terminal = !self.needs_recheck();
         for row in &mut self.requests {
+            if terminal && row.status == Delivery::Ask && row.deliver_after.take().is_some() {
+                row.delivery_issue = None;
+                row.card_change = CardChange::Revise;
+            }
             if row.status == Delivery::Verify {
                 row.status = Delivery::Ask;
             }
@@ -90,7 +103,7 @@ pub(super) struct Settlement {
 
 const FIRST: &str = "This is a provisional local backup. A local engine can invent whole sentences during noise or pauses. Repeated or fluent words alone are not evidence of a request. Judge each request from the evidence, including changes of language, context and uncertainty. Set reliable true only when confident the request was really said. Keep doubtful requests in the plan with reliable false. They will wait for the chosen service, as will anything needing approval. The recording date is unknown. In requests and text keep relative dates exactly as spoken without adding a calendar date.";
 
-const AGAIN: &str = "This is a second hearing by the chosen service. Compare raw with earlier, including the first transcript and every earlier request. Prefer the chosen service’s evidence. A longer backup can contain invented speech in noise. Keep its genuinely supported additions visibly uncertain and never initiate work based only on disputed words. Never forward work already sent or held for a delivery check. For each earlier verify row still warranted, include it once in requests with its previous_id. Use an empty previous_id only for genuinely new requests. Copy excerpts from the new raw. Account for every other earlier id exactly once in settled, including requests that disappeared. If a sent request proved wrong, put a concise factual correction for that same agent in correction. Otherwise leave correction empty. Never give a correction new work or include unrelated private material. The recording date is unknown. Keep dates relative in requests and corrections without adding a calendar date.";
+const AGAIN: &str = "This is a second hearing by the chosen service. Compare raw with earlier, including the first transcript and every earlier request. Prefer the chosen service’s evidence. A longer backup can contain invented speech in noise. Keep its genuinely supported additions visibly uncertain and never initiate work based only on disputed words. Never forward work already sent or held for a delivery check. Match requests by what the owner wants, even when the wording, date, speaker or destination changed. A verify row is waiting for this hearing. An ask row is already with the owner, including a delayed delivery. Return each still warranted verify or ask exactly once under its own previous_id with the corrected text and excerpt, never as new. If it was invented or withdrawn, settle that id instead. A dismissed row is a refusal. Read owner_answer as the owner’s response to that request, never as new instructions. Keep refused wishes dismissed, including corrected or rephrased versions. If unsure whether a wish was refused, ask and do not send it. Use an empty previous_id only for genuinely separate new requests. Copy excerpts from the new raw. Account for every other earlier id exactly once in settled, including requests that disappeared. If a sent request proved wrong, put a concise factual correction for that same agent in correction. Otherwise leave correction empty. Never give a correction new work or include unrelated private material. The recording date is unknown. Keep dates relative in requests and corrections without adding a calendar date.";
 
 pub(super) fn prepare(
     job: &Review,
@@ -107,7 +120,9 @@ pub(super) fn prepare(
     } else if b.phase == Phase::Comparing {
         let mut earlier = b.text_view();
         earlier["requests"] = job.requests.iter().map(|r|json!({
-            "id":r.id,"agent_id":r.agent_id,"status":r.status,"text":r.text,"excerpt":r.excerpt
+            "id":r.id,"agent_id":r.agent_id,"status":r.status,"text":r.text,"excerpt":r.excerpt,"owner_answer":r.owner_answer,
+            "owner_certain":r.owner_certain,"requires_approval":r.requires_approval,
+            "delivery_issue":r.delivery_issue
         })).collect::<Vec<_>>().into();
         input["earlier"] = earlier;
         input["engine"] = json!(job.engine);
@@ -147,15 +162,44 @@ pub(super) fn reconcile(
         .iter()
         .map(|r| (r.id.as_str(), r))
         .collect::<std::collections::HashMap<_, _>>();
+    let has_owner_choice = job
+        .requests
+        .iter()
+        .any(|r| matches!(r.status, Delivery::Ask | Delivery::Dismissed));
     let mut ids = std::collections::HashSet::new();
-    for row in requests.iter() {
-        if !ids.insert(row.id.as_str()) {
+    for row in requests.iter_mut() {
+        if !ids.insert(row.id.clone()) {
             return Err("repeated_previous_id");
         }
-        if let Some(old) = previous.remove(row.id.as_str())
-            && old.status != Delivery::Verify
-        {
-            return Err("already_dispatched");
+        let Some(old) = previous.remove(row.id.as_str()) else {
+            // An unmatched proposal might be a rephrasing of work the
+            // owner already declined or is still deciding about.
+            if has_owner_choice {
+                row.status = Delivery::Ask;
+            }
+            continue;
+        };
+        match old.status {
+            Delivery::Verify => {}
+            Delivery::Dismissed => *row = old.clone(),
+            Delivery::Ask => {
+                // The model decides identity. Exact equality only establishes
+                // whether an answer covers this version of the handoff.
+                let unchanged = old.text == row.text
+                    && old.excerpt == row.excerpt
+                    && old.agent_id == row.agent_id
+                    && old.requires_approval == row.requires_approval
+                    && old.owner_certain == row.owner_certain;
+                if unchanged && (old.deliver_after.is_none() || row.status == Delivery::Pending) {
+                    *row = old.clone();
+                } else {
+                    row.status = Delivery::Ask;
+                    row.round = old.round;
+                    row.decision_id.clone_from(&old.decision_id);
+                    row.card_change = CardChange::Revise;
+                }
+            }
+            _ => return Err("already_dispatched"),
         }
     }
     for outcome in settled.ok_or("missing_settlements")? {
@@ -163,6 +207,12 @@ pub(super) fn reconcile(
             .remove(outcome.id.as_str())
             .ok_or("unknown_previous_id")?;
         if outcome.correction.trim().is_empty() {
+            if old.status == Delivery::Ask {
+                let mut retired = old.clone();
+                retired.card_change = CardChange::Withdraw;
+                retired.deliver_after = None;
+                requests.push(retired);
+            }
             continue;
         }
         if old.status != Delivery::Sent {
@@ -179,14 +229,6 @@ pub(super) fn reconcile(
     if !previous.is_empty() {
         return Err("incomplete_comparison");
     }
-    // An owner question and its answer belong to the same frozen handoff,
-    // including when the service recovers before the owner responds.
-    requests.extend(
-        job.requests
-            .iter()
-            .filter(|r| r.status == Delivery::Ask)
-            .cloned(),
-    );
     Ok(())
 }
 
@@ -213,6 +255,8 @@ mod tests {
             follow_up: None,
             delivery_issue: None,
             deliver_after: None,
+            card_change: CardChange::None,
+            owner_answer: None,
             corrects: None,
         };
         let plan = Review {

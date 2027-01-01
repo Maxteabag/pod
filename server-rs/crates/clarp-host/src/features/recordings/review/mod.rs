@@ -156,8 +156,22 @@ enum Delivery {
     Held,
 }
 
+/// Side effects of the frozen comparison are replayed after SQLite commits.
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum CardChange {
+    #[default]
+    None,
+    Revise,
+    Withdraw,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Request {
+    #[serde(default)]
+    card_change: CardChange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner_answer: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     corrects: Option<String>,
     id: String,
@@ -241,7 +255,9 @@ fn load(db: &Connection, id: &str) -> Answer<Option<Review>> {
 fn save(db: &Connection, job: &Review) -> Answer<()> {
     let due = if job.waiting_notice
         || job.requests.iter().any(|r| {
-            r.status == Delivery::Pending || (r.status == Delivery::Ask && r.decision_id.is_none())
+            r.status == Delivery::Pending
+                || (r.status == Delivery::Ask
+                    && (r.decision_id.is_none() || r.card_change != CardChange::None))
         })
         || (job.mended.is_some() && !job.announced)
     {
@@ -259,7 +275,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         .chain(
             job.requests
                 .iter()
-                .filter(|r| r.status == Delivery::Ask)
+                .filter(|r| r.status == Delivery::Ask && !job.awaiting_primary())
                 .filter_map(|r| r.deliver_after),
         )
         .min();
