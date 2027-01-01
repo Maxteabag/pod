@@ -1879,3 +1879,75 @@ fn a_helpers_own_chat_shows_the_turns_other_agents_start_unless_the_user_hid_it(
     let prompt = from_boss("hal", "and the deploy", "to-hal-hidden");
     assert!(prompt.contains(reminder), "{prompt}");
 }
+
+#[test]
+fn delayed_prompt_survives_host_restart_without_an_installed_scheduler() {
+    let place = Place::new("host-delayed-prompt");
+    stand_in(&place);
+    let start = || start_host(&place, &[]);
+    let host = start();
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let text = "Check the files with $HOME and %n";
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--to",
+            "maple",
+            "--delay",
+            "2s",
+            "--text",
+            text,
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    let deliveries = |host: &Host| {
+        host.get("/log?session=maple&limit=100")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["role"] == "user" && row["origin"] == "automation" && row["text"] == text
+            })
+            .count()
+    };
+    assert_eq!(deliveries(&host), 0);
+    host.kill();
+    let host = start();
+    wait_for("scheduled delivery after restart", || {
+        deliveries(&host) == 1
+    });
+    host.kill();
+    let host = start();
+    // A second, new wake is also a barrier for the recovered queue.
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--to",
+            "maple",
+            "--delay",
+            "0s",
+            "--text",
+            "second wake",
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    wait_for("second wake", || {
+        host.get("/log?session=maple&limit=100")["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["role"] == "user" && row["text"] == "second wake")
+    });
+    assert_eq!(deliveries(&host), 1);
+}

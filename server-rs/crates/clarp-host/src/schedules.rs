@@ -42,6 +42,8 @@ pub struct Desk {
     wake: tokio::sync::Notify,
     /// When the next message is to be sent again (`crate::turn_retry`).
     pub(crate) retries: crate::turn_retry::Next,
+    /// One-shot prompts can involve peer I/O and must not stall cron or retries.
+    pub(crate) prompt_wake: tokio::sync::Notify,
 }
 
 /// The longest the runner sleeps while nothing is due sooner: a timer stands still while the
@@ -235,6 +237,7 @@ impl Desk {
 /// immediately when one is created, updated, or toggled. While a goal waits for another agent's
 /// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
+    crate::admin_tool::delayed::start(app);
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(
         app.config.schedules_checked_every_ms,

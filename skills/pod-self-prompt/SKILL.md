@@ -32,9 +32,8 @@ retains progress, evidence and next work, fences stale wakes and exposes deliver
 and recovery state. Generic scheduled prompts remain useful for reminders and
 older Hosts; do not create a competing recurring loop for an enrolled goal.
 
-Linux delayed prompts freeze a UTC calendar deadline at scheduling time, so a
-service-manager reload does not postpone them. Verify the timer's actual next
-expiry; successful scheduling alone does not prove delivery. Older installations
-may still use relative `OnActiveSec` timers. For an authorized deadline repair,
-replace only the owner's confirmed superseded timer with `OnCalendar` in explicit
-UTC, preserving its action and cooldown; never dispatch a release to test a wake.
+With `host_delayed_prompts` (contract 362), the Host saves each new delayed
+prompt with a fixed deadline. It delivers due prompts after a restart on Linux
+and macOS. Scheduling confirms storage. Check the recipient history for delivery.
+Linux timers armed before upgrading still call the installed tool. Leave them
+in place and do not schedule a second copy.
