@@ -14,7 +14,7 @@ use clarp_protocol::requests::CreateAgentRequest;
 use serde_json::{Value, json};
 
 use crate::edge::{App, own_ask};
-use crate::fleet::AgentRecord;
+use crate::fleet::{AgentRecord, Member};
 use crate::tools::{On, ToolCall};
 use crate::unkept::at_the_port::{Place, place};
 
@@ -339,6 +339,19 @@ impl Host {
             text: "Begin.".to_string(),
             ..Message::default()
         };
+        let (agent_id, token) = Self::turn_begun_by(&member, message).await;
+        turns.insert(session.to_string(), (agent_id, token.clone()));
+        token
+    }
+
+    /// Has what this agent asks from now on come from a turn that this message began.
+    pub(crate) async fn began(&self, session: &str, member: &Member, message: Message) {
+        let turn = Self::turn_begun_by(member, message).await;
+        self.turns.lock().await.insert(session.to_string(), turn);
+    }
+
+    /// The agent's id, and the token of the turn.
+    async fn turn_begun_by(member: &Member, message: Message) -> (String, String) {
         let sent = member.agent.send(message, Admission::Queue).await.unwrap();
         let turn = sent.turn.unwrap().0;
         until("the turn to be over", async || {
@@ -350,8 +363,7 @@ impl Host {
         .await;
         let agent_id = member.record.agent_id.clone();
         let token = make(&KEY, &agent_id, turn);
-        turns.insert(session.to_string(), (agent_id, token.clone()));
-        token
+        (agent_id, token)
     }
 }
 

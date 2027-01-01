@@ -68,6 +68,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/orgs/{org_id}/changes", Rows),
     ("/orgs/{org_id}/settings", Rows),
     ("/orgs/{org_id}/shield", Rows),
+    // What the owner was sent by a link, as it arrives.
+    ("/received/{receipt_id}", OwnerOnly(Nobody)),
     // Owner recordings are shared with all agents, independent of chat history. The audio of a
     // call is left out for a reader who may not read one of its agents.
     ("/recordings", Rows),

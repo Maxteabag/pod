@@ -345,6 +345,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         notification_writer: Arc::default(),
         skill_links: Arc::default(),
         controller_actions: Arc::default(),
+        share_links: Arc::default(),
         calendar_receipts: Arc::default(),
         oauth_connectors: Arc::default(),
         android_chip: Arc::default(),
@@ -607,6 +608,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         }
     }
     clarp_host::org::start(&app);
+    clarp_host::share_links::start(&app, &app.config.data_dir);
     clarp_host::server_update::run(&app);
     clarp_host::toolchain_update::run(&app);
     server

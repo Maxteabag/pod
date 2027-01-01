@@ -1,0 +1,895 @@
+//! Two Hosts that know nothing of each other, and the server between them: what one shares with a
+//! link, the other finds in its library, whatever breaks on the way.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::http::Method;
+use clarp_kernel::conversation::Message;
+use clarp_kernel::turn::Admission;
+use clarp_share::{File, Link, Manifest, Token, VERSION};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use self::server::Server;
+use super::kept::{Place, Received, ReceivedState, Sent, SentState};
+use super::receiving::{Next, Receiver};
+use super::relay::Relay;
+use super::sending::{Left, Sender, Snapshot};
+use crate::edge::App;
+use crate::org::testing::{Host, done, photo, settled, until};
+
+mod server;
+
+const AGENT: &str = "agent-alice";
+const SECRET: &str = "canary-in-the-text";
+
+/// A Host whose links go over this server.
+async fn host(name: &str, server: &Server) -> Host {
+    let mut host = Host::new(name).await;
+    let mut config = (*host.app.config).clone();
+    config.share_links = vec![server.origin.clone()];
+    host.app.config = Arc::new(config);
+    super::start(&host.app, host.data.path());
+    host
+}
+
+fn now(host: &Host) -> i64 {
+    host.app.clock.now_ms()
+}
+
+/// Two Hosts, and something one of them has.
+struct Scene {
+    server: Server,
+    alice: Host,
+    bob: Host,
+    /// An artifact of alice's agent, with a picture in it.
+    artifact: String,
+}
+
+impl Scene {
+    async fn new(name: &str) -> Self {
+        let server = Server::start(0);
+        let alice = host(&format!("{name}-alice"), &server).await;
+        let bob = host(&format!("{name}-bob"), &server).await;
+        server.shelf().now = now(&alice);
+        alice.agent(AGENT, None).await;
+        let picture = stores(&alice.app, &photo(60, 40, 1)).await;
+        let content = format!("# Trip\n\n{SECRET}\n\n![The view](/media/{picture})\n");
+        let artifact = publishes(&alice, "document", json!({ "content": content })).await;
+        Self {
+            server,
+            alice,
+            bob,
+            artifact,
+        }
+    }
+
+    /// Makes a link, and waits until all of it is at the server.
+    async fn link(&self, wish: Value) -> String {
+        let url = self.link_on_its_way(wish).await;
+        let id = id_of(&url);
+        until("the upload", async || self.link_state(&id).await == "open").await;
+        url
+    }
+
+    async fn link_on_its_way(&self, wish: Value) -> String {
+        let made = done(self.shares(wish).await);
+        made["link"]["url"].as_str().unwrap().to_owned()
+    }
+
+    async fn shares(&self, wish: Value) -> (u16, Value) {
+        let path = format!("/artifacts/{}/links", self.artifact);
+        self.alice.asks(Method::POST, &path, wish).await
+    }
+
+    async fn links(&self) -> Value {
+        let path = format!("/artifacts/{}/links", self.artifact);
+        done(self.alice.asks(Method::GET, &path, Value::Null).await)
+    }
+
+    async fn link_state(&self, id: &str) -> String {
+        let links = self.links().await;
+        let mut links = links["links"].as_array().unwrap().iter();
+        let link = links.find(|link| link["link_id"] == id).unwrap();
+        link["state"].as_str().unwrap().to_owned()
+    }
+
+    async fn ends(&self, id: &str) -> Value {
+        let path = format!("/artifacts/{}/links/{id}", self.artifact);
+        done(self.alice.asks(Method::DELETE, &path, Value::Null).await)["link"].clone()
+    }
+}
+
+fn id_of(url: &str) -> String {
+    url.split_once("/s/").unwrap().1[..22].to_owned()
+}
+
+async fn stores(app: &App, picture: &[u8]) -> String {
+    let member = app.member(AGENT).unwrap();
+    let bytes = Bytes::copy_from_slice(picture);
+    let stored =
+        crate::media::store_bytes(app, &member, bytes, "view.jpg", "image/jpeg", "", "agent").await;
+    stored.ok().unwrap().asset.asset_id
+}
+
+async fn publishes(host: &Host, kind: &str, payload: Value) -> String {
+    let asked = json!({ "session": AGENT, "type": kind, "title": "Our trip", "payload": payload });
+    let made = done(host.asks(Method::POST, "/artifacts", asked).await);
+    made["artifact"]["artifact_id"].as_str().unwrap().to_owned()
+}
+
+/// Opens a link there. Answers the receipt.
+async fn opens(host: &Host, url: &str) -> Value {
+    let said = done(
+        host.asks(Method::POST, "/received", json!({ "link": url }))
+            .await,
+    );
+    assert_eq!(said["own"], false, "{said}");
+    said["received"].clone()
+}
+
+/// Waits until a receipt says this, and answers it.
+async fn becomes(host: &Host, receipt: &Value, state: &str) -> Value {
+    let path = format!("/received/{}", receipt["receipt_id"].as_str().unwrap());
+    let look = async || done(host.asks(Method::GET, &path, Value::Null).await)["received"].clone();
+    until(state, async || look().await["state"] == state).await;
+    look().await
+}
+
+/// Opens a link there and waits until it is in the library. Answers the artifact.
+async fn gets(host: &Host, url: &str) -> Value {
+    let receipt = opens(host, url).await;
+    let receipt = becomes(host, &receipt, "received").await;
+    artifact(host, receipt["artifact_id"].as_str().unwrap()).await
+}
+
+async fn artifact(host: &Host, id: &str) -> Value {
+    let path = format!("/artifacts/{id}");
+    done(host.asks(Method::GET, &path, Value::Null).await)["artifact"].clone()
+}
+
+/// The ids of everything in the library Received.
+async fn received(host: &Host) -> Vec<String> {
+    let path = "/artifacts?library_id=received";
+    let list = done(host.asks(Method::GET, path, Value::Null).await);
+    let rows = list["artifacts"].as_array().unwrap().iter();
+    rows.map(|row| row["artifact_id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Everything the apps of a Host were told.
+fn told(host: &Host) -> String {
+    let (kept, _) = host.app.hub.subscribe(None);
+    kept.iter()
+        .map(|event| format!("{}\n", event.json.as_str()))
+        .collect()
+}
+
+#[tokio::test]
+async fn what_is_shared_arrives_in_the_others_library_with_its_picture() {
+    let scene = Scene::new("links-arrives").await;
+    let url = scene.link(json!({ "from_name": " Alice\n" })).await;
+    let came = gets(&scene.bob, &url).await;
+    assert_eq!(came["title"], "Our trip");
+    assert_eq!(came["library_id"], "received");
+    assert_eq!(came["from_outside"]["name"], "Alice");
+    assert_eq!(came["from_outside"]["sent_at"], now(&scene.alice));
+    // The picture is there under a name of bob's own.
+    let content = came["payload"]["content"].as_str().unwrap();
+    assert!(content.contains(SECRET), "{content}");
+    let (_, picture) = content.split_once("(/media/").unwrap();
+    let picture = picture.split_once(')').unwrap().0;
+    let holder = scene.bob.app.fleet.directory().received().unwrap().clone();
+    let asset = holder
+        .agent
+        .view()
+        .books
+        .media
+        .own(picture)
+        .unwrap()
+        .clone();
+    let bytes = photo(60, 40, 1);
+    let kept = scene.bob.app.blobs.read(&asset.blob(), 0, bytes.len() + 1);
+    assert_eq!(kept.unwrap(), bytes);
+    assert_eq!(
+        received(&scene.bob).await,
+        [came["artifact_id"].as_str().unwrap()]
+    );
+    // The server was told nothing it could open or read, and no app was told the link.
+    let key = url.split_once('#').unwrap().1;
+    for hidden in [key, SECRET, "Our trip", "view.jpg"] {
+        assert!(!scene.server.knows(hidden), "{hidden}");
+    }
+    for host in [&scene.alice, &scene.bob] {
+        assert!(!told(host).contains(key));
+    }
+    assert!(told(&scene.alice).contains("artifact_links_changed"));
+    let events = told(&scene.bob);
+    let of_receipts = events
+        .lines()
+        .filter(|line| line.contains("received_changed"));
+    let of_receipts: Vec<&str> = of_receipts.collect();
+    assert!(!of_receipts.is_empty());
+    assert!(
+        !of_receipts
+            .iter()
+            .any(|line| line.contains("Alice") || line.contains("Our trip"))
+    );
+    let id = id_of(&url);
+    until("the sender to see it", async || {
+        let links = scene.links().await;
+        links["links"][0]["taken"] == 1 && links["links"][0]["received"] == 1
+    })
+    .await;
+    assert_eq!(scene.link_state(&id).await, "open");
+}
+
+#[tokio::test]
+async fn one_persons_link_is_for_the_first_host_and_goes_on_for_that_one() {
+    let scene = Scene::new("links-one").await;
+    let carol = host("links-one-carol", &scene.server).await;
+    let url = scene.link(json!({ "one_person": true })).await;
+    let came = gets(&scene.bob, &url).await;
+    let refused = opens(&carol, &url).await;
+    assert_eq!(becomes(&carol, &refused, "failed").await["reason"], "taken");
+    assert!(received(&carol).await.is_empty());
+    // Whoever has it is shown it again, and it is there once.
+    assert_eq!(gets(&scene.bob, &url).await, came);
+    assert_eq!(received(&scene.bob).await.len(), 1);
+    until("the sender to see it", async || {
+        scene.link_state(&id_of(&url)).await == "taken"
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_apps_that_open_a_link_at_once_open_it_once() {
+    let scene = Scene::new("links-twice").await;
+    let url = scene.link(json!({ "one_person": true })).await;
+    let (one, two) = tokio::join!(opens(&scene.bob, &url), opens(&scene.bob, &url));
+    assert_eq!(one["receipt_id"], two["receipt_id"]);
+    becomes(&scene.bob, &one, "received").await;
+    assert_eq!(scene.server.taken(&id_of(&url)), 1);
+    // Whoever came second had it looked at once more when it was done, and it stays as it is.
+    let id = one["receipt_id"].as_str().unwrap();
+    let desk = &scene.bob.app.share_links;
+    until("the work to end", async || {
+        !desk.at_work.lock().unwrap().contains_key(id)
+    })
+    .await;
+    becomes(&scene.bob, &one, "received").await;
+    assert_eq!(received(&scene.bob).await.len(), 1);
+}
+
+#[tokio::test]
+async fn the_senders_own_host_shows_the_artifact_and_takes_nothing() {
+    let scene = Scene::new("links-own").await;
+    let url = scene.link(json!({ "one_person": true })).await;
+    let asked = json!({ "link": url });
+    let said = done(scene.alice.asks(Method::POST, "/received", asked).await);
+    assert_eq!(said, json!({ "own": true, "artifact_id": scene.artifact }));
+    settled().await;
+    assert_eq!(scene.server.taken(&id_of(&url)), 0);
+}
+
+#[tokio::test]
+async fn a_download_goes_on_from_where_the_line_broke() {
+    let scene = Scene::new("links-broken").await;
+    let url = scene.link(json!({ "one_person": true })).await;
+    scene.server.shelf().breaks_after = Some(100);
+    gets(&scene.bob, &url).await;
+    let ranges = scene.server.shelf().ranges.clone();
+    assert!(ranges[1].starts_with("bytes=100-"), "{ranges:?}");
+    assert_eq!(scene.server.taken(&id_of(&url)), 1);
+}
+
+#[tokio::test]
+async fn a_link_can_be_ended_while_the_server_cannot_be_reached() {
+    let scene = Scene::new("links-end").await;
+    let url = scene.link(Value::Null).await;
+    let id = id_of(&url);
+    scene.server.shelf().away = true;
+    assert_eq!(scene.ends(&id).await["state"], "ending");
+    scene.server.shelf().away = false;
+    until("the end", async || scene.link_state(&id).await == "ended").await;
+    let receipt = opens(&scene.bob, &url).await;
+    assert_eq!(
+        becomes(&scene.bob, &receipt, "failed").await["reason"],
+        "ended"
+    );
+}
+
+#[tokio::test]
+async fn a_link_that_is_over_says_so() {
+    let scene = Scene::new("links-over").await;
+    let hour = now(&scene.alice) + 3_600_000;
+    let url = scene.link(json!({ "expires_at": hour })).await;
+    scene.server.shelf().now = hour;
+    let receipt = opens(&scene.bob, &url).await;
+    assert_eq!(
+        becomes(&scene.bob, &receipt, "failed").await["reason"],
+        "expired"
+    );
+    assert_eq!(scene.link_state(&id_of(&url)).await, "expired");
+    let late = scene
+        .shares(json!({ "expires_at": now(&scene.alice) }))
+        .await;
+    assert_eq!((late.0, &late.1["error"]), (400, &json!("invalid_expiry")));
+}
+
+#[tokio::test]
+async fn what_is_no_whole_link_of_ours_is_refused_with_why() {
+    let scene = Scene::new("links-words").await;
+    let url = scene.link(Value::Null).await;
+    let (address, key) = url.split_once('#').unwrap();
+    for (text, why) in [
+        (url[..url.len() - 1].to_owned(), "damaged"),
+        (address.to_owned(), "damaged"),
+        (
+            format!("https://elsewhere.test/s/{}#{key}", id_of(&url)),
+            "elsewhere",
+        ),
+        ("good morning".to_owned(), "no_link"),
+    ] {
+        let asked = json!({ "link": text });
+        let (status, said) = scene.bob.asks(Method::POST, "/received", asked).await;
+        assert_eq!((status, &said["error"]), (400, &json!(why)), "{text}");
+    }
+    // The form an app is opened with is the same link.
+    gets(&scene.bob, &format!("pod://share/{}#{key}", id_of(&url))).await;
+}
+
+#[tokio::test]
+async fn what_was_changed_on_the_way_is_not_filed() {
+    let scene = Scene::new("links-spoiled").await;
+    let url = scene.link(Value::Null).await;
+    scene.server.spoils(&id_of(&url));
+    let receipt = opens(&scene.bob, &url).await;
+    assert_eq!(
+        becomes(&scene.bob, &receipt, "failed").await["reason"],
+        "damaged"
+    );
+    assert!(received(&scene.bob).await.is_empty());
+}
+
+#[tokio::test]
+async fn no_link_is_made_where_the_server_has_no_place_for_it() {
+    let scene = Scene::new("links-none").await;
+    scene.server.shelf().full = true;
+    let (status, said) = scene.shares(Value::Null).await;
+    assert_eq!(
+        (status, &said["error"]),
+        (503, &json!("share_storage_full"))
+    );
+    scene.server.shelf().full = false;
+    scene.server.shelf().away = true;
+    let (status, said) = scene.shares(Value::Null).await;
+    assert_eq!((status, &said["error"]), (502, &json!("unreachable")));
+    assert_eq!(scene.links().await["links"], json!([]));
+}
+
+#[tokio::test]
+async fn what_asks_or_acts_is_not_sent_and_says_why() {
+    let scene = Scene::new("links-kinds").await;
+    let asked = json!({ "session": AGENT, "question": "Shall it go on?" });
+    let asked = done(scene.alice.asks(Method::POST, "/decisions", asked).await);
+    let id = asked["artifact"]["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}/links");
+    let (status, said) = scene.alice.asks(Method::POST, &path, Value::Null).await;
+    assert_eq!((status, &said["error"]), (409, &json!("not_shareable")));
+    let said = done(scene.alice.asks(Method::GET, &path, Value::Null).await);
+    assert_eq!(said["can_link"], false);
+    assert_eq!(said["why_not"]["error"], "not_shareable");
+}
+
+#[tokio::test]
+async fn what_an_organizations_agent_made_is_not_sent_and_says_why() {
+    let org = crate::org::testing::OrgServer::start("org-alpha");
+    org.person("alice", "member");
+    let server = Server::start(0);
+    let host = host("links-org", &server).await;
+    host.sets_its_clock();
+    server.shelf().now = now(&host);
+    host.joins(&org, "usr-alice").await;
+    host.agent(AGENT, Some("org-alpha")).await;
+    let id = publishes(&host, "document", json!({ "content": "Words." })).await;
+    let path = format!("/artifacts/{id}/links");
+    let (status, said) = host.asks(Method::POST, &path, Value::Null).await;
+    assert_eq!((status, &said["error"]), (409, &json!("organization_only")));
+    let said = done(host.asks(Method::GET, &path, Value::Null).await);
+    assert_eq!(said["why_not"]["error"], "organization_only");
+}
+
+/// An agent asks over the tools' own way, where nobody can say that its user wanted it.
+#[tokio::test]
+async fn an_agent_neither_makes_nor_opens_a_link_by_these_routes() {
+    let scene = Scene::new("links-agents").await;
+    let url = scene.link(Value::Null).await;
+    let links = format!("/artifacts/{}/links", scene.artifact);
+    let one = format!("{links}/{}", id_of(&url));
+    for (method, path, body) in [
+        (Method::POST, links.as_str(), json!({})),
+        (Method::GET, links.as_str(), Value::Null),
+        (Method::DELETE, one.as_str(), Value::Null),
+        (Method::POST, "/received", json!({ "link": url })),
+    ] {
+        let (status, said) = scene
+            .alice
+            .agent_asks(AGENT, method.clone(), path, body)
+            .await;
+        assert_eq!(status, 403, "{method} {path} {said}");
+        assert!(!said.to_string().contains('#'));
+    }
+}
+
+/// An agent makes a link where its user wrote to it, and not where the Host or another began.
+#[tokio::test]
+async fn an_agent_makes_a_link_only_where_its_user_wrote_to_it() {
+    let scene = Scene::new("links-command").await;
+    let (alice, id) = (&scene.alice, scene.artifact.as_str());
+    let words = ["link", id, "--expires", "2h", "--one-person"];
+    let tool = "pod-agent-artifacts";
+    let made = alice.tool(AGENT, tool, &words).await;
+    assert_eq!(made.exit, 0, "{made:?}");
+    assert_eq!(made.out["link"]["expires_at"], now(alice) + 7_200_000);
+    assert_eq!(made.out["link"]["made_by"], AGENT);
+    gets(&scene.bob, made.out["link"]["url"].as_str().unwrap()).await;
+    // It is told how the user's own link stands, and not the link.
+    scene.link(Value::Null).await;
+    let listed = alice.tool(AGENT, tool, &["links", id]).await.out;
+    let urls = listed["links"].as_array().unwrap().iter();
+    assert_eq!(urls.filter(|link| link["url"].is_string()).count(), 1);
+    // A turn that something else began.
+    alice.agent("agent-other", None).await;
+    let other = alice.app.member("agent-other").unwrap();
+    let wake = Message {
+        id: "u-wake".to_owned(),
+        text: "Look at the calendar.".to_owned(),
+        origin: clarp_kernel::turn::Origin::Trigger {
+            name: "automation".to_owned(),
+        },
+        ..Message::default()
+    };
+    alice.began("agent-other", &other, wake).await;
+    let refused = alice.tool("agent-other", tool, &["link", id]).await;
+    assert_ne!(refused.exit, 0);
+    assert!(refused.err.contains("only your user"), "{refused:?}");
+}
+
+/// An agent of the receiver's reads it, and every word of the sender's comes in the frame.
+#[tokio::test]
+async fn an_agent_reads_what_came_as_somebody_elses_words() {
+    let scene = Scene::new("links-framed").await;
+    scene.bob.agent(AGENT, None).await;
+    let url = scene.link(json!({ "from_name": "Alice" })).await;
+    let came = gets(&scene.bob, &url).await;
+    let id = came["artifact_id"].as_str().unwrap();
+    for path in [
+        format!("/artifacts/{id}"),
+        "/artifacts?library_id=received".to_owned(),
+        format!("/artifacts/{id}/revisions"),
+    ] {
+        let said = done(
+            scene
+                .bob
+                .agent_asks(AGENT, Method::GET, &path, Value::Null)
+                .await,
+        );
+        let row = match said.get("artifacts") {
+            Some(rows) => &rows[0],
+            None => said.get("artifact").unwrap_or(&said),
+        };
+        let framed = row["framed"].as_str().unwrap();
+        assert!(framed.starts_with("SECURITY NOTICE"), "{path} {said}");
+        let mut outside = row.clone();
+        outside["framed"] = Value::Null;
+        for theirs in ["Our trip", "Alice", SECRET] {
+            assert!(!outside.to_string().contains(theirs), "{path} {outside}");
+        }
+    }
+    // The owner's apps read it as it is, also after an agent did.
+    assert_eq!(artifact(&scene.bob, id).await["title"], "Our trip");
+}
+
+/// What holds it is an agent nobody sees and that never runs; the library stays.
+#[tokio::test]
+async fn nobody_meets_the_one_who_holds_what_came() {
+    let scene = Scene::new("links-holder").await;
+    let url = scene.link(Value::Null).await;
+    gets(&scene.bob, &url).await;
+    let holder = scene.bob.app.fleet.directory().received().unwrap().clone();
+    let session = holder.record.session.clone();
+    // A row of an artifact names it, as every row names its maker. Nothing else does.
+    for path in ["/agents/snapshot", "/artifact-libraries"] {
+        let said = done(scene.bob.asks(Method::GET, path, Value::Null).await).to_string();
+        assert!(!said.contains(&holder.record.agent_id), "{path} {said}");
+        assert!(!said.contains(&session), "{path} {said}");
+    }
+    let asked = json!({ "session": session, "text": "Hello" });
+    let (status, _) = scene.bob.asks(Method::POST, "/send", asked).await;
+    assert!((400..500).contains(&status), "{status}");
+    let hello = Message {
+        id: "u-1".to_owned(),
+        text: "Hello".to_owned(),
+        ..Message::default()
+    };
+    assert!(holder.agent.send(hello, Admission::Queue).await.is_err());
+}
+
+/// Received is the Host's own. What came can be moved out and back, and nothing else gets in.
+#[tokio::test]
+async fn received_stays_as_it_is() {
+    let scene = Scene::new("links-library").await;
+    let url = scene.link(Value::Null).await;
+    let came = gets(&scene.bob, &url).await;
+    let received_library = "/artifact-libraries/received";
+    let inside = json!({ "name": "Inside", "parent_library_id": "received" });
+    for (method, path, body) in [
+        (Method::DELETE, received_library, Value::Null),
+        (Method::PATCH, received_library, json!({ "name": "Mine" })),
+        (Method::POST, "/artifact-libraries", inside),
+    ] {
+        let (status, said) = scene.bob.asks(method, path, body).await;
+        assert_eq!(status, 409, "{path} {said}");
+    }
+    // Nor on a Host where nothing has come yet.
+    let own = json!({ "name": "Received", "library_id": "received" });
+    let (status, _) = scene
+        .alice
+        .asks(Method::POST, "/artifact-libraries", own)
+        .await;
+    assert_eq!(status, 409);
+    let to = |library: &str| json!({ "library_id": library });
+    let hers = format!("/artifacts/{}/library", scene.artifact);
+    let (status, _) = scene.alice.asks(Method::POST, &hers, to("received")).await;
+    assert_eq!(status, 409);
+
+    let id = came["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}/library");
+    let bob = &scene.bob;
+    // Both ways to say home, and then the library it was moved to is deleted.
+    for back in [Some("received"), Some(""), None] {
+        let trips = json!({ "name": "Trips" });
+        let made = bob.asks(Method::POST, "/artifact-libraries", trips).await;
+        let trips = done(made)["library"]["library_id"].clone();
+        let trips = trips.as_str().unwrap();
+        done(bob.asks(Method::POST, &path, to(trips)).await);
+        assert!(received(bob).await.is_empty());
+        if let Some(home) = back {
+            done(bob.asks(Method::POST, &path, to(home)).await);
+        }
+        let trips = format!("/artifact-libraries/{trips}");
+        done(bob.asks(Method::DELETE, &trips, Value::Null).await);
+        assert_eq!(received(bob).await, [id]);
+        assert_eq!(artifact(bob, id).await["library_id"], "received");
+    }
+}
+
+#[tokio::test]
+async fn what_was_thrown_away_here_is_brought_again_by_its_link() {
+    let scene = Scene::new("links-again").await;
+    let url = scene.link(Value::Null).await;
+    let first = gets(&scene.bob, &url).await;
+    // The server was told that it is here; only then is the receipt done with.
+    until("the receipt", async || scene.server.count("/received") == 1).await;
+    let id = first["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}/discard");
+    let seen = json!({ "expected_updated_at": first["updated_at"] });
+    done(scene.bob.asks(Method::POST, &path, seen).await);
+    assert!(received(&scene.bob).await.is_empty());
+    let again = gets(&scene.bob, &url).await;
+    assert_eq!(again["title"], first["title"]);
+    assert_ne!(again["artifact_id"], first["artifact_id"]);
+    assert_eq!(received(&scene.bob).await.len(), 1);
+}
+
+/// Something sealed by hand, as a Host of another make could.
+fn sealed(scene: &Scene, kind: &str, payload: Value, files: &[(&str, &[u8])]) -> String {
+    let link = Link::new().unwrap();
+    let manifest = Manifest {
+        version: VERSION,
+        kind: kind.to_owned(),
+        title: "Made by hand".to_owned(),
+        summary: String::new(),
+        version_label: String::new(),
+        payload: payload.as_object().unwrap().clone(),
+        from_name: String::new(),
+        sent_at: 1,
+        files: files
+            .iter()
+            .map(|(id, bytes)| File {
+                id: (*id).to_owned(),
+                name: "view.jpg".to_owned(),
+                content_type: "image/jpeg".to_owned(),
+                bytes: bytes.len() as u64,
+                sha256: format!("{:x}", Sha256::digest(bytes)),
+            })
+            .collect(),
+    };
+    let (secrets, mut content) = (link.secrets(), Vec::new());
+    clarp_share::seal(&secrets, &manifest, |at| Ok(files[at].1), &mut content).unwrap();
+    let claim = secrets.claim().unwrap().hash();
+    let later = now(&scene.bob) + 3_600_000;
+    scene.server.holds(link.id(), &claim, content, later);
+    link.expose(&scene.server.origin)
+}
+
+#[tokio::test]
+async fn what_others_wrote_shows_no_file_of_this_host_and_asks_nothing() {
+    let scene = Scene::new("links-crafted").await;
+    scene.bob.agent(AGENT, None).await;
+    let private = stores(&scene.bob.app, &photo(80, 40, 1)).await;
+    let page = format!(
+        "<html><body><img src=\"/media/{private}\"><img src=\"/media/asset_theirs\">\
+         <form><input name=\"a\"></form></body></html>"
+    );
+    let payload = json!({
+        "content": page, "version": "1", "read_only": false,
+        "connect_origins": ["https://elsewhere.test"],
+        "answer_schema": { "type": "object", "properties": { "a": { "type": "string" } } },
+    });
+    let picture = photo(60, 40, 1);
+    let url = sealed(&scene, "html_form", payload, &[("asset_theirs", &picture)]);
+    let came = gets(&scene.bob, &url).await;
+    // An app that opens it like a page of an agent's gets a note, and the page only where it
+    // asks for somebody else's.
+    assert_eq!(came["payload"]["read_only"], true, "{came}");
+    assert!(came["payload"]["connect_origins"].is_null(), "{came}");
+    let note = came["payload"]["content"].as_str().unwrap();
+    assert!(
+        note.contains("Update Pod") && !note.contains("<form>"),
+        "{note}"
+    );
+    let id = came["artifact_id"].as_str().unwrap();
+    let path = format!("/artifacts/{id}/received-page");
+    let page = done(scene.bob.asks(Method::GET, &path, Value::Null).await);
+    let page = page["content"].as_str().unwrap();
+    assert!(
+        page.contains("<form>") && !page.contains(&private),
+        "{page}"
+    );
+    assert!(!page.contains("asset_theirs"), "{page}");
+    // It is sent on as it came.
+    let path = format!("/artifacts/{id}/links");
+    done(scene.bob.asks(Method::POST, &path, json!({})).await);
+    let holder = scene.bob.app.fleet.directory().received().unwrap().clone();
+    let books = holder.agent.view().books.clone();
+    assert_eq!(books.media.len(), 1);
+    assert!(!came.to_string().contains(&private), "{came}");
+}
+
+#[tokio::test]
+async fn a_kind_this_host_does_not_know_asks_for_a_newer_one() {
+    let scene = Scene::new("links-newer").await;
+    for kind in ["hologram", "decision"] {
+        let url = sealed(&scene, kind, json!({}), &[]);
+        let receipt = opens(&scene.bob, &url).await;
+        let said = becomes(&scene.bob, &receipt, "failed").await;
+        assert_eq!(said["reason"], "newer", "{kind}");
+    }
+    assert!(received(&scene.bob).await.is_empty());
+}
+
+/// What a Host has written down of one link of its own, with nothing working on it.
+struct Alone {
+    server: Server,
+    place: Place,
+    row: Sent,
+    link: Link,
+    blobs: Arc<dyn clarp_ports::blobs::Blobs>,
+    scratch: crate::org::testing::Scratch,
+}
+
+const LATER: i64 = 3_600_000;
+
+fn alone(name: &str) -> Alone {
+    use clarp_ports::blobs::BlobEngine as _;
+    let server = Server::start(0);
+    let scratch = crate::org::testing::Scratch::new(name);
+    let place = Place::open(scratch.path()).unwrap();
+    let blobs = clarp_store_mem::MemBlobs::new()
+        .open(scratch.path())
+        .unwrap();
+    let picture = photo(60, 40, 1);
+    blobs.put("picture", &picture).unwrap();
+    let manifest = Manifest {
+        version: VERSION,
+        kind: "document".to_owned(),
+        title: "Our trip".to_owned(),
+        summary: String::new(),
+        version_label: String::new(),
+        payload: json!({ "content": "![](/media/asset_a)" })
+            .as_object()
+            .unwrap()
+            .clone(),
+        from_name: String::new(),
+        sent_at: 0,
+        files: vec![File {
+            id: "asset_a".to_owned(),
+            name: "view.jpg".to_owned(),
+            content_type: "image/jpeg".to_owned(),
+            bytes: picture.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(&picture)),
+        }],
+    };
+    let link = Link::new().unwrap();
+    let row = Sent {
+        id: link.id().to_owned(),
+        url: link.expose(&server.origin),
+        owner: Token::new().unwrap().expose().to_owned(),
+        artifact_id: "artifact_a".to_owned(),
+        made_by: String::new(),
+        from_name: String::new(),
+        created_at: 0,
+        expires_at: LATER,
+        one_person: true,
+        bytes: clarp_share::sealed_len(&manifest).unwrap(),
+        state: SentState::Sending,
+        why: String::new(),
+        taken: 0,
+        received: 0,
+    };
+    let snapshot = Snapshot {
+        manifest,
+        blobs: vec!["picture".to_owned()],
+    };
+    let path = place.snapshot(&row.id).unwrap();
+    std::fs::write(path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    place.keep_sent(&row).unwrap();
+    Alone {
+        server,
+        place,
+        row,
+        link,
+        blobs,
+        scratch,
+    }
+}
+
+impl Alone {
+    /// Goes on with it from what is written down, as a Host does that was just started.
+    fn goes_on(&self) -> Left {
+        let mut row = self.place.sent(&self.row.id).unwrap();
+        let sender = Sender {
+            place: &self.place,
+            relay: &Relay::new(&self.server.origin),
+            blobs: &self.blobs,
+        };
+        sender.go_on(&mut row, 1).unwrap()
+    }
+
+    fn state(&self) -> SentState {
+        self.place.sent(&self.row.id).unwrap().state
+    }
+
+    fn files(&self) -> Vec<String> {
+        let files = std::fs::read_dir(self.scratch.path().join("sent")).unwrap();
+        files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+}
+
+#[test]
+fn an_upload_goes_on_with_the_parts_that_are_missing() {
+    let alone = alone("links-upload");
+    let parts = usize::try_from(alone.row.bytes)
+        .unwrap()
+        .div_ceil(server::PART);
+    assert!(parts > 2, "{parts}");
+    alone.server.shelf().parts_left = Some(1);
+    assert_eq!(alone.goes_on(), Left::Later);
+    assert_eq!(alone.state(), SentState::Sending);
+    alone.server.shelf().parts_left = None;
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    assert_eq!(alone.state(), SentState::Open);
+    // One of them was refused, and none was sent twice that was there.
+    assert_eq!(alone.server.count("/parts/"), parts + 1);
+    assert_eq!(alone.server.count("/parts/1 "), 0);
+    // Nothing of the content stays behind.
+    assert_eq!(alone.files(), [format!("{}.json", alone.row.id)]);
+}
+
+#[test]
+fn a_half_sealed_file_is_sealed_again() {
+    let alone = alone("links-sealing");
+    let sealed = alone.place.sealed(&alone.row.id).unwrap();
+    std::fs::write(sealed.with_extension("sealing"), b"half").unwrap();
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    assert_eq!(alone.state(), SentState::Open);
+}
+
+#[test]
+fn a_link_whose_file_is_gone_fails_and_leaves_nothing_at_the_server() {
+    let alone = alone("links-gone");
+    alone.blobs.put("another", b"something else").unwrap();
+    let path = alone.place.snapshot(&alone.row.id).unwrap();
+    let mut snapshot: Snapshot = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    snapshot.blobs = vec!["another".to_owned()];
+    std::fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    assert_eq!(alone.goes_on(), Left::Later);
+    assert_eq!(alone.state(), SentState::Failed);
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    assert_eq!(alone.state(), SentState::Failed);
+    assert_eq!(alone.server.count("DELETE"), 1);
+}
+
+/// It was taken, and the Host stopped before the answer came or in the middle of the download.
+#[test]
+fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
+    let alone = alone("links-restart");
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    let taker = Token::new().unwrap();
+    let relay = Relay::new(&alone.server.origin);
+    let claim = alone.link.secrets().claim().unwrap();
+    relay.take(&alone.row.id, &claim, &taker).unwrap();
+    let mut row = Received {
+        receipt_id: "r1".to_owned(),
+        id: alone.row.id.clone(),
+        url: alone.row.url.clone(),
+        taker: taker.expose().to_owned(),
+        state: ReceivedState::Taking,
+        why: String::new(),
+        created_at: 0,
+        bytes: 0,
+        here: 0,
+        artifact_id: "artifact_b".to_owned(),
+        title: String::new(),
+        kind: String::new(),
+        from_name: String::new(),
+        sent_at: 0,
+    };
+    alone.place.keep_received(&row).unwrap();
+    let receiver = Receiver {
+        place: &alone.place,
+        relay: &relay,
+        blobs: &alone.blobs,
+    };
+    let here = std::cell::RefCell::new(Vec::new());
+    let tell = |row: &Received| here.borrow_mut().push(row.here);
+    let Next::File(first) = receiver.go_on(&mut row, 1, &tell).unwrap() else {
+        panic!("it is all here");
+    };
+    assert_eq!(here.borrow().last(), Some(&alone.row.bytes));
+    // It stopped before it was filed: nothing is downloaded again, and it gets the same names.
+    let asked = alone.server.shelf().ranges.len();
+    let mut row = alone.place.received("r1").unwrap();
+    let Next::File(second) = receiver.go_on(&mut row, 1, &tell).unwrap() else {
+        panic!("it is all here still");
+    };
+    assert_eq!(alone.server.shelf().ranges.len(), asked);
+    assert_eq!(first.new.artifact_id, second.new.artifact_id);
+    assert_eq!(first.assets[0].asset_id, second.assets[0].asset_id);
+    receiver.filed(&mut row).unwrap();
+    // Looked at again when it is done, it stays done.
+    for _ in 0..2 {
+        assert!(matches!(receiver.go_on(&mut row, 1, &tell), Ok(Next::Over)));
+        // Nothing that opens the link is left here.
+        let kept = alone.place.received("r1").unwrap();
+        assert_eq!(kept.state, ReceivedState::Done);
+        assert!(kept.url.is_empty() && kept.taker.is_empty());
+    }
+    // Asked for anew, it is not written over by what still goes on for the one before.
+    let anew = Received {
+        state: ReceivedState::Taking,
+        artifact_id: "artifact_c".to_owned(),
+        ..row.clone()
+    };
+    alone.place.keep_received(&anew).unwrap();
+    receiver.filed(&mut row).unwrap();
+    let kept = alone.place.received("r1").unwrap();
+    assert_eq!(kept.state, ReceivedState::Taking);
+}
+
+#[test]
+fn only_the_hosts_own_user_can_read_what_is_written_down() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let alone = alone("links-private");
+    let folder = alone.scratch.path().join("sent");
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&folder), 0o700);
+    let row = folder.join(format!("{}.json", alone.row.id));
+    assert_eq!(mode(&row), 0o600);
+}

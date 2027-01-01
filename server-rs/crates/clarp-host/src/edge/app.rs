@@ -60,6 +60,8 @@ pub struct Parts {
     /// What the user has listened to.
     pub listening: Arc<crate::library::ListeningDesk>,
     pub controller_actions: Arc<crate::controller_actions::Desk>,
+    /// The links this Host made to artifacts of its own, and those it opened.
+    pub share_links: Arc<crate::share_links::Desk>,
     pub calendar_receipts: Arc<crate::calendar::Receipts>,
     pub oauth_connectors: Arc<std::sync::OnceLock<pod_oauth::Result<pod_oauth::Broker>>>,
     pub client_control: Arc<crate::client_control::Bus>,
@@ -283,8 +285,16 @@ pub(super) fn served(app: &App) -> Router<App> {
         .merge(crate::client_control::routes())
         .merge(apps::routes())
         .merge(crate::heard::routes())
-        .merge(library::routes().layer(middleware::from_fn_with_state(app.clone(), library::texts)))
+        .merge(
+            library::routes()
+                .layer(middleware::from_fn_with_state(
+                    app.clone(),
+                    crate::share_links::for_agents,
+                ))
+                .layer(middleware::from_fn_with_state(app.clone(), library::texts)),
+        )
         .merge(media::routes())
+        .merge(crate::share_links::routes())
         .merge(plans::routes())
         .merge(crate::native_goal_routes::routes())
         .merge(push::routes())

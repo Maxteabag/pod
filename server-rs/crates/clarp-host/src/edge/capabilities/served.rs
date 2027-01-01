@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    // `/artifacts/{id}/links` and `/received`: an artifact is sent to anybody with a link that
+    // carries its key, and what such a link leads to is filed in the library `received`.
+    ("share_links", 376),
     ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.

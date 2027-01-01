@@ -4462,6 +4462,53 @@ it finds left behind by what the user said is withdrawn as `POST /decisions/<id>
 (`cancelled`, `resolved_choice` `withdrawn`), and `run_log` has `withdrew` with the reason. It
 never answers a card.
 
+### Sharing with a link (`share_links`)
+
+Feature `share_links` (Rust Host contract 376). The sender's Host seals the artifact as its owner is
+shown it now, with its files, and brings it to the server named by `--share-links`. That server has
+neither the key nor a readable word: the key stands behind the `#` of the link. The receiver's Host
+takes it, opens it and files it. No app holds the content or seals anything.
+
+All of these are for the administrator and devices of full scope. A refusal is `{error, message}`.
+
+- **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?}` answers `{link, looks_private}`.
+  Without `expires_at` (milliseconds) it is open for 7 days. The link is there at once; its `state` is
+  `sending` until the server has all of it. `looks_private` counts what looks like a key or a password in
+  the text. It is sent as it is.
+- **`GET /artifacts/{id}/links`** answers `{can_link, why_not, looks_private, checked, links}`, the newest
+  first. `checked` is false where the server could not be asked how they stand now.
+- **`DELETE /artifacts/{id}/links/{link_id}`** lets nobody new open it and stops downloads. Where the server
+  cannot be reached the state is `ending` until it was told.
+- **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
+  `failed`), `reason`, `created_at`, `expires_at`, `one_person`, `from_name`, `made_by` (an agent's session,
+  empty for the user), `taken`, `received` and `bytes`.
+- **`POST /received`** `{link}` takes `https://…/s/…#…` or `pod://share/…#…`. It answers
+  `{own: true, artifact_id}` for a link this Host made, which takes nothing, or `{own: false, received}`.
+  The same link again answers the same receipt.
+- **`GET /received/{receipt_id}`** answers `{received}`: `state` (`taking`, `downloading`, `received`,
+  `failed`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`, `from_name`
+  and `sent_at`.
+- **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
+  that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `expired`, `ended`. While it still tries:
+  `unreachable`, `not_ready`, `disk_full`.
+- **Why something cannot be sent**: `not_shareable` (it asks or acts), `file_gone`, `file_of_another`,
+  `file_of_organization`, `too_long`, and `organization_only`: what an
+  organization's agent made or what came from an organization's chat.
+- **Events** carry no link: `received_changed` `{received}`, without `title`, `type`, `from_name` and
+  `sent_at`, and `artifact_links_changed` `{artifact_id}`.
+
+**What came** is an artifact in the library `received`, made with the first arrival. What is in it can be
+moved out and back. Nothing else can be put in it, and it cannot be made, changed, nested or deleted by hand
+(409). Its rows carry an `agent_id` and a `session` as every row does, but they name nobody: no list of agents
+has them, and nothing can be sent there. A row has `from_outside: {name, sent_at, received_at, page?}`; the
+name is what the sender wrote, and nothing vouches for it. `page` is there for an HTML page. Every other route
+answers a note in its place; **`GET /artifacts/{id}/received-page`** answers `{artifact_id, page, content}`
+for an app that opens it as somebody else's: shut off from the network, from the app and from the Host. Forms
+take no answers, and a file that did not come along leads nowhere.
+
+An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
+of the sender's in `framed`. It makes and ends links only in a turn in which its user wrote to it.
+
 ### Moving a render spec: `GET /artifacts/<id>/export`
 
 For the administrator's token, and from Host 319 an agent's verified turn, and only when the token comes

@@ -200,6 +200,14 @@ impl ApiError {
         self.status
     }
 
+    /// What a refusal that is no answer of its own says of itself: its whole body, or its words.
+    pub(crate) fn told(&self) -> Value {
+        match &self.body {
+            ErrorBody::Custom(body) => Value::clone(body),
+            _ => serde_json::json!({ "message": self.error }),
+        }
+    }
+
     /// Why, in words.
     pub(crate) fn message(&self) -> &str {
         &self.error

@@ -1,0 +1,325 @@
+//! Bringing what a link leads to here, step by step, from wherever it stopped.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufReader};
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::sync::Arc;
+
+use clarp_kernel::artifacts::reports::Page;
+use clarp_kernel::artifacts::{FromOutside, New, for_others, kinds};
+use clarp_kernel::media::{self, Asset, MAX_BYTES};
+use clarp_org::Said;
+use clarp_org::said::Named;
+use clarp_ports::blobs::Blobs;
+use clarp_share::{Link, Manifest, Opened, Token, Unopened};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use super::kept::{DISK_FULL, Place, Received, ReceivedState, disk, gone};
+use super::relay::{No, Relay, Taken};
+use crate::library::libraries::RECEIVED;
+use crate::library::sides;
+
+/// The link is not whole, or what came is not what was sent.
+pub(super) const DAMAGED: &str = "damaged";
+/// A newer Pod made it.
+pub(super) const NEWER: &str = "newer";
+/// What stands in the place of a file that did not come along. It leads nowhere.
+pub(super) const NOT_HERE: &str = "theirs-not-here";
+
+/// What an app is shown that opens somebody else's page as if it were one of an agent's.
+const NOTE: &str = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
+    <body style=\"font:17px system-ui;padding:24px\"><p>Update Pod to open this.</p>\
+    <p>Somebody sent you this page. This version of Pod cannot open it safely.</p></body></html>";
+
+pub(super) enum Next {
+    /// It is all here: what is to be filed.
+    File(Box<Arrival>),
+    /// The same again after a while.
+    Later,
+    Over,
+}
+
+/// An artifact that came, as it is to be made here, and its files, whose bytes are kept already.
+pub(super) struct Arrival {
+    pub new: New,
+    pub assets: Vec<Asset>,
+}
+
+pub(super) struct Receiver<'a> {
+    pub place: &'a Place,
+    pub relay: &'a Relay,
+    pub blobs: &'a Arc<dyn Blobs>,
+}
+
+/// Why what came is not filed.
+enum Unfit {
+    Damaged,
+    Newer,
+    Io(io::Error),
+}
+
+impl From<Unopened> for Unfit {
+    fn from(why: Unopened) -> Self {
+        match why {
+            Unopened::Damaged => Self::Damaged,
+            Unopened::Newer => Self::Newer,
+            Unopened::Io(why) => Self::Io(why),
+        }
+    }
+}
+
+impl From<io::Error> for Unfit {
+    fn from(why: io::Error) -> Self {
+        Self::Io(why)
+    }
+}
+
+/// The id a file gets here: the same each time this receipt is filed.
+fn asset_id(row: &Received, at: usize) -> String {
+    let digest = Sha256::digest(format!("{}/{at}", row.receipt_id));
+    format!("asset_{}", &format!("{digest:x}")[..32])
+}
+
+impl Receiver<'_> {
+    pub(super) fn failed(&self, row: &mut Received, why: &str) -> io::Result<Next> {
+        row.state = ReceivedState::Failed;
+        why.clone_into(&mut row.why);
+        self.place.keep_going(row)?;
+        gone(self.place.part(&row.receipt_id));
+        Ok(Next::Over)
+    }
+
+    /// Waits for something that may pass, and says what.
+    fn later(&self, row: &mut Received, why: &str) -> io::Result<Next> {
+        if row.why != why {
+            why.clone_into(&mut row.why);
+            self.place.keep_going(row)?;
+        }
+        Ok(Next::Later)
+    }
+
+    fn no(&self, row: &mut Received, no: &No) -> io::Result<Next> {
+        match no {
+            No::Later(_) => self.later(row, "unreachable"),
+            No::Refused(code) if code == "not_ready" || code == DISK_FULL => self.later(row, code),
+            No::Refused(code) => self.failed(row, code),
+        }
+    }
+
+    /// Goes on with this receipt until it is all here, over, or has to wait. `tell` is called
+    /// whenever more of it is here.
+    pub(super) fn go_on(
+        &self,
+        row: &mut Received,
+        now: i64,
+        tell: &dyn Fn(&Received),
+    ) -> io::Result<Next> {
+        // One that is done has neither its link nor its token left, and may still be looked at again.
+        if matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
+            return Ok(Next::Over);
+        }
+        let origin = row.url.split_once("/s/").map_or("", |(origin, _)| origin);
+        let (Ok(link), Some(taker)) = (Link::read(&row.url, &[origin]), Token::kept(&row.taker))
+        else {
+            return self.failed(row, DAMAGED);
+        };
+        if row.state == ReceivedState::Filed {
+            return self.say_received(row, &taker);
+        }
+        let Ok(claim) = link.secrets().claim() else {
+            return self.later(row, "unreachable");
+        };
+        // Asked again with the same token it answers the same, so this is also how a download that
+        // broke goes on.
+        let taken = match self.relay.take(&row.id, &claim, &taker) {
+            Ok(taken) if taken.bytes > 0 && taken.range_bytes > 0 => taken,
+            Ok(_) => return self.failed(row, DAMAGED),
+            Err(no) => return self.no(row, &no),
+        };
+        row.state = ReceivedState::Downloading;
+        row.bytes = taken.bytes;
+        row.why.clear();
+        self.place.keep_going(row)?;
+        tell(row);
+        match self.download(row, &taker, &taken, tell) {
+            Ok(()) => {}
+            Err(Ok(no)) => return self.no(row, &no),
+            Err(Err(why)) => return self.later(row, disk(&why)),
+        }
+        match self.opened(row, &link, now) {
+            Ok(arrival) => Ok(Next::File(Box::new(arrival))),
+            Err(Unfit::Damaged) => self.failed(row, DAMAGED),
+            Err(Unfit::Newer) => self.failed(row, NEWER),
+            Err(Unfit::Io(why)) => self.later(row, disk(&why)),
+        }
+    }
+
+    fn download(
+        &self,
+        row: &mut Received,
+        taker: &Token,
+        taken: &Taken,
+        tell: &dyn Fn(&Received),
+    ) -> Result<(), Result<No, io::Error>> {
+        let path = self.place.part(&row.receipt_id).map_err(Err)?;
+        let mut part = OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(Err)?;
+        let mut here = part.metadata().map_err(Err)?.len();
+        if here > taken.bytes {
+            part.set_len(0).map_err(Err)?;
+            here = 0;
+        }
+        row.here = here;
+        while row.here < taken.bytes {
+            let came = self
+                .relay
+                .content(&row.id, taker, row.here, taken, &mut part)
+                .map_err(Ok)?;
+            row.here += came;
+            tell(row);
+        }
+        part.sync_all().map_err(Err)
+    }
+
+    /// Opens what came. All of it is proved whole before anything of it is kept.
+    fn opened(&self, row: &mut Received, link: &Link, now: i64) -> Result<Arrival, Unfit> {
+        let path = self.place.part(&row.receipt_id)?;
+        let open = || -> Result<_, Unfit> {
+            let file = BufReader::new(File::open(&path)?);
+            Ok(Opened::new(&link.secrets(), file, row.bytes)?)
+        };
+        let mut all = open()?;
+        let manifest = all.manifest().clone();
+        if !kinds().any(|kind| kind == manifest.kind) || !for_others(&manifest.kind) {
+            return Err(Unfit::Newer);
+        }
+        // No Host publishes a larger one, and it is read into memory.
+        if manifest.files.iter().any(|f| f.bytes > MAX_BYTES as u64) {
+            return Err(Unfit::Damaged);
+        }
+        while all.next_file(&mut io::sink())?.is_some() {}
+        let mut files = open()?;
+        let mut assets = Vec::new();
+        for (at, told) in manifest.files.iter().enumerate() {
+            let mut bytes = Vec::new();
+            files.next_file(&mut bytes)?;
+            let Ok(read) = media::read(&bytes, &told.name, &told.content_type) else {
+                return Err(Unfit::Newer);
+            };
+            let asset = Asset {
+                asset_id: asset_id(row, at),
+                session: String::new(),
+                source_name: read.name,
+                sha256: told.sha256.clone(),
+                extension: read.extension,
+                mime_type: read.mime,
+                bytes: told.bytes,
+                width: read.width,
+                height: read.height,
+                caption: String::new(),
+                created_by: String::new(),
+                created_at: now,
+                named_only: false,
+            };
+            self.blobs
+                .put(&asset.blob(), &bytes)
+                .map_err(|why| Unfit::Io(io::Error::other(why.to_string())))?;
+            assets.push(asset);
+        }
+        row.title.clone_from(&manifest.title);
+        row.kind.clone_from(&manifest.kind);
+        row.from_name.clone_from(&manifest.from_name);
+        row.sent_at = manifest.sent_at;
+        let (new, page) = made_here(row, manifest, &assets, now);
+        if let Some((page, text)) = page {
+            self.blobs
+                .put(&page.blob(), text.as_bytes())
+                .map_err(|why| Unfit::Io(io::Error::other(why.to_string())))?;
+        }
+        Ok(Arrival { new, assets })
+    }
+
+    /// What was brought is in the library.
+    pub(super) fn filed(&self, row: &mut Received) -> io::Result<()> {
+        row.state = ReceivedState::Filed;
+        row.why.clear();
+        self.place.keep_going(row)?;
+        gone(self.place.part(&row.receipt_id));
+        Ok(())
+    }
+
+    /// Tells the server that it is safely kept, so that one person's is deleted there at once.
+    fn say_received(&self, row: &mut Received, taker: &Token) -> io::Result<Next> {
+        if let Err(No::Later(_)) = self.relay.received(&row.id, taker) {
+            return Ok(Next::Later);
+        }
+        row.state = ReceivedState::Done;
+        // Nothing is asked with them again.
+        row.url.clear();
+        row.taker.clear();
+        self.place.keep_going(row)?;
+        Ok(Next::Over)
+    }
+}
+
+/// The artifact as it is made here: its files by the names they have here, and every other name
+/// of a file by one that leads nowhere. What others wrote must not show a file of this Host.
+/// Answers the page of one that is a page as well: it is kept apart.
+fn made_here(
+    row: &Received,
+    manifest: Manifest,
+    assets: &[Asset],
+    now: i64,
+) -> (New, Option<(Page, String)>) {
+    let said = Said::new(
+        &manifest.kind,
+        &manifest.title,
+        &manifest.summary,
+        &manifest.version_label,
+        manifest.payload,
+        None,
+    );
+    let said = said.with_files(&mut |named| {
+        let known = match named {
+            Named::Here(id) => manifest.files.iter().position(|file| file.id == id),
+            _ => None,
+        };
+        let asset = known.and_then(|at| assets.get(at));
+        Some(asset.map_or_else(
+            || format!("/media/{NOT_HERE}"),
+            |asset| format!("/media/{}", asset.asset_id),
+        ))
+    });
+    let (mut says, page) = sides::says(said);
+    if page.is_some() {
+        says.payload.insert("content".to_owned(), json!(NOTE));
+        // Nobody here is asked anything by a form somebody else made.
+        says.payload.remove("answer_schema");
+        // Nor does it tell its maker that it was opened.
+        says.payload.remove("connect_origins");
+        says.payload.insert("read_only".to_owned(), json!(true));
+    }
+    let new = New {
+        library_id: Some(RECEIVED.to_owned()),
+        kind: says.kind,
+        title: says.title,
+        summary: says.summary,
+        status: "ready".to_owned(),
+        payload: Some(Value::Object(says.payload)),
+        artifact_id: row.artifact_id.clone(),
+        version_label: Some(json!(says.version_label)),
+        from_outside: Some(Box::new(FromOutside {
+            name: manifest.from_name,
+            sent_at: manifest.sent_at,
+            received_at: now,
+            page: page.as_ref().map(|(page, _)| page.clone()),
+        })),
+        ..New::default()
+    };
+    (new, page)
+}

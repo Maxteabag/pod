@@ -330,6 +330,14 @@ pub(super) async fn get_artifact(
     let Some(rest) = artifact_rest_param(&rest) else {
         return Err(refused(StatusCode::NOT_FOUND, "artifact not found"));
     };
+    if let Some(id) = rest.strip_suffix("/received-page") {
+        let page = crate::share_links::received_page(&app, id, &principal, &headers).await?;
+        return Ok(Json(page).into_response());
+    }
+    if let Some(id) = rest.strip_suffix("/links") {
+        let links = crate::share_links::artifact_links(&app, id, &principal, &headers).await?;
+        return Ok(Json(links).into_response());
+    }
     if let Some(id) = rest.strip_suffix("/events-config") {
         events::full(&principal)?;
         return Ok(Json(events::configure(&app, id, None).await?).into_response());

@@ -191,6 +191,11 @@ pub(in crate::library) async fn post_artifact(
             .await
             .map(Json);
     }
+    if let Some(id) = path.strip_suffix("/links") {
+        return crate::share_links::share_artifact(&app, id, &principal, &headers, &body)
+            .await
+            .map(Json);
+    }
     if principal == Principal::Tools {
         if path.ends_with("/submit") {
             eprintln!("clarp-host: agent token submitted form /artifacts/{path}");

@@ -30,6 +30,7 @@ clarp-janitors.workspace = true
 clarp-kernel.workspace = true
 clarp-oracle.workspace = true
 clarp-org.workspace = true
+clarp-share.workspace = true
 clarp-ports.workspace = true
 clarp-privacy.workspace = true
 clarp-protocol.workspace = true

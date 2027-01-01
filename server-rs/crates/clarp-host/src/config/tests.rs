@@ -258,6 +258,20 @@ fn every_choice_is_a_word_on_the_command_line() {
     );
     assert!(parse(&["--push-relay", "http://127.0.0.1:9"]).is_ok());
     assert!(parse(&["--push-relay", "http://relay.example"]).is_err());
+    // Nor does it share anything with a link until it is given a server for that. There can be
+    // several, and the first is the one for new links.
+    assert!(config.share_links.is_empty());
+    let given = [
+        "--share-links",
+        "https://new.example/",
+        "--share-links",
+        "https://old.example",
+    ];
+    assert_eq!(
+        parse(&given).unwrap().share_links,
+        ["https://new.example", "https://old.example"]
+    );
+    assert!(parse(&["--share-links", "http://new.example"]).is_err());
     // And it dials no relay for the phones until it is given the file that says so.
     assert_eq!(config.relay_config, None);
     assert_eq!(

@@ -427,6 +427,7 @@ dependencies = [
  "clarp-schedules",
  "clarp-sealed",
  "clarp-search",
+ "clarp-share",
  "clarp-shim",
  "clarp-skills",
  "clarp-speech",

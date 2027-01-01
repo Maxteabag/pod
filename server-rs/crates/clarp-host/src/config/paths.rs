@@ -267,3 +267,15 @@ pub fn stand_in(variable: &str, given: &str, rule: Local) -> Result<String, Stri
         format!("{variable}: {what}")
     })
 }
+
+/// The address a flag was given of a server that this Host sends to, without a slash at its end.
+/// What is sent goes over TLS, or stays on this machine.
+pub(super) fn safe_address(flag: &str, given: &str) -> Result<String, String> {
+    let address = given.trim_end_matches('/');
+    let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
+    if address.starts_with("https://") || local.iter().any(|begin| address.starts_with(begin)) {
+        Ok(address.to_string())
+    } else {
+        Err(format!("{flag} {address}: an https address"))
+    }
+}

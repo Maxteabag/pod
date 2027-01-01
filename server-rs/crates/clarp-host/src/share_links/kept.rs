@@ -1,0 +1,271 @@
+//! What this Host writes down of the links it made and of those it opened.
+//!
+//! Each is a file only the Host's own user reads, since a link opens what it leads to. It is
+//! written before anything is asked of the server, so that whatever breaks, the same thing is
+//! asked again and not another.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::org::write_private;
+
+/// The code of a full disk, and of one that fails otherwise.
+pub(super) const DISK_FULL: &str = "disk_full";
+const DISK: &str = "not_kept";
+
+pub(super) fn disk(why: &io::Error) -> &'static str {
+    match why.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => DISK_FULL,
+        _ => DISK,
+    }
+}
+
+/// A link this Host made.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Sent {
+    pub id: String,
+    /// The whole link, with its key.
+    pub url: String,
+    /// What ends it, and asks how it stands.
+    pub owner: String,
+    pub artifact_id: String,
+    /// The session of the agent that made it; empty where the user did.
+    #[serde(default)]
+    pub made_by: String,
+    pub from_name: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub one_person: bool,
+    /// How long it is sealed.
+    pub bytes: u64,
+    pub state: SentState,
+    /// Why it failed, by its code.
+    #[serde(default)]
+    pub why: String,
+    #[serde(default)]
+    pub taken: u64,
+    #[serde(default)]
+    pub received: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SentState {
+    /// The sealed bytes are on their way to the server.
+    Sending,
+    Open,
+    /// It was for one person, and somebody took it.
+    Taken,
+    Expired,
+    Ended,
+    Failed,
+}
+
+impl SentState {
+    pub(super) fn over(self) -> bool {
+        matches!(self, Self::Expired | Self::Ended | Self::Failed)
+    }
+}
+
+/// A link that was opened here.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Received {
+    /// What the apps know it by. It opens nothing.
+    pub receipt_id: String,
+    /// The id of the link.
+    pub id: String,
+    pub url: String,
+    /// What this Host takes it with, and goes on with a download that broke.
+    pub taker: String,
+    pub state: ReceivedState,
+    #[serde(default)]
+    pub why: String,
+    pub created_at: i64,
+    /// How long it is sealed, once that is known, and how much of it is here.
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub here: u64,
+    /// Chosen before it is filed, so that it is filed once.
+    pub artifact_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub from_name: String,
+    #[serde(default)]
+    pub sent_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ReceivedState {
+    Taking,
+    Downloading,
+    /// It is in the library, and the server is still to be told so.
+    Filed,
+    Done,
+    Failed,
+}
+
+/// Where all of it lies.
+#[derive(Clone)]
+pub(super) struct Place {
+    dir: PathBuf,
+    /// Held while a link's row is read and written again.
+    writing: Arc<Mutex<()>>,
+}
+
+fn plain(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+impl Place {
+    /// # Errors
+    /// The folders cannot be made.
+    pub(super) fn open(dir: &Path) -> io::Result<Self> {
+        use std::os::unix::fs::DirBuilderExt as _;
+        for part in ["sent", "received"] {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir.join(part))?;
+        }
+        Ok(Self {
+            dir: dir.to_owned(),
+            writing: Arc::default(),
+        })
+    }
+
+    fn at(&self, part: &str, id: &str, extension: &str) -> io::Result<PathBuf> {
+        if !plain(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(self.dir.join(part).join(format!("{id}.{extension}")))
+    }
+
+    fn write<T: Serialize>(&self, part: &str, id: &str, row: &T) -> io::Result<()> {
+        write_private(&self.at(part, id, "json")?, &serde_json::to_vec(row)?)
+    }
+
+    fn read<T: DeserializeOwned>(&self, part: &str, id: &str) -> Option<T> {
+        let bytes = fs::read(self.at(part, id, "json").ok()?).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    fn all<T: DeserializeOwned>(&self, part: &str) -> Vec<T> {
+        let Ok(files) = fs::read_dir(self.dir.join(part)) else {
+            return Vec::new();
+        };
+        files
+            .filter_map(|file| {
+                let name = file.ok()?.file_name();
+                self.read(part, name.to_str()?.strip_suffix(".json")?)
+            })
+            .collect()
+    }
+
+    pub(super) fn keep_sent(&self, row: &Sent) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write("sent", &row.id, row)
+    }
+
+    /// Writes down how a link stands at the server, unless it is over or being ended here: what
+    /// the server said before that is no news.
+    pub(super) fn stands(&self, id: &str, now: impl FnOnce(&mut Sent)) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(before) = self.sent(id) else {
+            return Ok(());
+        };
+        if before.state.over() || self.is_ending(id) {
+            return Ok(());
+        }
+        let mut row = before.clone();
+        now(&mut row);
+        if row == before {
+            return Ok(());
+        }
+        self.write("sent", id, &row)
+    }
+
+    pub(super) fn sent(&self, id: &str) -> Option<Sent> {
+        self.read("sent", id)
+    }
+
+    pub(super) fn all_sent(&self) -> Vec<Sent> {
+        self.all("sent")
+    }
+
+    pub(super) fn keep_received(&self, row: &Received) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write("received", &row.receipt_id, row)
+    }
+
+    /// Writes down how far a receipt is, unless it was asked for anew meanwhile: that one is to
+    /// become another artifact, and what was done for the one before is no news of it.
+    pub(super) fn keep_going(&self, row: &Received) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = self.received(&row.receipt_id);
+        if now.is_some_and(|now| now.artifact_id != row.artifact_id) {
+            return Ok(());
+        }
+        self.write("received", &row.receipt_id, row)
+    }
+
+    pub(super) fn received(&self, receipt_id: &str) -> Option<Received> {
+        self.read("received", receipt_id)
+    }
+
+    pub(super) fn all_received(&self) -> Vec<Received> {
+        self.all("received")
+    }
+
+    /// The artifact as it was when Share was pressed, until it is sealed.
+    pub(super) fn snapshot(&self, id: &str) -> io::Result<PathBuf> {
+        self.at("sent", id, "snapshot")
+    }
+
+    /// The sealed bytes, until the server has them all. Under this name they are whole.
+    pub(super) fn sealed(&self, id: &str) -> io::Result<PathBuf> {
+        self.at("sent", id, "sealed")
+    }
+
+    /// A mark that this link is to end and the server has not been told. It stands apart from the
+    /// row: whoever asks for it never writes over what the sending just wrote, or the reverse.
+    fn mark(&self, id: &str) -> io::Result<PathBuf> {
+        self.at("sent", id, "ending")
+    }
+
+    pub(super) fn is_ending(&self, id: &str) -> bool {
+        self.mark(id).is_ok_and(|mark| mark.exists())
+    }
+
+    pub(super) fn to_end(&self, id: &str) -> io::Result<()> {
+        write_private(&self.mark(id)?, b"")
+    }
+
+    pub(super) fn told_to_end(&self, id: &str) {
+        gone(self.mark(id));
+    }
+
+    /// The sealed bytes that came, as many as there are.
+    pub(super) fn part(&self, receipt_id: &str) -> io::Result<PathBuf> {
+        self.at("received", receipt_id, "part")
+    }
+}
+
+/// Removes a file that may be gone already.
+pub(super) fn gone(path: io::Result<PathBuf>) {
+    if let Ok(path) = path
+        && let Err(why) = fs::remove_file(&path)
+        && why.kind() != io::ErrorKind::NotFound
+    {
+        eprintln!("share links: {} was not removed: {why}", path.display());
+    }
+}
