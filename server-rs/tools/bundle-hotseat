@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run only on the release builders. Never fetch at install or update time.
+set -euo pipefail
+dest="${1:?usage: bundle-hotseat DIR OS ARCH}"
+case "$2" in
+    linux) os=linux ;;
+    macos) os=darwin ;;
+    *) echo "Hotseat is not bundled for $2" >&2; exit 1 ;;
+esac
+case "$3" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) echo "Hotseat is not bundled for $3" >&2; exit 1 ;;
+esac
+version=0.3.3
+pin="$(dirname "$0")/hotseat.sha256"
+[ -s "$pin" ] || { echo "Hotseat $version has no approved checksum" >&2; exit 1; }
+digest="$(cat "$pin")"
+[[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Hotseat $version has no approved checksum" >&2; exit 1; }
+url="https://github.com/Maxteabag/hotseat/releases/download/v$version"
+archive="hotseat_${version}_${os}_${arch}.tar.gz"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+(
+    cd "$work"
+    curl --fail --silent --show-error --location --retry 3 -o SHA256SUMS "$url/SHA256SUMS"
+    echo "$digest  SHA256SUMS" | sha256sum --check -
+    awk -v file="$archive" '$2 == file {print; found++} END {exit found != 1}' SHA256SUMS > selected
+    curl --fail --silent --show-error --location --retry 3 -o "$archive" "$url/$archive"
+    sha256sum --check selected
+    tar -xOzf "$archive" hotseat > pod-hotseat
+    tar -xOzf "$archive" LICENSE > hotseat.LICENSE
+    tar -xOzf "$archive" THIRD_PARTY_NOTICES > hotseat.NOTICES
+    test -s hotseat.NOTICES && test -s pod-hotseat && test -s hotseat.LICENSE
+)
+install -m 755 "$work/pod-hotseat" "$dest/"
+install -m 644 "$work/hotseat.LICENSE" "$dest/"
+install -m 644 "$work/hotseat.NOTICES" "$dest/"

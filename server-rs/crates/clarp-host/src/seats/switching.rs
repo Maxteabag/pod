@@ -3,7 +3,7 @@
 use super::*;
 use clarp_kernel::seat_switch;
 
-fn unavailable(tool: &str, alias: &str) -> resume::Answer {
+pub(super) fn unavailable(tool: &str, alias: &str) -> resume::Answer {
     (
         503,
         json!({"ok":false,"error":"hotseat_unavailable","provider":tool,"alias":alias,
