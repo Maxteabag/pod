@@ -3808,16 +3808,16 @@ finds something worth saying.
   read it asks its model once a local day at most, since what the notebook holds may meet the date,
   and never while the notebook is empty.
 
-Both have full access, as a turn of an agent has: every tool, the user's settings, skills and MCP
-servers, and no permission asked for. (Claude Code is held to the chosen MCP servers where the owner
-set that for the agent Second Thought checks, or an org's policy is in force.) How deep to look is the
-model's own judgement, up to 15 minutes; then the run is ended with everything it started. For work
-that needs longer it may start a detached helper (`pod-sub-agent`), which reports back in the chat.
-Both are told never to contact other people, spend money, force-push, delete or overwrite the user's
-data, or change files a running agent is working on without the user's approval, neither themselves
-nor through a helper, and to say so in the chat instead. These are instructions to the model; the
-Host does not enforce them. Neither continues nor holds an agent's session, and no conversation of
-theirs is kept.
+Second Thought, deep research and Lingering keep full tool access. They are instructed to
+investigate and report findings to the user, leaving action to the user. They may follow
+leads, search even when a search uses POST, and keep notes or downloads in a temporary
+folder of their own. They must leave existing files, online records and settings alone,
+never send messages or submit forms, and never direct another agent to act. For research
+longer than the 15-minute run they may start a detached helper with the same limits and
+announce it only after confirming it started. These are model instructions. The Host
+does not enforce them. Second Thought can still report a correction by revising an unseen
+reply. The checks run outside the agent's session. Claude Code still respects any MCP
+selection for the agent and any applicable organization policy.
 
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
 and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). The hard limit
@@ -3877,8 +3877,8 @@ On second thought: ...
 ```
 
 What the user reads or hears is always the agent speaking to them: "I" for the agent, "you" for the
-user, whichever check wrote it. What only the agent needs (a path, a command, which helper to steer)
-the model gives apart, in `note_for_agent` of its answer. It is kept with a finding that waits and is
+user, whichever check wrote it. Facts for the agent alone (a path, a source, a finding)
+go in `note_for_agent`, which must contain no instructions or requests. It is kept with a finding that waits and is
 told in this block, marked as above. It is in no row, push, notification, clip or audit entry.
 
 They count as told once that turn's tool has started, and are not told again; a restart changes
@@ -3889,11 +3889,9 @@ told with how it reached the user: as text in the chat, heard in the call to its
 played, being said right now (which it is not to repeat), or left for the agent to say. The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
-A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
-finds that the agent itself has to act before the user writes again. The Host then starts a turn at
-once, behind whatever runs, and the block tells it what was said as in any other turn. That is the
-model's judgement; the Host's own limit is that nobody is woken in quiet hours. A woken turn is not
-checked, so it wakes nobody again.
+The model is told to leave `wake_agent` false. The field still works. If a model sets it
+on a tap outside quiet hours, the Host starts a turn behind whatever runs and tells it to
+treat the finding as information only. A woken turn is never checked.
 
 #### A finding in a call (feature `call_floor_state`, Rust Host contract 338)
 

@@ -174,7 +174,7 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     assert!(woken.contains(FOUND), "{woken}");
     let alone = format!("the user has not seen this:)\n{ALONE}\n");
     assert!(woken.contains(&alone), "{woken}");
-    assert!(woken.contains("wants you to act on now"), "{woken}");
+    assert!(woken.contains("Do not act on it"), "{woken}");
     wait_for("the end of that turn", || {
         let rows = host.turns(&session);
         rows.iter().filter(|row| row["text"] == "One file.").count() == 2

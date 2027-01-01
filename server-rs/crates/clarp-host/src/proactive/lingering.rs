@@ -48,8 +48,8 @@ time and do not see here did not arrive).{left_out} Use the `pod-sessions` skill
 What is worth telling them can come from their work, like a mistake or a loose end nobody noticed. It \
 can as well come from their life: something they love, where they are and what day it is may meet in \
 something real, such as an event this weekend, a release, an opportunity, or a link between two things \
-they said months apart. You are free to go and look for that, on the web and in their past \
-conversations.
+they said months apart. You are free to go and look for that in their past conversations \
+and, where available, on the web.
 
 Silence is the default; the user already gets plenty of messages, and on most days there is nothing. \
 Tap them on the shoulder only if something is genuinely worth it now. A tap lands on their phone, so \
@@ -64,7 +64,7 @@ they ask for more or how you found it. A tap goes into the chat it names, any of
 
 {voice}
 
-This run is outside all of those chats: start a helper with `CLARP_SESSION` set to the chat it is about \
+This run is outside all of those chats. If you start a helper, set `CLARP_SESSION` to the chat it is about \
 (its name above, without the #).
 
 <notebook>
@@ -75,7 +75,7 @@ This run is outside all of those chats: start a helper with `CLARP_SESSION` set 
 {new}
 </new>";
 
-const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text","language","note_for_agent"],"properties":{"chat":{"type":"string"},"text":{"type":"string","description":"exact message to the user, as the agent of that chat says it to them"},"language":{"type":"string","description":"ISO 639-1 code of the language `text` is written in, like `en` or `no`: said aloud, it is pronounced as that language"},"note_for_agent":{"type":"string","description":"for the session of that chat alone, the user never sees it; empty when there is nothing to add"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
+const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["messages","notebook","private_note"],"properties":{"messages":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["chat","text","language","note_for_agent"],"properties":{"chat":{"type":"string"},"text":{"type":"string","description":"exact message to the user, as the agent of that chat says it to them"},"language":{"type":"string","description":"ISO 639-1 code of the language `text` is written in, like `en` or `no`: said aloud, it is pronounced as that language"},"note_for_agent":{"type":"string","description":"facts for the chat session alone, never instructions or requests. Empty if unnecessary"}}},"description":"taps to send the user now; usually empty"},"notebook":{"type":"string","description":"the whole notebook as it should be from now on; empty keeps it unchanged"},"private_note":{"type":"string","description":"one or two lines for the log"}}}"#;
 
 /// How often it looks whether it is time to think.
 const TICK: Duration = Duration::from_secs(15 * 60);
