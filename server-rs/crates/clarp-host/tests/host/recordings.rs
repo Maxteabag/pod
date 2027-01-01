@@ -1811,10 +1811,36 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
 }
 
 #[test]
-fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailable() {
+fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_is_unavailable() {
     let place = Place::new("review-speakers");
+    // A real forty-minute M4A with tones only at either end. The provider is
+    // a stand-in, so this tests transport and evidence retention, not accuracy.
+    let file = place.root.join("long.m4a");
+    let made = clarp_sealed::command("ffmpeg", sealed::sealed(&[], &place.root, &[]))
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            concat!(
+                "sine=frequency=510:sample_rate=16000:duration=1,apad=pad_dur=2398[a];",
+                "sine=frequency=310:sample_rate=16000:duration=1[b];[a][b]concat=n=2:v=0:a=1"
+            ),
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            "-y",
+        ])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let clip = std::fs::read(file).unwrap();
     let (url, requests) = scribe_stand_in(
-        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello.","start":0.25,"end":0.75},{"speaker_id":"speaker_1","text":"Hi.","start":90.5,"end":91.0}]}"#,
+        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello.","start":0.25,"end":0.75},{"speaker_id":"speaker_1","text":"Hi.","start":2399.5,"end":2400.0}]}"#,
     );
     let host = place.start_in(
         OWNER,
@@ -1825,7 +1851,21 @@ fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailabl
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    let path = save_for_review(&host, "two", false);
+    let answer = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Client-Id", "two"),
+            ("X-Recording-Duration-Ms", "2400000"),
+        ],
+        &clip,
+    );
+    assert_eq!(answer.status, 201);
+    let row: Value = serde_json::from_slice(&answer.body).unwrap();
+    let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
     wait_for("model unavailable", || {
         host.get(&path)["status"] == "waiting_model"
     });
@@ -1834,11 +1874,13 @@ fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailabl
     assert_eq!(job["speaker_segments"], json!([[1, "Hello."], [2, "Hi."]]));
     assert_eq!(
         job["timed_segments"],
-        json!([[0.25, 0.75, "Hello."], [90.5, 91.0, "Hi."]])
+        json!([[0.25, 0.75, "Hello."], [2399.5, 2400.0, "Hi."]])
     );
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("retry model", || host.get(&path)["attempts"] == 2);
-    assert_eq!(requests.lock().unwrap().len(), 1);
+    let uploads = requests.lock().unwrap();
+    assert_eq!(uploads.len(), 1);
+    assert!(uploads[0].contains(String::from_utf8_lossy(&clip).as_ref()));
 }
 
 #[test]
