@@ -40,7 +40,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["time"] }
+rustix = { version = "1", features = ["net", "time"] }
 
 [dev-dependencies]
 tiktoken-rs = "0.7"

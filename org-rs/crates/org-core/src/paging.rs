@@ -8,8 +8,8 @@ use serde::Serialize;
 /// From so many bytes on nothing more is added to an answer. A Host reads 16 MiB of one and knows
 /// nothing of what is larger, and the largest thing there is fits in between.
 pub const FULL: usize = 4 * 1024 * 1024;
-/// The same of a piece of an answer that has no such end. Each of them is read by itself, and the
-/// next one only when the one before is on its way.
+/// The same of a piece of an answer that has no such end. Each of them is read by itself, when the
+/// reader wants it.
 pub const PIECE: usize = 512 * 1024;
 
 /// How long this is in an answer.

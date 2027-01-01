@@ -12,6 +12,7 @@ Binary name: `pod-org-host`
 Required subcommands / flags:
 - `pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]`
   - Starts HTTP/1.1+SSE server backed by embedded SQLite (`<DIR>/org.db`, WAL mode, `busy_timeout=5000`, `foreign_keys=ON`).
+  - Ends a connection on which the other side has taken nothing of what there is for it for five minutes (on Linux).
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
   - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are made into text it also has [`transcription`](#consent-to-transcription).
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
@@ -491,7 +492,7 @@ them names `pull` and `event_subscriptions` among the capabilities of its peer c
 
 `GET /v1/pull?since=&include_rooms=1&agent_name=&payload=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
 
-- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it, and is sent while it is read. What breaks off has no end, and is not to be taken for the whole. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
+- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it, and is sent while it is read: the server makes a piece of it when the reader has taken the one before. What breaks off has no end, and is not to be taken for the whole. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
 - `cursor` is a place in the log. Whoever asks for more with it than before, such as for the rooms or for another agent, is told of that from there on, and not of what was earlier.
 - `artifacts` are described as in `GET /v1/artifacts`, without their content, and with `payload=none` without their payload too. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
 - `rooms` is empty without `include_rooms=1`. With it, it has each room in which something is new, as `GET /v1/rooms` describes it, and in it `messages`, `artifacts` and `gone` of that room. An agent that was let in with `"history":"all"` finds what was there before in the history of the room.

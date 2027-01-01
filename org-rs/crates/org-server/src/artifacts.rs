@@ -631,12 +631,12 @@ async fn list_artifacts(
         let (mut page, mut place) = (page, place);
         answer.text(r#"{"artifacts":["#);
         while page.has_more {
-            answer.rows(&page.rows).await?;
+            answer.rows(page.rows).await?;
             (page, place) = session.read(&state.db, |conn, who| {
                 wanted.read(conn, &who, &state.org_id, place, Page::piece())
             })?;
         }
-        answer.rows(&page.rows).await?;
+        answer.rows(page.rows).await?;
         answer.text("]}");
         Ok(answer)
     }))

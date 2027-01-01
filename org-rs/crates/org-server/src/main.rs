@@ -40,6 +40,11 @@ fn personal() -> Result<bool, ApiError> {
 /// asked for the stop kills after ten seconds or more.
 const DRAIN: Duration = Duration::from_secs(5);
 
+/// Whoever takes nothing of what they are sent for so long is not there any more, whatever their
+/// system still answers. Until then the server keeps a part of it for them.
+#[cfg(target_os = "linux")]
+const STANDS_STILL_MS: u32 = 5 * 60 * 1000;
+
 /// Ctrl-C in a terminal, SIGTERM from a service manager or a container runtime. As the first
 /// process of a container this one does not get the usual action of a signal it does not handle.
 async fn stop_requested() {
@@ -210,6 +215,10 @@ async fn main() -> ExitCode {
     let listener = listener.tap_io(|socket| {
         if let Err(error) = socket.set_nodelay(true) {
             eprintln!("could not set TCP_NODELAY: {error}");
+        }
+        #[cfg(target_os = "linux")]
+        if let Err(error) = rustix::net::sockopt::set_tcp_user_timeout(&socket, STANDS_STILL_MS) {
+            eprintln!("could not set TCP_USER_TIMEOUT: {error}");
         }
     });
     let stopping = Arc::new(Notify::new());
