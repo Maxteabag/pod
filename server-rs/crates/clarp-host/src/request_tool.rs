@@ -6,7 +6,8 @@
 //! same refusals, the same exit codes. A request is a message; the asker's goal waits for
 //! its result as a dependency; a reply is that dependency's result, or a message.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use clarp_actor::conversation::Which;
 use clarp_kernel::conversation::Entry;
@@ -83,6 +84,7 @@ async fn act(
     action: &str,
     data: Value,
     caller: crate::agent::GoalCaller,
+    recipient: Option<&Member>,
 ) -> Result<(), String> {
     let ask = Ask::Act {
         plan_id: plan["plan_id"].as_str().unwrap_or("").to_string(),
@@ -90,7 +92,8 @@ async fn act(
         action: action.to_string(),
         data,
     };
-    match member.agent.goal_as(ask, caller).await {
+    let address = recipient.map(|m| m.record.agent_id.clone());
+    match member.agent.goal_with_recipient(ask, caller, address).await {
         Ok(said) if said.exit == 0 => Ok(()),
         Ok(said) => Err(goaltool::refusal(&said).to_string()),
         Err(unavailable) => Err(unavailable.0),
@@ -182,7 +185,7 @@ async fn wait_on(
             "due_at": app.clock.now_ms() + deadline_s * 1_000,
         },
     });
-    act(&owner, &plan, "checkpoint", data, caller)
+    act(&owner, &plan, "checkpoint", data, caller, Some(recipient))
         .await
         .map_err(|why| format!("goal {plan_id} changed while arming the wait ({why}); try again"))
 }
@@ -210,7 +213,7 @@ async fn abandon_wait(
         }
         let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
         let data = json!({ "key": key, "outcome": "failed", "evidence": evidence });
-        if act(&owner, &plan, "dependency", data, caller.clone())
+        if act(&owner, &plan, "dependency", data, caller.clone(), None)
             .await
             .is_ok()
         {
@@ -220,16 +223,62 @@ async fn abandon_wait(
     false
 }
 
+/// A negative answer stays true while the same agent sleeps at the same revision.
+/// A launch refusal writes both a notice and a turn end. A roster replacement (including
+/// a new conversation with reused revisions) invalidates the old member's answer.
+#[derive(Default)]
+struct Checked {
+    negative: HashMap<String, (Weak<Member>, u64)>,
+}
+
+impl Checked {
+    async fn failure(
+        &mut self,
+        member: &Arc<Member>,
+        message: &str,
+        requester: &str,
+    ) -> Option<String> {
+        let id = &member.record.agent_id;
+        if let Some((prior, revision)) = self.negative.get(id)
+            && prior.ptr_eq(&Arc::downgrade(member))
+            && member.agent.is_dormant()
+            && member.agent.view().status.head_revision == *revision
+        {
+            return None;
+        }
+        match member.agent.unrun_request(message, requester).await {
+            Ok((None, revision)) => {
+                self.negative
+                    .insert(id.clone(), (Arc::downgrade(member), revision));
+                None
+            }
+            Ok((Some(why), _)) => Some(why),
+            Err(_) => {
+                self.negative.remove(id);
+                None
+            }
+        }
+    }
+}
+
+/// Owned by the scheduler. Only waits from older Hosts, which recorded no recipient,
+/// need a check of each agent. Drop their answers when the wait ends.
+#[derive(Default)]
+pub(crate) struct PeerWaits {
+    by_request: HashMap<(String, String), Checked>,
+}
+
 /// The scheduler settles a peer wait only from the recipient's own terminal evidence.
-pub(crate) async fn settle_failed_waits(app: &App) -> bool {
-    let mut waits = false;
+pub(crate) async fn settle_failed_waits(app: &App, prior: &mut PeerWaits) -> bool {
+    let mut waits = HashMap::new();
     let directory = app.fleet.directory();
     for requester in &directory.members {
         let view = requester.agent.view();
         for plan in view.books.goals.watched() {
-            let Some(wake) = plan.goal.as_ref().map(|goal| &goal.continuation) else {
+            let Some(goal) = &plan.goal else {
                 continue;
             };
+            let wake = &goal.continuation;
             let Some(request_id) = wake
                 .get("dependency_key")
                 .and_then(Value::as_str)
@@ -241,21 +290,30 @@ pub(crate) async fn settle_failed_waits(app: &App) -> bool {
             if wake.get("state").and_then(Value::as_str) != Some("waiting") {
                 continue;
             }
-            waits = true;
+            let owner = &requester.record.agent_id;
+            let key = (owner.clone(), request_id.to_owned());
+            let checked = prior.by_request.remove(&key).unwrap_or_default();
+            let checked = waits.entry(key).or_insert(checked);
+            checked
+                .negative
+                .retain(|_, (member, _)| member.strong_count() != 0);
             let message_id = format!("u-{}", requests::request_client_id(request_id));
-            for recipient in &directory.members {
-                if let Ok(Some(why)) = recipient
-                    .agent
-                    .unrun_request(&message_id, &requester.record.agent_id)
-                    .await
-                {
+            let recipients = match goal.peer_recipient() {
+                Some(id) => directory
+                    .member_by_id(id)
+                    .map_or(&[][..], std::slice::from_ref),
+                None => &directory.members,
+            };
+            for recipient in recipients {
+                if let Some(why) = checked.failure(recipient, &message_id, owner).await {
                     abandon_wait(app, &plan.plan_id, request_id, &why, GoalCaller::System).await;
                     break;
                 }
             }
         }
     }
-    waits
+    prior.by_request = waits;
+    !prior.by_request.is_empty()
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
@@ -332,6 +390,8 @@ pub async fn request(app: &App, args: &[String], token: Option<&str>) -> ToolAns
     };
     let message = SendRequest {
         session: recipient.record.session.clone(),
+        // A session reassigned while the checkpoint committed cannot take that request.
+        if_agent_id: goal.map(|_| recipient.record.agent_id.clone()),
         text: requests::request_text(&request_id, &who(&requester), text),
         client_msg_id: Some(requests::request_client_id(&request_id)),
         synthesize_audio: Some(false),
@@ -674,7 +734,7 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
                     }
                     Err(why) => return refused(why.message().to_string()),
                 };
-                match act(&owner, &plan, "dependency", data, caller).await {
+                match act(&owner, &plan, "dependency", data, caller, None).await {
                     Ok(()) => {
                         // A helper that answers the agent that made it has reported, as a
                         // message to it would say.

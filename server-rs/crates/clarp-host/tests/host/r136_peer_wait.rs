@@ -160,6 +160,13 @@ fn the_tick_wakes_only_the_unrun_peer_wait_and_keeps_an_answer_already_given() {
     );
     host.kill();
 
+    // An archived recipient can still have the only evidence of a failed launch. Other
+    // archived helpers have no reason to open, even on the first tick after a restart.
+    let mut recipient = kept_records(&place, "agent").remove(&rows[0].2).unwrap();
+    recipient["archived_at_ms"] = json!(now_ms());
+    keep_record(&place, "agent", &rows[0].2, &recipient);
+    #[cfg(target_os = "linux")]
+    let idle = watch_idle_logs(&place);
     let host = place.start_with("", &["--schedules-checked-every-ms", "50"]);
     wait_for("the next tick to settle the unrun request", || {
         read(&host, &rows[0].3)["dependency_result"]["outcome"] == "failed"
@@ -184,4 +191,42 @@ fn the_tick_wakes_only_the_unrun_peer_wait_and_keeps_an_answer_already_given() {
             .unwrap()
             .contains("The findings are here.")
     );
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::fs::inotify;
+        let mut buf = [std::mem::MaybeUninit::uninit(); 512];
+        let mut events = inotify::Reader::new(idle, &mut buf);
+        assert!(
+            matches!(events.next(), Err(rustix::io::Errno::WOULDBLOCK)),
+            "the scheduler opened an unrelated agent's log"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn watch_idle_logs(place: &Place) -> rustix::fd::OwnedFd {
+    use rustix::fs::inotify;
+    let watch =
+        inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+    for i in 0..16 {
+        let id = format!("0000-idle-{i}");
+        keep_record(
+            place,
+            "agent",
+            &id,
+            &json!({
+                "agent_id": id, "session": id, "persona": id, "backend": "scripted",
+                "cwd": place.root.join("work"), "conversation_id": format!("conv-{id}"),
+                "created_at_ms": 1, "archived_at_ms": 2, "role": "helper",
+            }),
+        );
+        let dir = place.root.join("data/agents").join(&id);
+        drop(
+            clarp_store_sqlite::SqliteEngine::new()
+                .open(&dir, clarp_codec::standard_set("zstd").unwrap())
+                .unwrap(),
+        );
+        inotify::add_watch(&watch, dir.join("log.db"), inotify::WatchFlags::OPEN).unwrap();
+    }
+    watch
 }

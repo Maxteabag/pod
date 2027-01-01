@@ -465,6 +465,7 @@ impl GoalBook {
                 .and_then(|offset| offset.as_u64());
             // The list of its documents is made from the documents themselves.
             fields.remove("documents");
+            fields.shift_remove(Goal::PEER_ADDRESS);
             Goal {
                 fields,
                 continuation,

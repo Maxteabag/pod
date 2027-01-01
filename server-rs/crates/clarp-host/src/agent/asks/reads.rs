@@ -74,7 +74,12 @@ impl Worker {
                 requester,
                 answer,
             } => {
-                read(actor.unrun_request(&message_id, &requester), answer)?;
+                // Stamp the answer here. A view sampled after the reply could already
+                // include a failed launch that this read did not see.
+                let checked = actor
+                    .unrun_request(&message_id, &requester)
+                    .map(|why| (why, actor.head_revision()));
+                read(checked, answer)?;
                 return Ok(None);
             }
             Ask::Standing { turn, answer } => {

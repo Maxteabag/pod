@@ -552,6 +552,7 @@ impl Worker {
         &mut self,
         ask: &goaltool::Ask,
         caller: GoalCaller,
+        peer_recipient: Option<String>,
         answer: Answer<ToolAnswer>,
     ) -> Result<(), ActorError> {
         let now = self.now_ms();
@@ -627,9 +628,15 @@ impl Worker {
                 }
             }
         }
-        let (said, change) = with_goals(actor, now, |book, world| {
+        let (said, mut change) = with_goals(actor, now, |book, world| {
             goaltool::answer(book, owner, ask, world)
         });
+        // Only the request command supplies this address, never a checkpoint's input JSON.
+        if let Some(recipient) = peer_recipient
+            && let Some(goal) = change.as_mut().and_then(|c| c.plan.goal.as_mut())
+        {
+            goal.address_peer_wait(&recipient);
+        }
         // A plan that is made is shown under the title it was given.
         let title = match ask {
             goaltool::Ask::Create { title, .. } => Some(title.trim()),
