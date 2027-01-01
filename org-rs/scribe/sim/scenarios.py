@@ -787,6 +787,24 @@ def new_address(case: Case) -> None:
     hang_up(case, box.alice, call_id, box.bob)
 
 
+@scenario(25)
+def phone_stands_still(case: Case) -> None:
+    """bob's phone stands still for a moment in the middle of each thing that he says. The text has
+    all of it nevertheless, and in the same words."""
+    box = case.box
+    call_id = talk(case, box.alice, box.bob)
+    agree(case, call_id, box.alice, box.bob)
+    said = []
+    for line, ms in (("bob-01", 100), ("bob-03", 150), ("bob-06", 250)):
+        done = box.bob.tell("speak", line=line)
+        until(done["at"] + done["ms"] // 2)
+        box.bob.stand_still(ms)
+        until(done["at"] + done["ms"] + 2_000)
+        said.append((line, done["at"]))
+    hang_up(case, box.alice, call_id, box.bob)
+    is_right(case, text_of(case, call_id), said)
+
+
 @scenario(45)
 def app_killed(case: Case) -> None:
     """The app of bob's phone is gone and started again, and goes back into the call. The text has

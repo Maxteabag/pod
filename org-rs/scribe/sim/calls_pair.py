@@ -9,6 +9,8 @@ and its scenarios come one after the other. The run fails if anything is not as 
 also if a scenario did not run. The report says of each what was expected and what happened."""
 import argparse
 import concurrent.futures
+import contextlib
+import http.client
 import json
 import os
 import pathlib
@@ -82,6 +84,8 @@ def play(box: Sandbox, name: str, does, about: dict, report: Report) -> bool:
         done["wrong"] = wrong
         done["said"] = {device.name: device.lines[device.mark:] for device in box.devices}
         done["logs"] = {service: text[-6000:] for service, text in box.logs().items()}
+        with contextlib.suppress(OSError, http.client.HTTPException):
+            done["the engine heard"] = [] if box.is_real else box.heard_by_engine()[-20:]
     report.add(done)
     # Nobody knows what of it still works. Whoever has such an app starts it again.
     for device in hung:

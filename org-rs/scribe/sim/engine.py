@@ -1,6 +1,7 @@
 """Stands for a speech engine. It knows the lines of the simulated callers by their sound and
 answers their exact words, so that a test can compare every letter. What it does not know it
 answers with a question mark. It never writes down what it heard."""
+import collections
 import email
 import io
 import json
@@ -15,11 +16,24 @@ import soundfile
 
 RATE = 16_000
 HOP = 160
-STEP = 4
+WINDOW = np.hanning(400)
 BANDS = 26
-# How alike two sounds have to be, and how much of a line has to be there.
+# A line is looked for in pieces of a good half of a second, each of which begins in the middle of the
+# one before. Where the network or a phone stands still for a moment, a line is torn apart, and what
+# comes late is played a little faster, but most of the pieces are as they were.
+PIECE = 8_880
+# How far off the place may be at which a piece looks as if it were there.
+OFF = 480
+# How alike two sounds have to be for the one to be the other. In calls most pieces that are there come
+# to 0.8 and more, and those of other lines hardly ever to 0.5.
 ALIKE = 0.6
-ENOUGH = 60
+# How much of a line has to be there, how much in a row may be missing, and by how much it may be
+# shorter than it was. Where more of it is lost, it is not known, and a test sees that.
+ENOUGH = 0.5
+HOLE = 1.0 * RATE
+SHORTER = 0.5 * RATE
+# So much fits a piece with all the places where it may be.
+SIZE = 10_240
 
 
 def bands() -> np.ndarray:
@@ -37,76 +51,117 @@ def bands() -> np.ndarray:
 
 
 WEIGHTS = bands()
-WINDOW = np.hanning(400)
 
 
 def seen(sound: np.ndarray) -> np.ndarray:
     """What a sound looks like, a hundred times a second."""
-    if len(sound) < 400:
-        sound = np.pad(sound, (0, 400 - len(sound)))
-    frames = np.lib.stride_tricks.sliding_window_view(sound, 400)[::HOP] * WINDOW
+    frames = np.lib.stride_tricks.sliding_window_view(sound, len(WINDOW))[::HOP] * WINDOW
     power = np.abs(np.fft.rfft(frames, 512)) ** 2
     return np.log(power @ WEIGHTS + 1e-3)
 
 
-def alike(one: np.ndarray, other: np.ndarray) -> float:
-    one, other = one - one.mean(axis=0), other - other.mean(axis=0)
-    size = np.sqrt((one**2).sum() * (other**2).sum())
-    return float((one * other).sum() / size) if size > 0 else 0.0
+def looks(sound: np.ndarray) -> np.ndarray:
+    """What it looks like from each place on, for as long as a piece is. Each is one row, in which
+    only the changes count and not how loud it is."""
+    size = (PIECE - len(WINDOW)) // HOP + 1
+    rows = np.lib.stride_tricks.sliding_window_view(seen(sound), size, axis=0)
+    rows = (rows - rows.mean(axis=2, keepdims=True)).reshape(len(rows), -1)
+    return (rows / np.maximum(np.linalg.norm(rows, axis=1, keepdims=True), 1e-9)).astype(np.float32)
 
 
-def find(line: np.ndarray, heard: np.ndarray) -> tuple[float, int]:
-    """How well a line fits best, and where it begins then. It may stick out at either end."""
-    best = (0.0, 0)
+class Lines:
+    """The known lines, in pieces."""
 
-    def at(place: int) -> float:
-        start, end = max(place, 0), min(place + len(line), len(heard))
-        if end - start < min(ENOUGH, len(line)):
-            return 0.0
-        return alike(line[start - place : end - place], heard[start:end])
+    def __init__(self, lines: dict[str, tuple[str, np.ndarray]]):
+        self.texts = {name: (text, len(sound)) for name, (text, sound) in lines.items()}
+        # Of each piece, which line it is from and where it begins there.
+        self.places, sounds = [], []
+        for name, (_, sound) in lines.items():
+            last = len(sound) - PIECE
+            for place in [*range(0, last, PIECE // 2), last]:
+                self.places.append((name, place))
+                sounds.append(sound[place : place + PIECE])
+        self.looks = np.concatenate([looks(sound) for sound in sounds])
+        self.loud = np.array([np.sqrt((sound**2).sum()) for sound in sounds])
+        self.waves = np.conj(np.fft.rfft(np.array(sounds), SIZE))
 
-    for place in range(ENOUGH - len(line), len(heard) - ENOUGH + 1, STEP):
-        best = max(best, (at(place), place))
-    for place in range(best[1] - STEP + 1, best[1] + STEP):
-        best = max(best, (at(place), place))
-    return best
+    def found(self, sound: np.ndarray) -> list[tuple[str, int, int, float]]:
+        """For each piece: its line, where it begins there and where in this sound, and how alike the
+        two are there. Where it may be is seen at a glance. Whether it is, its waves say: those of
+        other words are never the same, however alike they look."""
+        places = (looks(sound) @ self.looks.T).argmax(axis=0) * HOP
+        sound = np.pad(sound, OFF)
+        squares = np.concatenate([[0.0], np.cumsum(sound.astype(np.float64) ** 2)])
+        # From here on a piece may begin.
+        starts = places[:, None] + np.arange(2 * OFF + 1)
+        heard = sound[places[:, None] + np.arange(PIECE + 2 * OFF)]
+        both = np.fft.irfft(np.fft.rfft(heard, SIZE) * self.waves, SIZE)[:, : 2 * OFF + 1]
+        loud = np.sqrt(squares[starts + PIECE] - squares[starts])
+        # What is nearly silent is like nothing.
+        alike = both / (np.maximum(loud, 0.1 * self.loud[:, None]) * self.loud[:, None])
+        best = alike.argmax(axis=1)
+        return [(name, own, int(place + off - OFF), float(row[off]))
+                for (name, own), place, off, row in zip(self.places, places, best, alike)]
 
 
 class Engine:
     def __init__(self, speech: pathlib.Path):
         lines = json.loads((speech / "speech.json").read_text())["lines"]
-        self.lines = {}
+        sounds = {}
         # The Norwegian ones are for real engines.
         for name, line in ((name, line) for name, line in lines.items() if line["language"] == "en"):
             sound, rate = soundfile.read(speech / f"{name}.flac", dtype="float32")
             assert rate == RATE
-            self.lines[name] = (line["text"], seen(sound))
+            sounds[name] = (line["text"], sound)
+        self.lines = Lines(sounds)
         self.lock = threading.Lock()
         self.asked = []
 
+    def part_of(self, name: str, pieces: list[tuple[int, int, float]], size: int) -> dict:
+        """What of a line is in a sound of this size: from where to where, and which words."""
+        text, length = self.lines.texts[name]
+        there = [(own, place) for own, place, score in pieces if score >= ALIKE]
+        found = {"line": name, "pieces": len(there), "score": round(max(piece[2] for piece in pieces), 3),
+                 "is_known": False}
+        if not there:
+            return found
+        (first, begin), (last, end) = there[0], there[-1]
+        shorter = (last - first) - (end - begin)
+        begin, end = begin - first, end - last + length
+        # It may stick out of the sound at either end. Whoever heard half of it knows half of the words.
+        before, after = max(0, -begin), max(0, end - size)
+        words = text.split()
+        words = words[round(len(words) * before / length) : round(len(words) * (length - after) / length)]
+        until, holes = before, []
+        for own, _ in [*there, (length - after, 0)]:
+            holes.append(max(0, own - until))
+            until = own + PIECE
+        part = 1 - sum(holes) / (length - before - after)
+        return {**found, "part": round(part, 2), "from": begin + before, "to": end - after, "text": " ".join(words),
+                "is_known": part >= ENOUGH and max(holes) <= HOLE and shorter <= SHORTER}
+
     def hear(self, sound: np.ndarray) -> list[dict]:
-        heard = seen(sound)
-        found = []
-        for name, (text, line) in self.lines.items():
-            score, place = find(line, heard)
-            if score >= ALIKE:
-                found.append((score, place, name, text, len(line)))
-        said = []
-        for score, place, name, text, length in sorted(found, reverse=True):
-            start, end = max(place, 0), min(place + length, len(heard))
-            if any(min(end, two["to"]) - max(start, two["from"]) > 30 for two in said):
-                continue
-            words = text.split()
-            # Whoever heard half of it knows half of the words.
-            first = round(len(words) * (start - place) / length)
-            last = round(len(words) * (end - place) / length)
-            said.append({"from": start, "to": end, "line": name, "score": round(score, 3),
-                         "text": " ".join(words[first:last])})
+        sound = np.pad(sound, (0, max(0, PIECE - len(sound))))
+        pieces = collections.defaultdict(list)
+        for name, *piece in self.lines.found(sound):
+            pieces[name].append(piece)
+        found = [self.part_of(name, all_of_it, len(sound)) for name, all_of_it in pieces.items()]
+        found.sort(key=lambda one: (one["pieces"], one["score"]), reverse=True)
+        said, other = [], []
+        for one in found:
+            # Nobody says two lines at once.
+            known = one["is_known"] and all(
+                min(one["to"], two["to"]) - max(one["from"], two["from"]) <= 0.3 * RATE for two in said)
+            (said if known else other).append(one)
         said.sort(key=lambda one: one["from"])
+
+        def about(one: dict) -> list:
+            return [one["line"], one["pieces"], one["score"], one.get("part", 0)]
+
         with self.lock:
-            self.asked.append({"ms": len(sound) * 1000 // RATE,
-                               "lines": [(one["line"], one["score"]) for one in said]})
-        return said or [{"from": 0, "to": len(heard), "text": "?"}]
+            self.asked.append({"ms": len(sound) * 1000 // RATE, "lines": [about(one) for one in said],
+                               "nearest other": about(other[0])})
+        return said or [{"from": 0, "to": len(sound), "text": "?"}]
 
 
 class Asked(BaseHTTPRequestHandler):
@@ -141,7 +196,7 @@ class Asked(BaseHTTPRequestHandler):
             "language": "english",
             "duration": len(sound) / RATE,
             "text": " ".join(one["text"] for one in said),
-            "segments": [{"id": place, "start": one["from"] / 100, "end": one["to"] / 100, "text": f" {one['text']}"}
+            "segments": [{"id": place, "start": one["from"] / RATE, "end": one["to"] / RATE, "text": f" {one['text']}"}
                          for place, one in enumerate(said)],
         })
 

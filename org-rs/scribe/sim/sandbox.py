@@ -135,6 +135,12 @@ class Device:
         start, end = times.split()
         return int(start), int(end)
 
+    def stand_still(self, ms: int) -> None:
+        """Nothing on it goes on for a moment, as on a phone that has too much to do."""
+        docker("pause", self.container)
+        time.sleep(ms / 1000)
+        docker("unpause", self.container)
+
     def kill(self) -> None:
         docker("kill", self.container)
         self.app.wait(20)
