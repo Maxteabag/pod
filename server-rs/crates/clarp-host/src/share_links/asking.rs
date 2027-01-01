@@ -7,7 +7,6 @@
 
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_kernel::turn::LINK_ASKED_PREFIX;
-use clarp_org::plain_name;
 use serde_json::{Value, json};
 
 use super::making::{self, Wish, name};
@@ -41,7 +40,7 @@ pub(super) async fn ask(app: &App, asker: &Member, asking: Asking) -> Result<Val
     };
     let out = making::outgoing(app, &asking.artifact_id, &asking.from_name, false).await;
     let out = out.map_err(told)?;
-    let title = plain_name(out.title());
+    let title = out.title().to_owned();
     let by = &asker.record.persona;
     let agents = ForAgent {
         question: format!(

@@ -674,9 +674,14 @@ pub(crate) fn applied(
         None if payload.get("url") != current.payload.get("url") => String::new(),
         None => current.version_label.clone(),
     };
+    let summary = strip_hidden_blocks(&summary);
+    let (title, summary) = match current.from_outside {
+        Some(_) => (title, summary),
+        None => (clip(&title, 300), clip(&summary, 4_000)),
+    };
     Ok(Artifact {
-        title: clip(&title, 300),
-        summary: clip(&strip_hidden_blocks(&summary), 4_000),
+        title,
+        summary,
         version_label,
         status,
         payload,

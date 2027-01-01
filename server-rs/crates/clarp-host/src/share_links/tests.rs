@@ -1405,21 +1405,32 @@ async fn an_agent_finds_what_came_only_as_somebody_elses_words() {
     }
 }
 
-/// A sender can write as much as they like, and no screen is filled with it.
+/// A sender can write as much as they like, and all of it is kept.
 #[tokio::test]
-async fn what_a_sender_calls_it_is_kept_short() {
+async fn what_a_sender_calls_it_is_kept_whole() {
     let scene = Scene::new("links-long").await;
     let mut manifest = by_hand("document", json!({ "content": "Hello" }), &[]);
     manifest.title = format!("One\nline {}", "t".repeat(100_000));
     manifest.summary = "s".repeat(100_000);
     manifest.from_name = format!("Alice\n{}", "a".repeat(100_000));
+    manifest.version_label = "v".repeat(1_000);
     let came = gets(&scene.bob, &sealed_as(&scene, manifest, &[])).await;
-    let long = |text: &Value| text.as_str().unwrap().chars().count();
-    let title = came["title"].as_str().unwrap();
-    assert!(title.starts_with("One line ttt"), "{title}");
-    assert_eq!(long(&came["title"]), 300);
-    assert_eq!(long(&came["summary"]), 4_000);
-    assert_eq!(long(&came["from_outside"]["name"]), 80);
+    let is = |text: &Value, whole: String| assert!(*text == whole);
+    is(&came["title"], format!("One line {}", "t".repeat(100_000)));
+    is(&came["summary"], "s".repeat(100_000));
+    is(&came["version_label"], "v".repeat(1_000));
+    let name = format!("Alice{}", "a".repeat(100_000));
+    is(&came["from_outside"]["name"], name);
+}
+
+/// The name somebody sends under goes out as they wrote it.
+#[tokio::test]
+async fn a_long_name_of_a_sender_arrives_whole() {
+    let scene = Scene::new("links-long-name").await;
+    let name = "Alice ".repeat(40).trim().to_owned();
+    let url = scene.link(json!({ "from_name": name })).await;
+    let came = gets(&scene.bob, &url).await;
+    assert_eq!(came["from_outside"]["name"], name);
 }
 
 /// However much it is, and wherever the disk fills up: nothing of it stays, and it comes whole

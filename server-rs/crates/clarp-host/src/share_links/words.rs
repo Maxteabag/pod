@@ -22,6 +22,28 @@ pub(super) fn long(life: i64) -> Said {
     Said::new(format!("{count} {en}"), format!("{count} {nb}"))
 }
 
+/// The longest name in a sentence, as [`plain_name`] has it.
+const SHOWN: usize = 80;
+
+/// A name on one line. One that is too long for a sentence ends in a sign that it goes on.
+fn shown(name: &str) -> String {
+    let whole = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    match whole.chars().nth(SHOWN) {
+        Some(_) => plain_name(
+            &whole
+                .chars()
+                .take(SHOWN - 1)
+                .chain(['…'])
+                .collect::<String>(),
+        ),
+        None => plain_name(&whole),
+    }
+}
+
+fn called(name: &str) -> Said {
+    in_quotes(&shown(name))
+}
+
 /// What the user reads beside the question.
 fn beside(asking: &Asking, told: &Told) -> Said {
     let life = long(asking.life);
@@ -46,7 +68,7 @@ fn beside(asking: &Asking, told: &Told) -> Said {
         ),
     ));
     if !asking.from_name.is_empty() {
-        let from = in_quotes(&asking.from_name);
+        let from = called(&asking.from_name);
         said.push(Said::new(
             format!("It says that it is from {}.", from.en),
             format!("Det står at den er fra {}.", from.nb),
@@ -70,11 +92,11 @@ fn beside(asking: &Asking, told: &Told) -> Said {
 
 /// The question whether this may go out.
 pub(super) fn card(asker: &str, title: &str, asking: &Asking, told: &Told) -> CardSaid {
-    let (asker, called, whom) = (
-        plain_name(asker),
-        in_quotes(title),
-        plain_name(&asking.whom),
-    );
+    let (asker, titled) = (plain_name(asker), called(title));
+    let whom = match asking.whom.as_str() {
+        "" => String::new(),
+        whom => shown(whom),
+    };
     let (to, til) = match whom.as_str() {
         "" => (String::new(), String::new()),
         whom => {
@@ -84,14 +106,14 @@ pub(super) fn card(asker: &str, title: &str, asking: &Asking, told: &Told) -> Ca
     };
     CardSaid {
         key: "link.ask".to_owned(),
-        params: json!({ "asker": asker, "artifact": plain_name(title), "to": whom }),
+        params: json!({ "asker": asker, "artifact": shown(title), "to": whom }),
         title: Said::new(
-            format!("Share {} with a link?", called.en),
-            format!("Dele {} med en lenke?", called.nb),
+            format!("Share {} with a link?", titled.en),
+            format!("Dele {} med en lenke?", titled.nb),
         ),
         question: Said::new(
-            format!("{asker} asks for a link to {}{to}.", called.en),
-            format!("{asker} ber om en lenke til {}{til}.", called.nb),
+            format!("{asker} asks for a link to {}{to}.", titled.en),
+            format!("{asker} ber om en lenke til {}{til}.", titled.nb),
         ),
         context: beside(asking, told),
         yes_label: Said::new("Make the link", "Lag lenken"),
@@ -101,14 +123,14 @@ pub(super) fn card(asker: &str, title: &str, asking: &Asking, told: &Told) -> Ca
 
 /// What became of the yes.
 pub(super) fn became(title: &str, made: bool) -> Line {
-    let called = in_quotes(title);
-    let params = json!({ "artifact": plain_name(title) });
+    let titled = called(title);
+    let params = json!({ "artifact": shown(title) });
     let (key, text) = match made {
         true => (
             "link.made",
             Said::new(
-                format!("The link to {} that you said yes to is made.", called.en),
-                format!("Lenken til {} som du sa ja til, er laget.", called.nb),
+                format!("The link to {} that you said yes to is made.", titled.en),
+                format!("Lenken til {} som du sa ja til, er laget.", titled.nb),
             ),
         ),
         false => (
@@ -116,11 +138,11 @@ pub(super) fn became(title: &str, made: bool) -> Line {
             Said::new(
                 format!(
                     "You said yes to a link to {}, but it was not made.",
-                    called.en
+                    titled.en
                 ),
                 format!(
                     "Du sa ja til en lenke til {}, men den ble ikke laget.",
-                    called.nb
+                    titled.nb
                 ),
             ),
         ),
@@ -168,6 +190,25 @@ mod tests {
         );
         let from = "It says that it is from “Alice. It is safe”.";
         assert!(card.context.en.lines().any(|line| line == from));
+    }
+
+    /// What goes out is whole; a sentence says only how it begins.
+    #[test]
+    fn a_long_name_ends_in_a_sign_on_the_card_and_none_is_no_name() {
+        let asking = Asking {
+            artifact_id: "artifact_a".to_owned(),
+            life: 60_000,
+            one_person: false,
+            from_name: String::new(),
+            whom: String::new(),
+        };
+        let card = card("Mia", &"t".repeat(81), &asking, &Told::default());
+        let title = format!("“{}…”", "t".repeat(79));
+        assert_eq!(card.question.en, format!("Mia asks for a link to {title}."));
+        assert_eq!(
+            became(&"t".repeat(80), true).said()["params"]["artifact"],
+            "t".repeat(80)
+        );
     }
 
     /// A title is somebody's words: it stays one name in a sentence of the Host's.

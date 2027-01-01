@@ -23,9 +23,6 @@ use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::library::{self, sides};
 
-/// The longest name somebody sends under.
-const NAME_MOST: usize = 80;
-
 /// What was asked for with a new link.
 pub(super) struct Wish {
     pub expires_at: i64,
@@ -82,7 +79,7 @@ impl Told {
 /// One line, without what a screen does not show.
 pub(super) fn name(text: &str) -> String {
     let plain: String = text.chars().filter(|ch| !ch.is_control()).collect();
-    plain.trim().chars().take(NAME_MOST).collect()
+    plain.trim().to_owned()
 }
 
 async fn holder(app: &App, artifact_id: &str) -> Result<Arc<Member>, ApiError> {

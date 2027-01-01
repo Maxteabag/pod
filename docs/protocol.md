@@ -4623,7 +4623,8 @@ All of these are for the administrator and devices of full scope. A refusal is `
   The same link again answers the same receipt.
 - **`GET /received/{receipt_id}`** answers `{received}`: `state` (`taking`, `downloading`, `asks`, `received`,
   `failed`, `stopped`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`,
-  `from_name` and `sent_at`.
+  `from_name` and `sent_at`. Title, summary and the sender's name are kept whole, however long they are: an
+  app shortens them where it shows them on one line, and has them whole on the artifact's own page.
 - **`POST /received/{receipt_id}/go-on`** is the yes to a receipt in the state `asks`. Its `reason` is
   `very_large`: all of it is here, and its text alone is so much that opening it takes a good deal of this
   computer's memory. It is opened when the user says so, however much it is, and waits until then. Nobody is

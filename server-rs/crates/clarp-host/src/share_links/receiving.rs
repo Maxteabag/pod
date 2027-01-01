@@ -30,9 +30,6 @@ pub(super) const DAMAGED: &str = "damaged";
 pub(super) const NEWER: &str = "newer";
 /// It is so much that the user is asked whether they want it anyway.
 pub(super) const VERY_LARGE: &str = "very_large";
-/// No longer than this is what a sender calls it, and what they say of it in short.
-const TITLE_MOST: usize = 300;
-const SUMMARY_MOST: usize = 4_000;
 /// What stands in the place of a file that did not come along. It leads nowhere.
 pub(super) const NOT_HERE: &str = "theirs-not-here";
 
@@ -98,11 +95,6 @@ impl From<io::Error> for Unfit {
 /// What is still to be written: what has not come yet, and all of it again in the library.
 fn to_write(bytes: u64, here: u64) -> u64 {
     bytes.saturating_sub(here).saturating_add(bytes)
-}
-
-/// What a sender wrote, no longer than a screen has use for.
-fn short(text: &str, most: usize) -> String {
-    text.chars().take(most).collect()
 }
 
 /// The id a file gets here: the same each time this artifact is filed, and another one where it was
@@ -317,9 +309,7 @@ impl Receiver<'_> {
         }
         let mut all = Opened::new(&secrets, sealed()?, len)?;
         let mut manifest = all.take_manifest();
-        let title = manifest.title.replace(char::is_control, " ");
-        manifest.title = short(&title, TITLE_MOST);
-        manifest.summary = short(&manifest.summary, SUMMARY_MOST);
+        manifest.title = manifest.title.replace(char::is_control, " ");
         manifest.version_label = name(&manifest.version_label);
         manifest.from_name = name(&manifest.from_name);
         if !kinds().any(|kind| kind == manifest.kind) || !for_others(&manifest.kind) {
