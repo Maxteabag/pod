@@ -307,9 +307,13 @@ async fn an_agent_asks_and_the_owner_alone_says_yes() {
         assert_eq!(asked["asked"]["decision_id"], decision["decision_id"]);
         let (question, beside) = (&decision["question"], &decision["context"]);
         let (question, beside) = (question.as_str().unwrap(), beside.as_str().unwrap());
-        assert!(
-            question.contains(by) && question.contains("org-alpha"),
-            "{question}"
+        assert_eq!(
+            question,
+            format!("{by} asks to change what the others in Organization alpha see of you.")
+        );
+        assert_eq!(
+            decision["said"]["title"]["nb"],
+            "Endre profilen din i Organization alpha?"
         );
         for part in [
             "Alice",

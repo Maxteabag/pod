@@ -1,13 +1,59 @@
 //! What the Host itself says to the owner about an organization, in both languages that it speaks.
 //!
 //! They read names in it, of people, agents, artifacts and organizations, and never an id or a
-//! command: those are for the agent, which is told apart ([`super::ask`]). An app says it in its
-//! user's language: by `key` and `params` in words of its own where it has them, and by `text` where
-//! it has none (feature `host_words`, as `docs/turn-errors.md` has it for a turn that failed).
+//! command: those are for the agent, which is told apart. An app says it in its user's language: by
+//! `key` and `params` in words of its own where it has them, and by the texts where it has none
+//! (feature `host_words`, as `docs/turn-errors.md` has it for a turn that failed).
+
+mod asked;
+mod from_there;
 
 use clarp_kernel::turn_error::Said;
 use clarp_org::plain_name;
 use serde_json::{Value, json};
+
+pub(crate) use asked::{
+    Names, Pictured, Place, Profile, Readers, changes_profile, changes_readers, does_without,
+    ends_sharing, moves, named, reads,
+};
+pub(crate) use from_there::{Came, LOOK_TWICE, came_up, somebody};
+
+/// A name as it is filled in. Empty: it is not known here.
+fn name(called: Option<&str>) -> String {
+    let called = called.filter(|name| !name.trim().is_empty());
+    called.map(plain_name).unwrap_or_default()
+}
+
+/// The same made of a text in either language. `words` is told which of the two it is: the second.
+fn both(text: &Said, words: impl Fn(&str, bool) -> String) -> Said {
+    Said::new(words(&text.en, false), words(&text.nb, true))
+}
+
+/// A name that others chose, where the Host's own words stand: marked as one, and not to be ended
+/// from inside.
+pub(super) fn in_quotes(called: &str) -> Said {
+    let called: String = plain_name(called)
+        .chars()
+        .filter(|ch| !matches!(ch, '“' | '”' | '„' | '«' | '»'))
+        .collect();
+    Said::new(format!("“{called}”"), format!("«{called}»"))
+}
+
+/// An artifact in the middle of a sentence.
+fn an_artifact(called: Option<&str>) -> Said {
+    match name(called).as_str() {
+        "" => Said::new("an artifact", "en artefakt"),
+        called => in_quotes(called),
+    }
+}
+
+/// An organization in the middle of a sentence.
+fn an_org(called: Option<&str>) -> Said {
+    match name(called).as_str() {
+        "" => Said::new("an organization", "en organisasjon"),
+        called => Said::new(called, called),
+    }
+}
 
 /// A quiet line in an agent's chat.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,47 +100,67 @@ pub(super) fn let_in(agent: &str, person: Option<&str>) -> Line {
 
 /// What an agent had asked its owner for, and they said yes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Approved {
+pub(crate) enum Approved {
     /// That others can read an artifact than now. `None`: what it is called is not known here.
     Readers { artifact: Option<String> },
     /// That an artifact is shared no more.
     Ending { artifact: Option<String> },
     /// Another profile of the owner's in this organization.
-    Profile { org: String },
+    Profile { org: Option<String> },
+    /// That an agent works for somebody else.
+    Move { agent: String, to: Place },
 }
 
 impl Approved {
     /// It was not done. `partly`: some of it was.
     pub(super) fn not_done(&self, partly: bool) -> Line {
-        let ([not_done, partly_done], params, en, nb) = match self {
+        let (keys, params, what) = match self {
             Self::Readers { artifact } => {
-                let (params, called) = an_artifact(artifact.as_deref());
+                let called = an_artifact(artifact.as_deref());
                 (
                     ["org.readers_not_done", "org.readers_partly_done"],
-                    params,
-                    format!("changing who can read {}", called.en),
-                    format!("å endre hvem som kan lese {}", called.nb),
+                    json!({ "artifact": name(artifact.as_deref()) }),
+                    Said::new(
+                        format!("changing who can read {}", called.en),
+                        format!("å endre hvem som kan lese {}", called.nb),
+                    ),
                 )
             }
             Self::Ending { artifact } => {
-                let (params, called) = an_artifact(artifact.as_deref());
+                let called = an_artifact(artifact.as_deref());
                 (
                     ["org.ending_not_done", "org.ending_partly_done"],
-                    params,
-                    format!("no longer sharing {}", called.en),
-                    format!("å slutte å dele {}", called.nb),
+                    json!({ "artifact": name(artifact.as_deref()) }),
+                    Said::new(
+                        format!("no longer sharing {}", called.en),
+                        format!("å slutte å dele {}", called.nb),
+                    ),
                 )
             }
             Self::Profile { org } => {
-                let org = plain_name(org);
+                let there = an_org(org.as_deref());
                 (
                     ["org.profile_not_done", "org.profile_partly_done"],
-                    json!({ "org": org }),
-                    format!("changing your profile in {org}"),
-                    format!("å endre profilen din i {org}"),
+                    json!({ "org": name(org.as_deref()) }),
+                    Said::new(
+                        format!("changing your profile in {}", there.en),
+                        format!("å endre profilen din i {}", there.nb),
+                    ),
+                )
+            }
+            Self::Move { agent, to } => {
+                let (agent, works) = (plain_name(agent), to.said());
+                (
+                    ["org.move_not_done", "org.move_partly_done"],
+                    json!({ "agent": agent, "to": to.name() }),
+                    Said::new(
+                        format!("having {agent} work {}", works.en),
+                        format!("å la {agent} arbeide {}", works.nb),
+                    ),
                 )
             }
         };
+        let [not_done, partly_done] = keys;
         let (key, but, men) = if partly {
             (partly_done, "not all of it was done", "ikke alt ble gjort")
         } else {
@@ -104,24 +170,11 @@ impl Approved {
             key,
             params,
             text: Said::new(
-                format!("You said yes to {en}, but {but}."),
-                format!("Du sa ja til {nb}, men {men}."),
+                format!("You said yes to {}, but {but}.", what.en),
+                format!("Du sa ja til {}, men {men}.", what.nb),
             ),
         }
     }
-}
-
-/// An artifact in the middle of a sentence, and the name that stands there.
-fn an_artifact(called: Option<&str>) -> (Value, Said) {
-    let called = called.filter(|name| !name.trim().is_empty());
-    let Some(called) = called.map(plain_name) else {
-        return (
-            json!({ "artifact": "" }),
-            Said::new("an artifact", "en artefakt"),
-        );
-    };
-    let text = Said::new(format!("“{called}”"), format!("«{called}»"));
-    (json!({ "artifact": called }), text)
 }
 
 #[cfg(test)]
@@ -199,12 +252,36 @@ mod tests {
             "You said yes to no longer sharing an artifact, but it was not done."
         );
         assert!(nb.contains("å slutte å dele en artefakt"), "{nb}");
-        let org = "Acme".to_owned();
-        let (key, _, nb) = said(&Approved::Profile { org }, false);
+        let org = Some("Acme".to_owned());
+        let (key, _, nb) = said(&Approved::Profile { org: org.clone() }, false);
         assert_eq!(key, "org.profile_not_done");
         assert_eq!(
             nb,
             "Du sa ja til å endre profilen din i Acme, men det ble ikke gjort."
+        );
+        let out = Approved::Move {
+            agent: "Otto".to_owned(),
+            to: Place::Yours,
+        };
+        let (key, en, nb) = said(&out, false);
+        assert_eq!(key, "org.move_not_done");
+        assert_eq!(
+            en,
+            "You said yes to having Otto work for you alone, but it was not done."
+        );
+        assert_eq!(
+            nb,
+            "Du sa ja til å la Otto arbeide bare for deg, men det ble ikke gjort."
+        );
+        let into = Approved::Move {
+            agent: "Otto".to_owned(),
+            to: Place::Org(org),
+        };
+        let (key, en, _) = said(&into, true);
+        assert_eq!(key, "org.move_partly_done");
+        assert_eq!(
+            en,
+            "You said yes to having Otto work for Acme, but not all of it was done."
         );
     }
 }

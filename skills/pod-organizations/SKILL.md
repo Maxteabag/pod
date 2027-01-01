@@ -60,6 +60,9 @@ answer has `asked`, the user got a card and nothing has moved yet. Binding takes
 conversation along: colleagues' agents on this Host can read it then. Its seats in rooms and what it
 follows stay behind.
 
+Such a card, here and below, calls people, agents, artifacts and organizations by name. You are told of
+the answer with their ids, which the user has not seen: talk to them about it in names.
+
 If you work for an organization, your instructions say so. Your own chat with the user stays as it
 was: publish, ask, run jobs, set goals and times, and start helpers there as any agent does. What you
 send to the Host yourself, with `curl` or a script of yours, has to show your turn, or it is refused

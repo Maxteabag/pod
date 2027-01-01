@@ -10,19 +10,19 @@
 //! the organization was joined with an invitation or as a member, and not where it signs in as a
 //! Host alone.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use axum::extract::{Path, RawQuery, State};
 use axum::routing::get;
 use axum::{Json, Router};
-use clarp_kernel::artifacts::decisions::Ask;
-use clarp_org::{Scrub, TakenOut, chosen_bio, chosen_name, plain_name, quoted};
+use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
+use clarp_org::{Scrub, TakenOut, chosen_bio, chosen_name};
 use serde_json::{Map, Value, json};
 
 use super::ask::{self, WAITS};
 use super::members::{Membership, no_member_sign_in};
 use super::routes::{beside, by_others, fields, only, org_of};
+use super::says::{self, Pictured, Profile};
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
 use crate::bound_privacy::{Avatar, Change, Reader};
@@ -278,7 +278,7 @@ async fn change(
     };
     let card = card(
         &ask::asks(&app, &asker),
-        &org_id,
+        (&org_id, app.org.called(&org_id).as_deref()),
         &now,
         (&words, avatar.as_ref()),
     );
@@ -298,58 +298,26 @@ const SHOW_IT: &str = "Not every app draws the picture on the card, and your own
                        to say yes to it: put the markdown of `picture` into your answer as it is.";
 
 /// What the owner is asked: what everybody there sees of them now, and what they would see.
+/// `org`: its id, and what it is called.
 fn card(
     persona: &str,
-    org_id: &str,
+    (org_id, called): (&str, Option<&str>),
     now: &Value,
     (next, avatar): (&Words, Option<&Avatar>),
 ) -> Ask {
-    let mut beside = String::new();
     let text = |key: &str| now[key].as_str().unwrap_or_default();
-    if let Some(name) = &next.display_name {
-        let _ = writeln!(
-            beside,
-            "Your name there now: {}",
-            plain_name(text("display_name"))
-        );
-        let _ = writeln!(beside, "Your name after a yes: {}", plain_name(name));
-    }
-    if let Some(bio) = &next.bio {
-        let words = |bio: &str| {
-            if bio.is_empty() {
-                "> (nothing)".to_owned()
-            } else {
-                quoted(bio)
-            }
-        };
-        let _ = writeln!(
-            beside,
-            "What you say of yourself now:\n{}",
-            words(text("bio"))
-        );
-        let _ = writeln!(
-            beside,
-            "What you say of yourself after a yes:\n{}",
-            words(bio)
-        );
-    }
-    if let Some(avatar) = avatar {
-        let there = if Picture::is_there(now) {
-            "one"
-        } else {
-            "none"
-        };
-        let next = match avatar {
-            Avatar::Removed => "none".to_owned(),
-            Avatar::File { .. } => format!(
-                "the new one that {persona} is to show you in this chat. It is in the gallery of \
-                 {persona}, too."
-            ),
-        };
-        let _ = writeln!(beside, "Your picture there now: {there}");
-        let _ = writeln!(beside, "Your picture after a yes: {next}");
-    }
-    beside.push_str("Everybody in the organization sees this.");
+    let becomes = |avatar: &Avatar| match avatar {
+        Avatar::Removed => Pictured::Removed,
+        Avatar::File { .. } => Pictured::New,
+    };
+    let profile = Profile {
+        display_name: next
+            .display_name
+            .as_deref()
+            .map(|name| (text("display_name"), name)),
+        bio: next.bio.as_deref().map(|bio| (text("bio"), bio)),
+        picture: avatar.map(|avatar| (Picture::is_there(now), becomes(avatar))),
+    };
     let slides = avatar.and_then(|avatar| match avatar {
         Avatar::File { asset_id, .. } => Some(json!({ "cards": [{
             "type": "photo",
@@ -358,17 +326,14 @@ fn card(
         }] })),
         Avatar::Removed => None,
     });
+    let told = ForAgent {
+        question: format!("{persona} asks to change what the others in {org_id} see of its owner."),
+        ..ForAgent::default()
+    };
     Ask {
         payload: slides,
-        title: format!("Change your profile in {org_id}?"),
-        question: json!(format!(
-            "{persona} asks to change what the others in {org_id} see of you."
-        )),
-        context: json!(beside),
-        yes_label: json!("Change"),
-        no_label: json!("Leave as it is"),
         by_host: true,
-        ..Ask::default()
+        ..says::changes_profile(persona, called, &profile).ask(told)
     }
 }
 

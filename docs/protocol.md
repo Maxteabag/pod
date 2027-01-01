@@ -759,7 +759,9 @@ Rules:
   [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
   plain text. The keys are `org.let_in` (`agent`, `person`), `org.readers_not_done`,
   `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
-  `org.profile_not_done` and `org.profile_partly_done` (`org`). An older app shows `text`.
+  `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
+  `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). An older app
+  shows `text`.
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
@@ -4374,6 +4376,44 @@ and lead-ins ("velg", "option") left out. Anything more is the user's own words.
 always answers `custom` unless the words are a command. The cases are in
 `contract/fixtures/decision-voice-match.json`; apps read them and never match by themselves. The
 tools token gets 403.
+
+### Cards in the Host's own words (`host_words`, Rust Host contract 357)
+
+The Host itself writes the cards on which an owner is asked about an organization, or whether one
+agent may read another. They call people, agents, artifacts and organizations by name, and hold an id
+only where no name is known or two people have the same one. Such a decision has `said`, on its
+artifact's row and in `GET /attention`:
+
+```json
+"said": {
+  "key": "org.ask.take_out",
+  "params": { "asker": "Otto", "agent": "Otto", "from": "Acme", "to": "" },
+  "title": { "en": "Take Otto out of Acme?", "nb": "Ta Otto ut av Acme?" },
+  "question": {
+    "en": "Otto asks to work for you alone from now on. It works for Acme now.",
+    "nb": "Otto ber om å arbeide bare for deg fra nå av. Nå arbeider den for Acme."
+  },
+  "context": { "en": "…", "nb": "…" },
+  "yes_label": { "en": "Yes", "nb": "Ja" },
+  "no_label": { "en": "No", "nb": "Nei" }
+}
+```
+
+An app shows these five texts in its user's language, and the English for a language that is not
+there. They are whole: no words of the app's own are needed. `title` and the row's `question`,
+`context`, `yes_label` and `no_label` hold the English, for an app that knows nothing of `said`.
+Names are as others gave them, and `question` and `context` may quote what others wrote, each line
+behind `> `: show all of it as plain text. `key` is what kind of a card it is, with its names in
+`params` (empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
+`agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
+`agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without` and `org.ask.change_readers` (`asker`,
+`artifact`, `org`),
+`org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
+change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
+`room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
+`org`).
+
+The agent that asked is told of the answer with the ids instead, which its commands need.
 
 ### A form the user has to fill in (`html_form_attention`)
 

@@ -9,11 +9,13 @@
 //! stop work first.
 
 mod book;
+mod said;
 
 pub use book::{
     Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes,
     snoozed, withdrawn,
 };
+pub use said::{CardSaid, ForAgent};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -77,6 +79,13 @@ pub struct Decision {
     /// beside the question is for the user alone: the agent is not told it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub by_host: bool,
+    /// What stands on a card of the Host's own, in both languages that it speaks, for an app to
+    /// show it in its user's. What stands in the fields above is the English of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<CardSaid>,
+    /// What the agent is told that the card said, where that is something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_agent: Option<ForAgent>,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -140,6 +149,10 @@ pub struct Ask {
     pub from_room: bool,
     /// Set by the Host alone, for what it does itself ([`Decision::by_host`]).
     pub by_host: bool,
+    /// Set by the Host alone, for a card in words of its own ([`CardSaid::ask`]).
+    pub said: Option<CardSaid>,
+    /// Set by the Host alone, for the same card.
+    pub for_agent: Option<ForAgent>,
 }
 
 impl Default for Ask {
@@ -165,9 +178,15 @@ impl Default for Ask {
             input_hint: None,
             from_room: false,
             by_host: false,
+            said: None,
+            for_agent: None,
         }
     }
 }
+
+const QUESTION_MOST: usize = 4_000;
+const CONTEXT_MOST: usize = 16_000;
+const LABEL_MOST: usize = 80;
 
 /// A text of a request: without hidden blocks and the space around it, and not too long.
 fn decision_text(
@@ -251,10 +270,10 @@ fn input_hint(payload: &Map<String, Value>) -> &str {
 /// A request as it was asked, once everything about it is in order: the request itself,
 /// not yet named, and the payload its artifact gets.
 fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
-    let question = decision_text(&ask.question, "decision question", 4_000, true)?;
-    let context = decision_text(&ask.context, "decision context", 16_000, false)?;
+    let question = decision_text(&ask.question, "decision question", QUESTION_MOST, true)?;
+    let context = decision_text(&ask.context, "decision context", CONTEXT_MOST, false)?;
     let label = |value: &Value, otherwise: &str| {
-        let text = decision_text(value, "decision label", 80, false)?;
+        let text = decision_text(value, "decision label", LABEL_MOST, false)?;
         Ok(if text.is_empty() {
             otherwise.to_string()
         } else {
@@ -377,6 +396,8 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         undone: 0,
         from_room: ask.from_room,
         by_host: ask.by_host,
+        said: ask.said.as_ref().map(CardSaid::checked).transpose()?,
+        for_agent: ask.for_agent.clone(),
     };
     Ok((decision, payload))
 }
@@ -416,6 +437,16 @@ impl Decision {
     /// ran out, stay between the user and the card: the agent never asked for it.
     fn told_of(&self, choice: &str) -> bool {
         !self.from_room || matches!(choice, "accepted" | "answered")
+    }
+
+    /// The question and what stood beside it, as the agent is told of them. What stands beside a
+    /// question of the Host's own is for the user alone.
+    fn as_told(&self) -> (&str, &str) {
+        match &self.for_agent {
+            Some(told) => (&told.question, &told.context),
+            None if self.by_host => (&self.question, ""),
+            None => (&self.question, &self.context),
+        }
     }
 
     /// Not answered and not run out at `now`.
@@ -496,6 +527,9 @@ impl Decision {
         }
         if self.from_room {
             item["from_room"] = json!(true);
+        }
+        if let Some(said) = &self.said {
+            item["said"] = json!(said);
         }
         item
     }

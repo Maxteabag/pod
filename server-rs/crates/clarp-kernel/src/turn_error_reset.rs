@@ -1,7 +1,9 @@
+use serde::{Deserialize, Serialize};
+
 use super::*;
 
 /// One text in both languages.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Said {
     pub en: String,
     pub nb: String,

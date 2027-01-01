@@ -8,19 +8,20 @@
 //! and filed so that no app shows it as its owner's message ([`clarp_kernel::turn::ORG_NOTE`]). The
 //! owner reads a line of their own about the same, with names ([`says`]).
 
+use axum::http::StatusCode;
 use clarp_kernel::artifacts::decisions::Ask;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, ORG_ASKED_PREFIX, ORG_LET_IN_PREFIX, Origin};
 use clarp_org::Wake;
 use serde_json::Value;
 
-use super::artifacts;
 use super::people::picture::Picture;
 use super::people::{self, Words};
 use super::rooms::{History, Seat, Wish};
-use super::says::{self, Approved, Line};
+use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
+use super::{artifacts, binding};
 use crate::bound_privacy::{Asked, Change, ask_for_org};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
@@ -39,10 +40,17 @@ pub(super) async fn asked(
     card: Ask,
 ) -> Result<Value, OrgRefusal> {
     let asked = ask_for_org(app, &asker.0, of, change, card).await;
-    asked.map_err(|(status, body)| {
-        let text = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
-        OrgRefusal::new(status.as_u16(), &text("error"), text("message"))
-    })
+    asked.map_err(of_ours)
+}
+
+/// What this Host itself refused, as what an organization's server does is told.
+fn of_ours((status, body): (StatusCode, Value)) -> OrgRefusal {
+    let text = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
+    let refused = OrgRefusal::new(status.as_u16(), &text("error"), text("message"));
+    match body.get(people::CHANGED) {
+        Some(changed) => refused.with(people::CHANGED, changed.clone()),
+        None => refused,
+    }
 }
 
 /// What the agent that asks is called.
@@ -102,7 +110,26 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 },
             )
         }
-        Change::Reader { .. } | Change::Binding { .. } | Change::Org { .. } => return,
+        Change::Org { org_id } => {
+            let directory = app.fleet.directory();
+            let Some(agent) = directory.by_id(&asked.bound_id) else {
+                return;
+            };
+            let moved = binding::moved(app, &agent.record, org_id.clone()).await;
+            (
+                format!(
+                    "have {} work for {}",
+                    agent.record.session,
+                    org_id.as_deref().unwrap_or("its owner alone"),
+                ),
+                moved.map(|_| ()).map_err(of_ours),
+                Approved::Move {
+                    agent: agent.record.persona.clone(),
+                    to: Place::of(app, org_id.as_deref()),
+                },
+            )
+        }
+        Change::Reader { .. } | Change::Binding { .. } => return,
     };
     let Err(why) = done else {
         return;

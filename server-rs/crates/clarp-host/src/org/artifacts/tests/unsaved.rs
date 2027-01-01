@@ -83,9 +83,18 @@ async fn its_owner_does_without_what_never_comes() {
         // What can be had is here already.
         assert_eq!(scene.opened_from(&id).await[1], 200);
     }
-    // An app shows no such note. They find it in the chat.
-    let (_, words) = scene.is_told(OWN).await;
-    assert!(words.contains(LOST) && words.contains(&way_out), "{words}");
+    // An app shows no such note. They find it in the chat, by its name, and the agent there has the
+    // command.
+    let (told, words) = scene.is_told(OWN).await;
+    assert!(
+        words.contains(LOST)
+            && words.starts_with("“The plan” is not removed from Organization alpha yet")
+            && !words.contains("org-alpha")
+            && !words.contains("pod-admin"),
+        "{words}"
+    );
+    let read = scene.read_by(OWN, &told).await.to_string();
+    assert!(read.contains(&way_out) && !read.contains(LOST), "{read}");
     // There is nothing to be sent or chosen any more.
     for words in [["sync", "--theirs"].as_slice(), &["sync", "--auto", "on"]] {
         let (said, _) = scene.told("", words, &id).await;
@@ -147,6 +156,19 @@ async fn an_agent_asks_its_owner_to_do_without_it() {
         scene.cards(HERS).pop().unwrap()
     };
     let card = asks().await;
+    let said = &card["decision"]["said"];
+    assert_eq!(
+        (&said["key"], &card["title"], &said["title"]["nb"]),
+        (
+            &json!("org.ask.do_without"),
+            &json!("Do without what is missing of “The plan”?"),
+            &json!("Klare deg uten det som mangler av «The plan»?")
+        )
+    );
+    assert!(
+        !card["decision"].to_string().contains("org-alpha"),
+        "{card}"
+    );
     for by in [HERS, OWN] {
         assert_eq!(scene.answers(by, &card, "accepted").await, 403, "{by}");
     }

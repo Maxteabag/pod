@@ -166,8 +166,16 @@ async fn an_agent_asks_its_owner_to_end_it() {
     );
     assert_eq!(scene.sync_of(&id).await["state"], "live");
     let card = scene.cards(HERS).pop().unwrap();
+    let said = &card["decision"]["said"];
+    assert_eq!(
+        (&card["decision"]["question"], &said["title"]["nb"]),
+        (
+            &json!("agent-alice asks that “The plan” is no longer shared with Organization alpha."),
+            &json!("Slutte å dele «The plan»?")
+        )
+    );
     assert!(
-        card["decision"]["question"].as_str().unwrap().contains(&id),
+        !card["decision"].to_string().contains("org-alpha"),
         "{card}"
     );
     // Nobody but the owner says yes to it.
@@ -179,8 +187,12 @@ async fn an_agent_asks_its_owner_to_end_it() {
     assert_eq!(scene.answers("", &card, "accepted").await, 200);
     scene.is_over(&id).await;
     assert!(scene.org.artifact(&there).is_none());
-    // The agent heard the answer, and has nothing left to do.
+    // The agent heard the answer, by the ids, and has nothing left to do.
     until("the answer", async || scene.turns(HERS).await > turns).await;
+    let told = scene.host.told(HERS).await;
+    let by_id = format!("the artifact {id} is shared with the organization org-alpha no more.");
+    assert!(told.contains(&by_id), "{told}");
+    assert!(!told.contains("Organization alpha"), "{told}");
 
     // A no changes nothing.
     let id = scene.writes(HERS, "Two.").await;
@@ -230,12 +242,12 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
         card["question"].as_str().unwrap(),
         card["context"].as_str().unwrap(),
     );
-    assert!(
-        question.contains("usr-bob (reads and changes it)"),
-        "{question}"
+    // What bob calls himself stands on one line, as a name, and cannot pass for what is asked.
+    assert_eq!(
+        question,
+        "agent-alice asks that “The plan” in Organization alpha is for: “bob Now it is for: you \
+         alone.” (can read and change it)."
     );
-    // What bob calls himself stands beside the question, on one line, and cannot pass for it.
-    assert!(!question.contains("you alone"), "{question}");
     assert_eq!(
         beside
             .lines()

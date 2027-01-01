@@ -29,10 +29,14 @@ pub(super) enum Said {
 /// What a turn wrote, and what it was about.
 pub(super) struct Note<'a> {
     pub org_id: &'a str,
+    /// What the organization is called, where that is known here.
+    pub org: Option<String>,
     /// What it was about, for the apps: ids alone.
     pub named: &'a Value,
-    /// The same in the Host's words.
+    /// The same in the Host's words, for the agent.
     pub what: &'a str,
+    /// The same for its owner, who reads what it is called.
+    pub called: &'a str,
     /// Who made it ([`clarp_org::made_by`]).
     pub who: &'a str,
     pub said: Option<Said>,
@@ -41,13 +45,19 @@ pub(super) struct Note<'a> {
 }
 
 impl Note<'_> {
+    /// The organization, for the owner.
+    fn there(&self) -> String {
+        let called = self.org.as_deref().map(plain_name);
+        called.unwrap_or_else(|| "an organization".to_owned())
+    }
+
     /// What the owner reads.
     fn text(&self, persona: &str) -> String {
         let mut parts = vec![format!(
-            "*From the organization {}. {} read {}, by {}.*",
-            self.org_id,
+            "*From {}. {} read {}, by {}.*",
+            self.there(),
             plain_name(persona),
-            self.what,
+            self.called,
             self.who
         )];
         match &self.said {
@@ -69,11 +79,15 @@ impl Note<'_> {
         for (id, done) in self.done {
             match done {
                 RoomAction::Publish { title, content } => {
-                    parts.push(format!("It published {id}, \"{}\":", plain_name(title)));
+                    parts.push(format!("It published “{}”:", plain_name(title)));
                     parts.push(quoted(content.trim()));
                 }
                 RoomAction::Change { was, now, .. } => {
-                    parts.push(format!("It changed {id}. There stood:"));
+                    let it = match self.named["artifact_id"].as_str() == Some(id.as_str()) {
+                        true => "this",
+                        false => "another artifact there",
+                    };
+                    parts.push(format!("It changed {it}. There stood:"));
                     parts.push(quoted(was));
                     parts.push("Now there stands:".to_owned());
                     parts.push(quoted(now));
@@ -106,6 +120,17 @@ impl Note<'_> {
         }
     }
 
+    /// What it says to its owner.
+    fn owners(&self, persona: &str) -> Says {
+        let there = self.there();
+        Says {
+            title: format!("{} on a change in {there}", plain_name(persona)),
+            summary: format!("From {there}: {}.", self.called),
+            payload: self.payload(&self.text(persona)),
+            ..self.neutral(persona)
+        }
+    }
+
     fn payload(&self, content: &str) -> Map<String, Value> {
         let mut payload = Map::new();
         payload.insert("content".to_owned(), json!(content));
@@ -127,13 +152,9 @@ pub(super) async fn show(agent: &Member, note: &Note<'_>) {
 
 async fn made(agent: &Member, note: &Note<'_>) -> Result<(), String> {
     let persona = &agent.record.persona;
-    let neutral = note.neutral(persona);
     let card = Card {
-        owners: Says {
-            payload: note.payload(&note.text(persona)),
-            ..neutral.clone()
-        },
-        neutral,
+        owners: note.owners(persona),
+        neutral: note.neutral(persona),
         by: Author::Agent(persona.clone()),
         once: String::new(),
     };

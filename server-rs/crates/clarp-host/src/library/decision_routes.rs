@@ -99,6 +99,8 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         input_hint: data.get("input_hint").cloned(),
         from_room: false,
         by_host: false,
+        said: None,
+        for_agent: None,
     }
 }
 

@@ -479,15 +479,11 @@ impl Orgs {
         })
     }
 
-    /// What an organization is called, for its owner to read: never its id, which says nothing to
-    /// them.
-    pub(crate) fn called(&self, org_id: &str) -> String {
+    /// What an organization is called, for the owner of this computer to read: its id says nothing
+    /// to them.
+    pub(crate) fn called(&self, org_id: &str) -> Option<String> {
         let name = self.reach(org_id).map(|member| member.joined().org_name);
-        let name = name.filter(|name| !name.trim().is_empty());
-        name.map_or_else(
-            || "an organization".to_owned(),
-            |name| clarp_org::plain_name(&name),
-        )
+        name.filter(|name| !name.trim().is_empty())
     }
 
     /// Every organization this computer belongs to, the one the Host was started for first.

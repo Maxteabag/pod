@@ -10,9 +10,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
+use clarp_kernel::turn_error::Said as InBoth;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
 use clarp_org::{
-    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
+    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, plain_name, scrub_egress,
+    sha256_hex,
 };
 use serde_json::{Value, json};
 
@@ -27,11 +29,12 @@ use crate::org::artifacts::{self, Changed, Rooms};
 use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
 use crate::org::rooms::acts::{About, Among, Hands};
-use crate::org::rooms::approval::{self, Cause, LOOK_TWICE};
+use crate::org::rooms::approval::{self, Cause};
 use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
 use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
+use crate::org::says::{Came, LOOK_TWICE};
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
 /// What the organization calls the transcript of a call.
@@ -119,8 +122,10 @@ struct Now {
 struct News {
     /// What the owner is told of it: ids alone.
     named: Value,
-    /// It in the Host's words.
+    /// It in the Host's words, by its ids.
     what: String,
+    /// What its owner reads of it in place of that.
+    of: Of,
     /// The artifact it is, or the one that a call is kept as.
     artifact_id: String,
     /// What the record says of where that is kept and when it was made.
@@ -134,6 +139,34 @@ struct News {
     signals: Vec<&'static str>,
     among: Among,
     about: Option<About>,
+}
+
+/// Something new, as the agent's owner knows it.
+enum Of {
+    /// An artifact, by what it is called, at this revision, and who made that.
+    Artifact(String, u64, InBoth),
+    Call,
+}
+
+impl Of {
+    fn words(&self) -> String {
+        match self {
+            Self::Artifact(called, revision, _) => {
+                format!("“{}”, revision {revision}", plain_name(called))
+            }
+            Self::Call => "the transcript of a call".to_owned(),
+        }
+    }
+
+    fn came(&self) -> Came<'_> {
+        match self {
+            Self::Artifact(called, _, who) => Came::Change {
+                artifact: Some(called),
+                who,
+            },
+            Self::Call => Came::Call,
+        }
+    }
 }
 
 impl Now {
@@ -374,6 +407,13 @@ impl Now {
         Ok(News {
             named: self.named(json!({ "artifact_id": id, "revision": revision }), last),
             what: format!("the artifact {id}, at revision {revision}"),
+            of: Of::Artifact(
+                there["title"].as_str().unwrap_or_default().to_owned(),
+                revision,
+                made.last()
+                    .map(|made| writers.said(&made.by))
+                    .unwrap_or_default(),
+            ),
             artifact_id: id.to_owned(),
             kept: self.entry_at("", id, &there),
             asked: asked.in_words(),
@@ -442,6 +482,7 @@ impl Now {
         let news = News {
             named: self.named(more, ""),
             what: format!("the transcript of the call {call_id}"),
+            of: Of::Call,
             asked: asked.in_words(),
             who: names.join(", "),
             from: writers.least(),
@@ -462,7 +503,7 @@ impl Now {
     // ---- the turn ----------------------------------------------------------------------------------
 
     /// What the owner is asked on behalf of something new.
-    fn cause(&self, news: &News) -> Cause<'_> {
+    fn cause<'a>(&'a self, news: &'a News) -> Cause<'a> {
         let (persona, org_id) = (self.persona(), &self.of.org_id);
         let mut context = format!(
             "Asked for in a turn about {}. {persona} follows {} in {org_id}. Nothing has been \
@@ -488,10 +529,8 @@ impl Now {
             agent: &self.agent,
             from: (approval::CHANGE, named),
             same: &["subscription_id"],
-            title: format!(
-                "{persona} wants something done after a change by {}",
-                news.who
-            ),
+            came: news.of.came(),
+            suspect: !news.signals.is_empty(),
             question: format!("Have {persona} do this?"),
             context,
             reference_id: news.artifact_id.clone(),
@@ -531,12 +570,12 @@ impl Now {
             done: Vec::new(),
         };
         let shown = Shown::new(app, &self.of.id, self.max_hops(), what);
+        let asked = std::mem::take(&mut news.asked);
         let mut behind = Behind::Subscription {
             hands,
             cause: self.cause(&news),
             shown,
         };
-        let asked = std::mem::take(&mut news.asked);
         let said = match Mind::of(app, &self.agent.record).await {
             Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
             Err(why) => Err(why),
@@ -601,8 +640,10 @@ impl Now {
         };
         let note = Note {
             org_id: &self.of.org_id,
+            org: app.org.called(&self.of.org_id),
             named: &news.named,
             what: &news.what,
+            called: &news.of.words(),
             who: &news.who,
             said,
             done: &done,

@@ -649,6 +649,7 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
             resolved_by,
         ));
     }
+    let (question, context) = decision.as_told();
     let outcome = match (delivery.choice.as_str(), decision.response_type.as_str()) {
         ("expired", _) => "The request expired without an answer or approval. Do not infer a \
                            choice or perform the protected action. Continue independent work only."
@@ -665,11 +666,11 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ("accepted", "approval") if decision.by_host => format!(
             "{actor} approved this: {} The Host does it itself: do not do it again. You are told \
              if it cannot be done.",
-            decision.question.trim()
+            question.trim()
         ),
         ("accepted", "approval") => {
-            let question = decision.question.trim();
-            let scope = match decision.context.trim() {
+            let question = question.trim();
+            let scope = match context.trim() {
                 "" => String::new(),
                 context => format!(" Approved scope/context: {context}"),
             };
@@ -687,22 +688,19 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ),
         ("rejected", "approval") => format!(
             "{actor} rejected this exact action: {} Do not perform it or a broader version of it.",
-            decision.question.trim()
+            question.trim()
         ),
         _ => return None,
     };
-    // What stands beside a question of the Host's own is for the user alone.
-    let (context, payload) = match decision.by_host {
-        true => ("", Value::Object(Map::new())),
-        false => (
-            decision.context.as_str(),
-            Value::Object(artifact.payload.clone()),
-        ),
+    let payload = match decision.by_host {
+        true => Map::new(),
+        false => artifact.payload.clone(),
     };
+    let payload = Value::Object(payload);
     Some(format!(
         "[Clarp decision resolved]\nDecision ID: {}\nArtifact ID: {}\nResolved by: {resolved_by}\n\
-         Question: {}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
-        decision.decision_id, artifact.artifact_id, decision.question, artifact.reference_id,
+         Question: {question}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
+        decision.decision_id, artifact.artifact_id, artifact.reference_id,
     ))
 }
 
