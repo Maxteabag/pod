@@ -219,6 +219,8 @@ impl Actor {
 
         let mut records = Vec::new();
         for seen in &visit.actions {
+            let named = self.end_by_task(&visit.native, seen, &records);
+            let seen = named.as_ref().unwrap_or(seen);
             let id = rules::job_id(&self.profile.agent_id, &visit.native, &seen.tool);
             let waited = next.take_early(seen);
             for action in std::iter::once(seen).chain(&waited) {
@@ -352,6 +354,30 @@ impl Actor {
             records,
         };
         self.commit_provider(entry, now)
+    }
+    /// An end that names its task alone, with the tool call of the job that has the task.
+    fn end_by_task(
+        &self,
+        native: &str,
+        seen: &rules::Evidence,
+        records: &[clarp_kernel::jobs::JobRecord],
+    ) -> Option<rules::Evidence> {
+        let Event::Finished { task, .. } = &seen.event else {
+            return None;
+        };
+        if !seen.tool.is_empty() || task.is_empty() {
+            return None;
+        }
+        let pending = records.iter().rev().map(|record| &record.job);
+        let job = pending.chain(self.jobs.active()).find(|job| {
+            job.provider_owned()
+                && job.metadata["native_session_id"] == native
+                && job.metadata["provider_task_id"] == *task
+        })?;
+        Some(rules::Evidence {
+            tool: job.metadata["tool_use_id"].as_str()?.to_owned(),
+            ..seen.clone()
+        })
     }
     fn commit_provider(&mut self, entry: JournalEntry, now: i64) -> Result<Outputs, ActorError> {
         let bytes =

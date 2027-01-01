@@ -3732,6 +3732,12 @@ mod background_command {
             "<task-notification><task-id>{task}</task-id><tool-use-id>{tool}</tool-use-id>\
              <status>failed</status></task-notification>")})
     }
+    /// The result of the agent's own call to end a command (`TaskStop`).
+    pub fn stopped(task: &str, ms: i64) -> Value {
+        json!({"type":"user","timestamp":at(ms),"message":{"content":[{"type":"tool_result",
+            "tool_use_id":"stop-call"}]},"toolUseResult":{"message":"Successfully stopped task",
+            "task_id":task,"task_type":"local_bash","command":"sleep 900"}})
+    }
     /// One read to the end of the transcript, which found `records` new.
     pub fn read(actor: &mut Actor, records: &[Value], now: i64) {
         let mut visit = actor
@@ -3855,6 +3861,47 @@ fn an_end_notice_after_its_receipt_ends_the_job_and_is_not_kept() {
     assert_eq!(job.terminal_at_ms, Some(START + 400));
     assert_eq!(actor.job_timeline(&job.id, 10).unwrap().len(), 3);
     assert!(actor.provider_session(NATIVE).unwrap().early.is_empty());
+}
+
+/// Issue 1040. Claude Code writes no end notice for a command the agent ends itself, and the
+/// result of that call names the task alone. The job with that task ends there, and no other.
+#[test]
+fn a_command_the_agent_stops_itself_ends_its_job() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::Attempt;
+    for (name, together) in [("stopped-one-read", true), ("stopped-each-read", false)] {
+        let mut world = World::new(name);
+        let mut actor = world.open();
+        let turn = Attempt {
+            turn: 1,
+            attempt: 1,
+        };
+        actor
+            .provider_boundary(NATIVE, Some(turn), Some(70), (0, 0, 0), START)
+            .unwrap();
+        // The transcript is first read to where the owner changed.
+        read(&mut actor, &[], START);
+        let records = [
+            launch("tool", 0),
+            receipt("tool", "task", 40),
+            launch("other", 0),
+            receipt("other", "other-task", 40),
+            stopped("foreign", 2_000),
+            stopped("task", 2_000),
+            stopped("task", 2_500),
+        ];
+        for found in records.chunks(if together { records.len() } else { 1 }) {
+            read(&mut actor, found, START + 3_000);
+        }
+        let ended = job(&actor, "tool").unwrap();
+        assert_eq!(ended.status, JobStatus::Cancelled, "{name}");
+        assert_eq!(ended.terminal_reason, "provider_ended_by_agent", "{name}");
+        assert_eq!(ended.terminal_at_ms, Some(START + 2_000), "{name}");
+        let other = job(&actor, "other").unwrap();
+        assert_eq!(other.status, JobStatus::Running, "{name}");
+        assert_eq!(actor.jobs().active().count(), 1, "{name}");
+    }
 }
 
 /// Issue 1040. A kept process runs several turns. The background tasks of all of them are the

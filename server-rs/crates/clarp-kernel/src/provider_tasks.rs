@@ -97,6 +97,9 @@ pub enum Outcome {
     Completed,
     Failed,
     Stopped,
+    /// The agent ended it itself. A notice that says "stopped" is no such word: Claude Code
+    /// writes one for a command it knows no end of.
+    Cancelled,
 }
 impl Outcome {
     fn word(self) -> &'static str {
@@ -104,6 +107,7 @@ impl Outcome {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Stopped => "stopped",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -189,6 +193,20 @@ pub fn parse_actions(native: &str, project: &str, record: &Value, now: i64) -> V
                     event: Event::Receipt {
                         state: Running::Running,
                         task: task.into(),
+                    },
+                });
+            } else if meta["task_type"] == "local_bash"
+                && let Some(task) = meta["task_id"].as_str().filter(|id| valid_id(id))
+            {
+                // The agent ended the command itself (`TaskStop`). No end notice follows, and
+                // the record names its own call, not the one that launched the command.
+                actions.push(Evidence {
+                    tool: String::new(),
+                    at,
+                    event: Event::Finished {
+                        state: Outcome::Cancelled,
+                        task: task.into(),
+                        exit_code: None,
                     },
                 });
             } else if meta["exitCode"].is_i64() || meta["exitCode"].is_u64() {
@@ -379,6 +397,11 @@ pub fn observe(
             crate::jobs::JobStatus::Failed,
             "Provider task failed",
             "provider_failed",
+        ),
+        "cancelled" => (
+            crate::jobs::JobStatus::Cancelled,
+            "The agent ended it",
+            "provider_ended_by_agent",
         ),
         _ => (
             crate::jobs::JobStatus::Failed,
@@ -631,7 +654,9 @@ impl crate::jobs::JobBook {
             worker: Worker::none(),
             terminal_at_ms: task.terminal_at,
             terminal_reason: task.terminal_reason,
-            cancelled_at_ms: None,
+            cancelled_at_ms: task
+                .terminal_at
+                .filter(|_| task.status == crate::jobs::JobStatus::Cancelled),
             progress_text: task.progress_text,
             progress_at_ms: Some(at),
             log_path: String::new(),
