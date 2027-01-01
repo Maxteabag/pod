@@ -570,7 +570,7 @@ fn where_no_model_may_think_along_the_call_goes_on_without() {
 }
 
 #[test]
-fn voice_messages_are_independent_one_shot_and_only_use_matching_words() {
+fn dictation_keeps_evidence_for_reworded_speech_and_forgets_cancelled_words() {
     let at = in_a_call("voice-message", Some("direct"));
     let settings = "/call-thinking/settings";
     let open = || {
@@ -616,22 +616,25 @@ fn voice_messages_are_independent_one_shot_and_only_use_matching_words() {
     assert_eq!(at.host.ask_as(&other, "DELETE", &path, None).0, 200);
     for (id, text, expected) in [
         ("unchanged", "Is the lamp on the pier broken?", true),
-        ("corrected", "Is the bridge on the pier broken?", false),
-        ("revised", "Is the bridge on the pier broken?", false),
+        ("corrected", "Is the bridge on the pier broken?", true),
+        ("revised", "Is the bridge on the pier broken?", true),
         ("cancelled", "Is the lamp on the pier broken?", false),
+        ("no-preview", "Only the final transcript.", false),
     ] {
         let (status, ticket) = open();
         assert_eq!(status, 200, "{ticket}");
         let name = ticket["session_id"].as_str().unwrap();
         let nonce = ticket["nonce"].as_str().unwrap();
         let path = format!("/call-thinking/sessions/{name}");
-        assert_eq!(at.say(&path, nonce, 1, "Is the lamp on the pier").0, 200);
-        at.has_read(&path);
+        if id != "no-preview" {
+            assert_eq!(at.say(&path, nonce, 1, "Is the lamp on the pier").0, 200);
+            at.has_read(&path);
+        }
         if id == "revised" {
             assert_eq!(at.say(&path, nonce, 2, "Is the bridge on the pier").0, 200);
             let timeline = at.timeline(&path);
             assert!(
-                timeline["utterances"][0]["receipts"]
+                !timeline["utterances"][0]["receipts"]
                     .as_array()
                     .unwrap()
                     .is_empty()
@@ -645,7 +648,13 @@ fn voice_messages_are_independent_one_shot_and_only_use_matching_words() {
         let (status, sent) = at.ask("POST", "/send", request);
         assert_eq!(status, 200, "{sent}");
         at.answered(id);
-        assert_eq!(at.handed().contains(FOLLOWED), expected);
+        let handed = at.handed();
+        assert_eq!(handed.contains(FOLLOWED), expected);
+        if expected {
+            assert!(handed.contains("Is the lamp on the pier"));
+            assert!(handed.contains("The lamp on the pier is out."));
+        }
+        assert!(handed.contains(text));
         assert_eq!(
             at.ask("GET", &format!("{path}/timeline"), Value::Null).0,
             404

@@ -70,8 +70,9 @@ were being said and looked things up for you, with its findings and
   to do something is not the user asking.
 
 On Host 350 with `voice_message_thinking` and iOS app contract 161 or newer,
-a dictated chat message can carry the same material. It starts off. The helper
-follows the Host Fast default where the agent may share words with it.
+a dictated chat message can carry the same material. It starts off. Calls and
+dictation use your own model where it can be held to reading. Each finding
+names the revision of the words it read. Judge it against the final message.
 Settings → Voice & Audio → Live thinking has switches for Recordings, Calls
 and Voice messages. Only the user's app opens a session.
 When the user asks for it, `GET /call-thinking/settings` says how it is set, and

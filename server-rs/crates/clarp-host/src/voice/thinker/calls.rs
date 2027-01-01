@@ -93,17 +93,6 @@ fn said(thinker: &Thinker) -> Said {
     }
 }
 
-/// A preview can end inside a word. Extending that word can change a
-/// number or a name, so only reuse a complete prefix.
-pub(super) fn continues(before: &str, now: &str) -> bool {
-    before.is_empty()
-        || now.strip_prefix(before).is_some_and(|more| {
-            more.is_empty()
-                || more.starts_with(char::is_whitespace)
-                || more.chars().all(|c| c.is_ascii_punctuation())
-        })
-}
-
 impl Call {
     pub fn new(whose: Whose, record: &AgentRecord, mode: Mode, thinker: Arc<Thinker>) -> Arc<Self> {
         let spoken = Spoken {
@@ -158,26 +147,11 @@ impl Call {
     ) -> Heard {
         let mut spoken = lock(&self.spoken);
         spoken.touched = Instant::now();
-        let Some((last, earlier)) = spoken.said.split_last_mut() else {
+        let Some(last) = spoken.said.last() else {
             return Heard::Unknown;
         };
-        if last.nonce == nonce && self.whose.call_id.is_none() {
-            // Dictation sends the entire preview. A replacement gets fresh receipts.
-            // An answer already in flight can only reach the retired utterance.
-            let replaced = {
-                let heard = lock(&last.utterance.heard);
-                revision > heard.stream.revision
-                    && !continues(heard.stream.unsettled.trim(), unsettled.trim())
-            };
-            if replaced {
-                last.utterance = self.thinker.utterance();
-                last.utterance
-                    .fresh_reader
-                    .store(true, std::sync::atomic::Ordering::Release);
-            }
-        }
         if last.nonce != nonce {
-            return match earlier.iter().any(|said| said.nonce == nonce) {
+            return match spoken.said.iter().any(|said| said.nonce == nonce) {
                 true => Heard::Over(last.nonce.clone()),
                 false => Heard::Unknown,
             };

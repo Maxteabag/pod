@@ -18,7 +18,7 @@ fn agent(backend: &str) -> AgentRecord {
     }
 }
 
-fn fast_model(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
+fn live_agent(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
     let runtime = ArbiterRuntime {
         backend: backend.into(),
         model: Some("owners-model".into()),
@@ -28,27 +28,25 @@ fn fast_model(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
 }
 
 fn nobody() -> Option<ArbiterRuntime> {
-    panic!("the Fast default was asked for")
+    panic!("the owner's Live Agent was asked for")
 }
 
 #[test]
-fn only_a_read_only_model_can_think_along() {
+fn an_agents_own_model_thinks_along_where_it_can_be_held_to_reading() {
     for own in ["claude", "agy-acp", "codex"] {
-        let mut private = agent(own);
-        private.cloud_speech = Some(false);
-        let helper = choose(&private, nobody).unwrap();
+        let helper = choose(&agent(own), nobody).unwrap();
         assert_eq!(helper.backend, own);
         assert_eq!(helper.model.as_deref(), Some("own-model"));
         assert_eq!(helper.effort.as_deref(), Some("low"));
         assert_eq!(helper.binding, None);
     }
     for own in ["grok", "opencode", "deepseek", "muse"] {
-        let helper = choose(&agent(own), fast_model("claude")).unwrap();
+        let helper = choose(&agent(own), live_agent("claude")).unwrap();
         assert_eq!(helper.backend, "claude", "{own}");
         assert_eq!(helper.model.as_deref(), Some("owners-model"));
-        // The Fast default is held to the same: one that can act stands in for nobody.
+        // The Live Agent is held to the same: one that can act stands in for nobody.
         for other in ["grok", "opencode", "deepseek", "muse", "nothing"] {
-            assert!(choose(&agent(own), fast_model(other)).is_err(), "{other}");
+            assert!(choose(&agent(own), live_agent(other)).is_err(), "{other}");
         }
         assert!(choose(&agent(own), || None).is_err(), "{own}");
     }
@@ -723,8 +721,9 @@ async fn it_recalls_its_own_conversation_and_sees_the_host() {
 }
 
 #[test]
-fn fast_codex_takes_precedence_over_an_unbound_agents_own_model() {
-    let chosen = choose(&agent("claude"), fast_model("codex")).unwrap();
+fn a_read_only_codex_keeps_the_agents_model_and_effort() {
+    let chosen = choose(&agent("codex"), live_agent("claude")).unwrap();
     assert_eq!(chosen.backend, "codex");
-    assert_eq!(chosen.model.as_deref(), Some("owners-model"));
+    assert_eq!(chosen.model.as_deref(), Some("own-model"));
+    assert_eq!(chosen.effort.as_deref(), Some("low"));
 }

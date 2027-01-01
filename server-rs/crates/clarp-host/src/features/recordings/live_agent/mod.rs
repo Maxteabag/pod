@@ -51,6 +51,13 @@ const OFF: &str = "the Live Agent is switched off in the settings of the Recordi
 const OF_THE_USER: &str = "only the user's own app can do this";
 const STOPPED: &str = "the Live Agent was switched off for this recording while it read";
 
+/// What the owner chose for the Live Agent to act on. `None` where it is switched off, or no tool
+/// on this computer can be it.
+pub(crate) fn chosen_runtime(app: &App) -> Option<ArbiterRuntime> {
+    let (config, _) = runtime_config(app, MODULE, JANITOR)?;
+    judge::runtime(app, &config).ok()
+}
+
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route(

@@ -164,6 +164,34 @@ async fn what_was_found_is_for_the_same_agent_in_the_same_place_alone() {
 }
 
 #[tokio::test]
+async fn a_reworded_preview_keeps_the_whole_text_behind_the_receipt() {
+    let stage = Stage::new("reworded", Limits::default()).await;
+    stage.answers(&[READS, FOUND]);
+    let utterance = stage.thinker.utterance();
+    let words = format!(
+        "East pier lamp. {}",
+        "Can you check the maintenance log? ".repeat(6)
+    );
+    assert!(
+        stage
+            .thinker
+            .hear(&stage.app, &utterance, 1, &words, Vec::new())
+    );
+    rested(&utterance).await;
+    assert!(
+        stage
+            .thinker
+            .hear(&stage.app, &utterance, 2, "West pier light", Vec::new())
+    );
+    let text = written(&utterance.claim().unwrap(), None).unwrap();
+    let head: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(head["words_heard"], "West pier light");
+    assert_eq!(head["words_at_each_revision"][0]["revision"], 1);
+    assert_eq!(head["words_at_each_revision"][0]["words"], words.trim());
+    assert_eq!(head["results"][0]["revision"], 1);
+}
+
+#[tokio::test]
 async fn the_agent_is_told_which_words_each_finding_was_made_for() {
     let stage = Stage::new("written", Limits::default()).await;
     stage.answers(&[READS, FOUND]);

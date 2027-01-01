@@ -104,13 +104,6 @@ async fn step(
             if utterance.is_closed() {
                 return false;
             }
-            // A CLI which remembers prior requests must forget superseded words too.
-            if utterance
-                .fresh_reader
-                .swap(false, std::sync::atomic::Ordering::AcqRel)
-            {
-                mind.rest();
-            }
             // Words may have come while the model was not free.
             if let Some(revision) = utterance.show(&mut view) {
                 (round.revision, round.began, round.asked) = (revision, Instant::now(), 1);
@@ -161,6 +154,14 @@ async fn step(
         }
     };
     let did = !look.is_empty() || reading.is_some();
+    if did {
+        // Use the snapshot sent to the model, never the newer words waiting
+        // when its answer arrives. Publish it before any receipt can be claimed.
+        lock(&utterance.heard)
+            .evidence
+            .entry(revision)
+            .or_insert_with(|| super::Heard::joined(words.0.iter(), &words.1));
+    }
     round.problem = reading.and_then(|said| {
         let reading = Reading {
             revision,

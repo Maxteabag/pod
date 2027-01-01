@@ -67,7 +67,6 @@ pub(crate) struct Thinker {
     limits: Limits,
     /// How many utterances there were.
     spoken: AtomicU64,
-    agent_model: (String, String),
     newest: Mutex<Option<Arc<Utterance>>>,
     ended: AtomicBool,
     /// How often there was something new for the user to see.
@@ -103,7 +102,6 @@ impl Thinker {
             helper,
             limits,
             spoken: AtomicU64::new(0),
-            agent_model: (record.model.clone(), record.effort.clone()),
             newest: Mutex::default(),
             ended: AtomicBool::new(false),
             changes: watch::Sender::new(0),
@@ -159,7 +157,6 @@ impl Thinker {
             heard: Mutex::default(),
             closed: watch::Sender::new(false),
             claimed: OnceLock::new(),
-            fresh_reader: AtomicBool::new(false),
         });
         if let Some(before) = lock(&self.newest).replace(next.clone()) {
             before.close();
@@ -231,8 +228,6 @@ impl Thinker {
             })
             .ok_or("the agent is not what it was when the call began")?;
         if provider(&member.record) != self.provider
-            || self.agent_model.0 != member.record.model
-            || self.agent_model.1 != member.record.effort
             || helper::of(app, &member.record).as_ref() != Ok(&self.helper)
         {
             return Err("the agent's model is not what it was when the call began".to_owned());
@@ -293,6 +288,8 @@ struct Heard {
     stream: Stream<()>,
     segments: BTreeMap<u32, Segment>,
     brief: Brief,
+    /// The exact input to each lookup or reading, even if the preview has since changed.
+    evidence: BTreeMap<u64, String>,
     /// The model is being asked, or what it wanted is being looked up.
     thinking: bool,
 }
@@ -300,8 +297,12 @@ struct Heard {
 impl Heard {
     /// All that was said, as it is known now.
     fn words(&self) -> String {
-        let settled = self.segments.values().map(|segment| segment.text.trim());
-        let words = settled.chain([self.stream.unsettled.trim()]);
+        Self::joined(self.segments.values(), &self.stream.unsettled)
+    }
+
+    fn joined<'a>(segments: impl Iterator<Item = &'a Segment>, unsettled: &'a str) -> String {
+        let settled = segments.map(|segment| segment.text.trim());
+        let words = settled.chain([unsettled.trim()]);
         words
             .filter(|words| !words.is_empty())
             .collect::<Vec<_>>()
@@ -322,7 +323,6 @@ pub(crate) struct Utterance {
     /// The words were sent, or others began.
     closed: watch::Sender<bool>,
     claimed: OnceLock<Option<Value>>,
-    fresh_reader: AtomicBool,
 }
 
 impl Utterance {
@@ -337,11 +337,11 @@ impl Utterance {
             (!nothing).then(|| {
                 let mut taken = brief.snapshot(heard.stream.revision);
                 taken["words"] = heard.words().into();
-                // What it had heard when it was asked, for the findings of that moment.
-                let read = brief.checks.iter().map(|checked| {
-                    json!({"revision": checked.revision, "words_end": checked.check.excerpt})
-                });
-                taken["read"] = read.collect();
+                taken["read"] = heard
+                    .evidence
+                    .iter()
+                    .map(|(revision, words)| json!({"revision": revision, "words": words}))
+                    .collect();
                 taken
             })
         });

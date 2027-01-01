@@ -85,14 +85,10 @@ pub(crate) fn taken(
             .thinkers
             .end(&call.id, "the voice message was sent");
     }
-    let found = found.filter(|value| {
+    let found = found.filter(|_| {
         call.thinker.is_for(app, record)
             && call.whose.scope().mode_of(app, &call.agent_id)
                 != clarp_kernel::call_thinking::Mode::Off
-            && (!voice
-                || value["words"].as_str().is_some_and(|heard| {
-                    !heard.is_empty() && super::calls::continues(heard, text.trim())
-                }))
     });
     let tool = clarp_backend::by_id(&record.backend);
     let most = tool.and_then(|tool| tool.message_most());

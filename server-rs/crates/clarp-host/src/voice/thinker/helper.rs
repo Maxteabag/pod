@@ -1,9 +1,9 @@
 //! Which model thinks along with an agent.
 //!
 //! It is shown the agent's conversation and files, so whose model it is matters more than how good
-//! it is. Use the Fast default, except where the agent may use only its own provider.
+//! it is. The agent's own comes first. The owner's Live Agent stands in only where that one cannot
+//! be held to reading, and never for an agent whose words are kept to one provider.
 use crate::edge::App;
-use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::{AgentBinding, AgentRecord};
 use crate::voice::barge_in_arbiter::ArbiterRuntime;
 
@@ -18,26 +18,28 @@ pub(crate) struct Helper {
     pub binding: Option<AgentBinding>,
 }
 
-const SWITCHED_OFF: &str = "the Fast default cannot be held to reading";
+const SWITCHED_OFF: &str = "the agent's own tool cannot be held to reading, and there is no Live \
+                            Agent model on this Host that can";
 
 /// Whether this tool can be shown an agent's words with nothing to act with.
 fn reads_only(tool: &str) -> bool {
     clarp_backend::by_id(tool).is_some_and(|tool| tool.reads_only().is_some())
 }
 
-/// The model for this agent, or why it has none. The Fast default is resolved only for ordinary agents.
+/// The model for this agent, or why it has none. `stands_in` is the owner's Live Agent.
 pub(super) fn choose(
     record: &AgentRecord,
-    fast: impl FnOnce() -> Option<ArbiterRuntime>,
+    stands_in: impl FnOnce() -> Option<ArbiterRuntime>,
 ) -> Result<Helper, String> {
+    let named = |value: &str| Some(value.trim().to_owned()).filter(|value| !value.is_empty());
     let own = clarp_backend::canonical_id(record.backend.trim());
     // A binding that cannot be used is no reason to go anywhere else.
     let binding = record.binding()?;
-    if (record.bound() || !record.speaks_to_cloud()) && reads_only(own) {
+    if reads_only(own) {
         return Ok(Helper {
             backend: own.to_owned(),
-            model: named_value(record.model.clone()),
-            effort: named_value(record.effort.clone()),
+            model: named(&record.model),
+            effort: named(&record.effort),
             binding,
         });
     }
@@ -51,7 +53,7 @@ pub(super) fn choose(
         backend,
         model,
         effort,
-    } = fast()
+    } = stands_in()
         .filter(|runtime| reads_only(&runtime.backend))
         .ok_or(SWITCHED_OFF)?;
     Ok(Helper {
@@ -72,10 +74,6 @@ pub(super) fn permitted(app: &App) -> Result<(), String> {
     Ok(())
 }
 
-fn named_value(value: String) -> Option<String> {
-    (!value.trim().is_empty()).then(|| value.trim().to_owned())
-}
-
 /// The model that thinks along with this agent now, or why none does.
 pub(crate) fn of(app: &App, record: &AgentRecord) -> Result<Helper, String> {
     permitted(app)?;
@@ -83,11 +81,6 @@ pub(crate) fn of(app: &App, record: &AgentRecord) -> Result<Helper, String> {
         return Err("an organization decides what models are shown to this agent".to_owned());
     }
     choose(record, || {
-        let fast = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
-        Some(ArbiterRuntime {
-            backend: fast.backend,
-            model: named_value(fast.model),
-            effort: named_value(fast.effort),
-        })
+        crate::features::recordings::live_agent_runtime(app)
     })
 }
