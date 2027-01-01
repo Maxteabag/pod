@@ -1591,6 +1591,21 @@ async fn a_list_shortens_what_a_sender_wrote_and_the_artifact_has_it_whole() {
         .await;
     assert_eq!(status, 200);
     assert!(list.to_string().len() < 60_000);
+    // And so is what a model is told that looks for something, whatever it calls the summary.
+    let found = crate::library::search_readable(
+        &scene.bob.app,
+        &crate::bound_privacy::Reader::Unknown,
+        "",
+        usize::MAX,
+        |_| true,
+        |artifact| json!({ "id": artifact.artifact_id, "title": artifact.title, "about": artifact.summary }),
+    );
+    assert_eq!(found.len(), 2);
+    for one in found {
+        let framed = one["framed"].as_str().unwrap();
+        assert!(framed.contains("sss…") && framed.contains("ttt…"));
+        assert!(framed.len() < 10_000, "{}", framed.len());
+    }
 }
 
 /// The name somebody sends under goes out as they wrote it.

@@ -51,9 +51,14 @@ pub(crate) fn found(artifact: &Artifact, mut said: Value) -> Value {
     if artifact.from_outside.is_none() {
         return said;
     }
-    for (name, most) in [("title", LISTED_TITLE), ("summary", LISTED_SUMMARY)] {
-        if let Some(text) = said.get(name).and_then(Value::as_str) {
-            said[name] = in_a_list(text, most).into();
+    // Whatever its fields are called here, a sender may have filled them without end.
+    for (name, value) in said.as_object_mut().into_iter().flatten() {
+        let most = match name.as_str() {
+            "title" => LISTED_TITLE,
+            _ => LISTED_SUMMARY,
+        };
+        if let Some(text) = value.as_str() {
+            *value = in_a_list(text, most).into();
         }
     }
     let mut ours = Map::new();
