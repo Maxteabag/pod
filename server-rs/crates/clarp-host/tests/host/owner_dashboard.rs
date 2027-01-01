@@ -550,7 +550,10 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     let page = || host.get("/dashboards/pulse-briefing")["spec"].to_string();
     let current = || host.get("/functions/pod.pulse");
     let input = || std::fs::read_to_string(place.root.join("input")).unwrap();
-    wait_for("first review", || page().contains("All caught up"));
+    wait_for("first review", || {
+        current()["janitors"][0]["run_log"][0]["outcome"] == "reviewed"
+    });
+    assert!(page().contains("All caught up"));
     assert!(!input().contains("before-grant"));
     std::fs::write(&path, manifest).unwrap();
     let next = preview();
