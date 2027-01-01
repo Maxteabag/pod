@@ -257,9 +257,15 @@ fn no_control(text: &str, but: &[char]) -> bool {
 }
 
 /// Whether a value is one an option takes.
-fn valid_option(option: &Value, value: &Value) -> bool {
+pub fn valid_option(option: &Value, value: &Value) -> bool {
     match option["type"].as_str() {
         Some("boolean") => value.is_boolean(),
+        Some("chat_exclusions") => value.as_array().is_some_and(|items| {
+            items.iter().all(|item| {
+                item.as_str()
+                    .is_some_and(|id| !id.is_empty() && no_control(id, &[]))
+            })
+        }),
         Some(kind @ ("integer" | "number")) => {
             let Value::Number(number) = value else {
                 return false;

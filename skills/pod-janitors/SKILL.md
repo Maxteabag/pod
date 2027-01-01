@@ -461,3 +461,14 @@ and optional `note`. Done overrides the evidence check. With `agent_all_settings
 asks: the item's history names you, and a follow-up is sent as your message.
 For your own work use the evidence workflow (`pod-admin intention complete`).
 On earlier Hosts only the user can take them.
+
+## Owner-installed functions (Host contract 364)
+
+On a Host advertising `function_plugins`, owners can review local janitor packages
+with `pod-admin plugin preview PATH`, inspect all files with `source DIGEST`, and
+install the exact reviewed digest and revision. This requires explicit owner
+credentials. An agent can prepare a folder or run `pod-admin plugin pack FOLDER OUT.podplugin`
+locally. Never install with a turn credential or read private notes to prepare a package.
+The Host exposes /functions and /plugins. Native app support is separate.
+Installation is off until enabled. The owner's `pod-admin plugin --help` shows
+settings, instruction restore, scheduled messages, version and removal commands.

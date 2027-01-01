@@ -141,6 +141,30 @@ impl Pending {
     }
 }
 
+/// A local delayed message committed together with its janitor's notebook.
+pub(crate) async fn send_local(
+    app: &App,
+    key: &str,
+    target: &crate::fleet::AgentRecord,
+    text: String,
+) -> bool {
+    let pending = Pending {
+        due_ms: app.clock.now_ms(),
+        options: BTreeMap::from([
+            ("--to".into(), target.session.clone()),
+            ("--text".into(), text),
+        ]),
+        target: Some(target.agent_id.clone()),
+        sender: None,
+        turn: None,
+        peer_started: false,
+    };
+    pending
+        .send(app, key)
+        .await
+        .is_ok_and(|answer| answer.exit == 0)
+}
+
 async fn due(app: &App) -> Result<Option<i64>, ()> {
     let rows = app
         .fleet
@@ -193,6 +217,11 @@ async fn due(app: &App) -> Result<Option<i64>, ()> {
             app.fleet.unkept(KIND, &why.0);
             retry = true;
         }
+    }
+    match crate::features::plugins::worker::due(app).await {
+        Ok(Some(at)) => next = Some(at.min(next.unwrap_or(i64::MAX))),
+        Err(_) => retry = true,
+        Ok(None) => {}
     }
     if retry { Err(()) } else { Ok(next) }
 }

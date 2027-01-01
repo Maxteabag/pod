@@ -171,6 +171,12 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
     {
         env.insert(crate::turn_identity::TURN_ENV.to_string(), token);
     }
+    if matches!(name.as_str(), "pod-admin" | "clarp-admin")
+        && argv.first().is_some_and(|s| s == "plugin")
+    {
+        let owner = owner_mode && !env.contains_key(crate::turn_identity::TURN_ENV);
+        return super::plugin::run(&address, token, owner, &argv[1..]);
+    }
     let cwd = std::env::current_dir()
         .map(|dir| dir.display().to_string())
         .unwrap_or_default();

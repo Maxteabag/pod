@@ -1,0 +1,309 @@
+//! One owner catalogue for compiled functions and data-only local installations.
+pub(super) mod options;
+pub(crate) mod package;
+mod store;
+pub(crate) mod worker;
+
+use super::{package_control, recordings::review};
+use crate::edge::{ApiError, App, Principal};
+use axum::{
+    Extension, Json, Router,
+    extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State},
+    routing::{delete, get, patch, post},
+};
+use clarp_feature_sdk::nutrition::{FunctionManifest, FunctionOrigin};
+use http::{StatusCode, request::Parts};
+use package::Bundle;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use store::{Installed, access, bundle, check_revision, load, save};
+type Result<T> = std::result::Result<T, ApiError>;
+type Reply = Result<Json<Value>>;
+fn bad(code: &str) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, code)
+}
+fn conflict() -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, "plugin_revision_or_version_changed")
+}
+fn missing() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "plugin_not_found")
+}
+
+struct Owner(App, Principal);
+impl FromRequestParts<App> for Owner {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
+        if let Some(who) = parts.extensions.get::<Principal>()
+            && who.connector_owner(app)
+            && !who.is_agent_request(&parts.headers)
+            && !crate::coordination::from_a_peer(&parts.headers)
+            && (*who != Principal::Administrator || !app.config.auth_token.is_empty())
+        {
+            return Ok(Self(app.clone(), who.clone()));
+        }
+        Err(ApiError::new(StatusCode::FORBIDDEN, "owner_required"))
+    }
+}
+
+pub(crate) fn routes() -> Router<App> {
+    Router::new()
+        .route("/functions", get(list))
+        .route("/functions/{id}", get(one))
+        .route(
+            "/plugins/preview",
+            post(preview).layer(DefaultBodyLimit::max(2 * package::LIMIT)),
+        )
+        .route("/plugins/source/{digest}", get(source))
+        .route("/plugins/install", post(install))
+        .route("/plugins/{id}", delete(remove))
+        .route("/plugins/{id}/settings", patch(settings))
+        .route("/plugins/{id}/janitors/{key}", patch(edit))
+        .route("/plugins/{id}/import", post(import))
+        .route("/plugins/{id}/scheduled", get(scheduled))
+        .route("/plugins/{id}/scheduled/{key}", delete(cancel))
+        .route("/plugins/{id}/{action}", post(change))
+}
+fn function(mut data: Value, origin: FunctionOrigin) -> Value {
+    let id = data["id"].take().as_str().unwrap_or_default().to_owned();
+    let janitors = data["janitors"]
+        .take()
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let enabled = data["enabled"].take() == true;
+    let fields = data
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| !matches!(k.as_str(), "id" | "enabled" | "janitors" | "origin"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    json!(FunctionManifest {
+        id,
+        origin,
+        enabled,
+        janitors,
+        fields
+    })
+}
+async fn list(Owner(app, who): Owner) -> Reply {
+    let out = crate::bound_privacy::LeftOut::of(&app, crate::bound_privacy::Reader::Owner);
+    let Json(modules) =
+        package_control::list(State(app.clone()), Extension(who), Extension(out)).await?;
+    let mut rows = Vec::new();
+    for module in modules["modules"].as_array().into_iter().flatten() {
+        let mut row = function(module.clone(), FunctionOrigin::Builtin);
+        for j in row["janitors"].as_array_mut().into_iter().flatten() {
+            if let Some(template) = clarp_kernel::janitors::templates()
+                .iter()
+                .find(|t| t["id"] == j["id"])
+            {
+                j["options"] = template["options"].clone();
+            }
+            if j["id"] == review::NAME {
+                review::describe_options(&app, j).await?
+            }
+        }
+        rows.push(row);
+    }
+    rows.extend(
+        access(&app, |_, db| {
+            store::all(db)?
+                .into_iter()
+                .filter(|(_, s)| !s.digest.is_empty())
+                .map(|(_, s)| Ok(s.describe(&bundle(db, &s.digest)?)))
+                .collect::<Result<Vec<_>>>()
+        })
+        .await?,
+    );
+    Ok(Json(json!({"functions":rows})))
+}
+async fn one(owner: Owner, Path(id): Path<String>) -> Reply {
+    let Json(rows) = list(owner).await?;
+    rows["functions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["id"] == id)
+        .cloned()
+        .map(Json)
+        .ok_or_else(missing)
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Upload {
+    Folder { files: package::Files },
+    Archive { archive: String },
+}
+async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
+    access(&app, move |_, db| {
+        let files = match input {
+            Upload::Folder { files } => files,
+            Upload::Archive { archive } => package::unzip(&archive)?,
+        };
+        store::preview(db, Bundle::parse(files)?)
+    })
+    .await
+    .map(Json)
+}
+async fn source(Owner(app, _): Owner, Path(digest): Path<String>) -> Reply {
+    access(&app, move |_, db| {
+        let b = bundle(db, &digest)?;
+        Ok(b.source())
+    })
+    .await
+    .map(Json)
+}
+async fn install(Owner(app, _): Owner, Json(body): Json<Value>) -> Reply {
+    change_inner(&app, None, "install".to_owned(), body).await
+}
+async fn change(
+    Owner(app, _): Owner,
+    Path((id, action)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Reply {
+    if !matches!(
+        action.as_str(),
+        "enable" | "disable" | "update" | "rollback"
+    ) {
+        return Err(missing());
+    }
+    change_inner(&app, Some(id), action, body).await
+}
+async fn change_inner(app: &App, id: Option<String>, action: String, body: Value) -> Reply {
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let result = access(app, move |app, db| {
+        if matches!(action.as_str(), "install" | "update" | "rollback") {
+            return store::switch(db, id.as_deref(), &action, &body);
+        }
+        let key = id.ok_or_else(missing)?;
+        let mut s = load(db, &key)?;
+        check_revision(&s, &body)?;
+        let b = bundle(db, &s.digest)?;
+        let enabled = action == "enable";
+        if enabled && !s.enabled {
+            if !s.memory.imported {
+                s.since = app.clock.now_ms();
+                s.memory.baseline(app, &s.options);
+            }
+            s.next_ms = app.clock.now_ms()
+                + if s.memory.imported {
+                    0
+                } else {
+                    s.interval(&b) as i64 * 1000
+                };
+        }
+        s.enabled = enabled;
+        save(db, &key, &mut s)?;
+        Ok(s.describe(&b))
+    })
+    .await?;
+    if let Some(name) = result["janitors"][0]["contact_session"].as_str() {
+        worker::contact(app, name, result["name"].as_str().unwrap_or_default()).await?;
+    }
+    notify(app);
+    Ok(Json(result))
+}
+fn notify(app: &App) {
+    app.schedules.plugin_wake.notify_one();
+    app.schedules.prompt_wake.notify_one();
+}
+async fn edit(
+    Owner(app, _): Owner,
+    Path((id, key)): Path<(String, String)>,
+    Json(body): Json<Value>,
+) -> Reply {
+    modify(&app, id, Some(key), body).await
+}
+async fn settings(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
+    modify(&app, id, None, body).await
+}
+async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Reply {
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let result = access(app, move |app, db| {
+        let mut s = load(db, &id)?;
+        check_revision(&s, &body)?;
+        let b = bundle(db, &s.digest)?;
+        if key.is_some_and(|k| k != b.package.janitors[0].id) {
+            return Err(missing());
+        }
+        let previous = s.options.clone();
+        options::patch(&mut s, &b, &body)?;
+        if previous.get("excluded_chats") != s.options.get("excluded_chats") {
+            s.memory.narrow(app, &s.options);
+        }
+        if body.get("interval_seconds").is_some() {
+            s.next_ms = app.clock.now_ms() + s.interval(&b) as i64 * 1000
+        }
+        save(db, &id, &mut s)?;
+        Ok(s.describe(&b))
+    })
+    .await?;
+    notify(app);
+    Ok(Json(result))
+}
+#[derive(Deserialize)]
+struct Removal {
+    keep_data: bool,
+    revision: u64,
+}
+async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let result = access(&app, move |_, db| {
+        store::remove(db, &id, q.keep_data, q.revision)
+    })
+    .await?;
+    notify(&app);
+    Ok(Json(result))
+}
+async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<Value>) -> Reply {
+    access(&app, move |app, db| {
+        let mut s = load(db, &id)?;
+        check_revision(&s, &body)?;
+        let b = bundle(db, &s.digest)?;
+        if s.enabled || s.since != 0 || s.memory.imported || b.package.access.read.is_empty() {
+            return Err(conflict());
+        }
+        s.memory.import(app, &s.options, &body)?;
+        save(db, &id, &mut s)?;
+        Ok(s.describe(&b))
+    })
+    .await
+    .map(Json)
+}
+async fn scheduled(Owner(app, _): Owner, Path(id): Path<String>) -> Reply {
+    access(&app, move |_, db| {
+        let s = load(db, &id)?;
+        if s.digest.is_empty() {
+            return Err(missing());
+        }
+        Ok(json!({"revision":s.revision,"scheduled_messages":s.memory.list()}))
+    })
+    .await
+    .map(Json)
+}
+#[derive(Deserialize)]
+struct Revision {
+    revision: u64,
+}
+async fn cancel(
+    Owner(app, _): Owner,
+    Path((id, key)): Path<(String, String)>,
+    Query(q): Query<Revision>,
+) -> Reply {
+    let _guard = app.schedules.plugin_gate.lock().await;
+    let result = access(&app, move |_, db| {
+        let mut s = load(db, &id)?;
+        if s.revision != q.revision {
+            return Err(conflict());
+        }
+        s.memory.cancel(&key)?;
+        save(db, &id, &mut s)?;
+        Ok(json!({"revision":s.revision,"cancelled":key}))
+    })
+    .await?;
+    notify(&app);
+    Ok(Json(result))
+}

@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 pod-oauth = { path = "../../../org-rs/crates/pod-oauth" }
 clarp-child.workspace = true
 clarp-e2e.workspace = true

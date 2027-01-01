@@ -352,3 +352,20 @@ async fn answer(
     })
     .await
 }
+
+/// The control writes through the same review settings endpoint as the library.
+pub(in crate::features) async fn describe_options(
+    app: &App,
+    row: &mut Value,
+) -> Result<(), crate::edge::ApiError> {
+    let descriptors = json!([{"key":"handoff","label":"Requests","description":"When to ask before sending a recorded request to an agent.","type":"choice","default":"send_clear","choices":[{"value":"always_ask","label":"Always ask"},{"value":"send_clear","label":"Send clear requests"}]}]);
+    let values = store::access(app, |_, db| Ok(json!(settings(db)?)))
+        .await
+        .map_err(|e| crate::edge::ApiError::new(e.0, "recording_settings_unavailable"))?;
+    row["options"] = json!(crate::features::plugins::options::present(
+        descriptors.as_array().map_or(&[], Vec::as_slice),
+        &values
+    ));
+    row["options_route"] = json!("/recordings/review-settings");
+    Ok(())
+}

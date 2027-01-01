@@ -51,6 +51,7 @@ pub mod meetings;
 mod module_store;
 pub mod oracle;
 pub mod package_control;
+pub(crate) mod plugins;
 mod packages;
 pub mod recordings;
 pub mod speech;

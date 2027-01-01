@@ -69,3 +69,22 @@ impl Package {
         janitors: &[],
     };
 }
+
+/// The owner-facing description. Static packages and verified files supply the
+/// same shape. The origin is assigned by the Host and cannot come from a file.
+#[derive(Serialize)]
+pub struct FunctionManifest<T> {
+    pub id: String,
+    pub origin: FunctionOrigin,
+    pub enabled: bool,
+    pub janitors: Vec<T>,
+    #[serde(flatten)]
+    pub fields: std::collections::BTreeMap<String, T>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FunctionOrigin {
+    Builtin,
+    Plugin,
+}

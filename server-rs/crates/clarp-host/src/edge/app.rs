@@ -216,6 +216,7 @@ pub(super) fn served(app: &App) -> Router<App> {
     Router::new()
         .route("/server-info", get(server_info))
         .merge(crate::features::package_control::routes())
+        .merge(crate::features::plugins::routes())
         .route("/host/start", get(host_start))
         .route("/host/activity", get(crate::org::activity::get))
         .route(

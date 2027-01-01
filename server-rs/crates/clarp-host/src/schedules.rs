@@ -44,6 +44,8 @@ pub struct Desk {
     pub(crate) retries: crate::turn_retry::Next,
     /// One-shot prompts can involve peer I/O and must not stall cron or retries.
     pub(crate) prompt_wake: tokio::sync::Notify,
+    pub(crate) plugin_wake: tokio::sync::Notify,
+    pub(crate) plugin_gate: tokio::sync::Mutex<()>,
 }
 
 /// The longest the runner sleeps while nothing is due sooner: a timer stands still while the
@@ -238,6 +240,7 @@ impl Desk {
 /// answer it looks every so often whether that answer can still come.
 pub fn run(app: &App) {
     crate::admin_tool::delayed::start(app);
+    crate::features::plugins::worker::start(app);
     let app = app.clone();
     let every = Duration::from_millis(request::clamp_poll_interval_ms(
         app.config.schedules_checked_every_ms,

@@ -1,0 +1,226 @@
+use super::*;
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub(super) struct Installed {
+    pub revision: u64,
+    pub digest: String,
+    pub previous: Option<String>,
+    pub enabled: bool,
+    pub contact: String,
+    pub backend: String,
+    pub model: String,
+    pub effort: String,
+    pub interval: Option<u64>,
+    pub prompt: Option<String>,
+    pub prompt_base: Option<String>,
+    pub options: BTreeMap<String, Value>,
+    pub memory: worker::Memory,
+    pub next_ms: i64,
+    pub since: i64,
+    pub runs: Vec<Value>,
+}
+impl Installed {
+    pub fn interval(&self, b: &Bundle) -> u64 {
+        self.interval
+            .unwrap_or(b.package.janitors[0].interval_seconds)
+    }
+    pub fn instructions<'a>(&'a self, b: &'a Bundle) -> &'a str {
+        self.prompt.as_deref().unwrap_or(&b.prompt)
+    }
+    pub fn describe(&self, b: &Bundle) -> Value {
+        let p = &b.package;
+        let job = &p.janitors[0];
+        let spec = options::present(&job.options, &json!(self.options));
+        let mut janitor = json!({"id":job.id,"name":p.name,"description":p.description,"options":spec,
+ "contact_session":self.contact,"run_log":self.runs,
+ "hook":{"kind":job.hook,"interval_seconds":self.interval(b)},
+ "current_config":{"enabled":self.enabled,"backend":self.backend,"model":self.model,"effort":self.effort,"default_tier":"deep","interval_seconds":self.interval(b),"prompt":self.instructions(b)},
+ "default_config":{"enabled":false,"backend":"","model":"","effort":"","default_tier":"deep","interval_seconds":job.interval_seconds,"prompt":b.prompt},
+ "editable_fields":["enabled","backend","model","effort","interval_seconds","prompt"],
+ "settings_route":format!("/plugins/{}/janitors/{}",p.id,job.id)});
+        super::super::package_control::prompt_status(
+            &mut janitor,
+            &b.prompt,
+            self.instructions(b),
+            self.prompt_base.as_deref(),
+        );
+        function(
+            json!({"id":p.id,"name":p.name,"description":p.description,"icon":p.icon,"version":p.version,"revision":self.revision,"digest":self.digest,"previous_digest":self.previous,
+ "access":p.access,"enabled":self.enabled,"default_enabled":false,"restart_required":false,"desired_enabled":self.enabled,
+ "scheduled_messages":self.memory.list(),"janitors":[janitor],"ui_surfaces":[]}),
+            FunctionOrigin::Plugin,
+        )
+    }
+}
+pub(super) fn disk<T>(_: T) -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "plugin_store_unavailable",
+    )
+}
+pub(super) async fn access<T: Send + 'static>(
+    app: &App,
+    f: impl FnOnce(&App, &Connection) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut db = open(&app.config.data_dir)?;
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(disk)?;
+        let result = f(&app, &tx)?;
+        tx.commit().map_err(disk)?;
+        Ok(result)
+    })
+    .await
+    .map_err(disk)?
+}
+// Keep immutable file maps and the active pointer in the same transaction. A crash
+// never exposes a half-written folder, nor files in any public asset directory.
+fn open(data: &Path) -> Result<Connection> {
+    let db = Connection::open(data.join("plugins.db")).map_err(disk)?;
+    db.execute_batch("PRAGMA secure_delete=ON;
+ CREATE TABLE IF NOT EXISTS versions(digest TEXT PRIMARY KEY,plugin TEXT NOT NULL, files TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS installs(id TEXT PRIMARY KEY,state TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS generations(number INTEGER PRIMARY KEY AUTOINCREMENT);
+ ").map_err(disk)?;
+    Ok(db)
+}
+pub(super) fn load(db: &Connection, id: &str) -> Result<Installed> {
+    let raw: Option<String> = db
+        .query_row("SELECT state FROM installs WHERE id=?", [id], |r| r.get(0))
+        .optional()
+        .map_err(disk)?;
+    raw.map(|s| serde_json::from_str(&s).map_err(disk))
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+pub(super) fn save(db: &Connection, id: &str, s: &mut Installed) -> Result<()> {
+    db.execute("INSERT INTO generations DEFAULT VALUES", [])
+        .map_err(disk)?;
+    s.revision = db.last_insert_rowid() as u64;
+    db.execute("DELETE FROM generations", []).map_err(disk)?;
+    db.execute(
+        "INSERT OR REPLACE INTO installs VALUES(?,?)",
+        params![id, serde_json::to_string(s).map_err(disk)?],
+    )
+    .map_err(disk)?;
+    Ok(())
+}
+pub(super) fn all(db: &Connection) -> Result<Vec<(String, Installed)>> {
+    let mut stmt = db
+        .prepare("SELECT id FROM installs ORDER BY id")
+        .map_err(disk)?;
+    let ids = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(disk)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(disk)?;
+    ids.into_iter()
+        .map(|id| load(db, &id).map(|s| (id, s)))
+        .collect()
+}
+pub(super) fn bundle(db: &Connection, digest: &str) -> Result<Bundle> {
+    let bytes: String = db
+        .query_row("SELECT files FROM versions WHERE digest=?", [digest], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(disk)?
+        .ok_or_else(missing)?;
+    let data = Bundle::parse(serde_json::from_str(&bytes).map_err(disk)?)?;
+    if data.digest != digest {
+        return Err(conflict());
+    }
+    Ok(data)
+}
+pub(super) fn preview(db: &Connection, b: Bundle) -> Result<Value> {
+    let state = load(db, &b.package.id)?;
+    let old = (!state.digest.is_empty())
+        .then(|| bundle(db, &state.digest))
+        .transpose()?;
+    let mut output = b.preview(old.as_ref());
+    output["revision"] = json!(state.revision);
+    output["retained_data"] = json!(old.is_none() && state.revision != 0);
+    db.execute(
+        "INSERT OR IGNORE INTO versions VALUES(?,?,?)",
+        params![b.digest, b.package.id, json!(b.files).to_string()],
+    )
+    .map_err(disk)?;
+    Ok(output)
+}
+pub(super) fn switch(
+    db: &Connection,
+    id: Option<&str>,
+    action: &str,
+    body: &Value,
+) -> Result<Value> {
+    let b = bundle(
+        db,
+        body["digest"]
+            .as_str()
+            .ok_or_else(|| bad("digest_required"))?,
+    )?;
+    let key = &b.package.id;
+    let mut s = load(db, key)?;
+    check_revision(&s, body)?;
+    if id.is_some_and(|id| key != id) {
+        return Err(conflict());
+    }
+    match action {
+        "install" if s.digest.is_empty() => {
+            if s.revision != 0 && body["reuse_data"] != true {
+                return Err(conflict());
+            }
+            s.enabled = false;
+            if s.contact.is_empty() {
+                s.contact = format!("plugin-{}", crate::ids::hex(8))
+            }
+        }
+        "rollback" if s.previous.as_ref() == Some(&b.digest) => {}
+        "update" if !s.digest.is_empty() && s.digest != b.digest => {
+            let old = bundle(db, &s.digest)?;
+            if old.package.janitors[0].id != b.package.janitors[0].id {
+                return Err(conflict());
+            }
+        }
+        _ => return Err(conflict()),
+    }
+    options::check(&b.package.janitors[0].options, &s.options)?;
+    if b.package.access.read.is_empty() || b.package.access.wake.is_empty() {
+        s.memory.wakes.clear()
+    }
+    if !s.digest.is_empty() {
+        s.previous = Some(s.digest.clone())
+    }
+    s.digest = b.digest.clone();
+    save(db, key, &mut s)?;
+    Ok(s.describe(&b))
+}
+pub(super) fn check_revision(s: &Installed, body: &Value) -> Result<()> {
+    if body["revision"].as_u64() != Some(s.revision) {
+        return Err(conflict());
+    }
+    Ok(())
+}
+pub(super) fn remove(db: &Connection, id: &str, keep: bool, revision: u64) -> Result<Value> {
+    let mut s = load(db, id)?;
+    if s.revision != revision || s.digest.is_empty() {
+        return Err(conflict());
+    }
+    db.execute("DELETE FROM versions WHERE plugin=?", [id])
+        .map_err(disk)?;
+    if keep {
+        s.enabled = false;
+        s.digest.clear();
+        s.previous = None;
+        s.memory.wakes.clear();
+        save(db, id, &mut s)?;
+    } else {
+        db.execute("DELETE FROM installs WHERE id=?", [id])
+            .map_err(disk)?;
+    }
+    Ok(json!({"removed":true,"retained_data":keep}))
+}

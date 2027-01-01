@@ -234,6 +234,22 @@ pub(super) fn token_count(content: &str) -> Result<usize, ApiError> {
     Ok(bpe.encode_ordinary(content).len())
 }
 
+pub(super) fn prompt_override(value: &Value, default: &str) -> Result<Option<String>, ApiError> {
+    if value.is_null() || value == default {
+        return Ok(None);
+    }
+    let text = value
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "Invalid instructions"))?;
+    Ok(Some(text.to_owned()))
+}
+pub(super) fn prompt_status(row: &mut Value, default: &str, current: &str, base: Option<&str>) {
+    let latest = review::model::revision(default);
+    row["prompt_customized"] = json!(current != default);
+    row["new_default_available"] = json!(base.is_some_and(|b| b != latest) && current != default);
+    row["default_revision"] = json!(latest);
+}
 fn manifest(
     app: &App,
     db: &Connection,
@@ -324,7 +340,6 @@ fn manifest(
             row["editable_fields"] = json!(spec.editable_fields);
         }
         if spec.id == review::NAME {
-            let latest = review::model::revision(&default.prompt);
             let base: Option<String> = db
                 .query_row(
                     "SELECT revision FROM prompt_bases WHERE module=? AND id=?",
@@ -333,10 +348,7 @@ fn manifest(
                 )
                 .optional()
                 .map_err(internal)?;
-            row["prompt_customized"] = json!(current.prompt != default.prompt);
-            row["new_default_available"] =
-                json!(base.is_some_and(|b| b != latest) && current.prompt != default.prompt);
-            row["default_revision"] = json!(latest);
+            prompt_status(&mut row, &default.prompt, &current.prompt, base.as_deref());
         }
         janitors.push(row);
     }
@@ -399,7 +411,7 @@ fn without_reasons(manifest: &mut Value, out: &LeftOut) {
     }
 }
 
-async fn list(
+pub(super) async fn list(
     State(app): State<App>,
     Extension(by): Extension<Principal>,
     Extension(out): Extension<LeftOut>,
@@ -622,11 +634,10 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
                 ));
             }
             if id == review::NAME && field == "prompt" {
-                config[field] = if value.is_null() {
-                    json!(default.prompt)
-                } else {
-                    value.clone()
-                };
+                config[field] = json!(
+                    prompt_override(value, &default.prompt)?
+                        .unwrap_or_else(|| default.prompt.clone())
+                );
                 if config[field] == default.prompt {
                     tx.execute(
                         "DELETE FROM prompt_bases WHERE module=? AND id=?",
