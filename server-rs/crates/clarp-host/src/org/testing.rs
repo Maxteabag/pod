@@ -99,8 +99,8 @@ const KEY: [u8; KEY_BYTES] = [7; KEY_BYTES];
 pub(crate) struct Host {
     pub(crate) app: App,
     pub(crate) data: Scratch,
-    /// The token of one turn of each agent that asked something.
-    turns: tokio::sync::Mutex<HashMap<String, String>>,
+    /// The token of one turn of each agent that asked something, with the agent's id, by session.
+    turns: tokio::sync::Mutex<HashMap<String, (String, String)>>,
     place: Place,
 }
 
@@ -292,10 +292,15 @@ impl Host {
     /// that would run it; for some days its token still says whose it was.
     async fn turn_of(&self, session: &str) -> String {
         let mut turns = self.turns.lock().await;
-        if let Some(token) = turns.get(session) {
+        let member = self.app.member(session);
+        // Another agent may have the session since.
+        let is_its = |id: &str| member.as_ref().is_none_or(|it| it.record.agent_id == id);
+        if let Some((agent_id, token)) = turns.get(session)
+            && is_its(agent_id)
+        {
             return token.clone();
         }
-        let member = self.app.member(session).unwrap();
+        let member = member.unwrap();
         let message = Message {
             id: format!("u-{}", crate::ids::hex(8)),
             text: "Begin.".to_string(),
@@ -310,8 +315,9 @@ impl Host {
             )
         })
         .await;
-        let token = make(&KEY, &member.record.agent_id, turn);
-        turns.insert(session.to_string(), token.clone());
+        let agent_id = member.record.agent_id.clone();
+        let token = make(&KEY, &agent_id, turn);
+        turns.insert(session.to_string(), (agent_id, token.clone()));
         token
     }
 }

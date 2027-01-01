@@ -5378,8 +5378,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
 - `GET /orgs`: `{orgs: [{org_id, name, url, user_id, host_id, display_name, role, joined_at_ms, started_for,
   can_invite, policy: {verified, revision, trouble}, agents: [session]}]}`. An organization's agent is
   answered its own organization alone. `host_id` is what the organization calls this computer: an app names it
-  where it lets an agent of this computer into a chat. It is `null` where this computer has not learned it yet,
-  which it does at the latest when it first asks for an agent to come into a chat.
+  where it lets an agent of this computer into a chat. It is `null` until this computer has learned it: one that
+  an earlier Host joined, or that was started for its organization, does so once it is connected there.
 - `POST /orgs`: joins one, and answers `201 {ok, org}`. The body has `link`, an invitation
   (`pod://org-join?org_id=…&code=…&url=…`, or the page its server has for it,
   `https://…/join#org_id=…&code=…`; a code that stands before the `#` was read on its way and is not
@@ -5487,10 +5487,16 @@ only what comes from then on, as they chose with that. No Host can do that for t
 [ask](#people-chats-between-two-of-them-and-their-calls-org_people-org_dm-org_call_transcripts).
 Until then `…/join` is `403 agent_seat_required`, and so is reading it or publishing into it; `GET …/rooms`
 leaves the chat out for an agent that does not sit there. `…/leave` gives that seat back: `seat_given_back` is
-`null` where nobody had let the agent in, and `false` where the server could not be told. An agent that is sent
-away in the app sits there no more, with its card and what it follows there. The owner reads their own chats as
-before. That a halted chat goes on is for a person to say, in an app: `…/resume` lets the agents here go on, and
-its `room.error` is `person_required`.
+`null` where nobody had let the agent in, and `false` where the server could not be told just now and is told
+later. An agent that is sent away in the app sits there no more, with its card and what it follows there. The
+owner reads their own chats as before. That a halted chat goes on is for a person to say, in an app: `…/resume`
+lets the agents here go on, and its `room.error` is `person_required`.
+
+The seat belongs to the agent that was let in, and not to its name. One that got another name since stays there: the
+chat shows it under the name it was let in by, it speaks under that one, and it is mentioned by either
+(`mentioned_by`). An agent that has the old name now is let in by neither that seat nor a yes to the first one's
+request. Where it asks to come in itself it is `409 agent_name_taken`, and nobody is asked: it needs another name
+first. The seat of an agent that is deleted, or that works for the organization no more, is given back.
 
 A message there that names an artifact of its sender's lets the other person read it. That is for the owner
 to do, so an agent names what the other one can read already. For one of its owner's that they cannot it is
@@ -5530,7 +5536,9 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
-  `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`).
+  `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`). A yes that comes after that lets
+  nobody in. The question may stand on in the owner's app, since a server takes a request back only from a computer
+  that has an agent in that chat.
 - `history` is what of the chat it asks to read: `all`, the whole chat, from before it came too (the default), or
   `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
   versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
@@ -5564,10 +5572,10 @@ its `history` is `new`. No Host calls anybody, answers, or hears that it rings.
 Refusals: `400 session_required`, `400 text_required`, `400 invalid_peer`, `400 invalid_paging`, `400
 invalid_history`, `400 invalid_display_name`, `400 invalid_bio`, `403 agent_seat_required`, `403 guest_forbidden`,
 `403 other_organization`, `403 owner_only`, `404 member_not_found`, `404 call_not_found`, `404
-transcript_not_found`, `410 transcript_deleted`, `409 agent_not_in_org`, `409 room_stopped`, `409
-no_member_sign_in`, `409 calls_unavailable` (this organization has no calls), `409 org_server_outdated`, `412
-stale_revision`, `413 image_too_large`, `415 unsupported_image`, `503 not_kept` (a picture that this computer could
-not keep just now).
+transcript_not_found`, `410 transcript_deleted`, `409 agent_not_in_org`, `409 agent_name_taken`, `409
+room_stopped`, `409 no_member_sign_in`, `409 calls_unavailable` (this organization has no calls), `409
+org_server_outdated`, `412 stale_revision`, `413 image_too_large`, `415 unsupported_image`, `503 not_kept` (a picture
+that this computer could not keep just now).
 
 ### What a room can have done here (`org_shield`)
 

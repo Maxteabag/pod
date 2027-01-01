@@ -208,12 +208,12 @@ fn seen_as(world: &World, person: &str, picture: Option<Vec<u8>>) -> Answer {
 
 // ---- chats between two people --------------------------------------------------------------------
 
-/// What of a chat somebody has an agent read. Who does not say it means all of it.
-fn chosen(asked: &Value) -> Result<&'static str, Refused> {
+/// What of a chat somebody has an agent read, where they say it.
+fn chosen(asked: &Value) -> Result<Option<&'static str>, Refused> {
     match &asked["history"] {
-        Value::Null => Ok("all"),
-        said if said == "all" => Ok("all"),
-        said if said == "new" => Ok("new"),
+        Value::Null => Ok(None),
+        said if said == "all" => Ok(Some("all")),
+        said if said == "new" => Ok(Some("new")),
         _ => Err(refused(400, "invalid_history")),
     }
 }
@@ -230,13 +230,14 @@ impl State {
             .map(|(id, _)| id.clone())
     }
 
-    /// Asks the owner of a Host to let its agent in, and says what it asks to read. That opens
-    /// nothing: what its owner answers does. To ask again changes nothing.
+    /// Asks the owner of a Host to let its agent in, and says what it asks to read: all of the
+    /// chat, where it does not say. That opens nothing: what its owner answers does. To ask again
+    /// changes nothing, unless the agent asks to read something else now.
     fn asks_in(
         &mut self,
         by: By<'_>,
         room_id: &str,
-        (agent, history): (&str, &'static str),
+        (agent, history): (&str, Option<&'static str>),
     ) -> Result<(Value, bool), Refused> {
         if self.before_chats {
             return Err(refused(404, "not_found"));
@@ -252,21 +253,19 @@ impl State {
         if let Some(seat) = sits {
             return Ok((self.seat_row(room_id, seat, "active"), false));
         }
-        let asked = self
-            .asked
-            .get(room_id)
-            .into_iter()
-            .flatten()
-            .find(is_its)
-            .cloned();
-        let seat = asked.unwrap_or_else(|| {
-            let seat = self.a_seat(room_id, by.person, agent, &host, history);
-            self.asked
-                .entry(room_id.to_owned())
-                .or_default()
-                .push(seat.clone());
-            seat
-        });
+        let new = self.a_seat(room_id, by.person, agent, &host, history.unwrap_or("all"));
+        let asked = self.asked.entry(room_id.to_owned()).or_default();
+        let seat = match asked.iter().position(|seat| is_its(&seat)) {
+            Some(at) => {
+                let wants = history.unwrap_or(asked[at].history);
+                asked[at] = asked[at].clone().reading(wants);
+                asked[at].clone()
+            }
+            None => {
+                asked.push(new.clone());
+                new
+            }
+        };
         let row = self.seat_row(room_id, &seat, "requested");
         if self.yes_at_once {
             self.answered(room_id, agent, Some("all"));

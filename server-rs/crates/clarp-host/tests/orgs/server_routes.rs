@@ -285,10 +285,13 @@ async fn device_gone(
     )
 }
 
+/// A Host is told what it is known by here beside whose it is.
 async fn me(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
-    let who = person(&world, &headers)?;
+    let who = asks(&world, &headers)?;
     let state = world.state();
-    done(200, state.shown(&state.people[&who]))
+    let mut me = state.shown(&state.people[&who.person]);
+    me["host_id"] = json!(state.host_ids.get(&who.person).filter(|_| who.host));
+    done(200, me)
 }
 
 async fn bundle(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {

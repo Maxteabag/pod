@@ -153,27 +153,35 @@ async fn what_an_agent_asks_to_read_arrives_as_it_was_asked() {
 }
 
 /// An app names a computer by its id where it lets an agent of it in. A sign-in that was made
-/// elsewhere does not say that id, and neither did one of a Host from before.
+/// elsewhere does not say that id, and a Host from before did not keep it: then its server says it,
+/// once it is asked about a chat or is heard of again.
 #[tokio::test]
-async fn a_computer_learns_what_it_is_known_by_from_its_first_request() {
+async fn a_computer_knows_what_it_is_known_by() {
     let Scene { host, org, .. } = between_two("before-host").await;
     let known = json!(org.host_of("usr-alice"));
     let listed = async |host: &Host| {
         let listed = done(host.asks(Method::GET, "/orgs", Value::Null).await);
         listed["orgs"][0]["host_id"].clone()
     };
+    let forgets = |host: &Host| host.app.org.reach("org-alpha").unwrap().forgets_its_id();
     assert_eq!(listed(&host).await, known);
+    forgets(&host);
+    assert_eq!(listed(&host).await, Value::Null);
+    org.away(true);
+    org.away(false);
+    until("its id", async || listed(&host).await == known).await;
 
     let token = host.app.org.reach("org-alpha").unwrap().joined().host_token;
     let alone = Host::new("before-host-alone").await;
     let joins = json!({ "url": org.url, "token": token });
     done(alone.asks(Method::POST, "/orgs", joins).await);
     alone.agent(HERS, Some("org-alpha")).await;
-    assert_eq!(listed(&alone).await, Value::Null);
+    assert_eq!(listed(&alone).await, known);
+    forgets(&alone);
     let asked = json!({ "room_id": CHAT });
     let asked = alone.agent_asks(HERS, Method::POST, CHATS, asked).await;
     assert_eq!(asked.0, 202, "{}", asked.1);
-    assert_eq!(listed(&alone).await, known);
+    until("its id", async || listed(&alone).await == known).await;
     // It knows it after a restart too.
     let kept = alone.data.path().join("orgs/memberships.json");
     let kept: Value = serde_json::from_slice(&std::fs::read(kept).unwrap()).unwrap();

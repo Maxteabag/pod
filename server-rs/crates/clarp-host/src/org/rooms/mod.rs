@@ -14,6 +14,7 @@ mod chats;
 mod files;
 mod history;
 pub(super) mod mind;
+mod places;
 pub(crate) mod rehearsal;
 mod routes;
 mod say;
@@ -23,7 +24,7 @@ pub(super) mod turn;
 mod turns;
 mod two;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
@@ -54,6 +55,7 @@ const SEATS: &str = "org-room-seats";
 pub(crate) const KEPT: &[crate::kept::Kind] = &[
     crate::kept::Kind::book(SEATS, crate::kept::Key::Plain, crate::kept::fits::<Seat>).when_read(),
     sit::KEPT,
+    places::KEPT,
 ];
 
 /// An agent's place in a room, with what it remembers of it.
@@ -132,18 +134,26 @@ impl Seat {
         self.let_in.as_ref().map_or(0, |let_in| let_in.since_ms)
     }
 
-    /// What the agent is mentioned by: its name, its name as one word, its session, and what it
-    /// was given for this room.
+    /// What its agent is called in the room. Where somebody had to let it in, that is what it was
+    /// called then: the others see it by that, and its server lets it speak by no other name.
+    pub(super) fn name_of<'a>(&'a self, agent: &'a AgentRecord) -> &'a str {
+        let let_in = self.let_in.as_ref();
+        let_in.map_or(&agent.persona, |let_in| &let_in.name)
+    }
+
+    /// What the agent is mentioned by: its name, its name as one word, its session, what it is
+    /// called there where that is something else, and what it was given for this room.
     fn mentioned_by(&self, agent: &AgentRecord) -> Vec<String> {
+        let as_word = |name: &str| name.split_whitespace().collect::<Vec<_>>().join("-");
         let mut names = vec![
             agent.persona.clone(),
-            agent
-                .persona
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join("-"),
+            as_word(&agent.persona),
             agent.session.clone(),
         ];
+        let there = self.name_of(agent);
+        if there != agent.persona {
+            names.extend([there.to_owned(), as_word(there)]);
+        }
         names.extend(self.handles.iter().cloned());
         names
     }
@@ -259,9 +269,22 @@ pub(super) fn agents_changed(app: &App, org: &Arc<Membership>, room_id: Option<&
     sit::let_in_meanwhile(app, org, room_id.map(str::to_owned));
 }
 
+/// Why somebody sits in a room no more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Goes {
+    /// It leaves. Who let it in is to hear that: until then its place is one that was left.
+    Away,
+    /// It was sent away there.
+    SentAway,
+}
+
 /// Takes seats away, and ends what their agents were answering and what the room still wanted
 /// of their owner.
-async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Unavailable> {
+async fn unseat(
+    app: &App,
+    why: Goes,
+    gone: impl Fn(&Seat) -> bool,
+) -> Result<Vec<Seat>, Unavailable> {
     let bridge = app.org.rooms();
     let gone: Vec<Seat> = {
         let _one = bridge.changing.lock().await;
@@ -270,8 +293,11 @@ async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Un
             .into_iter()
             .filter(|seat| gone(seat))
             .collect();
+        let left = gone.iter().filter(|_| why == Goes::Away);
+        let left = left.filter_map(places::Left::seat).map(|left| left.row());
+        let left = left.collect::<Result<_, _>>()?;
         let keys = gone.iter().map(|seat| (SEATS, seat.key())).collect();
-        app.fleet.change_together(Vec::new(), keys).await?;
+        app.fleet.change_together(left, keys).await?;
         gone
     };
     for seat in &gone {
@@ -287,7 +313,8 @@ async fn unseat(app: &App, gone: impl Fn(&Seat) -> bool) -> Result<Vec<Seat>, Un
 /// or follows anything there.
 pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
     sit::stop_asking(app, |wish| wish.org_id == org_id).await?;
-    unseat(app, |seat| seat.org_id == org_id).await?;
+    unseat(app, Goes::Away, |seat| seat.org_id == org_id).await?;
+    places::forget(app, org_id).await?;
     follow::left(app, org_id).await?;
     audit::forget(app, org_id).await?;
     Ok(())
@@ -296,29 +323,38 @@ pub(super) async fn left(app: &App, org_id: &str) -> Result<(), OrgRefusal> {
 /// An agent works for `now` from here on: it sits in no other organization's rooms, and waits to
 /// come into none.
 pub(super) async fn moved(app: &App, agent_id: &str, now: Option<&str>) -> Result<(), Unavailable> {
-    let elsewhere = |org_id: &str| !app.org.works_for(now, org_id);
-    sit::stop_asking(app, |wish| {
-        wish.agent_id == agent_id && elsewhere(&wish.org_id)
-    })
-    .await?;
-    let gone = unseat(app, |seat| {
-        seat.agent_id == agent_id && elsewhere(&seat.org_id)
-    })
-    .await?;
-    // Nobody waits for an organization's server to have an agent moved.
-    let app = app.clone();
-    tokio::spawn(async move {
-        for seat in &gone {
-            two::give_back(&app, seat).await;
-        }
+    leaves(app, agent_id, |org_id| !app.org.works_for(now, org_id)).await
+}
+
+/// An agent was deleted: it sits in no room any more, and waits to come into none. Whoever has its
+/// name next has none of its places by that.
+pub(crate) async fn deleted(app: &App, agent_id: &str) -> Result<(), Unavailable> {
+    leaves(app, agent_id, |_| true).await
+}
+
+/// Takes an agent out of the rooms of these organizations. Nobody waits for their servers to hear
+/// of it.
+async fn leaves(app: &App, agent_id: &str, of: impl Fn(&str) -> bool) -> Result<(), Unavailable> {
+    let asked = sit::stop_asking(app, |wish| wish.agent_id == agent_id && of(&wish.org_id));
+    let asked = asked.await?.into_iter().map(|wish| wish.org_id);
+    let sat = unseat(app, Goes::Away, |seat| {
+        seat.agent_id == agent_id && of(&seat.org_id)
     });
+    let sat = sat.await?.into_iter().map(|seat| seat.org_id);
+    for org_id in asked.chain(sat).collect::<BTreeSet<_>>() {
+        if let Some(org) = app.org.reach(&org_id) {
+            sit::let_in_meanwhile(app, &org, None);
+        }
+    }
     Ok(())
 }
 
-/// These are not let into their chat any more, as its server says: they sit there no longer.
+/// These are not let into their chat any more, as its server says: they sit there no longer. One
+/// that was let in anew meanwhile does.
 async fn sent_away(app: &App, seats: Vec<Seat>) -> Result<(), Unavailable> {
-    let gone = unseat(app, |seat| {
-        seats.iter().any(|gone| gone.key() == seat.key())
+    let is_it = |gone: &Seat, seat: &Seat| gone.key() == seat.key() && gone.let_in == seat.let_in;
+    let gone = unseat(app, Goes::SentAway, |seat| {
+        seats.iter().any(|gone| is_it(gone, seat))
     })
     .await?;
     for seat in &gone {

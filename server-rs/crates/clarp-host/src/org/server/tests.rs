@@ -315,7 +315,8 @@ async fn the_stand_in_tells_of_people_and_of_what_two_of_them_have_as_the_contra
         Ok(vec![
             ("members-page", server.get("/v1/members?limit=1")?),
             ("member", server.member("usr-bob")?),
-            ("me", server.get("/v1/me")?),
+            ("me-host", server.get("/v1/me")?),
+            ("me", me.get("/v1/me")?),
             (
                 "me-patch",
                 me.patch_over("/v1/me", &json!({ "bio": "Here." }), 1)?,

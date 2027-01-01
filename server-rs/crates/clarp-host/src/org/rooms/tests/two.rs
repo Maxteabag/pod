@@ -51,7 +51,12 @@ impl Scene {
 
     /// Alice lets this agent into the chat, for what comes from now on, and it sits down there.
     pub(super) async fn is_let_in(&self, session: &str) {
-        self.org.lets_in(CHAT, "usr-alice", session);
+        self.is_let_in_as(session, session).await;
+    }
+
+    /// The same for one that is called otherwise than its session.
+    pub(super) async fn is_let_in_as(&self, session: &str, name: &str) {
+        self.org.lets_in(CHAT, "usr-alice", name);
         done(self.sits_between(session).await);
     }
 
@@ -106,10 +111,11 @@ impl Scene {
     }
 }
 
+/// The sessions of these. One that is not known here now has none.
 pub(super) fn named(agents: &Value) -> Vec<String> {
     let agents = agents.as_array().unwrap().iter();
     agents
-        .map(|agent| agent["session"].as_str().unwrap().to_owned())
+        .map(|agent| agent["session"].as_str().unwrap_or_default().to_owned())
         .collect()
 }
 

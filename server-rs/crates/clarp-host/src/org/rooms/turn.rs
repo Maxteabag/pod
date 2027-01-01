@@ -105,7 +105,7 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
     let reply = scrub_egress(&said.reply);
     let message = json!({
         "body": reply.scrubbed,
-        "from_agent": now.agent.record.persona,
+        "from_agent": now.seat.name_of(&now.agent.record),
         "mentions": mentioned(&reply.scrubbed),
         "reply_to": turn.asked.id,
         "hop_count": turn.hop,
@@ -142,7 +142,7 @@ async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result
         .collect();
     let brief = briefs.join("\n\n");
     let part = Part {
-        agent: &now.agent.record.persona,
+        agent: now.seat.name_of(&now.agent.record),
         owner: &joined.display_name,
         organization: match joined.org_name.trim() {
             "" => &joined.org_id,

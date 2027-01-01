@@ -187,6 +187,7 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
     let (host, device) = sign_in(way, &there)?;
     let me = Server::new(&way.url, &host.token).get("/v1/me")?;
     let text = |key: &str| me[key].as_str().unwrap_or_default().to_string();
+    let known_by = || me["host_id"].as_str().map(str::to_string);
     let user_id = Some(text("user_id"))
         .filter(|id| !id.is_empty())
         .or_else(|| Some(text("id")).filter(|id| !id.is_empty()))
@@ -201,7 +202,7 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
         role: text("role"),
         joined_at_ms: now_ms(),
         host_token: host.token,
-        host_id: host.id,
+        host_id: host.id.or_else(known_by),
         device,
     })?;
     let began = Instant::now();
@@ -217,7 +218,7 @@ pub(crate) fn join(orgs: &Orgs, way: &Way) -> Result<Arc<Membership>, OrgRefusal
 /// This computer as a Host there.
 struct AsHost {
     token: String,
-    /// What it is known by. A sign-in that was made elsewhere does not say.
+    /// What it is known by. A sign-in that was made elsewhere does not say: its server does then.
     id: Option<String>,
 }
 

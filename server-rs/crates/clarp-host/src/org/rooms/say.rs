@@ -67,9 +67,14 @@ impl Saying {
         (org, room_id): (&Arc<Membership>, &str),
         agent: Option<&Member>,
     ) -> Result<Value, OrgRefusal> {
-        if let Some(agent) = agent {
-            two::may_put_into(app, org, room_id, &agent.record).await?;
-        }
+        let seat = match agent {
+            Some(agent) => two::may_put_into(app, org, room_id, &agent.record).await?,
+            None => None,
+        };
+        let name = agent.map(|agent| match &seat {
+            Some(seat) => seat.name_of(&agent.record),
+            None => &agent.record.persona,
+        });
         let org_id = org.org_id();
         let mut shows = artifacts::in_message(app, asker, (&org_id, room_id), self.shows).await?;
         let hops = hops_after(org, room_id, &self.answers, agent.is_some()).await?;
@@ -96,7 +101,7 @@ impl Saying {
         }
         let mut message = json!({
             "body": clean.scrubbed,
-            "from_agent": agent.map(|agent| agent.record.persona.as_str()),
+            "from_agent": name,
             "mentions": mentions,
             "artifacts": shows,
             "hop_count": hops,

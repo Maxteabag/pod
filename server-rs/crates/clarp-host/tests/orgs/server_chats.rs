@@ -226,7 +226,8 @@ impl State {
         }
     }
 
-    /// Sends an agent away, as either of the two may, and the Host that it is of.
+    /// Sends an agent away, or one that asked to come in, as either of the two may, and the Host
+    /// that it is of. A Host may do neither before one of its agents sits there.
     pub(super) fn sent_away(
         &mut self,
         by: By<'_>,
@@ -234,16 +235,16 @@ impl State {
         seat_id: &str,
     ) -> Result<(), Refused> {
         self.since(by, room_id)?;
-        let own = |seat: &Seat| !by.host || self.host_ids.get(by.person) == Some(&seat.host);
-        let mut seats = self.seats.get(room_id).into_iter().flatten();
-        let found = seats.any(|seat| seat.id == seat_id && own(seat));
-        if !found {
+        let host = self.host_ids.get(by.person);
+        let is_it = |seat: &Seat| seat.id == seat_id && (!by.host || Some(&seat.host) == host);
+        let places = [&mut self.seats, &mut self.asked];
+        let places = places.into_iter().filter_map(|all| all.get_mut(room_id));
+        let gone: usize = places
+            .map(|all| all.extract_if(.., |it| is_it(it)).count())
+            .sum();
+        if gone == 0 {
             return Err(refused(404, "seat_not_found"));
         }
-        self.seats
-            .get_mut(room_id)
-            .unwrap()
-            .retain(|seat| seat.id != seat_id);
         self.chat_changed(room_id, "agents");
         Ok(())
     }

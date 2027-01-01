@@ -12,14 +12,15 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
 
+use super::places::{self, Held};
 use super::routes::{about, shown};
 use super::say::Saying;
-use super::sit::{self, Terms, Wish, entered, may_sit, sit};
+use super::sit::{self, Terms, Wish, may_sit, sit};
 use super::two::{self, History, listed};
 use super::{Seat, no_such_room, seat_in, told_to, valid_room_id};
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
-use crate::org::members::{Membership, Orgs};
+use crate::org::members::Membership;
 use crate::org::routes::{beside, by_others, fields, org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::{Asker, Wants};
@@ -53,7 +54,8 @@ pub(super) fn routes() -> Router<App> {
 }
 
 /// Which chat somebody means: the one with this person, or this one.
-enum Whom {
+#[derive(Clone)]
+pub(super) enum Whom {
     Person(String),
     Room(String),
 }
@@ -180,8 +182,20 @@ async fn open(
     let record = &agent.record;
     let org = org_of(&app, &org_id)?;
     may_sit(&app, record, &org_id)?;
-    let (orgs, of, name) = (app.org.clone(), org.clone(), record.persona.clone());
-    let place = beside(move || asks_in((&orgs, &of), &whom, &name, history)).await?;
+    let name = places::asks_as(&app, &org, record, &whom).await?;
+    let asks = async || {
+        let (of, whom, name) = (org.clone(), whom.clone(), name.clone());
+        beside(move || asks_in(&of, &whom, &name, history)).await
+    };
+    let mut place = asks().await?;
+    // One that somebody by that name has left here lets nobody in any more.
+    if place.is_in {
+        let held = Held::read(&app, (&org_id, &place.room_id)).await;
+        if held.map_err(OrgRefusal::from)?.was_left(&place.seat_id) {
+            places::give_back(&app, &org, Some(&place.room_id)).await?;
+            place = asks().await?;
+        }
+    }
     let mut said = json!({
         "ok": true,
         "org_id": org_id,
@@ -191,9 +205,7 @@ async fn open(
         "asked": !place.is_in,
     });
     if place.is_in {
-        let (of, id, joining) = (org.clone(), place.room_id, record.clone());
-        let found = beside(move || entered(&of, &id, &joining)).await?;
-        let seat = sit(&app, &org, &found, record, terms).await?;
+        let seat = sit(&app, &org, &place.room_id, record, terms).await?;
         let reads = seat.history();
         if named.is_some() && reads.is_some() && reads != named {
             said["note"] = json!(READS_AS_BEFORE);
@@ -205,14 +217,14 @@ async fn open(
         org_id,
         room_id: place.room_id,
         agent_id: record.agent_id.clone(),
+        seat_id: place.seat_id,
+        name: place.name,
         with: place.with,
         terms,
         history,
         asked_at_ms: app.clock.now_ms(),
     };
-    sit::wait(&app, &org, &wish)
-        .await
-        .map_err(OrgRefusal::from)?;
+    sit::wait(&app, &org, &wish).await?;
     let reads = match history {
         History::All => ASKS_FOR_ALL,
         History::New => ASKS_FOR_NEW,
@@ -224,6 +236,9 @@ async fn open(
 /// The place an agent has in a chat, or would have.
 struct Place {
     room_id: String,
+    seat_id: String,
+    /// What the agent is called there.
+    name: String,
     /// Who the chat is with, where the agent was asked for by that.
     with: Option<String>,
     is_in: bool,
@@ -232,7 +247,7 @@ struct Place {
 /// Has the organization's server ask the owner of an agent for it. To ask again asks nobody twice.
 /// Blocks.
 fn asks_in(
-    (orgs, org): (&Orgs, &Membership),
+    org: &Membership,
     whom: &Whom,
     agent: &str,
     history: History,
@@ -254,20 +269,12 @@ fn asks_in(
             (server.post(&path, &asked)?, None)
         }
     };
-    let room_id = seat["room_id"].as_str().filter(|id| valid_room_id(id));
-    let room_id = room_id.ok_or_else(|| OrgRefusal::unreadable(server.base()))?;
-    // It is told of its own place, and so of what this computer is known by.
-    if let Some(host_id) = seat["host_id"].as_str().filter(|id| valid_room_id(id))
-        && let Err(why) = orgs.is_known_as(org, host_id)
-    {
-        eprintln!(
-            "clarp-host: what this computer is known by in {} was not kept: {}",
-            org.org_id(),
-            why.message
-        );
-    }
+    let unreadable = || OrgRefusal::unreadable(server.base());
+    let id = |key: &str| seat[key].as_str().filter(|id| valid_room_id(id));
     Ok(Place {
-        room_id: room_id.to_owned(),
+        room_id: id("room_id").ok_or_else(unreadable)?.to_owned(),
+        seat_id: id("seat_id").ok_or_else(unreadable)?.to_owned(),
+        name: seat["agent_name"].as_str().unwrap_or(agent).to_owned(),
         with,
         is_in: seat["state"] == "active",
     })

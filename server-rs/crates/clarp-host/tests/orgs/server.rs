@@ -651,7 +651,7 @@ impl State {
             "status": "active", "groups": person.groups, "admin_groups": [],
             "group_admin_group_ids": [], "avatar_media_id": person.picture_id(),
             "avatar_url": person.picture_at(), "profile_revision": person.profile,
-            "device_id": null,
+            "device_id": null, "host_id": null,
         })
     }
 

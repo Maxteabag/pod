@@ -11,11 +11,12 @@ use clarp_org::{StoppedBy, Verified, envelope, verify_message, who};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::places::{self, Held};
 use super::say::Saying;
-use super::sit::{self, Terms, entered, may_sit, sit};
+use super::sit::{self, Terms, may_sit, sit};
 use super::{
-    Seat, calls, change, chats, files, history, no_such_room, seat_in, seat_key, seats_in, told_to,
-    two,
+    Goes, Seat, calls, change, chats, files, history, no_such_room, seat_in, seat_key, seats_in,
+    told_to, two,
 };
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -270,9 +271,7 @@ async fn join(
     let org = org_of(&app, &org_id)?;
     may_sit(&app, record, &org_id)?;
     let terms = Terms::read(&asked)?;
-    let (of, id, joining) = (org.clone(), room_id.clone(), record.clone());
-    let found = beside(move || entered(&of, &id, &joining)).await?;
-    let seat = sit(&app, &org, &found, record, terms).await?;
+    let seat = sit(&app, &org, &room_id, record, terms).await?;
     Ok(Json(json!({
         "ok": true,
         "org_id": org_id,
@@ -291,8 +290,8 @@ pub(crate) fn seated(app: &App, seat: &Seat) -> Value {
 
 /// `POST …/leave` `{session}`: the agent sits there no more, and waits no more to come in. Where
 /// somebody had let it in there, `seat_given_back` says whether the organization's server knows
-/// that it has left. Of a request that is given up (`stopped_asking`) a server is not told: there
-/// only a person can answer it.
+/// that it has left. It is told later where it could not be told now. The same holds for a request
+/// that is given up (`stopped_asking`): a yes to it that comes meanwhile lets nobody in.
 async fn leave(
     State(app): State<App>,
     Path((org_id, room_id)): Path<(String, String)>,
@@ -303,21 +302,27 @@ async fn leave(
     let agent = about(&app, &asker, &fields(&body)?)?;
     let key = seat_key(&org_id, &room_id, &agent.record.agent_id);
     // It stops asking first: a yes that comes meanwhile seats it no more.
-    let stopped_asking = sit::stop_asking(&app, |wish| wish.key() == key).await;
-    let stopped_asking = stopped_asking.map_err(OrgRefusal::from)?;
-    let gone = super::unseat(&app, |seat| seat.key() == key).await;
+    let asked = sit::stop_asking(&app, |wish| wish.key() == key).await;
+    let asked = asked.map_err(OrgRefusal::from)?;
+    let gone = super::unseat(&app, Goes::Away, |seat| seat.key() == key).await;
     let gone = gone.map_err(OrgRefusal::from)?;
-    let given_back = match gone.first() {
-        Some(seat) => two::give_back(&app, seat).await,
-        None => None,
-    };
+    if let Some(org) = app.org.reach(&org_id)
+        && let Err(why) = places::give_back(&app, &org, Some(&room_id)).await
+    {
+        eprintln!("clarp-host: an agent left a chat, and its organization was not told: {why}");
+        sit::let_in_meanwhile(&app, &org, Some(room_id.clone()));
+    }
+    let held = Held::read(&app, (&org_id, &room_id)).await;
+    let held = held.map_err(OrgRefusal::from)?;
+    let place = gone.first().and_then(|seat| seat.let_in.as_ref());
+    let given_back = place.map(|place| !held.was_left(&place.seat_id));
     Ok(Json(json!({
         "ok": true,
         "org_id": org_id,
         "room_id": room_id,
         "session": agent.record.session,
         "left": !gone.is_empty(),
-        "stopped_asking": stopped_asking,
+        "stopped_asking": !asked.is_empty(),
         "seat_given_back": given_back,
     })))
 }

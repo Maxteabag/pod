@@ -57,7 +57,7 @@ pub(crate) struct Joined {
     pub joined_at_ms: i64,
     /// What this Host signs in with.
     pub host_token: String,
-    /// What this Host is known by there, where that was said when it signed in.
+    /// What this Host is known by there, and its agents with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_id: Option<String>,
     /// The member's own sign-in, for what a Host may not do: inviting somebody.
@@ -150,6 +150,14 @@ impl Membership {
 
     fn joined_as(&self, joined: Joined) {
         *self.joined.write().unwrap_or_else(PoisonError::into_inner) = joined;
+    }
+
+    /// As one that was joined by a Host that did not keep what its server knows it by.
+    #[cfg(test)]
+    pub(crate) fn forgets_its_id(&self) {
+        let mut joined = self.joined();
+        joined.host_id = None;
+        self.joined_as(joined);
     }
 
     pub(crate) fn has_left(&self) -> bool {

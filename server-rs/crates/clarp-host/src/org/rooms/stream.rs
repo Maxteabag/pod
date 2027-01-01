@@ -12,12 +12,12 @@ use clarp_org::{
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 
-use super::two::{self, Places};
-use super::{Seat, ToAnswer, change, held, history, present, seats_in, sent_away};
+use super::places::{self, Held, Places};
+use super::{Seat, ToAnswer, change, held, history, present, seats_in, sent_away, two};
 use crate::edge::App;
 use crate::org::audit::{self, Entry};
 use crate::org::follow;
-use crate::org::members::Membership;
+use crate::org::members::{Membership, Orgs};
 use crate::org::routes::beside;
 use crate::org::server::{Line, OrgRefusal, Server, read_events};
 
@@ -176,13 +176,13 @@ fn opened(server: &Server, room_id: &str, after: u64) -> Result<Opened, OrgRefus
 /// How a room stands, and who of this computer was let into it, where it is a chat that agents are
 /// let into. `was_chat` is what it was, for one that is not listed any more.
 fn looked_at(
-    org: &Membership,
+    (orgs, org): (&Orgs, &Membership),
     room_id: &str,
     was_chat: bool,
 ) -> Result<(Option<Value>, Option<Places>), OrgRefusal> {
     let room = room(&org.server(), room_id)?;
     let places = match room.as_ref().map_or(was_chat, two::is_chat) {
-        true => two::let_in(org, room_id)?,
+        true => places::let_in((orgs, org), room_id)?,
         false => None,
     };
     Ok((room, places))
@@ -208,12 +208,17 @@ impl Hearing {
             return Ok(None);
         }
         let was_chat = seats.iter().any(|seat| seat.dm);
-        let (of, id) = (member.clone(), room_id.to_string());
-        let (room, places) = beside(move || looked_at(&of, &id, was_chat)).await?;
-        if let Some(places) = &places {
-            let gone = seats.extract_if(.., |seat| is_out(app, places, seat));
-            sent_away(app, gone.collect()).await?;
-        }
+        let (orgs, of, id) = (app.org.clone(), member.clone(), room_id.to_string());
+        let (room, places) = beside(move || looked_at((&orgs, &of), &id, was_chat)).await?;
+        let places = match places {
+            Some(places) => {
+                let held = Held::read(app, (&member.org_id(), room_id)).await?;
+                let gone = seats.extract_if(.., |seat| is_out(app, (&places, &held), seat));
+                sent_away(app, gone.collect()).await?;
+                Some((places, held))
+            }
+            None => None,
+        };
         let Some(after) = seats.iter().map(|seat| seat.memory.after_seq).min() else {
             return Ok(None);
         };
@@ -252,7 +257,7 @@ impl Hearing {
             recent,
         };
         if let Some(room) = room {
-            hearing.settle(app, &seats, &room, places.as_ref()).await;
+            hearing.settle(app, &seats, &room, places).await;
         }
         Ok(Some(hearing))
     }
@@ -260,17 +265,24 @@ impl Hearing {
     /// Takes in how the room stands now: what it is called, how often agents may answer each
     /// other in it, from where on each may read it, and whether it was halted while nobody here
     /// heard.
-    async fn settle(&self, app: &App, seats: &[Seat], room: &Value, places: Option<&Places>) {
+    async fn settle(
+        &self,
+        app: &App,
+        seats: &[Seat],
+        room: &Value,
+        places: Option<(Places, Held)>,
+    ) {
         let last = self.recent.last().map_or(0, |message| message.ts_ms);
         let joined = self.member.joined();
         for seat in seats {
             let key = seat.key();
-            let let_in = places.and_then(|places| {
-                let directory = app.fleet.directory();
-                places
-                    .of(&directory.member_by_id(&seat.agent_id)?.record)
-                    .cloned()
-            });
+            let directory = app.fleet.directory();
+            let let_in = match (&places, directory.member_by_id(&seat.agent_id)) {
+                (Some((places, held)), Some(agent)) => places.of(&agent.record, held).cloned(),
+                // One that is not known here now may come back, and was let in as before.
+                (Some(_), None) => seat.let_in.clone(),
+                (None, _) => None,
+            };
             let changed = change(app, &key, |seat| seat.takes(room, &joined, let_in));
             if let Err(why) = changed.await {
                 app.fleet.unkept(super::SEATS, &why.0);
@@ -385,6 +397,7 @@ impl Hearing {
         };
         let key = seat.key();
         let handles = seat.mentioned_by(&agent.record);
+        let name = seat.name_of(&agent.record);
         let heard = async {
             // Who follows the room hears all of it.
             let follows = follow::of_seat(app, seat).await?.is_some();
@@ -394,7 +407,7 @@ impl Hearing {
             change(app, &key, |seat| {
                 let place = Place {
                     user_id,
-                    agent: &agent.record.persona,
+                    agent: name,
                     handles: &handles,
                     wake: if follows { Wake::Every } else { seat.wake },
                     max_hops: seat.max_hops,
@@ -452,10 +465,10 @@ impl Hearing {
 
 /// Whether the agent of this seat is in the chat no more. One that is not known here now is left
 /// where it is: it hears nothing.
-fn is_out(app: &App, places: &Places, seat: &Seat) -> bool {
+fn is_out(app: &App, (places, held): (&Places, &Held), seat: &Seat) -> bool {
     let directory = app.fleet.directory();
     let agent = directory.member_by_id(&seat.agent_id);
-    agent.is_some_and(|agent| places.of(&agent.record).is_none())
+    agent.is_some_and(|agent| places.of(&agent.record, held).is_none())
 }
 
 /// What an event of a room's stream says; `None` for one that concerns nobody here.

@@ -671,8 +671,19 @@ pub(super) async fn create_agent(
 /// `DELETE /agents/<session>`: an agent is removed. Answered as the Python Host answers it:
 /// that it is done, or that there is no such agent, in a word for the reason and in words.
 pub(super) async fn remove_agent(State(app): State<App>, Path(session): Path<String>) -> Response {
+    let agent = app.member(&session);
     match app.fleet.remove(session.clone()).await {
-        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(true) => {
+            if let Some(agent) = agent
+                && let Err(why) = crate::org::rooms::deleted(&app, &agent.record.agent_id).await
+            {
+                eprintln!(
+                    "clarp-host: {session} is deleted, and has its seats still: {}",
+                    why.0
+                );
+            }
+            Json(json!({ "ok": true })).into_response()
+        }
         Ok(false) => {
             let why = format!("No active agent session: {session}");
             let told = json!({ "error": "agent_not_found", "message": why });

@@ -170,6 +170,12 @@ impl Now {
         &self.agent.record.persona
     }
 
+    /// What it is called where it speaks.
+    fn name(&self) -> &str {
+        let seat = self.seat.as_ref();
+        seat.map_or(self.persona(), |seat| seat.name_of(&self.agent.record))
+    }
+
     fn max_hops(&self) -> u64 {
         self.seat
             .as_ref()
@@ -476,7 +482,7 @@ impl Now {
         }
         let joined = self.org.joined();
         let part = Part {
-            agent: self.persona(),
+            agent: self.name(),
             owner: &joined.display_name,
             organization: match joined.org_name.trim() {
                 "" => &joined.org_id,
@@ -592,7 +598,7 @@ impl Now {
         }
         let message = json!({
             "body": clean.scrubbed,
-            "from_agent": self.persona(),
+            "from_agent": self.name(),
             "mentions": mentioned(&clean.scrubbed),
             "hop_count": hops + 1,
             "artifacts": shows,

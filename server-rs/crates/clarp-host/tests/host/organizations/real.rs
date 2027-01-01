@@ -253,18 +253,24 @@ impl Both {
         here.is_some_and(|here| here.iter().any(|seat| seat["session"] == agent))
     }
 
-    /// Her app shows that this agent asks to come into a room, and she says from when on it reads
-    /// there. Answers where its seat is.
-    fn lets_in(&self, room: &str, agent: &str, history: &str) -> String {
+    /// Her app shows that an agent of this name asks to come into a room, and she says from when on
+    /// it reads there. Answers where its seat is.
+    fn says_yes(&self, room: &str, name: &str, history: &str) -> String {
         let seats = format!("/v1/rooms/{room}/agents");
         let there = self.alices.gets(&seats);
         let mut asking = there["agents"].as_array().unwrap().iter();
         let asking = asking.find(|seat| seat["state"] == "requested");
         let asking = asking.unwrap_or_else(|| panic!("{there}"));
-        assert_eq!(asking["agent_name"], agent, "{there}");
+        assert_eq!(asking["agent_name"], name, "{there}");
         let seat = format!("{seats}/{}", text(&asking["seat_id"]));
         let yes = json!({ "answer": "yes", "history": history });
         self.alices.posts(&format!("{seat}/answer"), yes);
+        seat
+    }
+
+    /// The same, once that agent sits there.
+    fn lets_in(&self, room: &str, agent: &str, history: &str) -> String {
+        let seat = self.says_yes(room, agent, history);
         wait_for("its seat", || self.sits_there(agent));
         seat
     }
@@ -664,6 +670,68 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     both.lets_in(&room, "agent-alice", "all");
     let read = asks(&["dm", "history", "--room", &room]).done();
     assert!(read.to_string().contains("canary-before"), "{read}");
+}
+
+/// The server knows an agent by the name it was let in under. Another one that has this name by then
+/// comes into no chat by it: not by the yes to what the first one asked, and not after that one is
+/// gone.
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn a_place_in_a_chat_goes_to_nobody_by_a_name() {
+    let Some(both) = Both::new("real-places") else {
+        return;
+    };
+    let (alice, bob_id) = (&both.alice, both.bobs.user_id.as_str());
+    let (first, second) = ("agent-alice", "agent-alice-two");
+    alice.agent(second, Some(&both.org.org_id));
+    let asks = |agent: &str, words: &[&str]| {
+        let with_bob = ["--with", bob_id];
+        alice.run(
+            agent,
+            &[&["pod-admin", "org", "dm"], words, &with_bob].concat(),
+        )
+    };
+    let reads = |agent: &str, room: &str| {
+        let history = ["pod-admin", "org", "dm", "history", "--room", room];
+        alice.run(agent, &history)
+    };
+    let reads_nothing = |agent: &str, room: &str| {
+        let read = reads(agent, room);
+        assert!(read.exit != 0 && !read.said.contains("canary"), "{read:?}");
+    };
+
+    // The first one asks to come in, and the second has its name before anybody has answered.
+    let room = text(&asks(first, &["open"]).done()["room_id"]);
+    both.bobs.says(&room, "canary-before");
+    for (agent, name) in [(first, "agent-first"), (second, first)] {
+        let named = json!({ "session": agent, "name": name });
+        alice.host().post("/agent-rename", named);
+    }
+    let taken = asks(second, &["open"]);
+    assert!(taken.refused("agent_name_taken"), "{taken:?}");
+    both.lets_in(&room, first, "all");
+    assert!(!both.sits_there(second));
+    reads_nothing(second, &room);
+    assert!(reads(first, &room).said.contains("canary-before"));
+    // The server takes what it says under the name it was let in by, and under no other.
+    asks(first, &["send", "--text", "The plan."]).done();
+    assert_eq!(both.bobs.said_by(&room, first).len(), 1);
+
+    // Once the first is deleted nobody sits there. The second asks for a place of its own.
+    let (status, gone) = alice
+        .host()
+        .ask("DELETE", &format!("/agents/{first}"), None);
+    assert_eq!(status, 200, "{gone}");
+    let seats = format!("/v1/rooms/{room}/agents");
+    wait_for("its place to be given back", || {
+        both.alices.gets(&seats)["agents"] == json!([])
+    });
+    reads_nothing(second, &room);
+    assert_eq!(asks(second, &["open"]).done()["asked"], true);
+    both.says_yes(&room, first, "new");
+    wait_for("its seat", || both.sits_there(second));
+    let read = reads(second, &room).done();
+    assert!(!read.to_string().contains("canary"), "{read}");
 }
 
 /// This computer's own sign-in has every file of a chat that one of its agents was let in for. What

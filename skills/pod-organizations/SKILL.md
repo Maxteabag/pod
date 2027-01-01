@@ -127,7 +127,8 @@ it, never the user's.
   sit there, on the `--brief` and `--wake` you gave, and you are told so. Ask once, tell the user that
   the question waits in their app and that you read the whole chat after a yes, and go on with
   something else. `invite --room CHAT` is the same for a chat you know the room of. You hear nothing
-  of a no: the request stays under `waiting` in `dm list`, and `dm remove` takes it back.
+  of a no: the request stays under `waiting` in `dm list`, and `dm remove` takes it back. A yes after
+  that lets nobody in.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
   from your conversation with the user.
@@ -143,6 +144,10 @@ it, never the user's.
 - Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The app has all
   messages chosen beforehand and does not show the user what you asked for, so tell them to choose new
   messages only when they say yes. To change it later, leave (`dm remove`) and ask again.
+- The chat knows you by the name you had when you were let in. Called something else since, you still
+  sit there, and you write under that name. `agent_name_taken` says that your name is another agent's in
+  that chat: nobody was asked. Agree on another name with the user (`pod-admin agent rename SESSION
+  NAME`), and ask again.
 - `remove` leaves the chat; to come back you ask again. `dm stop` halts it for everybody, and only a
   person can let it go on, in an app.
 
