@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use clarp_org::{
     AChange, Capability, CapabilityProfile, Outside, OwnerRequest, RoomAction, Verdict, envelope,
-    plain_name, scrub_egress,
+    plain_name, scrub_egress, sha256_hex,
 };
 use serde_json::json;
 
@@ -23,13 +23,12 @@ use super::acts::{Among, Hands};
 use super::approval::{self, Cause};
 use super::mind::Mind;
 use super::rehearsal::Rehearsal;
-use super::{Seat, ToAnswer, held_seat, present};
+use super::{Post, Seat, ToAnswer, held_seat, present};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::audit::{self, Entry};
 use crate::org::follow::{self, Shown};
 use crate::org::members::Membership;
-use crate::org::routes::beside;
 
 /// How often the model is asked in one turn. The last time it can only answer.
 const ROUNDS: usize = 6;
@@ -64,6 +63,10 @@ impl Now {
             agent,
             member,
         })
+    }
+
+    async fn is_still(app: &App, key: &str) -> bool {
+        Self::of(app, key).await.is_some()
     }
 }
 
@@ -116,8 +119,18 @@ pub(super) async fn answer(app: &App, key: &str, turn: ToAnswer) {
         "hop_count": turn.hop,
         "artifacts": said.published,
     });
-    let (server, path) = (now.member.server(), format!("/v1/rooms/{room_id}/messages"));
-    let entry = match beside(move || server.post(&path, &message)).await {
+    let post = Post {
+        org: &now.member,
+        room_id: &room_id,
+        message,
+    };
+    // What an agent answers to one message is one answer, however often it is sent.
+    let name = sha256_hex(format!("{key} {}", turn.asked.id).as_bytes());
+    let sent = post.answers(&name, move || Now::is_still(app, key));
+    let Some(sent) = sent.await else {
+        return;
+    };
+    let entry = match sent {
         Ok(_) if reply.redactions_count > 0 => {
             let taken = reply.redacted_categories.join(", ");
             entry("answered").detail(&format!("taken out: {taken}"))

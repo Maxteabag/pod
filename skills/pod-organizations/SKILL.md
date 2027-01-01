@@ -131,7 +131,8 @@ it, never the user's.
   that lets nobody in.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
-  from your conversation with the user.
+  from your conversation with the user. Where it ends with "not known whether the message is there", do
+  what it says: mostly that is to send the same again, word for word, and then it is there once.
 - `--file` takes a text that goes with the message and belongs to the chat. For a recording, a film or
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`

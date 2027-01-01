@@ -5481,6 +5481,14 @@ mentioned.
 An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
 is not given.
 
+**Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
+long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server
+has an error for each time is given up after half a minute, and the record has it as `failed`. Whoever has
+something sent (`…/send`) waits a few seconds. Where it is not known by then whether the message is there, the
+refusal (`502`, `503`) says so, and the same sent once more within ten minutes is there once. A server whose
+card says `direct_messages` knows a message again by its `client_message_id`, which the Host gives it. An
+older one is sent each message once, and the refusal has the caller read the room first.
+
 **In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
 once one of the two let it in there, in their own app. It reads the whole chat then, from before it came too, or
 only what comes from then on, as they chose with that. No Host can do that for them; it can

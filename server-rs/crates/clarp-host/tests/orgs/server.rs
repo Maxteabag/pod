@@ -106,6 +106,8 @@ struct State {
     rooms: BTreeMap<String, Room>,
     log: Vec<Told>,
     seq: u64,
+    /// The messages that their senders gave a name, by the room, the sender and that name.
+    named: HashMap<[String; 4], Value>,
     artifacts: BTreeMap<String, artifacts::Kept>,
     /// Those that were removed, with whose they were.
     gone: BTreeMap<String, String>,
@@ -133,6 +135,8 @@ struct State {
     lost: Option<String>,
     /// What is held from then on.
     then_held: Option<String>,
+    /// It is away from then on.
+    then_away: bool,
     /// It is from before a room could be read from its end.
     older: bool,
     /// So many rows stand on a page of a list, where more than that are asked for.
@@ -246,6 +250,7 @@ impl OrgServer {
             rooms: BTreeMap::new(),
             log: Vec::new(),
             seq: 0,
+            named: HashMap::new(),
             artifacts: BTreeMap::new(),
             gone: BTreeMap::new(),
             media: BTreeMap::new(),
@@ -262,6 +267,7 @@ impl OrgServer {
             held: None,
             lost: None,
             then_held: None,
+            then_away: false,
             older: false,
             page_most: 200,
             before_pages: false,
@@ -510,6 +516,13 @@ impl OrgServer {
         self.state().then_held = Some(held.to_owned());
     }
 
+    /// Has the next request like this be carried out and its answer be lost, and be away from then
+    /// on.
+    pub fn loses_then_is_away(&self, request: &str) {
+        self.loses(request);
+        self.state().then_away = true;
+    }
+
     /// Answers what waits, and has every request like this one wait from then on.
     pub fn holds_instead(&self, path: &str) {
         self.holds(path);
@@ -753,6 +766,17 @@ impl State {
         let person = by.person;
         let room = self.enters_as(by, room_id)?;
         self.voice(by, room_id, said["from_agent"].as_str())?;
+        // One that it has by this name is the same one, whatever it says now.
+        let agent = said["from_agent"].as_str().unwrap_or_default();
+        let name = said["client_message_id"].as_str();
+        let name = name.filter(|_| !self.before_chats);
+        if name.is_some_and(|name| !(1..=64).contains(&name.chars().count())) {
+            return Err(refused(400, "invalid_client_message_id"));
+        }
+        let name = name.map(|name| [room_id, person, agent, name].map(str::to_owned));
+        if let Some(sent) = name.as_ref().and_then(|name| self.named.get(name)) {
+            return Ok(sent.clone());
+        }
         if room.stopped {
             return Err(refused(409, "room_stopped"));
         }
@@ -782,6 +806,9 @@ impl State {
         });
         let message = self.signed(message, "org_signature");
         self.seq = seq;
+        if let Some(name) = name {
+            self.named.insert(name, message.clone());
+        }
         self.log.push(Told {
             room: room_id.to_owned(),
             name: "message",

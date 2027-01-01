@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
-use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress};
+use clarp_org::{
+    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
+};
 use serde_json::{Value, json};
 
 use super::note::{self, Note, Said};
@@ -28,7 +30,7 @@ use crate::org::rooms::acts::{About, Among, Hands};
 use crate::org::rooms::approval::{self, Cause, LOOK_TWICE};
 use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
-use crate::org::rooms::{self, Seat};
+use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
@@ -166,6 +168,11 @@ impl Now {
             org,
             seat,
         }))
+    }
+
+    async fn is_still(app: &App, id: &str) -> bool {
+        // What cannot be read just now may be as it was.
+        !matches!(Self::of(app, id).await, Ok(None))
     }
 
     fn persona(&self) -> &str {
@@ -586,7 +593,11 @@ impl Now {
                 self.notes(app, self.entry_of("answered", news)).await;
                 Some(Said::ToTheOwner(reply.to_owned()))
             }
-            Some(seat) => Some(self.says(app, seat, news, reply, &done, hops).await?),
+            Some(seat) => match self.says(app, seat, news, reply, &done, hops).await {
+                Some(said) => Some(said),
+                // It was ended before that was there.
+                None => return Ok(()),
+            },
         };
         let note = Note {
             org_id: &self.of.org_id,
@@ -600,6 +611,8 @@ impl Now {
         Ok(())
     }
 
+    /// Says this in the room. `None`: the agent was halted there, or follows it no more, before it
+    /// was there.
     async fn says(
         &self,
         app: &App,
@@ -608,7 +621,7 @@ impl Now {
         reply: &str,
         done: &[(String, RoomAction)],
         hops: u64,
-    ) -> Result<Said, OrgRefusal> {
+    ) -> Option<Said> {
         let clean = scrub_egress(reply);
         let mut shows = vec![&news.artifact_id];
         for (id, _) in done {
@@ -623,10 +636,16 @@ impl Now {
             "hop_count": hops + 1,
             "artifacts": shows,
         });
-        let path = format!("/v1/rooms/{}/messages", seat.room_id);
-        let server = self.org.server();
+        let post = Post {
+            org: &self.org,
+            room_id: &seat.room_id,
+            message,
+        };
+        // What a turn says about one change is one message, however often it is sent.
+        let name = sha256_hex(format!("{} {}", self.of.id, news.named).as_bytes());
+        let sent = post.answers(&name, || Self::is_still(app, &self.of.id));
         let entry = |kind: &str| self.entry_of(kind, news);
-        let (entry, failed) = match beside(move || server.post(&path, &message)).await {
+        let (entry, failed) = match sent.await? {
             Ok(_) if clean.redactions_count > 0 => {
                 let taken = clean.redacted_categories.join(", ");
                 (
@@ -638,7 +657,7 @@ impl Now {
             Err(why) => (entry("failed").detail(&why.to_string()), Some(why.message)),
         };
         self.notes(app, entry).await;
-        Ok(Said::InARoom {
+        Some(Said::InARoom {
             room: seat.room_name.clone(),
             reply: clean.scrubbed,
             failed,

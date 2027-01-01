@@ -15,6 +15,7 @@ mod files;
 mod history;
 pub(super) mod mind;
 mod places;
+mod post;
 pub(crate) mod rehearsal;
 mod routes;
 mod say;
@@ -31,6 +32,7 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
 pub(crate) use sit::may_sit;
@@ -418,6 +420,7 @@ fn follow_rooms(app: &App, org_id: Option<String>) {
 pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
     turns: Turns,
+    unsure: post::Unsure,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,
     /// One change of the shield's record at a time.

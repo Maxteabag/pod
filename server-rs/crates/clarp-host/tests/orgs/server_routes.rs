@@ -104,6 +104,7 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
         if lost {
             state.lost = None;
             state.held = state.then_held.take();
+            state.away |= std::mem::take(&mut state.then_away);
         }
         (lost, gone(&state))
     };
