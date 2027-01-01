@@ -38,7 +38,8 @@ same. The number of the revision is also the `ETag`, here `"1"`.
   "created_at": 1767225600000, "created_by": "usr_example",
   "updated_at": 1767225600000, "updated_by": "usr_example",
   "updated_by_name": "Example", "updated_by_agent": null,
-  "owner_user_id": "usr_example", "source_room_id": null, "source_agent": null
+  "owner_user_id": "usr_example", "source_room_id": null, "source_agent": null,
+  "copied_from": null
 }
 ```
 
@@ -125,6 +126,19 @@ What belongs to a room is for that room and nobody else. What is made in a
 direct message has the scope of that room (400 `dm_scope_required`) and keeps it
 (400 `dm_scope_fixed`). `source_room_id` links an artifact to a room that the
 publisher has access to.
+
+Each of the two in a direct message may share a copy of what is there:
+
+```sh
+curl -sS "$POD_ORG_URL/v1/artifacts/art_example/copies" \
+  -H "Authorization: Bearer $POD_ORG_TOKEN" -H "Content-Type: application/json" \
+  -d '{"scope":"org","expected_revision":1}'
+```
+
+The answer is 201 with a new artifact of theirs, which has files of its own and
+no history. `copied_from` says where it is from, and the conversation says that
+it was shared. `title`, `summary`, `content` and `payload` in the request stand
+in the copy in place of what is there.
 
 `GET /v1/artifacts` lists what belongs to a room only for
 `?scope=room:<room_id>`, also for those who read the room. So a search among the

@@ -1,5 +1,6 @@
-//! The agents in a direct message. Only a person lets one in, in an app of their own: the server
-//! cannot tell what a Host's owner clicked from what one of its agents did, so a Host can only ask.
+//! The agents in a direct message. A person lets one in, in an app of their own or by an agent to
+//! whom they leave that. The server cannot tell what a Host's owner clicked from what one of its
+//! agents did, so a Host that says nothing of an agent can only ask.
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
@@ -8,7 +9,8 @@ use org_core::auth::Session;
 use org_core::events::record_dm_updated;
 use org_core::people::agent_name;
 use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
-use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
+use org_core::settings::SEAT;
+use org_core::{acts, hosts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -124,7 +126,7 @@ impl Seat {
             action,
             &format!("room:{}", self.room_id),
             "success",
-            &json!({"seat_id": self.id, "host_id": self.host_id, "state": self.state}),
+            &who.noting(json!({"seat_id": self.id, "host_id": self.host_id, "state": self.state})),
         )?;
         Ok(())
     }
@@ -134,27 +136,10 @@ fn not_found() -> ApiError {
     ApiError::not_found("seat_not_found", "no such agent in this room")
 }
 
-fn host_not_found() -> ApiError {
-    ApiError::not_found("host_not_found", "you have no such Host")
-}
-
-/// Whether this Host is the member's own and signed in. That of a group is not: others run it too.
-fn is_own_host(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
-    let own = conn
-        .prepare_cached(
-            "SELECT 1 FROM tokens WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2
-             AND revoked = 0 AND expires_at > ?3 AND NOT EXISTS
-                 (SELECT 1 FROM managed_hosts m WHERE m.id = ?1
-                  AND (m.disabled != 0 OR m.user_id IS NOT ?2))",
-        )?
-        .exists(params![host_id, user_id, now_ms()])?;
-    Ok(own)
-}
-
 /// Refuses whoever is not a Host that its member runs for themselves.
 pub(crate) fn own_host(conn: &Connection, who: &Principal) -> Result<String, ApiError> {
     if let Some(host) = who.host_id.as_ref().filter(|_| !who.is_runner) {
-        if is_own_host(conn, &who.user_id, host)? {
+        if hosts::is_own(conn, &who.user_id, host)? {
             return Ok(host.clone());
         }
     }
@@ -342,6 +327,58 @@ fn insert(
     Ok(id)
 }
 
+/// Whoever decides about the agents in this room: one of the two in an app of theirs, or an agent of
+/// one to whom they leave it.
+fn decides(
+    conn: &Connection,
+    who: Principal,
+    room_id: &str,
+) -> Result<(Principal, RoomAccess), ApiError> {
+    let owner = acts::owner(conn, &who, &SEAT)?;
+    person_in(conn, owner.unwrap_or(who), room_id)
+}
+
+/// Lets the agent of this Host in, and says whether it was not there before.
+pub(crate) fn let_in(
+    conn: &Connection,
+    org_id: &str,
+    who: &Principal,
+    room_id: &str,
+    room: &RoomAccess,
+    (host_id, agent, history): (&str, &str, Option<&str>),
+) -> Result<(bool, Seat), ApiError> {
+    let agent = agent_name(agent)?;
+    let says = History::named(history)?;
+    rooms::require_open(conn, room_id, &who.user_id)?;
+    if !hosts::is_own(conn, &who.user_id, host_id)? {
+        return Err(hosts::not_found());
+    }
+    let current = Seat::current(conn, room_id, host_id, &agent)?;
+    let history = History::chosen(says, current.as_ref())?;
+    let start = Start::of(conn, room_id, room, history)?;
+    let id = match current {
+        Some(seat) if seat.is_active() => return Ok((false, seat)),
+        // It had asked already. This is the answer.
+        Some(seat) => {
+            activate(conn, &seat.id, &start)?;
+            seat.id
+        }
+        None => insert(
+            conn,
+            room_id,
+            &who.user_id,
+            host_id,
+            &agent,
+            "active",
+            &start,
+        )?,
+    };
+    let seat = Seat::load(conn, room_id, &id)?.ok_or_else(not_found)?;
+    seat.log(conn, who, "room.agent_invite")?;
+    record_dm_updated(conn, org_id, room_id, "agents", None)?;
+    Ok((true, seat))
+}
+
 #[derive(Debug, Deserialize)]
 struct InviteRequest {
     host_id: String,
@@ -355,39 +392,15 @@ async fn invite(
     Path(room_id): Path<String>,
     Json(req): Json<InviteRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let (status, seat) = session.write(&state.db, |conn, who| {
-        let (who, room) = person_in(conn, who, &room_id)?;
-        let agent = agent_name(&req.agent_name)?;
-        let says = History::named(req.history.as_deref())?;
-        rooms::require_open(conn, &room_id, &who.user_id)?;
-        if !is_own_host(conn, &who.user_id, &req.host_id)? {
-            return Err(host_not_found());
-        }
-        let current = Seat::current(conn, &room_id, &req.host_id, &agent)?;
-        let history = History::chosen(says, current.as_ref())?;
-        let start = Start::of(conn, &room_id, &room, history)?;
-        let id = match current {
-            Some(seat) if seat.is_active() => return Ok((StatusCode::OK, seat)),
-            // It had asked already. This is the answer.
-            Some(seat) => {
-                activate(conn, &seat.id, &start)?;
-                seat.id
-            }
-            None => insert(
-                conn,
-                &room_id,
-                &who.user_id,
-                &req.host_id,
-                &agent,
-                "active",
-                &start,
-            )?,
-        };
-        let seat = Seat::load(conn, &room_id, &id)?.ok_or_else(not_found)?;
-        seat.log(conn, &who, "room.agent_invite")?;
-        record_dm_updated(conn, &state.org_id, &room_id, "agents", None)?;
-        Ok((StatusCode::CREATED, seat))
+    let (is_new, seat) = session.write(&state.db, |conn, who| {
+        let (who, room) = decides(conn, who, &room_id)?;
+        let agent = (&*req.host_id, &*req.agent_name, req.history.as_deref());
+        let_in(conn, &state.org_id, &who, &room_id, &room, agent)
     })?;
+    let status = match is_new {
+        true => StatusCode::CREATED,
+        false => StatusCode::OK,
+    };
     state.org_events.send_replace(());
     Ok((status, Json(seat.described())))
 }
@@ -487,7 +500,7 @@ async fn answer(
     Json(req): Json<Answer>,
 ) -> Result<Json<Value>, ApiError> {
     let seat = session.write(&state.db, |conn, who| {
-        let (who, room) = person_in(conn, who, &room_id)?;
+        let (who, room) = decides(conn, who, &room_id)?;
         let own = |seat: &Seat| seat.owner_user_id == who.user_id;
         let seat = Seat::load(conn, &room_id, &seat_id)?.filter(own);
         let seat = seat.ok_or_else(not_found)?;
@@ -512,8 +525,8 @@ async fn answer(
             let history = History::chosen(says, Some(&seat))?;
             let start = Start::of(conn, &room_id, &room, history)?;
             rooms::require_open(conn, &room_id, &who.user_id)?;
-            if !is_own_host(conn, &who.user_id, &seat.host_id)? {
-                return Err(host_not_found());
+            if !hosts::is_own(conn, &who.user_id, &seat.host_id)? {
+                return Err(hosts::not_found());
             }
             activate(conn, &seat.id, &start)?;
         } else {
@@ -540,7 +553,20 @@ async fn remove(
     Path((room_id, seat_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let seat = session.write(&state.db, |conn, who| {
-        if room_access(conn, &who, &room_id)?.kind != Kind::Dm {
+        let found = Seat::load(conn, &room_id, &seat_id)?;
+        let of =
+            |host: &String, seat: &Seat| seat.host_id == *host && seat.owner_user_id == who.user_id;
+        // A Host takes back what its agent asked for, although nothing has let it in yet. What is
+        // not its own is for its owner to decide.
+        let is_hosts_own = match (&who.host_id, &found) {
+            (Some(host), Some(seat)) => of(host, seat),
+            _ => false,
+        };
+        let who = match is_hosts_own {
+            true => who,
+            false => acts::owner(conn, &who, &SEAT)?.unwrap_or(who),
+        };
+        if !is_hosts_own && room_access(conn, &who, &room_id)?.kind != Kind::Dm {
             return Err(dm_required());
         }
         let own = |seat: &Seat| match &who.host_id {
@@ -549,8 +575,7 @@ async fn remove(
         };
         // Of a request nobody knows but its owner.
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
-        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(seen);
-        let seat = seat.ok_or_else(not_found)?;
+        let seat = found.filter(seen).ok_or_else(not_found)?;
         if !seat.is_active() && !seat.is_requested() {
             return Ok(seat);
         }

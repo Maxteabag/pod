@@ -183,6 +183,14 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
         )
         .json(json!({"scope":"org","scope_role":"view","members":[],
             "expected_sharing_revision":1})),
+        // Either of the two takes a copy along, and a Host only where an agent does it for one.
+        Door::new(
+            "POST",
+            "/v1/artifacts/{id}/copies",
+            format!("/v1/artifacts/{plan}/copies"),
+            [201, 201, 403],
+        )
+        .json(json!({"scope":"private"})),
         publish(format!("room:{room}"), [201; 3]),
         // Whoever may not enter the room is not told how to publish from it.
         publish("org".to_string(), [400; 3]).says(&["room_forbidden", "forbidden"]),

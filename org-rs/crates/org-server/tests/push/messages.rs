@@ -16,8 +16,12 @@ async fn the_phone_of_the_other_one_is_told_without_the_words() {
                 "alert": {"body": "New message from alice"},
                 "sound": "default",
                 "thread-id": format!("{}/{}", scene.org.state.org_id, scene.room),
+                "mutable-content": 1,
             },
+            "body_loc_key": "notify.body.message_from",
+            "body_loc_args": ["alice"],
             "kind": "org-message",
+            "device_id": scene.bob.device,
             "org_id": scene.org.state.org_id,
             "origin": "https://org-alpha.example.test",
             "room_id": scene.room,
@@ -139,10 +143,13 @@ async fn whoever_wants_the_words_gets_them_where_they_may_leave_the_organization
     scene.say(alice, &long).await;
     let told = scene.told().await;
     let shown = format!("the marigold plan {}", "x".repeat(122));
+    let payload = &told[0].1.payload;
     assert_eq!(
-        told[0].1.payload["aps"]["alert"],
+        payload["aps"]["alert"],
         json!({"title":"alice","body":shown})
     );
+    // Nobody has those in another language.
+    assert_eq!(payload.get("body_loc_key"), None);
 
     let classify = |policy: &str| {
         org.sql(&format!(

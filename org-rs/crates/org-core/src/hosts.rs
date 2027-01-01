@@ -1,0 +1,183 @@
+//! The Hosts of a member. One that works for them in person may do for its owner what they allow
+//! their agents: read their chats, or act in their name. Not every Host that they approved does.
+use crate::devices::DeviceKind;
+use crate::{now_ms, ApiError, Principal};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde_json::{json, Value};
+
+/// A Host that is signed in for the member and that nobody shares with them: `t` is its token, `m`
+/// its row where the organization runs it, `h` what the member said of it, and `d` the device on
+/// which they approved it.
+const OWN: &str = "FROM tokens t LEFT JOIN managed_hosts m ON m.id = t.host_id
+     LEFT JOIN member_hosts h ON h.host_id = t.host_id AND h.user_id = t.user_id
+     LEFT JOIN devices d ON d.id = t.approved_by_device_id AND d.user_id = t.user_id
+         AND d.revoked = 0
+     WHERE t.kind = 'host' AND t.user_id = ?1 AND t.revoked = 0 AND t.expires_at > ?2
+       AND (m.id IS NULL OR (m.disabled = 0 AND m.user_id = t.user_id))";
+
+struct OwnHost {
+    id: String,
+    name: Option<String>,
+    is_managed: bool,
+    /// From when on it may read what its owner reads, where it works for them in person.
+    serves_from: Option<i64>,
+}
+
+impl OwnHost {
+    const COLUMNS: &str = "t.host_id, coalesce(m.host_name, h.name), m.id IS NOT NULL,
+         h.for_owner, h.from_ms, d.kind, d.private_from_ms";
+
+    fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        let is_managed = row.get(2)?;
+        let said: Option<bool> = row.get(3)?;
+        // Until they say something else it reads what the device reads on which they approved it.
+        // Whoever got in with somebody's code approves a Host too, and that one reads as little.
+        let kind: Option<String> = row.get(5)?;
+        let kind = DeviceKind::from_column(kind.as_deref().unwrap_or_default());
+        let serves_from = match said {
+            Some(true) => row.get(4)?,
+            Some(false) => None,
+            None if is_managed => None,
+            None => kind.reads_from(row.get(6)?),
+        };
+        Ok(Self {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            is_managed,
+            serves_from,
+        })
+    }
+
+    fn load(conn: &Connection, user_id: &str, id: &str) -> Result<Option<Self>, ApiError> {
+        let sql = format!(
+            "SELECT {} {OWN} AND t.host_id = ?3 ORDER BY t.created_at DESC LIMIT 1",
+            Self::COLUMNS
+        );
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let found = stmt.query_row(params![user_id, now_ms(), id], Self::from_row);
+        Ok(found.optional()?)
+    }
+
+    fn described(&self) -> Value {
+        json!({
+            "host_id": self.id,
+            "name": self.name,
+            "managed": self.is_managed,
+            "for_owner": self.serves_from.is_some(),
+        })
+    }
+}
+
+pub fn not_found() -> ApiError {
+    ApiError::not_found("host_not_found", "you have no such Host")
+}
+
+/// Whether this Host is the member's own and signed in. That of a group is not: others run it too.
+pub fn is_own(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
+    Ok(OwnHost::load(conn, user_id, host_id)?.is_some())
+}
+
+/// Whether any token still signs this Host in for the member, whoever runs it.
+pub(crate) fn is_signed_in(
+    conn: &Connection,
+    user_id: &str,
+    host_id: &str,
+) -> Result<bool, ApiError> {
+    let is_in = conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM tokens WHERE kind = 'host' AND host_id = ?1
+                           AND user_id = ?2 AND revoked = 0 AND expires_at > ?3)",
+        )?
+        .query_row(params![host_id, user_id, now_ms()], |row| row.get(0))?;
+    Ok(is_in)
+}
+
+/// From when on this Host may read what its owner reads. `None`: it does not work for its owner in
+/// person, or is no Host.
+pub fn serves_from(conn: &Connection, host: &Principal) -> Result<Option<i64>, ApiError> {
+    let Some(id) = host.host_id.as_ref().filter(|_| !host.is_runner) else {
+        return Ok(None);
+    };
+    Ok(OwnHost::load(conn, &host.user_id, id)?.and_then(|host| host.serves_from))
+}
+
+/// Since when one that the organization runs works for this member in person, by what the member
+/// said. `None`: none does.
+pub(crate) fn managed_since(conn: &Connection, user_id: &str) -> Result<Option<i64>, ApiError> {
+    let since = conn
+        .prepare_cached(
+            "SELECT min(h.said_at) FROM member_hosts h
+             JOIN managed_hosts m ON m.id = h.host_id AND m.user_id = h.user_id
+             WHERE h.user_id = ?1 AND h.for_owner != 0 AND m.disabled = 0",
+        )?
+        .query_row([user_id], |row| row.get(0))?;
+    Ok(since)
+}
+
+pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
+    let sql = format!(
+        "SELECT {} {OWN} GROUP BY t.host_id ORDER BY min(t.created_at), t.host_id",
+        OwnHost::COLUMNS
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let hosts = stmt.query_map(params![user_id, now_ms()], OwnHost::from_row)?;
+    let hosts = hosts.collect::<Result<Vec<_>, _>>()?;
+    Ok(hosts.iter().map(OwnHost::described).collect())
+}
+
+/// Keeps what a Host called itself when its owner approved it.
+pub fn came(conn: &Connection, user_id: &str, host_id: &str, name: &str) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO member_hosts (host_id, user_id, name) VALUES (?1, ?2, ?3)",
+        params![host_id, user_id, name],
+    )?;
+    Ok(())
+}
+
+/// What the member said of a Host goes when it is signed out.
+pub(crate) fn forget(conn: &Connection, host_id: &str) -> Result<(), ApiError> {
+    conn.execute("DELETE FROM member_hosts WHERE host_id = ?1", [host_id])?;
+    Ok(())
+}
+
+/// Signs a Host of the member out.
+pub fn sign_out(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
+    if !is_own(conn, user_id, host_id)? {
+        return Err(not_found());
+    }
+    conn.execute(
+        "UPDATE tokens SET revoked = 1
+         WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0",
+        [host_id, user_id],
+    )?;
+    forget(conn, host_id)
+}
+
+/// Says whether this Host works for its owner in person from now on. One that does reads what the
+/// app reads on which they say so.
+pub fn employ(
+    conn: &Connection,
+    person: &Principal,
+    host_id: &str,
+    yes: bool,
+) -> Result<Value, ApiError> {
+    if !is_own(conn, &person.user_id, host_id)? {
+        return Err(not_found());
+    }
+    conn.execute(
+        "INSERT INTO member_hosts (host_id, user_id, for_owner, said_at, from_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (host_id) DO UPDATE SET user_id = excluded.user_id,
+             said_at = iif(for_owner IS excluded.for_owner, said_at, excluded.said_at),
+             for_owner = excluded.for_owner, from_ms = excluded.from_ms",
+        params![
+            host_id,
+            person.user_id,
+            yes,
+            now_ms(),
+            person.private_from_ms
+        ],
+    )?;
+    let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
+    Ok(host.described())
+}

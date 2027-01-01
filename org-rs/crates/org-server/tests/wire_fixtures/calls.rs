@@ -45,7 +45,7 @@ impl Wire {
     }
 
     async fn says_of_transcription(&self, who: &str, answer: &str) {
-        let body = json!({"answer":answer,"text_version":1});
+        let body = json!({"answer":answer,"text_version":2});
         let ask = self
             .org
             .ask("PUT", "/v1/me/transcription-consent", self.person(who));
@@ -97,7 +97,9 @@ pub async fn two_people_call(wire: &mut Wire) {
     wire.sign_in("alice-host", &host);
     let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_bob"));
     let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"new"});
-    wire.org.post(&agents, &alice, seat).await.is(201);
+    let seat = wire.org.post(&agents, &alice, seat).await.is(201);
+    wire.name("seat_alice", &text(&seat["seat_id"]));
+    wire.name("hst_alice", &host.device);
     all(wire, &["call-answer", "call-answered-elsewhere"]).await;
     wire.heard("event-call-updated-connecting").await;
     wire.enter("call_first").await;
@@ -201,13 +203,13 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     }
     wire.pushed("push-call-alert").await;
     wire.exchange("call-decline").await;
-    wire.calls("call_third", "audio").await;
+    wire.exchange("call-start-by-agent").await;
     wire.exchange("call-cancel").await;
     wire.pushed("push-call-missed").await;
     wire.calls("call_fourth", "audio").await;
     wire.org
         .sql("UPDATE calls SET expires_at = expires_at - 45000 WHERE state = 'ringing'");
-    wire.exchange("call-missed").await;
+    all(wire, &["call-missed", "dms-called"]).await;
 
     wire.calls("call_fifth", "audio").await;
     wire.exchange("call-crossed").await;
@@ -249,6 +251,16 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     wire.exchange("call-end-replaced").await;
 }
 
+/// The app of erin shows above the button what transcription is, and so she agrees to it there.
+pub async fn somebody_joins_below_the_text(wire: &mut Wire) {
+    wire.exchange("health").await;
+    let code = wire.org.code(wire.person("carol"), "erin", json!({})).await;
+    wire.name("code_erin", &code);
+    let joined = wire.exchange("auth-join-agreed").await;
+    wire.sign_in("erin", &signed_in(&joined));
+    wire.exchange("transcription-consent-joined").await;
+}
+
 pub async fn some_calls_are_not_made(wire: &mut Wire) {
     let group = json!({"name":"group","member_user_ids":[wire.person("alice").id]});
     let group = wire
@@ -257,8 +269,18 @@ pub async fn some_calls_are_not_made(wire: &mut Wire) {
         .await;
     wire.name("room_group", &text(&group.is(201)["room_id"]));
     all(wire, &["call-start-group-room", "call-start-media-invalid"]).await;
-    wire.org
-        .sql(&format!("UPDATE calls SET created_at = {}", now_ms()));
+    // As a program does that goes round in a circle.
+    wire.org.sql(&format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+         INSERT INTO calls (id, room_id, caller_user_id, callee_user_id, media, state, client_nonce,
+                            created_at, expires_at, ended_at)
+         SELECT 'call_' || i, '{}', '{}', '{}', 'audio', 'cancelled', 'n' || i, {now}, {now}, {now}
+         FROM n",
+        wire.real("room_alice_bob"),
+        wire.person("alice").id,
+        wire.person("bob").id,
+        now = now_ms()
+    ));
     wire.exchange("call-start-too-many").await;
 
     // An organization whose operator has set up no media server.

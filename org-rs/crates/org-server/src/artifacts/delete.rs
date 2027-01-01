@@ -115,6 +115,13 @@ fn remove(
     )?;
     let by = Some(who.user_id.as_str());
     let said = json!({"scope": artifact.scope});
-    record_audit(conn, by, "artifact.delete", id, "success", &said)?;
+    record_audit(
+        conn,
+        by,
+        "artifact.delete",
+        id,
+        "success",
+        &who.noting(said),
+    )?;
     Ok(unused)
 }

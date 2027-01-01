@@ -86,7 +86,7 @@ impl Caller {
         }
     }
 
-    fn machine(name: &'static str, who: &Person, may_ask: bool) -> Self {
+    pub fn machine(name: &'static str, who: &Person, may_ask: bool) -> Self {
         Self {
             may_ask,
             host: who.device.clone(),

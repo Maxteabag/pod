@@ -1,0 +1,19 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Notes",
+      "content": "Ship it on Friday",
+      "scope": "room:room_alice_bob"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agent_seat_required",
+      "message": "this takes an agent of the Host that sits in the room"
+    }
+  }
+}

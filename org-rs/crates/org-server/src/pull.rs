@@ -330,7 +330,7 @@ impl Everything {
                     Some(room) => of_rooms.entry(room).or_default().push(id),
                 }
             }
-            answer.rows(&open).await?;
+            answer.rows(open).await?;
             tokio::task::yield_now().await;
         }
         answer.text(r#"],"rooms":["#);
@@ -346,7 +346,7 @@ impl Everything {
             while ids.len() > 0 {
                 let some = self.some(&mut ids)?.into_iter();
                 let some: Vec<_> = some.map(|(_, _, listed)| listed).collect();
-                answer.rows(&some).await?;
+                answer.rows(some).await?;
             }
             answer.text("]}");
         }

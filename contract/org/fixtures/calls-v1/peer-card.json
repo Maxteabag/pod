@@ -20,6 +20,7 @@
         "artifacts",
         "artifact_revisions",
         "artifact_refs",
+        "artifact_copies",
         "media",
         "org_events",
         "event_subscriptions",

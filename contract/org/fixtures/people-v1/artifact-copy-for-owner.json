@@ -1,0 +1,73 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_notes/copies",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "owner"
+    },
+    "body": {
+      "scope": "private",
+      "title": "Notes",
+      "summary": "For the release",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "ETag": "\"1\""
+    },
+    "body": {
+      "artifact_id": "art_copy_of_alice",
+      "id": "art_copy_of_alice",
+      "org_id": "org_alpha",
+      "title": "Notes",
+      "summary": "For the release",
+      "artifact_kind": null,
+      "content_type": "text/plain",
+      "media_id": "med_copy",
+      "size_bytes": 18,
+      "sha256": "0c1f06bc000b0450710b648d942c7dcf49d0d6da5a700b5a970605b3202df71e",
+      "payload": null,
+      "version_label": null,
+      "scope": "private",
+      "members": [],
+      "sharing": {
+        "mode": "private",
+        "shared_count": 0,
+        "scope_role": "view",
+        "sharing_revision": 1,
+        "can_manage": true,
+        "my_role": "owner"
+      },
+      "revision": 1,
+      "restored_from": null,
+      "source_room_id": null,
+      "source_agent": "agent-alice",
+      "owner_user_id": "usr_alice",
+      "created_at": 1767225600000,
+      "created_by": "usr_alice",
+      "updated_at": 1767225600000,
+      "updated_by": "usr_alice",
+      "updated_by_name": "alice",
+      "updated_by_agent": "agent-alice",
+      "copied_from": {
+        "kind": "dm",
+        "user_ids": [
+          "usr_alice",
+          "usr_bob"
+        ],
+        "by_user_id": "usr_alice",
+        "by_agent": "agent-alice",
+        "ts_ms": 1767225600000,
+        "changed": true,
+        "room_id": "room_alice_bob",
+        "artifact_id": "art_notes",
+        "revision": 1
+      },
+      "content": ""
+    }
+  }
+}

@@ -12,8 +12,10 @@ Binary name: `pod-org-host`
 Required subcommands / flags:
 - `pod-org-host serve --data <DIR> --listen <HOST:PORT> [--org-name <NAME>] [--bootstrap-token <TOKEN>]`
   - Starts HTTP/1.1+SSE server backed by embedded SQLite (`<DIR>/org.db`, WAL mode, `busy_timeout=5000`, `foreign_keys=ON`).
+  - Ends a connection on which the other side has taken nothing of what there is for it for five minutes (on Linux).
+  - Holds at most a quarter of the memory for connections that stand still: with an answer that is not taken, or a request whose end does not come. What the kernel has for them counts as well. Where it would be more, the one that has stood still longest is cut off, and then the next. One that has got on since is not among them.
   - Generates and persists an Ed25519 org signing keypair in `<DIR>/org.key` (0600) on first boot; prints bootstrap owner token on stdout/log if no owner exists yet (or uses `--bootstrap-token` when supplied for deterministic tests/provisioning).
-  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`.
+  - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`. Where calls are made into text it also has [`transcription`](#consent-to-transcription).
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
   - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
   - `POD_ORG_PERSONAL=true` says that a person runs the organization for themselves. Each start then sets every rule that [the owner of a Host may be left](#what-is-left-to-the-owner-of-a-host), and that nobody has decided, to `owner_decides`. What an owner has decided stays. It works the same for an organization that has been there for a while. Unset, or `false`, it is a company's and nothing is set. With another value the server does not start.
@@ -30,11 +32,12 @@ Required subcommands / flags:
    - Body: `{"bootstrap_token":"...","display_name":"...","email":"...","device_name":"...","device_public_key":"<b64?>"}`
    - First-time only (returns `409 already_bootstrapped` once an `org_owner` exists; `401` on bad token).
    - Returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
+   - This, `/v1/auth/join` and `/v1/auth/oidc/callback` also take `transcription_text_version`, which makes joining [the yes to transcription](#consent-to-transcription).
 2. **Invites (Admin/Owner only):**
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 3. **Token Refresh & Device Revocation:**
-   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is signed out. Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
+   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is [signed out](#devices). Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
    - `DELETE /v1/devices/:device_id` (self or admin) -> `200 {"ok":true}`; revoked device's `access_token` IMMEDIATELY returns `401` on subsequent requests.
 4. **Personal `pod-host` Device Code Flow (`pod-host org join`):**
    - `POST /v1/auth/device/start` -> `{"host_name":"...","host_public_key":"<b64?>","mode":"personal|runner"}` -> `200 {"device_code":"...","user_code":"XXXX-XXXX","expires_in":300,"interval":2}`. The name has at most 200 characters and the key 1000 (`400 invalid_host_name`, `invalid_host_public_key`).
@@ -50,7 +53,7 @@ Required subcommands / flags:
 - `join_page_url` is `https://SERVER/join#org_id=ORG&code=CODE`, for mail programs that take `pod://` links away. Both are single-use secrets.
 - A server that does not know its address (`POD_ORG_PUBLIC_URL`) leaves out `url` and `join_page_url`. An app that makes such a link itself uses the address at which it reaches the server.
 - The code stands behind the `#`. A browser does not send that part, so the code is in no log on the way. A code in the query is ignored, and no client may take one from there.
-- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app.
+- `GET /join` is a fixed page that needs no session. It takes the code out of the address bar and offers "Open in Pod" and "Copy invitation", which copies the `pod://` link. It opens nothing by itself, uses no invitation, names neither the organization nor anybody in it, and loads nothing else. Without a script it says how to paste the invitation into the app. Where calls are made into text, [what that means](#consent-to-transcription) stands above the button.
 - The page has `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.
 
 ### Member offboarding
@@ -153,7 +156,7 @@ redaction rules. These endpoints require a signed-in internal user's device.
 The [guide](../../org-rs/docs/live-artifacts.md) shows how to use it, and every request, answer and refusal has an example in [`fixtures/artifact-refs-v1`](fixtures/README.md).
 A server that has all of it names `artifact_refs` among the capabilities of its peer card, and says there in `limits.media_bytes` how large a file may be.
 
-**There is one of each artifact.** To share it lets somebody read or change that one, and nothing is copied. So a new version reaches everybody under the same ID, and whoever is shut out has nothing left to read.
+**There is one of each artifact.** To share it lets somebody read or change that one, and nothing is copied. So a new version reaches everybody under the same ID, and whoever is shut out has nothing left to read. Only what is in a direct message is shared [as a copy](#a-copy-for-others).
 
 ### Publish, find and change
 
@@ -189,7 +192,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 - `PUT /v1/artifacts/:id/sharing` `{"scope","scope_role","members":[{"user_id","role"}],"expected_sharing_revision"}` replaces all of it at once, by its owner (`403 not_artifact_owner`). `428 revision_required`, `409 sharing_conflict` with how it is now, `400 unknown_member`, `invalid_role` and `invalid_scope`, and what publishing in that scope refuses.
 - To take it back, send `private` and no members. From that moment on nobody else reads it, finds it, opens its files or is told of it.
 - What was shared with somebody by name ends with their membership. When its owner has left, an administrator who could read it all along can take access away, and give none.
-- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`).
+- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`). Of both, each of the two in the conversation may share [a copy](#a-copy-for-others).
 
 ### Revisions
 
@@ -317,7 +320,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Profiles
 
-- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id` and `host_id`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
+- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id`, `host_id`, `for_owner` and `settings`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `for_owner` tells a Host whether it [works for its owner](#hosts) in person, and is `null` for anybody else. `settings` is [what the member decided](#settings) for themselves, and `null` for a runner. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
 - `PATCH /v1/me` -> `{"display_name":"...","bio":"..."}`, either or both, with `If-Match`. `200` is the profile with its new `ETag`. `428 revision_required` without the header, `412 stale_revision` with the current `profile_revision` where it was changed meanwhile, `400 invalid_revision`, `invalid_display_name`, `invalid_bio` or `empty_patch`.
 - `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
 - `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.
@@ -328,7 +331,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Avatars
 
-- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 25 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
+- `PUT /v1/me/avatar` takes the bytes of a JPEG, PNG or WebP image, at most 5 MiB and 25 megapixels, and answers with the profile. What it is, its content decides, and not the header: `415 unsupported_image`, `413 image_too_large` with `max_bytes` and `max_pixels`. The server turns it upright, cuts out the middle square and stores a JPEG of 512 by 512. The original and its metadata are not kept.
 - `DELETE /v1/me/avatar` -> the profile without one.
 - `GET /v1/members/:id/avatar` -> the image, with `ETag` and `Cache-Control: private, max-age=86400`, for whoever may see the member. `404 avatar_not_found` where there is none. `avatar_url` changes with the picture.
 
@@ -340,11 +343,54 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 - `POST /v1/auth/bootstrap`, `/join`, `/refresh` and `/oidc/callback` take `"device_kind":"app"` or `"host"` (`400 invalid_device_kind`) and answer with `device_kind` and `private_from_ms`. An app sends it at every refresh. A device that has never said is `unknown`. `unknown` may become either and `app` may become `host`. A `host` stays one.
 - `private_from_ms` says from when on the device reads direct messages: `0` for all of them, a time for what came since, `null` for none.
-- It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before. Everything else on such a device works.
+- It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before, unless the member has [opened to new devices](#settings). Everything else on such a device works.
 - `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
+- However a device is signed out, each [Host](#hosts) goes with it that was approved on it, whatever the member said of that Host since: nobody can tell who held the device when it approved one. `DELETE /v1/devices/:id` names in `revoked_host_ids` those that are not signed in any more.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
+
+### Settings
+
+What a member decides for themselves. Nobody else does, and no administrator is told of it. It ends with the membership, and with it what they set each [direct message](#messages-reading-and-settings) to: whoever is let in again begins as everybody does, for the address may be somebody else's by then.
+
+- `PATCH /v1/me/settings` takes any of them and answers `{"settings":{...}}` with all. What is left out stays as it is. Only an app that may read the member's direct messages changes them (`403 person_required`, `app_update_required`, `device_not_approved`). `400 invalid_settings`, `empty_patch`.
+- Their Hosts read them in `GET /v1/me`, and so know beforehand what an agent may do. Where one is missing the server is older and does not have it.
+- `new_devices` is `ask`, as it is for everybody at the start, or `open`. With `open`, a device that signs in anew reads at once what the app reads on which the member decided it, and so do their apps that wait at that moment. Nobody is told of a `new_device`. An app says beside it that whoever can sign in as the member then reads their messages, also somebody with a code from an administrator.
+- `agents_may` says what the member leaves to their agents. See [what an agent does for its owner](#what-an-agent-does-for-its-owner). A change names only the acts that it is about.
+- `agents_read_chats` is `invited`, as it is for everybody at the start, or `all`. With `all`, each Host that [works for the member](#hosts) reads all of their direct messages without a [seat](#agents): what was said, files, artifacts with their versions and transcripts, and it lists them and hears of them as the member does. It reads as far back as the app on which the member decided it. A direct room from before there were [pairs](#rooms-from-before-and-going-back) is not among them. Which of its agents gets to see what is for the Host to say. To add anything, an agent is let in as before. The conversation tells both people: `agents_of` has the member, and `notices` a line.
+
+### Hosts
+
+- `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
+- One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
+- `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
+- One that the organization runs is in the hands of its administrators, and they can read what it reads. The member may still say `"for_owner":true` of it, and an app says beside the switch whose Host it is. As long as it reads along, the [conversation](#open-and-list) tells both people the same: `"host_managed":true`.
+- `DELETE /v1/me/hosts/:host_id` -> `204` signs one of them out, from such an app too. What the member said of it is forgotten.
+- Only an app that may read the member's direct messages gets the [credential of a Host that the organization runs](../../org-rs/docs/managed-activity.md#link-a-manually-registered-personal-host), for with that somebody reads what the agents of this Host were let into. Where such a Host has no token of its own, each device that asks `POST /v1/me/host` gets one for it, and that one ends with the device.
+
+### What an agent does for its owner
+
+An agent may act in the place of its owner, on a Host that [works for them](#hosts) or in an app of theirs. The request is the one that the owner's app would send, and has two headers more:
+
+- `Pod-By-Agent: agent-alice` names the agent. What is not ASCII is written as in `%C3%85se`. `400 invalid_agent_name`.
+- `Pod-Turn: owner` says that its owner asked for this, in their own chat with the agent. `other` is anything else: a message of somebody else, a timer, another agent. Left out it is `other`. `400 invalid_turn`.
+
+The server can see neither. It takes the word of the Host or the app, and writes both into its log with what was done. What an agent may do is in the member's settings, in `agents_may`, as `never`, `asked` (only with `Pod-Turn: owner`) or `always`. Anything else is `403 agents_may_not`, with the `act` and the `setting` that keeps it from it, so that the agent can tell its owner.
+
+| `act` | At the start | What it is |
+| --- | --- | --- |
+| `seat` | `asked` | To let an agent [into a direct message](#agents), to answer for the owner when one asks, and to send one away |
+| `write` | `never` | To write a [message in the owner's name](#messages-reading-and-settings) |
+| `share` | `asked` | To share [a copy of something from a direct message](#a-copy-for-others) |
+| `call` | `asked` | To ring somebody. The Host and the app go by this one, and the server does not see it |
+| `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one |
+
+From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
+
+### `me_updated`
+
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more.
 
 ## Direct messages
 
@@ -356,8 +402,8 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 
 - `POST /v1/dms` `{"user_id":"..."}` -> the direct message with this member, `201` if it was made just now and `200` if it was there. Two who ask at once get the same room. `400 invalid_peer` for oneself, `404 member_not_found` for nobody and for a former member, `403 guest_forbidden` where one of the two is a guest.
 - `GET /v1/dms` -> `{"dms":[...]}`: the caller's own, the latest activity first. One that only the other person has opened is listed once there is a message or a call in it.
-- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
-- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation.
+- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `written_by_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `agents_of` (those of the two whose agents [may all read it](#settings)), `active_call`, `last_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
+- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation. `{"type":"agents_read","user_id","host_managed","ts_ms"}` is there for each of the two who [opened their chats to all of their agents](#settings), for as long as it is so. With `"host_managed":true` the organization runs one of the [Hosts](#hosts) that read along, so its administrators can read this conversation, and a client says that too. `ts_ms` is since when it is as the line says. `{"type":"shared","user_id","by_agent","title","scope","shared_count","ts_ms"}` is there, for both, for each [copy](#a-copy-for-others) that one of them shared: `by_agent` is the agent that did it for them, or `null`, and `shared_count` how many members it was shared with by name. Of `new_device` and `shared` the latest 200 are listed.
 - `POST /v1/rooms` with `"kind":"dm"` opens the same room, for older clients. `400 dm_needs_two_people`, `dm_group_forbidden` or `dm_guest_forbidden`.
 - When one of the two leaves the organization the other one keeps what is there. `writable` is `false`, and to add anything is `409 peer_inactive`. Whoever comes back is in the same room again.
 - An invitation cannot name a direct message among its `room_ids` (`400 dm_invite_forbidden`), and an older one that does lets nobody in.
@@ -368,6 +414,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 | --- | --- |
 | Each of the two, in an app that may read their direct messages | Read, write, stop, resume, call. With a later `private_from_ms` they see what came since |
 | A Host with an agent that one of them let in | Read from the start of that agent's seat, write as that agent, stop |
+| A Host that works in person for one of the two who [opened their chats to all of their agents](#settings) | Read. To add anything is `403 agent_seat_required` |
 | Anybody else: owners and administrators of the organization, its groups, guests, runners, other Hosts, even of the two | Nothing. `403 room_forbidden` |
 
 - `404 room_not_found` is the answer for an ID that does not exist.
@@ -379,6 +426,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 ### Messages, reading and settings
 
 - A person sends no `from_agent` (`400 agent_not_allowed`). A Host names an agent of its own that sits in the room (`403 agent_seat_required`). So nobody takes the words of an agent for those of its owner.
+- With `written_by_agent` in place of `from_agent` an agent writes in the name of its owner, from a Host or from the owner's app. That is [the act `write`](#what-an-agent-does-for-its-owner), and takes no seat. The message is the owner's: `from_agent` is `null`, and `written_by_agent` names the agent and is signed with the rest. No other message has the field, so each reads and is signed as before; in `last_message` it is `null` then. Otherwise such a message counts as an agent's: `hop_count` goes on as with `from_agent`, `stop` holds it back, it is `unread` for the owner as well, and an artifact that it names is given to nobody by that.
 - An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` `{"seq":41}` -> `{"room_id","last_read_seq","unread"}`. It only moves forward. The other person is not told.
@@ -387,15 +435,15 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 
 ### Agents
 
-Only a person lets an agent in, in an app of theirs. The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host can only ask.
+A person lets an agent in, in an app of theirs, or has [an agent do it for them](#what-an-agent-does-for-its-owner). The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host that says nothing of an agent can only ask.
 
 - `history` says how much an agent reads, here and in the three routes below. `all` is whatever the device can read that lets it in: messages, files, artifacts with their versions and transcripts, the words of the other person too. `new` is what comes from now on. Any other word is `400 invalid_history`. Left out it is `all`, unless the agent asked for less.
 - `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"all|new"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already, and then nothing changes. The Host is the caller's own (`404 host_not_found`). Where the agent has asked, this is the answer.
 - `POST /v1/rooms/:id/agents/request` `{"agent_name","history":"all|new"}`, from the member's own Host (`403 host_required`) -> `201` with a seat that is `requested`. Its `history` is what the agent wants to read, for the owner's app to have chosen beforehand. It opens nothing, and only its owner sees it. Until there is an answer the agent may ask again, which is the same seat, with another `history` if it names one.
 - `POST /v1/rooms/:id/agents/:seat_id/answer` `{"answer":"yes|no","history":"all|new"}`, from its owner -> the seat, `active` or `declined`. The owner may open more than the agent asked for, or less. Without `history` the agent gets what it asked for. `409 seat_answered`, `404 seat_not_found`.
 - `GET /v1/rooms/:id/agents` -> `{"agents":[...]}` for everybody in the room: the seats that are active and whose Host is signed in, and to a person their own requests.
-- `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host.
-- `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`), and `history` as in a request -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. The other person hears of nothing until the first message.
+- `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host, also while the agent only asks and nothing of that Host sits in the room yet.
+- `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`), and `history` as in a request -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. Where an agent does it for its owner, the one that is named is let in at once: `201`, with `"asked":false`. The other person hears of nothing until the first message.
 - A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `from_ms` (from when on it sees calls and files, by the clock of this server; `0`: all of them; neither of the two says anything before the answer), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
 - **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first. Where a request has an `agent_name`, as in [what is new to an agent](#what-is-new-to-an-agent), the answer has only what that one may see.
 
@@ -403,16 +451,27 @@ Only a person lets an agent in, in an app of theirs. The server cannot tell what
 
 - `POST /v1/media?room_id=<room_id>` sends a file to the room. It has a `media_id` of its own, whatever else has the same bytes, and only those who read the room can open it. Everybody else gets `403 media_forbidden`.
 - Whoever gets such a file, or a part of it, is told the room in the header `Pod-Room-Id`, and in `Pod-Sent-Ms` when it was sent, by the clock of this server. Both stand on `304` and `416` too. A Host has one token for all its agents. Whatever names the file, it refuses an agent that has no seat in that room, and one whose `from_ms` is later than that time. A file that was sent without `room_id` has neither header, also where an artifact of a room shows it.
-- An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, publish a new one.
+- An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, share [a copy](#a-copy-for-others).
 - To send a file: upload it with `room_id`, publish an artifact with that `media_id` and the scope of the room, and post a message that names the artifact.
 - An artifact from elsewhere is posted as it is, and stays the one there is. When a person posts one that they own, the other person may `view` it from then on, and hears so with `artifact_access_changed`. Its owner [takes that back](#who-may-read-and-change-it) like anything else. A message from an agent, or one that names what somebody else owns, gives nobody access.
 - `GET /v1/artifacts` without a scope, or with another one, never lists what belongs to a room, not even for those who read it. With `scope=room:<room_id>` it does, and answers `403` to whoever may not enter.
 - The room is asked first, whatever the artifact says of itself. One with the scope `org` that was made in a direct message is still read by nobody but those in it.
 - The two of them, and their agents, change and restore it like any other. Whoever published it can delete it.
 
+### A copy for others
+
+What is in a direct message stays there, and each of the two may share a copy of it. A server that has this names `artifact_copies` among the capabilities of its peer card.
+
+- `POST /v1/artifacts/:id/copies` `{"scope":"org","expected_revision":4}`, by one of the two, or by [an agent for its owner](#what-an-agent-does-for-its-owner) as the act `share`, and then only of what the agent's Host may read itself -> `201` with a new artifact, which is theirs. `scope` is `private`, `org` or `group:<slug>` (`400 invalid_scope`). It takes `scope_role` and `members` too, and refuses what [publishing](#publish-find-and-change) refuses. `400 not_from_a_chat` for anything that is not in a direct message, for that is shared itself, and `403 person_required` for a Host that does not say that it acts for its owner.
+- It has what the newest revision has, files with IDs of their own and no history. From then on it is an artifact like any other. That of a transcript is a text, which its owner changes and deletes as they like.
+- With `expected_revision` nobody shares what they have not seen. Where there is a later one: `409 revision_conflict` with `current_revision` and its `ETag`.
+- `title`, `summary`, `content` and `payload` stand in the copy in place of what is there, and `"payload":null` leaves it out. The server takes nothing out by itself: a Host that is to leave something out reads the artifact and sends what is left.
+- `copied_from` of every artifact is `null`, or says where the copy is from: `{"kind":"dm","user_ids":["usr_bob","usr_alice"],"by_user_id","by_agent","ts_ms","changed","room_id","artifact_id","revision"}`. `user_ids` has first the one who shared it, and then the other. `changed` is `true` where its `summary`, `content` or `payload` is not what was there. The last three are `null` for whoever may not enter the room.
+- The other person is not asked. Both find the line `shared` among the `notices` of the room.
+
 ### `dm_updated`
 
-`GET /v1/events` tells those in the room `{"org_id","room_id","change"}` when something is to be read again: `agents`, `closed` (the other person left), and `device` (a new line in `notices`). `read` and `settings` go to the caller's own devices alone. A `room_notice` says that there is a message. Neither holds a word of what was said.
+`GET /v1/events` tells those in the room `{"org_id","room_id","change"}` when something is to be read again: `agents`, `closed` (the other person left), and `device` and `shared` (a new line in `notices`). `read` and `settings` go to the caller's own devices alone. A `room_notice` says that there is a message. Neither holds a word of what was said.
 
 ### Notifications
 
@@ -420,8 +479,10 @@ A server whose operator has set up a way to phones names `org_push` on its peer 
 
 - `PUT /v1/me/push` `{"platform":"ios","environment":"production|sandbox","alert_grant","voip_grant","features":["org_call/1"],"origin":"https://...","previews":false}` registers the device of the session, and `DELETE /v1/me/push` forgets it. The grants are what the push relay gave the phone for this organization. An organization that sends to Apple itself takes `alert_token` and `voip_token` instead. `origin` is the address at which the app knows the organization and comes back in every push. `400 invalid_push`.
 - A registration ends with its device, and with the membership.
-- A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
+- A message that is not read within two seconds is told to the phones of everybody in the direct message but its writer, in a push of the kind `org-message` with `org_id`, `origin`, `device_id`, `room_id` and `seq`. Several of one room become one. Nothing is sent for a room that is muted, that has `notify` at `none`, or that the device may not read.
 - The push says "New message from alice". What the message says is in it only if that person asked for `previews`, and never under a policy that keeps such words from services outside.
+- Every alert has `"mutable-content":1`, so that the app can look at it before the phone shows it. Where the words are the server's own, they are in English in `aps`. Beside `aps` stand `body_loc_key` and `body_loc_args`, by which an app says them in the language of the phone: `notify.body.message_from`, `notify.body.call_ringing` and `notify.body.call_missed`, each with the name.
+- `device_id` is the device whose session registered the phone. An app that has signed in anew since then shows none that is for another device.
 - Only direct messages are told to phones, and not what is said in other rooms.
 
 ### What administrators see
@@ -449,7 +510,7 @@ them names `pull` and `event_subscriptions` among the capabilities of its peer c
 
 `GET /v1/pull?since=&include_rooms=1&agent_name=&payload=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
 
-- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it, and is sent while it is read. What breaks off has no end, and is not to be taken for the whole. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
+- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it, and is sent while it is read: the server makes a piece of it when the reader has taken the one before. What breaks off has no end, and is not to be taken for the whole. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
 - `cursor` is a place in the log. Whoever asks for more with it than before, such as for the rooms or for another agent, is told of that from there on, and not of what was earlier.
 - `artifacts` are described as in `GET /v1/artifacts`, without their content, and with `payload=none` without their payload too. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
 - `rooms` is empty without `include_rooms=1`. With it, it has each room in which something is new, as `GET /v1/rooms` describes it, and in it `messages`, `artifacts` and `gone` of that room. An agent that was let in with `"history":"all"` finds what was there before in the history of the room.
@@ -491,8 +552,9 @@ A server with calls names `calls` on its peer card, and `call_transcripts` too w
 
 ### The call
 
-- `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `revision`.
+- `call_id`, `org_id`, `room_id`, `media` (`audio` or `video`: what it rang as), `state`, `end_reason`, `ring`, `caller_user_id`, `callee_user_id`, `started_by_agent`, `created_at`, `expires_at`, `answered_at`, `active_at`, `ended_at`, `people`, `transcription`, `transcript_state`, `transcript_detail`, `transcript_artifact_id`, `revision`.
 - `ring` says whether the one who reads it is being rung. It is `false` for the caller, and for a callee whose `calls` is `silent` in this conversation.
+- `started_by_agent` is the agent of the caller that asked their app to call, and `null` where they did it themselves. An app shows it to both.
 - `people` holds the caller and then the callee: `user_id`, `display_name`, `connected`, `joined_at`, `left_at`, `consent`, `consent_source`, `sign_shown`.
 - `transcription` says beforehand whether this call can become text: `available`, the `reason` why not (`not_configured`, `turned_off`, `engine_not_allowed`), and the `locality` of the engine (`local`, `hosted`).
 - `revision` goes up with every change. What has a lower one than the client has seen is old.
@@ -513,8 +575,9 @@ These limits hold without a client. A server that was stopped meanwhile finds th
 Only a person does these, in an app that may read the direct message. A Host or an agent gets `403 person_required`.
 
 - `POST /v1/rooms/:id/calls` `{"media":"audio|video","client_nonce":"..."}` -> `201 {"call","join","crossed":false}`. `client_nonce` has 1 to 128 visible ASCII characters and is new for each call. The same one again answers `200` with that call, so a request can be repeated.
+  - An agent rings somebody through an app of its owner that is open: its Host asks the app, which begins the call as if its owner had tapped, with `"started_by_agent":"agent-alice"`. So its owner is in the call from the start. `400 invalid_agent_name`.
   - If the other person was calling at that moment, this answers their call: `200` with `"crossed":true`.
-  - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after five calls to one person within a minute.
+  - `400 dm_required` in any other room, `409 already_in_call`, `409 busy` when the other person is in a call (with whom is not said), `409 peer_inactive`, `429 too_many_calls` after thirty calls to one person within a minute, which nobody makes by hand.
 - `POST /v1/calls/:id/answer` -> `{"call","join"}`. The first device wins, and every other gets `409 answered_elsewhere`. The same device may ask again.
 - `POST /v1/calls/:id/decline`, `/cancel` and `/end` -> `{"call"}`. All three mean "I do not want this call, or not any more". What becomes of it depends on who says so and when: `cancelled` by the caller and `declined` by the callee while it rings, `ended` afterwards. A call that is over answers `200` as it is.
 - `POST /v1/calls/:id/join` -> `{"call","join"}`: another way in for the device that is in the call, to come back after it was cut off.
@@ -542,7 +605,7 @@ A Host with an agent in the room reads calls that are over, from the start of th
 
 - A callee who has `calls` at `silent` is not told while it rings. They find it as `missed`.
 - A Host with an agent in the room hears one thing, that there is a transcript to read: `transcript_state` is `ready` or `partial`.
-- While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began.
+- While a call goes on, a [direct message](#open-and-list) has the same as `active_call`, for an app that was not running when it began. `last_call` is the latest one that is over, with all that `GET /v1/calls/:id` says of it, or `null`. So a list can show a conversation in which somebody called and nobody wrote.
 - An app that goes to another network opens the stream again at once. The one that it had is dead, nothing says so, and a computer that nobody pushes to hears of no call meanwhile. See [the stream](../../org-rs/docs/live-artifacts.md#hear-of-it).
 
 ### Ringing a phone
@@ -552,7 +615,7 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 `{"kind":"org-call","org_id","origin","call_id","room_id","caller_name","media","expires_at"}`
 
 - It expires with the ring, and at most 44 seconds after it is sent, because a relay takes no call for longer than 45 seconds by its own clock. `expires_at` in it can therefore be up to a second before that of the call. The app then reads the call, and stops ringing if it is over.
-- Any other device gets an ordinary alert of the kind `org-call-alert` with the same fields, and so does one whose VoIP push cannot be delivered while it still rings.
+- Any other device gets an ordinary [alert](#notifications) of the kind `org-call-alert` with the same fields and `device_id`, and so does one whose VoIP push cannot be delivered while it still rings.
 - A call that is `missed` or `cancelled` becomes one alert of the kind `org-call-missed`, without `expires_at`.
 - `calls` at `silent` keeps a phone from ringing. A conversation that is muted, or has `notify` at `none`, still rings, but its missed calls are not told.
 
@@ -560,9 +623,17 @@ With [`org_push`](#notifications), a phone rings while the app is closed. A devi
 
 A call becomes text only if both people have said yes, and only while both apps show it.
 
-**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `PUT` takes `{"answer":"always|ask|off","text_version":1}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. Only a person answers (`403 person_required`).
+**Joining is the yes.** Above the button that joins, an app shows this text, in the same size as the rest and not behind a link. It is text 2:
 
-- `text_version` is the version of the text that the person was shown. A new text voids a yes, and so does an engine that is `hosted` where it was `local`. Then `answer` is `null` again.
+> Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization's own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account.
+
+- `GET /healthz` says before anybody is signed in whether to show it: `"transcription":{"text_version":2,"locality":"local|hosted"}`. The field is missing where no transcriber is set up, where the policy has `call_transcription` at `off`, and where the engine is `hosted` and the policy of the organization lets nothing that is said go there. Whether the transcriber runs at that moment makes no difference.
+- `POST /v1/auth/join`, `/v1/auth/oidc/callback` and `/v1/auth/bootstrap` take `"transcription_text_version":2`, the number of the text that the app really showed. The answer `always` is then kept with the joining, with the number, the `locality` and the time. That happens if it is the number of the current text, `device_kind` is `app`, and it is the first device of an account that is no guest's. Whoever was here before and signs in again is not joining, for an administrator's code may be in somebody else's hands.
+- Joining never fails because of the number, and no answer says what became of it. After every sign-in an app therefore asks the route below. It shows the text once to whoever has `null` there, with two buttons that answer `always` and `off`.
+
+**Once for all calls:** `GET /v1/me/transcription-consent` -> `{"answer","text_version","current_text_version","locality","answered_at","available","reason"}`. `answer` is `always`, `ask`, `off`, or `null` for somebody who was never asked, which counts as no. `PUT` takes `{"answer":"always|ask|off","text_version":2}`: `400 invalid_answer`, `409 consent_text_outdated` where another text is current. `off` is taken whatever text it names, for a no needs none. Only a person answers (`403 person_required`).
+
+- `text_version` is the version of the text that the person was shown. A new text voids a yes, and then `answer` is `null` again. An `off` stays. Another engine does not, for the text leaves it to the organization which one it is.
 - A conversation may differ from it, with `transcribe` in its [settings](#messages-reading-and-settings).
 
 **In a call:** `consent` of each person is `unasked`, `yes`, `no` or `withdrawn`. `consent_source` of a yes is `standing` (their answer above), `chat_setting` or `call`.

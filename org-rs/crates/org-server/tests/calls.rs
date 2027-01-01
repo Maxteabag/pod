@@ -12,6 +12,10 @@ use std::time::Duration;
 
 #[path = "calls/consent.rs"]
 mod consent;
+#[path = "people/idp.rs"]
+mod idp;
+#[path = "calls/joining.rs"]
+mod joining;
 #[path = "calls/lifecycle.rs"]
 mod lifecycle;
 #[path = "people/org.rs"]
@@ -178,7 +182,7 @@ impl Scene {
 
     /// Answers the question about transcription once and for all.
     pub async fn answers(&self, who: &Person, answer: &str) {
-        let body = json!({"answer":answer,"text_version":1});
+        let body = json!({"answer":answer,"text_version":2});
         self.org.ask("PUT", STANDING, who).json(body).await.is(200);
     }
 

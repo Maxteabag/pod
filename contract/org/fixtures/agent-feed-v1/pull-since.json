@@ -45,7 +45,8 @@
           "updated_at": 1767225600000,
           "updated_by": "usr_bob",
           "updated_by_name": "bob",
-          "updated_by_agent": null
+          "updated_by_agent": null,
+          "copied_from": null
         },
         {
           "artifact_id": "art_notes",
@@ -80,7 +81,8 @@
           "updated_at": 1767225600000,
           "updated_by": "usr_bob",
           "updated_by_name": "bob",
-          "updated_by_agent": null
+          "updated_by_agent": null,
+          "copied_from": null
         }
       ],
       "gone": [

@@ -19,7 +19,8 @@ async fn as_kind(org: &Org, who: &mut Person, kind: &str) -> String {
     told
 }
 
-fn opens_from(org: &Org, device: &Person) -> Value {
+/// From when on this device reads direct messages.
+pub fn opens_from(org: &Org, device: &Person) -> Value {
     let sql = format!(
         "SELECT private_from_ms FROM devices WHERE id = '{}'",
         device.device

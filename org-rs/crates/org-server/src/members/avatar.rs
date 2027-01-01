@@ -11,14 +11,54 @@ use axum::routing::{get, put};
 use axum::Router;
 use futures_util::StreamExt;
 use org_core::auth::Session;
-use org_core::{record_audit, ApiError, AppState};
+use org_core::media::Received;
+use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use tokio::sync::oneshot;
 
-/// One picture is taken apart at a time. It may need a quarter of a gigabyte for that moment, and a
-/// small machine has one gigabyte for everything.
-static AT_WORK: Semaphore = Semaphore::const_new(1);
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Takes the pictures apart, one after the other. One may need a quarter of a gigabyte for that
+/// moment, and a small machine has one gigabyte for everything. They all have the same thread, for
+/// what a picture gives back may be kept for the thread that had it.
+static WORKER: Mutex<Option<Sender<Work>>> = Mutex::new(None);
+
+fn worker() -> io::Result<Sender<Work>> {
+    let mut worker = WORKER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(worker) = &*worker {
+        return Ok(worker.clone());
+    }
+    let (sender, work) = channel::<Work>();
+    let all = move || {
+        for one in work {
+            // Whatever is wrong with one picture, the next one has its turn.
+            let _ = catch_unwind(AssertUnwindSafe(one));
+        }
+    };
+    thread::Builder::new().name("pictures".into()).spawn(all)?;
+    Ok(worker.insert(sender).clone())
+}
+
+/// The picture that the others see, made of this file when it is its turn.
+async fn portrait(file: Received) -> Result<Vec<u8>, ApiError> {
+    let (answer, answered) = oneshot::channel();
+    let work = move || {
+        // Nothing is begun for somebody who has gone.
+        if !answer.is_closed() {
+            let file = file.read().map_err(ApiError::from);
+            let _ = answer.send(file.and_then(|file| picture::portrait(&file)));
+        }
+    };
+    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
+    worker()?.send(Box::new(work)).map_err(|err| failed(&err))?;
+    answered.await.map_err(|err| failed(&err))?
+}
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -26,35 +66,37 @@ pub(super) fn router() -> Router<AppState> {
         .route("/v1/members/{id}/avatar", get(show))
 }
 
-/// The file, of which no more is taken in than a picture may have.
-async fn received(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, ApiError> {
+/// The file, of which no more is taken in than a picture may have. It is on the disk, for it may
+/// have to wait, and many others with it.
+async fn received(state: &AppState, headers: &HeaderMap, body: Body) -> Result<Received, ApiError> {
     let declared = headers
         .get(CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
     if declared.is_some_and(|length| length > picture::MAX_BYTES) {
         return Err(picture::too_large());
     }
-    let mut file = Vec::with_capacity(declared.unwrap_or_default());
+    let mut file = state.media.receive()?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(|_| {
             ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
         })?;
-        if file.len() + chunk.len() > picture::MAX_BYTES {
+        if file.size_bytes + chunk.len() as u64 > picture::MAX_BYTES as u64 {
             return Err(picture::too_large());
         }
-        file.extend_from_slice(&chunk);
+        file.write(&chunk).await?;
     }
-    Ok(file)
+    Ok(file.finish().await?)
 }
 
 /// Shows this file, or none, as the picture of the member from now on. The answer is the hash of
 /// bytes that nobody needs any more.
 fn replace(
     conn: &Connection,
-    user_id: &str,
+    who: &Principal,
     media_id: Option<&str>,
 ) -> Result<Option<String>, ApiError> {
+    let user_id = &who.user_id;
     let before: Option<String> = conn.query_row(
         "SELECT avatar_media_id FROM users WHERE id = ?1",
         [user_id],
@@ -74,7 +116,7 @@ fn replace(
         "member.avatar_update",
         user_id,
         "success",
-        &json!({"avatar": media_id.is_some()}),
+        &who.noting(json!({"avatar": media_id.is_some()})),
     )?;
     match before {
         Some(before) => media::forget(conn, &before),
@@ -91,22 +133,16 @@ async fn set(
     // Nothing is taken in from somebody who has no picture here. They are asked again when it is
     // all there.
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
-    let file = received(&headers, body).await?;
-    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
-    let turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
-    let work = tokio::task::spawn_blocking(move || {
-        // It goes on to its end even if nobody waits for it any more, and so does its turn.
-        let _turn = turn;
-        picture::portrait(&file)
-    });
-    let jpeg = work.await.map_err(|err| failed(&err))??;
+    let file = received(&state, &headers, body).await?;
+    let jpeg = portrait(file).await?;
     let mut upload = state.media.receive()?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;
     let (answer, unused) = state.db.write(|conn| {
         let principal = session.human(conn)?;
-        let id = media::name(conn, &received, picture::CONTENT_TYPE)?;
-        let unused = replace(conn, &principal.user_id, Some(&id))?;
+        let (sha256, size) = (&received.sha256, received.size_bytes);
+        let id = media::name(conn, sha256, size, picture::CONTENT_TYPE)?;
+        let unused = replace(conn, &principal, Some(&id))?;
         // Before the commit, so that there is never a name without its file.
         state.media.keep(received)?;
         Ok((profile::own(conn, &principal)?, unused))
@@ -119,7 +155,7 @@ async fn set(
 async fn remove(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let (answer, unused) = state.db.write(|conn| {
         let principal = session.human(conn)?;
-        let unused = replace(conn, &principal.user_id, None)?;
+        let unused = replace(conn, &principal, None)?;
         Ok((profile::own(conn, &principal)?, unused))
     })?;
     media::discard(&state, unused)?;

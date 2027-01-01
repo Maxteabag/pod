@@ -91,7 +91,7 @@ async fn the_other_one_hears_of_it_with_the_first_message() {
     assert_eq!(
         theirs["last_message"],
         json!({"seq":said["seq"],"from_user_id":alice.id,"from_agent":null,
-            "preview":"Are you there?","ts_ms":said["ts_ms"]})
+            "written_by_agent":null,"preview":"Are you there?","ts_ms":said["ts_ms"]})
     );
     // An app that knows rooms alone shows it by the name of the other one.
     let rooms = org.get("/v1/rooms", bob).await;

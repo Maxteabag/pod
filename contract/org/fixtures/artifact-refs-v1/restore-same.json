@@ -72,6 +72,7 @@
       "updated_by": "usr_bob",
       "updated_by_name": "bob",
       "updated_by_agent": null,
+      "copied_from": null,
       "content": ""
     }
   }

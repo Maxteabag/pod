@@ -50,7 +50,10 @@ async fn search(
                     let (_, access) = rooms::person_in(conn, who, room_id)?;
                     vec![(room_id.clone(), access.since)]
                 }
-                None => dms::own(conn, &Session::require_person(who)?)?,
+                None => {
+                    let own = dms::own(conn, &Session::require_person(who)?)?.into_iter();
+                    own.map(|(id, access)| (id, access.since)).collect()
+                }
             };
             if q.is_empty() {
                 return Err(ApiError::bad_request("empty_query", "q is required"));
