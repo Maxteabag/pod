@@ -265,11 +265,8 @@ async fn one_that_cannot_be_told_holds_up_nobody() {
     let member = scene.host.app.member(moved).unwrap();
     member.agent.set_move(Some(to)).await.unwrap();
 
-    // Both are answered while this computer hears nothing, so that one look finds both.
-    org.away(true);
     org.answers(CHAT, moved, false);
     org.answers(CHAT, other, true);
-    org.away(false);
     until("the other one's seat", async || {
         scene.seated_in(CHAT).await == [other]
     })
@@ -277,13 +274,16 @@ async fn one_that_cannot_be_told_holds_up_nobody() {
 
     // And its server is not asked about the first one for ever: a look that starts over does so
     // after half a second, and then ever later.
-    settled().await;
     let asked = || {
         let rows = org.received();
         let about = |row: &&Received| row.method == "GET" && row.path.contains("/agents/");
         rows.iter().filter(about).count()
     };
-    let so_far = asked();
-    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    assert_eq!(asked(), so_far);
+    let is_quiet = async |seconds| {
+        let so_far = asked();
+        tokio::time::sleep(std::time::Duration::from_secs(seconds)).await;
+        asked() == so_far
+    };
+    until("the looks to come to their end", async || is_quiet(1).await).await;
+    assert!(is_quiet(3).await, "a look starts over");
 }
