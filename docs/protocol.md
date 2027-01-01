@@ -6462,3 +6462,27 @@ full device the owner paired can send `POST /hotseat/switching` with `{"enabled"
 It returns the saved choice. It does not select a different login. Once enabled, both
 the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
 resume. Earlier apps may need an app update to offer the button.
+
+## One-off messages on Scheduled tasks
+
+Check for `host_delayed_prompts`. Fetch `GET /agent-schedules/one-offs?session=...`
+when the profile opens and on `schedules-changed` for that session. Refresh on
+return to the app and after a due time, since earlier Linux timers still fire
+outside the Host. The response has a `prompts` array and an optional `warning`
+about unreadable old timers. An error or warning does not mean the list is empty.
+
+Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
+`from` (show `origin` such as watcher for an unnamed sender), recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
+plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
+`reason`. These are the sender's outgoing messages. A local wake without a
+sender appears under its recipient. The owner can inspect earlier Linux timers.
+A verified agent can read and cancel only messages it scheduled in its own turns.
+
+On iPhone, combine these with the profile's existing repeating schedules, sorted
+by the next due time, soonest first. Mark one-offs “Once”, show the recipient,
+local time and preview, and offer Cancel instead of a switch. Keep cron toggles
+and cron expressions on repeating rows. Show failed messages separately with
+their reason and a Clear action. Disable cancellation while sending.
+For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
+`{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
+list and show the error. Older apps keep the unchanged repeating schedule list.
