@@ -1267,13 +1267,17 @@ fn a_change_of_model_that_stopped_before_its_row_is_done_when_asked_for_again() 
     let setting = Setting::new("agent-transit-model-again");
     let session = moved_to_codex(&setting, "Model");
     // As a Host leaves it that stops between the record's write of the change and its row.
-    stored(&setting, &session, |record| {
-        let name = json!([record["agent_id"], "model-1"]).to_string();
-        let name = Sha256::digest(name);
-        let name = name.iter().take(12).map(|byte| format!("{byte:02x}"));
-        record["tuned_by"] = json!(format!("agent-transit-{}", name.collect::<String>()));
-        record["effort"] = json!("low");
-    });
+    let stopped = |request: &str, model: &str| {
+        stored(&setting, &session, |record| {
+            let name = json!([record["agent_id"], request]).to_string();
+            let name = Sha256::digest(name);
+            let name = name.iter().take(12).map(|byte| format!("{byte:02x}"));
+            record["tuned_by"] = json!(format!("agent-transit-{}", name.collect::<String>()));
+            record["model"] = json!(model);
+            record["effort"] = json!("low");
+        });
+    };
+    stopped("model-1", "gpt-5.5");
     let ask = json!({"session": session, "backend": "codex", "model": "gpt-5.5",
                      "effort": "low", "request_id": "model-1"});
     for _ in 0..2 {
@@ -1286,4 +1290,18 @@ fn a_change_of_model_that_stopped_before_its_row_is_done_when_asked_for_again() 
         assert_eq!(said.len(), 2, "{said:?}");
         host.kill();
     }
+
+    // Done is done, though the tool cannot be chosen by now, and a model chosen since then
+    // stands: no row names the older one.
+    stopped("model-2", "gpt-5.6-sol");
+    let host = setting.start();
+    std::fs::remove_file(setting.home.join(".codex/auth.json")).unwrap();
+    let ask = json!({"session": session, "backend": "codex", "model": "gpt-5.5",
+                     "effort": "low", "request_id": "model-2"});
+    let done = transit(&host, ask);
+    assert_eq!(done["phase"], "done", "{done}");
+    let now = row(&host, &session);
+    assert_eq!(runs_on(&now), ["codex", "gpt-5.6-sol", "low"]);
+    let said = host_words(&host, &session);
+    assert_eq!(said.len(), 2, "{said:?}");
 }

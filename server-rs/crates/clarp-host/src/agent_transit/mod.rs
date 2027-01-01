@@ -327,6 +327,26 @@ async fn left_its_row(
     Ok((left, now.unwrap_or(member)))
 }
 
+/// The row of a change of model alone whose Host stopped before it was written. Where another
+/// model was chosen since, that one stands, and no row says otherwise.
+async fn row_of_a_tuned(
+    app: &App,
+    member: &crate::fleet::Member,
+    row: &str,
+    backend: &str,
+    asked: &str,
+) {
+    let routing = app.routing_of(member.record.org_id.as_deref());
+    let model = routing.selection(backend, asked).unwrap_or(asked);
+    if member.record.backend != backend || member.record.model != model {
+        return;
+    }
+    let catalogue = app.models.told(app.clock.now_ms()).await;
+    let shown = clarp_transit::model_shown(&catalogue["providers"][backend], model);
+    let said = clarp_transit::same_backend_done_row(&shown);
+    let _ = member.agent.note(row.to_owned(), said).await;
+}
+
 /// Answers a request whose change was made before the Host started again: as done.
 fn already(
     record: &crate::fleet::AgentRecord,
@@ -373,8 +393,12 @@ async fn start_for(
     if let Some(row) = &row {
         let (left, now) = left_its_row(app, member, row).await?;
         member = now;
-        if left {
+        let tuned = member.record.tuned_by.as_ref() == Some(row);
+        if left || tuned {
             let model = optional(asked, "model")?.unwrap_or_default();
+            if !left {
+                row_of_a_tuned(app, &member, row, &backend, &model).await;
+            }
             return Ok(already(&member.record, request, backend, model));
         }
     }
@@ -451,12 +475,6 @@ async fn start_for(
         None if valid.contains(&before.effort.as_str()) => before.effort.clone(),
         None => String::new(),
     };
-    // Its model was set, and the Host stopped before the row was written.
-    if let Some(row) = row.as_ref().filter(|_| before.tuned_by == row) {
-        let said = clarp_transit::same_backend_done_row(&clarp_transit::model_shown(&tool, &model));
-        let _ = member.agent.note(row.clone(), said).await;
-        return Ok(already(&before, request, backend, model));
-    }
     let same_backend = backend == before.backend;
     if same_backend && model == before.model && effort == before.effort {
         return Err(refused(StatusCode::BAD_REQUEST, "same_backend_and_model"));

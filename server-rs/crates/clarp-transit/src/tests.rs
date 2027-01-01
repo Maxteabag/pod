@@ -238,6 +238,14 @@ fn transit_book_tracks_idempotency_mailbox_fence_and_preserves_running_on_evicti
     assert!(book.state_of("t-1").is_some());
     assert!(book.len() <= KEPT + 2);
 
+    // A change done before a restart is told of beside the one that runs, which stays.
+    let before =
+        json!({"transit_id": "t-0", "agent_id": "a-1", "session": "alpha", "phase": "done"});
+    book.begin_done(Some(("a-1".into(), "req-0".into())), before);
+    assert_eq!(book.find_request("a-1", "req-0"), Some("t-0"));
+    assert_eq!(book.running_of("a-1")["transit_id"], "t-1");
+    assert!(book.holds_mailbox("a-1"));
+
     // Reaching terminal phase clears running state.
     let (done_ev, session) = book.reach("t-1", "done", &[]).unwrap();
     assert_eq!(done_ev["phase"], "done");
