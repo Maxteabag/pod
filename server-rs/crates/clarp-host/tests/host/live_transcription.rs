@@ -7,6 +7,7 @@ use super::*;
 /// A stand-in Claude Code that curates one list for a chat and another for the whole Host.
 pub(crate) const CLAUDE: &str = r#"#!/bin/sh
 case "$*" in
+  "auth status") echo '{"loggedIn":true}'; exit 0 ;;
   *"You curate the vocabulary list"*) ;;
   *) exit 0 ;;
 esac

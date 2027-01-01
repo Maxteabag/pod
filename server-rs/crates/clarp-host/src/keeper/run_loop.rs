@@ -570,10 +570,9 @@ async fn keep_goals(
     let shown = |key: &str| config[key].as_str().unwrap_or_default();
     let tool = tool_of_its_own(app, &effective.model, shown("backend"));
     let (model, effort) = (&effective.model, shown("effort"));
-    if let Err(why) = agent_runner::ensure_agent(app, IDENTITY, tool, model, effort).await {
-        eprintln!("clarp-host: the goal keeper has no agent: {why}");
-        return (false, has_open);
-    }
+    let readiness_error = agent_runner::ensure_agent(app, IDENTITY, tool, model, effort)
+        .await
+        .err();
     let begun = app.janitors.with(app, |book, world, now_ms| {
         // The goals were picked from this generation's scope.
         let configured = book.configs.get(janitor)?;
@@ -613,6 +612,27 @@ async fn keep_goals(
         effort: frozen("effort"),
         policy: policy.clone(),
     };
+    if let Some(why) = readiness_error {
+        let recorded = app
+            .janitors
+            .with(app, |book, world, now_ms| {
+                let result = json!({"summary":why, "item_count":0, "target_count":ready.len()});
+                book.complete_run(
+                    &run.run_id,
+                    "failed",
+                    Some(&result),
+                    &why,
+                    Some(("failed", why.as_str())),
+                    world,
+                    now_ms,
+                )
+            })
+            .await;
+        if !matches!(recorded, Ok(Ok(_))) {
+            eprintln!("clarp-host: could not record Goal keeper readiness failure");
+        }
+        return (false, has_open);
+    }
     let updates = ready.iter().map(|plan_id| {
         let full = from_their_start.contains(plan_id);
         update(app, &run, plan_id, (now, full))

@@ -42,7 +42,11 @@ it and the time taken for each routing (`oracleRouterAnswered`).
 On Hosts with `janitor_job_readiness` (contract 363), automatic selection checks
 both the required operation and the local sign-in. OpenCode can use free models
 without an account. A pinned tool is never silently replaced. Check
-`pod-admin doctor` and the job’s run reason if no suitable tool is ready.
+`pod-admin doctor` and the job’s run reason if no suitable tool is ready. `GET /janitors/defaults`
+includes `readiness` with the actual automatic choices or unavailable reasons.
+An explicitly selected tool handles its own authentication. A free OpenCode
+installation without a configured account is used automatically only on a
+computer with no other agent tool installed.
 
 ## Janitors owned by Host modules
 

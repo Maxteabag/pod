@@ -88,22 +88,13 @@ pub(crate) async fn ensure_agent(
             return Ok(member);
         }
         janitor_defaults::remember(app, record, identity.tier).await;
-        super::put_on(app, &member, &resolved)
-            .await
-            .map_err(|why| {
-                format!(
-                    "Could not put {} on {}: {}",
-                    identity.session, resolved.backend, why.0
-                )
-            })?;
-        let updated = find_agent(app, identity).ok_or("Janitor is no longer available")?;
-        if updated.record.backend != resolved.backend {
-            return Err(format!(
-                "Janitor is busy and has not switched to {}",
-                resolved.backend
-            ));
+        if let Err(why) = super::put_on(app, &member, &resolved).await {
+            eprintln!(
+                "clarp-host: the tool change for {} was deferred: {}",
+                identity.session, why.0
+            );
         }
-        return Ok(updated);
+        return Ok(find_agent(app, identity).unwrap_or(member));
     }
 
     let seed = JanitorSeed {
