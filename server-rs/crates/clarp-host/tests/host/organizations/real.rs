@@ -700,8 +700,17 @@ fn a_place_in_a_chat_goes_to_nobody_by_a_name() {
         assert!(read.exit != 0 && !read.said.contains("canary"), "{read:?}");
     };
 
+    // Her app is told what is asked for: all of the chat, where nothing else was said.
+    let is_asked_for = |room: &str, history: &str| {
+        let there = both.alices.gets(&format!("/v1/rooms/{room}/agents"));
+        let asked = &there["agents"][0];
+        let asked = (&asked["state"], &asked["history"]);
+        assert_eq!(asked, (&json!("requested"), &json!(history)), "{there}");
+    };
+
     // The first one asks to come in, and the second has its name before anybody has answered.
     let room = text(&asks(first, &["open"]).done()["room_id"]);
+    is_asked_for(&room, "all");
     both.bobs.says(&room, "canary-before");
     for (agent, name) in [(first, "agent-first"), (second, first)] {
         let named = json!({ "session": agent, "name": name });
@@ -727,7 +736,9 @@ fn a_place_in_a_chat_goes_to_nobody_by_a_name() {
         both.alices.gets(&seats)["agents"] == json!([])
     });
     reads_nothing(second, &room);
-    assert_eq!(asks(second, &["open"]).done()["asked"], true);
+    let asked = asks(second, &["open", "--history", "new"]).done();
+    assert_eq!(asked["asked"], true, "{asked}");
+    is_asked_for(&room, "new");
     both.says_yes(&room, first, "new");
     wait_for("its seat", || both.sits_there(second));
     let read = reads(second, &room).done();
