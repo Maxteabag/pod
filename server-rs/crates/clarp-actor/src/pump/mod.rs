@@ -85,7 +85,13 @@ impl Actor {
                 return Ok(Stepped::Done);
             };
 
-            let accounts = self.profile.accounts;
+            let accounts = if self.profile.accounts == recovery::Accounts::None
+                && self.pool.as_ref().is_some_and(|pool| pool.selects())
+            {
+                recovery::Accounts::Select
+            } else {
+                self.profile.accounts
+            };
             let already_refused = self.recorder.agent().refused_live_binding();
             let mut batch = self.recorder.batch();
             let mut signals = Vec::new();

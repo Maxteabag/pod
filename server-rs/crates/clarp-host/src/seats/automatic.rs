@@ -34,7 +34,7 @@ async fn owner(app: &App) -> Option<(String, u64, Value)> {
 /// Status reports both a configured account selector and a scheduled switcher.
 /// Only a Janitor owner runs the scheduled switcher below.
 pub(super) async fn enabled(app: &App) -> bool {
-    if app.config.accounts != Accounts::Select || !app.seats.told() {
+    if bundled::reason(app).is_some() {
         return false;
     }
     app.pools.iter().any(|pool| pool.has_selector()) || owner(app).await.is_some()
@@ -125,11 +125,14 @@ async fn wait_relevant_event(
 }
 
 pub fn start(app: &App) {
-    if app.config.accounts != Accounts::Select || !app.seats.told() {
+    if app.config.accounts == Accounts::Follow
+        || app.config.seats_read_only
+        || app.config.seats_tool.is_empty()
+    {
         return;
     }
-    // The account mode and configured tool are fixed for this Host process.
-    // Only an admitted worker looks up Janitor owners on subsequent ticks.
+    // The owner can now enable switching while this Host runs. A dormant
+    // worker waits for that event without reading a provider.
     let app = app.clone();
     tokio::spawn(async move {
         let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
@@ -139,9 +142,16 @@ pub fn start(app: &App) {
             () = app.seats.wake.notified() => {}
         }
         loop {
+            if !app.seats.selected() || (app.seats.bundled && bundled::reason(&app).is_some()) {
+                app.seats.wake.notified().await;
+                continue;
+            }
             if let Some((id, generation, options)) = owner(&app).await {
                 for provider in ["claude", "codex"] {
-                    tick(&app, &id, generation, &options, provider).await;
+                    if app.seats.supports(provider) && (!app.seats.bundled || app.seats.available())
+                    {
+                        tick(&app, &id, generation, &options, provider).await;
+                    }
                 }
             }
             while matches!(
@@ -301,6 +311,13 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         .seats
         .command(args, if claude { 60 } else { 150 }, None, false)
         .await;
+    if read.is_err()
+        || app.seats.bundled && read.as_ref().is_ok_and(|body| !body["accounts"].is_array())
+    {
+        app.seats.failed.store(true, Ordering::Release);
+    } else if !app.seats.bundled {
+        app.seats.failed.store(false, Ordering::Release);
+    }
     if !current(app, &run).await {
         return;
     }
