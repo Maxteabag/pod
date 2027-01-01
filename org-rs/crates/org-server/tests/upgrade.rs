@@ -199,6 +199,24 @@ async fn any_other_direct_room_from_before_can_be_read_by_those_in_it_and_no_mor
     }
 }
 
+/// A room from before that is not between two people is in no list, and so nobody in it would be
+/// told who reads along.
+#[tokio::test]
+async fn all_agents_of_a_member_read_only_what_is_between_two_people() {
+    let disk = before();
+    let org = with_apps(&disk);
+    let alice = signed_in(&org, "alice");
+    let host = org.host(&alice).await;
+    let all = json!({"agents_read_chats":"all"});
+    let all = org.ask("PATCH", "/v1/me/settings", &alice).json(all);
+    all.await.is(200);
+    for (name, status) in [("Pair in a group", 200), ("Three of them", 403)] {
+        let path = format!("/v1/rooms/{}/history", room(&org, name));
+        assert_eq!(org.read(&path, &alice).await.status, 200, "{name}");
+        assert_eq!(org.read(&path, &host).await.status, status, "{name}");
+    }
+}
+
 #[tokio::test]
 async fn what_was_made_in_a_direct_room_before_is_closed_to_everybody_else() {
     let disk = before();

@@ -169,7 +169,11 @@ fn direct(
                 Ok((row.get(0)?, row.get(1)?))
             })?;
         let seat = seq.zip(ms).map(|(seq, ms)| Since { seq, ms });
-        let open = settings::host_reads_from(conn, who)?;
+        // A room from before there were pairs is in no list that says to the others who reads it.
+        let open = match peer(conn, room_id, &who.user_id)? {
+            Some(_) => settings::host_reads_from(conn, who)?,
+            None => None,
+        };
         let open = open.map(|ms| Since { seq: 0, ms });
         // Whichever shows more of it.
         let since = seat.into_iter().chain(open);
