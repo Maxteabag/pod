@@ -345,7 +345,6 @@ fn follow(app: &Rc<App>, window: &AppWindow) {
         let mine = call.call().zip(person.as_ref()).map_or(call.outgoing, |(kept, person)| kept.caller == *person.organization.me());
         asked_for_call(agent, &name, mine)
     });
-    drop(person);
     let (status, warns) = call_status(&Shown {
         stage: &stage,
         name: &name,

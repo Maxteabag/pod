@@ -11,7 +11,7 @@ use crate::{ComputersBridge, OrgBridge};
 const CONTACTS: &str = "Leave out email addresses and phone numbers";
 const AGENTS: &str = "Let all my agents read what is shared with everyone";
 const FROM_NOW: &str = "From what you share here from now on. What you shared before stays as it is.";
-const GROUPS: &str = "And what is shared with your groups.";
+const GROUPS: &str = "They then read what teammates wrote there, and what is shared with your groups. Chats, rooms and calls still need an agent to be let in.";
 const DECIDED: &str = "org-alpha decides this for everyone.";
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {

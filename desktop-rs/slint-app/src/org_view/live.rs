@@ -42,7 +42,7 @@ struct Line {
 /// What a signal leaves to be done.
 enum Told {
     /// It is about what is on screen.
-    Page(OrgEventSignal),
+    Page(Box<OrgEventSignal>),
     /// There is something new elsewhere.
     Elsewhere,
 }
@@ -88,7 +88,7 @@ impl Line {
                 self.refused = true;
                 None
             }
-            signal if on_screen => Some(Told::Page(signal)),
+            signal if on_screen => Some(Told::Page(Box::new(signal))),
             OrgEventSignal::Event(event) => {
                 let what = match event {
                     OrgEvent::Artifact(change) => format!("artifact:{}", change.artifact_id),
@@ -186,15 +186,18 @@ fn heard(key: &OrgKey, run: u64, signal: OrgEventSignal) {
     let on_screen = OPEN.get() && STATE.with_borrow(|st| st.orgs.active.key() == *key);
     let told = LINES.with_borrow_mut(|lines| lines.get_mut(key)?.take(run, on_screen, signal));
     match told {
-        Some(Told::Page(OrgEventSignal::Connected(true))) => artifacts::catch_up(),
-        Some(Told::Page(OrgEventSignal::Event(OrgEvent::Artifact(change)))) => artifacts::follow(&window, &change),
-        Some(Told::Page(OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)))) => {
-            artifacts::access_changed(&window, &change.artifact_id, change.role.is_some());
-        }
-        Some(Told::Page(OrgEventSignal::Event(OrgEvent::ArtifactGone(id)))) => artifacts::access_changed(&window, &id, false),
-        Some(Told::Page(OrgEventSignal::Event(OrgEvent::Room(notice)))) => rooms::follow(&window, &notice),
+        Some(Told::Page(signal)) => match *signal {
+            OrgEventSignal::Connected(true) => artifacts::catch_up(),
+            OrgEventSignal::Event(OrgEvent::Artifact(change)) => artifacts::follow(&window, &change),
+            OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)) => {
+                artifacts::access_changed(&window, &change.artifact_id, change.role.is_some());
+            }
+            OrgEventSignal::Event(OrgEvent::ArtifactGone(id)) => artifacts::access_changed(&window, &id, false),
+            OrgEventSignal::Event(OrgEvent::Room(notice)) => rooms::follow(&window, &notice),
+            _ => {}
+        },
         Some(Told::Elsewhere) => switcher::sync(&window),
-        _ => {}
+        None => {}
     }
 }
 

@@ -28,7 +28,7 @@ struct Last {
 }
 
 pub(super) fn bind(bridge: &ArtifactPanelBridge<'_>) {
-    bridge.bind_delete_transcript(|| crate::with_window(|app, window| delete(app, window)));
+    bridge.bind_delete_transcript(|| crate::with_window(delete));
 }
 
 /// Something else can be on the panel now, and a question is only about what

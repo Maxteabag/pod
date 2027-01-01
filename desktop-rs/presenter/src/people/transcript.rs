@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat};
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, SeatHistory, SeatLeft};
+use clarp_core::org_client::{AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, SeatHistory};
 use clarp_core::people::{Talk, agents_name};
 use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;

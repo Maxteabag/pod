@@ -254,9 +254,12 @@ pub(crate) fn covered() {
     PANEL.with_borrow_mut(|panel| panel.returning = true);
 }
 
+/// A picture that is being read.
+type Reading = std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send>>;
+
 /// The bytes of a picture: of a file on this computer, or of one that an
 /// organization keeps.
-fn bytes_of(url: &str) -> Option<std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + Send>>> {
+fn bytes_of(url: &str) -> Option<Reading> {
     if let Some(path) = crate::profile_view::file_path(url) {
         return Some(Box::pin(async move { tokio::fs::read(&path).await.map_err(|error| error.to_string()) }));
     }

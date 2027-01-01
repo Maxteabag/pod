@@ -45,7 +45,7 @@ fn opened(out: &str) -> Vec<Stage> {
         when("Escape goes back to Settings", move |_, window| window.get_overlay().is_empty() && settings(window), |_, _| {
             press(Key::DownArrow);
         }),
-        when("and the keyboard is there", |_, window| window.get_setting_rows().iter().any(|row| row.id == "account"), |app, window| crate::account_view::open(app, window)),
+        when("and the keyboard is there", |_, window| window.get_setting_rows().iter().any(|row| row.id == "account"), crate::account_view::open),
         when("both organizations are listed", |_, window| ["org-alpha", "org-beta"].iter().all(|name| organization(window, name).is_some_and(|row| row.state == "Connected")), move |_, window| {
             let bridge = window.global::<AccountBridge>();
             check(bridge.get_name() == "alice" && bridge.get_email() == "alice@example.test", &format!("who one is there: {:?} {:?}", bridge.get_name(), bridge.get_email()));
@@ -237,15 +237,16 @@ fn left(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let beta = |window: &AppWindow| organization(window, "org-beta").map(|row| row.id.to_string()).unwrap_or_default();
     vec![
-        when("org-beta is to be left", move |_, window| !beta(window).is_empty(), move |_, window| {
+        when("Tab goes down to org-beta", tab_to(move |window, row| is_on(&format!("account-org-leave:{}", beta(window)), row)), |_, _| {
             org_does("beta", "offline", json!({}));
-            check(click(&format!("account-org-leave:{}", beta(window))), "Leave takes the click");
+            press(Key::Return);
         }),
-        when("it is asked first", |_, _| drawn("account-leaving").is_some(), move |_, window| {
+        when("it is asked first", |_, window| drawn("account-leaving").is_some() && at("account-leave-no")(window, focused(window)), move |_, window| {
             shot(&out, "people-account-leave");
             check(window.get_chats().iter().filter(|row| row.name == "bob").count() == 2, "nothing has happened yet");
-            click("account-leave-yes");
+            press_with(&[Key::Shift], Key::Backtab);
         }),
+        when("it is to be left", |_, window| at("account-leave-yes")(window, focused(window)), |_, _| press(Key::Return)),
         when("nothing of it is left", |_, window| organization(window, "org-beta").is_none() && window.get_chats().iter().filter(|row| row.name == "bob").count() == 1, |_, _| {}),
         when("nor a copy of what was said there", |_, window| !is_open(window) && copies_are_gone(1), |_, _| {}),
         when("it was told, and did not hear it", |_, _| asked("beta").iter().any(|entry| entry["method"] == "DELETE" && entry["path"] == GOODBYE && entry["away"] == true), |_, _| {

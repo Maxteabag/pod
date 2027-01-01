@@ -175,7 +175,7 @@ fn device_name(typed: &str) -> &str {
 }
 
 enum Joining {
-    Done(OrgHealth, OrgAuthSession),
+    Done(OrgHealth, Box<OrgAuthSession>),
     /// Calls there become text. Whoever joins agrees to it, so they read
     /// first what that means. The code was not sent yet.
     Agree,
@@ -199,7 +199,7 @@ async fn join(client: &OrgHttpClient, invite: &OrgJoinLink, device: &str, agreed
         return Ok(Joining::Agree);
     }
     match client.join_invite(&invite.code, device_name(device), None, agreed).await {
-        Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => Ok(Joining::Done(found, session)),
+        Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => Ok(Joining::Done(found, Box::new(session))),
         // i18n: Invite redemption, no confirmed membership and no automatic repeat
         _ => Err(clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your organization for a new link.")),
     }

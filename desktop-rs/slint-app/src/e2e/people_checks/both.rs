@@ -62,7 +62,7 @@ fn opened(side: Side) -> Vec<Stage> {
         }, move |_, window| {
             let last = saying(window, &line(HISTORY - 1)).unwrap_or_default();
             same("a message", parts(&format!("row:{}", last.id)));
-            same("the day above it", json!(rows(window).iter().map(|row| row.day.to_string()).filter(|day| !day.is_empty()).next_back()));
+            same("the day above it", json!(rows(window).iter().map(|row| row.day.to_string()).rfind(|day| !day.is_empty())));
             same("the time of a message", json!(last.stamp.as_str()));
             check(report().composer_focused, "the composer has the keyboard");
             let view = view();

@@ -210,7 +210,7 @@ fn finish(key: Key, ticket: uuid::Uuid, image: Option<Image>) {
             }
         }
     };
-    app.pane_state.borrow().iter().flat_map(|pane| pane.card_models()).for_each(|model| show(model));
+    app.pane_state.borrow().iter().flat_map(|pane| pane.card_models()).for_each(&show);
     crate::org_view::cards::models().iter().for_each(|model| show(model));
 }
 

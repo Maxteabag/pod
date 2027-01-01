@@ -90,9 +90,10 @@ pub(crate) fn smaller(picture: &Picture, most: usize) -> Picture {
 mod tests {
     use super::*;
 
-    /// Four fields of one colour each.
+    /// Four fields of one colour each. They meet between two pairs of points,
+    /// because the library keeps one colour for both of a pair.
     fn flag(width: u32, height: u32) -> Picture {
-        let of = |column: u32, row: u32| match (column * 2 / width, row * 2 / height) {
+        let of = |column: u32, row: u32| match (column / 2 * 4 / width, row / 2 * 4 / height) {
             (0, 0) => [220, 30, 30],
             (1, 0) => [30, 200, 40],
             (0, 1) => [40, 50, 210],
@@ -116,7 +117,7 @@ mod tests {
 
     #[test]
     fn colours_come_through_as_they_were() {
-        for (width, height, spare) in [(64, 48, 0), (64, 48, 16), (62, 34, 3)] {
+        for (width, height, spare) in [(64, 48, 0), (64, 48, 16), (62, 34, 3), (63, 35, 0)] {
             let picture = flag(width, height);
             assert!(near(&there_and_back(&picture, 4_000, spare), &picture), "{width} x {height}, {spare}");
         }

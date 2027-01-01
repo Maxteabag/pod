@@ -153,7 +153,10 @@ pub(crate) fn wake(app: &App) {
     }
     let now = now_ms();
     let chats: Vec<_> = app.people.borrow().chats().into_iter().map(|row| row.chat).collect();
-    let over = chats.iter().fold(false, |over, chat| kept.wake(chat, last_seq(app, chat), now) || over);
+    let mut over = false;
+    for chat in &chats {
+        over |= kept.wake(chat, last_seq(app, chat), now);
+    }
     if over {
         save(app, &kept);
     }

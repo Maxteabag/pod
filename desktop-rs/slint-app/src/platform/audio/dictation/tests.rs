@@ -437,10 +437,11 @@ fn without_a_computer_a_teammate_gets_the_recording_itself() {
 /// teammate is somewhere else, and can hear what nobody wrote down.
 #[test]
 fn nothing_said_to_a_teammate_is_lost_with_the_computer_that_writes_it_down() {
+    type Way<'a> = &'a dyn Fn(&mut Dictations, &mut Vec<Notice>);
     let other = |d: &mut Dictations, notices: &mut Vec<Notice>| d.observe(|_| Some(own("B")), &[Change::ServerInfo], notices);
     let none = |d: &mut Dictations, notices: &mut Vec<Notice>| d.observe(|_| None, &[Change::ServerInfo], notices);
     let cleared = |d: &mut Dictations, notices: &mut Vec<Notice>| assert!(!d.clear(notices), "nothing is dropped");
-    let ways: [&dyn Fn(&mut Dictations, &mut Vec<Notice>); 3] = [&other, &none, &cleared];
+    let ways: [Way<'_>; 3] = [&other, &none, &cleared];
     for leave in ways {
         let mut d = Dictations::default();
         for tag in ["ready", "posted", "stopped", "speaking"] {
