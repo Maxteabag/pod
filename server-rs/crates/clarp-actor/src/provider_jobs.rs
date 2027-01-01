@@ -208,29 +208,37 @@ impl Actor {
         next.final_read = visit.final_read;
 
         let mut records = Vec::new();
-        for action in &visit.actions {
-            let id = rules::job_id(&self.profile.agent_id, &visit.native, &action.tool);
-            if let Some(record) = self.jobs.provider_observation(
-                &id,
-                &records,
-                Observation::Evidence {
-                    native: &visit.native,
-                    bound_at: next.bound_at,
-                    action,
-                },
-                now,
-                &revision,
-            ) {
-                if matches!(action.event, Event::Launch { .. })
-                    && let Some(attempt) = visit.owner
-                {
-                    next.links.entry(id.clone()).or_insert(TurnLink {
-                        attempt,
-                        exited_at: None,
-                    });
+        for seen in &visit.actions {
+            let id = rules::job_id(&self.profile.agent_id, &visit.native, &seen.tool);
+            let waited = next.take_early(seen);
+            for action in std::iter::once(seen).chain(&waited) {
+                if let Some(record) = self.jobs.provider_observation(
+                    &id,
+                    &records,
+                    Observation::Evidence {
+                        native: &visit.native,
+                        bound_at: next.bound_at,
+                        action,
+                    },
+                    now,
+                    &revision,
+                ) {
+                    if matches!(action.event, Event::Launch { .. })
+                        && let Some(attempt) = visit.owner
+                    {
+                        next.links.entry(id.clone()).or_insert(TurnLink {
+                            attempt,
+                            exited_at: None,
+                        });
+                    }
+                    records.push(record);
                 }
-                records.push(record);
             }
+            let job = records.iter().rev().map(|r| &r.job).find(|j| j.id == id);
+            next.keep_early(seen, job.or_else(|| self.jobs.get(&id)), now);
+        }
+        if visit.eof {
+            next.forget_early(now);
         }
         // Real receipts in this visit win before an inferred exit. An
         // unresolved final boundary persists across bounded reads and reopen.
