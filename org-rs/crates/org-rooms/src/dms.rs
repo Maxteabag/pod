@@ -77,8 +77,9 @@ pub(crate) fn open(
 #[derive(Debug, Deserialize)]
 struct OpenRequest {
     user_id: String,
-    /// The agent that asks, where it is a Host that does.
+    /// The agent that asks, where it is a Host that does, and what it wants to read.
     agent_name: Option<String>,
+    history: Option<String>,
 }
 
 async fn open_route(
@@ -116,7 +117,8 @@ fn open_for_agent(
     })?;
     seats::own_host(conn, who)?;
     let (room_id, _) = open(conn, org_id, who, &req.user_id)?;
-    let seat = seats::request(conn, org_id, who, &room_id, agent)?;
+    let wants = req.history.as_deref();
+    let seat = seats::request(conn, org_id, who, &room_id, agent, wants)?;
     let asked = seat.is_requested();
     let status = if asked {
         StatusCode::ACCEPTED

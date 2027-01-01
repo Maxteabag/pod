@@ -219,45 +219,86 @@ async fn list(
     Ok(Json(json!({ "agents": agents })))
 }
 
-/// From when on an agent reads the room. With `all` it reads what the device reads that lets it
-/// in, which on one that began anew is less than everything.
+/// How much of a room an agent is to read: all of it, unless somebody says that less will do.
+#[derive(Clone, Copy)]
+enum History {
+    All,
+    New,
+}
+
+impl History {
+    fn parse(history: &str) -> Result<Self, ApiError> {
+        match history {
+            "all" => Ok(Self::All),
+            "new" => Ok(Self::New),
+            _ => Err(ApiError::bad_request(
+                "invalid_history",
+                "history is 'new' or 'all'",
+            )),
+        }
+    }
+
+    fn named(history: Option<&str>) -> Result<Option<Self>, ApiError> {
+        history.map(Self::parse).transpose()
+    }
+
+    /// What whoever lets the agent in says. Without a word about it the agent gets what it asked
+    /// for, if it did.
+    fn chosen(says: Option<Self>, asked: Option<&Seat>) -> Result<Self, ApiError> {
+        match (says, asked) {
+            (Some(history), _) => Ok(history),
+            (None, Some(seat)) => Self::parse(&seat.history),
+            (None, None) => Ok(Self::All),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::New => "new",
+        }
+    }
+}
+
+/// From when on an agent reads the room.
 struct Start {
-    history: &'static str,
+    history: History,
     seq: i64,
     ms: i64,
 }
 
 impl Start {
-    fn chosen(
+    /// From now on.
+    fn now(conn: &Connection, room_id: &str, history: History) -> Result<Self, ApiError> {
+        Ok(Self {
+            history,
+            seq: last_seq(conn, room_id)?,
+            ms: now_ms(),
+        })
+    }
+
+    /// All of it is what the device reads that lets the agent in, which on one that began anew is
+    /// less than everything.
+    fn of(
         conn: &Connection,
         room_id: &str,
         room: &RoomAccess,
-        history: Option<&str>,
+        history: History,
     ) -> Result<Self, ApiError> {
-        match history {
-            None | Some("new") => Ok(Self {
-                history: "new",
-                seq: last_seq(conn, room_id)?,
-                ms: now_ms(),
-            }),
-            Some("all") => {
-                let older = conn
-                    .prepare_cached(
-                        "SELECT coalesce(max(seq), 0) FROM room_messages
-                         WHERE room_id = ?1 AND ts_ms < ?2",
-                    )?
-                    .query_row(params![room_id, room.since.ms], |row| row.get(0))?;
-                Ok(Self {
-                    history: "all",
-                    seq: older,
-                    ms: room.since.ms,
-                })
-            }
-            Some(_) => Err(ApiError::bad_request(
-                "invalid_history",
-                "history is 'new' or 'all'",
-            )),
+        if matches!(history, History::New) {
+            return Self::now(conn, room_id, history);
         }
+        let older = conn
+            .prepare_cached(
+                "SELECT coalesce(max(seq), 0) FROM room_messages
+                 WHERE room_id = ?1 AND ts_ms < ?2",
+            )?
+            .query_row(params![room_id, room.since.ms], |row| row.get(0))?;
+        Ok(Self {
+            history,
+            seq: older,
+            ms: room.since.ms,
+        })
     }
 }
 
@@ -266,7 +307,7 @@ fn activate(conn: &Connection, seat_id: &str, start: &Start) -> Result<(), ApiEr
     conn.execute(
         "UPDATE room_agents SET state = 'active', history = ?2, from_seq = ?3, from_ms = ?4
          WHERE id = ?1",
-        params![seat_id, start.history, start.seq, start.ms],
+        params![seat_id, start.history.as_str(), start.seq, start.ms],
     )?;
     Ok(())
 }
@@ -291,7 +332,7 @@ fn insert(
             owner,
             host_id,
             agent,
-            start.history,
+            start.history.as_str(),
             start.seq,
             start.ms,
             state,
@@ -317,12 +358,15 @@ async fn invite(
     let (status, seat) = session.write(&state.db, |conn, who| {
         let (who, room) = person_in(conn, who, &room_id)?;
         let agent = agent_name(&req.agent_name)?;
-        let start = Start::chosen(conn, &room_id, &room, req.history.as_deref())?;
+        let says = History::named(req.history.as_deref())?;
         rooms::require_open(conn, &room_id, &who.user_id)?;
         if !is_own_host(conn, &who.user_id, &req.host_id)? {
             return Err(host_not_found());
         }
-        let id = match Seat::current(conn, &room_id, &req.host_id, &agent)? {
+        let current = Seat::current(conn, &room_id, &req.host_id, &agent)?;
+        let history = History::chosen(says, current.as_ref())?;
+        let start = Start::of(conn, &room_id, &room, history)?;
+        let id = match current {
             Some(seat) if seat.is_active() => return Ok((StatusCode::OK, seat)),
             // It had asked already. This is the answer.
             Some(seat) => {
@@ -348,34 +392,41 @@ async fn invite(
     Ok((status, Json(seat.described())))
 }
 
-/// Asks the owner of the Host to let its agent in. Asking again changes nothing.
+/// Asks the owner of the Host to let its agent in. Asking again changes nothing, unless the agent
+/// wants to read something else now and has no answer yet.
 pub(crate) fn request(
     conn: &Connection,
     org_id: &str,
     who: &Principal,
     room_id: &str,
     agent: &str,
+    history: Option<&str>,
 ) -> Result<Seat, ApiError> {
     let host = own_host(conn, who)?;
     let agent = agent_name(agent)?;
-    if let Some(seat) = Seat::current(conn, room_id, &host, &agent)? {
-        return Ok(seat);
-    }
-    // Where it would begin is settled when it is let in.
-    let start = Start {
-        history: "new",
-        seq: last_seq(conn, room_id)?,
-        ms: now_ms(),
+    let wants = History::named(history)?;
+    let id = match Seat::current(conn, room_id, &host, &agent)? {
+        Some(seat) => match wants {
+            Some(wants) if seat.is_requested() && wants.as_str() != seat.history => {
+                conn.execute(
+                    "UPDATE room_agents SET history = ?2 WHERE id = ?1",
+                    [&seat.id, wants.as_str()],
+                )?;
+                seat.id
+            }
+            _ => return Ok(seat),
+        },
+        // Where it begins is settled when it is let in.
+        None => insert(
+            conn,
+            room_id,
+            &who.user_id,
+            &host,
+            &agent,
+            "requested",
+            &Start::now(conn, room_id, wants.unwrap_or(History::All))?,
+        )?,
     };
-    let id = insert(
-        conn,
-        room_id,
-        &who.user_id,
-        &host,
-        &agent,
-        "requested",
-        &start,
-    )?;
     let seat = Seat::load(conn, room_id, &id)?.ok_or_else(not_found)?;
     seat.log(conn, who, "room.agent_request")?;
     record_dm_updated(conn, org_id, room_id, "agents", Some(&who.user_id))?;
@@ -385,6 +436,8 @@ pub(crate) fn request(
 #[derive(Debug, Deserialize)]
 struct SeatRequest {
     agent_name: String,
+    /// What it wants to read.
+    history: Option<String>,
 }
 
 async fn request_route(
@@ -409,7 +462,8 @@ async fn request_route(
             room_access(conn, &who, &room_id)?;
         }
         rooms::require_open(conn, &room_id, &who.user_id)?;
-        request(conn, &state.org_id, &who, &room_id, &req.agent_name)
+        let wants = req.history.as_deref();
+        request(conn, &state.org_id, &who, &room_id, &req.agent_name, wants)
     })?;
     state.org_events.send_replace(());
     let status = if seat.is_requested() {
@@ -454,7 +508,9 @@ async fn answer(
             ));
         }
         if yes {
-            let start = Start::chosen(conn, &room_id, &room, req.history.as_deref())?;
+            let says = History::named(req.history.as_deref())?;
+            let history = History::chosen(says, Some(&seat))?;
+            let start = Start::of(conn, &room_id, &room, history)?;
             rooms::require_open(conn, &room_id, &who.user_id)?;
             if !is_own_host(conn, &who.user_id, &seat.host_id)? {
                 return Err(host_not_found());

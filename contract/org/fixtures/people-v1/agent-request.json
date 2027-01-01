@@ -4,7 +4,8 @@
     "method": "POST",
     "path": "/v1/rooms/room_alice_bob/agents/request",
     "body": {
-      "agent_name": "agent-alice"
+      "agent_name": "agent-alice",
+      "history": "new"
     }
   },
   "response": {

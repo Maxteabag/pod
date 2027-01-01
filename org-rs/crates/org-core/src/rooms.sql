@@ -8,14 +8,15 @@ CREATE TABLE IF NOT EXISTS dm_pairs (
 );
 CREATE INDEX IF NOT EXISTS dm_pairs_by_second ON dm_pairs(user_b);
 
--- An agent that one of the two let into their direct message. Its Host reads what came since.
+-- An agent that one of the two let into their direct message, or that asks to be. Its Host reads
+-- the whole of it, or what came since.
 CREATE TABLE IF NOT EXISTS room_agents (
     id TEXT PRIMARY KEY,
     room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     host_id TEXT NOT NULL,
     agent_name TEXT NOT NULL,
-    history TEXT NOT NULL DEFAULT 'new' CHECK (history IN ('new', 'all')),
+    history TEXT NOT NULL DEFAULT 'all' CHECK (history IN ('new', 'all')),
     from_seq INTEGER NOT NULL,
     from_ms INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('requested', 'active', 'declined', 'removed')),

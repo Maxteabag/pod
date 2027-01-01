@@ -1,8 +1,9 @@
 use super::*;
 
-/// The Host of alice asks for this agent.
-async fn ask(two: &Two, host: &Person, agent: &str) -> Reply {
-    let agent = json!({ "agent_name": agent });
+/// The Host of alice asks for its agent, and may say what that one wants to read.
+async fn ask(two: &Two, host: &Person, wish: Value) -> Reply {
+    let mut agent = json!({"agent_name":"agent-alice"});
+    merge(&mut agent, wish);
     two.org
         .post(&two.path("/agents/request"), host, agent)
         .await
@@ -36,13 +37,13 @@ async fn an_agent_asks_and_its_owner_answers_in_an_app() {
     two.say(bob, "before").await;
     let mut hers = org.listen(EVENTS, alice, "").await;
     let mut his = org.listen(EVENTS, bob, "").await;
-    let asked = ask(&two, &host, "agent-alice").await.is(201);
+    let asked = ask(&two, &host, json!({})).await.is(201);
     assert_eq!(
         (&asked["state"], &asked["owner_display_name"]),
         (&json!("requested"), &json!("alice"))
     );
     // Asking once more is the same question.
-    let again = ask(&two, &host, "agent-alice").await.is(201);
+    let again = ask(&two, &host, json!({})).await.is(201);
     assert_eq!(again, asked);
     assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
     let history = org.read(&two.path("/history"), &host).await;
@@ -53,7 +54,7 @@ async fn an_agent_asks_and_its_owner_answers_in_an_app() {
         [json!(["agent-alice", "requested"])]
     );
     assert_eq!(agents(&two, bob).await, Vec::<Value>::new());
-    let yes = json!({"answer":"yes"});
+    let yes = json!({"answer":"yes","history":"new"});
     answer(&two, bob, &asked, yes.clone())
         .await
         .refused(404, "seat_not_found");
@@ -83,7 +84,7 @@ async fn an_agent_asks_and_its_owner_answers_in_an_app() {
     assert_eq!(his.next("dm_updated").await.data["change"], "agents");
     assert_eq!(agents(&two, bob).await, [json!(["agent-alice", "active"])]);
     // Once it sits there, there is nothing to ask for.
-    assert_eq!(ask(&two, &host, "agent-alice").await.is(200), sits);
+    assert_eq!(ask(&two, &host, json!({})).await.is(200), sits);
 
     let new = two.say(bob, "after").await;
     assert_eq!(two.history(&host, "").await, ["after"]);
@@ -99,7 +100,7 @@ async fn a_no_is_told_to_nobody_else_and_the_agent_may_ask_again() {
     } = &two;
     let host = org.host(alice).await;
     let mut his = org.listen(EVENTS, bob, "").await;
-    let asked = ask(&two, &host, "agent-alice").await.is(201);
+    let asked = ask(&two, &host, json!({})).await.is(201);
     let declined = answer(&two, alice, &asked, json!({"answer":"no"}))
         .await
         .is(200);
@@ -107,7 +108,7 @@ async fn a_no_is_told_to_nobody_else_and_the_agent_may_ask_again() {
     assert_eq!(agents(&two, alice).await, Vec::<Value>::new());
     let said = two.say(alice, "hello").await;
     assert_eq!(his.next("room_notice").await.data["seq"], said["seq"]);
-    let again = ask(&two, &host, "agent-alice").await.is(201);
+    let again = ask(&two, &host, json!({})).await.is(201);
     assert_ne!(again["seat_id"], asked["seat_id"]);
     // alice lets it in without looking for the question first. That is an answer to it.
     let sits = two.seat(alice, &host, "agent-alice", "new").await;
@@ -116,6 +117,85 @@ async fn a_no_is_told_to_nobody_else_and_the_agent_may_ask_again() {
     let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"all"});
     let same = org.post(&path, alice, seat).await.is(200);
     assert_eq!(same["history"], "new", "inviting it again opens no more");
+}
+
+#[tokio::test]
+async fn an_agent_reads_the_whole_chat_unless_less_is_asked_for_or_allowed() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "old").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let named = |history: Option<&str>| match history {
+        Some(history) => json!({ "history": history }),
+        None => json!({}),
+    };
+    // What the agent asks for, what alice says to that, and what it is then. She may answer the
+    // question, or let the agent in without looking for one.
+    for (asks, says, then) in [
+        (None, None, "all"),
+        (Some("new"), None, "new"),
+        (None, Some("new"), "new"),
+        (Some("new"), Some("all"), "all"),
+    ] {
+        for invites in [false, true] {
+            let host = org.host(alice).await;
+            let asked = ask(&two, &host, named(asks)).await.is(201);
+            // So that her app can have it chosen already.
+            assert_eq!(asked["history"], asks.unwrap_or("all"));
+            let mut yes = named(says);
+            let sits = if invites {
+                merge(
+                    &mut yes,
+                    json!({"host_id":host.device,"agent_name":"agent-alice"}),
+                );
+                org.post(&two.path("/agents"), alice, yes).await.is(201)
+            } else {
+                merge(&mut yes, json!({"answer":"yes"}));
+                answer(&two, alice, &asked, yes).await.is(200)
+            };
+            let case = format!("asks {asks:?}, says {says:?}, invites {invites}");
+            assert_eq!(sits["seat_id"], asked["seat_id"], "{case}");
+            assert_eq!(sits["history"], then, "{case}");
+            let reads: &[&str] = if then == "all" { &["old"] } else { &[] };
+            assert_eq!(two.history(&host, "").await, reads, "{case}");
+        }
+    }
+    // One that nobody asked for.
+    let host = org.host(alice).await;
+    let seat = json!({"host_id":host.device,"agent_name":"agent-alice"});
+    let sits = org.post(&two.path("/agents"), alice, seat).await.is(201);
+    assert_eq!(sits["history"], "all");
+    assert_eq!(two.history(&host, "").await, ["old"]);
+}
+
+#[tokio::test]
+async fn an_agent_may_think_again_about_what_it_wants_to_read_until_it_is_answered() {
+    let two = Two::new().await;
+    let Two { org, alice, .. } = &two;
+    let host = org.host(alice).await;
+    let mut hers = org.listen(EVENTS, alice, "").await;
+    let asked = ask(&two, &host, json!({})).await.is(201);
+    assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
+    let less = ask(&two, &host, json!({"history":"new"})).await.is(201);
+    assert_eq!(
+        (&less["seat_id"], &less["history"]),
+        (&asked["seat_id"], &json!("new"))
+    );
+    // Her app shows the question with it, so it hears of that too.
+    assert_eq!(hers.next("dm_updated").await.data["change"], "agents");
+    // To ask again without a word about it takes nothing back.
+    assert_eq!(ask(&two, &host, json!({})).await.is(201), less);
+    let sits = answer(&two, alice, &less, json!({"answer":"yes"})).await;
+    let sits = sits.is(200);
+    assert_eq!(sits["history"], "new");
+    // Once it sits there, that is for alice to say and no longer for the agent.
+    let more = json!({"history":"all"});
+    assert_eq!(ask(&two, &host, more).await.is(200), sits);
+    ask(&two, &host, json!({"history":"some"}))
+        .await
+        .refused(400, "invalid_history");
 }
 
 #[tokio::test]
@@ -310,12 +390,20 @@ async fn a_host_that_opens_a_direct_message_only_asks() {
     org.post(DMS, &host, body)
         .await
         .refused(400, "agent_name_required");
-    let body = json!({"user_id":carol.id,"agent_name":"agent-alice"});
+    let body = |history: &str| {
+        json!({"user_id":carol.id,"agent_name":"agent-alice",
+        "history":history})
+    };
+    org.post(DMS, &host, body("some"))
+        .await
+        .refused(400, "invalid_history");
+    let body = body("new");
     let asked = org.post(DMS, &host, body.clone()).await.is(202);
     assert_eq!(
         (&asked["asked"], &asked["seat"]["state"]),
         (&json!(true), &json!("requested"))
     );
+    assert_eq!(asked["seat"]["history"], "new");
     assert_eq!(asked["peer"]["user_id"], carol.id.as_str());
     assert_eq!(org.post(DMS, &host, body).await.is(202), asked);
     let history = format!("/v1/rooms/{}/history", text(&asked["room_id"]));
