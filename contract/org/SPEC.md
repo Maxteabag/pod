@@ -358,7 +358,10 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
-- However a device is signed out, each [Host](#hosts) goes with it that was approved on it, whatever the member said of that Host since: nobody can tell who held the device when it approved one. `DELETE /v1/devices/:id` names in `revoked_host_ids` those that are not signed in any more.
+- `DELETE /v1/devices/:id` signs a device out, and the [Hosts](#hosts) that were approved on it stay in: an old phone is given away, and the computer goes on. With `?stolen=true` each of these Hosts goes too, whatever the member said of it since, for whoever has the device could have approved one. `revoked_host_ids` names those that are not signed in any more. It can be said of a device that is signed out already.
+- An app asks which of the two it is. Before it says `stolen` it names the Hosts that will go: those with the device in `let_in_by`. Where that is `null` nobody knows on which device the member approved the Host. Such a one never goes by the way. The app names it too, and the member signs it out by itself if they choose to.
+- A device whose refresh token is shown a second time is signed out as a stolen one (`401 refresh_token_reused`): somebody has a copy of it.
+- A server that does all this names `stolen_devices` among the capabilities of its peer card. One without the word signs out each Host with its device.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
 
 ### Settings
@@ -373,7 +376,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 
 ### Hosts
 
-- `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
+- `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner","let_in_by"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it. `let_in_by` is the device on which the member approved it, `{"device_id","name"}`, also when that one is signed out. It is `null` for one from before this was kept, and for one that the organization runs and for which each device has a token.
 - One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
 - `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
 - One that the organization runs is in the hands of its administrators, and they can read what it reads. The member may still say `"for_owner":true` of it, and an app says beside the switch whose Host it is. As long as it reads along, the [conversation](#open-and-list) tells both people the same: `"host_managed":true`.

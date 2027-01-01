@@ -7,11 +7,10 @@ use serde_json::{json, Value};
 
 /// A Host that is signed in for the member and that nobody shares with them: `t` is its token, `m`
 /// its row where the organization runs it, `h` what the member said of it, and `d` the device on
-/// which they approved it.
+/// which they approved it, whether or not that one is still signed in.
 const OWN: &str = "FROM tokens t LEFT JOIN managed_hosts m ON m.id = t.host_id
      LEFT JOIN member_hosts h ON h.host_id = t.host_id AND h.user_id = t.user_id
      LEFT JOIN devices d ON d.id = t.approved_by_device_id AND d.user_id = t.user_id
-         AND d.revoked = 0
      WHERE t.kind = 'host' AND t.user_id = ?1 AND t.revoked = 0 AND t.expires_at > ?2
        AND (m.id IS NULL OR (m.disabled = 0 AND m.user_id = t.user_id))";
 
@@ -21,11 +20,14 @@ struct OwnHost {
     is_managed: bool,
     /// From when on it may read what its owner reads, where it works for them in person.
     serves_from: Option<i64>,
+    /// The device on which it was approved, and what that one is called.
+    let_in_by: Option<(String, String)>,
 }
 
 impl OwnHost {
     const COLUMNS: &str = "t.host_id, coalesce(m.host_name, h.name), m.id IS NOT NULL,
-         h.for_owner, h.from_ms, d.kind, d.private_from_ms";
+         h.for_owner, h.from_ms, d.kind, d.private_from_ms,
+         iif(m.host_token_enc = '', NULL, d.id), d.name";
 
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
         let is_managed = row.get(2)?;
@@ -40,11 +42,18 @@ impl OwnHost {
             None if is_managed => None,
             None => kind.reads_from(row.get(6)?),
         };
+        // That of an app is no approval of the Host.
+        let device: Option<String> = row.get(7)?;
+        let let_in_by = match device {
+            Some(id) => Some((id, row.get(8)?)),
+            None => None,
+        };
         Ok(Self {
             id: row.get(0)?,
             name: row.get(1)?,
             is_managed,
             serves_from,
+            let_in_by,
         })
     }
 
@@ -59,11 +68,13 @@ impl OwnHost {
     }
 
     fn described(&self) -> Value {
+        let let_in_by = self.let_in_by.as_ref();
         json!({
             "host_id": self.id,
             "name": self.name,
             "managed": self.is_managed,
             "for_owner": self.serves_from.is_some(),
+            "let_in_by": let_in_by.map(|(id, name)| json!({ "device_id": id, "name": name })),
         })
     }
 }

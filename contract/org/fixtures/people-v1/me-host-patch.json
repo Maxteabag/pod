@@ -14,7 +14,11 @@
         "host_id": "hst_alice",
         "name": "host-example",
         "managed": false,
-        "for_owner": false
+        "for_owner": false,
+        "let_in_by": {
+          "device_id": "dev_alice_phone",
+          "name": "alice phone"
+        }
       }
     }
   }

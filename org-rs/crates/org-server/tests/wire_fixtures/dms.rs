@@ -165,11 +165,9 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
 
 /// The Host of alice was signed in on that phone, so its agent goes with it. The next device of
 /// hers begins anew, and bob is told so.
-pub async fn a_phone_is_lost(wire: &mut Wire) {
-    let alice = wire.person("alice").clone();
-    let path = format!("/v1/devices/{}", alice.device);
+pub async fn a_phone_is_stolen(wire: &mut Wire) {
     let new = wire.person("alice-new").clone();
-    wire.org.ask("DELETE", &path, &new).send("").await.is(200);
+    wire.exchange("me-device-stolen").await;
     wire.org.post(FRESH, &new, json!({})).await.is(200);
     wire.exchange("dms-list-new-device").await;
     wire.heard("event-dm-updated-device").await;

@@ -188,6 +188,33 @@ async fn only_a_host_that_works_for_its_owner_reads_them_all() {
         .refused(404, "host_not_found");
 }
 
+/// An old phone is given away. What was approved on it works on as before, and alice still sees
+/// which device that was.
+#[tokio::test]
+async fn a_host_reads_on_after_the_phone_on_which_it_was_approved_is_signed_out() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    two.say(alice, "hello").await;
+    let desktop = org.second(carol, alice, "alice").await;
+    decide(org, &desktop, "all").await;
+    let (host, managed) = (org.host(alice).await, two.managed(alice).await);
+    let phone = format!("/v1/devices/{}", alice.device);
+    let out = org.ask("DELETE", &phone, &desktop).send("").await.is(200);
+    assert_eq!(out["revoked_host_ids"], json!([]));
+    assert_eq!(org.get(ME, &host).await["for_owner"], true);
+    assert_eq!(two.history(&host, "").await, ["hello"]);
+    assert_eq!(org.get(ME, &managed).await["for_owner"], false);
+    let hosts = org.get(HOSTS, &desktop).await;
+    let hosts = hosts["hosts"].as_array().unwrap();
+    assert_eq!(hosts.len(), 2);
+    for listed in hosts {
+        let by = json!({"device_id":alice.device,"name":"alice phone"});
+        assert_eq!(listed["let_in_by"], by, "{listed}");
+    }
+}
+
 /// Somebody has a copy of what alice's phone keeps, and approved a Host with it. When that comes
 /// out the phone is signed out, and the Host too, whatever was said of it.
 #[tokio::test]
@@ -256,6 +283,8 @@ async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
     gone.refused(401, "token_revoked_or_expired");
     // The Host is still signed in on the other device, with what she said of it.
     assert_eq!(out["revoked_host_ids"], json!([]));
+    let hosts = org.get(HOSTS, alice).await;
+    assert_eq!(hosts["hosts"][0]["let_in_by"], Value::Null);
     org.get(&history, &other).await;
 }
 
@@ -321,10 +350,10 @@ async fn both_are_told_where_a_host_of_the_organization_reads_along() {
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
     assert_eq!(notices().await[0]["host_managed"], false);
 
-    // It is signed out with the phone on which alice signed it in.
+    // It is signed out with the phone on which alice signed it in, if that is stolen.
     employ(org, alice, &managed, true).await.is(200);
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
-    let phone = format!("/v1/devices/{}", alice.device);
+    let phone = format!("/v1/devices/{}?stolen=true", alice.device);
     org.ask("DELETE", &phone, alice).send("").await.is(200);
     assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
     assert_eq!(two.listed(bob).await["notices"][0]["host_managed"], false);

@@ -71,7 +71,7 @@ the response or use it as the mobile-to-Host bearer. A second request returns
 409 unless the member includes `"rotate":true`. Rotation ends the old
 credential and its activity lease immediately. Update the deployment and
 verify a fresh report after rotation. The credential also ends when the device
-that asked for it is revoked.
+that asked for it is signed out as stolen.
 
 Only the assigned member may enroll. Shared, disabled, automatic and guest
 assignments cannot use this endpoint. An independently enrolled personal

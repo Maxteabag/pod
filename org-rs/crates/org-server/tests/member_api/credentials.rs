@@ -66,18 +66,20 @@ async fn a_host_token_cannot_govern_for_the_administrator_who_approved_it() {
     s.audit();
 }
 
+/// An old phone is given away, and the computers that were approved on it go on. One that somebody
+/// else has takes them along.
 #[tokio::test]
-async fn a_revoked_device_takes_the_hosts_it_approved_with_it() {
+async fn only_a_stolen_device_takes_along_the_hosts_it_approved() {
     let s = Server::memory().await;
     let (_, owner) = s.account("owner", Role::OrgOwner);
     let (_, kept) = s.account("member", Role::Member);
     let (_, colleague) = s.account("colleague", Role::Member);
-    let lost = s
+    let phone = s
         .join(&s.invite(&owner, "member", "member", &[]).await, 200)
         .await;
-    let device = format!("/v1/devices/{}", lost["device_id"].as_str().unwrap());
+    let device = format!("/v1/devices/{}", phone["device_id"].as_str().unwrap());
     let (of_kept, _) = authorize_host(&s, &kept).await;
-    let (of_lost, _) = authorize_host(&s, lost["access_token"].as_str().unwrap()).await;
+    let (of_phone, _) = authorize_host(&s, phone["access_token"].as_str().unwrap()).await;
     let (of_colleague, _) = authorize_host(&s, &colleague).await;
     let bundle = |token: &str, status: u16| {
         let (s, token) = (&s, token.to_string());
@@ -86,20 +88,25 @@ async fn a_revoked_device_takes_the_hosts_it_approved_with_it() {
                 .await;
         }
     };
-    bundle(&of_lost, 200).await;
-    let revoke = || s.expect(Method::DELETE, &device, &owner, Value::Null, 200);
-    let ended = revoke().await;
-    bundle(&of_lost, 401).await;
+    let ended = s
+        .expect(Method::DELETE, &device, &owner, Value::Null, 200)
+        .await;
+    assert_eq!(ended["revoked_host_ids"], json!([]));
+    bundle(&of_phone, 200).await;
+    // That it was stolen may turn out later.
+    let stolen = format!("{device}?stolen=true");
+    let steal = || s.expect(Method::DELETE, &stolen, &owner, Value::Null, 200);
+    let ended = steal().await;
+    assert_eq!(ended["revoked_host_ids"].as_array().unwrap().len(), 1);
+    bundle(&of_phone, 401).await;
     bundle(&of_kept, 200).await;
     bundle(&of_colleague, 200).await;
-    assert_eq!(ended["revoked_host_ids"].as_array().unwrap().len(), 1);
 
-    // Which device approved a Host was not always recorded. That one may be the lost one's too.
+    // Which device approved a Host was not always recorded. Nobody ends such a one by the way.
     s.sql("UPDATE tokens SET approved_by_device_id = 'unknown' WHERE kind = 'host'");
-    let ended = revoke().await;
-    assert_eq!(ended["revoked_host_ids"].as_array().unwrap().len(), 1);
-    bundle(&of_kept, 401).await;
-    bundle(&of_colleague, 200).await;
+    let ended = steal().await;
+    assert_eq!(ended["revoked_host_ids"], json!([]));
+    bundle(&of_kept, 200).await;
     s.expect(Method::GET, "/v1/me", &kept, Value::Null, 200)
         .await;
     s.audit();

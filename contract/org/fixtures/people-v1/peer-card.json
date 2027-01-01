@@ -28,6 +28,7 @@
         "pull",
         "signed_bundles",
         "member_profiles",
+        "stolen_devices",
         "direct_messages",
         "room_scope",
         "org_push"

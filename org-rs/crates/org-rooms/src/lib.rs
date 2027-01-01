@@ -54,6 +54,7 @@ async fn get_peer_card(
         "pull",
         "signed_bundles",
         "member_profiles",
+        "stolen_devices",
         "direct_messages",
         "room_scope",
     ];
