@@ -28,7 +28,7 @@ pub(in crate::org) const AGAIN_LATEST: Duration = Duration::from_secs(30);
 /// taken to be gone.
 pub(in crate::org) const SILENT_MOST: Duration = Duration::from_secs(90);
 /// How many of the room's last messages an agent is shown with the one it answers.
-const SHOWN: usize = 40;
+pub(super) const SHOWN: usize = 40;
 /// So many messages that are none of a room's are known again.
 const REFUSED_MOST: usize = 1000;
 
