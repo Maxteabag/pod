@@ -158,7 +158,7 @@ impl Call {
     ) -> Heard {
         let mut spoken = lock(&self.spoken);
         spoken.touched = Instant::now();
-        let Some(last) = spoken.said.last_mut() else {
+        let Some((last, earlier)) = spoken.said.split_last_mut() else {
             return Heard::Unknown;
         };
         if last.nonce == nonce && self.whose.call_id.is_none() {
@@ -177,7 +177,7 @@ impl Call {
             }
         }
         if last.nonce != nonce {
-            return match spoken.said.iter().any(|said| said.nonce == nonce) {
+            return match earlier.iter().any(|said| said.nonce == nonce) {
                 true => Heard::Over(last.nonce.clone()),
                 false => Heard::Unknown,
             };
