@@ -5672,14 +5672,23 @@ artifact as before; what needs more is refused with `409 org_server_outdated`.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
   nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
-  here, and the `note` says what it waits for. A file that was sent into a room where the artifact's agent
-  does not sit, or into a chat before what it was let in for, stays there, and its address here leads nowhere
-  from then on. An artifact that belongs
+  here, and the `note` says what it waits for. An artifact that belongs
   to a chat cannot be closed, and waits with
   its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
   shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
   for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+- **What of it cannot be saved here**: a file that does not come whole, or a version that lies in one.
+  `org_sync` is `null` by then, since nobody else reads the artifact. Its owner is told of it on one more card
+  of the kind above, at once where they had said yes to an agent's card, and else once the next try has failed
+  too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `over` its owner
+  does without what cannot be had: everything else is saved, the record is removed, and the `note` and a card
+  say how many files and versions are missing. From an agent that is a card for its owner (`asked`). A server
+  that does not answer is waited for all the same. Where this computer belongs to the organization no more,
+  `over` leaves the record there, for its owner alone. To `theirs`, `auto_push` and `push: false` the answer
+  is `409 not_shared`. A file that was sent into a room where the artifact's agent does not sit, or into a
+  chat before what it was let in for, stays there, is told as missing like any other, and its address here
+  leads nowhere from then on.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. `updated_by_agent` names an agent only where it works for that

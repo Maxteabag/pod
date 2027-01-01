@@ -5,13 +5,13 @@ use crate::org::testing::Broken;
 
 impl Scene {
     /// The cards that wait for the owner in this agent's chat.
-    fn cards(&self, session: &str) -> Vec<Value> {
+    pub(super) fn cards(&self, session: &str) -> Vec<Value> {
         let mut cards = crate::library::decisions_of(&self.host.app, session);
         cards.retain(|card| card["decision"]["status"] == "pending");
         cards
     }
 
-    async fn answers(&self, by: &str, card: &Value, choice: &str) -> u16 {
+    pub(super) async fn answers(&self, by: &str, card: &Value, choice: &str) -> u16 {
         let card = &card["decision"];
         let path = format!(
             "/decisions/{}/resolve",
@@ -26,7 +26,7 @@ impl Scene {
     }
 
     /// Whether anything of an organization's files lies on this computer.
-    fn keeps_a_file(&self) -> bool {
+    pub(super) fn keeps_a_file(&self) -> bool {
         !self.kept_in("media").is_empty()
     }
 
@@ -360,7 +360,8 @@ async fn a_chats_file_becomes_its_agents_own_only_where_that_sits_there() {
     let scene = Scene::new("ending-chat-file").await;
     let org = &scene.org;
     org.chat(CHAT, ["usr-alice", "usr-bob"]);
-    // Whether it is its agent's own by then, and how its address is answered.
+    // Whether it is its agent's own by then, and how its address is answered. Where it is not, its
+    // owner reads that.
     let once_it_is_over = async |words: &str| {
         let seen = png(words.as_bytes());
         let picture = org.brings_to("usr-bob", "image/png", &seen, CHAT);
@@ -381,6 +382,9 @@ async fn a_chats_file_becomes_its_agents_own_only_where_that_sits_there() {
         let view = scene.host.app.member(HERS).unwrap().agent.view();
         let mut its_own = view.books.media.assets();
         let is_its_own = its_own.any(|asset| asset.sha256 == digest);
+        let note = ended.out["note"].as_str().unwrap();
+        let missing = "one file could not be saved here. A file of a chat that its agent is not in";
+        assert_eq!(note.contains(missing), !is_its_own, "{note}");
         let answered = scene.host.asks(Method::GET, &url, Value::Null).await.0;
         (is_its_own, answered)
     };

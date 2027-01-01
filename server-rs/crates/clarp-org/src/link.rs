@@ -305,16 +305,19 @@ impl OrgLink {
 
     /// Whether others can still read it there, as far as is known.
     pub fn is_shared(&self) -> bool {
-        !matches!(
-            self.state,
-            State::Revoked | State::Stopping { private: true }
-        )
+        self.state != State::Revoked && !self.is_closed()
+    }
+
+    /// Whether nobody else can read it there any more, and what is left of it there is still to be
+    /// saved here and removed.
+    pub fn is_closed(&self) -> bool {
+        self.state == State::Stopping { private: true }
     }
 
     /// What anybody may be told of it. `null` once nobody else can read it there: what is still to
     /// be done about it then is this computer's alone.
     pub fn told(&self) -> Value {
-        if matches!(self.state, State::Stopping { private: true }) {
+        if self.is_closed() {
             return Value::Null;
         }
         let mut told = serde_json::to_value(self).unwrap_or_default();

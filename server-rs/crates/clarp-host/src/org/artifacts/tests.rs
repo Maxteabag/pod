@@ -24,6 +24,7 @@ mod reading;
 mod refused;
 mod theirs;
 mod together;
+mod unsaved;
 mod wall;
 
 const HERS: &str = "agent-alice";

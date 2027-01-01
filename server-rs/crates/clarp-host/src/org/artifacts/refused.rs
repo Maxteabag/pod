@@ -1,4 +1,5 @@
-//! What waits to be sent and was refused, and not only for now.
+//! What waits to be sent and was refused, and not only for now, and what others made of an artifact
+//! that cannot be saved here at the end of its being shared.
 //!
 //! Nothing of it is lost, and its owner hears of it once, for each reason. A change of an artifact
 //! of this computer's stands in the artifact, and what an agent wrote into one of somebody else's
@@ -17,6 +18,7 @@ use serde_json::{Map, Value, json};
 use super::cards;
 use super::settle::{Now, Work};
 use super::theirs::{Edit, Theirs, local_id};
+use super::unshare::{Missing, do_without};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::library::Want;
@@ -108,12 +110,34 @@ async fn put(app: &App, org_id: &str, agent_id: &str, card: Card) -> Result<(), 
 struct Told {
     title: String,
     about: String,
-    then: &'static str,
+    then: String,
 }
 
-fn told(now: &Now) -> Option<Told> {
+/// `knows`: this computer belongs to the organization.
+fn told(now: &Now, knows: bool) -> Option<Told> {
     let called = format!("\"{}\"", plain_name(&now.shown.title));
     let org_id = &now.link.org_id;
+    if now.link.is_closed() {
+        let id = &now.artifact.artifact_id;
+        let then = match knows {
+            true => format!(
+                "It lies there for you alone, and that is tried again by itself. {}",
+                do_without(id)
+            ),
+            false => format!(
+                "It lies there for you alone. That goes on once this computer belongs to {org_id} \
+                 again. To leave it there for good: pod-admin org artifact sync {id} --over."
+            ),
+        };
+        return Some(Told {
+            title: format!("{called} is not removed from {org_id} yet"),
+            about: format!(
+                "Nobody else can read {called} in the organization {org_id} any more. What is left \
+                 of it there is still to be saved here and removed. That did not work:"
+            ),
+            then,
+        });
+    }
     let (title, about, then) = match &now.link.state {
         State::Beginning(begun) if begun.ends => (
             format!("{called} may be shared still"),
@@ -152,7 +176,7 @@ fn told(now: &Now) -> Option<Told> {
             "The others there see what it said before. Here it is as you changed it, and that \
              goes on waiting.",
         ),
-        State::Stopping { private: false } => (
+        State::Stopping { .. } => (
             format!("{called} is still shared"),
             format!(
                 "{called} was to be shared with the organization {org_id} no more. That was \
@@ -160,19 +184,15 @@ fn told(now: &Now) -> Option<Told> {
             ),
             "Others there can still read it.",
         ),
-        State::Stopping { private: true } => (
-            format!("{called} is not removed from {org_id}"),
-            format!(
-                "Nobody else can read {called} in the organization {org_id} any more. That it is \
-                 removed there was refused:"
-            ),
-            "It lies there for you alone.",
-        ),
         State::Live | State::Conflict(..) | State::Revoked | State::Uncompared { .. } => {
             return None;
         }
     };
-    Some(Told { title, about, then })
+    Some(Told {
+        title,
+        about,
+        then: then.to_owned(),
+    })
 }
 
 impl Work {
@@ -185,8 +205,53 @@ impl Work {
         if why.passing() || elsewhere {
             return;
         }
-        let done = self.tells_once(why, in_person);
-        if let Err(why) = done {
+        self.or_says(self.tells_once(why, in_person));
+    }
+
+    /// Nobody else can read it any more, and what is left of it there is still not here. Its owner
+    /// is told that also where it may pass: they can do without it, and nothing else shows it.
+    pub(super) fn tells_of_the_rest(&self, why: &OrgRefusal) {
+        let elsewhere = why.is_silence() || why.code == SIGN_IN_REFUSED;
+        let now = self.now().ok().flatten();
+        if elsewhere || !now.is_some_and(|now| now.link.is_closed()) {
+            return self.tells(why, false);
+        }
+        self.or_says(self.tells_once(why, false));
+    }
+
+    /// What of it is not here now that it is over there.
+    pub(super) fn tells_missing(&self, now: &Now, missing: Missing) {
+        let Some(words) = missing.words() else {
+            return;
+        };
+        let (id, org_id) = (&self.artifact_id, &now.link.org_id);
+        let called = format!("\"{}\"", plain_name(&now.shown.title));
+        let over = format!("is shared with the organization {org_id} no more");
+        let card = Card {
+            neutral: document(
+                format!("Not all saved from {org_id}"),
+                format!("About the artifact {id}."),
+                &format!(
+                    "The artifact {id} {over}. Something that others had made of it there could \
+                     not be saved here. What that is, is for your owner to read."
+                ),
+            ),
+            owners: document(
+                format!("Not all of {called} is here"),
+                format!("{org_id}: it is shared there no more."),
+                &format!(
+                    "{called} {over}, and nothing of it is left there. {words} Where a version \
+                     here shows such a file, it leads nowhere."
+                ),
+            ),
+            by: Author::Unknown,
+            once: format!("{REFUSED}:{id}:{}:missing", now.link.org_artifact_id),
+        };
+        self.or_says(self.puts(org_id, card));
+    }
+
+    fn or_says(&self, told: Result<(), OrgRefusal>) {
+        if let Err(why) = told {
             eprintln!(
                 "clarp-host: nobody is told that something of {} was refused: {why}",
                 self.artifact_id
@@ -194,11 +259,23 @@ impl Work {
         }
     }
 
+    fn puts(&self, org_id: &str, card: Card) -> Result<(), OrgRefusal> {
+        let agent_id = &self.holder.record.agent_id;
+        self.runtime
+            .block_on(put(&self.app, org_id, agent_id, card))
+    }
+
     fn tells_once(&self, why: &OrgRefusal, in_person: bool) -> Result<(), OrgRefusal> {
         let Some(now) = self.now()? else {
             return Ok(());
         };
-        let Some(told) = told(&now).filter(|_| now.link.told_of.as_ref() != Some(&why.code)) else {
+        let closed = now.link.is_closed();
+        // Of what is left of one that is closed its owner hears once, whatever is in the way.
+        let heard = match closed {
+            true => now.link.told_of.is_some(),
+            false => now.link.told_of.as_ref() == Some(&why.code),
+        };
+        let Some(told) = told(&now, self.knows(&now)).filter(|_| !heard) else {
             return Ok(());
         };
         let since = match &now.link.state {
@@ -210,8 +287,18 @@ impl Work {
         };
         if !in_person {
             let (id, org_id, word) = (&self.artifact_id, &now.link.org_id, why.word());
-            let card = Card {
-                neutral: document(
+            let neutral = match closed {
+                true => document(
+                    format!("Not removed from {org_id} yet"),
+                    format!("About the artifact {id}: {word}."),
+                    &format!(
+                        "Nobody else can read the artifact {id} in the organization {org_id} any \
+                         more. What is left of it there could not be saved here yet ({word}), and \
+                         is removed once it is. That is tried again by itself. {}",
+                        do_without(id)
+                    ),
+                ),
+                false => document(
                     format!("Not sent to {org_id}"),
                     format!("About the artifact {id}: {word}."),
                     &format!(
@@ -220,17 +307,26 @@ impl Work {
                          read."
                     ),
                 ),
+            };
+            let once = match closed {
+                // The same one may be closed, opened again and closed once more.
+                true => {
+                    let (there, which) = (&now.link.org_artifact_id, now.link.sharing_revision);
+                    format!("{REFUSED}:{id}:{there}:{which}:closed")
+                }
+                false => format!("{REFUSED}:{id}:{since}:{word}"),
+            };
+            let card = Card {
+                neutral,
                 owners: document(
                     told.title,
                     format!("{org_id}: {word}."),
                     &format!("{}\n\n{}\n\n{}", told.about, said(why), told.then),
                 ),
                 by: Author::Unknown,
-                once: format!("{REFUSED}:{id}:{since}:{word}"),
+                once,
             };
-            let agent_id = &self.holder.record.agent_id;
-            self.runtime
-                .block_on(put(&self.app, org_id, agent_id, card))?;
+            self.puts(org_id, card)?;
         }
         self.relink(|now| {
             Some(OrgLink {

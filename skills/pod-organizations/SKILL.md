@@ -261,6 +261,10 @@ the same, and the `note` says what is left to do. `stopping` means that it is **
 again meanwhile from another device and stays shared. Tell the user that, and not that it is done.
 What somebody has read or saved before cannot be taken back.
 
+Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
+reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
+`sync --over` has it removed there without that, for good: from you that is a card for the user.
+
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
 user keeps them in what they share in person. `taken_out` says how many of which kinds (`by_kind`), and

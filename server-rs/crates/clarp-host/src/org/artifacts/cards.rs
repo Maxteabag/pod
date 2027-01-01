@@ -12,6 +12,7 @@ use clarp_kernel::artifacts::decisions::Ask;
 use clarp_org::{OrgLink, plain_name};
 use serde_json::{Value, json};
 
+use super::settle::Asking;
 use super::{Shared, sharing, unshare};
 use crate::bound_privacy::Change;
 use crate::edge::App;
@@ -52,8 +53,53 @@ pub(super) async fn ask_end(
         by_host: true,
         ..Ask::default()
     };
+    ends(app, asker, shared, link, (card, false)).await
+}
+
+/// Asks its owner to do without what others made of an artifact that cannot be had: nobody else
+/// can read it any more, and it is not removed there before that is here.
+pub(super) async fn ask_without(
+    app: &App,
+    asker: &Asker,
+    shared: &Shared,
+    link: &OrgLink,
+) -> Result<Value, OrgRefusal> {
+    let artifact = &shared.artifact;
+    let (id, org) = (&artifact.artifact_id, &link.org_id);
+    let persona = asks(app, asker);
+    let card = Ask {
+        title: format!(
+            "Do without what is missing of \"{}\"?",
+            plain_name(&artifact.title)
+        ),
+        question: json!(format!(
+            "{persona} asks that what the organization {org} still has of the artifact {id} is \
+             removed there now."
+        )),
+        context: json!(
+            "Nobody else can read it there any more. Something that others put into it could not \
+             be saved here yet, and that is tried again by itself. Once it is removed there, what \
+             is not here by then is gone."
+        ),
+        yes_label: json!("Remove it"),
+        no_label: json!("Keep trying"),
+        by_host: true,
+        ..Ask::default()
+    };
+    ends(app, asker, shared, link, (card, true)).await
+}
+
+async fn ends(
+    app: &App,
+    asker: &Asker,
+    shared: &Shared,
+    link: &OrgLink,
+    (card, without): (Ask, bool),
+) -> Result<Value, OrgRefusal> {
+    let id = &shared.artifact.artifact_id;
     let change = Change::Unshare {
         artifact_id: id.clone(),
+        without,
     };
     let asked = asked(app, asker, &shared.member.record, change, card).await?;
     Ok(json!({
@@ -177,14 +223,29 @@ pub(in crate::org) async fn shares(
     written.map(|_| ())
 }
 
-/// Shares an artifact of this computer no more, as the owner said yes to.
-pub(in crate::org) async fn ended(app: &App, artifact_id: &str) -> Result<(), OrgRefusal> {
+/// Shares an artifact of this computer no more, as the owner said yes to. `without`: they said
+/// that they do without what cannot be had of it.
+pub(in crate::org) async fn ended(
+    app: &App,
+    artifact_id: &str,
+    without: bool,
+) -> Result<(), OrgRefusal> {
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(super::no_such_artifact)?;
     let Some(link) = shared.link() else {
         return Ok(());
     };
-    unshare::ended(app, &shared, &link, one).await.map(|_| ())
+    let asking = match without {
+        // They were asked about what is left of one that is closed, and about no other.
+        true if !link.is_closed() => {
+            let why = "It was shared again since.";
+            return Err(OrgRefusal::new(409, "shared_again", why));
+        }
+        true => Asking::Without,
+        false => Asking::Leaving,
+    };
+    // Nobody reads the answer to a yes. What is left to be done is told at once.
+    unshare::ended_by_a_yes(app, &shared, &link, asking, one).await
 }
 
 #[cfg(test)]
