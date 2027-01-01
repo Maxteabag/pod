@@ -70,6 +70,7 @@ impl Actor {
         {
             out.cut_short = Some(note);
         }
+        out.unrun.extend(self.unrun(turn));
         if reading == Reading::Window {
             self.step_owes = Some(res.committed.effects);
         } else {

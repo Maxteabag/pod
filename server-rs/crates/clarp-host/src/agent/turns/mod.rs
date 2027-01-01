@@ -103,6 +103,9 @@ impl Worker {
     /// Does what the actor decided, and tells the clients what changed.
     pub(super) fn after(&mut self, mut out: Outputs) {
         let cut_short = out.cut_short.take();
+        for unrun in std::mem::take(&mut out.unrun) {
+            self.setup.hub.never_ran(&self.setup.record, unrun);
+        }
         // What the agent passed through while its tool's output was read is told before the
         // state at the end.
         self.passed = std::mem::take(&mut out.passed);

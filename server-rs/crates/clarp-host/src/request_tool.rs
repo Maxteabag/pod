@@ -10,23 +10,18 @@ use std::sync::Arc;
 
 use clarp_actor::conversation::Which;
 use clarp_kernel::conversation::Entry;
-use clarp_kernel::requests::{
-    self, DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_UPDATES, NOT_DELIVERED, Who,
-};
+use clarp_kernel::requests::{self, DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_UPDATES, Who};
 use clarp_protocol::requests::SendRequest;
 use serde_json::{Value, json};
 
-use crate::agent::GoalCaller;
 use crate::artifact_tool::parse;
 use crate::bound_privacy::{OTHER_ORG, Reader, may_prompt, other_org_words};
 use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
 use crate::ids;
+use crate::peer_waits::{abandon_wait, takes_result};
 use crate::tools::ToolAnswer;
-
-mod settlement;
-pub(crate) use settlement::{PeerWaits, settle_failed_waits};
 
 /// How far back a conversation is read to count the updates a request has brought.
 const LOOK_BACK: usize = 2_000;
@@ -61,7 +56,7 @@ fn agent(app: &App, session: &str, role: &str) -> Result<Arc<Member>, String> {
 }
 
 /// A plan as anyone may read it, with the agent it belongs to.
-fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
+pub(crate) fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
     let owner = goaltool::owner_of(plan_id);
     let directory = app.fleet.directory();
     let member = directory
@@ -80,7 +75,7 @@ fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
 
 /// Does something to a goal as its owner would, and says what the rules said when they
 /// refused.
-async fn act(
+pub(crate) async fn act(
     member: &Member,
     plan: &Value,
     action: &str,
@@ -190,39 +185,6 @@ async fn wait_on(
     act(&owner, &plan, "checkpoint", data, caller, Some(recipient))
         .await
         .map_err(|why| format!("goal {plan_id} changed while arming the wait ({why}); try again"))
-}
-
-/// The Host refused the request: the wait is settled truthfully, not left to its deadline.
-/// Answers whether a goal was told.
-async fn abandon_wait(
-    app: &App,
-    plan_id: &str,
-    request_id: &str,
-    why: &str,
-    caller: GoalCaller,
-) -> bool {
-    let key = requests::dependency_key(request_id);
-    for _ in 0..3 {
-        let Some((owner, plan)) = plan_of(app, plan_id) else {
-            return false;
-        };
-        let wake = &plan["goal"]["continuation"];
-        if plan["status"] != "active"
-            || wake["state"] != "waiting"
-            || wake["dependency_key"] != key.as_str()
-        {
-            return false;
-        }
-        let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
-        let data = json!({ "key": key, "outcome": "failed", "evidence": evidence });
-        if act(&owner, &plan, "dependency", data, caller.clone(), None)
-            .await
-            .is_ok()
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.
@@ -522,16 +484,9 @@ async fn plan_reply(
             let plan_id = plan["plan_id"].as_str().unwrap_or("").to_string();
             return Ok((requester, Way::Delivered { plan_id }));
         }
-        // Waiting, or held for the resume of a pause or a block: the goal takes it. A goal
-        // that moved on (its deadline woke the asker, say) cannot: then the result comes
-        // as a message rather than being lost.
-        let truthy =
-            |value: &Value| !(value.is_null() || value == &json!({}) || value == &json!(""));
-        let holds = state == "waiting"
-            || (matches!(state, "paused" | "blocked")
-                && wake.get("paused_dependency_due_at").is_some()
-                && !truthy(&wake["dependency_result"]));
-        if holds {
+        // A goal that moved on (its deadline woke the asker, say) cannot take it: then the
+        // result comes as a message rather than being lost.
+        if takes_result(wake) {
             let data = json!({
                 "key": key, "outcome": "succeeded", "evidence": requests::evidence(&said)?,
             });

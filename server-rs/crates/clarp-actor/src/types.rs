@@ -239,6 +239,17 @@ pub struct CutShort {
     pub coordination: Option<String>,
 }
 
+/// Another agent's message that never ran: its turn ended failed before its tool was started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unrun {
+    pub message_id: String,
+    /// The id of the agent that sent it.
+    pub sender: String,
+    pub text: String,
+    /// The reason, as the agent's own chat says it.
+    pub why: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outputs {
     pub actions: Vec<Action>,
@@ -261,6 +272,8 @@ pub struct Outputs {
     /// A turn cut short by a restart or external kill without answering leaves one automated
     /// note naming the turn's message and every message read into it (issue #863).
     pub cut_short: Option<CutShort>,
+    /// Other agents' messages that never ran, whose senders are to be told.
+    pub unrun: Vec<Unrun>,
 }
 
 impl Outputs {
@@ -275,6 +288,7 @@ impl Outputs {
             passed,
             damaged_lines,
             cut_short,
+            unrun,
         } = later;
         self.actions.extend(actions);
         self.changed.absorb(changed);
@@ -285,6 +299,7 @@ impl Outputs {
         if cut_short.is_some() {
             self.cut_short = cut_short;
         }
+        self.unrun.extend(unrun);
     }
 }
 

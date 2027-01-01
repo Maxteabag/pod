@@ -296,13 +296,13 @@ pub fn run(app: &App) {
     tokio::spawn(async move {
         let desk = app.schedules.clone();
         let mut wait = every;
-        let mut peers = crate::request_tool::PeerWaits::default();
+        let mut peers = crate::peer_waits::PeerWaits::default();
         loop {
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = desk.wake.notified() => {}
             }
-            let waits = crate::request_tool::settle_failed_waits(&app, &mut peers).await;
+            let waits = crate::peer_waits::settle_failed_waits(&app, &mut peers).await;
             desk.run(&app).await;
             crate::turn_retry::run_due(&app).await;
             let (schedule, retry) = (desk.next_due().await, desk.retries.at());
