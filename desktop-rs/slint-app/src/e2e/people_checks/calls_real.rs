@@ -177,9 +177,7 @@ fn sees(out: &str) -> Vec<Stage> {
             has_bob("mute", json!({"on": false}));
             has_bob("camera", json!({"on": false}));
         }),
-        when("that bob is there again too", |_, window| talks(window) && drawn("call-video:theirs").is_none(), |_, _| ctrl_alt("m")),
-        when("alice is muted", |_, window| bridge(window).get_muted(), |_, _| ctrl_alt("m")),
-        when("and not any more", |_, window| !bridge(window).get_muted(), |_, _| {}),
+        when("that bob is there again too", |_, window| talks(window) && drawn("call-video:theirs").is_none(), |_, _| {}),
     ]
 }
 
@@ -188,8 +186,6 @@ fn is_cut_off(said: &Rc<RefCell<Value>>) -> Vec<Stage> {
     let (said, cut, gone, later) = (said.clone(), Later::default(), Later::default(), Later::default());
     let (back, there, lines) = (cut.clone(), gone.clone(), later.clone());
     vec![
-        // Who was not heard since the microphone went on is not missed.
-        when("alice is heard for a moment", after(Duration::from_millis(1_500)), |_, _| {}),
         when("the network goes", |_, window| talks(window), move |_, _| has_bob_begin(&cut, "cut", json!({"seconds": 8}))),
         when("that the line broke is said", |_, window| bridge(window).get_status() == "Reconnecting…", |_, _| {}),
         when("it is there again", move |_, _| is_done(&back).is_some(), |_, _| {}),
@@ -197,7 +193,10 @@ fn is_cut_off(said: &Rc<RefCell<Value>>) -> Vec<Stage> {
         when("that bob's line broke is said", |_, window| bridge(window).get_status() == "bob is reconnecting…", |_, _| {}),
         when("bob's is there again", move |_, _| is_done(&there).is_some(), |_, _| {}),
         when("they talk once more", |_, window| talks(window), |_, _| {}),
-        when("the sign stays", |_, _| drawn("call-sign:stage").is_some() && has_bob("call", json!({}))["transcript_state"] == "recording", move |_, _| {
+        when("the sign stays", |_, _| drawn("call-sign:stage").is_some() && has_bob("call", json!({}))["transcript_state"] == "recording", |_, _| ctrl_alt("m")),
+        // Not before the line breaks: whoever said nothing since their microphone went on is not missed.
+        when("alice is muted", |_, window| bridge(window).get_muted(), |_, _| ctrl_alt("m")),
+        when("and not any more", |_, window| !bridge(window).get_muted(), move |_, _| {
             has_bob_begin(&later, "says", json!({"lines": ["bob-02", "alice-03"]}));
         }),
         when("both have said some more", move |_, _| {
