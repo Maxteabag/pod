@@ -14,9 +14,10 @@ use clarp_kernel::artifacts::shared::{Arrival, Linked};
 use clarp_org::link::State;
 use clarp_org::{OrgLink, Said};
 
+use super::compared::Version;
 use super::incoming::{self, Revision};
 use super::names;
-use super::settle::{Asking, Now, There, Version, Work, written};
+use super::settle::{Asking, Now, There, Work, written};
 use crate::org::server::OrgRefusal;
 
 /// So many versions written here are held against one that may have been sent without an answer.
@@ -28,6 +29,14 @@ struct Sent {
     own: Said,
     whole: Said,
     shared: Said,
+    /// As a Host from before this one sent it, where one may have.
+    before: Option<Said>,
+}
+
+impl Sent {
+    fn is(&self, made: &Said) -> bool {
+        self.shared == *made || self.before.as_ref() == Some(made)
+    }
 }
 
 /// What is to be written down, with the pages of it. `Err`: the places where the two do not go
@@ -106,25 +115,24 @@ impl<'a> News<'a> {
                 own,
                 whole,
                 shared: made.said.clone(),
+                by: None,
             };
             self.arrives(made, version, Some(number));
             return Ok(true);
         }
         let followed = Said::followed(&self.at.whole, &self.at.shared, &made.said);
-        let whole = match followed {
-            Some(followed) => {
-                self.gave_way |= followed.gave_way;
-                followed.said
-            }
-            // Whoever has decided does not have to hear that the two are apart.
-            None if matches!(self.asking, Asking::Itself | Asking::ByHand) => return Ok(false),
-            None => made.said.clone(),
-        };
+        // Whoever has decided does not have to hear that the two are apart.
+        if !followed.alike && !self.asking.has_decided() {
+            return Ok(false);
+        }
+        self.gave_way |= followed.gave_way;
+        let whole = followed.said;
         let own = names::inwards(&whole, &self.at.own, &self.at.whole, &self.now.link);
         let version = Version {
             own: own.with_makers(&self.at.own),
             whole,
             shared: made.said.clone(),
+            by: None,
         };
         self.others |= !self.there.is_me(&made.by.user_id);
         self.arrives(made, version, None);
@@ -140,7 +148,7 @@ impl<'a> News<'a> {
             false => Some(self.shared_base()?),
         };
         let found = self.sent.iter().position(|sent| {
-            sent.shared == made.said
+            sent.is(&made.said)
                 || base.as_ref().is_some_and(|base| {
                     Said::merged(base, &sent.shared, before).as_ref() == Ok(&made.said)
                 })
@@ -148,29 +156,34 @@ impl<'a> News<'a> {
         let Some(at) = found else {
             return Ok(false);
         };
+        // The server may have put it together with what somebody else had made just before.
+        let sent = &self.sent[at];
+        let together = (!first || !sent.is(&made.said))
+            .then(|| Said::followed(&sent.whole, &sent.shared, &made.said));
+        if together.as_ref().is_some_and(|together| !together.alike) {
+            return Ok(false);
+        }
         let sent = self.sent.swap_remove(at);
         self.sent.clear();
         self.base = (sent.number != self.now.number).then(|| sent.whole.clone());
-        if first && sent.shared == made.said {
+        let Some(together) = together else {
             self.told.same = Some((sent.number, made.by.clone()));
+            self.others = self.now.row(sent.number).is_some_and(|row| row.others);
             self.at = Version {
                 own: sent.own,
                 whole: sent.whole,
                 shared: made.said.clone(),
+                by: None,
             };
-            self.others = self.now.row(sent.number).is_some_and(|row| row.others);
             return Ok(true);
-        }
-        // The server put it together with what somebody else had made just before.
-        let Some(followed) = Said::followed(&sent.whole, &sent.shared, &made.said) else {
-            return Ok(false);
         };
-        self.gave_way |= followed.gave_way;
-        let own = names::inwards(&followed.said, &sent.own, &sent.whole, &self.now.link);
+        self.gave_way |= together.gave_way;
+        let own = names::inwards(&together.said, &sent.own, &sent.whole, &self.now.link);
         let version = Version {
             own: own.with_makers(&sent.own),
-            whole: followed.said,
+            whole: together.said,
             shared: made.said.clone(),
+            by: None,
         };
         self.others = true;
         self.arrives(made, version, None);
@@ -205,7 +218,7 @@ impl<'a> News<'a> {
             says,
             org: Some(made.by.clone()),
             others: self.others,
-            author: made.author(&me),
+            author: incoming::author(&made.by, &me),
             made_at: made.made_at,
             restored_from,
         });
@@ -236,21 +249,30 @@ impl<'a> News<'a> {
     fn stands(&mut self) {
         let (says, page) = incoming::shown(self.at.own.clone());
         self.texts.extend(page);
-        let revision = self.now.link.revision;
-        let row = self.now.row_of(revision);
-        let unknown = || InOrg {
-            artifact_id: self.now.link.org_artifact_id.clone(),
-            revision,
-            ..InOrg::default()
+        let row = self.now.row_of(self.now.link.revision);
+        let (org, others, author) = match (self.at.by.clone(), row) {
+            (None, Some(row)) => (row.org.clone(), row.others, row.author.clone()),
+            (by, _) => {
+                let by = by.unwrap_or_default();
+                let others = !self.there.is_me(&by.user_id);
+                let author = incoming::author(&by, &self.there.org.joined().user_id);
+                (Some(by), others, author)
+            }
         };
         self.told.arrivals.push(Arrival {
             says,
-            org: Some(row.and_then(|row| row.org.clone()).unwrap_or_else(unknown)),
-            others: row.is_none_or(|row| row.others),
-            author: row.map(|row| row.author.clone()).unwrap_or_default(),
+            org,
+            others,
+            author,
             made_at: None,
             restored_from: None,
         });
+    }
+
+    /// Whether the others lack something that is not taken out any more, and are to get it.
+    fn lacks(&self) -> bool {
+        let goes_on = self.now.link.auto_push && self.asking != Asking::Leaving;
+        goes_on && self.at.whole.is_to_be_put_right(&self.at.shared)
     }
 
     /// Puts what waits here on top of the revisions up to this one.
@@ -298,7 +320,7 @@ impl<'a> News<'a> {
             Err(places) => return Ok(Err(places.into_iter().map(str::to_owned).collect())),
         };
         let nothing_came = self.told.arrivals.is_empty();
-        if together == self.at.whole {
+        if together == self.at.whole && !self.lacks() {
             if nothing_came && together != whole {
                 self.stands();
             }
@@ -353,10 +375,10 @@ impl Work {
     /// What was written here since the revision the link is at, the last first: any of it may
     /// have been sent before the Host was stopped.
     fn may_be_sent(&self, now: &Now, there: &There, shared: &Said) -> Vec<Sent> {
-        let since = now.row_of(now.link.revision).map_or(0, |row| row.number);
+        let since = now.row_of(now.link.revision).map(|row| row.number);
         let written = now
             .rows()
-            .take_while(|row| row.number > since)
+            .take_while(|row| since.is_none_or(|since| row.number > since))
             .filter(|row| row.org.is_none())
             .take(LAST_SENT);
         let sent = written.filter_map(|row| {
@@ -365,6 +387,8 @@ impl Work {
             Some(Sent {
                 number: row.number,
                 own,
+                // Only an older Host leaves it open which revision here the last one there is.
+                before: since.is_none().then(|| whole.scrubbed_before()),
                 whole,
                 shared: out.said,
             })

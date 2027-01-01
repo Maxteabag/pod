@@ -242,6 +242,19 @@ impl Scrub {
     /// The same, but for the contact details `there` knows: those that stand in what the others
     /// read already. A key is taken out wherever it stands.
     pub fn done_but_for(self, text: &str, there: &dyn Fn(&str) -> bool) -> EgressDlpResult {
+        self.done_where(text, |rule, text, found| {
+            let found = (rule.really)(text, found)?;
+            let known = rule.contact && there(&text[found.clone()]);
+            (!known).then_some(found)
+        })
+    }
+
+    /// Takes out of each place that a pattern found what `takes` has of it.
+    fn done_where(
+        self,
+        text: &str,
+        takes: impl Fn(&Rule, &str, Range<usize>) -> Option<Range<usize>>,
+    ) -> EgressDlpResult {
         let mut current = text.to_string();
         let mut redactions_count = 0usize;
         let mut redacted_categories: Vec<String> = Vec::new();
@@ -253,12 +266,9 @@ impl Scrub {
             let mut left = String::new();
             let (mut count, mut done) = (0usize, 0usize);
             for found in rule.pattern.find_iter(&current) {
-                let Some(found) = (rule.really)(&current, found.range()) else {
+                let Some(found) = takes(rule, &current, found.range()) else {
                     continue;
                 };
-                if rule.contact && there(&current[found.clone()]) {
-                    continue;
-                }
                 left.push_str(&current[done..found.start]);
                 left.push_str(rule.instead);
                 (count, done) = (count + 1, found.end);
@@ -290,6 +300,14 @@ impl Scrub {
 /// addresses and phone numbers. Passwords are not known, and neither is anything that is no text.
 pub fn scrub_egress(text: &str) -> EgressDlpResult {
     Scrub::Everything.done(text)
+}
+
+/// What a Host from before this one left of a text. It took everything that looks like an address
+/// or a number for one, and asked no second time. Nothing goes out by this: it is for knowing
+/// again what that Host took out.
+pub(crate) fn scrubbed_before(text: &str) -> String {
+    let all = |_: &Rule, _: &str, found| Some(found);
+    Scrub::Everything.done_where(text, all).scrubbed
 }
 
 /// Takes out keys, tokens, invitations and home paths, and leaves e-mail addresses and phone

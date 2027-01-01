@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde_json::{Map, Value, json};
 
 use crate::crypto::sha256_hex;
-use crate::egress::{EgressDlpResult, Scrub, scrub_egress};
+use crate::egress::{self, EgressDlpResult, Scrub, scrub_egress};
 
 pub use files::{File, Named, files_in, renamed};
 pub use followed::Followed;
@@ -226,11 +226,21 @@ impl Said {
     /// others can read already.
     pub fn scrubbed(&self, how: Scrub, there: &dyn Fn(&str) -> bool) -> (Self, TakenOut) {
         let mut taken_out = TakenOut::default();
-        let said = self.rewritten(&mut |text| match files_in(text).as_slice() {
-            [(at, _)] if *at == (0..text.len()) => text.to_owned(),
-            _ => taken_out.note(how.done_but_for(text, there)),
+        let said = self.rewritten(&mut |text| match is_a_file(text) {
+            true => text.to_owned(),
+            false => taken_out.note(how.done_but_for(text, there)),
         });
         (said, taken_out)
+    }
+
+    /// The same as a Host from before this one had it, which took out more. Nothing is sent by
+    /// this: it is for knowing again what that Host sent.
+    #[must_use]
+    pub fn scrubbed_before(&self) -> Self {
+        self.rewritten(&mut |text| match is_a_file(text) {
+            true => text.to_owned(),
+            false => egress::scrubbed_before(text),
+        })
     }
 
     /// The same as something every computer can show, where this one does not know its kind or it
@@ -310,6 +320,11 @@ impl Said {
         ]);
         sha256_hex(whole.to_string().as_bytes())
     }
+}
+
+/// Whether this is the address of a file and nothing else.
+fn is_a_file(text: &str) -> bool {
+    matches!(files_in(text).as_slice(), [(at, _)] if *at == (0..text.len()))
 }
 
 /// A file by its bare name leads nowhere from another computer.

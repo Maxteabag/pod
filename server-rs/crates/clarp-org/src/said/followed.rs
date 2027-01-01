@@ -3,7 +3,12 @@
 //! What the others have is the owner's text with marks where something was taken out. So the
 //! owner's version of what they made of it is theirs, with everything back in its place wherever
 //! its mark still stands. Nothing is guessed: where a mark is gone, theirs stands.
+//!
+//! A Host from before this one took out more than is taken out now, and its marks may still stand
+//! in what the others have. What they stand for comes back first, for both sides. From there on
+//! it is as if it had never been taken out.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -12,7 +17,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::{Said, lists, value_rewritten};
-use crate::egress::{Scrub, scrub_egress};
+use crate::egress::{Scrub, scrub_egress, scrubbed_before};
 use crate::merge;
 
 /// So many places of one line are tried one by one, if they do not fit all at once.
@@ -31,46 +36,88 @@ pub struct Followed {
     /// Others changed or took away a place that had something taken out of it. Theirs stands
     /// there now, and what the owner wrote is in no version the others can have.
     pub gave_way: bool,
+    /// What the others would see of it is what they have. Where that is not so, nobody may take it
+    /// for theirs who was not told to.
+    pub alike: bool,
 }
 
 impl Said {
     /// The owner's own version after others changed what they have of it. `own` is what the owner
     /// wrote, `shared` the same with something taken out, as the others had it, and `now` what
     /// they made of that. All three name files alike.
-    ///
-    /// What the others would see of the answer is `now`. `None` where that cannot be reached:
-    /// then nothing of it may be used.
-    pub fn followed(own: &Self, shared: &Self, now: &Self) -> Option<Followed> {
-        let mut follow = Follow { gave_way: false };
-        let said = Self {
+    pub fn followed(own: &Self, shared: &Self, now: &Self) -> Followed {
+        let right = own.put_right(shared, shared);
+        let (shared, now) = if right == *shared {
+            (Cow::Borrowed(shared), Cow::Borrowed(now))
+        } else {
+            (Cow::Owned(right), Cow::Owned(own.put_right(shared, now)))
+        };
+        let mut follow = Follow::new(Back::AllOfIt);
+        let said = follow.said(own, &shared, &now);
+        let seen = |said: &Self| said.scrubbed(Scrub::Everything, &|_| false).0;
+        Followed {
+            alike: seen(&said) == seen(&now),
+            gave_way: follow.gave_way,
+            said,
+        }
+    }
+
+    /// Whether something was taken out of `shared`, which was made of this, that is not taken out
+    /// any more: a Host from before this one did that.
+    pub fn is_to_be_put_right(&self, shared: &Self) -> bool {
+        self.put_right(shared, shared) != *shared
+    }
+
+    /// `now`, which others made of `shared`, with everything back in its place that is not taken
+    /// out of this any more.
+    fn put_right(&self, shared: &Self, now: &Self) -> Self {
+        Follow::new(Back::NotTakenOut).said(self, shared, now)
+    }
+}
+
+/// What comes back where a mark still stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Back {
+    /// What the owner wrote there.
+    AllOfIt,
+    /// The same as far as it is not taken out any more.
+    NotTakenOut,
+}
+
+struct Follow {
+    back: Back,
+    gave_way: bool,
+}
+
+impl Follow {
+    fn new(back: Back) -> Self {
+        Self {
+            back,
+            gave_way: false,
+        }
+    }
+
+    fn said(&mut self, own: &Said, shared: &Said, now: &Said) -> Said {
+        Said {
             kind: now.kind.clone(),
-            title: follow.text(&own.title, &shared.title, &now.title),
-            summary: follow.text(&own.summary, &shared.summary, &now.summary),
-            version_label: follow.text(
+            title: self.text(&own.title, &shared.title, &now.title),
+            summary: self.text(&own.summary, &shared.summary, &now.summary),
+            version_label: self.text(
                 &own.version_label,
                 &shared.version_label,
                 &now.version_label,
             ),
             text: match (&own.text, &shared.text, &now.text) {
-                (Some(own), Some(shared), Some(now)) => Some(follow.text(own, shared, now)),
+                (Some(own), Some(shared), Some(now)) => Some(self.text(own, shared, now)),
                 (own, shared, now) => {
-                    follow.gave_way |= own != shared;
+                    self.gave_way |= own != shared;
                     now.clone()
                 }
             },
-            payload: follow.fields(&own.payload, &shared.payload, &now.payload),
-        };
-        let seen = |said: &Self| said.scrubbed(Scrub::Everything, &|_| false).0;
-        let gave_way = follow.gave_way;
-        (seen(&said) == seen(now)).then_some(Followed { said, gave_way })
+            payload: self.fields(&own.payload, &shared.payload, &now.payload),
+        }
     }
-}
 
-struct Follow {
-    gave_way: bool,
-}
-
-impl Follow {
     fn text(&mut self, own: &str, shared: &str, now: &str) -> String {
         if own == shared {
             return now.to_owned();
@@ -79,17 +126,23 @@ impl Follow {
             self.gave_way = true;
             return now.to_owned();
         };
-        let still = merge::still_there(shared, now);
-        let (mut back, mut gone) = (Vec::new(), Vec::new());
-        for (mark, original) in &taken {
-            match place(&still, mark) {
-                Some(at) => back.push((at, *original)),
-                None => gone.push(mark.start),
+        let (there, all) = match self.back {
+            Back::AllOfIt => {
+                let own = taken
+                    .iter()
+                    .map(|it| (it.mark.clone(), &own[it.own.clone()]));
+                brought_back(shared, now, &own.collect::<Vec<_>>(), put_back)
             }
-        }
-        let (there, fits) = put_back(now, &back);
-        let (there, found) = moved(there, &lines_with(shared, &taken, &gone));
-        self.gave_way |= !fits || !found;
+            Back::NotTakenOut => {
+                let right = not_taken_out(own, shared, &taken);
+                let right = right
+                    .iter()
+                    .map(|(mark, text)| (mark.clone(), text.as_str()));
+                let put = |text: &str, back: &[Instead<'_>]| (with(text, back), true);
+                brought_back(shared, now, &right.collect::<Vec<_>>(), put)
+            }
+        };
+        self.gave_way |= !all;
         there
     }
 
@@ -97,7 +150,7 @@ impl Follow {
         if own == shared {
             return now.clone();
         }
-        if now == shared {
+        if now == shared && self.back == Back::AllOfIt {
             return own.clone();
         }
         match (own, shared, now) {
@@ -131,21 +184,25 @@ impl Follow {
         let names = names_there(own, shared);
         let mut there = Map::new();
         for (name, now) in now {
-            let known = names.get(name).and_then(|own_name| {
-                let (own, shared) = (own.get(*own_name)?, shared.get(name)?);
-                Some((*own_name, own, shared))
+            let known = names.get(name).and_then(|called| {
+                let (own, shared) = (own.get(called.own)?, shared.get(name)?);
+                Some((called, own, shared))
             });
             match known {
-                Some((own_name, own, shared)) => {
-                    there.insert(own_name.to_owned(), self.value(own, shared, now));
+                Some((called, own, shared)) => {
+                    let name = match self.back {
+                        Back::AllOfIt => called.own,
+                        Back::NotTakenOut => &called.right,
+                    };
+                    there.insert(name.to_owned(), self.value(own, shared, now));
                 }
                 None => {
                     there.insert(name.clone(), now.clone());
                 }
             }
         }
-        for (name, own_name) in &names {
-            let lost = !now.contains_key(name) && own.get(*own_name) != shared.get(name);
+        for (name, called) in &names {
+            let lost = !now.contains_key(name) && own.get(called.own) != shared.get(name);
             self.gave_way |= lost;
         }
         there
@@ -165,33 +222,66 @@ impl Follow {
     }
 }
 
-/// What the others call each field, with what the owner calls it. A name may have had something
-/// taken out as well.
+/// What a field is called beside its name there.
+struct Called<'a> {
+    own: &'a str,
+    /// Without what is taken out of a name now.
+    right: String,
+}
+
+/// What the owner calls each field the others have. A name may have had something taken out as
+/// well.
 fn names_there<'a>(
     own: &'a Map<String, Value>,
     shared: &Map<String, Value>,
-) -> BTreeMap<String, &'a str> {
+) -> BTreeMap<String, Called<'a>> {
     let emptied = own.keys().map(|name| (name.clone(), Value::Null));
     let emptied = Value::Object(emptied.collect());
-    let there = value_rewritten(&emptied, &mut |name| scrub_egress(name).scrubbed);
-    let there = there
-        .as_object()
-        .into_iter()
-        .flat_map(|fields| fields.keys().cloned());
-    let mut names: BTreeMap<String, &str> = BTreeMap::new();
-    for (name, there) in own.keys().zip(there) {
-        let there = if shared.contains_key(name) {
-            name.clone()
+    let called = |left: fn(&str) -> String| {
+        let there = value_rewritten(&emptied, &mut |name| left(name));
+        let there = there.as_object().into_iter().flat_map(Map::keys);
+        there.cloned().collect::<Vec<_>>()
+    };
+    let now = called(|name| scrub_egress(name).scrubbed);
+    let before = called(scrubbed_before);
+    let mut names = BTreeMap::new();
+    for ((own, now), before) in own.keys().zip(now).zip(before) {
+        let (there, right) = if shared.contains_key(own) {
+            (own.clone(), own.clone())
+        } else if !shared.contains_key(&now) && shared.contains_key(&before) {
+            (before, now)
         } else {
-            there
+            (now.clone(), now)
         };
-        names.entry(there).or_insert(name);
+        names.entry(there).or_insert(Called { own, right });
     }
     names
 }
 
 /// Something in the place of these bytes.
 type Instead<'a> = (Range<usize>, &'a str);
+
+/// What others made of `shared`, with these in the places of its marks where those still stand, and
+/// in the lines that stand elsewhere now as they were. `put` puts them into the text. The second
+/// answer tells whether every one of them is there.
+fn brought_back(
+    shared: &str,
+    now: &str,
+    instead: &[Instead<'_>],
+    put: fn(&str, &[Instead<'_>]) -> (String, bool),
+) -> (String, bool) {
+    let still = merge::still_there(shared, now);
+    let (mut back, mut gone) = (Vec::new(), Vec::new());
+    for (mark, text) in instead {
+        match place(&still, mark) {
+            Some(at) => back.push((at, *text)),
+            None => gone.push(mark.start),
+        }
+    }
+    let (there, fits) = put(now, &back);
+    let (there, found) = moved(there, &lines_with(shared, instead, &gone));
+    (there, fits && found)
+}
 
 /// The text with the owner's originals at their places, line by line. The second answer tells
 /// whether all of them could stay: beside what somebody wrote, one may read as something else.
@@ -288,20 +378,28 @@ fn with(text: &str, places: &[Instead<'_>]) -> String {
     there
 }
 
-/// What the owner wrote where the others have a mark, for each mark. `None`: the one is not the
-/// other with something taken out.
-fn originals<'a>(own: &'a str, shared: &str) -> Option<Vec<Instead<'a>>> {
+/// Something that was taken out of a text.
+struct Taken {
+    /// Where its mark stands.
+    mark: Range<usize>,
+    /// Where it stood.
+    own: Range<usize>,
+}
+
+/// What was taken out at each mark, in order. `None`: the one is not the other with something
+/// taken out.
+fn originals(own: &str, shared: &str) -> Option<Vec<Taken>> {
     let marks: Vec<Range<usize>> = MARK
         .as_ref()?
         .find_iter(shared)
         .map(|it| it.range())
         .collect();
-    let first = marks.first().map_or(shared.len(), |mark| mark.start);
-    let mut rest = own.strip_prefix(&shared[..first])?;
+    let mut at = marks.first().map_or(shared.len(), |mark| mark.start);
+    own.strip_prefix(&shared[..at])?;
     let mut found = Vec::with_capacity(marks.len());
     for (nth, mark) in marks.iter().enumerate() {
         let until = marks.get(nth + 1).map_or(shared.len(), |next| next.start);
-        let after = &shared[mark.end..until];
+        let (rest, after) = (&own[at..], &shared[mark.end..until]);
         let last = nth + 1 == marks.len();
         let end = if last {
             rest.len()
@@ -310,11 +408,45 @@ fn originals<'a>(own: &'a str, shared: &str) -> Option<Vec<Instead<'a>>> {
         } else {
             // What follows it may stand in it as well: a number has spaces of its own.
             let mut ends = rest.match_indices(after).map(|(at, _)| at).take(ENDS_MOST);
-            ends.find(|end| scrub_egress(&rest[..*end]).scrubbed == shared[mark.clone()])
+            ends.find(|end| is_taken_out(&rest[..*end], &shared[mark.clone()]))
         };
-        let end = end?;
-        found.push((mark.clone(), &rest[..end]));
-        rest = &rest[end + after.len()..];
+        let end = at + end?;
+        found.push(Taken {
+            mark: mark.clone(),
+            own: at..end,
+        });
+        at = end + after.len();
     }
-    rest.is_empty().then_some(found)
+    (at == own.len()).then_some(found)
+}
+
+/// Whether this mark stands for that, now or on a Host from before this one.
+fn is_taken_out(text: &str, mark: &str) -> bool {
+    scrub_egress(text).scrubbed == mark || scrubbed_before(text) == mark
+}
+
+/// What stands now where each of these was taken out, for those where that is something else: a
+/// Host from before this one took them out, or more of them than is taken out now.
+fn not_taken_out(own: &str, shared: &str, taken: &[Taken]) -> Vec<(Range<usize>, String)> {
+    let now = scrub_egress(own).scrubbed;
+    let Some(still) = originals(own, &now) else {
+        return Vec::new();
+    };
+    let right = taken.iter().filter_map(|it| {
+        let first = still.partition_point(|other| other.own.end <= it.own.start);
+        let mut within = Vec::new();
+        for other in still[first..]
+            .iter()
+            .take_while(|other| other.own.start < it.own.end)
+        {
+            // It is taken out together with what stands around it.
+            let begins = other.own.start.checked_sub(it.own.start)?;
+            let ends = other.own.end - it.own.start;
+            (other.own.end <= it.own.end)
+                .then(|| within.push((begins..ends, &now[other.mark.clone()])))?;
+        }
+        let text = with(&own[it.own.clone()], &within);
+        (text != shared[it.mark.clone()]).then(|| (it.mark.clone(), text))
+    });
+    right.collect()
 }

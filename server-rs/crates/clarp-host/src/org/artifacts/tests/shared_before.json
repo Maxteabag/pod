@@ -1,0 +1,520 @@
+{
+  "files": [
+    {
+      "asset": "asset_plan_pdf",
+      "name": "plan.pdf",
+      "mime": "application/pdf",
+      "hex": "255044462d312e340a25206120706c616e0a"
+    },
+    {
+      "asset": "asset_notes_txt",
+      "name": "notes.txt",
+      "mime": "text/plain",
+      "hex": "506c61696e206e6f7465732e0a"
+    },
+    {
+      "asset": "asset_talk_wav",
+      "name": "talk.wav",
+      "mime": "audio/wav",
+      "hex": "52494646000000005741564500"
+    },
+    {
+      "asset": "asset_cover_png",
+      "name": "cover.png",
+      "mime": "image/png",
+      "hex": "89504e470d0a1a0a636f766572"
+    },
+    {
+      "asset": "asset_shown_png",
+      "name": "shown.png",
+      "mime": "image/png",
+      "hex": "89504e470d0a1a0a73686f776e"
+    },
+    {
+      "asset": "asset_film_mp4",
+      "name": "film.mp4",
+      "mime": "video/mp4",
+      "hex": "00000018667479706d703432000000006d70343269736f6d"
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "document",
+      "kind": "document",
+      "payload": {
+        "content": "# One\n\nTwo.\n"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "# One\n\nTwo.\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "4503860121335716aab2284895cb939fe5791e7679da4997ef8a0222bdf231f2"
+      }
+    },
+    {
+      "name": "document with a package and a scaled picture",
+      "kind": "document",
+      "payload": {
+        "content": "Use pkg@1.2.3 and logo@2x.png."
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "Use [REDACTED:EMAIL] and [REDACTED:EMAIL]."
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "4097b605dc93da4bd9c7bc82194be24cf8463eb15e3deb48cdb3e52d943d30c5"
+      }
+    },
+    {
+      "name": "document with a build number",
+      "kind": "document",
+      "payload": {
+        "content": "Built as 1.0.0+20261231."
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "Built as 1.0.0[REDACTED:PHONE]."
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "64221f6bcabd3496ff1d819c9bcbacc9bdeb05616f8876bbda6afa57db598056"
+      }
+    },
+    {
+      "name": "document with a key and an address",
+      "kind": "document",
+      "payload": {
+        "content": "ghp_1234567890abcdefghij and bob@example.test"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "[REDACTED:GITHUB_TOKEN] and [REDACTED:EMAIL]"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "8de0a50b9ff5c1a3ad7cb6c6697b708f7db2a25ea9b7b3136c2b04d1ad21973c"
+      }
+    },
+    {
+      "name": "document with a picture",
+      "kind": "document",
+      "payload": {
+        "content": "![a](/media/asset_shown_png)"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "![a](/v1/media/med_shown_png)"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "b0c50c3e2ceeaa854a582c5459ecf45b86ebc9ea425358a65a2460d6139ddda1",
+        "media": {
+          "asset_shown_png": "med_shown_png"
+        }
+      }
+    },
+    {
+      "name": "research",
+      "kind": "research",
+      "payload": {
+        "content": "Found.",
+        "source_count": 1,
+        "sources": [
+          {
+            "title": "One",
+            "url": "https://example.test/one"
+          }
+        ]
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "Found."
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "c4c166179ae6acb866042430339c382dae7a4b4d3bce2804a90b164848bbfa3f"
+      }
+    },
+    {
+      "name": "report",
+      "kind": "html_form",
+      "payload": {
+        "content": "<p>All.</p>",
+        "version": "2026-12",
+        "read_only": true
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/html",
+        "content": "<p>All.</p>"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "94bc85a69a8be37ac85a6429ee392deffe61fee3dbc6a4a9d3446bf700cb052e"
+      }
+    },
+    {
+      "name": "form",
+      "kind": "html_form",
+      "payload": {
+        "content": "<p>Ask.</p>",
+        "version": "1",
+        "answer_schema": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/html",
+        "content": "<p>Ask.</p>"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "e6a47f5b16ab11d3bdf648da9fd391bff6265df447d671c7f671c238f00243e6"
+      }
+    },
+    {
+      "name": "pdf",
+      "kind": "file",
+      "payload": {
+        "url": "/media/asset_plan_pdf",
+        "mime_type": "application/pdf",
+        "file_name": "plan.pdf",
+        "size_bytes": 18
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "application/pdf",
+        "content": "",
+        "media_id": "med_plan_pdf"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "438234ca634e83db4057884a0c6b16ec68e26fdc57d002c2f07a788e03b41f7c",
+        "media": {
+          "asset_plan_pdf": "med_plan_pdf"
+        }
+      }
+    },
+    {
+      "name": "pdf without its size",
+      "kind": "file",
+      "payload": {
+        "url": "/media/asset_plan_pdf",
+        "mime_type": "application/pdf",
+        "file_name": "plan.pdf"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "application/pdf",
+        "content": "",
+        "media_id": "med_plan_pdf"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "438234ca634e83db4057884a0c6b16ec68e26fdc57d002c2f07a788e03b41f7c",
+        "media": {
+          "asset_plan_pdf": "med_plan_pdf"
+        }
+      }
+    },
+    {
+      "name": "text file",
+      "kind": "file",
+      "payload": {
+        "url": "/media/asset_notes_txt",
+        "mime_type": "text/plain",
+        "file_name": "notes.txt"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/plain",
+        "content": "",
+        "media_id": "med_notes_txt"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "b8846f35aff1d8aac2dad30f23247b0a4283a085ed8742166dc9ee8a7cab2ce0",
+        "media": {
+          "asset_notes_txt": "med_notes_txt"
+        }
+      }
+    },
+    {
+      "name": "recording",
+      "kind": "audio",
+      "payload": {
+        "url": "/media/asset_talk_wav",
+        "mime_type": "audio/wav",
+        "file_name": "talk.wav",
+        "duration_ms": 3000
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "audio/wav",
+        "content": "",
+        "media_id": "med_talk_wav"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "b01ca7b2ffd47d87ff54e55d117c8ad9ad5530f4feb8da65a3d8ad1eaf10bcb3",
+        "media": {
+          "asset_talk_wav": "med_talk_wav"
+        }
+      }
+    },
+    {
+      "name": "podcast",
+      "kind": "audio",
+      "payload": {
+        "url": "/media/asset_talk_wav",
+        "mime_type": "audio/wav",
+        "file_name": "talk.wav",
+        "duration_ms": 3000,
+        "thumbnail_url": "/media/asset_cover_png",
+        "transcript": "Hello.",
+        "author": "Alice",
+        "chapters": [
+          {
+            "title": "One",
+            "start_ms": 0
+          },
+          {
+            "title": "Two",
+            "start_ms": 1000
+          }
+        ]
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "audio/wav",
+        "content": "",
+        "media_id": "med_talk_wav"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "b01ca7b2ffd47d87ff54e55d117c8ad9ad5530f4feb8da65a3d8ad1eaf10bcb3",
+        "media": {
+          "asset_talk_wav": "med_talk_wav"
+        }
+      }
+    },
+    {
+      "name": "film",
+      "kind": "video",
+      "payload": {
+        "url": "/media/asset_film_mp4",
+        "mime_type": "video/mp4",
+        "file_name": "film.mp4",
+        "thumbnail_url": "/media/asset_cover_png"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "video/mp4",
+        "content": "",
+        "media_id": "med_film_mp4"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "6713e7e9d3acd12c9971d45a68273235dfd353493dcb7af37a8a2b0d66d6f062",
+        "media": {
+          "asset_film_mp4": "med_film_mp4"
+        }
+      }
+    },
+    {
+      "name": "table",
+      "kind": "data",
+      "payload": {
+        "columns": [
+          "a",
+          "b"
+        ],
+        "rows": [
+          [
+            "1",
+            2
+          ],
+          [
+            "3",
+            4
+          ]
+        ]
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "2d0e6bea4d4f29b1aec26bac6ef835855adb2805b787aec4b07854ecc6644fad"
+      }
+    },
+    {
+      "name": "release",
+      "kind": "release",
+      "payload": {
+        "version": "1.2.3",
+        "notes": "Better.\nFaster."
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "- **version**: 1.2.3\n\n**notes**\n\n```\nBetter.\nFaster.\n```\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "13d2e471a82ced7418a5fd63b9e93c6755cff60f932e42f1eb997df2eb8442ff"
+      }
+    },
+    {
+      "name": "change",
+      "kind": "code_change",
+      "payload": {
+        "repository": "example/repo",
+        "branch": "main",
+        "commit": "abc",
+        "files_changed": 2,
+        "additions": 3,
+        "deletions": 1
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "- **repository**: example/repo\n- **branch**: main\n- **commit**: abc\n- **files changed**: 2\n- **additions**: 3\n- **deletions**: 1\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "d6881985e2419eeae6cd1421339e5da4bc84da0c492af0f91c5084ae611f58e2"
+      }
+    },
+    {
+      "name": "countdown",
+      "kind": "countdown",
+      "payload": {
+        "target_at": "2027-02-01T10:00:00Z",
+        "time_zone": "Europe/Oslo"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "- **target at**: 2027-02-01T10:00:00Z\n- **time zone**: Europe/Oslo\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "4f58e0ef9ee3ab7a4c5ebf2ec2cce1abad94baebcea86478d9d4dc78139f294a"
+      }
+    },
+    {
+      "name": "run",
+      "kind": "workflow_run",
+      "payload": {
+        "provider": "github",
+        "run_id": "1",
+        "run_url": "https://github.com/example/repo/actions/runs/1",
+        "workflow_name": "Build"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "- **provider**: github\n- **run id**: 1\n- **run url**: https://github.com/example/repo/actions/runs/1\n- **workflow name**: Build\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "a4f189a5ccea1e295a0b5f5db3d587ca8f8c9b2a252cee332c9c5f9ed4fa928d"
+      }
+    },
+    {
+      "name": "folder",
+      "kind": "directory",
+      "payload": {
+        "root": "workspace",
+        "relative_path": "docs"
+      },
+      "record": {
+        "title": "The plan",
+        "summary": "",
+        "content_type": "text/markdown",
+        "content": "- **root**: workspace\n- **relative path**: docs\n"
+      },
+      "sync": {
+        "org_id": "org-alpha",
+        "auto_push": true,
+        "last_pushed_revision": 1,
+        "last_pushed_sha256": "411c6a9cb34c41252b474720dbe97456246a922535b45d4f13b26903ce857de5"
+      }
+    }
+  ]
+}

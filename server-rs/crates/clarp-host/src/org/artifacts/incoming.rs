@@ -38,16 +38,17 @@ pub(super) struct Revision {
     pub restored_from: Option<u64>,
 }
 
-impl Revision {
-    /// Whose change it is told as here: somebody else's is told by their name.
-    pub(super) fn author(&self, user_id: &str) -> Author {
-        match self.by.agent.as_str() {
-            _ if self.by.user_id != user_id => Author::Unknown,
-            "" => Author::Human,
-            agent => Author::Agent(agent.to_owned()),
-        }
+/// Whose change one is told as here that this one made there: somebody else's is told by their
+/// name.
+pub(super) fn author(by: &InOrg, user_id: &str) -> Author {
+    match by.agent.as_str() {
+        _ if by.user_id != user_id => Author::Unknown,
+        "" => Author::Human,
+        agent => Author::Agent(agent.to_owned()),
     }
+}
 
+impl Revision {
     /// Everything it says, in words.
     pub(super) fn in_words(&self) -> String {
         self.said.in_words(self.otherwise.as_deref())

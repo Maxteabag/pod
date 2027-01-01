@@ -302,7 +302,7 @@ impl Work {
             texts.extend(page);
             told.arrivals.push(Arrival {
                 says,
-                author: made.author(&me),
+                author: incoming::author(&made.by, &me),
                 org: Some(made.by),
                 others: true,
                 made_at: made.made_at,

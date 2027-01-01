@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::OwnedMutexGuard;
 
-use super::incoming::{self, Source};
+use super::incoming::Source;
 use super::media::Files;
 use super::news::News;
 use super::outgoing::{self, Outgoing, Way};
@@ -59,6 +59,13 @@ pub(super) enum Asking {
     Leaving,
 }
 
+impl Asking {
+    /// Whether somebody has said what is to stand where the two do not go together.
+    pub(super) fn has_decided(self) -> bool {
+        !matches!(self, Self::Itself | Self::ByHand)
+    }
+}
+
 /// How the two stand after that.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Settled {
@@ -83,6 +90,8 @@ impl Settled {
 pub(super) enum Step {
     /// Something was written down: there may be more.
     Again,
+    /// What was made there is here, as it was asked for.
+    Taken,
     Sent,
     Done,
 }
@@ -113,16 +122,6 @@ pub(super) struct There {
     pub server: Server,
     pub card: Card,
     pub files: Files,
-}
-
-/// One revision, as each side has it.
-pub(super) struct Version {
-    /// As it is written here.
-    pub own: Said,
-    /// The same, its files by the names the organization has for them.
-    pub whole: Said,
-    /// As the others have it.
-    pub shared: Said,
 }
 
 impl Now {
@@ -312,7 +311,7 @@ impl Work {
         done
     }
 
-    fn settle_on(&self, asking: Asking) -> Result<Settled, OrgRefusal> {
+    fn settle_on(&self, mut asking: Asking) -> Result<Settled, OrgRefusal> {
         let mut sent = false;
         for _ in 0..ROUNDS {
             let Some(now) = self.now()? else {
@@ -322,15 +321,22 @@ impl Work {
                 State::Revoked => Step::Done,
                 State::Beginning(begun) => self.begin(&now, begun)?,
                 State::Stopping { private } => self.stop(&now, *private)?,
-                State::Uncompared { .. } => self.compare(&now)?,
+                State::Uncompared { .. } => self.compare(&now, asking)?,
                 State::Live | State::Sending(_) | State::Conflict(..) => {
-                    // What was decided is done once: then it is as any other change.
-                    let asking = if sent { Asking::Itself } else { asking };
                     self.further(&now, asking)?
                 }
             };
+            // What was decided is done once: then it is as any other change.
+            let done = match step {
+                Step::Taken => asking == Asking::Theirs,
+                Step::Sent => true,
+                Step::Again | Step::Done => false,
+            };
+            if done {
+                asking = Asking::Itself;
+            }
             match step {
-                Step::Again => {}
+                Step::Again | Step::Taken => {}
                 Step::Sent => {
                     sent = true;
                     let now = self.now()?.map(|now| now.link);
@@ -353,7 +359,7 @@ impl Work {
         let latest = current["revision"].as_u64();
         let latest = latest.ok_or_else(|| OrgRefusal::unreadable(there.server.base()))?;
         if latest < now.link.revision {
-            // The server was set back to an earlier time. What the two say is compared anew.
+            // The server was set back to an earlier time. How the two stand is found out anew.
             let link = OrgLink {
                 state: State::Uncompared { conflict: None },
                 ..now.link.clone()
@@ -432,41 +438,6 @@ impl Work {
         Some((own, names::outwards(&theirs, &now.link)))
     }
 
-    /// The revision the link is at, as both have it. `current`: what the server has now, where
-    /// that is this one.
-    pub(super) fn at_link(
-        &self,
-        now: &Now,
-        there: &There,
-        current: Option<&Value>,
-    ) -> Result<Version, OrgRefusal> {
-        let revision = now.link.revision;
-        let kept = match now.is_changed() {
-            false => Some(self.shown(now, &now.link)?),
-            true => now
-                .row_of(revision)
-                .and_then(|row| self.earlier(now, row.number)),
-        };
-        let source = there.source(&now.link);
-        let before = match &kept {
-            Some((_, whole)) => self.outgoing(now, there, whole, None).said,
-            None => Said::default(),
-        };
-        let asked = match current {
-            Some(_) => None,
-            None => Some(source.earlier(revision)?),
-        };
-        let asked = current.or(asked.as_ref()).unwrap_or(&Value::Null);
-        let shared = source.read(asked, &before, &HashMap::new())?.said;
-        // What could not be shown here as what it is, is known by what it is there.
-        let kept = kept.filter(|_| !incoming::shown_plainly(&shared));
-        let (own, whole) = kept.unwrap_or_else(|| {
-            let own = names::inwards(&shared, &Said::default(), &Said::default(), &now.link);
-            (own, shared.clone())
-        });
-        Ok(Version { own, whole, shared })
-    }
-
     pub(super) fn scrub(&self, now: &Now, there: &There) -> Scrub {
         if now.link.by_owner && there.org.keeps_contact_details() {
             Scrub::AllButContactDetails
@@ -513,16 +484,16 @@ impl Work {
             }
         }
         match news.written(to)? {
-            Ok((linked, texts)) => {
-                self.write(linked, texts)?;
-                Ok(Step::Again)
-            }
+            Ok((linked, texts)) => match self.write(linked, texts)? {
+                true => Ok(Step::Taken),
+                false => Ok(Step::Again),
+            },
             Err(places) => self.apart(now, &now.link, latest, places),
         }
     }
 
     /// The two do not go together. What is shown here stays, and a person says what is to stand.
-    fn apart(
+    pub(super) fn apart(
         &self,
         now: &Now,
         link: &OrgLink,
@@ -675,30 +646,6 @@ impl Work {
             }
         }
         Err(too_fast())
-    }
-
-    /// An older Host wrote the link, or the server was set back. Where the two say the same they
-    /// go on as any other; where they do not, a person says which is to stand. Nothing is sent.
-    fn compare(&self, now: &Now) -> Result<Step, OrgRefusal> {
-        let there = self.there(&now.link.org_id)?;
-        let source = there.source(&now.link);
-        let current = match source.current() {
-            Err(why) if why.no_access() => return self.lost(now, &there),
-            current => current?,
-        };
-        let (_, whole) = self.shown(now, &now.link)?;
-        let out = self.outgoing(now, &there, &whole, None);
-        let theirs = source.read(&current, &out.said, &HashMap::new())?;
-        if out.over(&theirs.said, there.card).is_empty() {
-            self.accepted(now.number, theirs.by, &now.link, out.taken_out)?;
-            return Ok(Step::Again);
-        }
-        let revision = theirs.by.revision;
-        let link = OrgLink {
-            revision: now.link.revision.min(revision),
-            ..now.link.clone()
-        };
-        self.apart(now, &link, revision, Vec::new())
     }
 }
 

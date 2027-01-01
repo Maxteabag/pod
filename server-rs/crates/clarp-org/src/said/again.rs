@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::{Incoming, Said};
 
@@ -40,6 +40,16 @@ impl Said {
         })
     }
 
+    /// Whether this is what a server has as `there`, as far as one tells that keeps no kind and no
+    /// fields.
+    pub fn is_told_by(&self, there: &Value) -> bool {
+        same(
+            &self.to_wire(),
+            there,
+            &["content_type", "content", "media_id"],
+        )
+    }
+
     /// Reads an artifact as a server answers with it that keeps no kind and no fields of one, or
     /// one that a Host published before there were any. `before` is what was sent to it, or read
     /// from it, last: what is not told is as it was there. Where a kind is told it is read as it
@@ -53,13 +63,15 @@ impl Said {
             return Some(incoming);
         }
         let was = before.to_wire();
-        let text =
-            |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
-        let same = |name: &str| text(was.get(name)) == text(there.get(name));
+        let same = |names: &[&str]| same(&was, there, names);
         let of_before =
-            same("content_type") && (before.is_text() || (same("content") && same("media_id")));
+            same(&["content_type"]) && (before.is_text() || same(&["content", "media_id"]));
         if !of_before {
             return Some(incoming);
+        }
+        // The file it was it still is, and no text, also where that file is one.
+        if before.text.is_none() && same(&["media_id"]) {
+            incoming.text_in = None;
         }
         let now = &incoming.said;
         incoming.said = Self {
@@ -74,4 +86,15 @@ impl Said {
         };
         Some(incoming)
     }
+}
+
+/// Whether these fields say the same in both. One that is left out says nothing.
+fn same(was: &Map<String, Value>, there: &Value, names: &[&str]) -> bool {
+    let says = |value: Option<&Value>| {
+        let text = value.and_then(Value::as_str);
+        text.unwrap_or_default().to_owned()
+    };
+    names
+        .iter()
+        .all(|name| says(was.get(*name)) == says(there.get(*name)))
 }

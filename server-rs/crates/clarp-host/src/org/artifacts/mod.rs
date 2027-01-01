@@ -11,6 +11,7 @@ mod begin;
 mod by_hand;
 mod cards;
 mod changed;
+mod compared;
 mod in_message;
 mod incoming;
 mod meant;

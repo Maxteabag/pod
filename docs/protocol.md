@@ -5630,6 +5630,11 @@ is refused with `409 org_server_outdated`.
   lost: what does not show is a revision of its own. No agent is told and none is asked. A text of theirs
   that is longer than a Host shows (16 MiB), or whose file is not there any more, is shown as the file it
   lies in, and keeps nobody from changing the artifact or ending that it is shared.
+- **What a Host below contract 349 had shared** is compared with what is there, by itself. Where nobody
+  changed it since, it is `live` as it is. What that Host took out and this one leaves in is put back there
+  with one more revision, unless `auto_push` is off. What was changed here and not sent, or there and not
+  seen here, is put together like any two changes. It is `conflict` only where both changed the same place,
+  or where the server does not have what was sent last.
 - `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends it now, changes
   `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the others'.
   `stop` ends the sharing.

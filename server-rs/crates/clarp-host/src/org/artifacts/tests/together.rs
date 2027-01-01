@@ -1,11 +1,9 @@
 //! Two who change the same artifact: what each of them sees, what is put together, and what a
 //! person has to decide.
 
-use clarp_kernel::artifacts::shared::Linked;
 use clarp_org::Said;
 
 use super::*;
-use crate::library::Want;
 
 /// A plan in three parts, with something in it that the others do not see.
 fn plan(first: &str, last: &str, key: &str) -> String {
@@ -292,52 +290,4 @@ async fn an_earlier_version_is_brought_back_for_everybody() {
         (&last["content"], &last["updated_by_agent"]),
         (&json!("One."), &json!(HERS))
     );
-}
-
-/// An older Host wrote only which revision it had sent last. The first look compares the two, and
-/// sends nothing.
-#[tokio::test]
-async fn a_link_of_an_older_host_goes_on_where_the_two_say_the_same() {
-    let scene = Scene::new("together-older").await;
-    let links = async |id: &str, there: &str| {
-        let row = json!({
-            "org_id": "org-alpha", "org_artifact_id": there, "auto_push": true,
-            "last_pushed_revision": 1, "last_pushed_sha256": "of-before",
-        });
-        let linked = Linked {
-            link: Some(row),
-            ..Linked::default()
-        };
-        let want = Want::Linked {
-            artifact_id: id.to_owned(),
-            linked: Box::new(linked),
-            texts: Vec::new(),
-        };
-        let member = scene.host.app.member(OWN).unwrap();
-        assert!(member.agent.artifact(want).await.unwrap().is_ok());
-        scene.heard(id);
-    };
-    let same = scene.writes(OWN, &format!("The key: {KEY}")).await;
-    let text = format!("The key: {TAKEN_OUT}");
-    let there = scene.org.publish("usr-alice", "org", "The plan", &text);
-    links(&same, &there).await;
-    scene.stands(&same, "live", 1).await;
-    assert_eq!(scene.text_of(&same).await, format!("The key: {KEY}"));
-
-    let other = scene.writes(OWN, "By alice.").await;
-    let apart = scene.org.publish("usr-alice", "org", "The plan", "First.");
-    scene.org.revise("usr-bob", &apart, "By bob.");
-    links(&other, &apart).await;
-    until("the conflict", async || {
-        scene.sync_of(&other).await["state"] == "conflict"
-    })
-    .await;
-    assert_eq!(scene.text_of(&other).await, "By alice.");
-    settled().await;
-    assert_eq!(scene.sent(), 0);
-    assert_eq!(
-        scene.artifact("", &["sync", &other, "--over"]).await.exit,
-        0
-    );
-    assert_eq!(scene.there(&apart, 3).await["content"], "By alice.");
 }

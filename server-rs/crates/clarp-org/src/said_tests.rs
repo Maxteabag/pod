@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::egress::Scrub;
-use crate::said::{Named, Said, TakenOut, files_in, renamed};
+use crate::said::{Followed, Named, Said, TakenOut, files_in, renamed};
 
 const MAIL: &str = "alice@example.test";
 
@@ -742,6 +742,13 @@ fn shared(own: &Said) -> Said {
     own.scrubbed(Scrub::Everything, &|_| false).0
 }
 
+/// What the others would see of the answer is what they have.
+fn followed(own: &Said, shared: &Said, now: &Said) -> Followed {
+    let came = Said::followed(own, shared, now);
+    assert!(came.alike, "{came:?}");
+    came
+}
+
 #[test]
 fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
     let own = document(&format!(
@@ -757,7 +764,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         text: Some(text.replace("End", "The end, says bob")),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     assert_eq!(
         came.said.text.unwrap(),
         own.text
@@ -772,7 +779,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         text: Some(text.replace("Friday", "Monday")),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     assert_eq!(
         came.said.text.unwrap(),
         own.text.clone().unwrap().replace("Friday", "Monday")
@@ -788,7 +795,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         text: Some(now),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     let with_others = format!("{MAIL}, and to bob,\nand to carol,");
     assert_eq!(
         came.said.text.unwrap(),
@@ -801,7 +808,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         text: Some(now),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     let begins = format!(
         "Write to {MAIL} before Friday.\n\nPlan\n\nThe key: {}",
         key()
@@ -814,7 +821,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         text: Some(text.replace("[REDACTED:EMAIL]", "bob")),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     let text = came.said.text.unwrap();
     assert!(
         text.contains("Write to bob before Friday.") && text.contains(&key()),
@@ -827,7 +834,7 @@ fn the_owners_text_takes_in_what_others_changed_and_keeps_what_was_taken_out() {
         title: "Ask bob@example.test".into(),
         ..there.clone()
     };
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     assert_eq!(
         (came.said.title.as_str(), came.said.text),
         ("Ask bob@example.test", own.text.clone())
@@ -847,7 +854,7 @@ fn the_owners_chapters_keep_what_was_taken_out_wherever_they_go() {
         json!({ "title": "New, by bob", "url": "/v1/media/med_new" }),
     );
     chapters[2]["duration_ms"] = json!(2_000);
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     let titles: Vec<_> = came.said.payload["chapters"]
         .as_array()
         .unwrap()
@@ -886,12 +893,102 @@ fn a_field_that_was_called_by_an_address_is_called_so_again() {
     let mut now = there.clone();
     now.payload["seats"]["[REDACTED:EMAIL] (2)"] = json!("fourth");
     now.payload["seats"]["dave"] = json!("fifth");
-    let came = Said::followed(&own, &there, &now).unwrap();
+    let came = followed(&own, &there, &now);
     assert_eq!(
         came.said.payload["seats"],
         json!({ MAIL: "first", "carol": "second", "bob@example.test": "fourth", "dave": "fifth" })
     );
     assert!(!came.gave_way);
+}
+
+/// A Host from before this one took out more. What it took out for nothing comes back where its
+/// mark still stands, and the others are to get it too; what is taken out now goes on as it does.
+#[test]
+fn what_an_older_host_took_out_for_nothing_comes_back() {
+    let own = said(
+        "document",
+        json!({
+            "content": format!(
+                "Use pkg@1.2.3 and logo@2x.png.\nBuilt as 1.0.0+20261231 for {MAIL}.\nThen\nrun\n\
+                 it.\nThe key: {}\n",
+                key(),
+            ),
+            "builds": ["1.0.0+20261231", { "pkg@1.2.3": MAIL }, "last"],
+        }),
+    );
+    let there = own.scrubbed_before();
+    let text = there.text.clone().unwrap();
+    assert!(
+        text.starts_with(
+            "Use [REDACTED:EMAIL] and [REDACTED:EMAIL].\nBuilt as 1.0.0[REDACTED:PHONE] for \
+             [REDACTED:EMAIL].\n"
+        ),
+        "{text}"
+    );
+    assert!(own.is_to_be_put_right(&there) && !own.is_to_be_put_right(&shared(&own)));
+
+    // Nobody changed anything.
+    let came = followed(&own, &there, &there);
+    assert_eq!((&came.said, came.gave_way), (&own, false));
+
+    // Bob wrote on in the very lines, put the last one first, and a word in front of the list.
+    let by_bob = |text: &str| {
+        let text = text
+            .replace("Use ", "Do use ")
+            .replace(" for ", ", says bob, for ");
+        let (before, key_line) = text.split_once("The key").unwrap();
+        format!("The key{key_line}{before}")
+    };
+    let mut now = Said {
+        text: Some(by_bob(&text)),
+        ..there.clone()
+    };
+    let builds = now.payload["builds"].as_array_mut().unwrap();
+    builds.insert(0, json!("first"));
+    let came = followed(&own, &there, &now);
+    assert_eq!(came.said.text, own.text.as_deref().map(by_bob));
+    assert_eq!(
+        came.said.payload["builds"],
+        json!(["first", "1.0.0+20261231", { "pkg@1.2.3": MAIL }, "last"])
+    );
+    assert!(!came.gave_way);
+    assert!(came.said.is_to_be_put_right(&now));
+    // What goes out now has it, and none of what is taken out still.
+    let out = shared(&came.said);
+    let text = out.text.as_deref().unwrap();
+    assert!(text.contains("pkg@1.2.3 and logo@2x.png") && text.contains("1.0.0+20261231"));
+    assert!(
+        !out.to_wire()
+            .values()
+            .any(|it| it.to_string().contains(MAIL))
+    );
+    assert!(!came.said.is_to_be_put_right(&out));
+
+    // One of which only a part is an address.
+    let own = document(&format!("Ask {MAIL}.2, or nobody.\n"));
+    let there = own.scrubbed_before();
+    assert_eq!(
+        there.text.as_deref(),
+        Some("Ask [REDACTED:EMAIL], or nobody.\n")
+    );
+    let now = document("Ask [REDACTED:EMAIL], or bob.\n");
+    let came = followed(&own, &there, &now);
+    assert_eq!(
+        came.said.text.as_deref(),
+        Some(format!("Ask {MAIL}.2, or bob.\n").as_str())
+    );
+}
+
+/// What is known of a text is what somebody has of it now: what they wrote where a mark stood is
+/// theirs, and a mark somebody types stands for nothing.
+#[test]
+fn a_mark_that_stands_for_nothing_here_stays() {
+    let own = document("Use pkg@1.2.3.\nEnd\n");
+    let there = own.scrubbed_before();
+    let now = document("Use theirs.\nEnd\nAsk [REDACTED:EMAIL]\n");
+    let came = followed(&own, &there, &now);
+    assert_eq!(came.said.text, now.text);
+    assert!(!came.said.is_to_be_put_right(&now));
 }
 
 // ---- back on the computer it was written on ----------------------------------------------------
@@ -1028,6 +1125,44 @@ fn what_an_older_server_does_not_tell_is_as_it_was_sent() {
     assert!(now.payload.is_empty());
 }
 
+/// What a server has of a file that an older Host published is its type and its name there. A file
+/// that is a text is that file all the same, and no text of its own.
+#[test]
+fn a_file_that_is_a_text_stays_a_file_where_its_kind_is_not_told() {
+    for kind in [
+        "text/plain",
+        "text/markdown",
+        "text/html",
+        "application/pdf",
+        "text/csv",
+        "application/json",
+    ] {
+        let sent = said(
+            "file",
+            json!({ "url": "/v1/media/med_1", "mime_type": kind, "file_name": "notes" }),
+        );
+        let there = json!({
+            "title": sent.title, "summary": sent.summary, "content_type": kind, "content": "",
+            "media_id": "med_1", "revision": 1,
+        });
+        assert!(sent.is_told_by(&there), "{kind}");
+        let read = Said::read_over(&sent, &there).unwrap();
+        assert_eq!((&read.said, &read.text_in), (&sent, &None), "{kind}");
+        // Another file there is another one, and is read as what it is.
+        let mut other = there;
+        other["media_id"] = json!("med_2");
+        let read = Said::read_over(&sent, &other).unwrap();
+        assert!(read.said != sent && !sent.is_told_by(&other), "{kind}");
+    }
+    // A text that was too long to be sent as one still lies in its file.
+    let there = json!({
+        "title": "The plan", "summary": "", "content_type": "text/markdown", "content": "",
+        "media_id": "med_1", "revision": 1,
+    });
+    let read = Said::read_over(&document("Long.\n"), &there).unwrap();
+    assert_eq!(read.text_in.as_deref(), Some("med_1"));
+}
+
 /// Numbers that look like chance and are the same in every run.
 struct Chance(u64);
 
@@ -1048,6 +1183,8 @@ impl Chance {
             "+12025550143",
             "then",
             "/home/alice/notes",
+            "pkg@1.2.3",
+            "1.0.0+20261231",
             "rest.",
         ];
         let mut line: Vec<String> = (0..1 + self.below(5))
@@ -1100,7 +1237,11 @@ fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
                 .clone(),
             None,
         );
-        let there = shared(&own);
+        let by_now = chance.below(3) > 0;
+        let there = match by_now {
+            true => shared(&own),
+            false => own.scrubbed_before(),
+        };
         let there_lines: Vec<String> = there
             .text
             .clone()
@@ -1123,8 +1264,10 @@ fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
             now.payload
                 .insert("parts".to_owned(), json!(chance.edited(&parts)));
         }
-        let came = Said::followed(&own, &there, &now).expect("a text that fits");
-        assert_eq!(shared(&came.said), now, "{own:?}");
+        let came = followed(&own, &there, &now);
+        if by_now {
+            assert_eq!(shared(&came.said), now, "{own:?}");
+        }
         // A line nobody there touched stands as the owner wrote it.
         let text = came.said.text.unwrap();
         let now_has = |line: &String| now_lines.iter().filter(|now| *now == line).count();

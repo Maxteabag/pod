@@ -144,6 +144,7 @@ fn what_a_person_has_to_decide_does_not_go_on_by_itself() {
         State::Stopping { private: false },
         State::Stopping { private: true },
         State::Uncompared { conflict: None },
+        State::Uncompared { conflict: Some(7) },
     ] {
         assert!(waits(state.clone(), false), "{state:?}");
     }
@@ -151,7 +152,6 @@ fn what_a_person_has_to_decide_does_not_go_on_by_itself() {
         State::Live,
         State::Revoked,
         State::Conflict(change(), apart(6)),
-        State::Uncompared { conflict: Some(7) },
     ] {
         assert!(!waits(state.clone(), true), "{state:?}");
     }

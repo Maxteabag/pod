@@ -254,8 +254,8 @@ impl OrgLink {
             State::Live => self.failed.is_some(),
             State::Sending(_) => self.auto_push,
             State::Beginning(_) => !self.is_refused(),
-            State::Stopping { .. } | State::Uncompared { conflict: None } => true,
-            State::Conflict(..) | State::Revoked | State::Uncompared { conflict: Some(_) } => false,
+            State::Stopping { .. } | State::Uncompared { .. } => true,
+            State::Conflict(..) | State::Revoked => false,
         }
     }
 
