@@ -44,6 +44,66 @@ pub fn keeps(app: &App) -> bool {
     app.config.accounts != Accounts::Follow
 }
 
+/// Check the local sign-in for the tool this job needs. No provider usage
+/// request is made. Keep CLI work off the async scheduler.
+pub(crate) async fn ready(app: &App, tool: &str) -> Result<(), &'static str> {
+    ready_with(&app.sign_ins, app.clock.as_ref(), &app.limits, tool).await
+}
+
+pub(crate) async fn ready_with(
+    desk: &Desk,
+    clock: &(dyn Clock + Send + Sync),
+    limits: &Arc<crate::quota::Desk>,
+    tool: &str,
+) -> Result<(), &'static str> {
+    let tool = clarp_backend::canonical_id(tool);
+    let program = clarp_backend::program(tool).ok_or("is unavailable")?;
+    let path = clarp_child::which(&program).ok_or("is not installed")?;
+    let home = crate::config::home();
+    let signed = match tool {
+        "claude" | "codex" => {
+            let id = tool.to_owned();
+            let limits = limits.clone();
+            let now = clock.now_ms();
+            tokio::task::spawn_blocking(move || {
+                if let Some(stamp) = super::files(&home)
+                    .get(id.as_str())
+                    .and_then(|file| super::digest(file))
+                    && let Some(known) = limits.login_result(&id, stamp, now)
+                {
+                    return known;
+                }
+                crate::admin_ops::readiness::signed_in(&id, &path, &home)
+            })
+            .await
+            .map_err(|_| "sign-in could not be checked")?
+        }
+        "agy-acp" => desk.agy_status.lock().await.signed_in(clock, &home).await,
+        "grok" => {
+            let mut row = json!({});
+            desk.grok_status.tell(clock, &mut row).await;
+            row["logged_in"] == true
+        }
+        "opencode" | "deepseek" => {
+            let deepseek = tool == "deepseek";
+            tokio::task::spawn_blocking(move || {
+                if let Some(version) = crate::tool_check::version(&path)
+                    && !clarp_kernel::tool_setup::opencode_supported(&version)
+                {
+                    return Err("needs OpenCode 1.x");
+                }
+                // OpenCode has free models. The dedicated DeepSeek profile needs a login.
+                Ok(!deepseek
+                    || super::opencode::row(&home, "deepseek", "DeepSeek")["logged_in"] == true)
+            })
+            .await
+            .map_err(|_| "sign-in could not be checked")??
+        }
+        _ => return Err("has no verifiable sign-in for automatic selection"),
+    };
+    signed.then_some(()).ok_or("needs sign-in")
+}
+
 /// How long a sign-in may run here, in milliseconds: the reference's ten minutes, or what
 /// `CLARP_SIGN_IN_MOST_MS` says (for the Host's tests, which cannot wait ten minutes).
 fn most_ms() -> i64 {

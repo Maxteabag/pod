@@ -9,6 +9,8 @@
 //!   from either place, so that no janitor of this tier can run on something the other does not
 //!   show.
 
+mod ready;
+pub(crate) use ready::{Job, choose, for_job};
 use std::path::Path;
 
 use axum::http::StatusCode;

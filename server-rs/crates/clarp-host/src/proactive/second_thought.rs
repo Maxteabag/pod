@@ -230,8 +230,17 @@ pub(super) async fn workspace(app: &App, member: &Member, turn: u64) -> Option<o
 async fn check(app: App, member: Arc<Member>, turn: Settled) {
     tokio::time::sleep(SETTLE).await;
     let began = Instant::now();
-    let settings = Settings::of(&app.fleet.directory());
-    let verdict = run(&app, &settings, &member, &turn).await;
+    let mut settings = Settings::of(&app.fleet.directory());
+    let verdict = match settings.ready(&app).await {
+        Ok(()) => run(&app, &settings, &member, &turn).await,
+        Err(why) => {
+            eprintln!("clarp-host: Second Thought: {why}");
+            Verdict {
+                note: why,
+                ..Verdict::from("error: tool unavailable")
+            }
+        }
+    };
     eprintln!(
         "clarp-host: second thought for {} turn {}: {}",
         member.record.session, turn.id.0, verdict.outcome

@@ -339,7 +339,7 @@ async fn wakes(
         return true;
     };
     let began = Instant::now();
-    let answer = match judge::runtime(app, &config) {
+    let answer = match judge::ready_runtime(app, &config).await {
         Ok(listens) if listens == *acts => return true,
         Ok(listens) => {
             let runs = (&config, listens);
@@ -393,7 +393,7 @@ async fn judged(app: &App, id: &str, turn: &Arc<Turn>, number: u64) -> Answer<Ju
     let Some((config, _)) = runtime_config(app, MODULE, JANITOR) else {
         return unread(&mut read, OFF.to_owned());
     };
-    let acts = match judge::runtime(app, &config) {
+    let acts = match judge::ready_runtime(app, &config).await {
         Ok(acts) => acts,
         Err(why) => return unread(&mut read, why),
     };

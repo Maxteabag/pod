@@ -168,12 +168,21 @@ async fn arbitrate(
     }
 
     let defaults = janitor_defaults::read(&app, Tier::Fast);
-    let fallback = janitor_defaults::resolve(&app, Tier::Fast, "", "", "");
-    let runtime = resolve_arbiter_runtime(
-        member.as_ref().map(|member| &member.record),
-        &defaults,
-        &fallback,
-    )?;
+    let session = member
+        .as_ref()
+        .map(|member| &member.record)
+        .filter(|record| supports_read_only(&record.backend));
+    let fallback = janitor_defaults::for_job(
+        &app,
+        janitor_defaults::Job::Reader,
+        Tier::Fast,
+        session.map_or("", |record| record.backend.as_str()),
+        "",
+        "",
+    )
+    .await
+    .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why))?;
+    let runtime = resolve_arbiter_runtime(session, &defaults, &fallback)?;
 
     let recent = match member.as_deref() {
         Some(m) => super::context::recent(m).await,
@@ -257,16 +266,6 @@ pub(crate) fn resolve_arbiter_runtime(
             model: non_empty(&fallback.model),
             effort: non_empty(&fallback.effort),
         });
-    }
-
-    for candidate in ["claude", "codex", "agy-acp"] {
-        if supports_read_only(candidate) {
-            return Ok(ArbiterRuntime {
-                backend: candidate.to_string(),
-                model: None,
-                effort: None,
-            });
-        }
     }
 
     Err(ApiError::new(

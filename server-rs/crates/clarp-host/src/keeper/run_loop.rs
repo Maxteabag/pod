@@ -163,7 +163,19 @@ async fn judged(
 ) -> Result<Answered, Ended> {
     let tool = tool_of_its_own(app, &run.model, &run.tool);
     let (model, effort) = (&run.model, &run.effort);
-    let resolved = janitor_defaults::resolve(app, IDENTITY.tier, tool, model, effort);
+    let resolved = janitor_defaults::for_job(
+        app,
+        janitor_defaults::Job::Agent,
+        IDENTITY.tier,
+        tool,
+        model,
+        effort,
+    )
+    .await
+    .map_err(|why| {
+        eprintln!("clarp-host: Goal keeper: {why}");
+        Ended::Failed(Cow::Borrowed("janitor_tool_unavailable"))
+    })?;
     let mut tokens = Some(0_u64);
     let mut asking = prompt.clone();
     let mut asked_before = false;

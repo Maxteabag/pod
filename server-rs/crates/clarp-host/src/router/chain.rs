@@ -121,6 +121,9 @@ impl Asking {
             ..rules::Settings::default()
         };
         let runtime = resolve_frontier_runtime(&own, &self.defaults).map_err(refused)?;
+        crate::logins::sign_in::ready(&self.app, &runtime.backend)
+            .await
+            .map_err(|why| refused(format!("{} {why}", runtime.backend)))?;
         let reading = build_reading(&self.utterance, &self.requested, &self.roster, &runtime);
         let raw = context::read(
             &self.app,
