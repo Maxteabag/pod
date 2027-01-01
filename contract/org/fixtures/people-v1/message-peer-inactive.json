@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Are you there?"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "error": "peer_inactive",
+      "message": "the other person has left the organization"
+    }
+  }
+}

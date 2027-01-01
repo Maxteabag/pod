@@ -16,12 +16,17 @@ pub(super) fn current(conn: &Connection, config: &OidcConfig) -> Result<(), ApiE
     Ok(())
 }
 
+/// Ties the account to its issuer. The answer is from when on a device that signs in this way reads
+/// the member's direct messages. An account that somebody used before the provider first spoke for
+/// it is not known to be the same person: until they say so on a device they already use, no
+/// sign-in of this kind reads any.
 pub(super) fn bind(
     conn: &Connection,
     config: &OidcConfig,
     state: &str,
     user: &str,
-) -> Result<(), ApiError> {
+    newcomer: bool,
+) -> Result<Option<i64>, ApiError> {
     current(conn, config)?;
     let valid: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM login_starts s JOIN oidc_states o USING(state)
@@ -36,9 +41,14 @@ pub(super) fn bind(
         return Err(stale());
     }
     conn.execute(
-        "INSERT OR IGNORE INTO login_issuers(user_id,issuer) VALUES(?1,?2)",
-        params![user, config.issuer_url],
+        "INSERT OR IGNORE INTO login_issuers(user_id,issuer,private_from_ms) VALUES(?1,?2,?3)",
+        params![user, config.issuer_url, newcomer.then_some(0)],
     )?;
     conn.execute("DELETE FROM login_starts WHERE state=?1", [state])?;
-    Ok(())
+    let private_from_ms = conn.query_row(
+        "SELECT private_from_ms FROM login_issuers WHERE user_id=?1",
+        [user],
+        |row| row.get(0),
+    )?;
+    Ok(private_from_ms)
 }

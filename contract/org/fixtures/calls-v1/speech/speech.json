@@ -1,0 +1,326 @@
+{
+  "voices": {
+    "en_US-ljspeech-high": "5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae68a8310c029a",
+    "en_US-norman-medium": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71",
+    "no_NO-talesyntese-medium": "f5f33d4e2a67cbef7cc5bab6d4b773a815e6a5cb02438509ea9b7493696f539f"
+  },
+  "lines": {
+    "alice-01": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "Good morning, Bob. Did the marmalade arrive in one piece?",
+      "ms": 3375,
+      "sha256": "604cc2d95bc40c437b7861d9829f457813c3b6857319d91d18995b1700df4d2f"
+    },
+    "bob-01": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "Good morning. It did, and the walrus painting came with it.",
+      "ms": 2965,
+      "sha256": "3f6ff6312dbbd126fa599bad2add1fb29934fd985250ae52ba265f378654e602"
+    },
+    "alice-02": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "Wonderful. Then we can open the lighthouse on Friday.",
+      "ms": 3066,
+      "sha256": "2b1235c354bb0a8f4798db444d6a640978ae85a1bc5b469ce63644514f638acc"
+    },
+    "bob-02": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "Friday works for me, if the saxophone player is still free.",
+      "ms": 3168,
+      "sha256": "a2d4ce8026b862363e8d165896a0034fe5f84b671d192e426e2d894d2c2e73d5"
+    },
+    "alice-03": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "He is free. I asked him about the rhubarb pie as well.",
+      "ms": 3350,
+      "sha256": "bb4ccc7f6626451eb6df8cb7a2a710ad602f2cecf8cd1d979b47cb096731552f"
+    },
+    "bob-03": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "Before that, who is going to pay for the zeppelin ride?",
+      "ms": 2487,
+      "sha256": "b968e456a1ad4f1039344e7538a941942aa23da130e80265258872b8adf4f520"
+    },
+    "alice-04": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "We share it. I pay for the lanterns, and you pay for the porcupine costume.",
+      "ms": 4325,
+      "sha256": "e93dbf6830d024ebc42fb51210e8d894238ac991c0e4cc44aeb2e1c1cb51a4c5"
+    },
+    "bob-04": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "That sounds fair. I will write the thimble list tonight.",
+      "ms": 2745,
+      "sha256": "1ae8252eec63c985da19cdf3f7fac7d8830569dd5566ba225818b9848432fb7a"
+    },
+    "alice-05": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "Please send it before ten, because the periwinkle seeds are nearly gone.",
+      "ms": 4532,
+      "sha256": "96ad2bdcc52630098ffc4a568d8633dce2638b36602ceb6cdcd46b549c940abe"
+    },
+    "bob-05": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "I can also bring the telescope, if you want me to.",
+      "ms": 2474,
+      "sha256": "6e4dde340f0876699437289c7eec9a22f3b78f3f14d9242dcf049a550f7f3c6b"
+    },
+    "alice-06": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "Yes, please. The children love to look at the chandelier.",
+      "ms": 3397,
+      "sha256": "1f3b3395288c373efe3629f710a4d39f4012666aa498ffc9b9b9a07e081ae4d4"
+    },
+    "bob-06": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "Then it is settled. I will see you at the aquarium.",
+      "ms": 2578,
+      "sha256": "99bc3071cdb111e3c98985e1d558edac76ce53522c2080804217f8d8f01f2633"
+    },
+    "alice-muted": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "This sentence about the crocodile is for nobody but me.",
+      "ms": 3183,
+      "sha256": "6578bf056f93a911f44395d9e8e9bb27a8d2aac0ffb88049d85f486185a000f6"
+    },
+    "alice-before": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "I would like to talk about the umbrella factory first.",
+      "ms": 2966,
+      "sha256": "b6eb932226f20c48c350c1f2918b062055e7ae23c98d3d98b88b9cc60d10c78d"
+    },
+    "alice-after": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "From here on nobody should write down the volcano story.",
+      "ms": 2954,
+      "sha256": "355292087ea0ad373feaedaeaf40358c7d5b9d59d9335bf7fda2b2528b323cab"
+    },
+    "alice-back": {
+      "speaker": "alice",
+      "language": "en",
+      "text": "Can you hear me again? The tunnel swallowed my dinosaur joke.",
+      "ms": 3594,
+      "sha256": "176da007a4424d6383efb5e443679bbc61d0556cdcd3104643bdd10c95b9165a"
+    },
+    "bob-before": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "The snowflake museum was closed when I went there.",
+      "ms": 2378,
+      "sha256": "b87c19b52d0f6cd69910fec2c92d8caca046042d0f98228654046e54662119bb"
+    },
+    "bob-after": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "Now that we are alone, the pineapple secret is safe.",
+      "ms": 2513,
+      "sha256": "e314cfc5a4c9de4b2486aba9a8b315e73aa722d0e59ed0f9776c9b76c8511506"
+    },
+    "bob-back": {
+      "speaker": "bob",
+      "language": "en",
+      "text": "I am back. The elevator with the flamingo was stuck.",
+      "ms": 2814,
+      "sha256": "174f7545d693a877277bee6da914c006314dafb3732b9390fe74458c9fe01bc3"
+    },
+    "alice-no-01": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "God morgen, Bob. Kom syltetøyet fram i ett stykke?",
+      "ms": 2960,
+      "sha256": "66d78f0dd387bd6c9ccbdc2a81af8f8ce61afed5602791b73bb3e0940115e249"
+    },
+    "bob-no-01": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "God morgen. Ja, og maleriet av hvalrossen kom sammen med det.",
+      "ms": 3264,
+      "sha256": "2aed4a77ee287fad61fa3b0675ce697735506e2ba288a1636a59f36d1d1d5bdb"
+    },
+    "alice-no-02": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "Så fint. Da kan vi åpne fyrtårnet på fredag.",
+      "ms": 2981,
+      "sha256": "2ab42942e173df6ab4b087f7f939fd59890f7bdd6111b6970359f4cf1d46045d"
+    },
+    "bob-no-02": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "Fredag passer for meg, hvis saksofonisten fortsatt er ledig.",
+      "ms": 2562,
+      "sha256": "451e77b2fa3363d9a5f31be1bc4817a113070227067ce243025ca58eec4935de"
+    },
+    "alice-no-03": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "Det er han. Jeg spurte om rabarbrakaken også.",
+      "ms": 2668,
+      "sha256": "72b24177afbb61725f2c70458ffa6849dd885c8409360491ae335c556b653196"
+    },
+    "bob-no-03": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "Men før det, hvem skal betale for turen med luftballongen?",
+      "ms": 2288,
+      "sha256": "6f9827f81df4ead1a6569652617dd52436f6882e6e7c9be6a1a5ee535c1abd7d"
+    },
+    "alice-no-04": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "Vi deler på det. Jeg betaler for lyktene, og du betaler for pinnsvinet.",
+      "ms": 3397,
+      "sha256": "6c8cf47edd529087274c10631629bb425a4a0023ac3050271603528ac9a25389"
+    },
+    "bob-no-04": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "Det høres rimelig ut. Jeg skriver handlelisten i kveld.",
+      "ms": 3023,
+      "sha256": "35015c990f0478295441e9bc63b7667932333c8492d1e896ab8f8adf608f6bf6"
+    },
+    "alice-no-05": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "Send den gjerne i ettermiddag, for det er nesten tomt for blomsterfrø.",
+      "ms": 2321,
+      "sha256": "3cf857ecead7efde65ad93401e0142fe19289722ecb7bbc147dd8f30deddf989"
+    },
+    "bob-no-05": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "Jeg kan ta med teleskopet også, hvis du vil.",
+      "ms": 1765,
+      "sha256": "b4636592d017423bef11b740593b829fed0648e7a92049d32160495b5768e10f"
+    },
+    "alice-no-06": {
+      "speaker": "alice",
+      "language": "no",
+      "text": "Ja, gjerne. Barna elsker å se på lysekronen.",
+      "ms": 2824,
+      "sha256": "19887aac663c451b4bac7f526e7bda35ba53cb94cc18f5ed818000f01ec09c28"
+    },
+    "bob-no-06": {
+      "speaker": "bob",
+      "language": "no",
+      "text": "Da er det avgjort. Vi sees ved akvariet.",
+      "ms": 2710,
+      "sha256": "ffeb9819f8a74f9a69868aa5718197273d693d7fcad25c452fde4e8d632464aa"
+    }
+  },
+  "turns": [
+    {
+      "line": "alice-01",
+      "at_ms": 0
+    },
+    {
+      "line": "bob-01",
+      "at_ms": 4275
+    },
+    {
+      "line": "alice-02",
+      "at_ms": 8140
+    },
+    {
+      "line": "bob-02",
+      "at_ms": 12106
+    },
+    {
+      "line": "alice-03",
+      "at_ms": 16174
+    },
+    {
+      "line": "bob-03",
+      "at_ms": 17374
+    },
+    {
+      "line": "alice-04",
+      "at_ms": 21124
+    },
+    {
+      "line": "bob-04",
+      "at_ms": 26349
+    },
+    {
+      "line": "alice-05",
+      "at_ms": 29994
+    },
+    {
+      "line": "bob-05",
+      "at_ms": 31194
+    },
+    {
+      "line": "alice-06",
+      "at_ms": 36126
+    },
+    {
+      "line": "bob-06",
+      "at_ms": 40423
+    }
+  ],
+  "turns_norwegian": [
+    {
+      "line": "alice-no-01",
+      "at_ms": 0
+    },
+    {
+      "line": "bob-no-01",
+      "at_ms": 3860
+    },
+    {
+      "line": "alice-no-02",
+      "at_ms": 8024
+    },
+    {
+      "line": "bob-no-02",
+      "at_ms": 11905
+    },
+    {
+      "line": "alice-no-03",
+      "at_ms": 15367
+    },
+    {
+      "line": "bob-no-03",
+      "at_ms": 16567
+    },
+    {
+      "line": "alice-no-04",
+      "at_ms": 19755
+    },
+    {
+      "line": "bob-no-04",
+      "at_ms": 24052
+    },
+    {
+      "line": "alice-no-05",
+      "at_ms": 27975
+    },
+    {
+      "line": "bob-no-05",
+      "at_ms": 29175
+    },
+    {
+      "line": "alice-no-06",
+      "at_ms": 31896
+    },
+    {
+      "line": "bob-no-06",
+      "at_ms": 35620
+    }
+  ]
+}

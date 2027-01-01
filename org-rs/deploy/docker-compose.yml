@@ -12,6 +12,12 @@ services:
       - pod_org_data:/data
     environment:
       POD_ORG_NAME: ${POD_ORG_NAME:-My Organization}
+      # The HTTPS address in front of this server. Empty: an invitation does not say where it leads.
+      POD_ORG_PUBLIC_URL: ${POD_ORG_PUBLIC_URL:-}
+      # "true": you run it for yourself, and not a company for its people.
+      POD_ORG_PERSONAL: ${POD_ORG_PERSONAL:-}
+      # Empty: a phone whose app is closed hears of no message and rings for no call.
+      POD_ORG_PUSH: ${POD_ORG_PUSH:-}
       RUST_LOG: ${RUST_LOG:-info}
     security_opt:
       - no-new-privileges:true

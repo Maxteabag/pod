@@ -1,4 +1,6 @@
 use super::*;
+use std::time::Duration;
+use tokio::time::timeout;
 
 /// What an event about an artifact says, taken from the artifact as the API returns it.
 fn told(artifact: &Value) -> Value {
@@ -6,9 +8,13 @@ fn told(artifact: &Value) -> Value {
     for field in [
         "org_id",
         "revision",
+        "restored_from",
         "updated_at",
         "updated_by",
+        "updated_by_agent",
         "title",
+        "artifact_kind",
+        "version_label",
         "content_type",
         "media_id",
         "sha256",
@@ -86,6 +92,20 @@ async fn a_new_reader_is_told_where_it_begins() {
     assert_eq!(missed.data["title"], "meanwhile");
 }
 
+/// Nobody tells a client that its line is dead. It finds out because nothing comes any more, and
+/// takes a stream for dead that says nothing for longer than this.
+#[tokio::test(start_paused = true)]
+async fn a_stream_says_that_it_is_there_while_nothing_happens() {
+    let org = Org::memory();
+    let bob = org.member("bob");
+    let mut events = org.listen(EVENTS, &bob, "").await.opened().await;
+    for _ in 0..3 {
+        let quiet = timeout(Duration::from_secs(16), events.block()).await;
+        let said = quiet.expect("nothing came").expect("the stream ended");
+        assert!(said.starts_with(':'), "{said:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_long_absence_is_made_up_for_in_order() {
     let org = Org::memory();
@@ -126,10 +146,12 @@ async fn a_reader_is_told_only_of_what_it_may_read() {
         );
     }
     // The guest was not told of that one, and hears of it from the grant on.
-    org.grant(&open, &guest);
+    org.grant(&alice, &open, &guest).await;
     org.change(&alice, &open, json!({"content":"two"})).await;
     let first = outside.next("artifact_created").await;
     assert_eq!(first.data["artifact_id"], open["id"]);
+    let granted = outside.next("artifact_access_changed").await;
+    assert_eq!(granted.data["access"], "view");
     let second = outside.next("artifact_updated").await;
     assert_eq!(second.data["revision"], 2);
 }

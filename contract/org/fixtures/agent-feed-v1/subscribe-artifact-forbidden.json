@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "artifact.updated"
+      ],
+      "artifact_id": "art_notes"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "forbidden",
+      "message": "caller does not have access to this artifact"
+    }
+  }
+}

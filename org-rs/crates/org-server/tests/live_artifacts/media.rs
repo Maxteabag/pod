@@ -110,11 +110,11 @@ async fn a_file_has_a_limit() {
     let unread = Body::from_stream(unread.map(|()| Ok::<Bytes, Infallible>(Bytes::new())));
     let reply = org.ask(declared.body(unread).unwrap()).await;
     reply.refused(413, "media_too_large");
-    let reply = org.upload(&alice, "video/mp4", pieces(50, 1)).await;
+    let reply = org.upload(&alice, "video/mp4", pieces(75, 1)).await;
     reply.refused(413, "media_too_large");
     assert_eq!((disk.files().len(), org.count("media_blobs")), (0, 0));
 
-    let whole = org.upload(&alice, "video/mp4", pieces(50, 0)).await;
+    let whole = org.upload(&alice, "video/mp4", pieces(75, 0)).await;
     assert_eq!(whole.status, 201);
     assert_eq!(whole.json()["size_bytes"], LIMIT);
     let id = whole.json()["media_id"].as_str().unwrap().to_string();
@@ -279,7 +279,7 @@ async fn a_file_follows_the_artifacts_that_show_it() {
         for id in [&whole, &within] {
             assert_eq!(readers(id.clone()).await, expected, "{scope}");
         }
-        org.grant(&artifact, &guest);
+        org.grant(&alice, &artifact, &guest).await;
         assert_eq!(org.fetch(&whole, &guest).await.status, 200);
         assert_eq!(org.fetch(&within, &guest).await.status, 200);
     }

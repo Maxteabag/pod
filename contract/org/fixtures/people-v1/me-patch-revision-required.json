@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me",
+    "body": {
+      "bio": "Release planning"
+    }
+  },
+  "response": {
+    "status": 428,
+    "body": {
+      "error": "revision_required",
+      "message": "send If-Match with the profile_revision you changed"
+    }
+  }
+}

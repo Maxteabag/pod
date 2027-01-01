@@ -1,0 +1,15 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/rooms/room_alice_bob/settings",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "empty_patch",
+      "message": "name at least one of muted_until, notify, calls and transcribe"
+    }
+  }
+}

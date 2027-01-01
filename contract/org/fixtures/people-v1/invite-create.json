@@ -1,0 +1,23 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+      "email": "erin@example.test",
+      "display_name": "erin",
+      "groups": [
+        "engineering"
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "invite_id": "inv_erin",
+      "code": "code_erin",
+      "join_url": "pod://org-join?org_id=org_alpha&code=code_erin&url=https%3A%2F%2Forg-alpha.example.test",
+      "join_page_url": "https://org-alpha.example.test/join#org_id=org_alpha&code=code_erin"
+    }
+  }
+}

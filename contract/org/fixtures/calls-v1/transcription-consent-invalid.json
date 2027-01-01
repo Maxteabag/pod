@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/transcription-consent",
+    "body": {
+      "answer": "yes",
+      "text_version": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_answer",
+      "message": "answer is 'always', 'ask' or 'off'"
+    }
+  }
+}

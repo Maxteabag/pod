@@ -1,0 +1,20 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/media",
+    "headers": {
+      "Content-Type": "audio/mpeg"
+    },
+    "bytes": 4000
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "media_id": "med_episode",
+      "sha256": "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76",
+      "size_bytes": 4000,
+      "content_type": "audio/mpeg"
+    }
+  }
+}

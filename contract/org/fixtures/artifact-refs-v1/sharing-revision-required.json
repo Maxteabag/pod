@@ -1,0 +1,19 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "private",
+      "scope_role": "view",
+      "members": []
+    }
+  },
+  "response": {
+    "status": 428,
+    "body": {
+      "error": "revision_required",
+      "message": "send the sharing_revision you changed as expected_sharing_revision"
+    }
+  }
+}

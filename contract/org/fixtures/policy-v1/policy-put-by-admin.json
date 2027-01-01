@@ -1,0 +1,17 @@
+{
+  "as": "erin",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/policies/org",
+    "body": {
+      "personal_agent_read": "never"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "owner_required",
+      "message": "only an owner of the organization decides this"
+    }
+  }
+}

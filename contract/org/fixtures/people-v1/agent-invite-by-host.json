@@ -1,0 +1,19 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents",
+    "body": {
+      "host_id": "hst_alice",
+      "agent_name": "agent-alice-3",
+      "history": "new"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "person_required",
+      "message": "only a person's own app can do this"
+    }
+  }
+}

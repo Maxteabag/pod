@@ -1,11 +1,13 @@
 use crate::members::Session;
+use crate::oidc::percent_encode;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use org_core::rooms::{self, Kind};
 use org_core::{
-    bump_policy_revision_conn, issue_device_tokens, load_user_groups, now_ms, random_token_hex,
-    record_audit, sha256_hex, ApiError, AppState, Role, UserProfile,
+    bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex, record_audit,
+    sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -121,6 +123,14 @@ async fn create_invite(
                 "email must be non-empty",
             ));
         }
+        for room in &req.room_ids {
+            if rooms::kind_of(conn, room)? == Some(Kind::Dm) {
+                return Err(ApiError::bad_request(
+                    "dm_invite_forbidden",
+                    "nobody is invited into a direct message",
+                ));
+            }
+        }
         let existing = target(conn, email, false)?;
         validate_groups(&role, &req.groups)?;
         if let Some(user) = &existing {
@@ -174,13 +184,17 @@ async fn create_invite(
         Ok(())
     })?;
 
-    let join_url = format!("pod://org-join?org_id={}&code={code}", state.org_id);
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "invite_id": invite_id, "code": code, "join_url": join_url,
-        })),
-    ))
+    let fields = format!("org_id={}&code={code}", state.org_id);
+    let mut invite = json!({
+        "invite_id": invite_id, "code": code, "join_url": format!("pod://org-join?{fields}"),
+    });
+    if let Some(server) = &state.public_url {
+        let url = percent_encode(server);
+        invite["join_url"] = json!(format!("pod://org-join?{fields}&url={url}"));
+        // Behind the `#`, so that no browser sends the code anywhere.
+        invite["join_page_url"] = json!(format!("{server}/join#{fields}"));
+    }
+    Ok((StatusCode::CREATED, Json(invite)))
 }
 
 async fn list_invites(
@@ -261,6 +275,7 @@ struct JoinRequest {
     code: String,
     device_name: String,
     device_public_key: Option<String>,
+    device_kind: Option<String>,
 }
 
 struct Invite {
@@ -343,6 +358,7 @@ async fn join_with_invite(
     State(state): State<AppState>,
     Json(req): Json<JoinRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    let kind = DeviceKind::said(req.device_kind.as_deref())?;
     state.db.write(|conn| {
         let invite = lookup(conn, &req.code)?;
         let (existing, role) = validate_redemption(conn, &invite)?;
@@ -353,7 +369,7 @@ async fn join_with_invite(
         let user = existing.unwrap_or_else(|| Target {
             id: format!("usr_{}", uuid::Uuid::new_v4().simple()),
             role,
-            display_name: invite.name,
+            display_name: people::given_name(&invite.name, &invite.email),
         });
         validate_groups(&user.role, &slugs)?;
         let consumed = conn.execute(
@@ -381,19 +397,17 @@ async fn join_with_invite(
             )?;
         }
         apply_memberships(conn, &user, new_user, &slugs, &rooms)?;
-        let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
-        conn.execute(
-            "INSERT INTO devices (id, user_id, name, public_key, revoked, created_at)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-            params![
-                device_id,
-                user.id,
-                req.device_name.trim(),
-                req.device_public_key,
-                now
-            ],
-        )?;
-        let (access_token, refresh_token) = issue_device_tokens(conn, &user.id, &device_id)?;
+        let device = NewDevice {
+            user_id: &user.id,
+            name: &req.device_name,
+            public_key: req.device_public_key.as_deref(),
+            kind,
+            // The code went to an administrator. Somebody who was here before says on another
+            // device whether it is them.
+            private_from_ms: new_user.then_some(0),
+            by_login: false,
+        };
+        let device = device.sign_in(conn)?;
         let (groups, admin_groups) = load_user_groups(conn, &user.id)?;
         record_audit(
             conn,
@@ -401,7 +415,7 @@ async fn join_with_invite(
             "auth.join",
             &invite.id,
             "success",
-            &json!({"device_id": device_id, "role": user.role}),
+            &json!({"device_id": device.device_id, "role": user.role}),
         )?;
         let user = UserProfile {
             id: user.id,
@@ -412,12 +426,7 @@ async fn join_with_invite(
             groups,
             admin_groups,
         };
-        Ok(Json(json!({
-            "user": user,
-            "device_id": device_id,
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-        })))
+        Ok(Json(super::signed_in(&user, device)))
     })
 }
 
@@ -447,10 +456,11 @@ fn apply_memberships(
     if !groups.is_empty() {
         bump_policy_revision_conn(conn)?;
     }
+    // An invitation from before that was refused may name a direct message. It is passed over.
     for room in rooms {
         conn.execute(
             "INSERT OR IGNORE INTO room_members (room_id,user_id,is_guest)
-             SELECT id,?1,?2 FROM rooms WHERE id = ?3",
+             SELECT id,?1,?2 FROM rooms WHERE id = ?3 AND kind = 'group'",
             params![user.id, user.role == Role::ExternalGuest, room],
         )?;
     }

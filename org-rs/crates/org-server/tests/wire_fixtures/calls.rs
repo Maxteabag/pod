@@ -1,0 +1,272 @@
+use super::dms::all;
+use super::line::Line;
+use super::*;
+use org_core::now_ms;
+use org_core::push::Outcome;
+
+/// 2026-01-01 00:00 UTC.
+const NEW_YEAR: i64 = 1_767_225_600_000;
+
+/// The people of the examples. dave is a member too, and in a conversation with bob.
+async fn everybody(wire: &mut Wire) {
+    let carol = wire.org.found("carol").await;
+    wire.sign_in("carol", &carol);
+    for name in ["alice", "bob", "dave"] {
+        let person = wire.org.join(&carol, name, json!({})).await;
+        wire.sign_in(name, &person);
+        wire.name(&format!("usr_{name}"), &person.id);
+    }
+    let desktop = wire.org.second(&carol, wire.person("bob"), "bob").await;
+    wire.sign_in("bob-desktop", &desktop);
+    for (one, other) in [("alice", "bob"), ("dave", "bob")] {
+        let two = json!({"user_id": wire.person(other).id});
+        let room = wire.org.post("/v1/dms", wire.person(one), two).await;
+        let name = match one {
+            "alice" => "room_alice_bob",
+            _ => "room_bob_dave",
+        };
+        wire.name(name, &text(&room.is(201)["room_id"]));
+    }
+}
+
+impl Wire {
+    fn line(&self) -> Line {
+        Line {
+            org: self.org.clone(),
+            sfu: self.sfu.clone(),
+        }
+    }
+
+    /// Somebody does something in a call that no example is of.
+    async fn act(&self, who: &str, call: &str, what: &str, body: Value) {
+        let line = self.line();
+        line.act(self.person(who), self.real(call), what, body)
+            .await;
+    }
+
+    async fn says_of_transcription(&self, who: &str, answer: &str) {
+        let body = json!({"answer":answer,"text_version":1});
+        let ask = self
+            .org
+            .ask("PUT", "/v1/me/transcription-consent", self.person(who));
+        ask.json(body).await.is(200);
+    }
+
+    /// alice calls bob, and from now on the examples mean this call by the name.
+    async fn calls(&mut self, name: &str, media: &str) {
+        // Not so often that she has to wait.
+        self.org
+            .sql("UPDATE calls SET created_at = created_at - 60000 WHERE ended_at IS NOT NULL");
+        let path = format!("/v1/rooms/{}/calls", self.real("room_alice_bob"));
+        let body = json!({"media":media,"client_nonce":name});
+        let made = self.org.post(&path, self.person("alice"), body).await;
+        self.name(name, &text(&made.is(201)["call"]["call_id"]));
+    }
+
+    async fn enter(&self, call: &str) {
+        for who in ["alice", "bob"] {
+            self.line().enter(self.real(call), self.person(who)).await;
+        }
+    }
+}
+
+/// alice calls bob. They have it transcribed, and he deletes what comes of it.
+pub async fn two_people_call(wire: &mut Wire) {
+    everybody(wire).await;
+    let phone = json!({"platform":"ios","environment":"production","alert_grant":"pg1.bob",
+        "voip_grant":"pg1.bob-voip","features":["org_call/1"],
+        "origin":"https://org-alpha.example.test"});
+    let ask = wire.org.ask("PUT", "/v1/me/push", wire.person("bob"));
+    ask.json(phone).await.is(200);
+
+    all(
+        wire,
+        &[
+            "peer-card",
+            "call-start",
+            "call-start-again",
+            "call-ringing",
+            "dms-ringing",
+        ],
+    )
+    .await;
+    wire.heard("event-call-updated-ringing").await;
+    wire.pushed("push-call").await;
+    let alice = wire.person("alice").clone();
+    let host = wire.org.host(&alice).await;
+    wire.sign_in("alice-host", &host);
+    let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_bob"));
+    let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"new"});
+    wire.org.post(&agents, &alice, seat).await.is(201);
+    all(wire, &["call-answer", "call-answered-elsewhere"]).await;
+    wire.heard("event-call-updated-connecting").await;
+    wire.enter("call_first").await;
+    all(
+        wire,
+        &["call-active", "call-start-busy", "call-start-already"],
+    )
+    .await;
+    wire.heard("event-call-updated-active").await;
+
+    all(
+        wire,
+        &[
+            "transcription-consent-unanswered",
+            "call-consent-unanswered",
+        ],
+    )
+    .await;
+    wire.says_of_transcription("alice", "off").await;
+    wire.exchange("call-consent-off").await;
+    for who in ["alice", "bob"] {
+        wire.says_of_transcription(who, "ask").await;
+    }
+    all(
+        wire,
+        &[
+            "call-consent-yes",
+            "call-consent-invalid",
+            "call-consent-both",
+            "call-sign",
+        ],
+    )
+    .await;
+    let shown = json!({"shown":true});
+    wire.act("bob", "call_first", "sign", shown.clone()).await;
+    let call = wire.real("call_first").to_string();
+    let run = wire.line().records(&call).await;
+    wire.heard("event-call-updated-recording").await;
+    wire.exchange("call-join").await;
+    wire.act("bob", "call_first", "sign", shown).await;
+    wire.exchange("call-end").await;
+    wire.heard("event-call-updated-ended").await;
+
+    // As if it had been at the turn of the year, and had lasted for twelve minutes.
+    wire.org.sql(&format!(
+        "UPDATE calls SET created_at = {NEW_YEAR}, answered_at = {NEW_YEAR}, active_at = {NEW_YEAR},
+             ended_at = {NEW_YEAR} + 720000;
+         DELETE FROM call_windows;
+         INSERT INTO call_windows (call_id, start_ms, end_ms, reason, locality) VALUES
+             ('{call}', {NEW_YEAR}, {NEW_YEAR} + 250000, 'paused', 'local'),
+             ('{call}', {NEW_YEAR} + 272000, {NEW_YEAR} + 720000, 'ended', 'local');
+         UPDATE room_agents SET from_ms = 0;"
+    ));
+    let said = |who: &str, start: i64, end: i64, text: &str| {
+        json!({"speaker":wire.person(who).id,"start_ms":NEW_YEAR + start,"end_ms":NEW_YEAR + end,
+            "language":"en","text":text})
+    };
+    let segments = json!([
+        said("alice", 3_000, 5_200, "Shall we ship on Friday?"),
+        said("bob", 7_000, 9_400, "Yes, if the migration test is green."),
+    ]);
+    wire.line().writes(&call, &run, segments).await;
+    all(
+        wire,
+        &[
+            "call-ended",
+            "calls",
+            "calls-host",
+            "call-transcript",
+            "artifact-transcript",
+            "artifacts-transcripts",
+            "transcript-fixed",
+        ],
+    )
+    .await;
+    wire.heard("event-call-updated-transcript-ready").await;
+    all(
+        wire,
+        &[
+            "call-forbidden",
+            "call-not-found",
+            "call-person-required",
+            "call-over",
+            "call-transcript-delete",
+            "call-transcript-deleted",
+        ],
+    )
+    .await;
+    wire.heard("event-artifact-deleted").await;
+}
+
+/// The calls that nobody wants, that nobody hears, and that both of them make.
+pub async fn some_calls_go_another_way(wire: &mut Wire) {
+    wire.calls("call_second", "audio").await;
+    wire.exchange("call-running-host").await;
+    let refused = Outcome::Refused("voip_unavailable".to_string());
+    wire.phones.answers.lock().unwrap().push_back(refused);
+    let first = org_server::push::due(&wire.org.state, now_ms()).unwrap();
+    for push in first {
+        push.send(&wire.org.state).await.unwrap();
+    }
+    wire.pushed("push-call-alert").await;
+    wire.exchange("call-decline").await;
+    wire.calls("call_third", "audio").await;
+    wire.exchange("call-cancel").await;
+    wire.pushed("push-call-missed").await;
+    wire.calls("call_fourth", "audio").await;
+    wire.org
+        .sql("UPDATE calls SET expires_at = expires_at - 45000 WHERE state = 'ringing'");
+    wire.exchange("call-missed").await;
+
+    wire.calls("call_fifth", "audio").await;
+    wire.exchange("call-crossed").await;
+    wire.enter("call_fifth").await;
+    for (what, body) in [
+        ("consent", json!({"answer":"yes"})),
+        ("sign", json!({"shown":true})),
+    ] {
+        for who in ["alice", "bob"] {
+            wire.act(who, "call_fifth", what, body.clone()).await;
+        }
+    }
+    let call = wire.real("call_fifth").to_string();
+    wire.line().records(&call).await;
+    wire.exchange("call-consent-withdrawn").await;
+    wire.act("alice", "call_fifth", "end", json!({})).await;
+
+    // Both said beforehand that they agree.
+    let carol = wire.person("carol").clone();
+    let session = wire.org.again(&carol, "alice", "host", "host").await;
+    wire.sign_in("alice-host-session", &session);
+    all(
+        wire,
+        &[
+            "transcription-consent-outdated",
+            "transcription-consent-invalid",
+            "transcription-consent-person-required",
+            "transcription-consent-answer",
+            "transcription-consent",
+        ],
+    )
+    .await;
+    let settings = format!("/v1/rooms/{}/settings", wire.real("room_alice_bob"));
+    let ask = wire.org.ask("PATCH", &settings, wire.person("bob"));
+    ask.json(json!({"transcribe":"always"})).await.is(200);
+    wire.calls("call_sixth", "video").await;
+    wire.exchange("call-answer-agreed").await;
+    wire.enter("call_sixth").await;
+    wire.exchange("call-end-replaced").await;
+}
+
+pub async fn some_calls_are_not_made(wire: &mut Wire) {
+    let group = json!({"name":"group","member_user_ids":[wire.person("alice").id]});
+    let group = wire
+        .org
+        .post("/v1/rooms", wire.person("carol"), group)
+        .await;
+    wire.name("room_group", &text(&group.is(201)["room_id"]));
+    all(wire, &["call-start-group-room", "call-start-media-invalid"]).await;
+    wire.org
+        .sql(&format!("UPDATE calls SET created_at = {}", now_ms()));
+    wire.exchange("call-start-too-many").await;
+
+    // An organization whose operator has set up no media server.
+    wire.anew();
+    everybody(wire).await;
+    all(
+        wire,
+        &["calls-unavailable", "transcription-consent-unavailable"],
+    )
+    .await;
+}

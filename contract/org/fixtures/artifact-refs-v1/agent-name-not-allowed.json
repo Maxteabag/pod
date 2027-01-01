@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Notes",
+      "content": "By hand.",
+      "scope": "private",
+      "updated_by_agent": "agent-alice"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "agent_name_not_allowed",
+      "message": "a person writes as themselves; only a Host says which of its agents wrote something"
+    }
+  }
+}

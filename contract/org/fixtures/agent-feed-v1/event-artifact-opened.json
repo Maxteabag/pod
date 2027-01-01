@@ -1,0 +1,17 @@
+{
+  "to": [
+    "alice-host"
+  ],
+  "stream": "/v1/events?subscription=all",
+  "event": "artifact_access_changed",
+  "data": {
+    "org_id": "org_alpha",
+    "artifact_id": "art_notes",
+    "access": "view",
+    "sharing_revision": 2,
+    "ts_ms": 1767225600000,
+    "subscriptions": [
+      "sub_org"
+    ]
+  }
+}

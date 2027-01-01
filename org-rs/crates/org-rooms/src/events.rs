@@ -1,10 +1,13 @@
-use super::access::authorize_room;
-use super::load_messages_after;
+//! What happens in a room, while it happens.
+use crate::messages::{page, Between};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::get;
+use axum::Router;
 use futures_util::stream::{self, Stream, StreamExt};
 use org_core::events::{last_place, ARTIFACT_UPDATED};
+use org_core::rooms::{last_seq, room_access, Since};
 use org_core::{artifacts, auth::Session, ApiError, AppState, RoomSseEvent};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -15,10 +18,14 @@ use tokio::time::timeout;
 use tokio_stream::wrappers::BroadcastStream;
 
 const IDLE_RECHECK: Duration = Duration::from_secs(1);
-const PAGE: i64 = 500;
+const PAGE: usize = 500;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/v1/rooms/{id}/events", get(stream_events))
+}
 
 #[derive(Deserialize)]
-pub(super) struct EventsQuery {
+struct EventsQuery {
     after_seq: Option<i64>,
 }
 
@@ -45,6 +52,8 @@ struct Item {
 struct Feed {
     state: AppState,
     room_id: String,
+    /// Where the subscriber's view of the room begins.
+    since: Since,
     /// The last message handed on.
     sent: i64,
     /// The place in the log of the last change handed on.
@@ -62,7 +71,12 @@ impl Feed {
             conn.prepare_cached("SELECT seq FROM org_events WHERE message_seq = ?1")?;
         // A message that an older server took is not in the log. It stays behind the one before it.
         let mut place = 0;
-        for message in load_messages_after(conn, &self.room_id, self.sent, PAGE)? {
+        let part = Between {
+            after: self.sent,
+            ..Between::ALL
+        };
+        let said = page(conn, &self.room_id, self.since, part, PAGE, false)?;
+        for message in said.rows {
             let logged = place_of.query_row([message.seq], |row| row.get(0));
             place = logged.optional()?.unwrap_or(place);
             items.push(Item {
@@ -71,10 +85,10 @@ impl Feed {
                 data: serde_json::to_value(message)?,
             });
         }
-        // Where a page is full, there may be more of the same after its last one. What the other
-        // has from there on waits for the next page.
-        let end = |page: &[Item]| match page.last() {
-            Some(last) if page.len() as i64 == PAGE => last.place,
+        // Where there may be more of the same after the last one, what the other has from there on
+        // waits for the next page.
+        let end = |page: &[Item], has_more: bool| match page.last() {
+            Some(last) if has_more => last.place,
             _ => i64::MAX,
         };
         let mut stmt = conn.prepare_cached(
@@ -86,7 +100,7 @@ impl Feed {
             self.room_id,
             ARTIFACT_UPDATED,
             self.noted,
-            end(&items),
+            end(&items, said.has_more),
             PAGE
         ])?;
         let mut changes = Vec::new();
@@ -97,7 +111,7 @@ impl Feed {
                 data: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });
         }
-        let until = end(&changes);
+        let until = end(&changes, changes.len() == PAGE);
         items.retain(|item| item.place <= until);
         items.append(&mut changes);
         items.sort_by_key(|item| item.place);
@@ -163,7 +177,7 @@ pub fn artifact_changed(state: &AppState, room_id: &str) {
     );
 }
 
-pub(super) async fn stream_events(
+async fn stream_events(
     State(state): State<AppState>,
     session: Session,
     Path(room_id): Path<String>,
@@ -178,8 +192,8 @@ pub(super) async fn stream_events(
 
     // Subscribe before the history is read, so that a message committed meanwhile is in one or the
     // other. Without a place to go on from, the stream starts with what comes after now.
-    let (subscriber, live, sent, noted) = session.read(&state.db, |conn, principal| {
-        authorize_room(conn, &principal, &room_id)?;
+    let (subscriber, since, live, sent, noted) = session.read(&state.db, |conn, principal| {
+        let since = room_access(conn, &principal, &room_id)?.since;
         let live = BroadcastStream::new(state.room_events.subscribe(&room_id));
         let (sent, noted) = match last_event_id {
             // Whatever changed after that message may not have arrived. It is told once more.
@@ -192,20 +206,14 @@ pub(super) async fn stream_events(
                     |r| r.get(0),
                 )?,
             ),
-            None => (
-                conn.query_row(
-                    "SELECT COALESCE(MAX(seq), 0) FROM room_messages WHERE room_id = ?1",
-                    [&room_id],
-                    |r| r.get(0),
-                )?,
-                last_place(conn)?,
-            ),
+            None => (last_seq(conn, &room_id)?, last_place(conn)?),
         };
-        Ok((principal.user_id, live, sent, noted))
+        Ok((principal.user_id, since, live, sent, noted))
     })?;
     let events = Feed {
         state: state.clone(),
         room_id: room_id.clone(),
+        since,
         sent,
         noted,
         behind: true,
@@ -214,16 +222,23 @@ pub(super) async fn stream_events(
     };
     // Whether this subscriber may have the event, or nothing where the stream is over for them.
     let allowed = move |event: Option<&RoomSseEvent>| {
-        let changed = event.filter(|event| event.event_type == ARTIFACT_UPDATED);
-        let artifact = changed.and_then(|event| event.data["artifact_id"].as_str());
+        let field = |of: &str, name: &str| {
+            let event = event.filter(|event| event.event_type == of)?;
+            event.data.get(name)
+        };
+        let artifact = field(ARTIFACT_UPDATED, "artifact_id").and_then(Value::as_str);
+        let message = field("message", "seq").and_then(Value::as_i64);
+        let said_at = field("message", "ts_ms").and_then(Value::as_i64);
         let checked = session.read(&state.db, |conn, current| {
-            authorize_room(conn, &current, &room_id)?;
+            let access = room_access(conn, &current, &room_id)?;
             if current.user_id != subscriber {
                 return Ok(None);
             }
-            match artifact {
-                Some(id) => artifacts::is_readable(conn, &current, id).map(Some),
-                None => Ok(Some(true)),
+            match (artifact, said_at) {
+                (Some(id), _) => artifacts::is_readable(conn, &current, id).map(Some),
+                // Where the view begins may have changed since the page was read.
+                (None, Some(at)) => Ok(Some(access.since.admits(message, at))),
+                (None, None) => Ok(Some(true)),
             }
         });
         checked.ok().flatten()

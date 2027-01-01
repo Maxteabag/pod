@@ -1,0 +1,39 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "org",
+      "scope_role": "edit",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "role": "edit"
+        }
+      ],
+      "expected_sharing_revision": 3
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifact_id": "art_podcast",
+      "owner_user_id": "usr_alice",
+      "scope": "org",
+      "scope_role": "edit",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob",
+          "role": "edit"
+        }
+      ],
+      "sharing_revision": 4,
+      "can_manage": true,
+      "my_role": "owner",
+      "mode": "org",
+      "shared_count": 1
+    }
+  }
+}

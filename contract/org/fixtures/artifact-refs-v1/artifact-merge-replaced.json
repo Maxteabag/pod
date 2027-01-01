@@ -1,0 +1,102 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast",
+    "body": {
+      "media_id": "med_episode_three",
+      "payload": {
+        "url": "/v1/media/med_episode_three",
+        "thumbnail_url": "/v1/media/med_cover",
+        "duration_ms": 240000,
+        "chapters": [
+          {
+            "title": "Opening",
+            "start_ms": 0,
+            "url": "/v1/media/med_opening",
+            "thumbnail_url": "/v1/media/med_picture"
+          },
+          {
+            "title": "Plans",
+            "start_ms": 60000,
+            "url": "/v1/media/med_plans",
+            "thumbnail_url": null
+          }
+        ],
+        "transcript": "Welcome. The release is on Tuesday."
+      },
+      "version_label": "v3",
+      "updated_by_agent": "agent-alice",
+      "expected_revision": 2,
+      "on_conflict": "merge"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"4\""
+    },
+    "body": {
+      "artifact_id": "art_podcast",
+      "id": "art_podcast",
+      "org_id": "org_alpha",
+      "title": "Weekly update",
+      "summary": "What happened this week",
+      "artifact_kind": "audio",
+      "content_type": "audio/mpeg",
+      "media_id": "med_episode_three",
+      "size_bytes": 6000,
+      "sha256": "a6bedce1e512d6531cd02fe7a0b72bb64f229cdb254ec48d63308877004e620a",
+      "payload": {
+        "url": "/v1/media/med_episode_three",
+        "thumbnail_url": "/v1/media/med_cover",
+        "duration_ms": 240000,
+        "chapters": [
+          {
+            "title": "Opening",
+            "start_ms": 0,
+            "url": "/v1/media/med_opening",
+            "thumbnail_url": "/v1/media/med_picture"
+          },
+          {
+            "title": "Plans",
+            "start_ms": 60000,
+            "url": "/v1/media/med_plans",
+            "thumbnail_url": null
+          }
+        ],
+        "transcript": "Welcome. The release is on Tuesday."
+      },
+      "version_label": "v3",
+      "scope": "private",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "display_name": "bob",
+          "role": "edit"
+        }
+      ],
+      "sharing": {
+        "mode": "members",
+        "shared_count": 1,
+        "scope_role": "view",
+        "sharing_revision": 1,
+        "can_manage": true,
+        "my_role": "owner"
+      },
+      "revision": 4,
+      "restored_from": null,
+      "source_room_id": null,
+      "source_agent": null,
+      "owner_user_id": "usr_alice",
+      "created_at": 1767225600000,
+      "created_by": "usr_alice",
+      "updated_at": 1767225600000,
+      "updated_by": "usr_alice",
+      "updated_by_name": "alice",
+      "updated_by_agent": "agent-alice",
+      "content": "",
+      "replaced_revision": 3
+    }
+  }
+}

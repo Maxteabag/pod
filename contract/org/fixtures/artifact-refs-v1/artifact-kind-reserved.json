@@ -1,0 +1,20 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "A call",
+      "content": "",
+      "scope": "private",
+      "artifact_kind": "call_transcript"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_artifact_kind",
+      "message": "artifact_kind has 1 to 64 characters, and call_transcript is for the server alone"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/calls",
+    "body": {
+      "media": "hologram",
+      "client_nonce": "example-3"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_media",
+      "message": "media is 'audio' or 'video'"
+    }
+  }
+}

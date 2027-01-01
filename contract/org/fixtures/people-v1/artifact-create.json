@@ -1,0 +1,55 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Release notes",
+      "media_id": "med_notes",
+      "scope": "room:room_alice_bob",
+      "source_room_id": "room_alice_bob"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "ETag": "\"1\""
+    },
+    "body": {
+      "artifact_id": "art_notes",
+      "id": "art_notes",
+      "org_id": "org_alpha",
+      "title": "Release notes",
+      "summary": "",
+      "artifact_kind": null,
+      "content_type": "text/plain",
+      "media_id": "med_notes",
+      "size_bytes": 18,
+      "sha256": "0c1f06bc000b0450710b648d942c7dcf49d0d6da5a700b5a970605b3202df71e",
+      "payload": null,
+      "version_label": null,
+      "scope": "room:room_alice_bob",
+      "members": [],
+      "sharing": {
+        "mode": "room",
+        "shared_count": null,
+        "scope_role": "edit",
+        "sharing_revision": 1,
+        "can_manage": false,
+        "my_role": "owner"
+      },
+      "revision": 1,
+      "restored_from": null,
+      "source_room_id": "room_alice_bob",
+      "source_agent": null,
+      "owner_user_id": "usr_alice",
+      "created_at": 1767225600000,
+      "created_by": "usr_alice",
+      "updated_at": 1767225600000,
+      "updated_by": "usr_alice",
+      "updated_by_name": "alice",
+      "updated_by_agent": null,
+      "content": ""
+    }
+  }
+}

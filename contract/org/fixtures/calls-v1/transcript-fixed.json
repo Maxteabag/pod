@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_transcript",
+    "body": {
+      "content": "Something else",
+      "expected_revision": 1
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "transcript_fixed",
+      "message": "a transcript cannot be changed; write a new artifact instead"
+    }
+  }
+}

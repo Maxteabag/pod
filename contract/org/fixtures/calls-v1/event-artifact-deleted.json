@@ -1,0 +1,17 @@
+{
+  "to": [
+    "alice",
+    "bob",
+    "bob-desktop",
+    "alice-host"
+  ],
+  "stream": "/v1/events",
+  "event": "artifact_deleted",
+  "data": {
+    "org_id": "org_alpha",
+    "room_id": "room_alice_bob",
+    "artifact_id": "art_transcript",
+    "deleted_by": "usr_bob",
+    "ts_ms": 1767225600000
+  }
+}

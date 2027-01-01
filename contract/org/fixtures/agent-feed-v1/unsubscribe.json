@@ -1,0 +1,13 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/subscriptions/sub_report"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true
+    }
+  }
+}

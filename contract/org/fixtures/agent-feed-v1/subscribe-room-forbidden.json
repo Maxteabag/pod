@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice-2",
+      "topics": [
+        "dm.message"
+      ],
+      "room_id": "room_alice_bob"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "room_forbidden",
+      "message": "caller does not have access to this room"
+    }
+  }
+}

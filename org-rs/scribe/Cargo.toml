@@ -1,0 +1,39 @@
+[package]
+name = "pod-org-scribe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Records a call that both people agreed to have transcribed, and makes text of it"
+
+[lib]
+name = "pod_org_scribe"
+
+[[bin]]
+name = "pod-org-scribe"
+path = "src/main.rs"
+
+# A person on one device, for tests. It uses the same routes as an app.
+[[bin]]
+name = "pod-call-sim"
+path = "src/bin/pod-call-sim/main.rs"
+
+[dependencies]
+claxon = "0.4.3"
+earshot = "2.1"
+flacenc = { version = "0.5", default-features = false }
+futures-util = "0.3"
+livekit = { version = "0.15.0", default-features = false, features = ["native", "rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal", "io-util", "io-std"] }
+
+[dev-dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# It is no part of the organization server's workspace, and so the native library that carries the
+# sound of a call is no part of that server.
+[workspace]

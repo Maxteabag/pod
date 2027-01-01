@@ -1,6 +1,7 @@
 //! All disable paths enter with the writer reserved and authorized. Record
 //! changes before the legacy backstop triggers run, so the counts are exact.
 use crate::managed_hosts::retire;
+use org_core::artifacts::sharing;
 use org_core::{get_meta_conn, now_ms, record_audit, ApiError, AppState, Role};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -48,7 +49,7 @@ pub(crate) fn disable(
     let grants = conn.execute("DELETE FROM raw_model_grants WHERE user_id=?1", [id])?;
     let groups = conn.execute("DELETE FROM group_members WHERE user_id=?1", [id])?;
     let rooms = conn.execute("DELETE FROM room_members WHERE user_id=?1", [id])?;
-    let artifacts = conn.execute("DELETE FROM artifact_grants WHERE user_id=?1", [id])?;
+    let artifacts = sharing::take_back(conn, &state.org_id, id)?;
     let mcp = conn.execute(
         "UPDATE mcp_approvals SET status='expired' WHERE status IN ('pending','approved')
          AND (requested_by_user_id=?1 OR resolved_by_user_id=?1)",

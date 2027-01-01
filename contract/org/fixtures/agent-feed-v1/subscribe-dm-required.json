@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "dm.message"
+      ],
+      "room_id": "room_team"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_required",
+      "message": "this is for direct messages"
+    }
+  }
+}

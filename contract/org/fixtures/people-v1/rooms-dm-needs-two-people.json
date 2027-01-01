@@ -1,0 +1,22 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms",
+    "body": {
+      "name": "three",
+      "kind": "dm",
+      "member_user_ids": [
+        "usr_bob",
+        "usr_carol"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_needs_two_people",
+      "message": "a direct message has exactly one other member"
+    }
+  }
+}

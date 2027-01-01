@@ -1,0 +1,14 @@
+{
+  "as": "bob-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts?before=art_plan"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_paging",
+      "message": "before is not from this list"
+    }
+  }
+}

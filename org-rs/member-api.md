@@ -17,7 +17,9 @@ Content-Type: application/json
 {"email":"team@example.test","display_name":"Team","role":"group_admin","groups":["design"]}
 ```
 
-The 201 body contains `invite_id`, `code` and `join_url`. Treat the code and link
+The 201 body contains `invite_id`, `code`, `join_url` and, on a server that knows its
+address, `join_page_url`: [the same invitation as an HTTPS link](../contract/org/SPEC.md#invitation-links),
+for mail programs that take away links into an app. Treat the code and links
 as credentials. The server returns them once. Append the percent-encoded
 organization base URL once when sharing, for example
 `pod://org-join?org_id=org_example&code=CODE&url=https%3A%2F%2Forg.example.test`.

@@ -19,7 +19,6 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
     for table in [
         "compliance_profile",
         "compliance_attestations",
-        "users",
         "groups",
         "group_members",
         "invites",
@@ -31,6 +30,16 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
         "raw_model_grants",
     ] {
         track_table(conn, table)?;
+    }
+    // What a member shows of themselves is theirs, and changes when they like. A plan of an
+    // administrator does not start over for it.
+    conn.execute_batch("DROP TRIGGER IF EXISTS control_users_UPDATE;")?;
+    for (name, action) in [
+        ("INSERT", "INSERT"),
+        ("account", "UPDATE OF email, role, active, external_id"),
+        ("DELETE", "DELETE"),
+    ] {
+        track(conn, "users", name, action)?;
     }
     // Policy settings are stored alongside unrelated operational metadata.
     for (action, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
@@ -45,12 +54,17 @@ pub(crate) fn install(conn: &Connection) -> Result<(), ApiError> {
 
 fn track_table(conn: &Connection, table: &str) -> Result<(), ApiError> {
     for action in ["INSERT", "UPDATE", "DELETE"] {
-        conn.execute_batch(&format!(
-            "CREATE TRIGGER IF NOT EXISTS control_{table}_{action}
-            AFTER {action} ON {table} BEGIN
-            UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
-        ))?;
+        track(conn, table, action, action)?;
     }
+    Ok(())
+}
+
+fn track(conn: &Connection, table: &str, name: &str, action: &str) -> Result<(), ApiError> {
+    conn.execute_batch(&format!(
+        "CREATE TRIGGER IF NOT EXISTS control_{table}_{name}
+        AFTER {action} ON {table} BEGIN
+        UPDATE control_generation SET revision=revision+1 WHERE singleton=1; END;"
+    ))?;
     Ok(())
 }
 

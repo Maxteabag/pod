@@ -1,16 +1,20 @@
 //! The organization's stream. It tells each reader what was made and changed among what they may
 //! read, and that something happened in the rooms they are in.
+use crate::subscriptions::{self, Which};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::get;
 use axum::Router;
 use futures_util::stream::{self, Stream};
+use org_core::artifacts::Access;
 use org_core::auth::Session;
-use org_core::events::last_place;
-use org_core::{artifacts, ApiError, AppState, Principal};
+use org_core::events::{last_place, ACCESS_CHANGED, ARTIFACT_DELETED};
+use org_core::people::MEMBER_UPDATED;
+use org_core::{artifacts, rooms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::convert::Infallible;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -30,40 +34,110 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 struct EventsQuery {
     after_seq: Option<i64>,
+    /// Only what the agents of a Host asked for, with this subscription or with all of theirs.
+    subscription: Option<String>,
 }
 
-struct Logged {
-    seq: i64,
-    event_type: String,
+/// Something that happened, as the log has it.
+#[derive(Clone)]
+pub(crate) struct Logged {
+    pub seq: i64,
+    pub event_type: String,
     artifact_id: Option<String>,
-    room_id: Option<String>,
-    data: String,
+    /// The room that it happened in, or that the artifact came from.
+    pub room_id: Option<String>,
+    pub message_seq: Option<i64>,
+    /// `None` for one from before this was written down. It is as old as can be.
+    at_ms: Option<i64>,
+    /// The only one who hears it.
+    audience: Option<String>,
+    pub data: String,
 }
 
 impl Logged {
+    pub fn said(&self) -> Result<Value, ApiError> {
+        Ok(serde_json::from_str(&self.data)?)
+    }
+
+    /// The artifact that it is about, if it is about one.
+    pub fn artifact(&self) -> Result<Option<String>, ApiError> {
+        Ok(match &self.artifact_id {
+            Some(id) => Some(id.clone()),
+            None => self.said()?["artifact_id"].as_str().map(str::to_string),
+        })
+    }
+
+    /// The event as this reader is told it now. `None`: it is not for them.
+    pub fn told_to(self, conn: &Connection, reader: &Principal) -> Result<Option<Self>, ApiError> {
+        if !self.is_for(conn, reader)? {
+            return Ok(None);
+        }
+        self.for_reader(conn, reader).map(Some)
+    }
+
     fn is_for(&self, conn: &Connection, reader: &Principal) -> Result<bool, ApiError> {
+        if let Some(member) = &self.audience {
+            // What somebody may still do with an artifact is for their Hosts to know too. Anything
+            // else is only for the devices that are theirs.
+            let is_access = [ACCESS_CHANGED, ARTIFACT_DELETED].contains(&&*self.event_type);
+            if *member != reader.user_id || !(is_access || reader.is_human()) {
+                return Ok(false);
+            }
+            if is_access {
+                return Ok(true);
+            }
+        }
         if let Some(artifact) = &self.artifact_id {
             return artifacts::is_readable(conn, reader, artifact);
         }
         match &self.room_id {
-            Some(room) => Ok(org_rooms::may_enter(conn, reader, room)? == Some(true)),
-            None => Ok(false),
+            Some(room) => {
+                let entered = rooms::entered(conn, reader, room)?;
+                let at = self.at_ms.unwrap_or(0);
+                Ok(entered.is_some_and(|room| room.since.admits(self.message_seq, at)))
+            }
+            // Of a type that this server does not know, nobody can say whom it is for.
+            None => Ok(self.event_type == MEMBER_UPDATED && !reader.is_external_guest()),
         }
+    }
+
+    /// Promises nobody more than they may do by now. A Host that the organization manages may also
+    /// do less than whoever it works for.
+    fn for_reader(mut self, conn: &Connection, reader: &Principal) -> Result<Self, ApiError> {
+        if self.event_type != ACCESS_CHANGED {
+            return Ok(self);
+        }
+        let mut said = self.said()?;
+        let word = said["access"].as_str().unwrap_or_default();
+        if word != Access::None.as_str() {
+            let id = said["artifact_id"].as_str().unwrap_or_default();
+            let now =
+                artifacts::placed(conn, id, |artifact| artifacts::seen(conn, reader, artifact))?;
+            let access = Access::from_column(word).min(now.unwrap_or(Access::None));
+            said["access"] = json!(access.as_str());
+            self.data = said.to_string();
+        }
+        Ok(self)
     }
 }
 
-enum Next {
+pub(crate) enum Next {
     Told(Logged),
-    /// None of those looked at were for this reader, and there are more.
+    /// None of those looked at were to be told, and there may be more after this place.
     PassedOver(i64),
     Nothing,
 }
 
-/// The first event after `place` that is for this reader.
-fn look(conn: &Connection, reader: &Principal, place: i64) -> Result<Next, ApiError> {
+/// The first event after `place` that there is something to tell of.
+pub(crate) fn look(
+    conn: &Connection,
+    place: i64,
+    tell: impl Fn(Logged) -> Result<Option<Logged>, ApiError>,
+) -> Result<Next, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT seq, event_type, artifact_id, room_id, data_json FROM org_events
-         WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+        "SELECT seq, event_type, artifact_id, room_id, message_seq, at_ms, audience_user_id,
+                data_json
+         FROM org_events WHERE seq > ?1 ORDER BY seq LIMIT ?2",
     )?;
     let mut rows = stmt.query(params![place, PASSED_OVER])?;
     let mut next = Next::Nothing;
@@ -73,12 +147,16 @@ fn look(conn: &Connection, reader: &Principal, place: i64) -> Result<Next, ApiEr
             event_type: row.get(1)?,
             artifact_id: row.get(2)?,
             room_id: row.get(3)?,
-            data: row.get(4)?,
+            message_seq: row.get(4)?,
+            at_ms: row.get(5)?,
+            audience: row.get(6)?,
+            data: row.get(7)?,
         };
-        if event.is_for(conn, reader)? {
+        let seq = event.seq;
+        if let Some(event) = tell(event)? {
             return Ok(Next::Told(event));
         }
-        next = Next::PassedOver(event.seq);
+        next = Next::PassedOver(seq);
     }
     Ok(next)
 }
@@ -87,6 +165,7 @@ struct Feed {
     state: AppState,
     session: Session,
     reader: String,
+    only: Option<Which>,
     /// The last event that was told or passed over.
     place: i64,
     changed: watch::Receiver<()>,
@@ -107,7 +186,15 @@ impl Feed {
                 if reader.user_id != self.reader {
                     return Ok(None);
                 }
-                look(conn, &reader, self.place).map(Some)
+                let Some(which) = &self.only else {
+                    return look(conn, self.place, |event| event.told_to(conn, &reader)).map(Some);
+                };
+                // Nobody waits any more for what a subscription asked for that was ended.
+                let Some(asked) = subscriptions::of(conn, &reader, which)? else {
+                    return Ok(None);
+                };
+                let tell = |event| subscriptions::tell(conn, &reader, &asked, event);
+                look(conn, self.place, tell).map(Some)
             });
             match next.ok().flatten()? {
                 Next::Told(event) => {
@@ -137,9 +224,13 @@ async fn stream_events(
         .get("last-event-id")
         .and_then(|value| value.to_str().ok()?.trim().parse::<i64>().ok())
         .or(query.after_seq);
+    let only = query.subscription.map(Which::named);
     // Before the log is read, so that nothing is added unnoticed.
     let changed = state.org_events.subscribe();
     let (reader, place) = session.read(&state.db, |conn, reader| {
+        if let Some(which) = &only {
+            subscriptions::of(conn, &reader, which)?.ok_or_else(subscriptions::not_found)?;
+        }
         // Without a place to go on from it starts with what comes after now, and so it does with
         // one that this log has not come to: that is from another log.
         let last = last_place(conn)?;
@@ -150,6 +241,7 @@ async fn stream_events(
         state,
         session,
         reader,
+        only,
         place,
         changed,
         opened: false,

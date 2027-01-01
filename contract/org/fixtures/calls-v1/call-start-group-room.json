@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_group/calls",
+    "body": {
+      "media": "audio",
+      "client_nonce": "example-4"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_required",
+      "message": "this is for direct messages"
+    }
+  }
+}

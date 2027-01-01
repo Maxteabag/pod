@@ -1,0 +1,18 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/media",
+    "headers": {
+      "Content-Type": "audio/mpeg"
+    },
+    "bytes": 78643201
+  },
+  "response": {
+    "status": 413,
+    "body": {
+      "error": "media_too_large",
+      "message": "a file has at most 78643200 bytes"
+    }
+  }
+}

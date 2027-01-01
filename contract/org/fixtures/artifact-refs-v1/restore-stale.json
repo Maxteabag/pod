@@ -1,0 +1,22 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_podcast/restore",
+    "body": {
+      "revision": 1,
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "ETag": "\"3\""
+    },
+    "body": {
+      "error": "revision_conflict",
+      "message": "the artifact is at revision 3 now",
+      "current_revision": 3
+    }
+  }
+}

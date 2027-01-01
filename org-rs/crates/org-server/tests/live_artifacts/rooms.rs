@@ -27,9 +27,10 @@ async fn a_change_to_what_was_made_in_a_room_is_told_there() {
         event.data,
         json!({
             "artifact_id": linked["id"], "org_id": org.state.org_id, "revision": 2,
-            "updated_at": changed["updated_at"], "updated_by": alice.id, "title": "Plan",
-            "content_type": "text/markdown", "media_id": null, "sha256": changed["sha256"],
-            "source_room_id": room,
+            "restored_from": null, "updated_at": changed["updated_at"], "updated_by": alice.id,
+            "updated_by_agent": null, "title": "Plan", "artifact_kind": null,
+            "version_label": null, "content_type": "text/markdown", "media_id": null,
+            "sha256": changed["sha256"], "source_room_id": room,
         })
     );
     assert_eq!(events.next("message").await.id, later.to_string());
@@ -46,7 +47,7 @@ async fn a_room_does_not_tell_a_guest_of_what_it_may_not_read() {
     org.change(&alice, &linked, json!({"content":"two"})).await;
     org.say(&alice, &room, "not for you").await;
     events.next("message").await;
-    org.grant(&linked, &guest);
+    org.grant(&alice, &linked, &guest).await;
     org.change(&alice, &linked, json!({"content":"three"}))
         .await;
     let event = events.next("artifact_updated").await;
@@ -124,6 +125,41 @@ async fn a_slow_reader_misses_neither_messages_nor_changes() {
             let event = events.next("artifact_updated").await;
             assert_eq!(event.data["revision"], next["revision"]);
         }
+    }
+}
+
+/// What a reader missed is read in pages, and one of messages can end long before one of changes,
+/// or after it.
+#[tokio::test]
+async fn neither_messages_nor_changes_run_ahead_of_the_other() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    let long = "x".repeat(1_500_000);
+    let (mut happened, mut revision) = (Vec::new(), 1);
+    // Four messages are too long for one page, and 501 changes are too many.
+    for (messages, changes) in [(4, 1), (1, 501), (1, 0)] {
+        for _ in 0..messages {
+            let seq = org.say(&alice, &room, &long).await;
+            happened.push(format!("message {seq}"));
+        }
+        for _ in 0..changes {
+            let change = json!({"content":revision.to_string(),"expected_revision":revision});
+            org.call("PUT", &path_of(&linked), &alice, change, 200)
+                .await;
+            revision += 1;
+            happened.push(format!("artifact_updated {revision}"));
+        }
+    }
+    let mut events = org.listen(&stream_of(&room), &bob, "0").await;
+    for next in happened {
+        let frame = events.event().await.expect("the stream ended");
+        let number = match frame.event.as_str() {
+            "message" => &frame.data["seq"],
+            _ => &frame.data["revision"],
+        };
+        assert_eq!(format!("{} {number}", frame.event), next);
     }
 }
 

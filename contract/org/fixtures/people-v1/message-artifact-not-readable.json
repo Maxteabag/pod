@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Here are the release notes",
+      "artifacts": [
+        "art_unknown"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "artifact_not_readable",
+      "message": "you can only send an artifact that you may read"
+    }
+  }
+}

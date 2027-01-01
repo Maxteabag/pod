@@ -1,0 +1,17 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/dms",
+    "body": {
+      "user_id": "usr_carol"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "agent_name_required",
+      "message": "a Host names the agent that asks"
+    }
+  }
+}

@@ -1,526 +1,33 @@
-mod access;
+//! The rooms of an organization: group rooms, and direct messages between two people. Who may
+//! enter one is decided in `org_core::rooms`, for every route in here.
+mod dms;
 mod events;
+mod messages;
+mod rooms;
+mod search;
+mod seats;
 
-pub use access::may_enter;
-use access::{authorize_room, can_access};
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::routing::{get, post};
-use axum::{Json, Router};
+pub use dms::{news, tell_of_new_device, wants_news};
 pub use events::artifact_changed;
-use events::stream_events;
-use org_core::{
-    auth::Session, canonical_json_bytes, events::record_room_notice, now_ms, record_audit,
-    ApiError, AppState, Principal, RoomSseEvent,
-};
-use rusqlite::{params, Connection};
-use serde::{Deserialize, Serialize};
+pub use messages::{last_said, RoomMessage};
+pub use rooms::{all, listed};
+
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
+use org_core::media::MAX_MEDIA_BYTES;
+use org_core::{ApiError, AppState};
 use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/v1/rooms", post(create_room).get(list_rooms))
-        .route("/v1/rooms/{id}/messages", post(post_message))
-        .route("/v1/rooms/{id}/history", get(get_history))
-        .route("/v1/rooms/{id}/events", get(stream_events))
-        .route("/v1/rooms/{id}/stop", post(stop_room))
-        .route("/v1/rooms/{id}/resume", post(resume_room))
         .route("/v1/peers/{id}/card", get(get_peer_card))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct CreateRoomRequest {
-    pub name: String,
-    #[serde(default = "default_kind")]
-    pub kind: String,
-    #[serde(default)]
-    pub group_slug: Option<String>,
-    #[serde(default)]
-    pub member_user_ids: Vec<String>,
-    #[serde(default)]
-    pub guest_user_ids: Vec<String>,
-    #[serde(default = "default_max_hops")]
-    pub max_hops: i64,
-}
-
-fn default_kind() -> String {
-    "group".to_string()
-}
-
-fn default_max_hops() -> i64 {
-    2
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RoomSummary {
-    pub room_id: String,
-    pub name: String,
-    pub kind: String,
-    pub group_slug: Option<String>,
-    pub max_hops: i64,
-    pub stopped: bool,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct PostMessageRequest {
-    pub body: String,
-    #[serde(default)]
-    pub from_agent: Option<String>,
-    #[serde(default)]
-    pub mentions: Vec<String>,
-    #[serde(default)]
-    pub reply_to: Option<String>,
-    #[serde(default)]
-    pub hop_count: i64,
-    #[serde(default)]
-    pub artifacts: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RoomMessage {
-    pub id: String,
-    pub seq: i64,
-    pub room_id: String,
-    pub from_user_id: String,
-    pub from_display_name: String,
-    pub from_agent: Option<String>,
-    pub trust_tier: String,
-    pub body: String,
-    pub mentions: Vec<String>,
-    pub reply_to: Option<String>,
-    pub hop_count: i64,
-    pub artifacts: Vec<String>,
-    pub ts_ms: i64,
-    pub org_signature: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct HistoryQuery {
-    #[serde(default)]
-    after_seq: i64,
-    #[serde(default = "default_history_limit")]
-    limit: i64,
-}
-
-fn default_history_limit() -> i64 {
-    50
-}
-
-fn load_messages_after(
-    conn: &Connection,
-    room_id: &str,
-    after_seq: i64,
-    limit: i64,
-) -> Result<Vec<RoomMessage>, ApiError> {
-    let mut stmt = conn.prepare(
-        "SELECT id, seq, room_id, from_user_id, from_display_name, from_agent, trust_tier,
-                body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
-         FROM room_messages
-         WHERE room_id = ?1 AND seq > ?2
-         ORDER BY seq ASC
-         LIMIT ?3",
-    )?;
-    let mut rows = stmt.query(params![room_id, after_seq, limit])?;
-    let mut out = Vec::new();
-    while let Some(r) = rows.next()? {
-        let mentions_json: String = r.get(8)?;
-        let artifacts_json: String = r.get(11)?;
-        out.push(RoomMessage {
-            id: r.get(0)?,
-            seq: r.get(1)?,
-            room_id: r.get(2)?,
-            from_user_id: r.get(3)?,
-            from_display_name: r.get(4)?,
-            from_agent: r.get(5)?,
-            trust_tier: r.get(6)?,
-            body: r.get(7)?,
-            mentions: serde_json::from_str(&mentions_json).unwrap_or_default(),
-            reply_to: r.get(9)?,
-            hop_count: r.get(10)?,
-            artifacts: serde_json::from_str(&artifacts_json).unwrap_or_default(),
-            ts_ms: r.get(12)?,
-            org_signature: r.get(13)?,
-        });
-    }
-    Ok(out)
-}
-
-fn validate_room(principal: &Principal, req: &CreateRoomRequest) -> Result<(), ApiError> {
-    if principal.is_external_guest() {
-        return Err(ApiError::forbidden(
-            "guest_forbidden",
-            "external guests cannot create rooms",
-        ));
-    }
-    if req.name.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "invalid_room",
-            "room name must be non-empty",
-        ));
-    }
-    if !matches!(req.kind.as_str(), "group" | "dm") {
-        return Err(ApiError::bad_request(
-            "invalid_room_kind",
-            "kind must be 'group' or 'dm'",
-        ));
-    }
-    if req.max_hops < 0 {
-        return Err(ApiError::bad_request(
-            "invalid_max_hops",
-            "max_hops must be non-negative",
-        ));
-    }
-    if let Some(ref slug) = req.group_slug {
-        if !principal.is_org_admin() && !principal.is_member_of(slug) {
-            return Err(ApiError::forbidden(
-                "forbidden_group",
-                "caller must belong to the target group to create a group room",
-            ));
-        }
-    }
-
-    Ok(())
-}
-
-async fn create_room(
-    State(state): State<AppState>,
-    session: Session,
-    Json(req): Json<CreateRoomRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let room_id = format!("room_{}", uuid::Uuid::new_v4().simple());
-    let now = now_ms();
-    session.write(&state.db, |conn, principal| {
-        validate_room(&principal, &req)?;
-        conn.execute(
-            "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
-            params![
-                room_id,
-                req.name,
-                req.kind,
-                req.group_slug,
-                req.max_hops,
-                principal.user_id,
-                now
-            ],
-        )?;
-
-        if !principal.is_runner {
-            conn.execute(
-                "INSERT OR IGNORE INTO room_members (room_id, user_id, is_guest)
-                 VALUES (?1, ?2, 0)",
-                params![room_id, principal.user_id],
-            )?;
-        }
-
-        // Filter each supplied user in the insert itself. A missing or
-        // inactive recipient aborts the entire room, including earlier adds.
-        let mut add = conn.prepare_cached(
-            "INSERT INTO room_members (room_id, user_id, is_guest)
-             SELECT ?1, id, ?3 FROM users WHERE id = ?2 AND active = 1
-             ON CONFLICT(room_id, user_id) DO UPDATE SET is_guest = excluded.is_guest",
-        )?;
-        for (ids, guest) in [(&req.member_user_ids, false), (&req.guest_user_ids, true)] {
-            for uid in ids {
-                if add.execute(params![room_id, uid, guest])? == 0 {
-                    return Err(ApiError::bad_request(
-                        "invalid_room_member",
-                        "room members and guests must be active users",
-                    ));
-                }
-            }
-        }
-
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "room.create",
-            &format!("room:{room_id}"),
-            "allowed",
-            &json!({
-                "room_id": room_id,
-                "name": req.name,
-                "kind": req.kind,
-                "group_slug": req.group_slug,
-                "max_hops": req.max_hops,
-            }),
-        )?;
-        record_room_notice(conn, &state.org_id, &room_id, "created", None, now)
-    })?;
-    state.org_events.send_replace(());
-
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "room_id": room_id,
-            "name": req.name,
-            "kind": req.kind,
-            "group_slug": req.group_slug,
-            "max_hops": req.max_hops,
-            "stopped": false,
-            "created_at": now,
-        })),
-    ))
-}
-
-async fn list_rooms(
-    State(state): State<AppState>,
-    session: Session,
-) -> Result<Json<Value>, ApiError> {
-    let rooms = session.read(&state.db, |conn, principal| {
-        let mut stmt = conn.prepare(
-            "SELECT r.id, r.name, r.kind, r.group_slug, r.max_hops, r.stopped, r.created_at,
-                    m.user_id IS NOT NULL
-             FROM rooms r LEFT JOIN room_members m ON m.room_id = r.id AND m.user_id = ?1
-             ORDER BY r.created_at ASC, r.id ASC",
-        )?;
-        let mut rows = stmt.query([&principal.user_id])?;
-        let mut out = Vec::new();
-        while let Some(r) = rows.next()? {
-            let group_slug: Option<String> = r.get(3)?;
-            if !can_access(&principal, r.get(7)?, group_slug.as_deref()) {
-                continue;
-            }
-            out.push(RoomSummary {
-                room_id: r.get(0)?,
-                name: r.get(1)?,
-                kind: r.get(2)?,
-                group_slug,
-                max_hops: r.get(4)?,
-                stopped: r.get::<_, i64>(5)? != 0,
-                created_at: r.get(6)?,
-            });
-        }
-        Ok(out)
-    })?;
-
-    Ok(Json(json!({ "rooms": rooms })))
-}
-
-async fn post_message(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-    Json(req): Json<PostMessageRequest>,
-) -> Result<(StatusCode, Json<RoomMessage>), ApiError> {
-    let message = session.write(&state.db, |conn, principal| {
-        if req.body.is_empty() {
-            return Err(ApiError::bad_request(
-                "empty_body",
-                "message body must not be empty",
-            ));
-        }
-        if req.hop_count < 0 {
-            return Err(ApiError::bad_request(
-                "invalid_hop_count",
-                "hop_count must be non-negative",
-            ));
-        }
-        let room = authorize_room(conn, &principal, &room_id)?;
-        if room.stopped {
-            return Err(ApiError::conflict(
-                "room_stopped",
-                "room is halted; resume before posting messages",
-            ));
-        }
-        if req.hop_count > room.max_hops {
-            return Err(ApiError::conflict(
-                "hop_limit_exceeded",
-                format!(
-                    "hop_count {} exceeds room max_hops {}",
-                    req.hop_count, room.max_hops
-                ),
-            ));
-        }
-
-        let trust_tier = if room.is_guest {
-            "external_peer".to_string()
-        } else {
-            principal.trust_tier().to_string()
-        };
-
-        let id = format!("msg_{}", uuid::Uuid::new_v4().simple());
-        let ts_ms = now_ms();
-        let mentions_json = serde_json::to_string(&req.mentions)?;
-        let artifacts_json = serde_json::to_string(&req.artifacts)?;
-
-        conn.execute(
-            "INSERT INTO room_messages (
-                id, room_id, from_user_id, from_display_name, from_agent, trust_tier,
-                body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '')",
-            params![
-                id,
-                room_id,
-                principal.user_id,
-                principal.display_name,
-                req.from_agent,
-                trust_tier,
-                req.body,
-                mentions_json,
-                req.reply_to,
-                req.hop_count,
-                artifacts_json,
-                ts_ms
-            ],
-        )?;
-        let seq = conn.last_insert_rowid();
-
-        let signable = json!({
-            "id": id,
-            "seq": seq,
-            "room_id": room_id,
-            "from_user_id": principal.user_id,
-            "from_display_name": principal.display_name,
-            "from_agent": req.from_agent,
-            "trust_tier": trust_tier,
-            "body": req.body,
-            "mentions": req.mentions,
-            "reply_to": req.reply_to,
-            "hop_count": req.hop_count,
-            "artifacts": req.artifacts,
-            "ts_ms": ts_ms,
-        });
-        let org_signature = state.signing_key.sign_b64(&canonical_json_bytes(&signable));
-
-        conn.execute(
-            "UPDATE room_messages SET org_signature = ?1 WHERE seq = ?2",
-            params![org_signature, seq],
-        )?;
-        record_room_notice(conn, &state.org_id, &room_id, "message", Some(seq), ts_ms)?;
-
-        Ok(RoomMessage {
-            id,
-            seq,
-            room_id,
-            from_user_id: principal.user_id,
-            from_display_name: principal.display_name,
-            from_agent: req.from_agent,
-            trust_tier,
-            body: req.body,
-            mentions: req.mentions,
-            reply_to: req.reply_to,
-            hop_count: req.hop_count,
-            artifacts: req.artifacts,
-            ts_ms,
-            org_signature,
-        })
-    })?;
-
-    let event_data = serde_json::to_value(&message)?;
-    state.room_events.publish(
-        &message.room_id,
-        RoomSseEvent {
-            event_type: "message".to_string(),
-            id: message.seq.to_string(),
-            data: event_data,
-        },
-    );
-    state.org_events.send_replace(());
-
-    Ok((StatusCode::CREATED, Json(message)))
-}
-
-async fn get_history(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-    Query(query): Query<HistoryQuery>,
-) -> Result<Json<Value>, ApiError> {
-    let limit = query.limit.clamp(1, 500);
-    let messages = session.read(&state.db, |conn, principal| {
-        authorize_room(conn, &principal, &room_id)?;
-        load_messages_after(conn, &room_id, query.after_seq, limit)
-    })?;
-
-    Ok(Json(json!({
-        "room_id": room_id,
-        "messages": messages,
-    })))
-}
-
-async fn stop_room(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    let now = now_ms();
-    let (last_seq, stopped_by) = session.write(&state.db, |conn, principal| {
-        authorize_room(conn, &principal, &room_id)?;
-        conn.execute(
-            "UPDATE rooms SET stopped = 1 WHERE id = ?1",
-            params![room_id],
-        )?;
-        let last_seq: i64 = conn
-            .query_row(
-                "SELECT COALESCE(MAX(seq), 0) FROM room_messages WHERE room_id = ?1",
-                params![room_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "room.stop",
-            &format!("room:{room_id}"),
-            "allowed",
-            &json!({ "room_id": room_id, "stopped": true }),
-        )?;
-        record_room_notice(conn, &state.org_id, &room_id, "stopped", None, now)?;
-        Ok((last_seq, principal.user_id))
-    })?;
-
-    state.room_events.publish(
-        &room_id,
-        RoomSseEvent {
-            event_type: "room-stopped".to_string(),
-            id: last_seq.to_string(),
-            data: json!({
-                "room_id": room_id,
-                "stopped": true,
-                "stopped_by": stopped_by,
-                "ts_ms": now,
-            }),
-        },
-    );
-    state.org_events.send_replace(());
-
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": true,
-    })))
-}
-
-async fn resume_room(
-    State(state): State<AppState>,
-    session: Session,
-    Path(room_id): Path<String>,
-) -> Result<Json<Value>, ApiError> {
-    session.write(&state.db, |conn, principal| {
-        authorize_room(conn, &principal, &room_id)?;
-        conn.execute(
-            "UPDATE rooms SET stopped = 0 WHERE id = ?1",
-            params![room_id],
-        )?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "room.resume",
-            &format!("room:{room_id}"),
-            "allowed",
-            &json!({ "room_id": room_id, "stopped": false }),
-        )?;
-        record_room_notice(conn, &state.org_id, &room_id, "resumed", None, now_ms())
-    })?;
-    state.org_events.send_replace(());
-
-    Ok(Json(json!({
-        "ok": true,
-        "room_id": room_id,
-        "stopped": false,
-    })))
+        .merge(rooms::router())
+        .merge(messages::router())
+        .merge(events::router())
+        .merge(dms::router())
+        .merge(seats::router())
+        .merge(search::router())
 }
 
 async fn get_peer_card(
@@ -531,23 +38,41 @@ async fn get_peer_card(
         return Err(ApiError::not_found("peer_not_found", "peer card not found"));
     }
 
+    let mut capabilities = vec![
+        "rooms",
+        "sse",
+        "open_room_protocol_v1",
+        "mcp_gateway",
+        "artifacts",
+        "artifact_revisions",
+        "artifact_refs",
+        "media",
+        "org_events",
+        "event_subscriptions",
+        "pull",
+        "signed_bundles",
+        "member_profiles",
+        "direct_messages",
+        "room_scope",
+    ];
+    // What the operator has to set up first.
+    if state.push.is_some() {
+        capabilities.push("org_push");
+    }
+    if let Some(calls) = &state.calls {
+        capabilities.push("calls");
+        if calls.scribe.is_some() {
+            capabilities.push("call_transcripts");
+        }
+    }
     Ok(Json(json!({
         "org_id": state.org_id,
         "org_name": state.org_name,
         "peer_id": peer_id,
         "public_key": state.signing_key.public_key_b64(),
         "protocol_version": "1",
-        "capabilities": [
-            "rooms",
-            "sse",
-            "open_room_protocol_v1",
-            "mcp_gateway",
-            "artifacts",
-            "artifact_revisions",
-            "media",
-            "org_events",
-            "signed_bundles"
-        ]
+        "capabilities": capabilities,
+        "limits": {"media_bytes": MAX_MEDIA_BYTES},
     })))
 }
 

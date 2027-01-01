@@ -1,0 +1,51 @@
+{
+  "as": "bob-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/artifacts?payload=none&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifacts": [
+        {
+          "artifact_id": "art_plan",
+          "id": "art_plan",
+          "org_id": "org_alpha",
+          "title": "Release plan",
+          "summary": "",
+          "artifact_kind": "document",
+          "content_type": "text/markdown",
+          "media_id": null,
+          "size_bytes": null,
+          "sha256": "de5fef341f42547f2deb24abe0217043a4e0ecefb0677d571f05cf55f3af7b20",
+          "payload_left_out": true,
+          "version_label": null,
+          "scope": "group:engineering",
+          "members": [],
+          "sharing": {
+            "mode": "group",
+            "shared_count": null,
+            "scope_role": "edit",
+            "sharing_revision": 1,
+            "can_manage": false,
+            "my_role": "edit"
+          },
+          "revision": 3,
+          "restored_from": null,
+          "source_room_id": null,
+          "source_agent": null,
+          "owner_user_id": "usr_alice",
+          "created_at": 1767225600000,
+          "created_by": "usr_alice",
+          "updated_at": 1767225600000,
+          "updated_by": "usr_alice",
+          "updated_by_name": "alice",
+          "updated_by_agent": null
+        }
+      ],
+      "has_more": true,
+      "next": "before_plan"
+    }
+  }
+}

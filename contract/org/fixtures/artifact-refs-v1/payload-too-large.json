@@ -1,0 +1,27 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts",
+    "body": {
+      "title": "Too much",
+      "content": "",
+      "scope": "private",
+      "payload": {
+        "transcript": {
+          "$repeat": [
+            "x",
+            1048576
+          ]
+        }
+      }
+    }
+  },
+  "response": {
+    "status": 413,
+    "body": {
+      "error": "payload_too_large",
+      "message": "a payload has at most 1048576 bytes as JSON"
+    }
+  }
+}

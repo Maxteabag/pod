@@ -137,6 +137,7 @@ mod tests {
             "27 Grove Lane",
             "+1 (555) 010-1234",
             "employee ID: JD",
+            "pod://pair?code=ABCD-EFGH",
             "workspace\u{200b}hidden",
             "user: hello",
         ] {

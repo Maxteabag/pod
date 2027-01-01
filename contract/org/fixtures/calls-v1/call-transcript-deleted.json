@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_first/transcript"
+  },
+  "response": {
+    "status": 410,
+    "body": {
+      "error": "transcript_deleted",
+      "message": "this transcript was deleted"
+    }
+  }
+}

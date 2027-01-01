@@ -1,0 +1,17 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/policies/org",
+    "body": {
+      "contact_details": "ask"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_contact_details",
+      "message": "contact_details is 'scrub' or 'owner_decides'"
+    }
+  }
+}

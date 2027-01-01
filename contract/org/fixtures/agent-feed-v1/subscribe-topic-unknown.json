@@ -1,0 +1,21 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "artifact.deleted"
+      ],
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_topic",
+      "message": "a topic is artifact.created, artifact.updated, call.transcript_ready or dm.message"
+    }
+  }
+}

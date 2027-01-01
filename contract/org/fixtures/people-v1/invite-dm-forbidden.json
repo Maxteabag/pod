@@ -1,0 +1,22 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "POST",
+    "path": "/v1/invites",
+    "body": {
+      "email": "new@example.test",
+      "display_name": "new",
+      "role": "member",
+      "room_ids": [
+        "room_alice_bob"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_invite_forbidden",
+      "message": "nobody is invited into a direct message"
+    }
+  }
+}

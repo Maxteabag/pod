@@ -1,23 +1,31 @@
-//! The files that artifacts show. An upload is the bytes themselves; the answer names them.
+//! The files that artifacts show. An upload is the bytes themselves; the answer names them. One that
+//! was sent to a room is that room's, and nothing but the room opens it.
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH, X_CONTENT_TYPE_OPTIONS,
+    ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH,
+    IF_RANGE, RANGE, X_CONTENT_TYPE_OPTIONS,
 };
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{stream, StreamExt};
 use org_core::auth::Session;
-use org_core::media::MAX_MEDIA_BYTES;
+use org_core::media::{Received, MAX_MEDIA_BYTES};
+use org_core::rooms::{self, Kind};
 use org_core::{artifacts, now_ms, record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use tokio::io::AsyncReadExt;
+use std::io::SeekFrom;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const READ_BYTES: usize = 256 * 1024;
+/// Names the room that a file was sent to, and says when that was.
+const ROOM_ID: &str = "pod-room-id";
+const SENT_MS: &str = "pod-sent-ms";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -30,16 +38,32 @@ pub(crate) struct Media {
     pub sha256: String,
     pub size_bytes: u64,
     pub content_type: String,
+    /// The room that it was sent to, if it was sent to one.
+    pub room_id: Option<String>,
+    created_at: i64,
+    /// Whether an artifact shows it, or did once.
+    shown: bool,
 }
 
 pub(crate) fn not_found() -> ApiError {
     ApiError::not_found("media_not_found", "media not found")
 }
 
+fn forbidden() -> ApiError {
+    ApiError::forbidden(
+        "media_forbidden",
+        "this file belongs to a room that you are not in",
+    )
+}
+
 pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiError> {
     let found = conn
         .prepare_cached(
-            "SELECT id, sha256, size_bytes, content_type FROM media_blobs WHERE id = ?1",
+            "SELECT id, sha256, size_bytes, content_type, NULL, created_at, shown
+             FROM media_blobs WHERE id = ?1
+             UNION ALL
+             SELECT id, sha256, size_bytes, content_type, room_id, created_at, 0
+             FROM room_media WHERE id = ?1",
         )?
         .query_row([id], |row| {
             Ok(Media {
@@ -47,57 +71,97 @@ pub(crate) fn load(conn: &Connection, id: &str) -> Result<Option<Media>, ApiErro
                 sha256: row.get(1)?,
                 size_bytes: row.get(2)?,
                 content_type: row.get(3)?,
+                room_id: row.get(4)?,
+                created_at: row.get(5)?,
+                shown: row.get(6)?,
             })
         })
         .optional()?;
     Ok(found)
 }
 
+/// Whether the caller sees what was sent to this room at this time. That they sent it themselves,
+/// or that an artifact elsewhere names it, opens nothing.
+fn check_room(
+    conn: &Connection,
+    principal: &Principal,
+    room: &str,
+    sent_at: i64,
+) -> Result<(), ApiError> {
+    let access =
+        rooms::room_access(conn, principal, room).map_err(|err| match err.code.as_str() {
+            "room_forbidden" => forbidden(),
+            // On a device of their own they are told what is the matter with it.
+            _ => err,
+        })?;
+    if !access.since.admits(None, sent_at) {
+        return Err(forbidden());
+    }
+    Ok(())
+}
+
 /// The file, if the caller may read it: they sent it, or they may read an artifact that shows it.
-/// What no artifact shows is open to every member who was given its ID. Nobody is told that there
-/// is a file they may not read.
+/// What no artifact ever showed is open to every member who was given its ID. Nobody is told that
+/// there is a file they may not read, but for one that belongs to a room.
 pub(crate) fn readable(
     conn: &Connection,
     principal: &Principal,
     id: &str,
 ) -> Result<Option<Media>, ApiError> {
+    let Some(media) = load(conn, id)? else {
+        return Ok(None);
+    };
+    if let Some(room) = &media.room_id {
+        check_room(conn, principal, room, media.created_at)?;
+        return Ok(Some(media));
+    }
     let sent = conn
         .prepare_cached("SELECT 1 FROM media_uploads WHERE media_id = ?1 AND user_id = ?2")?
         .exists([id, &principal.user_id])?;
     if sent {
-        return load(conn, id);
+        return Ok(Some(media));
     }
-    let mut stmt = conn.prepare_cached(
-        "SELECT a.id, a.scope, a.owner_user_id
-         FROM artifact_media m JOIN artifacts a ON a.id = m.artifact_id WHERE m.media_id = ?1",
-    )?;
+    let mut stmt =
+        conn.prepare_cached("SELECT artifact_id FROM artifact_media WHERE media_id = ?1")?;
     let mut rows = stmt.query([id])?;
-    let mut shown = false;
     while let Some(row) = rows.next()? {
-        let (artifact, scope, owner): (String, String, String) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
-        if artifacts::may_read(conn, principal, &artifact, &scope, &owner)? {
-            return load(conn, id);
+        if artifacts::is_readable(conn, principal, &row.get::<_, String>(0)?)? {
+            return Ok(Some(media));
         }
-        shown = true;
     }
-    if shown || principal.is_external_guest() {
-        return Ok(None);
-    }
-    load(conn, id)
+    let open = !media.shown && !principal.is_external_guest();
+    Ok(open.then_some(media))
+}
+
+const PREFIX: &str = "med_";
+const ID_LENGTH: usize = PREFIX.len() + 32;
+
+/// Whether this has the form of the ID of a file.
+pub(crate) fn is_id(text: &str) -> bool {
+    text.len() == ID_LENGTH
+        && text
+            .strip_prefix(PREFIX)
+            .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// The IDs of files that a text names, wherever in it they are.
 pub(crate) fn named_in(text: &str) -> BTreeSet<&str> {
-    const PREFIX: &str = "med_";
-    const LENGTH: usize = PREFIX.len() + 32;
     text.match_indices(PREFIX)
-        .filter_map(|(at, _)| text.get(at..at + LENGTH))
-        .filter(|id| id[PREFIX.len()..].bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter_map(|(at, _)| text.get(at..at + ID_LENGTH))
+        .filter(|id| is_id(id))
         .collect()
 }
 
-fn authorize_upload(principal: &Principal) -> Result<(), ApiError> {
+fn authorize_upload(
+    conn: &Connection,
+    principal: &Principal,
+    room: Option<&str>,
+) -> Result<(), ApiError> {
+    if let Some(room) = room {
+        if rooms::room_access(conn, principal, room)?.kind == Kind::Dm {
+            rooms::require_open(conn, room, &principal.user_id)?;
+        }
+    }
     if principal.is_external_guest() {
         return Err(ApiError::forbidden(
             "guest_forbidden",
@@ -146,15 +210,102 @@ fn too_large() -> ApiError {
     )
 }
 
+/// The ID of these bytes as a file of this type. The same bytes sent before have one already.
+pub(crate) fn name(
+    conn: &Connection,
+    received: &Received,
+    content_type: &str,
+) -> Result<String, ApiError> {
+    let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
+        params![
+            new_id,
+            received.sha256,
+            received.size_bytes,
+            content_type,
+            now_ms()
+        ],
+    )?;
+    let id = conn.query_row(
+        "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
+        [&received.sha256, content_type],
+        |row| row.get(0),
+    )?;
+    Ok(id)
+}
+
+/// Notes down who sent the file, among those of the organization.
+fn send(
+    conn: &Connection,
+    principal: &Principal,
+    received: &Received,
+    content_type: &str,
+) -> Result<String, ApiError> {
+    let id = name(conn, received, content_type)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
+        [&id, &principal.user_id],
+    )?;
+    let said = json!({
+        "sha256": received.sha256,
+        "size_bytes": received.size_bytes,
+        "content_type": content_type,
+    });
+    let who = Some(principal.user_id.as_str());
+    record_audit(conn, who, "media.upload", &id, "success", &said)?;
+    Ok(id)
+}
+
+/// Notes down the file as one of a room. It gets an ID of its own, whatever else has the same bytes,
+/// and the log of actions does not say what the bytes are.
+fn send_to_room(
+    conn: &Connection,
+    principal: &Principal,
+    received: &Received,
+    content_type: &str,
+    room: &str,
+) -> Result<String, ApiError> {
+    let id = format!("med_{}", uuid::Uuid::new_v4().simple());
+    conn.execute(
+        "INSERT INTO room_media (id, room_id, user_id, sha256, size_bytes, content_type, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            id,
+            room,
+            principal.user_id,
+            received.sha256,
+            received.size_bytes,
+            content_type,
+            now_ms()
+        ],
+    )?;
+    let who = Some(principal.user_id.as_str());
+    let said = json!({ "room_id": room });
+    record_audit(conn, who, "media.upload", &id, "success", &said)?;
+    Ok(id)
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    /// The room that the file is for. Only those who read the room can open it.
+    room_id: Option<String>,
+}
+
 async fn upload(
     State(state): State<AppState>,
     session: Session,
+    Query(query): Query<UploadQuery>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let room = query.room_id.as_deref();
     // Nothing is taken in from somebody who may not send it, nor what is too large by its own
     // account.
-    session.read(&state.db, |_, principal| authorize_upload(&principal))?;
+    session.read(&state.db, |conn, principal| {
+        authorize_upload(conn, &principal, room)
+    })?;
     let content_type = content_type(&headers)?;
     let declared = headers
         .get(CONTENT_LENGTH)
@@ -179,90 +330,171 @@ async fn upload(
     }
     let received = upload.finish().await?;
 
-    let media = session.write(&state.db, |conn, principal| {
-        authorize_upload(&principal)?;
-        let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
-        conn.execute(
-            "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
-            params![
-                new_id,
-                received.sha256,
-                received.size_bytes,
-                content_type,
-                now_ms()
-            ],
-        )?;
-        let id: String = conn.query_row(
-            "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
-            [&received.sha256, &content_type],
-            |row| row.get(0),
-        )?;
-        conn.execute(
-            "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
-            [&id, &principal.user_id],
-        )?;
-        let media = Media {
-            id,
-            sha256: received.sha256.clone(),
-            size_bytes: received.size_bytes,
-            content_type,
-        };
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "media.upload",
-            &media.id,
-            "success",
-            &json!({
-                "sha256": media.sha256,
-                "size_bytes": media.size_bytes,
-                "content_type": media.content_type,
-            }),
-        )?;
-        // Before the commit, so that there is never a name without its file.
-        state.media.keep(received)?;
-        Ok(media)
-    })?;
-
     // The same answer whether the bytes were there already or not: that somebody else sent them
     // is not for the caller to know.
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "media_id": media.id,
-            "sha256": media.sha256,
-            "size_bytes": media.size_bytes,
-            "content_type": media.content_type,
-        })),
-    ))
+    let mut answer = json!({
+        "sha256": received.sha256,
+        "size_bytes": received.size_bytes,
+        "content_type": content_type,
+    });
+    let id = session.write(&state.db, |conn, principal| {
+        authorize_upload(conn, &principal, room)?;
+        let id = match room {
+            Some(room) => send_to_room(conn, &principal, &received, &content_type, room)?,
+            None => send(conn, &principal, &received, &content_type)?,
+        };
+        // Before the commit, so that there is never a name without its file.
+        state.media.keep(received)?;
+        Ok(id)
+    })?;
+    answer["media_id"] = json!(id);
+    if room.is_some() {
+        answer["room_id"] = json!(room);
+    }
+    Ok((StatusCode::CREATED, Json(answer)))
+}
+
+/// Removes the row of a file that nobody refers to any more: no artifact, no sender and no member
+/// whose picture it is. The answer is the hash of the bytes that may go, for [`discard`].
+pub(crate) fn forget(conn: &Connection, id: &str) -> Result<Option<String>, ApiError> {
+    let forgotten = conn
+        .prepare_cached(
+            "DELETE FROM media_blobs WHERE id = ?1
+             AND NOT EXISTS (SELECT 1 FROM media_uploads WHERE media_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM artifact_media WHERE media_id = ?1)
+             AND NOT EXISTS (SELECT 1 FROM users WHERE avatar_media_id = ?1)
+             RETURNING sha256",
+        )?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    Ok(forgotten)
+}
+
+/// Takes bytes off the disk once it is final that their row is gone. Were it one step with the
+/// row, a commit that fails would leave a name without its file.
+pub(crate) fn discard(state: &AppState, sha256: Option<String>) -> Result<(), ApiError> {
+    let Some(sha256) = sha256 else {
+        return Ok(());
+    };
+    state.db.write(|conn| {
+        // Somebody may have sent the same bytes since, or have sent them to a room.
+        let named = conn
+            .prepare_cached(
+                "SELECT 1 FROM media_blobs WHERE sha256 = ?1
+                 UNION ALL SELECT 1 FROM room_media WHERE sha256 = ?1",
+            )?
+            .exists([&sha256])?;
+        if !named {
+            state.media.remove(&sha256)?;
+        }
+        Ok(())
+    })
 }
 
 async fn download(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<String>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let media = session
         .read(&state.db, |conn, principal| readable(conn, &principal, &id))?
         .ok_or_else(not_found)?;
+    // A Host has one token for all its agents, and has to know which of them may have the file.
+    let sent_ms = media.created_at.to_string();
+    let room = media.room_id.clone();
+    let room = room.map(|room| [(ROOM_ID, room), (SENT_MS, sent_ms)]);
+    let file = serve(&state, media, &method, &headers, "private, immutable").await?;
+    Ok((room, file).into_response())
+}
+
+/// What a request wants of a file.
+enum Part {
+    Whole,
+    /// From one byte to another, both of them included.
+    Bytes(u64, u64),
+    /// Something that comes after its end.
+    Beyond,
+}
+
+/// Players ask for one part after the other. Of any other request for parts, as for several at
+/// once, they get the whole file, and so they do when they hold a part of another one.
+fn part(headers: &HeaderMap, etag: &str, size: u64) -> Part {
+    if headers.get(IF_RANGE).is_some_and(|known| known != etag) {
+        return Part::Whole;
+    }
+    let range = headers.get(RANGE).and_then(|range| range.to_str().ok());
+    let Some((unit, range)) = range.and_then(|range| range.split_once('=')) else {
+        return Part::Whole;
+    };
+    let Some((from, to)) = range.trim().split_once('-') else {
+        return Part::Whole;
+    };
+    let is_number = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+    if !unit.trim().eq_ignore_ascii_case("bytes") || !is_number(from) || !is_number(to) {
+        return Part::Whole;
+    }
+    // One that is too large for a number is after the end too.
+    let number = |text: &str| (!text.is_empty()).then(|| text.parse().unwrap_or(u64::MAX));
+    let last = size.saturating_sub(1);
+    match (number(from), number(to)) {
+        (None, None) => Part::Whole,
+        (Some(from), Some(to)) if to < from => Part::Whole,
+        (Some(from), _) if from > last => Part::Beyond,
+        (Some(from), to) => Part::Bytes(from, to.unwrap_or(last).min(last)),
+        (None, Some(0)) => Part::Beyond,
+        (None, Some(count)) => Part::Bytes(size.saturating_sub(count), last),
+    }
+}
+
+/// The bytes of a file, or those that the client asks for, unless it has them already.
+pub(crate) async fn serve(
+    state: &AppState,
+    media: Media,
+    method: &Method,
+    headers: &HeaderMap,
+    cache: &'static str,
+) -> Result<Response, ApiError> {
+    let size = media.size_bytes;
     let etag = format!("\"{}\"", media.sha256);
     let kept = [
         (ETAG, etag.clone()),
-        (CACHE_CONTROL, "private, immutable".to_string()),
+        (CACHE_CONTROL, cache.to_string()),
+        (ACCEPT_RANGES, "bytes".to_string()),
     ];
     let known = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     if known.is_some_and(|known| crate::policy::etag_matches(known, &etag)) {
         return Ok((StatusCode::NOT_MODIFIED, kept).into_response());
     }
+    // Whoever only asks what a file is asks about all of it.
+    let wanted = match *method {
+        Method::GET => part(headers, &etag, size),
+        _ => Part::Whole,
+    };
+    let (status, from, count) = match wanted {
+        Part::Whole => (StatusCode::OK, 0, size),
+        Part::Bytes(from, to) => (StatusCode::PARTIAL_CONTENT, from, to - from + 1),
+        Part::Beyond => {
+            let refusal = ApiError::new(
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "range_not_satisfiable",
+                format!("the file has {size} bytes"),
+            );
+            let end = [
+                (CONTENT_RANGE, format!("bytes */{size}")),
+                (ACCEPT_RANGES, "bytes".to_string()),
+            ];
+            return Ok((end, refusal).into_response());
+        }
+    };
 
-    let file = state
-        .media
-        .read(&media.sha256, media.size_bytes)
-        .await
-        .map_err(|err| ApiError::internal(format!("cannot read media {}: {err}", media.id)))?;
-    let bytes = stream::try_unfold(file, |mut file| async move {
+    let failed =
+        |err: std::io::Error| ApiError::internal(format!("cannot read media {}: {err}", media.id));
+    let file = state.media.read(&media.sha256, size).await;
+    let mut file = file.map_err(failed)?;
+    file.seek(SeekFrom::Start(from)).await.map_err(failed)?;
+    let bytes = stream::try_unfold(file.take(count), |mut file| async move {
         let mut chunk = Vec::with_capacity(READ_BYTES);
         file.read_buf(&mut chunk).await?;
         let more = (!chunk.is_empty()).then(|| (Bytes::from(chunk), file));
@@ -270,8 +502,12 @@ async fn download(
     });
     let described = [
         (CONTENT_TYPE, media.content_type),
-        (CONTENT_LENGTH, media.size_bytes.to_string()),
+        (CONTENT_LENGTH, count.to_string()),
         (X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
-    Ok((kept, described, Body::from_stream(bytes)).into_response())
+    let which = (status == StatusCode::PARTIAL_CONTENT).then(|| {
+        let to = from + count - 1;
+        [(CONTENT_RANGE, format!("bytes {from}-{to}/{size}"))]
+    });
+    Ok((status, kept, described, which, Body::from_stream(bytes)).into_response())
 }

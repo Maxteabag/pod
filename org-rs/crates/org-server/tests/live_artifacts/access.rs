@@ -21,7 +21,7 @@ async fn scopes_and_grants_say_who_reads_and_who_writes() {
         ("group:team", vec![&owner, &alice, &bob, &runner]),
     ] {
         let artifact = org.publish(&alice, json!({"scope":scope})).await;
-        org.grant(&artifact, &granted);
+        org.grant(&alice, &artifact, &granted).await;
         let path = path_of(&artifact);
         let mut revision = 1;
         for who in everyone {
@@ -94,8 +94,9 @@ async fn rights_are_those_of_the_moment_the_body_has_arrived() {
     let org = Org::memory();
     let alice = org.member("alice");
     let bob = org.person("bob", Role::Member, &["team"]);
+    let carol = org.person("carol", Role::Member, &["team"]);
     let artifact = org.publish(&alice, json!({})).await;
-    let shared = org.publish(&bob, json!({"scope":"group:team"})).await;
+    let shared = org.publish(&carol, json!({"scope":"group:team"})).await;
 
     let leave = org.clone();
     let left = format!("DELETE FROM group_members WHERE user_id = '{}'", bob.id);

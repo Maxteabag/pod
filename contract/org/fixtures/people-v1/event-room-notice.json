@@ -1,0 +1,15 @@
+{
+  "to": [
+    "alice",
+    "bob"
+  ],
+  "stream": "/v1/events",
+  "event": "room_notice",
+  "data": {
+    "org_id": "org_alpha",
+    "room_id": "room_alice_bob",
+    "notice": "message",
+    "seq": 1,
+    "ts_ms": 1767225600000
+  }
+}

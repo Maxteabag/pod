@@ -33,21 +33,24 @@ impl Events {
     }
 
     /// The next block of lines, whatever it holds. `None` when the stream has ended.
-    async fn block(&mut self) -> Option<String> {
+    pub async fn block(&mut self) -> Option<String> {
         loop {
             if let Some(end) = self.text.find("\n\n") {
                 let rest = self.text.split_off(end + 2);
                 return Some(std::mem::replace(&mut self.text, rest));
             }
-            let chunk = timeout(PATIENCE, self.bytes.next())
-                .await
-                .expect("nothing came")?;
+            let chunk = self.bytes.next().await?;
             self.text.push_str(&String::from_utf8_lossy(&chunk));
         }
     }
 
     /// The next event. A block without data moves the place on, and is not one.
-    async fn event(&mut self) -> Option<Frame> {
+    pub async fn event(&mut self) -> Option<Frame> {
+        let next = timeout(PATIENCE, self.next_with_data()).await;
+        next.expect("nothing came")
+    }
+
+    async fn next_with_data(&mut self) -> Option<Frame> {
         loop {
             let block = self.block().await?;
             let mut event = String::from("message");
@@ -70,15 +73,23 @@ impl Events {
         }
     }
 
+    /// The next event, which is this one. What a test does not ask for about the members, who
+    /// come and go in all of them, is passed over.
     pub async fn next(&mut self, event: &str) -> Frame {
-        let frame = self.event().await.expect("the stream ended");
-        assert_eq!(frame.event, event, "{frame:?}");
-        frame
+        loop {
+            let frame = self.event().await.expect("the stream ended");
+            if frame.event == "member_updated" && event != "member_updated" {
+                continue;
+            }
+            assert_eq!(frame.event, event, "{frame:?}");
+            return frame;
+        }
     }
 
     /// Waits for the first block, with which a stream says where it begins.
     pub async fn opened(mut self) -> Self {
-        let first = self.block().await.expect("the stream ended");
+        let first = timeout(PATIENCE, self.block()).await;
+        let first = first.expect("nothing came").expect("the stream ended");
         assert!(!first.contains("data:"), "{first}");
         let id = first.lines().find_map(|line| line.strip_prefix("id:"));
         self.place = id.expect("no place to go on from").trim().to_string();

@@ -1,0 +1,21 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/calls",
+    "body": {
+      "media": "audio",
+      "client_nonce": "example-9"
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "Retry-After": "60"
+    },
+    "body": {
+      "error": "too_many_calls",
+      "message": "wait a minute before calling bob again"
+    }
+  }
+}

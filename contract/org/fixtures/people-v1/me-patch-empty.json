@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me",
+    "headers": {
+      "If-Match": "\"2\""
+    },
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "empty_patch",
+      "message": "display_name or bio is required"
+    }
+  }
+}

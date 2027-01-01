@@ -1,0 +1,13 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/me/push"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "registered": false
+    }
+  }
+}

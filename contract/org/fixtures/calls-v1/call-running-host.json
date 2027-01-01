@@ -1,0 +1,14 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/calls/call_second"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "call_not_found",
+      "message": "call not found"
+    }
+  }
+}

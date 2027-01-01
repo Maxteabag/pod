@@ -20,10 +20,6 @@ CREATE TABLE IF NOT EXISTS desk_publications (
     PRIMARY KEY(desk_id,artifact_id)
 );
 CREATE INDEX IF NOT EXISTS desk_artifact ON desk_publications(artifact_id);
-CREATE TRIGGER IF NOT EXISTS withdraw_desk_publication AFTER UPDATE ON artifacts
-BEGIN
-    DELETE FROM desk_publications WHERE artifact_id=OLD.id;
-END;
 CREATE TRIGGER IF NOT EXISTS withdraw_renamed_desk AFTER UPDATE OF slug ON groups
 WHEN OLD.slug<>NEW.slug
 BEGIN

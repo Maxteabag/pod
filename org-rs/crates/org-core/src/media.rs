@@ -10,8 +10,8 @@ use std::time::Duration;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt;
 
-/// The largest file, in bytes.
-pub const MAX_MEDIA_BYTES: u64 = 50 * 1024 * 1024;
+/// The largest file, in bytes. A Pod Host takes in as much.
+pub const MAX_MEDIA_BYTES: u64 = 75 * 1024 * 1024;
 
 const PART: &str = "part";
 /// An upload that nothing was added to for this long has been abandoned.
@@ -82,6 +82,15 @@ impl MediaStore {
             fs::File::open(dir)?.sync_all()?;
         }
         Ok(())
+    }
+
+    /// Takes a file off the disk. The caller has the writer reserved and has seen that nothing
+    /// names it any more, so nobody is putting the same bytes there at this moment.
+    pub fn remove(&self, sha256: &str) -> io::Result<()> {
+        match fs::remove_file(self.path(sha256)) {
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            removed => removed,
+        }
     }
 
     /// Fails where the file is missing or is not whole.

@@ -303,9 +303,11 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(
+            // What is deleted is overwritten, and not only forgotten.
             "PRAGMA journal_mode = WAL;
              PRAGMA busy_timeout = 5000;
-             PRAGMA foreign_keys = ON;",
+             PRAGMA foreign_keys = ON;
+             PRAGMA secure_delete = ON;",
         )?;
         prepare(&conn)?;
         Ok(Self {
@@ -347,6 +349,15 @@ impl Db {
             let result = f(&tx)?;
             tx.commit()?;
             Ok(result)
+        })
+    }
+
+    /// Overwrites what is left of deleted words in the log of the database. In the database itself
+    /// that happened with the deletion.
+    pub fn leave_no_trace(&self) -> Result<(), ApiError> {
+        self.with_conn(|conn| {
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+            Ok(())
         })
     }
 
@@ -408,6 +419,18 @@ fn prepare(conn: &Connection) -> Result<(), ApiError> {
     crate::group_slug::migrate(conn)
 }
 
+fn add_columns(conn: &Connection, alters: &[&str]) -> Result<(), ApiError> {
+    for sql in alters {
+        match conn.execute(sql, []) {
+            Ok(_) => {}
+            // The column is there already.
+            Err(err) if err.to_string().contains("duplicate column name") => {}
+            Err(err) => return Err(err.into()),
+        }
+    }
+    Ok(())
+}
+
 fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     let alters = [
         "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
@@ -427,15 +450,22 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE artifacts ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE artifacts ADD COLUMN updated_by TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE artifacts ADD COLUMN media_id TEXT",
+        "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN avatar_media_id TEXT",
+        // 1: the member chose the name, and a directory leaves it alone.
+        "ALTER TABLE users ADD COLUMN display_name_own INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN profile_revision INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE devices ADD COLUMN kind TEXT NOT NULL DEFAULT 'unknown'",
+        // From when on it reads direct messages. 0: all of them. NULL: none until approved.
+        "ALTER TABLE devices ADD COLUMN private_from_ms INTEGER DEFAULT 0",
+        // 1: the identity provider said who holds it.
+        "ALTER TABLE devices ADD COLUMN by_login INTEGER NOT NULL DEFAULT 0",
+        // The refresh token that was exchanged for this one, until this one is used.
+        "ALTER TABLE tokens ADD COLUMN follows TEXT",
+        // What a refresh token was exchanged for was made with this, and none of it is used yet.
+        "ALTER TABLE tokens ADD COLUMN seed TEXT",
     ];
-    for sql in alters {
-        match conn.execute(sql, []) {
-            Ok(_) => {}
-            // The column is there already.
-            Err(err) if err.to_string().contains("duplicate column name") => {}
-            Err(err) => return Err(err.into()),
-        }
-    }
+    add_columns(conn, &alters)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // A used legacy code is accepted history. A pending legacy code has no
     // durable binding to an existing account, so only allow new-user joins.
@@ -507,24 +537,53 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("lifecycle.sql"))?;
     tx.execute_batch(include_str!("promotion.sql"))?;
     tx.execute_batch(include_str!("front_desk.sql"))?;
+    // Of tables that are made only just now, where the database is new.
+    add_columns(
+        &tx,
+        &[
+            // When set, only this member hears it.
+            "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
+            // Who may read a room only from some moment on does not hear what was before.
+            "ALTER TABLE org_events ADD COLUMN at_ms INTEGER",
+            // What it is taken for, beside the type of its text. NULL: nobody said.
+            "ALTER TABLE artifacts ADD COLUMN artifact_kind TEXT",
+            // Everything that its maker holds of it and the server does not read.
+            "ALTER TABLE artifacts ADD COLUMN payload_json TEXT",
+            "ALTER TABLE artifacts ADD COLUMN version_label TEXT",
+            "ALTER TABLE artifacts ADD COLUMN updated_by_agent TEXT",
+            "ALTER TABLE artifacts ADD COLUMN restored_from INTEGER",
+            // Before there was a choice, everybody in the scope could change it.
+            "ALTER TABLE artifacts ADD COLUMN scope_role TEXT NOT NULL DEFAULT 'edit'",
+            "ALTER TABLE artifacts ADD COLUMN sharing_revision INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE artifact_revisions ADD COLUMN artifact_kind TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN payload_json TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN version_label TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN updated_by_agent TEXT",
+            "ALTER TABLE artifact_revisions ADD COLUMN restored_from INTEGER",
+            "ALTER TABLE artifact_grants ADD COLUMN role TEXT NOT NULL DEFAULT 'view'",
+            // 1: an artifact has shown it, now or once.
+            "ALTER TABLE media_blobs ADD COLUMN shown INTEGER NOT NULL DEFAULT 0",
+            // For devices.private_from_ms of a device that signs in by this issuer.
+            "ALTER TABLE login_issuers ADD COLUMN private_from_ms INTEGER DEFAULT 0",
+        ],
+    )?;
+    tx.execute_batch(include_str!("artifact_access.sql"))?;
+    tx.execute_batch(include_str!("people.sql"))?;
+    tx.execute_batch(include_str!("push.sql"))?;
+    crate::rooms::migrate(&tx)?;
+    tx.execute_batch(include_str!("subscriptions.sql"))?;
+    tx.execute_batch(include_str!("calls.sql"))?;
     tx.commit()?;
     Ok(())
 }
 
 /// An artifact from before there were revisions is at its first, by whoever made it.
 fn first_revisions(conn: &Connection) -> Result<(), ApiError> {
-    let old = conn
-        .prepare("SELECT 1 FROM artifacts WHERE updated_at = 0")?
-        .exists([])?;
-    if old {
-        // A front desk loses what somebody changed. Nobody changes anything here, so the trigger
-        // is taken away for as long as this takes. `front_desk.sql` puts it back.
-        conn.execute_batch(
-            "DROP TRIGGER IF EXISTS withdraw_desk_publication;
-             UPDATE artifacts SET updated_at = created_at, updated_by = owner_user_id
-             WHERE updated_at = 0;",
-        )?;
-    }
+    conn.execute(
+        "UPDATE artifacts SET updated_at = created_at, updated_by = owner_user_id
+         WHERE updated_at = 0",
+        [],
+    )?;
     conn.execute(
         "INSERT INTO artifact_revisions (artifact_id, revision, title, summary, content_type,
                                          content, media_id, sha256, updated_at, updated_by)
@@ -648,8 +707,11 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA_SQL).unwrap();
         conn.execute_batch(include_str!("front_desk.sql")).unwrap();
+        // As it was then: a front desk lost whatever changed in any way.
         conn.execute_batch(
-            "INSERT INTO users(id,email,display_name,role,created_at)
+            "CREATE TRIGGER withdraw_desk_publication AFTER UPDATE ON artifacts
+             BEGIN DELETE FROM desk_publications WHERE artifact_id=OLD.id; END;
+             INSERT INTO users(id,email,display_name,role,created_at)
                  VALUES ('u','u@example.test','U','member',1);
              INSERT INTO groups(id,slug,name,created_at) VALUES ('g','team','Team',1);
              INSERT INTO group_members(group_id,user_id) VALUES ('g','u');

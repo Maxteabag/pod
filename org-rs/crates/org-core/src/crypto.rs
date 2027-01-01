@@ -1,11 +1,14 @@
 use crate::error::ApiError;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::Engine as _;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,6 +120,38 @@ impl OrgSigningKey {
         let pk = UnparsedPublicKey::new(&ED25519, pub_bytes);
         pk.verify(message, &sig_bytes).is_ok()
     }
+}
+
+/// A token in the compact form of RFC 7515: a head, what is said, and a signature over both.
+pub fn compact_token(
+    head: &Value,
+    claims: &Value,
+    sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, ApiError>,
+) -> Result<String, ApiError> {
+    let part = |value: &Value| URL_SAFE_NO_PAD.encode(value.to_string());
+    let said = format!("{}.{}", part(head), part(claims));
+    let signature = URL_SAFE_NO_PAD.encode(sign(said.as_bytes())?);
+    Ok(format!("{said}.{signature}"))
+}
+
+/// A secret that the operator left in a file. One that others on the machine can read is refused.
+pub fn private_file(path: &Path) -> Result<Vec<u8>, ApiError> {
+    let unreadable = |err| ApiError::internal(format!("cannot read {}: {err}", path.display()));
+    let mut file = File::open(path).map_err(unreadable)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file.metadata().map_err(unreadable)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            let path = path.display();
+            return Err(ApiError::internal(format!(
+                "others can read {path}: it has to be 0600"
+            )));
+        }
+    }
+    let mut secret = Vec::new();
+    file.read_to_end(&mut secret).map_err(unreadable)?;
+    Ok(secret)
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {

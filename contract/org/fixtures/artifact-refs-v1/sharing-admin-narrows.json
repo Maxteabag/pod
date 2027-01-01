@@ -1,0 +1,33 @@
+{
+  "as": "carol",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_handbook/sharing",
+    "body": {
+      "scope": "private",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_bob",
+          "role": "view"
+        }
+      ],
+      "expected_sharing_revision": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "artifact_id": "art_handbook",
+      "owner_user_id": "usr_alice",
+      "scope": "private",
+      "scope_role": "view",
+      "members": [],
+      "sharing_revision": 2,
+      "can_manage": false,
+      "my_role": null,
+      "mode": "members",
+      "shared_count": null
+    }
+  }
+}

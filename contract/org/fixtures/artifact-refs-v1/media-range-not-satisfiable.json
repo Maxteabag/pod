@@ -1,0 +1,21 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/med_episode",
+    "headers": {
+      "Range": "bytes=4000-"
+    }
+  },
+  "response": {
+    "status": 416,
+    "headers": {
+      "Accept-Ranges": "bytes",
+      "Content-Range": "bytes */4000"
+    },
+    "body": {
+      "error": "range_not_satisfiable",
+      "message": "the file has 4000 bytes"
+    }
+  }
+}

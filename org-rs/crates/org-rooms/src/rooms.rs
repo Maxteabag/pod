@@ -1,0 +1,359 @@
+//! The rooms themselves: to make one, to list them, to stop and resume one.
+use crate::dms;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::post;
+use axum::{Json, Router};
+use org_core::auth::Session;
+use org_core::events::record_room_notice;
+use org_core::people::Profile;
+use org_core::rooms::{self, last_seq, room_access, Kind, Since};
+use org_core::{now_ms, record_audit, ApiError, AppState, Principal, RoomSseEvent};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/v1/rooms", post(create_room).get(list_rooms))
+        .route("/v1/rooms/{id}/stop", post(stop_room))
+        .route("/v1/rooms/{id}/resume", post(resume_room))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateRoomRequest {
+    name: String,
+    #[serde(default = "default_kind")]
+    kind: String,
+    #[serde(default)]
+    group_slug: Option<String>,
+    #[serde(default)]
+    member_user_ids: Vec<String>,
+    #[serde(default)]
+    guest_user_ids: Vec<String>,
+    #[serde(default = "default_max_hops")]
+    max_hops: i64,
+}
+
+fn default_kind() -> String {
+    "group".to_string()
+}
+
+fn default_max_hops() -> i64 {
+    2
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct RoomSummary {
+    room_id: String,
+    name: String,
+    kind: String,
+    group_slug: Option<String>,
+    max_hops: i64,
+    stopped: bool,
+    created_at: i64,
+}
+
+fn validate_room(principal: &Principal, req: &CreateRoomRequest) -> Result<(), ApiError> {
+    if principal.is_external_guest() {
+        return Err(ApiError::forbidden(
+            "guest_forbidden",
+            "external guests cannot create rooms",
+        ));
+    }
+    if req.name.trim().is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_room",
+            "room name must be non-empty",
+        ));
+    }
+    if !matches!(req.kind.as_str(), "group" | "dm") {
+        return Err(ApiError::bad_request(
+            "invalid_room_kind",
+            "kind must be 'group' or 'dm'",
+        ));
+    }
+    if req.max_hops < 0 {
+        return Err(ApiError::bad_request(
+            "invalid_max_hops",
+            "max_hops must be non-negative",
+        ));
+    }
+    Ok(())
+}
+
+/// The other person that somebody names who asks for a room between two.
+fn only_other<'a>(principal: &Principal, req: &'a CreateRoomRequest) -> Result<&'a str, ApiError> {
+    if req.group_slug.is_some() {
+        return Err(ApiError::bad_request(
+            "dm_group_forbidden",
+            "a direct message belongs to no group",
+        ));
+    }
+    if !req.guest_user_ids.is_empty() {
+        return Err(ApiError::bad_request(
+            "dm_guest_forbidden",
+            "a direct message has no guests",
+        ));
+    }
+    let mut others = req
+        .member_user_ids
+        .iter()
+        .filter(|id| **id != principal.user_id);
+    match (others.next(), others.next()) {
+        (Some(other), None) => Ok(other),
+        _ => Err(ApiError::bad_request(
+            "dm_needs_two_people",
+            "a direct message has exactly one other member",
+        )),
+    }
+}
+
+fn load_summary(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<RoomSummary, ApiError> {
+    let mut room = conn
+        .prepare_cached(
+            "SELECT id, name, kind, group_slug, max_hops, stopped, created_at FROM rooms
+             WHERE id = ?1",
+        )?
+        .query_row([room_id], |row| {
+            Ok(RoomSummary {
+                room_id: row.get(0)?,
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                group_slug: row.get(3)?,
+                max_hops: row.get(4)?,
+                stopped: row.get(5)?,
+                created_at: row.get(6)?,
+            })
+        })?;
+    // Between two people the room has no name of its own. It is called what the other one is.
+    if let Some(peer) = rooms::peer(conn, room_id, &who.user_id)? {
+        if let Some(profile) = Profile::load(conn, &peer.user_id)? {
+            room.name = profile.display_name;
+        }
+    }
+    Ok(room)
+}
+
+async fn create_room(
+    State(state): State<AppState>,
+    session: Session,
+    Json(req): Json<CreateRoomRequest>,
+) -> Result<(StatusCode, Json<RoomSummary>), ApiError> {
+    let (status, room) = session.write(&state.db, |conn, principal| {
+        validate_room(&principal, &req)?;
+        if req.kind == Kind::Dm.as_str() {
+            let other = only_other(&principal, &req)?;
+            let person = Session::require_person(principal)?;
+            let (room_id, made) = dms::open(conn, &state.org_id, &person, other)?;
+            let status = if made {
+                StatusCode::CREATED
+            } else {
+                StatusCode::OK
+            };
+            return Ok((status, load_summary(conn, &person, &room_id)?));
+        }
+        if let Some(slug) = &req.group_slug {
+            if !principal.is_org_admin() && !principal.is_member_of(slug) {
+                return Err(ApiError::forbidden(
+                    "forbidden_group",
+                    "caller must belong to the target group to create a group room",
+                ));
+            }
+        }
+        let room = RoomSummary {
+            room_id: format!("room_{}", uuid::Uuid::new_v4().simple()),
+            name: req.name,
+            kind: req.kind,
+            group_slug: req.group_slug,
+            max_hops: req.max_hops,
+            stopped: false,
+            created_at: now_ms(),
+        };
+        conn.execute(
+            "INSERT INTO rooms (id, name, kind, group_slug, max_hops, stopped, created_by, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![
+                room.room_id,
+                room.name,
+                room.kind,
+                room.group_slug,
+                room.max_hops,
+                principal.user_id,
+                room.created_at
+            ],
+        )?;
+
+        if !principal.is_runner {
+            conn.execute(
+                "INSERT OR IGNORE INTO room_members (room_id, user_id, is_guest)
+                 VALUES (?1, ?2, 0)",
+                params![room.room_id, principal.user_id],
+            )?;
+        }
+
+        // Filter each supplied user in the insert itself. A missing or
+        // inactive recipient aborts the entire room, including earlier adds.
+        let mut add = conn.prepare_cached(
+            "INSERT INTO room_members (room_id, user_id, is_guest)
+             SELECT ?1, id, ?3 FROM users WHERE id = ?2 AND active = 1
+             ON CONFLICT(room_id, user_id) DO UPDATE SET is_guest = excluded.is_guest",
+        )?;
+        for (ids, guest) in [(&req.member_user_ids, false), (&req.guest_user_ids, true)] {
+            for uid in ids {
+                if add.execute(params![room.room_id, uid, guest])? == 0 {
+                    return Err(ApiError::bad_request(
+                        "invalid_room_member",
+                        "room members and guests must be active users",
+                    ));
+                }
+            }
+        }
+
+        // What a room is called is for those in it, and the log of actions is read by others.
+        record_audit(
+            conn,
+            Some(&principal.user_id),
+            "room.create",
+            &format!("room:{}", room.room_id),
+            "allowed",
+            &json!({
+                "room_id": room.room_id,
+                "kind": room.kind,
+                "group_slug": room.group_slug,
+                "max_hops": room.max_hops,
+            }),
+        )?;
+        let at = room.created_at;
+        record_room_notice(conn, &state.org_id, &room.room_id, "created", None, at, None)?;
+        Ok((StatusCode::CREATED, room))
+    })?;
+    state.org_events.send_replace(());
+    Ok((status, Json(room)))
+}
+
+/// The IDs of all rooms there are, from the oldest on.
+pub fn all(conn: &Connection) -> Result<Vec<String>, ApiError> {
+    let mut stmt = conn.prepare_cached("SELECT id FROM rooms ORDER BY created_at, rowid")?;
+    let ids = stmt.query_map([], |row| row.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// A room as it is in the list of somebody who has it there, and from when on they see it.
+pub fn listed(
+    conn: &Connection,
+    who: &Principal,
+    room_id: &str,
+) -> Result<Option<(Value, Since)>, ApiError> {
+    let Some(access) = rooms::entered(conn, who, room_id)? else {
+        return Ok(None);
+    };
+    if access.kind == Kind::Dm && !dms::is_shown(conn, who, room_id, access.since)? {
+        return Ok(None);
+    }
+    let summary = serde_json::to_value(load_summary(conn, who, room_id)?)?;
+    Ok(Some((summary, access.since)))
+}
+
+async fn list_rooms(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Json<Value>, ApiError> {
+    let rooms = session.read(&state.db, |conn, who| {
+        let mut rooms = Vec::new();
+        for id in all(conn)? {
+            rooms.extend(listed(conn, &who, &id)?.map(|(room, _)| room));
+        }
+        Ok(rooms)
+    })?;
+    Ok(Json(json!({ "rooms": rooms })))
+}
+
+async fn stop_room(
+    State(state): State<AppState>,
+    session: Session,
+    Path(room_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let now = now_ms();
+    let (last_seq, stopped_by) = session.write(&state.db, |conn, principal| {
+        room_access(conn, &principal, &room_id)?;
+        set_stopped(conn, &state, &principal, &room_id, true, now)?;
+        Ok((last_seq(conn, &room_id)?, principal.user_id))
+    })?;
+
+    state.room_events.publish(
+        &room_id,
+        RoomSseEvent {
+            event_type: "room-stopped".to_string(),
+            id: last_seq.to_string(),
+            data: json!({
+                "room_id": room_id,
+                "stopped": true,
+                "stopped_by": stopped_by,
+                "ts_ms": now,
+            }),
+        },
+    );
+    state.org_events.send_replace(());
+
+    Ok(Json(json!({
+        "ok": true,
+        "room_id": room_id,
+        "stopped": true,
+    })))
+}
+
+async fn resume_room(
+    State(state): State<AppState>,
+    session: Session,
+    Path(room_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    session.write(&state.db, |conn, principal| {
+        let access = room_access(conn, &principal, &room_id)?;
+        // An agent that was stopped does not let itself go on.
+        let principal = match access.kind {
+            Kind::Dm => Session::require_person(principal)?,
+            Kind::Group => principal,
+        };
+        set_stopped(conn, &state, &principal, &room_id, false, now_ms())
+    })?;
+    state.org_events.send_replace(());
+
+    Ok(Json(json!({
+        "ok": true,
+        "room_id": room_id,
+        "stopped": false,
+    })))
+}
+
+fn set_stopped(
+    conn: &Connection,
+    state: &AppState,
+    who: &Principal,
+    room_id: &str,
+    stopped: bool,
+    at_ms: i64,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE rooms SET stopped = ?2 WHERE id = ?1",
+        params![room_id, stopped],
+    )?;
+    let (action, notice) = if stopped {
+        ("room.stop", "stopped")
+    } else {
+        ("room.resume", "resumed")
+    };
+    record_audit(
+        conn,
+        Some(&who.user_id),
+        action,
+        &format!("room:{room_id}"),
+        "allowed",
+        &json!({ "room_id": room_id, "stopped": stopped }),
+    )?;
+    record_room_notice(conn, &state.org_id, room_id, notice, None, at_ms, None)
+}

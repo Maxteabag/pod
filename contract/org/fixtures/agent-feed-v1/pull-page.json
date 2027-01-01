@@ -1,0 +1,55 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/pull?since=cursor_first&limit=1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "org_id": "org_alpha",
+      "cursor": "cursor_page",
+      "has_more": true,
+      "from_start": false,
+      "artifacts": [
+        {
+          "artifact_id": "art_report",
+          "id": "art_report",
+          "org_id": "org_alpha",
+          "title": "Release report",
+          "summary": "",
+          "artifact_kind": "report",
+          "content_type": "text/markdown",
+          "media_id": null,
+          "size_bytes": null,
+          "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+          "payload": null,
+          "version_label": "v2",
+          "scope": "org",
+          "members": [],
+          "sharing": {
+            "mode": "org",
+            "shared_count": null,
+            "scope_role": "edit",
+            "sharing_revision": 1,
+            "can_manage": false,
+            "my_role": "edit"
+          },
+          "revision": 2,
+          "restored_from": null,
+          "source_room_id": null,
+          "source_agent": null,
+          "owner_user_id": "usr_bob",
+          "created_at": 1767225600000,
+          "created_by": "usr_bob",
+          "updated_at": 1767225600000,
+          "updated_by": "usr_bob",
+          "updated_by_name": "bob",
+          "updated_by_agent": null
+        }
+      ],
+      "gone": [],
+      "rooms": []
+    }
+  }
+}

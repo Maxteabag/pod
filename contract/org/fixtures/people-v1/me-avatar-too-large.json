@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/me/avatar",
+    "headers": {
+      "Content-Type": "image/png"
+    },
+    "bytes": 5242881
+  },
+  "response": {
+    "status": 413,
+    "body": {
+      "error": "image_too_large",
+      "message": "a picture has at most 5 MiB and 40 megapixels"
+    }
+  }
+}

@@ -1,10 +1,12 @@
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
+pub mod calls;
 pub mod control;
 pub mod crypto;
 pub mod db;
 pub mod desk_cards;
+pub mod devices;
 pub mod error;
 pub mod events;
 pub mod group_slug;
@@ -12,6 +14,12 @@ pub mod hub;
 pub mod media;
 pub mod models;
 pub mod net;
+pub mod paging;
+pub mod people;
+pub mod push;
+pub mod remote;
+pub mod renewal;
+pub mod rooms;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
@@ -26,6 +34,7 @@ pub use crypto::{
 pub use db::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, set_meta_conn, Db,
 };
+pub use devices::{DeviceKind, NewDevice, SignedIn};
 pub use error::ApiError;
 pub use hub::{RoomEventHub, RoomSseEvent};
 pub use models::{
@@ -39,7 +48,7 @@ pub use net::{
     PinnedOutboundTarget,
 };
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Server-side hook configuration. Keep secrets out of Debug, SQL and client responses.
@@ -75,6 +84,15 @@ pub struct AppState {
     pub org_name: String,
     pub signing_key: Arc<OrgSigningKey>,
     pub host_hooks: HostHooks,
+    /// How phones are told of something while their app is not running, if they are.
+    pub push: Option<Arc<dyn push::Push>>,
+    /// Where the members find this server, if it was told. An invitation says it.
+    pub public_url: Option<String>,
+    /// What calls are made with. `None`: this organization has none.
+    pub calls: Option<Arc<calls::Calls>>,
+    /// Where recordings of calls are until they are text. It is known also where no call is
+    /// transcribed any more, so that nothing of those before is left there.
+    pub call_audio: Option<PathBuf>,
     pub http_client: reqwest::Client,
     pub edge_work: Arc<tokio::sync::Notify>,
     pub room_events: Arc<RoomEventHub>,
@@ -200,6 +218,10 @@ impl AppState {
             org_name,
             signing_key,
             host_hooks: HostHooks::from_env(),
+            push: push::configured(std::env::var("POD_ORG_PUSH").ok())?,
+            public_url: net::public_url(std::env::var("POD_ORG_PUBLIC_URL").ok())?,
+            calls: None,
+            call_audio: calls::audio_dir(data_dir),
             http_client,
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),

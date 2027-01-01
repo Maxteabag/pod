@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast",
+    "body": {
+      "title": "Weekly news"
+    }
+  },
+  "response": {
+    "status": 428,
+    "body": {
+      "error": "revision_required",
+      "message": "send If-Match with the ETag of the artifact, or expected_revision"
+    }
+  }
+}

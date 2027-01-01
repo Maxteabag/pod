@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "body": {
+      "body": "Shall we ship on Friday?",
+      "from_agent": "agent-alice"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "agent_not_allowed",
+      "message": "a person writes as themselves"
+    }
+  }
+}

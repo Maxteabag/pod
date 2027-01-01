@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/pull?agent_name=agent-alice"
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "agent_name_not_allowed",
+      "message": "a person reads as themselves; only a Host names one of its agents"
+    }
+  }
+}

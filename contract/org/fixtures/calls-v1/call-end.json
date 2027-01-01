@@ -1,0 +1,60 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/end",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "call": {
+        "call_id": "call_first",
+        "org_id": "org_alpha",
+        "room_id": "room_alice_bob",
+        "media": "video",
+        "state": "ended",
+        "end_reason": "hangup",
+        "ring": false,
+        "caller_user_id": "usr_alice",
+        "callee_user_id": "usr_bob",
+        "created_at": 1767225600000,
+        "expires_at": 1767225645000,
+        "answered_at": 1767225600000,
+        "active_at": 1767225600000,
+        "ended_at": 1767225600000,
+        "people": [
+          {
+            "user_id": "usr_alice",
+            "display_name": "alice",
+            "connected": false,
+            "joined_at": 1767225600000,
+            "left_at": 1767225600000,
+            "consent": "yes",
+            "consent_source": "call",
+            "sign_shown": true
+          },
+          {
+            "user_id": "usr_bob",
+            "display_name": "bob",
+            "connected": false,
+            "joined_at": 1767225600000,
+            "left_at": 1767225600000,
+            "consent": "yes",
+            "consent_source": "call",
+            "sign_shown": true
+          }
+        ],
+        "transcription": {
+          "available": true,
+          "reason": null,
+          "locality": "local"
+        },
+        "transcript_state": "processing",
+        "transcript_detail": null,
+        "transcript_artifact_id": null,
+        "revision": 12
+      }
+    }
+  }
+}

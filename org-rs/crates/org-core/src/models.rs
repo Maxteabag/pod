@@ -76,6 +76,47 @@ pub struct OrgPolicy {
     pub data_classification: String,
     #[serde(default)]
     pub require_local_stt: bool,
+    /// `off`: no call is made into text. It is left out where nobody decided, so that a policy
+    /// from before is signed as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_transcription: Option<String>,
+    /// Whether a Host may leave contact details in what its owner shares.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_details: Option<String>,
+    /// Whether a Host may let agents that work for its owner alone read what the organization has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal_agent_read: Option<String>,
+}
+
+/// That the owner of a Host has the choice. Anything else that is stored is no leave.
+fn left_to_owner(said: Option<&str>, strict: &'static str) -> &'static str {
+    match said {
+        Some(OrgPolicy::OWNER_DECIDES) => OrgPolicy::OWNER_DECIDES,
+        _ => strict,
+    }
+}
+
+impl OrgPolicy {
+    pub const CALL_TRANSCRIPTION: [&'static str; 2] = ["allowed", "off"];
+    pub const OWNER_DECIDES: &'static str = "owner_decides";
+    /// What holds of [`Self::contact_details`] until the owner of the organization says otherwise.
+    pub const SCRUB: &'static str = "scrub";
+    /// The same for [`Self::personal_agent_read`].
+    pub const NEVER: &'static str = "never";
+
+    pub fn contact_details(&self) -> &'static str {
+        left_to_owner(self.contact_details.as_deref(), Self::SCRUB)
+    }
+
+    pub fn personal_agent_read(&self) -> &'static str {
+        left_to_owner(self.personal_agent_read.as_deref(), Self::NEVER)
+    }
+
+    /// Whether the members may have their calls made into text, if they want to. A word that this
+    /// server does not know is a no.
+    pub fn transcribes_calls(&self) -> bool {
+        matches!(self.call_transcription.as_deref(), None | Some("allowed"))
+    }
 }
 
 impl Default for OrgPolicy {
@@ -87,6 +128,9 @@ impl Default for OrgPolicy {
             data_classification: default_classification(),
             modules: Default::default(),
             require_local_stt: false,
+            call_transcription: None,
+            contact_details: None,
+            personal_agent_read: None,
         }
     }
 }

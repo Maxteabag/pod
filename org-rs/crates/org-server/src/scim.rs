@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use org_core::group_slug::group_slug;
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
-    random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
+    people, random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -177,7 +177,8 @@ async fn create_scim_user(
                     })
             })
         })
-        .unwrap_or_else(|| email.clone());
+        .unwrap_or_default();
+    let display_name = people::given_name(&display_name, &email);
 
     let role = match req.role.as_deref() {
         None => Role::Member,
@@ -329,12 +330,9 @@ async fn patch_scim_user(
         };
         let mut active = active_int != 0;
 
-        if let Some(dn) = display_name_update {
-            display_name = dn;
-            conn.execute(
-                "UPDATE users SET display_name = ?1 WHERE id = ?2",
-                params![display_name, user_id],
-            )?;
+        if let Some(name) = display_name_update {
+            let name = people::given_name(&name, &email);
+            display_name = people::rename(conn, &user_id, &name)?;
         }
 
         if let Some(new_active) = active_update {

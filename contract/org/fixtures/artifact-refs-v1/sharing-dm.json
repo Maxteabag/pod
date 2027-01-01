@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_notes/sharing",
+    "body": {
+      "scope": "org",
+      "scope_role": "view",
+      "members": [],
+      "expected_sharing_revision": 1
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_scope_fixed",
+      "message": "this belongs to its room; publish a new artifact to show it to others"
+    }
+  }
+}

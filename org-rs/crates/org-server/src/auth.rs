@@ -1,14 +1,15 @@
 mod invites;
+mod join_page;
 mod runners;
 use crate::members::Session;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::{
-    constant_time_eq, get_meta_conn, issue_device_tokens, now_ms, random_token_hex,
-    random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
-    UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
+    constant_time_eq, devices, get_meta_conn, now_ms, people, random_token_hex, random_user_code,
+    record_audit, renewal, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind, NewDevice,
+    Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/auth/bootstrap", post(bootstrap))
         .merge(invites::router())
+        .route("/join", get(join_page::show))
         .route("/v1/auth/refresh", post(refresh_token))
         .route("/v1/devices/{device_id}", delete(revoke_device))
         .route("/v1/auth/device/start", post(device_start))
@@ -33,6 +35,14 @@ struct BootstrapRequest {
     email: String,
     device_name: String,
     device_public_key: Option<String>,
+    device_kind: Option<String>,
+}
+
+/// The answer to somebody who signed in: who they are, and what their device needs.
+pub(crate) fn signed_in(user: &UserProfile, device: SignedIn) -> Value {
+    let mut answer = device.answer();
+    answer["user"] = json!(user);
+    answer
 }
 
 async fn bootstrap(
@@ -45,6 +55,7 @@ async fn bootstrap(
             "email and display_name are required",
         ));
     }
+    let kind = DeviceKind::said(req.device_kind.as_deref())?;
 
     let result = state.db.write(|conn| {
         let already_bootstrapped = get_meta_conn(conn, "bootstrapped")?.as_deref() == Some("1");
@@ -79,24 +90,21 @@ async fn bootstrap(
 
         let now = now_ms();
         let user_id = format!("usr_{}", uuid::Uuid::new_v4().simple());
-        let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
+        let name = people::given_name(&req.display_name, &req.email);
         conn.execute(
             "INSERT INTO users (id, email, display_name, role, active, created_at)
              VALUES (?1, ?2, ?3, 'org_owner', 1, ?4)",
-            params![user_id, req.email.trim(), req.display_name.trim(), now],
+            params![user_id, req.email.trim(), name, now],
         )?;
-        conn.execute(
-            "INSERT INTO devices (id, user_id, name, public_key, revoked, created_at)
-             VALUES (?1, ?2, ?3, ?4, 0, ?5)",
-            params![
-                device_id,
-                user_id,
-                req.device_name.trim(),
-                req.device_public_key,
-                now
-            ],
-        )?;
-        let (access_token, refresh_token) = issue_device_tokens(conn, &user_id, &device_id)?;
+        let device = NewDevice {
+            user_id: &user_id,
+            name: &req.device_name,
+            public_key: req.device_public_key.as_deref(),
+            kind,
+            private_from_ms: Some(0),
+            by_login: false,
+        };
+        let device = device.sign_in(conn)?;
         set_meta_conn(conn, "bootstrapped", "1")?;
         conn.execute(
             "DELETE FROM org_meta WHERE key = 'bootstrap_token_hash'",
@@ -109,25 +117,20 @@ async fn bootstrap(
             "auth.bootstrap",
             &user_id,
             "success",
-            &json!({"device_id": device_id}),
+            &json!({"device_id": device.device_id}),
         )?;
 
         let user = UserProfile {
             id: user_id,
             email: req.email.trim().to_string(),
-            display_name: req.display_name.trim().to_string(),
+            display_name: name,
             role: Role::OrgOwner,
             active: true,
             groups: Vec::new(),
             admin_groups: Vec::new(),
         };
 
-        Ok(Some(json!({
-            "user": user,
-            "device_id": device_id,
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-        })))
+        Ok(Some(signed_in(&user, device)))
     })?;
 
     result
@@ -138,6 +141,7 @@ async fn bootstrap(
 #[derive(Debug, Deserialize)]
 struct RefreshRequest {
     refresh_token: String,
+    device_kind: Option<String>,
 }
 
 struct RefreshRow {
@@ -146,17 +150,22 @@ struct RefreshRow {
     revoked: i64,
     used: i64,
     expires_at: i64,
+    /// It was exchanged, and what it was exchanged for was made with this and is not used yet.
+    seed: Option<String>,
 }
 
 async fn refresh_token(
     State(state): State<AppState>,
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let token_hash = sha256_hex(req.refresh_token.trim().as_bytes());
+    // Before the token is used up by a request that has to be sent again.
+    let kind = DeviceKind::said(req.device_kind.as_deref())?;
+    let token = req.refresh_token.trim();
+    let token_hash = sha256_hex(token.as_bytes());
     let result = state.db.write(|conn| {
         let row: Option<RefreshRow> = conn
             .query_row(
-                "SELECT user_id, device_id, revoked, used, expires_at
+                "SELECT user_id, device_id, revoked, used, expires_at, seed
                  FROM tokens WHERE token_hash = ?1 AND kind = 'refresh'",
                 params![token_hash],
                 |r| {
@@ -166,6 +175,7 @@ async fn refresh_token(
                         revoked: r.get(2)?,
                         used: r.get(3)?,
                         expires_at: r.get(4)?,
+                        seed: r.get(5)?,
                     })
                 },
             )
@@ -177,6 +187,7 @@ async fn refresh_token(
             revoked,
             used,
             expires_at,
+            seed,
         }) = row
         else {
             return Err(ApiError::unauthorized(
@@ -185,38 +196,12 @@ async fn refresh_token(
             ));
         };
 
-        let now = now_ms();
-        if used != 0 {
-            // Replay detected: revoke all tokens for this device.
-            if let Some(ref dev_id) = device_id {
-                conn.execute(
-                    "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
-                    params![dev_id],
-                )?;
-            }
-            record_audit(
-                conn,
-                user_id.as_deref(),
-                "auth.refresh_reuse",
-                device_id.as_deref().unwrap_or("unknown"),
-                "denied",
-                &json!({"reason": "refresh_token_reuse"}),
-            )?;
-            // Commit the denial audit and any replay revocations.
-            return Ok(None);
-        }
-        if revoked != 0 || expires_at <= now {
-            return Err(ApiError::unauthorized(
-                "refresh_token_revoked",
-                "refresh token is revoked or expired",
-            ));
-        }
-
         let uid = user_id
             .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing user"))?;
         let dev_id = device_id
             .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing device"))?;
 
+        // Whoever was taken out has no use for the advice to sign in again.
         let user_active: Option<i64> = conn
             .query_row(
                 "SELECT active FROM users WHERE id = ?1",
@@ -228,6 +213,33 @@ async fn refresh_token(
             return Err(ApiError::unauthorized("user_inactive", "user is inactive"));
         }
 
+        let now = now_ms();
+        let missed = seed.is_some();
+        if used != 0 && !missed {
+            // Replay detected: revoke all tokens for this device.
+            conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
+                params![dev_id],
+            )?;
+            record_audit(
+                conn,
+                Some(&uid),
+                "auth.refresh_reuse",
+                &dev_id,
+                "denied",
+                &json!({"reason": "refresh_token_reuse"}),
+            )?;
+            // Commit the denial audit and any replay revocations.
+            return Ok(None);
+        }
+        let over = || {
+            let message = "refresh token is revoked or expired";
+            ApiError::unauthorized("refresh_token_revoked", message)
+        };
+        if (revoked != 0 && !missed) || expires_at <= now {
+            return Err(over());
+        }
+
         let dev_revoked: Option<i64> = conn
             .query_row(
                 "SELECT revoked FROM devices WHERE id = ?1 AND user_id = ?2",
@@ -236,31 +248,24 @@ async fn refresh_token(
             )
             .optional()?;
         if dev_revoked != Some(0) {
-            return Err(ApiError::unauthorized(
-                "device_revoked",
-                "device is revoked",
-            ));
+            return Err(over());
         }
 
-        conn.execute(
-            "UPDATE tokens SET used = 1, revoked = 1 WHERE token_hash = ?1",
-            params![token_hash],
-        )?;
-        let (access_token, refresh_token) = issue_device_tokens(conn, &uid, &dev_id)?;
-
+        let tokens = match seed {
+            Some(seed) => renewal::once_more(conn, token, &seed)?.ok_or_else(over)?,
+            None => renewal::exchange(conn, token, &uid, &dev_id)?,
+        };
+        devices::declare(conn, &dev_id, kind)?;
         record_audit(
             conn,
             Some(&uid),
             "auth.refresh",
             &dev_id,
             "success",
-            &json!({}),
+            &json!({"again": missed}),
         )?;
 
-        Ok(Some(json!({
-            "access_token": access_token,
-            "refresh_token": refresh_token,
-        })))
+        Ok(Some(SignedIn::with(conn, dev_id, tokens)?.answer()))
     })?;
 
     result.map(Json).ok_or_else(|| {

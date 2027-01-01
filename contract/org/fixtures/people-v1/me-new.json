@@ -1,0 +1,33 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/me"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"1\""
+    },
+    "body": {
+      "id": "usr_alice",
+      "user_id": "usr_alice",
+      "kind": "human",
+      "email": "alice@example.test",
+      "display_name": "alice",
+      "bio": "",
+      "role": "member",
+      "status": "active",
+      "groups": [
+        "engineering"
+      ],
+      "admin_groups": [],
+      "group_admin_group_ids": [],
+      "avatar_media_id": null,
+      "avatar_url": null,
+      "profile_revision": 1,
+      "device_id": "dev_alice_phone",
+      "host_id": null
+    }
+  }
+}

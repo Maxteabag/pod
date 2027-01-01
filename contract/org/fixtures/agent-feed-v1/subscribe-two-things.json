@@ -1,0 +1,22 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice",
+      "topics": [
+        "artifact.updated"
+      ],
+      "artifact_id": "art_report",
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_subscription",
+      "message": "name one of artifact_id, room_id and scope, or none of them"
+    }
+  }
+}

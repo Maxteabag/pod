@@ -1,6 +1,9 @@
+use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
+use crate::devices::DeviceKind;
 use crate::error::ApiError;
 use crate::models::Role;
+use crate::renewal;
 use crate::{AppState, Db};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -23,15 +26,38 @@ pub struct Principal {
     pub display_name: String,
     pub role: Role,
     pub device_id: Option<String>,
+    /// What holds the device. A Host token is not a device.
+    pub device_kind: DeviceKind,
+    /// From when on the device reads direct messages. `None`: not at all.
+    pub private_from_ms: Option<i64>,
     pub host_id: Option<String>,
     pub is_runner: bool,
     pub groups: Vec<String>,
     pub admin_groups: Vec<String>,
+    /// The one agent of a Host that something is read for. `None`: whichever it has.
+    pub agent: Option<String>,
 }
 
 impl Principal {
+    /// Who they are when something is looked for on their behalf. That an administrator may look
+    /// into it does not make it meant for them, so what a member would not see is left out. An
+    /// `agent` sees of the direct messages only those that it sits in itself.
+    pub fn for_themselves(mut self, agent: Option<&str>) -> Self {
+        if self.is_org_admin() {
+            self.role = Role::Member;
+            self.admin_groups.clear();
+        }
+        self.agent = agent.map(str::to_string);
+        self
+    }
+
     pub fn is_human(&self) -> bool {
         !self.is_runner && self.host_id.is_none() && self.device_id.is_some()
+    }
+
+    /// Somebody themselves, and none of their agents. A Host may also be signed in as a device.
+    pub fn is_person(&self) -> bool {
+        self.is_human() && self.device_kind != DeviceKind::Host
     }
 
     pub fn is_org_owner(&self) -> bool {
@@ -71,16 +97,7 @@ impl Principal {
     }
 
     pub fn can_read_scope(&self, scope: &str) -> bool {
-        if self.is_external_guest() {
-            return false;
-        }
-        if scope == "org" {
-            return true;
-        }
-        if let Some(slug) = scope.strip_prefix("group:") {
-            return !slug.is_empty() && (self.is_org_admin() || self.is_member_of(slug));
-        }
-        false
+        artifacts::reads_scope(&self.role, &self.groups, scope)
     }
 
     pub fn trust_tier(&self) -> &'static str {
@@ -144,6 +161,8 @@ struct TokenRow {
     host_id: Option<String>,
     revoked: i64,
     expires_at: i64,
+    /// Nobody has used it yet, and the refresh token before it may be shown again.
+    new: bool,
 }
 
 // Enrolled Hosts can also exist independently of the managed directory.
@@ -178,7 +197,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
     let now = now_ms();
     let token_row: Option<TokenRow> = conn
         .prepare_cached(
-            "SELECT kind, user_id, device_id, host_id, revoked, expires_at
+            "SELECT kind, user_id, device_id, host_id, revoked, expires_at, follows IS NOT NULL
              FROM tokens WHERE token_hash = ?1",
         )?
         .query_row(params![token_hash], |row| {
@@ -189,6 +208,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 host_id: row.get(3)?,
                 revoked: row.get(4)?,
                 expires_at: row.get(5)?,
+                new: row.get(6)?,
             })
         })
         .optional()?;
@@ -200,6 +220,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
         host_id,
         revoked,
         expires_at,
+        new,
     }) = token_row
     else {
         return Err(ApiError::unauthorized("invalid_token", "invalid token"));
@@ -211,21 +232,31 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
             "token is revoked or expired",
         ));
     }
+    if new {
+        renewal::arrived(conn, &token_hash)?;
+    }
 
     match kind.as_str() {
         "access" | "host" => {
+            let (mut device_kind, mut private_from_ms) = (DeviceKind::Unknown, None);
             if kind == "access" {
                 if let Some(ref dev_id) = device_id {
-                    let dev_revoked: Option<i64> = conn
-                        .prepare_cached("SELECT revoked FROM devices WHERE id = ?1")?
-                        .query_row(params![dev_id], |row| row.get(0))
+                    let device: Option<(i64, String, Option<i64>)> = conn
+                        .prepare_cached(
+                            "SELECT revoked, kind, private_from_ms FROM devices WHERE id = ?1",
+                        )?
+                        .query_row(params![dev_id], |row| {
+                            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                        })
                         .optional()?;
-                    if dev_revoked != Some(0) {
+                    let Some((0, kind, from)) = device else {
                         return Err(ApiError::unauthorized(
                             "device_revoked",
                             "device is revoked",
                         ));
-                    }
+                    };
+                    device_kind = DeviceKind::from_column(&kind);
+                    private_from_ms = device_kind.reads_from(from);
                 }
             }
             let uid = user_id.ok_or_else(|| {
@@ -270,10 +301,13 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 display_name,
                 role,
                 device_id,
+                device_kind,
+                private_from_ms,
                 host_id,
                 is_runner: false,
                 groups,
                 admin_groups,
+                agent: None,
             })
         }
         "runner" => {
@@ -301,10 +335,13 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 display_name: name,
                 role: Role::Member,
                 device_id: None,
+                device_kind: DeviceKind::Unknown,
+                private_from_ms: None,
                 host_id: Some(rid),
                 is_runner: true,
                 groups,
                 admin_groups: Vec::new(),
+                agent: None,
             })
         }
         _ => Err(ApiError::unauthorized(
@@ -408,6 +445,32 @@ impl Session {
         Ok(p)
     }
 
+    /// The member themselves, in an app of theirs that may read their direct messages. Neither a
+    /// Host nor a device that somebody else let in stands for a person.
+    pub fn person(&self, conn: &Connection) -> Result<Principal, ApiError> {
+        Self::require_person(self.principal(conn)?)
+    }
+
+    pub fn require_person(p: Principal) -> Result<Principal, ApiError> {
+        let p = Self::require_app(p)?;
+        if p.private_from_ms.is_none() {
+            return Err(device_not_approved());
+        }
+        Ok(p)
+    }
+
+    /// An app that the member holds, whether or not they have allowed it anything yet.
+    pub fn require_app(p: Principal) -> Result<Principal, ApiError> {
+        match p.device_kind {
+            DeviceKind::App => Ok(p),
+            DeviceKind::Unknown if p.is_human() => Err(app_update_required()),
+            _ => Err(ApiError::forbidden(
+                "person_required",
+                "only a person's own app can do this",
+            )),
+        }
+    }
+
     pub fn admin(&self, conn: &Connection) -> Result<Principal, ApiError> {
         let p = self.human(conn)?;
         if !p.is_org_admin() {
@@ -420,34 +483,61 @@ impl Session {
     }
 }
 
+/// The member is not wrong about who they are. The device has to say what it is, or somebody has to
+/// speak for it, so both are told apart from having no right.
+pub fn app_update_required() -> ApiError {
+    ApiError::forbidden("app_update_required", "update the app to do this")
+}
+
+pub fn device_not_approved() -> ApiError {
+    ApiError::forbidden(
+        "device_not_approved",
+        "allow this device on one that you already use",
+    )
+}
+
+/// The first tokens of a device that signs in.
 pub fn issue_device_tokens(
     conn: &Connection,
     user_id: &str,
     device_id: &str,
 ) -> Result<(String, String), ApiError> {
-    let now = now_ms();
-    let access_token = format!("pod_at_{}", random_token_hex(24));
-    let refresh_token = format!("pod_rt_{}", random_token_hex(32));
-    let access_hash = sha256_hex(access_token.as_bytes());
-    let refresh_hash = sha256_hex(refresh_token.as_bytes());
+    let tokens = (
+        format!("pod_at_{}", random_token_hex(24)),
+        format!("pod_rt_{}", random_token_hex(32)),
+    );
+    store_device_tokens(conn, &tokens, user_id, device_id, None)?;
+    Ok(tokens)
+}
 
-    conn.execute(
-        "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-         VALUES (?1, 'access', ?2, ?3, NULL, 0, 0, ?4, ?5)",
-        params![access_hash, user_id, device_id, now + ACCESS_TOKEN_TTL_MS, now],
-    )?;
-    conn.execute(
-        "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-         VALUES (?1, 'refresh', ?2, ?3, NULL, 0, 0, ?4, ?5)",
-        params![
-            refresh_hash,
-            user_id,
-            device_id,
-            now + REFRESH_TOKEN_TTL_MS,
-            now
-        ],
-    )?;
-    Ok((access_token, refresh_token))
+/// `follows` is the refresh token that they were given for.
+pub(crate) fn store_device_tokens(
+    conn: &Connection,
+    (access_token, refresh_token): &(String, String),
+    user_id: &str,
+    device_id: &str,
+    follows: Option<&str>,
+) -> Result<(), ApiError> {
+    let now = now_ms();
+    for (token, kind, ttl) in [
+        (access_token, "access", ACCESS_TOKEN_TTL_MS),
+        (refresh_token, "refresh", REFRESH_TOKEN_TTL_MS),
+    ] {
+        conn.execute(
+            "INSERT INTO tokens (token_hash, kind, user_id, device_id, expires_at, created_at, follows)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                sha256_hex(token.as_bytes()),
+                kind,
+                user_id,
+                device_id,
+                now + ttl,
+                now,
+                follows
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 pub fn create_test_user_and_token(
@@ -498,8 +588,8 @@ pub fn create_test_user_and_token(
 
         let device_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
         conn.execute(
-            "INSERT INTO devices (id, user_id, name, revoked, created_at)
-             VALUES (?1, ?2, 'test-device', 0, ?3)",
+            "INSERT INTO devices (id, user_id, name, revoked, created_at, kind)
+             VALUES (?1, ?2, 'test-device', 0, ?3, 'app')",
             params![device_id, user_id, now],
         )?;
         let (access_token, _) = issue_device_tokens(conn, &user_id, &device_id)?;

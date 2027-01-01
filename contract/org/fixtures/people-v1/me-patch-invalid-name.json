@@ -1,0 +1,20 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me",
+    "headers": {
+      "If-Match": "\"2\""
+    },
+    "body": {
+      "display_name": "alice‮"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_display_name",
+      "message": "a name has 1 to 80 visible characters"
+    }
+  }
+}

@@ -13,6 +13,10 @@ CREATE TABLE IF NOT EXISTS artifact_revisions (
     PRIMARY KEY (artifact_id, revision)
 );
 
+-- A list has the newest first, and is read from somewhere in the middle. Without this every part of
+-- it would put all artifacts in order anew, with all that they say.
+CREATE INDEX IF NOT EXISTS artifacts_by_time ON artifacts(created_at);
+
 -- The bytes are kept once, under their SHA-256. Sent as another type they get another ID, so that
 -- nobody decides for others what the same bytes are taken for.
 CREATE TABLE IF NOT EXISTS media_blobs (
@@ -49,3 +53,6 @@ CREATE TABLE IF NOT EXISTS org_events (
     data_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_by_room ON org_events(room_id, event_type, seq);
+
+-- It took back from a front desk what changed in any way. `artifact_access.sql` has another.
+DROP TRIGGER IF EXISTS withdraw_desk_publication;

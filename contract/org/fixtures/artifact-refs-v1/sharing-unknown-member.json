@@ -1,0 +1,25 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PUT",
+    "path": "/v1/artifacts/art_podcast/sharing",
+    "body": {
+      "scope": "private",
+      "scope_role": "view",
+      "members": [
+        {
+          "user_id": "usr_unknown",
+          "role": "view"
+        }
+      ],
+      "expected_sharing_revision": 2
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "unknown_member",
+      "message": "usr_unknown is not a member that you can share with"
+    }
+  }
+}

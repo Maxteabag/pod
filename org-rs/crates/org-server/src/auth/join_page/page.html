@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join an organization in Pod</title>
+<style>{style}</style>
+</head>
+<body>
+<main>
+<h1>Join an organization in Pod</h1>
+<div id="invited" hidden>
+<p>You have an invitation. It works once, and only for you.</p>
+<p><a id="open" class="button">Open in Pod</a></p>
+<p><button id="copy" class="button quiet" type="button">Copy invitation</button></p>
+<p id="said" role="status"></p>
+<textarea id="text" aria-label="Your invitation" rows="4" readonly hidden></textarea>
+<p class="small">Does nothing open? Copy the invitation and paste it in Pod, where you join an organization.</p>
+</div>
+<p id="none" hidden>This link has no invitation in it any more. Open the one in your message again.</p>
+<p id="by-hand">Copy the link from your message and paste it in Pod, where you join an organization.</p>
+</main>
+<script>{script}</script>
+</body>
+</html>

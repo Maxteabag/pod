@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/calls",
+    "body": {
+      "media": "audio",
+      "client_nonce": "example-1"
+    }
+  },
+  "response": {
+    "status": 503,
+    "body": {
+      "error": "calls_unavailable",
+      "message": "this organization has no calls"
+    }
+  }
+}

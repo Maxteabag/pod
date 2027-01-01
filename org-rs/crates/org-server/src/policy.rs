@@ -14,13 +14,12 @@ use org_core::{
     bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
     now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/v1/me", get(get_me))
         .merge(crate::members::router())
         .route("/v1/groups", post(create_group).get(groups))
         .route("/v1/groups/{slug}/members", post(add_group_member))
@@ -31,31 +30,6 @@ pub fn router() -> Router<AppState> {
         )
         .merge(skills::router())
         .merge(effective::router())
-}
-
-async fn get_me(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
-    let (principal, admin_group_ids) = session.read(&state.db, |conn, principal| {
-        let mut stmt = conn.prepare(
-            "SELECT group_id FROM group_members WHERE user_id = ?1 AND is_group_admin = 1 ORDER BY group_id ASC",
-        )?;
-        let mut rows = stmt.query(params![principal.user_id])?;
-        let mut ids = Vec::new();
-        while let Some(row) = rows.next()? {
-            ids.push(row.get::<_, String>(0)?);
-        }
-        Ok((principal, ids))
-    })?;
-
-    Ok(Json(json!({
-        "id": principal.user_id,
-        "user_id": principal.user_id,
-        "email": principal.email,
-        "display_name": principal.display_name,
-        "role": principal.role,
-        "groups": principal.groups,
-        "admin_groups": principal.admin_groups,
-        "group_admin_group_ids": admin_group_ids,
-    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -235,6 +209,59 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
     serde_json::from_str(raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
 }
 
+/// The organization's own policy as it is stored.
+fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
+    let stored = get_meta_conn(conn, "org_policy")?;
+    let policy = stored.map(|raw| parse_stored(&raw)).transpose()?;
+    Ok(policy.unwrap_or_default())
+}
+
+/// Stores it for everybody and writes down who changed it, where somebody did. Returns its new
+/// revision.
+fn store_org_policy(
+    conn: &Connection,
+    by: Option<&str>,
+    policy: &OrgPolicy,
+) -> Result<u64, ApiError> {
+    set_meta_conn(conn, "org_policy", &serde_json::to_string(policy)?)?;
+    let rev = bump_policy_revision_conn(conn)?;
+    record_audit(
+        conn,
+        by,
+        "policy.org_update",
+        "org",
+        "success",
+        &json!({
+            "policy_revision": rev,
+            "data_classification": policy.data_classification,
+            "require_local_stt": policy.require_local_stt,
+            "call_transcription": policy.call_transcription,
+            "contact_details": policy.contact_details(),
+            "personal_agent_read": policy.personal_agent_read(),
+            "rules_count": policy.rules.len(),
+        }),
+    )?;
+    Ok(rev)
+}
+
+/// For an organization that a person set up for themselves: no company decides there for its
+/// members, so whatever nobody has decided is left to the owner of each Host. What was decided
+/// stays.
+pub fn leave_to_members(state: &AppState) -> Result<(), ApiError> {
+    state.db.write(|conn| {
+        let mut policy = org_policy(conn)?;
+        let rules = [&mut policy.contact_details, &mut policy.personal_agent_read];
+        if rules.iter().all(|rule| rule.is_some()) {
+            return Ok(());
+        }
+        for rule in rules {
+            rule.get_or_insert_with(|| OrgPolicy::OWNER_DECIDES.to_string());
+        }
+        store_org_policy(conn, None, &policy)?;
+        Ok(())
+    })
+}
+
 /// The organization's own policy, without the group limits a bundle merges in.
 async fn get_org_policy(
     State(state): State<AppState>,
@@ -242,10 +269,7 @@ async fn get_org_policy(
 ) -> Result<Response, ApiError> {
     let (policy, revision, tag) = session.read(&state.db, |conn, _| {
         session.admin(conn)?;
-        let policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
-            .map(|raw| parse_stored(&raw))
-            .transpose()?
-            .unwrap_or_default();
+        let policy = org_policy(conn)?;
         let (_, tag) = org_core::control::revision(conn)?;
         Ok((policy, current_policy_revision_conn(conn)?, tag))
     })?;
@@ -318,32 +342,54 @@ async fn put_org_policy(
             "invalid data_classification",
         ));
     }
+    let known = |word: &str| OrgPolicy::CALL_TRANSCRIPTION.contains(&word);
+    if !policy.call_transcription.as_deref().is_none_or(known) {
+        return Err(ApiError::bad_request(
+            "invalid_call_transcription",
+            "call_transcription is 'allowed' or 'off'",
+        ));
+    }
+    for (rule, said, strict) in [
+        ("contact_details", &policy.contact_details, OrgPolicy::SCRUB),
+        (
+            "personal_agent_read",
+            &policy.personal_agent_read,
+            OrgPolicy::NEVER,
+        ),
+    ] {
+        let known = [strict, OrgPolicy::OWNER_DECIDES];
+        if !said.as_deref().is_none_or(|said| known.contains(&said)) {
+            return Err(ApiError::bad_request(
+                format!("invalid_{rule}"),
+                format!("{rule} is '{strict}' or 'owner_decides'"),
+            ));
+        }
+    }
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        if policy.modules.is_none() {
-            let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
-                .map(|raw| serde_json::from_str(&raw))
-                .transpose()?
-                .unwrap_or_default();
-            policy.modules = previous.modules;
+        let previous = org_policy(conn)?;
+        let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
+        let left_before = left(&previous);
+        // A console that does not know of something leaves it out, and does not mean to change it.
+        policy.modules = policy.modules.take().or(previous.modules);
+        let kept = policy.call_transcription.take();
+        policy.call_transcription = kept.or(previous.call_transcription);
+        let kept = policy.contact_details.take();
+        policy.contact_details = kept.or(previous.contact_details);
+        let kept = policy.personal_agent_read.take();
+        policy.personal_agent_read = kept.or(previous.personal_agent_read);
+        if left(&policy) != left_before {
+            // Neither an administrator nor an agent opens the organization's own words to more.
+            Session::require_app(principal.clone())?;
+            if !principal.is_org_owner() {
+                return Err(ApiError::forbidden(
+                    "owner_required",
+                    "only an owner of the organization decides this",
+                ));
+            }
         }
-        set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
-        let rev = bump_policy_revision_conn(conn)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "policy.org_update",
-            "org",
-            "success",
-            &json!({
-                "policy_revision": rev,
-                "data_classification": policy.data_classification,
-                "require_local_stt": policy.require_local_stt,
-                "rules_count": policy.rules.len(),
-            }),
-        )?;
-        Ok(rev)
+        store_org_policy(conn, Some(&principal.user_id), &policy)
     })?;
 
     Ok(Json(json!({

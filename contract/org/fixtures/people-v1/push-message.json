@@ -1,0 +1,24 @@
+{
+  "to": [
+    "bob"
+  ],
+  "push": {
+    "pushType": "alert",
+    "priority": "10",
+    "collapseId": "org-message:room_alice_bob",
+    "payload": {
+      "aps": {
+        "alert": {
+          "body": "New message from alice"
+        },
+        "sound": "default",
+        "thread-id": "org_alpha/room_alice_bob"
+      },
+      "kind": "org-message",
+      "org_id": "org_alpha",
+      "origin": "https://org-alpha.example.test",
+      "room_id": "room_alice_bob",
+      "seq": 1
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms",
+    "body": {
+      "name": "two",
+      "kind": "dm",
+      "group_slug": "engineering",
+      "member_user_ids": [
+        "usr_bob"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "dm_group_forbidden",
+      "message": "a direct message belongs to no group"
+    }
+  }
+}

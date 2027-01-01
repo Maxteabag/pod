@@ -1,0 +1,33 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/subscriptions",
+    "body": {
+      "agent_name": "agent-alice-2",
+      "topics": [
+        "artifact.created",
+        "artifact.updated"
+      ],
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "subscription": {
+        "id": "sub_org",
+        "agent_name": "agent-alice-2",
+        "topics": [
+          "artifact.created",
+          "artifact.updated"
+        ],
+        "artifact_id": null,
+        "room_id": null,
+        "scope": "org",
+        "created_at": 1767225600000
+      },
+      "cursor": "cursor_first"
+    }
+  }
+}

@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+org-calls.workspace = true
 org-core.workspace = true
 axum.workspace = true
 tokio.workspace = true

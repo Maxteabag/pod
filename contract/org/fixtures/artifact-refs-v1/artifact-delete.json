@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/artifacts/art_plan"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "artifact_id": "art_plan"
+    }
+  }
+}

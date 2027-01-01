@@ -16,6 +16,13 @@ name: Host release
 #   COMMIT                           full git SHA of the published build
 #   SHA256SUMS                       the sums of all of the above
 #
+# The Mac programs are signed with Pod's Developer ID, each under an identifier that never changes
+# (server-rs/tools/sign-macos), so that the folders a user approved stay approved after an update.
+# That takes the secrets MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD; without them the build
+# fails. A fork with no certificate sets the repository variable HOST_MACOS_UNSIGNED to "yes": its
+# Mac programs are then released unsigned, and the release says so. They are not notarized: macOS
+# asks for that only of files a browser downloaded, and the installer uses curl.
+#
 # Every job runs on GitHub's own runners: this repository is public, and a machine of ours that
 # takes its jobs would run whatever a stranger's pull request says.
 #
@@ -152,6 +159,35 @@ jobs:
               exit 1
             fi
           done
+      - name: The tool that signs the Mac programs
+        if: matrix.os == 'macos' && vars.HOST_MACOS_UNSIGNED != 'yes'
+        env:
+          NAME: apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o rcodesign.tar.gz \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$NAME.tar.gz"
+          echo "$SHA256  rcodesign.tar.gz" | sha256sum --check
+          tar -xzf rcodesign.tar.gz
+          echo "$RUNNER_TEMP/$NAME" >> "$GITHUB_PATH"
+      - name: Sign the Mac programs
+        if: matrix.os == 'macos'
+        env:
+          TARGET: ${{ matrix.target }}
+          UNSIGNED: ${{ vars.HOST_MACOS_UNSIGNED }}
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ "$UNSIGNED" = yes ]; then
+            echo "::warning::HOST_MACOS_UNSIGNED is set: the Mac programs are released without a Developer ID signature, and macOS asks for folder access again after every update."
+            exit 0
+          fi
+          if [ -z "$MACOS_CERT_P12_BASE64" ] || [ -z "$MACOS_CERT_PASSWORD" ]; then
+            echo "::error::The Mac programs cannot be signed: the secrets MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD are not both set. Add them, or set the repository variable HOST_MACOS_UNSIGNED to yes to release them unsigned."
+            exit 1
+          fi
+          server-rs/tools/sign-macos "server-rs/target/$TARGET/release"
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
@@ -209,10 +245,16 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          UNSIGNED: ${{ vars.HOST_MACOS_UNSIGNED }}
         run: |
           notes="The Host in Rust for Linux (x86_64, aarch64) and macOS (aarch64, x86_64), built from $GITHUB_SHA, with the skills and the installer of that commit. Every build replaces these assets. Install with:
 
           curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash"
+          if [ "$UNSIGNED" = yes ]; then
+            notes="$notes
+
+          The macOS programs of this release carry no Developer ID signature."
+          fi
           if gh release view "$RELEASE" >/dev/null 2>&1; then
             gh release edit "$RELEASE" --notes "$notes"
           else

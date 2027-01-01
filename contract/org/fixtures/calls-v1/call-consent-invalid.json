@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "POST",
+    "path": "/v1/calls/call_first/consent",
+    "body": {
+      "answer": "maybe"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_answer",
+      "message": "answer is 'yes', 'no' or 'withdrawn'"
+    }
+  }
+}

@@ -1,0 +1,156 @@
+[
+  {
+    "name": "each changes another place",
+    "base": "Title\n\nFirst.\n\nSecond.\n\nThird.\n",
+    "mine": "Title\n\nFirst, by alice.\n\nSecond.\n\nThird.\n",
+    "theirs": "Title\n\nFirst.\n\nSecond.\n\nThird, by bob.\nAnd more.\n",
+    "merged": "Title\n\nFirst, by alice.\n\nSecond.\n\nThird, by bob.\nAnd more.\n"
+  },
+  {
+    "name": "one puts something in and the other takes something out elsewhere",
+    "base": "Title\n\nFirst.\n\nSecond.\n\nThird.\n",
+    "mine": "Title\n\nNew.\n\nFirst.\n\nSecond.\n\nThird.\n",
+    "theirs": "Title\n\nFirst.\n\nSecond.\n",
+    "merged": "Title\n\nNew.\n\nFirst.\n\nSecond.\n"
+  },
+  {
+    "name": "each puts something in, between lines that are empty like all the others",
+    "base": "one\n\ntwo\n\nthree\n",
+    "mine": "one\n\none and a half\n\ntwo\n\nthree\n",
+    "theirs": "one\n\ntwo\n\ntwo and a half\n\nthree\n",
+    "merged": "one\n\none and a half\n\ntwo\n\ntwo and a half\n\nthree\n"
+  },
+  {
+    "name": "one moves a line and the other changes another",
+    "base": "a\nb\nc\nd\ne\n",
+    "mine": "b\nc\na\nd\ne\n",
+    "theirs": "a\nb\nc\nd\nE\n",
+    "merged": "b\nc\na\nd\nE\n"
+  },
+  {
+    "name": "nobody changed anything",
+    "base": "a\nb\nc\n",
+    "mine": "a\nb\nc\n",
+    "theirs": "a\nb\nc\n",
+    "merged": "a\nb\nc\n"
+  },
+  {
+    "name": "only one changed anything",
+    "base": "a\nb\nc\n",
+    "mine": "a\nB\nc\n",
+    "theirs": "a\nb\nc\n",
+    "merged": "a\nB\nc\n"
+  },
+  {
+    "name": "both made the same change",
+    "base": "a\nb\nc\n",
+    "mine": "a\nB\nc\n",
+    "theirs": "a\nB\nc\n",
+    "merged": "a\nB\nc\n"
+  },
+  {
+    "name": "both made the same change, and one of them another",
+    "base": "a\nb\nc\n",
+    "mine": "a\nB\nc\nd\n",
+    "theirs": "a\nB\nc\n",
+    "merged": "a\nB\nc\nd\n"
+  },
+  {
+    "name": "both took the same line out, and one of them changed another",
+    "base": "a\nb\nc\nd\ne\n",
+    "mine": "a\nc\nd\ne\n",
+    "theirs": "a\nc\nd\nE\n",
+    "merged": "a\nc\nd\nE\n"
+  },
+  {
+    "name": "one takes everything out",
+    "base": "a\nb\nc\n",
+    "mine": "",
+    "theirs": "a\nb\nc\n",
+    "merged": ""
+  },
+  {
+    "name": "one fills an empty text",
+    "base": "",
+    "mine": "new\n",
+    "theirs": "",
+    "merged": "new\n"
+  },
+  {
+    "name": "the same line in two ways",
+    "base": "a\nb\nc\n",
+    "mine": "a\nB\nc\n",
+    "theirs": "a\nbb\nc\n",
+    "merged": null
+  },
+  {
+    "name": "one takes out what the other changes",
+    "base": "a\nb\nc\n",
+    "mine": "a\nc\n",
+    "theirs": "a\nB\nc\n",
+    "merged": null
+  },
+  {
+    "name": "one takes everything out and the other changes a line",
+    "base": "a\nb\nc\n",
+    "mine": "",
+    "theirs": "a\nB\nc\n",
+    "merged": null
+  },
+  {
+    "name": "both put something in at one place",
+    "base": "a\nb\nc\n",
+    "mine": "a\nx\nb\nc\n",
+    "theirs": "a\ny\nb\nc\n",
+    "merged": null
+  },
+  {
+    "name": "both go on at the end",
+    "base": "a\nb\nc\n",
+    "mine": "a\nb\nc\nx\n",
+    "theirs": "a\nb\nc\ny\n",
+    "merged": null
+  },
+  {
+    "name": "both fill an empty text",
+    "base": "",
+    "mine": "x",
+    "theirs": "y",
+    "merged": null
+  },
+  {
+    "name": "two lines side by side are one place",
+    "base": "a\nb\nc\n",
+    "mine": "A\nb\nc\n",
+    "theirs": "a\nB\nc\n",
+    "merged": null
+  },
+  {
+    "name": "the last line has no end, and one goes on after it",
+    "base": "a\nb\nc",
+    "mine": "A\nb\nc",
+    "theirs": "a\nb\nc\nd",
+    "merged": "A\nb\nc\nd"
+  },
+  {
+    "name": "one ends the last line, and the other changes it",
+    "base": "a\nb",
+    "mine": "a\nb\n",
+    "theirs": "a\nB",
+    "merged": null
+  },
+  {
+    "name": "lines that end with two characters",
+    "base": "a\r\nb\r\nc\r\nd\r\n",
+    "mine": "A\r\nb\r\nc\r\nd\r\n",
+    "theirs": "a\r\nb\r\nc\r\nD\r\n",
+    "merged": "A\r\nb\r\nc\r\nD\r\n"
+  },
+  {
+    "name": "who changes the end of every line changes every line",
+    "base": "a\r\nb\r\nc\r\nd\r\n",
+    "mine": "a\nb\nc\nd\n",
+    "theirs": "A\r\nb\r\nc\r\nd\r\n",
+    "merged": null
+  }
+]
