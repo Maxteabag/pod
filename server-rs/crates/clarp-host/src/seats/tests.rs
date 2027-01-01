@@ -202,3 +202,21 @@ async fn an_idle_host_does_not_wait_for_a_pending_login_lock_at_shutdown() {
         .await
         .unwrap();
 }
+
+#[test]
+fn unreadable_desk_disables_spending_even_after_a_regular_desk_write() {
+    for kept in [read_desk(true, None), read_desk(false, Some(b"not a desk"))] {
+        assert!(kept.reset_ledger_unreadable);
+        let mut written = kept;
+        written
+            .last_switch
+            .insert("codex".into(), json!({"to":"second"}));
+        let Ok(data) = serde_json::to_vec(&written) else {
+            panic!("could not serialize desk")
+        };
+        let again = read_desk(false, Some(&data));
+        assert!(again.reset_ledger_unreadable);
+        assert_eq!(again.last_switch["codex"]["to"], "second");
+    }
+    assert!(!read_desk(false, None).reset_ledger_unreadable);
+}

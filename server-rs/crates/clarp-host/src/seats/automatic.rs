@@ -462,8 +462,10 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         summary = format!("{summary}; {repair_preview}");
     }
     if let Some(warning) = reset::warning(app, tool).await {
-        summary = format!("{summary} {warning}");
+        summary = format!("{warning} {summary}");
     }
+    // Alias lengths and the number of holds must never prevent completion.
+    summary.truncate(clarp_kernel::python::first(&summary, adaptive::SUMMARY_MOST).len());
     let outcome = if error.is_empty() {
         "completed"
     } else {

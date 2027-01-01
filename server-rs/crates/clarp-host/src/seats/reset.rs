@@ -212,13 +212,22 @@ fn unknown(tool: &str, name: &str, until: i64) -> String {
 pub(super) async fn warning(app: &App, tool: &str) -> Option<String> {
     let now = app.clock.now_ms();
     let ledger = ledger(app, tool).await?;
-    let held = ledger
+    let held: Vec<_> = ledger
         .holds
         .iter()
         .filter(|(_, h)| h.unknown && h.until > now)
-        .map(|(name, h)| unknown(tool, name, h.until))
-        .collect::<Vec<_>>();
-    (!held.is_empty()).then(|| held.join(" "))
+        .collect();
+    let (name, hold) = held.iter().max_by_key(|(_, h)| h.until)?;
+    let mut label =
+        clarp_kernel::python::first(name, clarp_kernel::janitors::adaptive::SUMMARY_MOST / 3)
+            .to_owned();
+    if label.len() != name.len() {
+        label.push('…');
+    }
+    if held.len() > 1 {
+        label.push_str(&format!(" and {} more", held.len() - 1));
+    }
+    Some(unknown(tool, &label, hold.until))
 }
 
 // Reconsider quota normally after a late confirmation. The original target
@@ -297,16 +306,20 @@ async fn settle(
     } else if !checking || !current.looked_again(attempt, receipt, now) {
         return false;
     }
+    let messages: Vec<_> = current
+        .holds
+        .iter()
+        .filter(|(_, hold)| hold.unknown && hold.id == attempt.id)
+        .map(|(name, hold)| unknown(tool, name, hold.until))
+        .collect();
     if !keep(app, tool, current).await {
         eprintln!("clarp-host: failed to save the {tool} banked reset result");
         return false;
     }
-    if first
-        && checking
-        && !receipt.verified
-        && let Some(text) = warning(app, tool).await
-    {
-        eprintln!("clarp-host: {text}");
+    if first {
+        for text in messages {
+            eprintln!("clarp-host: {text}");
+        }
     }
     true
 }

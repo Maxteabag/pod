@@ -72,7 +72,8 @@ case "$request" in
 esac
 "#
         };
-        program(&command, service);
+        // Keep the protocol marker immediately after the shebang.
+        write_program(&command, service);
         if verified {
             fs::write(place.root.join("verified"), "").unwrap();
         }
@@ -200,6 +201,132 @@ esac
         assert_eq!(
             fs::read_to_string(place.root.join("spends")).unwrap(),
             "spent\n"
+        );
+    }
+}
+
+#[test]
+fn a_damaged_reset_ledger_is_set_aside_while_switches_still_work() {
+    use clarp_ports::kv::KeyValueEngine as _;
+    let place = Place::new("damaged-reset-ledger");
+    let reader = place.root.join("reader");
+    program(
+        &reader,
+        r#"#!/bin/sh
+case "$1" in
+list) echo '{"accounts":[{"alias":"first","is_active":true},{"alias":"second"}]}' ;;
+switch) echo '{"switched":true}' ;;
+*) echo '{"accounts":[]}' ;;
+esac
+"#,
+    );
+    let start = || {
+        place.start_with(
+            "",
+            &[
+                "--accounts",
+                "select",
+                "--seats-tool",
+                reader.to_str().unwrap(),
+            ],
+        )
+    };
+    drop(start());
+    let db = || {
+        clarp_store_sqlite::SqliteKeyValue
+            .open(&place.root.join("data/fleet.db"))
+            .unwrap()
+    };
+    db().put("kept.seats", "desk", b"damaged").unwrap();
+    let host = start();
+    let result = host.post(
+        "/hotseat/switch",
+        json!({"provider":"claude","alias":"second"}),
+    );
+    assert_eq!(result["switched"], true, "{result}");
+    let store = db();
+    assert_eq!(
+        store.get("kept.seats", "desk.unreadable").unwrap(),
+        Some(b"damaged".to_vec())
+    );
+    let written = store.get("kept.seats", "desk").unwrap().unwrap();
+    let new: Value = serde_json::from_slice(&written).unwrap();
+    assert_eq!(new["reset_ledger_unreadable"], true);
+}
+
+#[test]
+fn held_resets_never_prevent_an_ordinary_switch_or_the_end_of_its_check() {
+    use clarp_ports::kv::KeyValueEngine as _;
+    for count in [3, 13] {
+        let place = Place::new("reset-summary");
+        let reader = place.root.join("reader");
+        program(
+            &reader,
+            r#"#!/bin/sh
+case "$1" in
+    list) echo '{"accounts":[]}' ;;
+    codex) echo '{"accounts":[{"alias":"first","is_active":true,"usage":{"worst_used":1}},{"alias":"second","usage":{"worst_used":0.1}}]}' ;;
+    codex-account)
+        [ "$2" = switch ] && [ "$3" = second ] || exit 1
+        echo moved >> "$(dirname "$0")/moves" ;;
+    *) exit 1 ;;
+esac
+"#,
+        );
+        let start = || {
+            place.start_with(
+                "",
+                &[
+                    "--accounts",
+                    "select",
+                    "--seats-tool",
+                    reader.to_str().unwrap(),
+                    "--janitors-checked-every-ms",
+                    "100",
+                ],
+            )
+        };
+        drop(start());
+        let mut holds = json!({});
+        for index in 0..count {
+            let name = format!("slot-{index}-{}", "ø".repeat(310));
+            holds[name] = json!({"id":format!("attempt-{index}"),"until":now_ms()+86400000,"unknown":true,"since":now_ms(),"model":null});
+        }
+        let record = json!({"resets":{"codex":{"holds":holds}}});
+        clarp_store_sqlite::SqliteKeyValue
+            .open(&place.root.join("data/fleet.db"))
+            .unwrap()
+            .put("kept.seats", "desk", record.to_string().as_bytes())
+            .unwrap();
+        let host = start();
+        host.post(
+            "/agents",
+            json!({"session":"scan","name":"scan","backend":"codex"}),
+        );
+        let job = host.post(
+            "/janitors",
+            json!({"session":"scan","template_id":"account-hotseat"}),
+        );
+        host.post(
+            "/janitors/scan/enabled",
+            json!({"enabled":true,"expected_revision":job["janitor"]["revision"]}),
+        );
+        wait_for(
+            "a successful switch and a finished check despite reset holds",
+            || {
+                let runs = host.get("/janitors/scan/runs");
+                runs["runs"].as_array().unwrap().iter().any(|r| {
+                    let summary = r["activity_summary"].as_str().unwrap_or("");
+                    r["status"] == "completed"
+                        && r["demand_result"]["status"] == "switch"
+                        && summary.contains(&format!("and {} more", count - 1))
+                        && summary.chars().count() <= clarp_kernel::janitors::adaptive::SUMMARY_MOST
+                })
+            },
+        );
+        assert_eq!(
+            fs::read_to_string(place.root.join("moves")).unwrap(),
+            "moved\n"
         );
     }
 }

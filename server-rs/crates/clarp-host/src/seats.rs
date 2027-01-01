@@ -139,35 +139,18 @@ fn read_desk(omitted: bool, data: Option<&[u8]>) -> Kept {
     }
 }
 
-#[test]
-fn unreadable_desk_disables_spending_even_after_a_regular_desk_write() {
-    for kept in [read_desk(true, None), read_desk(false, Some(b"not a desk"))] {
-        assert!(kept.reset_ledger_unreadable);
-        let mut written = kept;
-        written
-            .last_switch
-            .insert("codex".into(), json!({"to":"second"}));
-        let Ok(data) = serde_json::to_vec(&written) else {
-            panic!("could not serialize desk")
-        };
-        let again = read_desk(false, Some(&data));
-        assert!(again.reset_ledger_unreadable);
-        assert_eq!(again.last_switch["codex"]["to"], "second");
-    }
-    assert!(!read_desk(false, None).reset_ledger_unreadable);
-}
-
 impl State {
     /// What is kept: read from the fleet the first time. `None` where the fleet cannot be
     /// asked: nothing is known then, and nothing may be written over.
     async fn kept(&mut self, app: &App) -> Option<&mut Kept> {
         if self.kept.is_none() {
-            let omitted = app
-                .fleet
-                .left_out()
-                .is_left_out(&crate::fleet::shelf(KIND), KEPT);
-            let bytes = app.fleet.kept(KIND, KEPT.to_string()).await.ok()?;
-            let mut kept = read_desk(omitted, bytes.as_deref());
+            // A corrupt book is moved to desk.unreadable on startup.
+            // The original key then looks absent to an ordinary lookup.
+            let mut kept = match app.fleet.judged(KIND, KEPT.to_string()).await.ok()? {
+                crate::kept::Found::Read(bytes) => read_desk(false, Some(&bytes)),
+                crate::kept::Found::Unfit => read_desk(true, None),
+                crate::kept::Found::Absent => Kept::default(),
+            };
             if kept.reset_ledger_unreadable {
                 eprintln!(
                     "clarp-host: the banked reset ledger is unreadable. Automatic resets are off. Ordinary account switching remains available."
