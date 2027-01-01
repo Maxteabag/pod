@@ -1,6 +1,6 @@
 //! Three versions of a text made into one.
 
-use crate::merge::{changed_lines, lines, still_there};
+use crate::merge::{changed_lines, lines};
 
 fn merged(base: &str, one: &str, other: &str) -> Option<String> {
     let there = lines(base, one, other);
@@ -101,34 +101,6 @@ fn a_long_text_is_merged_and_two_that_share_nothing_are_not_tried_for_long() {
         None
     );
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
-}
-
-#[test]
-fn what_is_still_there_is_found_by_line_and_then_by_word() {
-    let before = "Plan\n\nWrite to [REDACTED:EMAIL] before Friday.\nBearer [REDACTED:TOKEN]\nEnd";
-    let after = "Please write to [REDACTED:EMAIL], before Monday.\n\nBearer [REDACTED:TOKEN]\nPlan";
-    let still: Vec<&str> = still_there(before, after)
-        .into_iter()
-        .map(|(was, now)| {
-            assert_eq!(before[was.clone()], after[now]);
-            &before[was]
-        })
-        .collect();
-    // Of two that changed places one is found, and what stands between words is no word.
-    assert_eq!(
-        still,
-        [
-            "to",
-            "[REDACTED:EMAIL]",
-            "before",
-            "Bearer [REDACTED:TOKEN]"
-        ]
-    );
-    // A whole line counts before the words other lines share.
-    let still = still_there("for a then\na b\nc a then", "for a then\nBob put in 1\na b");
-    assert_eq!(still, [(0..10, 0..10), (11..14, 24..27)]);
-    assert_eq!(still_there("", "a"), []);
-    assert_eq!(still_there(" \n.", " \n."), [(2..3, 2..3)]);
 }
 
 /// Numbers that look like chance and are the same in every run.

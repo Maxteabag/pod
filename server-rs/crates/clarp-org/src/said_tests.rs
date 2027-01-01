@@ -1277,7 +1277,9 @@ fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
                 .filter(|line| *line == there_line)
                 .count()
                 > 1;
-            if !twice && now_has(there_line) == 1 {
+            // One of nothing but marks says of nobody whose it is.
+            let says = |word: &str| !word.contains("[REDACTED:") || word.starts_with("1.0.0");
+            if !twice && now_has(there_line) == 1 && there_line.split(' ').any(says) {
                 assert!(
                     text.split('\n').any(|line| line == own_line),
                     "{own_line:?} in {text:?}, of {lines:?}, who had {now_lines:?}"

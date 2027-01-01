@@ -13,7 +13,7 @@ mod again;
 mod files;
 mod followed;
 mod html;
-mod lists;
+mod marks;
 mod together;
 mod told;
 mod wire;

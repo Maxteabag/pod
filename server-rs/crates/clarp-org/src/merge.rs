@@ -5,14 +5,10 @@
 //! `None`. It is arithmetic: no model reads or writes any of it.
 
 use std::collections::HashMap;
-use std::ops::Range;
 
 /// How many parts two texts may differ by before they are taken to be two texts, and not two
 /// versions of one. The work, and what is held in memory for it, grow with the square of it.
 const APART_MOST: usize = 2_000;
-/// What stands where something was taken out of a text begins with one of these, and ends with a
-/// bracket.
-const TAKEN_OUT: [&str; 2] = ["[REDACTED:", "Bearer [REDACTED:"];
 
 /// Merges by line. `None` where both changed the same lines.
 pub fn lines(base: &str, one: &str, other: &str) -> Option<String> {
@@ -107,91 +103,6 @@ pub fn changed_lines(before: &str, after: &str) -> Option<String> {
     Some(changed)
 }
 
-/// Where something stands in one text, and where the same stands in the other.
-pub(crate) type Pair = (Range<usize>, Range<usize>);
-
-/// What of `before` still stands in `after`, in order: whole lines, and between them the words
-/// of those that were changed.
-pub(crate) fn still_there(before: &str, after: &str) -> Vec<Pair> {
-    let mut found = Vec::new();
-    let (mut from, mut from_after) = (0, 0);
-    let ends = (before.len()..before.len(), after.len()..after.len());
-    for (line, line_after) in in_both(before, after, written_lines)
-        .into_iter()
-        .chain([ends])
-    {
-        let between = &before[from..line.start];
-        let between_after = &after[from_after..line_after.start];
-        for (word, word_after) in in_both(between, between_after, words) {
-            found.push((
-                from + word.start..from + word.end,
-                from_after + word_after.start..from_after + word_after.end,
-            ));
-        }
-        (from, from_after) = (line.end, line_after.end);
-        if !line.is_empty() {
-            found.push((line, line_after));
-        }
-    }
-    found
-}
-
-fn in_both<'a>(before: &'a str, after: &'a str, parts: fn(&str) -> Vec<Range<usize>>) -> Vec<Pair> {
-    let (old, new) = (parts(before), parts(after));
-    let mut known: HashMap<&str, u32> = HashMap::new();
-    let mut numbered = |text: &'a str, parts: &[Range<usize>]| -> Vec<u32> {
-        let mut numbers = Vec::with_capacity(parts.len());
-        for part in parts {
-            let next = u32::try_from(known.len()).unwrap_or(u32::MAX);
-            numbers.push(*known.entry(&text[part.clone()]).or_insert(next));
-        }
-        numbers
-    };
-    let (old_names, new_names) = (numbered(before, &old), numbered(after, &new));
-    let places = kept(&old_names, &new_names).unwrap_or_default();
-    let pairs = places.into_iter().enumerate();
-    let pairs = pairs.filter_map(|(was, at)| Some((old[was].clone(), new[at?].clone())));
-    pairs.collect()
-}
-
-/// The lines something is written in, without where they end.
-fn written_lines(text: &str) -> Vec<Range<usize>> {
-    let mut begins = 0;
-    let mut lines = Vec::new();
-    for line in text.split_inclusive('\n') {
-        if !line.trim().is_empty() {
-            lines.push(begins..begins + line.trim_end_matches('\n').len());
-        }
-        begins += line.len();
-    }
-    lines
-}
-
-/// The words of a text, and each mark for something that was taken out as one. What stands
-/// between them is none: two texts that have their spaces in common have nothing in common.
-fn words(text: &str) -> Vec<Range<usize>> {
-    let mut words = Vec::new();
-    let mut at = 0;
-    while let Some(ch) = text[at..].chars().next() {
-        let rest = &text[at..];
-        let mark = TAKEN_OUT.iter().any(|begin| rest.starts_with(begin));
-        let end = match mark.then(|| rest.find(']')).flatten() {
-            Some(end) => end + 1,
-            None if ch.is_alphanumeric() => {
-                let end = rest.find(|ch: char| !ch.is_alphanumeric());
-                end.unwrap_or(rest.len())
-            }
-            None => {
-                at += ch.len_utf8();
-                continue;
-            }
-        };
-        words.push(at..at + end);
-        at += end;
-    }
-    words
-}
-
 /// Every line that says the same has the same number: numbers are what is compared.
 #[derive(Default)]
 struct Names<'a>(HashMap<&'a str, u32>);
@@ -231,7 +142,7 @@ impl<'a> Lines<'a> {
 
 /// Where each part of `before` stands in `after`, for those that were kept: the longest such
 /// list there is. `None` where the two have too little in common to be told apart in time.
-pub(crate) fn kept(before: &[u32], after: &[u32]) -> Option<Vec<Option<usize>>> {
+fn kept(before: &[u32], after: &[u32]) -> Option<Vec<Option<usize>>> {
     let mut places = vec![None; before.len()];
     let begin = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let end = (before[begin..].iter().rev())

@@ -9,25 +9,19 @@
 //! it is as if it had never been taken out.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::{Said, lists, value_rewritten};
+use super::marks::{self, MARK};
+use super::{Said, value_rewritten};
 use crate::egress::{Scrub, scrub_egress, scrubbed_before};
-use crate::merge;
 
 /// So many places of one line are tried one by one, if they do not fit all at once.
 const ONE_BY_ONE: usize = 64;
 /// In so many places it is looked for where something ends that was taken out.
 const ENDS_MOST: usize = 200;
-
-/// What stands where something was taken out.
-static MARK: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?:Bearer )?\[REDACTED:[A-Z_]+\]").ok());
 
 /// What others made of a shared artifact, as its owner has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -209,7 +203,7 @@ impl Follow {
     }
 
     fn list(&mut self, own: &[Value], shared: &[Value], now: &[Value]) -> Vec<Value> {
-        let came_from = lists::came_from(shared, now);
+        let came_from = marks::entries(shared, now);
         let there = now.iter().zip(&came_from).map(|(now, from)| match from {
             Some(at) => self.value(&own[*at], &shared[*at], now),
             None => now.clone(),
@@ -261,26 +255,23 @@ fn names_there<'a>(
 /// Something in the place of these bytes.
 type Instead<'a> = (Range<usize>, &'a str);
 
-/// What others made of `shared`, with these in the places of its marks where those still stand, and
-/// in the lines that stand elsewhere now as they were. `put` puts them into the text. The second
-/// answer tells whether every one of them is there.
+/// What others made of `shared`, with these in the places of its marks where it can be told that they
+/// still stand. `put` puts them into the text. The second answer tells whether every one of them
+/// is there.
 fn brought_back(
     shared: &str,
     now: &str,
     instead: &[Instead<'_>],
     put: fn(&str, &[Instead<'_>]) -> (String, bool),
 ) -> (String, bool) {
-    let still = merge::still_there(shared, now);
-    let (mut back, mut gone) = (Vec::new(), Vec::new());
-    for (mark, text) in instead {
-        match place(&still, mark) {
-            Some(at) => back.push((at, *text)),
-            None => gone.push(mark.start),
-        }
-    }
+    let still = marks::still_there(shared, now).into_iter();
+    let back = still.filter_map(|(was, at)| {
+        let nth = instead.binary_search_by_key(&was.start, |(mark, _)| mark.start);
+        Some((at, instead[nth.ok()?].1))
+    });
+    let back: Vec<Instead<'_>> = back.collect();
     let (there, fits) = put(now, &back);
-    let (there, found) = moved(there, &lines_with(shared, instead, &gone));
-    (there, fits && found)
+    (there, fits && back.len() == instead.len())
 }
 
 /// The text with the owner's originals at their places, line by line. The second answer tells
@@ -316,53 +307,6 @@ fn from<'a>(begins: usize, places: &[Instead<'a>]) -> Vec<Instead<'a>> {
     places
         .map(|(at, text)| (at.start - begins..at.end - begins, *text))
         .collect()
-}
-
-/// The lines of theirs that any of these marks begins in, each with what the owner has for it.
-fn lines_with(shared: &str, taken: &[Instead<'_>], marks: &[usize]) -> Vec<(String, String)> {
-    let mut lines = Vec::new();
-    let (mut begins, mut rest) = (0, taken);
-    for line in shared.split_inclusive('\n') {
-        let ends = begins + line.len();
-        let (here, later) = rest.split_at(rest.partition_point(|(at, _)| at.start < ends));
-        if here
-            .iter()
-            .any(|(at, _)| marks.binary_search(&at.start).is_ok())
-        {
-            let whole = |line: &str| line.trim_end_matches('\n').to_owned();
-            lines.push((whole(line), whole(&with(line, &from(begins, here)))));
-        }
-        (begins, rest) = (ends, later);
-    }
-    lines
-}
-
-/// Puts lines back that others moved elsewhere as they were. The second answer tells whether
-/// every one of them was found.
-fn moved(text: String, lines: &[(String, String)]) -> (String, bool) {
-    if lines.is_empty() {
-        return (text, true);
-    }
-    let mut known: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (theirs, own) in lines.iter().rev() {
-        known.entry(theirs).or_default().push(own);
-    }
-    let mut found = 0;
-    let there = text.split('\n').map(|line| {
-        let own = known.get_mut(line).and_then(Vec::pop);
-        found += usize::from(own.is_some());
-        own.unwrap_or(line)
-    });
-    let there = there.collect::<Vec<_>>().join("\n");
-    (there, found == lines.len())
-}
-
-/// Where a mark stands now, if it still does.
-fn place(still: &[merge::Pair], mark: &Range<usize>) -> Option<Range<usize>> {
-    let after = still.partition_point(|(was, _)| was.start <= mark.start);
-    let (was, now) = still.get(after.checked_sub(1)?)?;
-    let begins = now.start + (mark.start - was.start);
-    (mark.end <= was.end).then(|| begins..begins + mark.len())
 }
 
 /// The text with something else at these places, which are in order.

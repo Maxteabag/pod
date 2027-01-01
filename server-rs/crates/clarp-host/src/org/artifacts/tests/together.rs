@@ -58,6 +58,33 @@ async fn what_others_change_is_shown_here_and_wakes_nobody() {
     assert!(!scene.org.knows(KEY));
 }
 
+/// The others see the same mark for everybody in a list. Somebody there sorts it and takes two out:
+/// here each of the rest still has their own address, and nobody has another's.
+#[tokio::test]
+async fn in_a_list_that_somebody_sorted_each_has_their_own_address() {
+    let scene = Scene::new("together-list").await;
+    let list = |names: &[&str], address: &dyn Fn(&str) -> String| {
+        let line = |name: &&str| format!("- {name}: {}", address(name));
+        names.iter().map(line).collect::<Vec<_>>().join("\n")
+    };
+    let own = |names: &[&str]| list(names, &|name| format!("{name}@example.test"));
+    let seen = |names: &[&str]| list(names, &|_| "[REDACTED:EMAIL]".to_owned());
+    let id = scene
+        .writes(OWN, &own(&["ann", "ben", "cleo", "dora"]))
+        .await;
+    let there = scene.shares(&id).await;
+    scene.org.revise("usr-bob", &there, &seen(&["dora", "ben"]));
+    scene.heard(&id);
+    scene.stands(&id, "live", 2).await;
+    assert_eq!(scene.text_of(&id).await, own(&["dora", "ben"]));
+    // And so it is after the owner went on from there.
+    scene.rewrites(&id, &own(&["dora", "ben", "eva"])).await;
+    let copy = scene.there(&there, 3).await;
+    assert_eq!(copy["content"], seen(&["dora", "ben", "eva"]));
+    assert_eq!(scene.text_of(&id).await, own(&["dora", "ben", "eva"]));
+    assert!(!scene.org.knows("@example.test"));
+}
+
 #[tokio::test]
 async fn changes_in_different_places_are_put_together_whoever_was_first() {
     let scene = Scene::new("together-both").await;
