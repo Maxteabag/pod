@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import secrets
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -91,6 +92,8 @@ class Device:
         # From here on it said what belongs to the scenario that runs.
         self.mark = 0
         self.app: subprocess.Popen | None = None
+        # What Docker calls its process on this machine.
+        self.pid = 0
         self.user_id = self.device_id = ""
 
     def start(self, listen: bool = True) -> None:
@@ -107,6 +110,7 @@ class Device:
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, bufsize=1)
         threading.Thread(target=self._hear, args=(self.app,), daemon=True).start()
         self.wait("here", 30, before)
+        self.pid = int(docker("inspect", "--format", "{{.State.Pid}}", self.container))
         self.find_front()
         if listen:
             self.listen()
@@ -139,11 +143,16 @@ class Device:
         start, end = times.split()
         return int(start), int(end)
 
-    def stand_still(self, ms: int) -> None:
-        """Nothing on it goes on for a moment, as on a phone that has too much to do."""
-        docker("pause", self.container)
-        time.sleep(ms / 1000)
-        docker("unpause", self.container)
+    def stand_still(self, ms: int) -> int:
+        """Nothing on it goes on for a moment, as on a phone that has too much to do. Returns for how
+        long, in ms. Docker can do that too, but on a busy machine it takes seconds for it."""
+        began = time.monotonic()
+        os.kill(self.pid, signal.SIGSTOP)
+        try:
+            time.sleep(ms / 1000)
+        finally:
+            os.kill(self.pid, signal.SIGCONT)
+        return round((time.monotonic() - began) * 1000)
 
     def kill(self) -> None:
         docker("kill", self.container)
