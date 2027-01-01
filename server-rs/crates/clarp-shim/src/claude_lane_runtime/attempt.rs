@@ -3,7 +3,7 @@
 
 use std::os::unix::process::ExitStatusExt;
 
-use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt};
+use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt, take_back};
 use clarp_spool::{Entry, Record, ShimEvent};
 
 use super::*;
@@ -133,7 +133,15 @@ impl Lane {
             })?;
             Self::hint(turn);
         }
-        if let Err(error) = self.give(&interrupt(&request)) {
+        // What Claude Code has not begun goes first: where it answers the end of a background
+        // command by itself, the interrupt ends that answer, and the stopped message would run.
+        let waiting: Vec<String> = self
+            .turn
+            .iter()
+            .flat_map(|turn| &turn.unsettled)
+            .map(|uuid| format!("{}\n", take_back(&format!("{request}-{uuid}"), uuid)))
+            .collect();
+        if let Err(error) = self.give(&(waiting.concat() + &interrupt(&request))) {
             // Nothing can reach Claude Code: it is ended at once.
             if let Some(turn) = self.turn.as_mut() {
                 turn.stop_by = Some(Instant::now());
@@ -148,12 +156,15 @@ impl Lane {
         let event: Value = serde_json::from_str(line).unwrap_or(Value::Null);
         let kind = event["type"].as_str().unwrap_or_default();
         if kind == CONTROL_RESPONSE {
-            return Ok(false);
+            return self.stop_answered(&event["response"]);
         }
         // A compaction shortened the conversation the process holds: the next turn starts a new
         // one on it.
         if kind == "system" && event["subtype"] == "compact_boundary" {
-            self.leave_after = true;
+            self.renew = true;
+        }
+        if kind == "system" && event["subtype"] == "background_tasks_changed" {
+            self.runs_behind(&event);
         }
         let top_result = kind == "result"
             && event["parent_tool_use_id"]
@@ -161,8 +172,9 @@ impl Lane {
                 .is_none_or(str::is_empty);
         let Some(turn) = self.turn.as_mut() else {
             // Claude Code answered with no turn of the Host's running: what it holds is no
-            // longer what the Host knows of the conversation, and a new process reads it anew.
-            if top_result {
+            // longer what the Host knows of the conversation, and a new process reads it anew,
+            // once no command runs that would end with this one.
+            if top_result && !self.background {
                 eprintln!("clarp-shim: Claude lane: a result came with no turn; leaving");
                 return Ok(true);
             }
@@ -176,10 +188,13 @@ impl Lane {
         if !top_result {
             return Ok(false);
         }
-        turn.open = false;
         for uuid in event["user_message_uuids"].as_array().into_iter().flatten() {
             if let Some(uuid) = uuid.as_str() {
-                turn.unsettled.remove(uuid);
+                // A result that settles none of them ends an answer Claude Code gave by itself,
+                // and the turn is still to come.
+                if turn.unsettled.remove(uuid) {
+                    turn.open = false;
+                }
             }
         }
         let stopped = turn.stop_by.is_some();
@@ -189,14 +204,50 @@ impl Lane {
         // A turn that ended in an error (a usage limit, a failed request) leaves the process
         // behind it: the next turn starts a new one. An interrupt's own result is not one.
         if event["is_error"] == true && !stopped {
-            self.leave_after = true;
+            self.renew = true;
         }
         if stopped {
             self.end_turn(None, Some(nix::libc::SIGINT))?;
         } else {
             self.end_turn(Some(0), None)?;
         }
-        Ok(self.leave_after)
+        Ok(self.leaves())
+    }
+
+    /// Claude Code answered a part of a Stop. Where it took back every message of the turn, it
+    /// had begun none of them and no result comes: the turn is over. True: the lane leaves.
+    fn stop_answered(&mut self, response: &Value) -> io::Result<bool> {
+        let asked = response["request_id"].as_str().unwrap_or_default();
+        let stop = format!("clarp-stop-{}", self.stops);
+        let Some(turn) = self.turn.as_mut().filter(|turn| turn.stop_by.is_some()) else {
+            return Ok(false);
+        };
+        if asked != stop {
+            if let Some(uuid) = asked.strip_prefix(&format!("{stop}-"))
+                && response["response"]["cancelled"] == true
+            {
+                turn.unsettled.remove(uuid);
+            }
+            return Ok(false);
+        }
+        if !turn.unsettled.is_empty() {
+            return Ok(false);
+        }
+        self.end_turn(None, Some(nix::libc::SIGINT))?;
+        Ok(self.leaves())
+    }
+
+    /// Claude Code says which background tasks run now: all of them, each time one starts or
+    /// ends. One it calls ambient (a watcher of its own) is no work.
+    fn runs_behind(&mut self, event: &Value) {
+        let runs = event["tasks"]
+            .as_array()
+            .is_some_and(|tasks| tasks.iter().any(|task| task["ambient"] != true));
+        if self.background && !runs {
+            self.idle.reset();
+        }
+        self.background = runs;
+        self.show();
     }
 
     /// The attempt is over: its spool says so as a turn's own shim says its tool exited, and the

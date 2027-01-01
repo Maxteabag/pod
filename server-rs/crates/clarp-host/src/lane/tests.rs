@@ -374,6 +374,20 @@ fn room_is_made_by_the_longest_idle_lane_and_a_busy_one_counts() {
 }
 
 #[test]
+fn a_lane_with_a_command_running_behind_its_turns_makes_no_room() {
+    let run = run_dir("room-behind");
+    let idle = FakeLane::start(&run, "a", status("ta", "d", 10, false));
+    let mut behind = status("tb", "d", 30, false);
+    behind["working"] = json!(true);
+    let behind = FakeLane::start(&run, "b", behind);
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    let _ = make_room(&run, &own, counted(2), false);
+    assert_eq!(behind.asked(), ["inspect"]);
+    assert_eq!(idle.asked(), ["inspect", "retire"]);
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
 fn a_running_lane_is_kept_for_its_thread_and_options_and_otherwise_makes_way() {
     let run = run_dir("place");
     let same = FakeLane::start(&run, "a", status("t", "d", 5, false));

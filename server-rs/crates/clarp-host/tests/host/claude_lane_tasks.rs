@@ -17,10 +17,14 @@ struct World {
 }
 
 fn started(place: &Place) -> Host {
+    started_with(place, &[])
+}
+
+fn started_with(place: &Place, more: &[&str]) -> Host {
     let path = |name: &str| place.root.join(name).to_str().unwrap().to_owned();
     place.start_in(
         "",
-        &["--janitors-checked-every-ms", "100"],
+        &[&["--janitors-checked-every-ms", "100"], more].concat(),
         &[
             ("CLARP_CLAUDE_PROGRAM", &path("claude")),
             ("XDG_CONFIG_HOME", &path("config")),
@@ -29,20 +33,28 @@ fn started(place: &Place) -> Host {
     )
 }
 
+fn logged_in(place: &Place, refresh: &str, access: &str) {
+    let said = json!({"claudeAiOauth": {"refreshToken": refresh, "accessToken": access}});
+    let file = place.root.join("home/.claude/.credentials.json");
+    std::fs::write(file, said.to_string()).unwrap();
+}
+
 impl World {
     /// Its first turn is held: the process is there, and runs.
     fn new(name: &str) -> Self {
+        Self::with(name, &[])
+    }
+
+    fn with(name: &str, more: &[&str]) -> Self {
         let place = Place::new(name);
         let lanes = Lanes(place.root.clone());
         program(&place.root.join("claude"), CLAUDE);
         let config = place.root.join("config/clarp-host");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(config.join("config.toml"), "claude_chat_lane = true\n").unwrap();
-        let login = place.root.join("home/.claude");
-        std::fs::create_dir_all(&login).unwrap();
-        let said = json!({"claudeAiOauth": {"refreshToken": "r1", "accessToken": "a"}});
-        std::fs::write(login.join(".credentials.json"), said.to_string()).unwrap();
-        let host = started(&place);
+        std::fs::create_dir_all(place.root.join("home/.claude")).unwrap();
+        logged_in(&place, "r1", "a");
+        let host = started_with(&place, more);
         host.post(
             "/agents",
             json!({"name": "Kept", "session": SESSION, "backend": "claude"}),
@@ -255,5 +267,26 @@ fn a_terminal_ends_the_process_and_its_commands_and_keeps_its_own() {
     drop(terminal);
     wait_for("the terminal's end to be seen", || {
         world.job("by-hand")["metadata"]["provider_state"] == "unknown"
+    });
+}
+
+/// Issue 1043. The Host ends an idle process when the login file changes. One that runs a
+/// command stays for a token refreshed for the same login, and leaves for another login.
+#[test]
+fn a_refreshed_token_leaves_a_process_with_a_command_and_another_login_ends_it() {
+    let follow = ["--accounts", "follow", "--logins-checked-every-ms", "50"];
+    let world = World::with("claude-lane-tasks-login", &follow);
+    std::fs::write(world.place.root.join("behind"), "server").unwrap();
+    world.released("one");
+    let lane = world.lane();
+    wait_for("the lane to know of the command", || {
+        lane_said(&lane, "inspect").is_some_and(|said| said["state"]["working"] == true)
+    });
+    logged_in(&world.place, "r1", "b");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(lane_said(&lane, "inspect").is_some(), "the process left");
+    logged_in(&world.place, "r2", "c");
+    wait_for("the lane to leave", || {
+        lane_said(&lane, "inspect").is_none()
     });
 }

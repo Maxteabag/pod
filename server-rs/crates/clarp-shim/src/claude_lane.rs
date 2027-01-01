@@ -44,6 +44,18 @@ pub fn interrupt(request_id: &str) -> String {
     .to_string()
 }
 
+/// The line that takes back a message Claude Code has not begun yet: one that waits behind an
+/// answer it gives by itself would else run after the interrupt. It changes nothing for one that
+/// runs already (`cancelled: false`, measured with 2.1.358 on 1 Jan 2027).
+pub fn take_back(request_id: &str, message: &str) -> String {
+    serde_json::json!({
+        "type": "control_request",
+        "request_id": request_id,
+        "request": {"subtype": "cancel_async_message", "message_uuid": message},
+    })
+    .to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 pub enum Request {
@@ -60,6 +72,9 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },
+    /// Whether the login is still the one the lane started with: answered with its state, or
+    /// refused with [`LOGIN_CHANGED`]. The lane stays either way.
+    CheckLogin,
     /// Leave once no claim is held; refused while one is.
     Retire,
 }
@@ -91,8 +106,7 @@ pub struct Snapshot {
     /// the Host counts Claude's typical size until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_bytes: Option<u64>,
-    /// Whether the lane runs work now: a claim, or (Codex) a turn its tool started by itself or
-    /// a goal that may continue. None from a lane that does not say: the Host then never ends
+    /// Whether the lane runs work now: a claim, or a background command of an earlier turn. None from a lane that does not say: the Host then never ends
     /// it, only waits for it (issue #772).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub working: Option<bool>,

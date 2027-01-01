@@ -707,8 +707,29 @@ time the user reads the answer.
   next launch go on it. A message read after a `result` is a turn of its own in the same process
   (the follow-up turn above);
 - Stop writes the interrupt `control_request`. Its `result` ends the turn (`exited` with SIGINT)
-  and the process is kept. One that does not answer within the Stop's grace is ended with its
+  and the process is kept. Before it, each message of the turn is taken back
+  (`cancel_async_message`): one that waits while Claude Code answers the end of a background
+  command by itself would else run after the interrupt (issue 1043). One that does not answer within the Stop's grace is ended with its
   group, and the lane leaves.
+
+**While a background command runs, the lane stays** (issue 1043). The command is a child of the
+kept process and ends with it. Claude Code says which ones run each time one starts or ends
+(`background_tasks_changed`, the whole list; one it calls `ambient` is no work), and while there
+is one:
+- the lane's idle time does not run, and its status says `working`, so it is never asked to make
+  room;
+- it stays after an answer Claude Code gave by itself, after a turn that ended in an error and
+  after a compaction, takes the next turns as before, and leaves for these only once the last
+  command has ended. There is no time limit on that: a server left running keeps its process;
+- a change of the login file ends it only when the login is another one (`Request::CheckLogin`).
+
+What still ends it, and the commands with it: another login, a terminal on the conversation, a
+move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
+model, effort or MCP servers changed).
+
+What waiting costs: 92 MiB of PSS for the lane with Claude Code 2.1.358 on a short conversation, 95 MiB
+65 s later; nine kept processes in daily use held 68 to 128 MiB each (1 Jan 2027). What the
+commands themselves hold comes on top.
 
 **When the lane leaves.** Retired, idle, or Claude Code gone; when the login changed, whatever
 wrote the change: the Host's own login watcher (`.credentials.json`) ends the lane once idle,

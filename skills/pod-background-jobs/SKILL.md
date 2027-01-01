@@ -187,8 +187,10 @@ launched a task exits, the task is shown stopped right away
 (`provider_turn_exited_without_result`), fenced to that exact process: a
 later turn on the same conversation is not affected. That process exits with its turn,
 unless the Host keeps it between turns (`claude_chat_lane`): then a task runs on across
-later turns until it ends or the kept process does, which an idle one does by itself after
-a while. A task with no provider
+later turns until it ends, and the process stays for as long as one runs, so end a server
+you no longer need. Another login, a terminal on the conversation, a move, `/compact` or a turn
+with another model still ends the process and its tasks: work that must survive those belongs in
+a durable Pod job. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by
 a CLI session Pod did not start) is shown stopped too
 (`provider_task_evidence_lost`), outcome unknown. Both stops are provisional;

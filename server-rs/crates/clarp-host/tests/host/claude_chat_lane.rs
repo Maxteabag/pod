@@ -10,7 +10,8 @@ use super::*;
 /// A stand-in Claude Code that keeps reading stream-json lines until its input closes. A word
 /// `ask-<x>` is answered `said-ask-<x>` at once; `hold-<x>` once the file `release-<x>` exists,
 /// or at an interrupt. A message that comes while a word is held is read into its turn, and the
-/// result that ends the turn names both. What it was started with and asked is noted beside it.
+/// result that ends the turn names both. The background commands it says it runs are those the
+/// file `behind` names. What it was started with and asked is noted beside it.
 pub(super) const CLAUDE: &str = r#"#!/usr/bin/env python3
 import json
 import os
@@ -54,10 +55,15 @@ def read():
 threading.Thread(target=read, daemon=True).start()
 
 held = None
+behind = []
 while True:
     try:
         record = lines.get(timeout=0.02)
     except queue.Empty:
+        runs = (root / "behind").read_text().split() if (root / "behind").exists() else []
+        if runs != behind:
+            behind = runs
+            say("system", subtype="background_tasks_changed", tasks=[{"task_id": name} for name in runs])
         if held and (root / ("release-" + held["word"].removeprefix("hold-"))).exists():
             answer("said-" + held["word"], held["uids"])
             note("answered", held["word"])
@@ -66,10 +72,12 @@ while True:
     if record is None:
         break
     if record["type"] == "control_request":
-        note("interrupts", record["request"]["subtype"])
+        interrupts = record["request"]["subtype"] == "interrupt"
+        if interrupts:
+            note("interrupts", "interrupt")
         say("control_response", response={"subtype": "success",
             "request_id": record["request_id"], "response": {}})
-        if held:
+        if held and interrupts:
             answer("", held["uids"], error=True)
             held = None
         continue

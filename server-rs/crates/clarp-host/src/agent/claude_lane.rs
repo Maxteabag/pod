@@ -353,6 +353,16 @@ impl Worker {
     /// (a terminal on its tool, or a move) or when the tool's login changed. Taken in turn
     /// with a lane's start, so one that is starting now is ended too.
     pub(super) fn end_claude_lane(&self) {
+        self.end_claude_lane_unless(|_| false);
+    }
+
+    /// The tool's login file changed. A lane that runs a background command leaves only for
+    /// another login: a token refreshed for the same one is no reason to end the command.
+    pub(super) fn claude_login_changed(&self) {
+        self.end_claude_lane_unless(Lane::runs_on_this_login);
+    }
+
+    fn end_claude_lane_unless(&self, stays: fn(&Lane) -> bool) {
         if self.setup.record.backend != "claude" {
             return;
         }
@@ -362,6 +372,9 @@ impl Worker {
             .spawn(move || {
                 let hold = lane.hold();
                 let _held = claude::held(&hold);
+                if stays(&lane) {
+                    return;
+                }
                 // Bounded as every retirement is: a lane that does not let go in time is ended
                 // by its process id.
                 match lane.retire_within(crate::lane::LEAVE_WAIT) {

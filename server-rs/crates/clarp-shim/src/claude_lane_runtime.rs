@@ -17,9 +17,13 @@
 //!   keeps running. One that does not answer within the Stop's time is ended with its group.
 //!
 //! The lane leaves when it is retired or idle, when the login changed, when Claude Code exits,
-//! after a turn that ended in an error (a usage limit among them: the pool takes it from there
-//! as today) and after a compaction (the next turn starts a new process on the shortened
-//! conversation).
+//! after an answer of Claude Code's own (to the end of a background command), after a turn that
+//! ended in an error (a usage limit among them: the pool takes it from there as today) and after
+//! a compaction (the next turn starts a new process on the shortened conversation).
+//!
+//! A background command ends with the process that runs it. So while one runs the lane is not
+//! idle, and of those reasons only a retirement, another login and Claude Code's exit still end
+//! it: the others wait for the last command, and turns go on running on it meanwhile.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -211,6 +215,8 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
             revision: 0,
             watchers: Vec::new(),
             leave_after: false,
+            renew: false,
+            background: false,
             stops: 0,
             retire_reply: None,
         };
@@ -310,9 +316,13 @@ struct Lane {
     memory: Option<u64>,
     revision: u64,
     watchers: Vec<UnixStream>,
-    /// Something happened that the next turn must not inherit (an error, a compaction): the
-    /// lane leaves once its attempt has ended.
+    /// Claude Code cannot be written to: the lane leaves once its attempt has ended.
     leave_after: bool,
+    /// The next turn had better run in a new process (an error, a compaction): the lane leaves
+    /// once its attempt has ended and no background command runs.
+    renew: bool,
+    /// Background commands run in Claude Code, of any turn: as it last said itself.
+    background: bool,
     stops: u64,
     retire_reply: Option<UnixStream>,
 }
@@ -329,11 +339,21 @@ impl Lane {
             options: self.own.digest.clone(),
             model: None,
             effort: None,
-            idle_ms: self.idle.ms(self.turn.is_some()),
+            idle_ms: self.idle.ms(self.works()),
             claims: self.claims,
             memory_bytes: self.memory,
-            working: Some(self.turn.is_some()),
+            working: Some(self.works()),
         }
+    }
+
+    /// Whether something runs on the lane: an attempt, or a command an earlier one left behind.
+    fn works(&self) -> bool {
+        self.turn.is_some() || self.background
+    }
+
+    /// Whether the lane, with no attempt running, has a reason to leave by itself now.
+    fn leaves(&self) -> bool {
+        self.turn.is_none() && (self.leave_after || self.renew && !self.background)
     }
 
     fn show(&mut self) {
@@ -360,11 +380,11 @@ impl Lane {
     }
 
     /// When the lane next has something to do by itself: end a turn that did not answer a Stop,
-    /// or leave after its idle time.
+    /// or leave after its idle time, which does not run while a background command does.
     fn deadline(&self) -> Option<Instant> {
         match &self.turn {
             Some(turn) => turn.stop_by,
-            None => self.idle.deadline(true),
+            None => self.idle.deadline(!self.background),
         }
     }
 
@@ -382,7 +402,7 @@ impl Lane {
                         if self.turn.is_some() {
                             return self.unanswered_stop();
                         }
-                        if self.idle.over(true) {
+                        if self.idle.over(!self.background) {
                             return Ok(());
                         }
                         continue;
@@ -447,6 +467,20 @@ impl Lane {
                 }
                 return false;
             }
+            Request::CheckLogin => {
+                // A file that cannot be read now says nothing of another login: the Host asks
+                // again once it is whole, and the next claim reads it in any case.
+                let another = [&self.login, &self.credentials]
+                    .iter()
+                    .any(|login| matches!(login.same(), Ok(false)));
+                let reply = if another {
+                    json!({"ok": false, "error": "the Claude login changed", "code": LOGIN_CHANGED})
+                } else {
+                    json!({"ok": true, "state": self.inspect()})
+                };
+                let _ = write(&mut stream, &reply);
+                return false;
+            }
             Request::Prompt { claim, text, token } => self.prompt(claim, &text, token.as_deref()),
             Request::Retire if self.turn.is_none() => {
                 self.retire_reply = Some(stream);
@@ -465,7 +499,7 @@ impl Lane {
         };
         let _ = write(&mut stream, &reply);
         self.show();
-        self.stale_login || (self.leave_after && self.turn.is_none())
+        self.stale_login || self.leaves()
     }
 
     fn kill(&mut self) {

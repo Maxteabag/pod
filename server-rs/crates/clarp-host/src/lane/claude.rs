@@ -368,6 +368,14 @@ impl Lane {
             && !self.endpoint.released().unwrap_or(false)
     }
 
+    /// Whether a background command runs in the lane, between turns, under the login there now.
+    /// A lane that does not say (an older one) has none.
+    pub(crate) fn runs_on_this_login(&self) -> bool {
+        self.endpoint
+            .ask::<Snapshot>(&Request::CheckLogin)
+            .is_ok_and(|state| state.claim.is_none() && state.working == Some(true))
+    }
+
     /// The same, waiting at most `bound` for Claude Code to exit. False: it had not let go yet.
     pub(crate) fn retire_within(&self, bound: std::time::Duration) -> io::Result<bool> {
         self.endpoint.retire_within(bound)
