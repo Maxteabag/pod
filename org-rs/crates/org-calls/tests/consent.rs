@@ -71,16 +71,16 @@ fn what_somebody_said_beforehand_counts_for_what_they_were_told() {
 }
 
 #[test]
-fn another_text_or_a_service_outside_is_another_question() {
+fn another_text_is_another_question_and_another_engine_is_not() {
     let always = |terms| Some(said(Answer::Always, terms));
     let default = said(Setting::Default, LOCAL);
     let agreed = Rule::Agreed(Source::Standing);
     for (given, current, expected) in [
         (LOCAL, LOCAL, agreed),
-        (LOCAL, HOSTED, Rule::Unanswered),
         (LOCAL, NEXT, Rule::Unanswered),
         (NEXT, LOCAL, Rule::Unanswered),
-        // Whoever lets a service outside hear it lets their own organization.
+        // The text leaves it to the organization which engine it is.
+        (LOCAL, HOSTED, agreed),
         (HOSTED, LOCAL, agreed),
     ] {
         assert_eq!(
@@ -97,6 +97,25 @@ fn another_text_or_a_service_outside_is_another_question() {
 }
 
 #[test]
+fn a_no_stays_one_whatever_the_text_says() {
+    let off = Some(said(Answer::Off, LOCAL));
+    for (chat, expected) in [
+        (said(Setting::Default, LOCAL), Rule::Never),
+        (said(Setting::Always, LOCAL), Rule::Ask),
+        // This they chose with the present text before them.
+        (
+            said(Setting::Always, NEXT),
+            Rule::Agreed(Source::ChatSetting),
+        ),
+    ] {
+        assert_eq!(rule(off, chat, NEXT), expected, "{chat:?}");
+    }
+    let ask = Some(said(Answer::Ask, LOCAL));
+    let default = said(Setting::Default, LOCAL);
+    assert_eq!(rule(ask, default, NEXT), Rule::Unanswered);
+}
+
+#[test]
 fn a_yes_in_the_call_is_one_to_what_was_shown_there() {
     let source = Source::Call;
     let yes = Consent::Yes {
@@ -105,9 +124,10 @@ fn a_yes_in_the_call_is_one_to_what_was_shown_there() {
     };
     for rule in [Rule::Ask, Rule::Agreed(Source::Standing)] {
         assert_eq!(yes.under(rule, LOCAL), yes);
+        assert_eq!(yes.under(rule, HOSTED), yes);
     }
-    // The engine is one outside now. They know that such things are, and have not agreed to it.
-    assert_eq!(yes.under(Rule::Ask, HOSTED), Consent::Unasked);
+    // There is another text now. They know that one, and have not agreed to it in this call.
+    assert_eq!(yes.under(Rule::Ask, NEXT), Consent::Unasked);
     for no in [Consent::No, Consent::Withdrawn] {
         for rule in [Rule::Ask, Rule::Never, Rule::Agreed(Source::Standing)] {
             assert_eq!(no.under(rule, LOCAL), no);
@@ -149,14 +169,14 @@ struct Account {
 
 /// Whether what was said to the one still answers the other.
 fn answers(given: Terms, now: Terms) -> bool {
-    let went_outside = given.locality == Locality::Local && now.locality == Locality::Hosted;
-    given.text_version == now.text_version && !went_outside
+    given.text_version == now.text_version
 }
 
 impl Account {
     /// Takes in what they have said by now, for a call that is on.
     fn hear(&mut self, now: Terms) {
-        let Some((standing, _)) = self.standing.filter(|(_, terms)| answers(*terms, now)) else {
+        let told = |(said, terms): &(Answer, Terms)| *said == Answer::Off || answers(*terms, now);
+        let Some((standing, _)) = self.standing.filter(told) else {
             // They have not been told what this is, so a yes from before was to something else.
             self.in_call = self.in_call.filter(|(yes, _)| !yes);
             self.agrees = false;

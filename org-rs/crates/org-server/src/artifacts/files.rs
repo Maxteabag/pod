@@ -70,6 +70,43 @@ pub(super) fn named(version: &Version) -> BTreeSet<String> {
     named
 }
 
+/// The file, if there is one that the writer may read.
+fn open_to(
+    conn: &Connection,
+    writer: &Principal,
+    media_id: &str,
+) -> Result<Option<Media>, ApiError> {
+    match media::readable(conn, writer, media_id) {
+        Err(err) if err.status == StatusCode::FORBIDDEN => Ok(None),
+        found => found,
+    }
+}
+
+/// Gives a version that leaves this room files of its own, in place of those of the room that the
+/// writer may read.
+pub(super) fn take_along(
+    conn: &Connection,
+    writer: &Principal,
+    version: &mut Version,
+    room: &str,
+) -> Result<(), ApiError> {
+    for id in named(version) {
+        let file = open_to(conn, writer, &id)?;
+        let Some(file) = file.filter(|file| file.room_id.as_deref() == Some(room)) else {
+            continue;
+        };
+        let own = media::send_on(conn, writer, &file)?;
+        version.content = version.content.replace(&id, &own);
+        // An ID has no letter that would stand in another way in JSON.
+        let payload = version.payload.to_string().replace(&id, &own);
+        version.payload = serde_json::from_str(&payload)?;
+        if version.file.as_ref() == Some(&id) {
+            version.file = Some(own);
+        }
+    }
+    Ok(())
+}
+
 /// Opens those of these files that the writer may read themselves to the readers of the artifact.
 /// What is a room's stays the room's, and it is only noted that the artifact shows it.
 pub(super) fn show(
@@ -80,11 +117,9 @@ pub(super) fn show(
 ) -> Result<(), ApiError> {
     let room = artifact.room(conn)?;
     for id in files {
-        let file = match media::readable(conn, writer, &id) {
-            Err(err) if err.status == StatusCode::FORBIDDEN => None,
-            found => found?,
+        let Some(file) = open_to(conn, writer, &id)? else {
+            continue;
         };
-        let Some(file) = file else { continue };
         let sql = match file.room_id.as_deref() {
             None => "INSERT OR IGNORE INTO artifact_media (media_id, artifact_id) VALUES (?1, ?2)",
             its if its == room => {

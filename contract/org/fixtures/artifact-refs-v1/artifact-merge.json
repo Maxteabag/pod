@@ -48,6 +48,7 @@
       "updated_by": "usr_alice",
       "updated_by_name": "alice",
       "updated_by_agent": null,
+      "copied_from": null,
       "content": "# Release plan\n\nFreeze on Tuesday.\n\nTest on Thursday and Friday morning.\n\nShip on Friday.\n",
       "merged_from": [
         1,

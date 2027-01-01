@@ -13,11 +13,17 @@
           "body": "alice is calling"
         },
         "sound": "default",
-        "interruption-level": "time-sensitive"
+        "interruption-level": "time-sensitive",
+        "mutable-content": 1
       },
+      "body_loc_key": "notify.body.call_ringing",
+      "body_loc_args": [
+        "alice"
+      ],
       "kind": "org-call-alert",
       "org_id": "org_alpha",
       "origin": "https://org-alpha.example.test",
+      "device_id": "dev_bob_phone",
       "call_id": "call_second",
       "room_id": "room_alice_bob",
       "caller_name": "alice",

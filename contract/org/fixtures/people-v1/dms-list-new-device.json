@@ -23,6 +23,7 @@
             "seq": 3,
             "from_user_id": "usr_alice",
             "from_agent": "agent-alice",
+            "written_by_agent": null,
             "preview": "The migration test is green",
             "ts_ms": 1767225600000
           },
@@ -38,7 +39,9 @@
             "transcribe": "always"
           },
           "agents": [],
+          "agents_of": [],
           "active_call": null,
+          "last_call": null,
           "notices": [
             {
               "type": "new_device",

@@ -63,6 +63,25 @@ async fn a_call_rings_is_answered_and_ends() {
         .refused(409, "call_over");
 }
 
+/// A Host calls nobody. It asks an app of its owner to, and both of the two see whose idea it was.
+#[tokio::test]
+async fn a_call_says_which_agent_asked_for_it() {
+    let s = &Scene::new().await;
+    let by = |agent: &str| {
+        let call = json!({"media":"audio","client_nonce":"first","started_by_agent":agent});
+        async move { s.org.post(&s.calls(), &s.alice, call).await }
+    };
+    by(" ").await.refused(400, "invalid_agent_name");
+    for status in [201, 200] {
+        let made = by("agent-alice").await.is(status);
+        let path = format!("/v1/calls/{}", text(&made["call"]["call_id"]));
+        for who in [&s.alice, &s.bob] {
+            let call = &s.org.get(&path, who).await["call"];
+            assert_eq!(call["started_by_agent"], "agent-alice");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_way_in_is_for_one_call_and_one_device_and_for_a_minute() {
     let s = Scene::new().await;
@@ -325,13 +344,13 @@ async fn whoever_is_in_a_call_is_in_no_other() {
 }
 
 #[tokio::test]
-async fn nobody_is_called_again_and_again() {
+async fn to_call_again_at_once_is_fine_until_only_a_program_is_so_quick() {
     let s = Scene::new().await;
-    for _ in 0..5 {
+    for _ in 0..30 {
         let id = s.rings().await;
         s.act(&s.alice, &id, "cancel", json!({})).await.is(200);
     }
-    let refused = s.call(&s.alice, "audio", "sixth").await;
+    let refused = s.call(&s.alice, "audio", "one-more").await;
     refused.refused(429, "too_many_calls");
     assert_eq!(refused.header("retry-after"), "60");
     // It is about whom she calls, and so she may call another, and bob may call her.

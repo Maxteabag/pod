@@ -6,6 +6,7 @@ use axum::body::Body;
 use futures_util::StreamExt;
 use people::{Org, Person};
 use serde_json::json;
+use std::time::Duration;
 
 #[path = "people/memory.rs"]
 mod memory;
@@ -54,4 +55,18 @@ async fn however_long_a_list_is_it_takes_little_memory() {
         }
         assert!(taken < 40 * MIB, "{path}: {} MiB", taken / MIB);
     }
+
+    // Somebody asks for it again and again, and reads none of it.
+    memory::most();
+    let before = memory::most();
+    let mut standing = Vec::new();
+    for _ in 0..60 {
+        let asked = org.ask("GET", "/v1/artifacts", &bob);
+        let mut answer = asked.open(Body::empty()).await.into_data_stream();
+        answer.next().await.unwrap().unwrap();
+        standing.push(answer);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let taken = memory::most() - before;
+    assert!(taken < 30 * MIB, "{} MiB for 60 of them", taken / MIB);
 }

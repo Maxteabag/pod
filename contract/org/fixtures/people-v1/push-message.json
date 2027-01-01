@@ -12,11 +12,17 @@
           "body": "New message from alice"
         },
         "sound": "default",
-        "thread-id": "org_alpha/room_alice_bob"
+        "thread-id": "org_alpha/room_alice_bob",
+        "mutable-content": 1
       },
+      "body_loc_key": "notify.body.message_from",
+      "body_loc_args": [
+        "alice"
+      ],
       "kind": "org-message",
       "org_id": "org_alpha",
       "origin": "https://org-alpha.example.test",
+      "device_id": "dev_bob_phone",
       "room_id": "room_alice_bob",
       "seq": 1
     }

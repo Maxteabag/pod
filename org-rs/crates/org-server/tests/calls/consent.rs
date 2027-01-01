@@ -10,7 +10,7 @@ impl Scene {
         self.org.ask("PATCH", &path, who).json(patch).await.is(200);
     }
 
-    async fn policy(&self, more: Value) -> Reply {
+    pub async fn policy(&self, more: Value) -> Reply {
         let mut policy = json!({"rules":[],"data_classification":"internal"});
         merge(&mut policy, more);
         let ask = self.org.ask("PUT", "/v1/policies/org", &self.carol);
@@ -39,7 +39,7 @@ impl Scene {
 async fn everybody_answers_the_question_themselves_and_once() {
     let s = Scene::new().await;
     let asked = s.org.get(STANDING, &s.alice).await;
-    let never = json!({"answer":null,"text_version":1,"current_text_version":1,"locality":"local",
+    let never = json!({"answer":null,"text_version":2,"current_text_version":2,"locality":"local",
         "answered_at":null,"available":true,"reason":null});
     assert_eq!(asked, never);
     s.answers(&s.alice, "always").await;
@@ -58,17 +58,25 @@ async fn everybody_answers_the_question_themselves_and_once() {
     assert_eq!(said, json!(["ask", "off"]));
 
     let put = |who: &Person| s.org.ask("PUT", STANDING, who);
-    let yes = json!({"answer":"yes","text_version":1});
+    let yes = json!({"answer":"yes","text_version":2});
     put(&s.alice).json(yes).await.refused(400, "invalid_answer");
-    for version in [0, 2] {
+    for version in [1, 3] {
         let old = json!({"answer":"always","text_version":version});
         put(&s.alice)
             .json(old)
             .await
             .refused(409, "consent_text_outdated");
     }
+    // A no needs no text, so an app that knows only an earlier one can say it too.
+    let off = json!({"answer":"off","text_version":1});
+    let taken = put(&s.alice).json(off).await.is(200);
+    assert_eq!(
+        (&taken["answer"], &taken["text_version"]),
+        (&json!("off"), &json!(1))
+    );
+    assert_eq!(s.org.get(STANDING, &s.alice).await, taken);
     let host = s.org.host(&s.alice).await;
-    let always = json!({"answer":"always","text_version":1});
+    let always = json!({"answer":"always","text_version":2});
     put(&host)
         .json(always.clone())
         .await
@@ -305,40 +313,34 @@ async fn what_may_not_leave_the_organization_is_not_heard_outside() {
 }
 
 #[tokio::test]
-async fn another_text_or_another_place_is_another_question() {
+async fn another_text_is_another_question_and_another_engine_is_not() {
     let mut s = Scene::new().await;
     s.answers(&s.alice, "always").await;
     s.answers(&s.bob, "always").await;
+    // The text before this one spoke of an engine of the organization alone.
     s.org
-        .sql("UPDATE transcription_consents SET text_version = 0");
+        .sql("UPDATE transcription_consents SET text_version = 1");
     let id = s.talks().await;
     assert_eq!(s.text(&id).await.0, "off");
     let asked = s.org.get(STANDING, &s.alice).await;
     assert_eq!(
         (&asked["answer"], &asked["text_version"]),
-        (&Value::Null, &json!(0))
+        (&Value::Null, &json!(1))
     );
-    assert_eq!(asked["current_text_version"], 1);
+    assert_eq!(asked["current_text_version"], 2);
     s.org
-        .sql("UPDATE transcription_consents SET text_version = 1");
+        .sql("UPDATE transcription_consents SET text_version = 2");
     s.look(&id).await;
     assert_eq!(s.text(&id).await.0, "waiting");
-    // What they agreed to was that it stays in the organization.
+    // This one leaves it to the organization which engine it is.
     s.restarted(Some(Locality::Hosted));
     s.look(&id).await;
-    assert_eq!(s.text(&id).await.0, "off");
-    assert_eq!(s.said(&id).await[0].0, "unasked");
+    assert_eq!(s.text(&id).await.0, "waiting");
     let asked = s.org.get(STANDING, &s.alice).await;
     assert_eq!(
         (&asked["answer"], &asked["locality"]),
-        (&Value::Null, &json!("hosted"))
+        (&json!("always"), &json!("hosted"))
     );
-    // Whoever lets a service outside hear them lets their own organization too.
-    s.answers(&s.alice, "always").await;
-    s.answers(&s.bob, "always").await;
-    s.restarted(Some(Locality::Local));
-    s.look(&id).await;
-    assert_eq!(s.text(&id).await.0, "waiting");
 }
 
 #[tokio::test]

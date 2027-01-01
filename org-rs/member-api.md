@@ -74,7 +74,10 @@ removes internal groups and non-guest room memberships.
 anyone's. The Hosts it approved, and the managed Host credentials it asked for,
 end with it. `revoked_host_ids` in the response names them, and each has to be
 joined again. A Host approved before the device was recorded may have come from
-any of the member's devices, so it ends with the first one revoked.
+any of the member's devices, so it ends with the first one revoked. A refresh
+token that turns up a second time (`refresh_token_reused`) revokes its device in
+the same way, for somebody has a copy of it. `DELETE /v1/me/hosts/{id}` ends one
+Host of your own alone.
 
 `POST /v1/runners` returns an `enrollment_token` and `expires_at` (Unix
 milliseconds). The token enrolls one runner within 24 hours, or within the

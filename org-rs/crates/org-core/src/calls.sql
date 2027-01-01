@@ -64,8 +64,7 @@ CREATE TABLE IF NOT EXISTS call_windows (
     end_ms INTEGER,
     -- Why it ended.
     reason TEXT,
-    -- Where the engine was that they agreed to. What was said for the organization alone is never
-    -- heard by a service outside, also if there is no other one left.
+    -- Where the engine was then.
     locality TEXT NOT NULL,
     PRIMARY KEY (call_id, start_ms)
 );

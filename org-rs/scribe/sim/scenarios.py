@@ -104,9 +104,8 @@ def until(at: int) -> None:
 def calls(case: Case, caller: Device, callee: Device, media: str = "audio") -> str:
     """Somebody calls, and the other one's phone rings."""
     room = case.box.dm(caller, callee)
-    with case.box.not_too_often(caller, callee):
-        asked = now()
-        called = caller.tell("call", room_id=room, media=media)
+    asked = now()
+    called = caller.tell("call", room_id=room, media=media)
     call = called["call"] or {}
     case.same(f"{caller.person} calls and is let in", [201, "ringing", True],
               [called["status"], call.get("state"), called.get("joined")])
@@ -573,7 +572,8 @@ def busy(case: Case) -> None:
 
 @scenario(40)
 def two_calls(case: Case) -> None:
-    """alice talks with bob, and carol with dave, at the same time. Each call has a text of its own."""
+    """alice talks with bob, and carol with dave, at the same time. Each call has a text of its own.
+    carol and dave agreed to that when they joined, and nobody asks them."""
     box = case.box
     pairs = [(box.alice, box.bob), (box.carol, box.dave)]
     lines = [["alice-01", "bob-01", "alice-02", "bob-02"], ["alice-03", "bob-03", "alice-04", "bob-04"]]
@@ -581,8 +581,11 @@ def two_calls(case: Case) -> None:
     answers(case, box.dave, ids[1])
     # dave knows bob by his tone and not carol, so it is she who says that sound arrives.
     box.carol.wait("audio", 10, call_id=ids[1])
-    for call_id, pair in zip(ids, pairs):
-        agree(case, call_id, *pair)
+    for one in pairs[1]:
+        one.wait("state", 15, call_id=ids[1], transcript_state="recording")
+    case.same("carol and dave agreed when they joined", [["yes", "standing"]] * 2,
+              [[person["consent"], person["consent_source"]] for person in the_call(box.carol, ids[1])["people"]])
+    agree(case, ids[0], *pairs[0])
     for turn in range(4):
         # alice and carol speak at the same time, and then bob and dave.
         for which, pair in enumerate(pairs):
@@ -638,9 +641,8 @@ def both_call_at_once(case: Case) -> None:
     box = case.box
     room = box.dm(box.alice, box.bob)
     for _ in range(5):
-        with box.not_too_often(box.alice, box.bob), box.not_too_often(box.bob, box.alice):
-            one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
-                                  lambda: box.bob.tell("call", room_id=room, media="audio"))
+        one, other = together(lambda: box.alice.tell("call", room_id=room, media="audio"),
+                              lambda: box.bob.tell("call", room_id=room, media="audio"))
         call_id = one["call_id"]
         case.same("both are in one call", [call_id, call_id], [one["call_id"], other["call_id"]])
         case.same("one of them called and the other one came along", [[200, True, True], [201, False, True]],
@@ -676,8 +678,7 @@ def asleep(case: Case) -> None:
     room = box.dm(box.alice, box.bob)
     together(box.bob.stop, box.desktop.stop)
     try:
-        with box.not_too_often(box.alice, box.bob):
-            call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
+        call_id = box.alice.tell("call", room_id=room, media="audio")["call_id"]
 
         def pushed() -> list[dict]:
             return [one["push"]["payload"] for one in box.pushes() if one["push"]["payload"].get("call_id") == call_id]

@@ -168,6 +168,7 @@ fn conversation_forks_start_sandboxed_and_answer_each_permission() {
     .unwrap();
     let argv = launch["argv"].as_array().unwrap();
     assert!(argv.iter().any(|arg| arg == "--sandbox"));
+    assert!(argv.iter().any(|arg| arg == "--disable-telemetry"));
     assert!(
         !argv
             .iter()
@@ -248,7 +249,11 @@ fn a_turn_opens_a_conversation_chooses_its_model_and_streams_what_antigravity_sa
     .unwrap();
     assert_eq!(
         argv["argv"],
-        json!(["acp", "--dangerously-skip-permissions"])
+        json!([
+            "acp",
+            "--dangerously-skip-permissions",
+            "--disable-telemetry"
+        ])
     );
     assert_eq!(argv["env"]["GEMINI_API_KEY"], Value::Null);
     assert_eq!(argv["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"], "1");
@@ -489,7 +494,8 @@ fn a_profile_of_its_own_keeps_the_login_in_a_file_there() {
             "acp",
             "--dangerously-skip-permissions",
             "--gemini-dir",
-            profile.to_str().unwrap()
+            profile.to_str().unwrap(),
+            "--disable-telemetry"
         ])
     );
     assert_eq!(argv["env"]["AGY_ACP_FORCE_FILE_STORAGE"], "1");

@@ -1,0 +1,353 @@
+//! A member who opens their direct messages to all of their agents, and which Hosts count as
+//! theirs for that.
+use super::*;
+
+const HOSTS: &str = "/v1/me/hosts";
+
+async fn decide(org: &Org, who: &Person, word: &str) {
+    let settings = json!({ "agents_read_chats": word });
+    let decided = org.ask("PATCH", "/v1/me/settings", who).json(settings);
+    let decided = decided.await.is(200);
+    assert_eq!(decided["settings"]["agents_read_chats"], word);
+}
+
+/// Says whether this Host works for its owner in person.
+async fn employ(org: &Org, who: &Person, host: &Person, yes: bool) -> Reply {
+    let path = format!("{HOSTS}/{}", host.device);
+    let said = json!({ "for_owner": yes });
+    org.ask("PATCH", &path, who).json(said).await
+}
+
+#[tokio::test]
+async fn all_agents_of_a_member_read_their_chats_if_the_member_wants_that() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "before").await;
+    let (host, his) = (org.host(alice).await, org.host(bob).await);
+    assert_eq!(two.listed(&host).await, Value::Null);
+    assert_eq!(two.listed(bob).await["agents_of"], json!([]));
+
+    let mut hers = org.listen(EVENTS, &host, "").await;
+    let mut bobs = org.listen(EVENTS, bob, "").await;
+    decide(org, alice, "all").await;
+    for events in [&mut hers, &mut bobs] {
+        assert_eq!(events.next("dm_updated").await.data["change"], "agents");
+    }
+    // Both see it in the conversation, for as long as it is so.
+    for who in [alice, bob] {
+        let listed = two.listed(who).await;
+        assert_eq!(listed["agents_of"], json!([alice.id]));
+        let notice = &listed["notices"][0];
+        assert_eq!(
+            (&notice["type"], &notice["user_id"]),
+            (&json!("agents_read"), &json!(alice.id))
+        );
+        assert!(notice["ts_ms"].is_i64());
+    }
+    // Her Host reads all of it and hears of more, without a seat. His does not.
+    assert_eq!(two.history(&host, "").await, ["before"]);
+    let said = two.say(bob, "after").await;
+    assert_eq!(hers.next("room_notice").await.data["seq"], said["seq"]);
+    assert_eq!(two.listed(&host).await["last_message"]["preview"], "after");
+    let refused = org.read(&two.path("/history"), &his).await;
+    refused.refused(403, "room_forbidden");
+
+    decide(org, alice, "invited").await;
+    assert_eq!(bobs.next("room_notice").await.data["seq"], said["seq"]);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    for who in [alice, bob] {
+        let listed = two.listed(who).await;
+        assert_eq!(listed["agents_of"], json!([]));
+        assert_eq!(listed["notices"], json!([]));
+    }
+    assert_eq!(two.listed(&host).await, Value::Null);
+    let refused = org.read(&two.path("/history"), &host).await;
+    refused.refused(403, "room_forbidden");
+}
+
+/// To say something, or to change something that is there, an agent is let in.
+#[tokio::test]
+async fn whoever_only_reads_a_chat_adds_nothing_to_it() {
+    let two = Two::new().await;
+    let Two { org, alice, .. } = &two;
+    let host = org.host(alice).await;
+    let scope = format!("room:{}", two.room);
+    let plan = json!({"title":"Plan","content":"1","scope":scope});
+    let made = org.post("/v1/artifacts", alice, plan.clone()).await.is(201);
+    let made = format!("/v1/artifacts/{}", text(&made["id"]));
+    decide(org, alice, "all").await;
+
+    // It is alice's own, and her Host still only reads it.
+    let read = org.get(&made, &host).await;
+    assert_eq!(read["sharing"]["my_role"], "view");
+    let change = json!({"content":"2","expected_revision":1});
+    let refused = org.ask("PUT", &made, &host).json(change.clone()).await;
+    refused.refused(403, "forbidden");
+    let file = format!("/v1/media?room_id={}", two.room);
+    let said = json!({"body":"hello","from_agent":"agent-alice"});
+    let seat = "agent_seat_required";
+    two.post(&host, said.clone()).await.refused(403, seat);
+    org.post("/v1/artifacts", &host, plan.clone())
+        .await
+        .refused(403, seat);
+    org.ask("POST", &file, &host)
+        .send("x")
+        .await
+        .refused(403, seat);
+    org.post(&two.path("/stop"), &host, json!({}))
+        .await
+        .refused(403, seat);
+
+    two.seat(alice, &host, "agent-alice", "new").await;
+    two.post(&host, said).await.is(201);
+    org.post("/v1/artifacts", &host, plan).await.is(201);
+    org.ask("PUT", &made, &host).json(change).await.is(200);
+    org.ask("POST", &file, &host).send("x").await.is(201);
+    org.post(&two.path("/stop"), &host, json!({})).await.is(200);
+}
+
+/// What is closed to the device on which something is decided is not opened with it.
+#[tokio::test]
+async fn agents_read_no_more_than_the_app_that_opened_the_chats_to_them() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    two.say(bob, "before").await;
+    let new = org.again(carol, "alice", "alice desktop", "app").await;
+    let revoke = format!("/v1/devices/{}", alice.device);
+    org.ask("DELETE", &revoke, &new).send("").await.is(200);
+    org.post(FRESH, &new, json!({})).await.is(200);
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    two.say(bob, "after").await;
+    let host = org.host(&new).await;
+    decide(org, &new, "all").await;
+    assert_eq!(two.history(&host, "").await, ["after"]);
+}
+
+#[tokio::test]
+async fn only_a_host_that_works_for_its_owner_reads_them_all() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    two.say(alice, "hello").await;
+    // Somebody signed in as alice with a code from an administrator, and approved a Host.
+    let waiting = org.again(carol, "alice", "alice tablet", "app").await;
+    let strange = org.host(&waiting).await;
+    let own = org.host(alice).await;
+    // One that the organization runs for her is in the hands of its administrators too.
+    let managed = two.managed(alice).await;
+    decide(org, alice, "all").await;
+    let history = two.path("/history");
+    for (host, name, is_managed, works) in [
+        (&strange, "host-example", false, false),
+        (&own, "host-example", false, true),
+        (&managed, "host-managed", true, false),
+    ] {
+        let hosts = org.get(HOSTS, alice).await;
+        let mut hosts = hosts["hosts"].as_array().unwrap().iter();
+        let listed = hosts.find(|one| one["host_id"] == host.device.as_str());
+        let listed = listed.unwrap();
+        assert_eq!(
+            (&listed["name"], &listed["managed"], &listed["for_owner"]),
+            (&json!(name), &json!(is_managed), &json!(works))
+        );
+        assert_eq!(org.get(ME, host).await["for_owner"], works);
+        let status = |works: bool| if works { 200 } else { 403 };
+        assert_eq!(org.read(&history, host).await.status, status(works));
+
+        // Whatever it was, it is hers to say.
+        let mut events = org.listen(EVENTS, host, "").await;
+        let changed = employ(org, alice, host, !works).await.is(200);
+        assert_eq!(changed["host"]["for_owner"], !works);
+        assert_eq!(org.read(&history, host).await.status, status(!works));
+        if is_managed {
+            assert_eq!(events.next("dm_updated").await.data["change"], "agents");
+        }
+        assert_eq!(events.next("me_updated").await.data["change"], "hosts");
+    }
+    assert_eq!(org.get(ME, alice).await["for_owner"], Value::Null);
+
+    let gone = Person {
+        device: "hst_unknown".into(),
+        ..own.clone()
+    };
+    let refused = |who| employ(org, who, &own, true);
+    refused(&own).await.refused(403, "person_required");
+    refused(&waiting).await.refused(403, "device_not_approved");
+    refused(carol).await.refused(404, "host_not_found");
+    employ(org, alice, &gone, true)
+        .await
+        .refused(404, "host_not_found");
+}
+
+/// Somebody has a copy of what alice's phone keeps, and approved a Host with it. When that comes
+/// out the phone is signed out, and the Host too, whatever was said of it.
+#[tokio::test]
+async fn a_host_that_a_copied_session_approved_goes_when_that_comes_out() {
+    for said_so in [false, true] {
+        let two = Two::new().await;
+        let Two {
+            org, carol, alice, ..
+        } = &two;
+        let desktop = org.second(carol, alice, "alice").await;
+        decide(org, &desktop, "all").await;
+        let own = org.host(&desktop).await;
+        let given = org.renew(alice, "app").await.is(200);
+        let copy = Person {
+            token: text(&given["access_token"]),
+            ..alice.clone()
+        };
+        let host = org.host(&copy).await;
+        if said_so {
+            employ(org, &desktop, &host, true).await.is(200);
+        }
+        let history = two.path("/history");
+        assert_eq!(org.read(&history, &host).await.status, 200);
+
+        let shown = org.renew(alice, "app").await;
+        shown.refused(401, "refresh_token_reused");
+        let gone = org.read(&history, &host).await;
+        gone.refused(401, "token_revoked_or_expired");
+        let hosts = org.get(HOSTS, &desktop).await;
+        let hosts = hosts["hosts"].as_array().unwrap().iter();
+        let hosts: Vec<_> = hosts.map(|one| one["host_id"].clone()).collect();
+        assert_eq!(hosts, [own.device.as_str()]);
+        assert_eq!(org.read(&history, &own).await.status, 200);
+    }
+}
+
+/// The organization may run a Host without a key of its own. Then each app is given a token for it,
+/// which reads what that Host reads, and ends with the device that asked.
+#[tokio::test]
+async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+        "host_url":"https://host.example.test"});
+    org.post("/v1/managed-hosts", carol, made).await.is(201);
+    let phone = org.second(carol, alice, "alice").await;
+    let given = async |who: &Person| {
+        let given = org.post("/v1/me/host", who, json!({})).await.is(200);
+        Person {
+            device: text(&given["host_id"]),
+            token: text(&given["session_token"]),
+            ..alice.clone()
+        }
+    };
+    let (of_phone, other) = (given(&phone).await, given(alice).await);
+    decide(org, alice, "all").await;
+    employ(org, alice, &other, true).await.is(200);
+    let history = two.path("/history");
+    org.get(&history, &of_phone).await;
+
+    let path = format!("/v1/devices/{}", phone.device);
+    let out = org.ask("DELETE", &path, alice).send("").await.is(200);
+    let gone = org.read(&history, &of_phone).await;
+    gone.refused(401, "token_revoked_or_expired");
+    // The Host is still signed in on the other device, with what she said of it.
+    assert_eq!(out["revoked_host_ids"], json!([]));
+    org.get(&history, &other).await;
+}
+
+/// One that they do not know, or do not want any more, goes by itself.
+#[tokio::test]
+async fn a_member_signs_out_one_of_their_hosts() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let (host, other) = (org.host(alice).await, org.host(alice).await);
+    let path = format!("{HOSTS}/{}", host.device);
+    let out = |who| org.ask("DELETE", &path, who).send("");
+    out(&other).await.refused(403, "person_required");
+    out(carol).await.refused(404, "host_not_found");
+    org.get(ME, &host).await;
+    out(alice).await.is(204);
+    let gone = org.read(ME, &host).await;
+    gone.refused(401, "token_revoked_or_expired");
+    org.get(ME, &other).await;
+    out(alice).await.refused(404, "host_not_found");
+}
+
+/// Its administrators can read what it reads. That is for its member to allow, and for both people
+/// to know.
+#[tokio::test]
+async fn both_are_told_where_a_host_of_the_organization_reads_along() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "hello").await;
+    let managed = two.managed(alice).await;
+    decide(org, alice, "all").await;
+    let notices = async || {
+        let (own, other) = (two.listed(alice).await, two.listed(bob).await);
+        assert_eq!(own["notices"], other["notices"]);
+        own["notices"].clone()
+    };
+    let without = notices().await;
+    assert_eq!(without[0]["host_managed"], false);
+
+    let mut bobs = org.listen(EVENTS, bob, "").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    // They see it where it began, which is later than that alice's agents read along.
+    let with = notices().await;
+    assert_eq!(with[0]["host_managed"], true);
+    assert!(with[0]["ts_ms"].as_i64() > without[0]["ts_ms"].as_i64());
+    // To say it once more changes nothing.
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(notices().await, with);
+
+    decide(org, alice, "invited").await;
+    assert_eq!(notices().await, json!([]));
+    decide(org, alice, "all").await;
+    assert_eq!(notices().await[0]["host_managed"], true);
+    for _ in 0..2 {
+        assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    }
+    employ(org, alice, &managed, false).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(notices().await[0]["host_managed"], false);
+
+    // It is signed out with the phone on which alice signed it in.
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    let phone = format!("/v1/devices/{}", alice.device);
+    org.ask("DELETE", &phone, alice).send("").await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(two.listed(bob).await["notices"][0]["host_managed"], false);
+}
+
+/// That somebody else opened a room and wrote nothing is not for its other member to know, and so
+/// it is not for their agents.
+#[tokio::test]
+async fn a_host_hears_nothing_of_a_room_that_its_owner_does_not_see() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    let host = org.host(&alice).await;
+    decide(&org, &alice, "all").await;
+    let opened = open(&org, &carol, &alice).await.is(201);
+    for who in [&alice, &host] {
+        assert_eq!(org.get(DMS, who).await, json!({"dms":[]}));
+    }
+    let path = format!("/v1/rooms/{}/messages", text(&opened["room_id"]));
+    org.post(&path, &carol, json!({"body":"hello"}))
+        .await
+        .is(201);
+    for who in [&alice, &host] {
+        assert_eq!(org.get(DMS, who).await["dms"].as_array().unwrap().len(), 1);
+    }
+}

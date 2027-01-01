@@ -372,12 +372,12 @@ fn agy_child_env() -> clarp_backend::agy_acp::ChildEnv {
 }
 
 async fn probe_agy_cli_models(program: &Path, observed_at: &str) -> Vec<Value> {
-    let env = agy_child_env();
     // `agy models` does not accept `--gemini-dir`; when a custom profile is configured, skip
     // directly to the ACP probe which honours `--gemini-dir`.
-    if !env.args.is_empty() {
+    if clarp_backend::agy_acp::profile().is_some() {
         return Vec::new();
     }
+    let env = agy_child_env();
     let mut cmd = crate::child::asynchronous(program);
     cmd.arg("models")
         .stdin(Stdio::null())

@@ -1,5 +1,5 @@
 //! Whether somebody agreed to being transcribed. No answer is a no, and what somebody agreed to
-//! holds for the text they were shown and for the place where they were told it happens.
+//! holds for the text they were shown.
 
 /// Words that are the same in the database, on the wire and in here.
 macro_rules! words {
@@ -26,7 +26,14 @@ pub use org_core::calls::Locality;
 
 /// The text that says what transcription is. Another text is another question, and what somebody
 /// said to an earlier one does not answer it.
-pub const TEXT_VERSION: i64 = 1;
+pub const TEXT_VERSION: i64 = 2;
+
+/// It stands above the button that joins, in an app as on the page of an invitation.
+pub const TEXT: &str =
+    "Calls in this organization are turned into text. Both people in a call can \
+    read it, and so can the agents they allow. The speech engine is the organization's own or a \
+    service that it chooses. By joining you agree to this. You can turn it off for yourself later \
+    in Account.";
 
 /// What somebody is told, or was: which text, and where what they say goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,11 +43,10 @@ pub struct Terms {
 }
 
 impl Terms {
-    /// Whether a yes to these is a yes to those too. Who lets a service outside hear them lets
-    /// their own organization, but not the other way round.
+    /// Whether a yes to these is a yes to those too. The text leaves it to the organization which
+    /// engine it is, so another one asks nobody again.
     pub fn cover(self, current: Self) -> bool {
         self.text_version == current.text_version
-            && (self.locality == current.locality || current.locality == Locality::Local)
     }
 }
 
@@ -73,6 +79,13 @@ impl<T> Said<T> {
     }
 }
 
+impl Said<Answer> {
+    /// A no needs no text, and so it stays one when there is another.
+    pub(crate) fn counts(&self, current: Terms) -> bool {
+        self.what == Answer::Off || self.holds(current)
+    }
+}
+
 /// What it means for a call, before the person says anything in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -88,7 +101,7 @@ pub enum Rule {
 /// `standing` is the latest answer to the question itself. The setting of the conversation takes
 /// its place, but only for somebody who has answered it.
 pub fn rule(standing: Option<Said<Answer>>, chat: Said<Setting>, current: Terms) -> Rule {
-    let Some(standing) = standing.filter(|standing| standing.holds(current)) else {
+    let Some(standing) = standing.filter(|standing| standing.counts(current)) else {
         return Rule::Unanswered;
     };
     match (chat.what, standing.what) {

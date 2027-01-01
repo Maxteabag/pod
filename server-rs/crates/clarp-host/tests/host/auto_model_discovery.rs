@@ -217,11 +217,12 @@ if args == ["--version"]:
     print(pathlib.Path({ver:?}).read_text().strip())
     sys.exit(0)
 if args == ["models"]:
-    # Simulates current agy CLI where `agy models` prints empty!
+    # The standalone probe must still run first and gets no ACP flags.
+    pathlib.Path({log:?} + ".models").touch()
     sys.exit(0)
 if args and args[0] == "acp":
     with open({log:?}, "a") as fh:
-        fh.write("probe\n")
+        fh.write(" ".join(args) + "\n")
     ver = pathlib.Path({ver:?}).read_text().strip()
     for raw in sys.stdin:
         msg = json.loads(raw)
@@ -257,7 +258,14 @@ if args and args[0] == "acp":
         options["providers"]["agy-acp"]["source"]["detail"],
         "agy acp availableModels"
     );
-    assert_eq!(fs::read_to_string(&probe_count).unwrap().lines().count(), 1);
+    assert!(place.root.join("acp-probes.log.models").is_file());
+    let launch = fs::read_to_string(&probe_count).unwrap();
+    assert_eq!(launch.lines().count(), 1);
+    assert!(
+        launch
+            .split_whitespace()
+            .any(|arg| arg == "--disable-telemetry")
+    );
 
     // Restart with same agy --version: served from 6h disk cache, no second ACP spawn.
     drop(host);

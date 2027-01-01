@@ -99,6 +99,10 @@ PUT /v1/me/transcription-consent
 GET /v1/members
 GET /v1/members/{id}
 GET /v1/members/{id}/avatar
+GET /v1/me/hosts
+DELETE /v1/me/hosts/{id}
+PATCH /v1/me/hosts/{id}
+PATCH /v1/me/settings
 DELETE /v1/org/artifact-types
 GET /v1/org/artifact-types
 PUT /v1/org/artifact-types

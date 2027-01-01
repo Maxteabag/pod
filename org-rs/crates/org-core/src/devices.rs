@@ -1,10 +1,11 @@
 //! The devices that a member signs in on. Each says what holds it, a person's app or a Host, and
 //! is allowed to read direct messages from some moment on, or not at all until the member says so
 //! on a device that they already use.
-use crate::auth::issue_device_tokens;
+use crate::auth::{issue_device_tokens, UNKNOWN_DEVICE};
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
@@ -142,6 +143,46 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
     Ok(())
 }
 
+/// What came to its end with a device.
+pub struct SignedOut {
+    /// Whether the device was signed in until now.
+    pub was_in: bool,
+    /// The Hosts that were approved on it, and are not signed in by another one.
+    pub hosts: Vec<String>,
+}
+
+/// Signs a device out, and with it each Host that was approved on it: whoever held the device could
+/// approve one, and that one would keep the member's access for a year. A Host of which nobody knows
+/// on which device that was goes with any of them.
+pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<SignedOut, ApiError> {
+    let devices = conn.execute(
+        "UPDATE devices SET revoked = 1 WHERE id = ?1 AND revoked = 0",
+        [device_id],
+    )?;
+    conn.execute(
+        "UPDATE tokens SET revoked = 1 WHERE device_id = ?1 AND revoked = 0",
+        [device_id],
+    )?;
+    let mut stmt = conn.prepare_cached(
+        "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
+         AND approved_by_device_id IN (?2, ?3) RETURNING host_id",
+    )?;
+    let approved = stmt.query_map([user_id, device_id, UNKNOWN_DEVICE], |row| row.get(0))?;
+    let approved = approved.collect::<Result<BTreeSet<String>, _>>()?;
+    let mut hosts = Vec::new();
+    for host in approved {
+        // One that the organization runs may have a token for each device of the member.
+        if !crate::hosts::is_signed_in(conn, user_id, &host)? {
+            crate::hosts::forget(conn, &host)?;
+            hosts.push(host);
+        }
+    }
+    Ok(SignedOut {
+        was_in: devices > 0,
+        hosts,
+    })
+}
+
 /// The devices of the caller that are signed in, the newest last.
 pub fn list(conn: &Connection, principal: &Principal) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
@@ -199,6 +240,16 @@ pub fn approve(conn: &Connection, person: &Principal, id: &str) -> Result<Value,
     )?;
     trust_login(conn, &person.user_id, id)?;
     described(conn, person, id)
+}
+
+/// Lets in every app of this member that waits to be.
+pub fn let_in_waiting(conn: &Connection, user_id: &str, from_ms: i64) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE devices SET private_from_ms = ?2
+         WHERE user_id = ?1 AND private_from_ms IS NULL AND kind != 'host' AND revoked = 0",
+        params![user_id, from_ms],
+    )?;
+    Ok(())
 }
 
 /// Lets the caller's own device read what comes from now on, where no other device of theirs is

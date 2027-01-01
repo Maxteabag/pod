@@ -18,7 +18,7 @@ impl Cast {
         };
         let two = [&self.alice, &self.bob];
         for who in two {
-            let always = json!({"answer":"always","text_version":1});
+            let always = json!({"answer":"always","text_version":2});
             let ask = self.org.ask("PUT", "/v1/me/transcription-consent", who);
             ask.json(always).await.is(200);
         }

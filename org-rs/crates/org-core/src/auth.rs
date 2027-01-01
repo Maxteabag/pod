@@ -1,3 +1,4 @@
+use crate::acts::ByAgent;
 use crate::artifacts;
 use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
@@ -36,6 +37,8 @@ pub struct Principal {
     pub admin_groups: Vec<String>,
     /// The one agent of a Host that something is read for. `None`: whichever it has.
     pub agent: Option<String>,
+    /// The agent that does this in their place. `None`: they do it themselves, or nobody says.
+    pub by: Option<ByAgent>,
 }
 
 impl Principal {
@@ -308,6 +311,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 groups,
                 admin_groups,
                 agent: None,
+                by: None,
             })
         }
         "runner" => {
@@ -342,6 +346,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 groups,
                 admin_groups: Vec::new(),
                 agent: None,
+                by: None,
             })
         }
         _ => Err(ApiError::unauthorized(
@@ -368,12 +373,19 @@ impl FromRequestParts<AppState> for Principal {
 // Authenticate inside the transaction, after receiving the entire request.
 // A principal captured before a slow body arrives can already be demoted,
 // disabled or have had its device revoked when the write begins.
-pub struct Session(String);
+pub struct Session {
+    token: String,
+    /// The agent that makes this request in the place of whoever the session is of.
+    by: Option<ByAgent>,
+}
 
 impl FromRequestParts<AppState> for Session {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, _: &AppState) -> Result<Self, ApiError> {
-        Ok(Self(extract_bearer_token(parts)?))
+        Ok(Self {
+            token: extract_bearer_token(parts)?,
+            by: ByAgent::of(&parts.headers)?,
+        })
     }
 }
 
@@ -402,11 +414,16 @@ impl Session {
     }
 
     pub fn fingerprint(&self) -> String {
-        sha256_hex(self.0.as_bytes())
+        sha256_hex(self.token.as_bytes())
     }
 
     pub fn principal(&self, conn: &Connection) -> Result<Principal, ApiError> {
-        authenticate_token(conn, &self.0)
+        let mut who = authenticate_token(conn, &self.token)?;
+        who.by = self.by.clone().map(|by| ByAgent {
+            host_id: who.host_id.clone(),
+            ..by
+        });
+        Ok(who)
     }
 
     // These two Managed Host resources distinguish a suspended account from an

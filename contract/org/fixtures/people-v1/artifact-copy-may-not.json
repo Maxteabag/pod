@@ -1,0 +1,23 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_notes/copies",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "other"
+    },
+    "body": {
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "agents_may_not",
+      "message": "its owner does not leave this to their agents",
+      "act": "share",
+      "setting": "asked"
+    }
+  }
+}

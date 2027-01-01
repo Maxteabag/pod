@@ -141,10 +141,22 @@ async fn a_conversation_with_a_call_in_it_is_listed() {
         (&json!(id), &json!("ringing"))
     );
     assert_eq!(his["last_activity_ms"], s.now(&id).await["created_at"]);
+    assert_eq!(his["last_call"], Value::Null);
     s.act(&s.bob, &id, "decline", json!({})).await.is(200);
     let his = listed(&s.bob).await;
     assert_eq!(his["active_call"], Value::Null);
     assert_eq!(his["unread"], 0);
+    // Nobody has written here, and still it is more than somebody opened.
+    let declined = s.org.get(&format!("/v1/calls/{id}"), &s.bob).await;
+    assert_eq!(declined["call"]["state"], "declined");
+    assert_eq!(his["last_call"], declined["call"]);
+    // So what is decided about it is told to him as well.
+    let mut told = s.org.listen(EVENTS, &s.bob, "").await.opened().await;
+    let all = json!({"agents_read_chats":"all"});
+    let all = s.org.ask("PATCH", "/v1/me/settings", &s.alice).json(all);
+    all.await.is(200);
+    let event = told.next("dm_updated").await;
+    assert_eq!(event.data["room_id"], s.room);
     // A device that began anew since does not know of it.
     let new = s.org.again(&s.carol, "bob", "new", "app").await;
     for lost in [&s.bob, &s.desktop] {

@@ -48,6 +48,7 @@
       "updated_by": "usr_bob",
       "updated_by_name": "bob",
       "updated_by_agent": null,
+      "copied_from": null,
       "content": "# Release plan\n\nFreeze on Wednesday.\n\nTest on Thursday and Friday morning.\n\nShip on Friday.\n"
     }
   }
