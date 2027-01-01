@@ -8520,13 +8520,21 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
             && host.state(&session) == "done"
     });
     // The pusher looks at the desk when it takes the reply up.
-    std::thread::sleep(Duration::from_millis(300));
-    desk(2, false);
-    host.send(&session, "Phone answer", "phone-1");
-    wait_for("ordinary reply sent directly", || {
-        !service.handed().is_empty()
+    wait_for("the desktop reply to be kept off the phone", || {
+        let heard = host.heard.lock().unwrap();
+        heard.contains("not sent, asked at the desk")
     });
-    let reply = service.handed()[0].2.clone();
+    desk(2, false);
+    // Two seconds after a chat has something unread the phones are told so without a sound. That
+    // one comes in between when the computer is busy.
+    let alerts = || {
+        let mut handed = service.handed();
+        handed.retain(|(_, headers, _)| headers["apns-push-type"] == "alert");
+        handed
+    };
+    host.send(&session, "Phone answer", "phone-1");
+    wait_for("ordinary reply sent directly", || !alerts().is_empty());
+    let reply = alerts()[0].2.clone();
     assert_eq!(reply["aps"]["alert"]["body"], "Phone answer");
     assert!(reply["aps"].get("sound").is_none());
     assert_eq!(reply["kind"], "user-notification");
@@ -8543,13 +8551,11 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
     assert_eq!(status, 201, "{asked}");
     let decision_id = &asked["artifact"]["decision"]["decision_id"];
     wait_for("the accepted decision reaches the phone", || {
-        service
-            .handed()
-            .iter()
-            .any(|(_, _, p)| p.get("decision_id") == Some(decision_id))
+        let reaches = |(_, _, p): &Handed| p.get("decision_id") == Some(decision_id);
+        alerts().iter().any(reaches)
     });
-    assert_eq!(service.handed().len(), 2);
-    let (_, headers, decision) = &service.handed()[1];
+    assert_eq!(alerts().len(), 2);
+    let (_, headers, decision) = &alerts()[1];
     assert_eq!(decision["aps"]["category"], "input-request");
     assert_eq!(decision["aps"]["sound"], "default");
     assert_eq!(decision["aps"]["alert"]["body"], "Which code?");
@@ -8577,7 +8583,7 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
     assert_eq!(status, 200);
     assert_eq!(rung["delivery"]["failed"], 1);
     assert_eq!(rung["delivery"]["disabled"], 0);
-    assert_eq!(service.handed().len(), 2);
+    assert_eq!(alerts().len(), 2);
     // A paired Android phone registers its own token and subscribes to the
     // summary. Only the phone can register it, and a deliverable token comes first.
     let place = Place::new("android-push");
