@@ -2121,3 +2121,89 @@ esac
     assert_eq!(run(&["pod-admin", "prompt", "--cancel", unit]).0, 0);
     assert_eq!(list()["prompts"], json!([]));
 }
+
+#[test]
+fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
+    let place = Place::new("prompt-retry");
+    stand_in(&place);
+    let host = start_host_as(
+        &place,
+        &["--schedules-checked-every-ms", "200"],
+        "fixture-owner-token",
+    );
+    for (name, session) in [("Maple", "maple"), ("Oak", "oak")] {
+        host.post(
+            "/agents",
+            json!({"name":name,"session":session,"backend":"claude"}),
+        );
+    }
+    let log = place
+        .root
+        .join("data/agents")
+        .join(&ids_of(&host)["oak"])
+        .join("log.db");
+    let log = rusqlite::Connection::open(log).unwrap();
+    log.busy_timeout(Duration::from_secs(10)).unwrap();
+    log.execute_batch(
+        "CREATE TRIGGER refused BEFORE INSERT ON item WHEN NEW.key LIKE 'u-%'
+                       BEGIN SELECT RAISE(FAIL, 'no space left'); END",
+    )
+    .unwrap();
+    // Exercise the same transient refusal on the HTTP send path first.
+    let unavailable = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({"session":"oak","client_msg_id":"probe","text":"probe"})),
+    );
+    assert_eq!(unavailable.0, 503, "{unavailable:?}");
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--delay",
+            "0s",
+            "--text",
+            "remind once",
+        ],
+    );
+    assert_eq!(exit, 0, "{err}");
+    let id = out
+        .lines()
+        .find_map(|line| line.strip_prefix("id="))
+        .unwrap();
+    let list = || host.get("/agent-schedules/one-offs?session=maple")["prompts"].clone();
+    wait_for("a reason while the reminder is pending", || {
+        let rows = list();
+        rows[0]["id"] == id && rows[0]["status"] == "pending" && rows[0]["reason"].is_string()
+    });
+    let notices = || {
+        rows_of(&host, "maple")
+            .values()
+            .filter(|row| {
+                row["text"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("remind once"))
+            })
+            .count()
+    };
+    wait_for("one retry notice", || notices() == 1);
+    log.execute_batch("DROP TRIGGER refused").unwrap();
+    wait_for("the retry to be accepted", || list() == json!([]));
+    let delivered = rows_of(&host, "oak");
+    assert_eq!(delivered[&format!("u-{id}")]["text"], "remind once");
+    assert_eq!(
+        delivered
+            .values()
+            .filter(|row| row["role"] == "user" && row["text"] == "remind once")
+            .count(),
+        1
+    );
+    assert_eq!(notices(), 1);
+}

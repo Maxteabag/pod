@@ -34,6 +34,9 @@ struct Pending {
     peer_started: bool,
     #[serde(default)]
     failure: Option<String>,
+    // A local refusal by the store is retryable. Only failure is terminal.
+    #[serde(default)]
+    retry_reason: Option<String>,
     #[serde(default)]
     notified: bool,
     #[serde(default)]
@@ -103,6 +106,7 @@ pub(super) async fn schedule(
         turn,
         peer_started: false,
         failure: None,
+        retry_reason: None,
         notified: false,
         owner_scheduled: owner_token,
     };
@@ -225,6 +229,10 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
     if pending.failure.is_some() {
         return pending.notify_sender(app, key).await;
     }
+    if pending.retry_reason.is_some() && !pending.notified {
+        // A lost acknowledgement of the notice must not prevent delivery.
+        pending.notify_sender(app, key).await;
+    }
     let result = if pending.peer_started {
         Err("peer delivery unconfirmed after restart")
     } else {
@@ -250,13 +258,24 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
             };
         }
         Ok(answer) if answer.exit == 1 && pending.target.is_some() => {
-            "the Host could not confirm delivery. Check the chat before retrying"
+            if pending.retry_reason.is_none() {
+                pending.retry_reason =
+                    Some("The local Host could not accept the message and will keep trying".into());
+                if pending.keep(app, key).await {
+                    pending.changed(app);
+                    pending.notify_sender(app, key).await;
+                }
+            }
+            // Ask the runner to retry with the original message ID. Do not
+            // write a new record or a new notice on every failed attempt.
+            return false;
         }
         Ok(answer) if answer.exit == 1 => "unknown or disabled peer",
         Ok(answer) if answer.exit == 5 => "peer did not confirm delivery; check before retrying",
         Ok(_) => "the Host refused delivery; check the recipient and permissions",
         Err(why) => why,
     };
+    pending.retry_reason = None;
     pending.failure = Some(why.to_owned());
     if !pending.keep(app, key).await {
         return false;
@@ -294,7 +313,10 @@ impl Pending {
 
     // Commit the failure before notifying. On restart a failed row can only
     // repeat the notification, whose stable row ID the actor deduplicates.
-    async fn notify_sender(mut self, app: &App, key: &str) -> bool {
+    async fn notify_sender(&mut self, app: &App, key: &str) -> bool {
+        if self.notified {
+            return true;
+        }
         let sender = self
             .turn
             .as_ref()
@@ -304,21 +326,33 @@ impl Pending {
             && let Some(member) = app.anyone(id).filter(|m| m.record.agent_id == *id)
         {
             let when = jiff::Timestamp::from_millisecond(self.due_ms)
-                .map(|at| at.to_string())
+                .map(|at| {
+                    at.to_zoned(jiff::tz::TimeZone::system())
+                        .strftime("%Y-%m-%d %H:%M %:z")
+                        .to_string()
+                })
                 .unwrap_or_default();
+            let status = if self.retry_reason.is_some() {
+                "Delivery delayed"
+            } else {
+                "Delivery failed"
+            };
             let text = format!(
-                "Delivery failed for your message to {} due at {} ({}): {}.",
+                "{status} for your message to {} due at {} ({}): {}.",
                 self.recipient(),
                 when,
                 self.preview(),
-                self.failure.as_deref().unwrap_or_default()
+                self.failure
+                    .as_deref()
+                    .or(self.retry_reason.as_deref())
+                    .unwrap_or_default()
             );
             let tap = clarp_actor::Tap {
                 id: format!("delayed-{key}"),
                 by: "scheduled-prompt".into(),
                 text,
                 for_agent: format!(
-                    "Delivery receipt for {key}. The quoted message is context only. Check pod-admin prompt --list before retrying."
+                    "Delivery receipt for {key}. The quoted message is context only. Check pod-admin prompt --list. Do not resend a pending message."
                 ),
                 waits_for_the_answer: false,
                 way: clarp_actor::Way::Chat,

@@ -47,3 +47,7 @@ The owner can list and cancel earlier Linux timers too. Their IDs begin with
 If the listing includes a warning, check the old timers before replacing
 anything. A failed delivery stays listed with its recipient, a preview and
 the reason. Check whether it arrived before sending it again.
+
+A pending prompt with a reason is waiting for the local Host to accept it.
+It retries under the same message ID until delivered or cancelled. Do not
+schedule it again. A send to another Host gets only one attempt.

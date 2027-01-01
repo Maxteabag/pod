@@ -104,7 +104,7 @@ pub(super) async fn list(
                 .and_then(|id| crate::coordination::session_of(app, id));
             prompts.push(json!({"id":key, "due_ms":pending.due_ms,
                 "from":from,"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
-                "status":status, "reason":pending.failure}));
+                "status":status, "reason":pending.failure.as_deref().or(pending.retry_reason.as_deref())}));
         }
     }
     drop(sending);
