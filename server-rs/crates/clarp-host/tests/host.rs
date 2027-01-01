@@ -181,6 +181,8 @@ mod harness;
 mod harness_providers;
 #[path = "host/heartbeat_quiet_hours.rs"]
 mod heartbeat_quiet_hours;
+#[path = "host/plugins.rs"]
+mod plugins;
 #[path = "host/helper_conversation.rs"]
 mod helper_conversation;
 #[path = "host/helper_moved.rs"]
