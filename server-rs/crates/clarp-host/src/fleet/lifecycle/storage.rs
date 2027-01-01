@@ -81,6 +81,9 @@ impl Fleet {
         }) {
             let before = &self.members[at].record;
             let mut record = before.clone();
+            if record.backend != backend {
+                record.backend_set_at_ms = Some(self.now_ms());
+            }
             record.backend = backend;
             record.model = model;
             record.effort = effort;

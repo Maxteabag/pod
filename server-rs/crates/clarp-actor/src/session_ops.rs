@@ -59,6 +59,11 @@ impl Actor {
             .map(|(from, to)| (from.to_string(), to.to_string()))
     }
 
+    /// When the log last changed the agent's tool.
+    pub fn changed_tool_at_ms(&self) -> Option<i64> {
+        self.recorder.agent().changed_at_ms()
+    }
+
     pub fn changed_tool_selection(&self) -> Option<&clarp_kernel::agent::ToolSelection> {
         self.recorder.agent().changed_selection()
     }

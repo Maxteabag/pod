@@ -184,8 +184,9 @@ async fn carry_at_boundary(
         }
         Err(unavailable) => return Err(("reading", unavailable.0)),
     };
-    // The log has the change: the fleet's record follows it. Should that fail, the agent runs
-    // on the new tool all the same, and its record is put right when the Host next opens it.
+    // The log has the change: the fleet's record follows it. Should that fail, or the Host stop
+    // here, the agent runs on the new tool all the same, and the record takes the log's tool,
+    // model and effort when the agent is next opened (`Amend::ToolFollows`).
     let amend = if goal.preserve_selection {
         Amend::RetiredAgy
     } else {

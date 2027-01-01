@@ -20,9 +20,9 @@
 //!
 //! Nothing changes while a turn runs or messages wait. A session that was written and then
 //! not used is taken back. The log's write is the change: a Host that stops before its fleet
-//! record follows still runs the agent on the new tool when it opens it again
-//! (`agent::Worker::open`). What the Host knows of changes is kept in memory: a Host started
-//! again has forgotten the finished ones.
+//! record follows still runs the agent on the new tool when it opens it again, and the record
+//! follows then (`agent::Worker::open`). What the Host knows of changes is kept in memory: a
+//! Host started again has forgotten the finished ones.
 
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;

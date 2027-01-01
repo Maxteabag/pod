@@ -30,6 +30,10 @@ pub struct AgentRecord {
     /// The agent's name as a person reads it.
     pub persona: String,
     pub backend: String,
+    /// When `backend` was last set here. A move to another tool is in the agent's log before it
+    /// is here: this tells which of the two is newer ([`Self::behind`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_set_at_ms: Option<i64>,
     pub cwd: String,
     #[serde(default)]
     pub model: String,
@@ -284,6 +288,14 @@ impl AgentRecord {
         self.role = role;
     }
 
+    /// Whether the agent's log moved it on from the tool named here after that was set: the
+    /// Host stopped between the two writes. A tool set here since the move stands.
+    pub fn behind(&self, from: &str, to: &str, moved_at_ms: i64) -> bool {
+        self.backend == from
+            && from != to
+            && self.backend_set_at_ms.is_none_or(|at| at < moved_at_ms)
+    }
+
     /// Active snooze deadline if it has not yet passed at `now_ms`.
     pub fn active_snoozed_until(&self, now_ms: i64) -> Option<i64> {
         self.snoozed_until.filter(|until| *until > now_ms)
@@ -460,6 +472,15 @@ pub enum Amend {
         backend: String,
         model: String,
         effort: String,
+    },
+    /// What the agent's log says of a move that this record missed ([`AgentRecord::behind`]), as
+    /// the agent's thread found it when it opened the log.
+    ToolFollows {
+        from: String,
+        backend: String,
+        model: String,
+        effort: String,
+        moved_at_ms: i64,
     },
     /// The journal has changed the Antigravity transport. Preserve the
     /// model and effort the owner last chose while that transfer was waiting.
