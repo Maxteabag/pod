@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use clarp_actor::conversation::Versioned;
 use clarp_actor::{LiveTool, Status};
 use clarp_kernel::control;
-use clarp_kernel::conversation::{Entry, TurnEnd};
+use clarp_kernel::conversation::{Entry, Message, TurnEnd};
 use clarp_kernel::tools;
 use clarp_kernel::turn::{Activity, Outcome};
 use clarp_protocol::events::AgentStateKind;
@@ -449,11 +449,15 @@ pub(super) fn preview_part(version: &Versioned) -> Option<(Part, bool)> {
         ),
         Entry::TurnEnd(_) | Entry::Commentary(_) | Entry::Edit(_) => (false, ""),
     };
-    let written = list_line::read(&markup::clean_for_display(
-        &markup::written_part(text),
-        false,
-    ));
-    let part = written.or_else(|| list_line::read(&markup::clean_for_display(text, false)))?;
+    let read = |text: &str| list_line::read(&markup::clean_for_display(text, false));
+    let part = read(&markup::written_part(text)).or_else(|| read(text))?;
+    // The agent was told of a card by the ids. Whoever answered it knows it by its title.
+    let part = match &version.entry {
+        Entry::Message(Message {
+            card: Some(card), ..
+        }) => part.about(&card.title.en),
+        _ => part,
+    };
     let theirs = theirs && !matches!(part, Part::Decision { .. });
     Some((part, theirs))
 }

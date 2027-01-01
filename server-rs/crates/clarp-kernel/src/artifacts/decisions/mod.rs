@@ -15,7 +15,7 @@ pub use book::{
     Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes,
     snoozed, withdrawn,
 };
-pub use said::{CardSaid, ForAgent};
+pub use said::{CardSaid, ForAgent, WasAsked};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -27,6 +27,7 @@ use super::{
     refuse, valid_id,
 };
 use crate::python;
+use crate::turn_error::Said;
 
 /// The request on an artifact of kind `decision` or `question`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +87,10 @@ pub struct Decision {
     /// What the agent is told that the card said, where that is something else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_agent: Option<ForAgent>,
+    /// The question as a notification carries it, where the card says more of people than may go
+    /// through the service of a phone's maker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_phone: Option<Said>,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -153,6 +158,8 @@ pub struct Ask {
     pub said: Option<CardSaid>,
     /// Set by the Host alone, for the same card.
     pub for_agent: Option<ForAgent>,
+    /// The same ([`Decision::for_phone`]).
+    pub for_phone: Option<Said>,
 }
 
 impl Default for Ask {
@@ -180,6 +187,7 @@ impl Default for Ask {
             by_host: false,
             said: None,
             for_agent: None,
+            for_phone: None,
         }
     }
 }
@@ -398,6 +406,7 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         by_host: ask.by_host,
         said: ask.said.as_ref().map(CardSaid::checked).transpose()?,
         for_agent: ask.for_agent.clone(),
+        for_phone: ask.for_phone.clone(),
     };
     Ok((decision, payload))
 }
@@ -447,6 +456,19 @@ impl Decision {
             None if self.by_host => (&self.question, ""),
             None => (&self.question, &self.context),
         }
+    }
+
+    /// What was asked in the Host's own words, for the message that tells the agent of the answer
+    /// by the ids: whoever answered reads there what they were asked.
+    pub fn was_asked(&self) -> Option<Box<WasAsked>> {
+        let said = self.said.as_ref()?;
+        let question = self.for_phone.as_ref().unwrap_or(&said.question);
+        Some(Box::new(WasAsked {
+            key: said.key.clone(),
+            params: said.params.clone(),
+            title: said.title.clone(),
+            question: question.clone(),
+        }))
     }
 
     /// The request as agents read it, where its user reads it in the Host's own words: those name

@@ -191,6 +191,7 @@ fn people(known: &[(&str, &str, Option<&str>)]) -> People {
         let person = Person {
             name: Some((*name).to_owned()),
             address: address.map(str::to_owned),
+            namesake: false,
         };
         ((*id).to_owned(), person)
     });
@@ -285,6 +286,36 @@ fn what_people_are_called_cannot_pass_for_what_the_card_says() {
     let begins = |line: &&str| line.starts_with("Now it is for:");
     assert_eq!(beside.lines().filter(begins).count(), 1, "{beside}");
     assert_eq!(question.lines().count(), 1);
+}
+
+/// A notification goes through the service of a phone's maker. It names people, and tells how nobody
+/// is reached: not by an address that stands as a name, nor by an id. Nobody is named by a name that
+/// another has too.
+#[test]
+fn a_notification_names_whoever_has_a_name_of_their_own() {
+    let mut people = people(&[
+        ("usr-bob", "Bob", Some("bob@example.test")),
+        ("usr-carol", "Carol", Some("carol@example.test")),
+        ("usr-dave", " carol ", Some("dave@example.test")),
+        ("usr-erin", "erin@example.test", Some("erin@example.test")),
+        ("usr-frank", "Frank", Some("frank@example.test")),
+    ]);
+    people.get_mut("usr-frank").unwrap().namesake = true;
+    let may = ["bob", "carol", "erin", "frank", "grace"].map(|who| format!("usr-{who}"));
+    let may: Vec<(&str, &str)> = may.iter().map(|who| (who.as_str(), "view")).collect();
+    let next = sharing("private", &may);
+    let next = Readers {
+        sharing: &next,
+        people: &people,
+    };
+    let asked = changes_readers_by_phone("Otto", "Plan", Some("Acme"), &next);
+    assert_eq!(
+        asked.en,
+        "Otto asks that “Plan” in Acme is for: “Bob” (can read it), a colleague (can read it), a \
+         colleague (can read it), a colleague (can read it), a colleague (can read it)."
+    );
+    let bob = "Otto ber om at «Plan» i Acme skal være for: «Bob» (kan lese), en kollega";
+    assert!(asked.nb.starts_with(bob), "{}", asked.nb);
 }
 
 #[test]

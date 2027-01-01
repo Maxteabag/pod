@@ -307,7 +307,7 @@ async fn the_owners_yes_gives_the_agent_what_the_card_says_and_no_more() {
     // A push goes through others' hands: it says that something is asked, and not what.
     let directory = scene.host.app.fleet.directory();
     let now = scene.host.app.clock.now_ms();
-    let (told, _) = crate::library::decision_notice(&directory, &cards[0], now).unwrap();
+    let (told, _) = crate::library::decision_notice(&directory, &cards[0], None, now).unwrap();
     let told = told.to_string();
     assert!(told.contains(HERS) && !told.contains("make release") && !told.contains("Bob"));
 

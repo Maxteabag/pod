@@ -434,6 +434,7 @@ pub(in crate::edge) async fn send_as_with(
         intention: None,
         lockdown_gate,
         afresh_above: None,
+        card: None,
     };
     let plain = binding.is_none()
         && !in_a_call
