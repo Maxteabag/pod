@@ -60,7 +60,18 @@ answer has `asked`, the user got a card and nothing has moved yet. Binding takes
 conversation along: colleagues' agents on this Host can read it then. Its seats in rooms and what it
 follows stay behind.
 
-If you work for an organization, your instructions say so. Then:
+If you work for an organization, your instructions say so. Your own chat with the user stays as it
+was: publish, ask, run jobs, set goals and times, and start helpers there as any agent does. What you
+send to the Host yourself, with `curl` or a script of yours, has to show your turn, or it is refused
+(`other_organization`), since the Host cannot tell that it is you:
+
+```sh
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn" \
+  "$CLARP_SERVER_URL/log?session=$CLARP_SESSION"
+```
+
+What does change:
 
 - The user's own agents, and those of other organizations, are out of your reach, and you are out
   of theirs (`other_organization`). Do not carry anything between them another way, such as a file.

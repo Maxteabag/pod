@@ -167,8 +167,9 @@ effect until the server restarts.
 
 On Rust Hosts advertising `agent_token_api` (contract 216), use the local
 `CLARP_TOOL_TOKEN` as the bearer for `/cartesia-voices`, `/agents/<session>`,
-`/agent-voice` and `/personas/update`. Send the current turn's
-`CLARP_PROVIDER_TURN` in `X-Pod-Turn` for attribution. These requests retain
+`/agent-voice` and `/personas/update`. Send the proof of your current turn in
+`X-Clarp-Turn` for attribution: it is in `CLARP_PROVIDER_TURN`, or in the file
+that `CLARP_PROVIDER_TURN_FILE` names. These requests retain
 the agent's identity and the endpoint's usual privacy and ownership checks.
 Voice and persona writes with the tools token require that signed turn. The
 voice of a bound agent can be edited only by a caller allowed to read that

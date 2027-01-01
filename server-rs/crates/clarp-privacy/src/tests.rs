@@ -5,9 +5,9 @@ use serde_json::json;
 use crate::routes::writes_rows;
 use crate::{
     About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, OrgMove, Reader, Withheld,
-    apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_be_let_in,
-    may_prompt, may_read, must_ask, org_card, org_move, path_segments, percent_decode_segment,
-    read_with, reader_card, reads_about, withheld_message,
+    across_words, apply_reader_list, binding_card, class_of, effective_class, evaluate_named,
+    may_be_let_in, may_prompt, may_read, must_ask, org_card, org_move, other_org_words,
+    path_segments, percent_decode_segment, read_with, reader_card, reads_about, withheld_message,
 };
 
 fn bound_agent<'a>(
@@ -537,4 +537,23 @@ fn a_message_over_the_line_is_not_given_with_its_words() {
         withheld_message(&alpha, &org_agent("alpha-too", "org-alpha", &[])),
         None
     );
+}
+
+/// A request that shows no turn may well be the agent's own, and hears how to show that it is. Of
+/// everybody else it is known that they are somebody else.
+#[test]
+fn who_shows_no_turn_is_told_how_to_show_one() {
+    let words = across_words(&Reader::Unknown, "Otto");
+    for named in [
+        "Otto works for an organization",
+        "X-Clarp-Turn",
+        "CLARP_PROVIDER_TURN,",
+        "CLARP_PROVIDER_TURN_FILE",
+    ] {
+        assert!(words.contains(named), "{named}: {words}");
+    }
+    let beta = Reader::from_agent(&org_agent("beta", "org-beta", &[]));
+    for other in [Reader::Owner, Reader::Elsewhere, beta] {
+        assert_eq!(across_words(&other, "Otto"), other_org_words("Otto"));
+    }
 }

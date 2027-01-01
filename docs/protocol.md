@@ -5478,7 +5478,11 @@ The Host knows an agent by the turn its tools present; a terminal opened on an o
 presents its last one. A turn that proves nothing, because it has not begun or ended over seven days
 ago, is refused where it is an organization's agent's (`403 verified turn identity required`). A
 request with the tools' token and no turn is nobody's: it reads the owner's ordinary agents, as
-before, and nothing of an organization.
+before, and nothing of an organization. Where it names an organization's agent it is refused, also
+where it is that agent's own (`403 other_organization`), and the `message` says how a turn is shown:
+in the header `X-Clarp-Turn`, with what the turn was given in `CLARP_PROVIDER_TURN`, or in the file
+that `CLARP_PROVIDER_TURN_FILE` names. `X-Pod-Turn` is another name of the same header. In its own
+chat with the owner an organization's agent does all that an agent of the owner's does there.
 
 An agent of the owner's may join and leave organizations, invite, and bring things into one. Where
 `personal_agent_read` holds there, it also reads what is published for everybody or for a group: the list of
