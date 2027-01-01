@@ -116,6 +116,7 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
         deferred_goal: false,
         rejected_turn: None,
         fence_pause: None,
+        activating_goal: false,
         uncertain_goal: false,
         stale_login: false,
         mismatch: false,
@@ -193,6 +194,7 @@ struct Lane {
     deferred_goal: bool,
     rejected_turn: Option<String>,
     fence_pause: Option<u64>,
+    activating_goal: bool,
     uncertain_goal: bool,
     stale_login: bool,
     /// Codex named another provider than the lane's: it was ended, and the lane leaves.
@@ -564,10 +566,16 @@ impl Lane {
         self.fence_pause = None;
         self.fenced = !activating;
         self.use_login()?;
-        self.load()?;
-        let (method, params) = action.request(&self.thread, objective);
-        self.uncertain_goal = true;
-        let result = self.rpc(method, params)?;
+        // On a fresh lane thread/resume can replay the old paused state
+        // before goal/set answers. The reservation belongs to this activation.
+        self.activating_goal = activating;
+        let result = self.load().and_then(|()| {
+            let (method, params) = action.request(&self.thread, objective);
+            self.uncertain_goal = true;
+            self.rpc(method, params)
+        });
+        self.activating_goal = false;
+        let result = result?;
         self.uncertain_goal = false;
         if action == GoalAction::Clear {
             self.apply_goal(&Value::Null);
@@ -673,6 +681,9 @@ impl Lane {
     }
 
     fn apply_goal(&mut self, goal: &Value) {
+        if self.activating_goal && self.slot.is_goal_reserved() && goal["status"] == "paused" {
+            return;
+        }
         if goal.is_object() {
             let older = self.goal.as_ref().is_some_and(|current| {
                 let current = goal_time(&current["updatedAt"]);
