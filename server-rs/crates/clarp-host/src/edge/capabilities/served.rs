@@ -5,9 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("host_delayed_prompts", 377),
+    ("janitor_job_readiness", 376),
     ("hotseat_switching", 375),
-    ("host_delayed_prompts", 374),
-    ("janitor_job_readiness", 373),
     ("janitor_provider_catalog", 372),
     ("pulse_lab_installed_tiers", 372),
     // Agent model selection and effort in proactive settings and audit entries.

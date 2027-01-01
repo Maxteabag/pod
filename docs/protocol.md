@@ -6463,9 +6463,16 @@ It returns the saved choice. It does not select a different login. Once enabled,
 the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
 resume. Earlier apps may need an app update to offer the button.
 
+## Janitor readiness on the settings page
+
+With `janitor_job_readiness` (Host contract 376), `GET /janitors/defaults`
+includes `readiness`. For each of `fast`, `deep`, `fast_reader`, `deep_reader`
+and `proactive`, show the selected runtime or the reason it is unavailable
+separately from the saved choice. Reading readiness does not edit the defaults.
+
 ## One-off messages on Scheduled tasks
 
-Check for `host_delayed_prompts`. Fetch `GET /agent-schedules/one-offs?session=...`
+Check for `host_delayed_prompts` (Host contract 377). Fetch `GET /agent-schedules/one-offs?session=...`
 when the profile opens and on `schedules-changed` for that session. Refresh on
 return to the app and after a due time, since earlier Linux timers still fire
 outside the Host. The response has a `prompts` array and an optional `warning`
