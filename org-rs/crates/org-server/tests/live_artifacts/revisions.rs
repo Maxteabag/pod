@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 
 /// A change sent with this `If-Match`, or without one where it is empty.
 fn put(who: &Person, artifact: &Value, if_match: &str, body: Value) -> Request<Body> {
@@ -262,6 +263,39 @@ async fn of_those_who_saw_the_same_revision_one_wins() {
     assert_eq!(left["content"], format!("by {}", winners[0]));
     assert_eq!(left["revision"], 2);
     assert_eq!(servers[0].count("artifact_revisions"), 2);
+}
+
+/// To put two long texts together takes a while. Nobody else has to wait for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_go_on_while_two_long_texts_are_put_together() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let text = |first: &str, last: &str| format!("{first}\n{}{last}\n", "x\n".repeat(500_000));
+    let base = org
+        .publish(&alice, json!({"content":text("first", "last")}))
+        .await;
+    let theirs = json!({"content":text("first", "their last")});
+    org.change(&alice, &base, theirs).await;
+
+    let mine = json!({"content":text("my first", "last"),"expected_revision":1,
+        "on_conflict":"merge"});
+    let (at, path) = (org.clone(), path_of(&base));
+    let writes = tokio::spawn(async move {
+        let began = Instant::now();
+        let made = at.call("PUT", &path, &alice, mine, 200).await;
+        (made, began.elapsed())
+    });
+    let mut longest = Duration::ZERO;
+    while !writes.is_finished() {
+        let began = Instant::now();
+        org.get("/v1/me", &bob).await;
+        longest = longest.max(began.elapsed());
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let (made, took) = writes.await.unwrap();
+    assert_eq!(made["merged_from"], json!([1, 2]));
+    assert_eq!(made["content"], text("my first", "their last"));
+    assert!(longest * 2 < took, "{longest:?} of {took:?}");
 }
 
 #[tokio::test]

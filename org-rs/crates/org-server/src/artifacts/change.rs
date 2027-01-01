@@ -12,13 +12,14 @@ use org_core::artifacts;
 use org_core::auth::Session;
 use org_core::events::ARTIFACT_UPDATED;
 use org_core::{now_ms, ApiError, AppState, Principal};
-use org_merge::Version;
+use org_merge::{Merged, Version};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
+use tokio::task::spawn_blocking;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(super) struct UpdateRequest {
     title: Option<String>,
     summary: Option<String>,
@@ -311,6 +312,37 @@ fn store(
     Ok(next)
 }
 
+/// Two versions that were made from the same one.
+struct Both {
+    base: Version,
+    mine: Version,
+    theirs: Version,
+    /// The revision that `theirs` is.
+    revision: u64,
+}
+
+/// What came of the two, or what stood in the way of it, and which revision the second one was.
+type Together = (u64, Result<Merged, Vec<&'static str>>);
+
+impl Both {
+    fn put_together(self) -> Together {
+        let made = match org_merge::versions(&self.base, &self.mine, &self.theirs) {
+            Ok(made) if !fields::fits(&made.version.payload) => Err(vec!["payload"]),
+            // Nobody could send all of it again to change something in it.
+            Ok(made) if made.version.content.len() > MAX_REQUEST_BYTES => Err(vec!["content"]),
+            made => made,
+        };
+        (self.revision, made)
+    }
+}
+
+/// How far a change has come.
+enum Step {
+    Over(Result<Stored, Stale>),
+    /// Nothing is stored before these are put together.
+    Apart(Box<Both>),
+}
+
 /// Tells those who listen, once it is final.
 fn publish(state: &AppState, stored: Result<Stored, Stale>) -> Response {
     match stored {
@@ -330,87 +362,115 @@ pub(super) async fn update(
     session: Session,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Body(mut req): Body<UpdateRequest>,
+    Body(req): Body<UpdateRequest>,
 ) -> Result<Response, ApiError> {
-    let org_id = &state.org_id;
-    let stored = session.write(&state.db, |conn, who| {
-        let now = to_change(conn, &who, &id)?;
-        let room = now.room(conn)?;
-        if req.scope.as_ref().is_some_and(|scope| *scope != now.scope) {
-            if room.is_some() {
-                return Err(artifacts::dm_scope_fixed());
+    let mut together = None;
+    loop {
+        let (req, done) = (req.clone(), together.take());
+        let step = session.write(&state.db, |conn, who| {
+            step(conn, &who, &state.org_id, &id, &headers, req, done)
+        })?;
+        match step {
+            Step::Over(stored) => return Ok(publish(&state, stored)),
+            // Long texts take a while. Nobody else waits for that, and if somebody was first again
+            // in the meantime, it is done once more with what they wrote.
+            Step::Apart(both) => {
+                let made = spawn_blocking(move || both.put_together()).await;
+                together = Some(made.map_err(|err| ApiError::internal(err.to_string()))?);
             }
-            return Err(ApiError::bad_request(
-                "scope_fixed",
-                "who an artifact is for is changed with PUT /v1/artifacts/{id}/sharing",
-            ));
         }
-        if req.changes_nothing() {
-            return Err(ApiError::bad_request(
-                "empty_update",
-                "name at least one of title, summary, content, content_type, media_id, payload, \
-                 artifact_kind and version_label",
-            ));
-        }
-        let merges = match req.on_conflict.as_deref() {
-            None => false,
-            Some("merge") => true,
-            Some(_) => {
-                return Err(ApiError::bad_request(
-                    "invalid_on_conflict",
-                    "on_conflict is merge, or left out",
-                ))
-            }
-        };
-        let seen = seen_revision(&headers, req.expected_revision)?;
-        if seen != now.revision && !merges {
-            return Ok(Err(Stale::at(&now, Vec::new())));
-        }
-        let agent = fields::agent(&who, req.updated_by_agent.take(), None)?;
-        let change = req.checked(conn, &who, room)?;
+    }
+}
 
-        // What the answer says of how the two came together.
-        let mut merged = None;
-        let version = if seen == now.revision {
-            change.applied_to(&now.version)?
-        } else {
-            let Some(base) = now.at(conn, seen)? else {
-                return Ok(Err(Stale::at(&now, Vec::new())));
-            };
-            let mine = change.applied_to(&base.version)?;
-            let made = match org_merge::versions(&base.version, &mine, &now.version) {
-                Ok(made) if !fields::fits(&made.version.payload) => Err(vec!["payload"]),
-                // Nobody could send all of it again to change something in it.
-                Ok(made) if made.version.content.len() > MAX_REQUEST_BYTES => Err(vec!["content"]),
-                made => made,
-            };
-            match made {
-                Ok(made) => {
-                    merged = Some(match made.replaced {
-                        true => ("replaced_revision", json!(now.revision)),
-                        false => ("merged_from", json!([seen, now.revision])),
-                    });
-                    made.version
-                }
-                Err(conflicts) => return Ok(Err(Stale::at(&now, conflicts))),
+/// Stores the change, or says what has to be put together first. `together` is what came of that
+/// the last time.
+fn step(
+    conn: &Connection,
+    who: &Principal,
+    org_id: &str,
+    id: &str,
+    headers: &HeaderMap,
+    mut req: UpdateRequest,
+    together: Option<Together>,
+) -> Result<Step, ApiError> {
+    let now = to_change(conn, who, id)?;
+    let room = now.room(conn)?;
+    if req.scope.as_ref().is_some_and(|scope| *scope != now.scope) {
+        if room.is_some() {
+            return Err(artifacts::dm_scope_fixed());
+        }
+        return Err(ApiError::bad_request(
+            "scope_fixed",
+            "who an artifact is for is changed with PUT /v1/artifacts/{id}/sharing",
+        ));
+    }
+    if req.changes_nothing() {
+        return Err(ApiError::bad_request(
+            "empty_update",
+            "name at least one of title, summary, content, content_type, media_id, payload, \
+             artifact_kind and version_label",
+        ));
+    }
+    let merges = match req.on_conflict.as_deref() {
+        None => false,
+        Some("merge") => true,
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_on_conflict",
+                "on_conflict is merge, or left out",
+            ))
+        }
+    };
+    let seen = seen_revision(headers, req.expected_revision)?;
+    if seen != now.revision && !merges {
+        return Ok(Step::Over(Err(Stale::at(&now, Vec::new()))));
+    }
+    let agent = fields::agent(who, req.updated_by_agent.take(), None)?;
+    let change = req.checked(conn, who, room)?;
+
+    // What the answer says of how the two came together.
+    let mut merged = None;
+    let version = if seen == now.revision {
+        change.applied_to(&now.version)?
+    } else {
+        match together.filter(|(revision, _)| *revision == now.revision) {
+            Some((_, Ok(made))) => {
+                merged = Some(match made.replaced {
+                    true => ("replaced_revision", json!(now.revision)),
+                    false => ("merged_from", json!([seen, now.revision])),
+                });
+                made.version
             }
-        };
-        let mut room = None;
-        // Whoever says again what somebody else has said already makes no version of their own.
-        if merged.is_none() || version != now.version {
-            let mut shown = change.names();
-            let next = store(conn, &who, org_id, now, version, agent, None)?;
-            shown.retain(|file| files::named(&next.version).contains(file));
-            files::show(conn, &next, &who, shown)?;
-            room = next.source_room_id;
+            Some((_, Err(conflicts))) => {
+                return Ok(Step::Over(Err(Stale::at(&now, conflicts))));
+            }
+            None => {
+                let Some(base) = now.at(conn, seen)? else {
+                    return Ok(Step::Over(Err(Stale::at(&now, Vec::new()))));
+                };
+                return Ok(Step::Apart(Box::new(Both {
+                    mine: change.applied_to(&base.version)?,
+                    base: base.version,
+                    theirs: now.version,
+                    revision: now.revision,
+                })));
+            }
         }
-        let (etag, mut whole) = told(conn, &who, org_id, &id)?;
-        if let Some((name, value)) = merged {
-            whole[name] = value;
-        }
-        Ok(Ok((etag, whole, room)))
-    })?;
-    Ok(publish(&state, stored))
+    };
+    let mut room = None;
+    // Whoever says again what somebody else has said already makes no version of their own.
+    if merged.is_none() || version != now.version {
+        let mut shown = change.names();
+        let next = store(conn, who, org_id, now, version, agent, None)?;
+        shown.retain(|file| files::named(&next.version).contains(file));
+        files::show(conn, &next, who, shown)?;
+        room = next.source_room_id;
+    }
+    let (etag, mut whole) = told(conn, who, org_id, id)?;
+    if let Some((name, value)) = merged {
+        whole[name] = value;
+    }
+    Ok(Step::Over(Ok((etag, whole, room))))
 }
 
 #[derive(Debug, Deserialize)]
