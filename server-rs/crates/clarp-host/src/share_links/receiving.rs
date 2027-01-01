@@ -11,7 +11,8 @@ use clarp_kernel::media::{self, Asset, MAX_BYTES};
 use clarp_org::Said;
 use clarp_org::said::Named;
 use clarp_ports::blobs::Blobs;
-use clarp_share::{Link, Manifest, Opened, SEALED_MOST, Token, Unopened};
+use clarp_ports::kv::StoreError;
+use clarp_share::{Link, Manifest, Opened, Token, Unopened};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -25,8 +26,6 @@ use crate::library::sides;
 pub(super) const DAMAGED: &str = "damaged";
 /// A newer Pod made it.
 pub(super) const NEWER: &str = "newer";
-/// It is longer than a link can hold.
-pub(super) const TOO_LARGE: &str = "too_large";
 /// This much is left free for everything else on this computer.
 const SPARE: u64 = 256 * 1024 * 1024;
 /// No longer than this is what a sender calls it, and what they say of it in short.
@@ -58,6 +57,8 @@ pub(super) struct Receiver<'a> {
     pub place: &'a Place,
     pub relay: &'a Relay,
     pub blobs: &'a Arc<dyn Blobs>,
+    /// How much more fits on the disk. It is asked again before each piece that is written.
+    pub free: &'a dyn Fn() -> io::Result<u64>,
 }
 
 /// Why what came is not filed.
@@ -83,10 +84,9 @@ impl From<io::Error> for Unfit {
     }
 }
 
-/// Whether there is room for what is still to come, and for all of it again in the library.
-pub(super) fn fits(bytes: u64, here: u64, free: u64) -> bool {
-    let needed = bytes.saturating_sub(here).saturating_add(bytes);
-    needed.saturating_add(SPARE) <= free
+/// What is still to be written: what has not come yet, and all of it again in the library.
+fn to_write(bytes: u64, here: u64) -> u64 {
+    bytes.saturating_sub(here).saturating_add(bytes)
 }
 
 /// What a sender wrote, no longer than a screen has use for.
@@ -109,6 +109,28 @@ impl Receiver<'_> {
         Ok(Next::Over)
     }
 
+    fn room(&self, needed: u64) -> bool {
+        // A disk that does not say how full it is says so when it is written to.
+        !(self.free)().is_ok_and(|free| needed.saturating_add(SPARE) > free)
+    }
+
+    /// Waits until there is room, and gives back what was taken of it. It begins anew then.
+    fn full(&self, row: &mut Received) -> io::Result<Next> {
+        gone(self.place.part(&row.receipt_id));
+        row.here = 0;
+        DISK_FULL.clone_into(&mut row.why);
+        self.place.keep_going(row)?;
+        Ok(Next::Later)
+    }
+
+    /// The disk did not take it, or did not give it back.
+    fn not_kept(&self, row: &mut Received, why: &io::Error) -> io::Result<Next> {
+        match disk(why) {
+            DISK_FULL => self.full(row),
+            why => self.later(row, why),
+        }
+    }
+
     /// Waits for something that may pass, and says what.
     fn later(&self, row: &mut Received, why: &str) -> io::Result<Next> {
         if row.why != why {
@@ -124,6 +146,7 @@ impl Receiver<'_> {
             No::Refused(code) if over(code) || code == "taken" || code == "received" => {
                 self.failed(row, code)
             }
+            No::Refused(code) if code == DISK_FULL => self.full(row),
             No::Refused(code) => self.later(row, code),
         }
     }
@@ -159,17 +182,10 @@ impl Receiver<'_> {
             Err(no) => return self.no(row, &no),
         };
         row.bytes = taken.bytes;
-        if taken.bytes > SEALED_MOST {
-            return self.failed(row, TOO_LARGE);
-        }
         let here = self.place.part(&row.receipt_id)?.metadata();
         let here = here.map_or(0, |part| part.len());
-        if self
-            .place
-            .free()
-            .is_ok_and(|free| !fits(taken.bytes, here, free))
-        {
-            return self.later(row, DISK_FULL);
+        if !self.room(to_write(taken.bytes, here)) {
+            return self.full(row);
         }
         row.state = ReceivedState::Downloading;
         row.why.clear();
@@ -178,13 +194,13 @@ impl Receiver<'_> {
         match self.download(row, &taker, &taken, tell) {
             Ok(()) => {}
             Err(Ok(no)) => return self.no(row, &no),
-            Err(Err(why)) => return self.later(row, disk(&why)),
+            Err(Err(why)) => return self.not_kept(row, &why),
         }
         match self.opened(row, &link, now) {
             Ok(arrival) => Ok(Next::File(Box::new(arrival))),
             Err(Unfit::Damaged) => self.failed(row, DAMAGED),
             Err(Unfit::Newer) => self.failed(row, NEWER),
-            Err(Unfit::Io(why)) => self.later(row, disk(&why)),
+            Err(Unfit::Io(why)) => self.not_kept(row, &why),
         }
     }
 
@@ -209,6 +225,9 @@ impl Receiver<'_> {
         }
         row.here = here;
         while row.here < taken.bytes {
+            if !self.room(to_write(taken.bytes, row.here)) {
+                return Err(Err(io::ErrorKind::StorageFull.into()));
+            }
             let came = self
                 .relay
                 .content(&row.id, taker, row.here, taken, &mut part)
@@ -240,16 +259,14 @@ impl Receiver<'_> {
         if manifest.files.iter().any(|f| f.bytes > MAX_BYTES as u64) {
             return Err(Unfit::Damaged);
         }
-        while all.next_file(&mut io::sink())?.is_some() {}
-        let mut files = open()?;
         let mut assets = Vec::new();
         for (at, told) in manifest.files.iter().enumerate() {
             let mut bytes = Vec::new();
-            files.next_file(&mut bytes)?;
+            all.next_file(&mut bytes)?;
             let Ok(read) = media::read(&bytes, &told.name, &told.content_type) else {
                 return Err(Unfit::Newer);
             };
-            let asset = Asset {
+            assets.push(Asset {
                 asset_id: asset_id(row, at),
                 session: String::new(),
                 source_name: read.name,
@@ -263,23 +280,56 @@ impl Receiver<'_> {
                 created_by: String::new(),
                 created_at: now,
                 named_only: false,
-            };
-            self.blobs
-                .put(&asset.blob(), &bytes)
-                .map_err(|why| Unfit::Io(io::Error::other(why.to_string())))?;
-            assets.push(asset);
+            });
         }
         row.title.clone_from(&manifest.title);
         row.kind.clone_from(&manifest.kind);
         row.from_name.clone_from(&manifest.from_name);
         row.sent_at = manifest.sent_at;
         let (new, page) = made_here(row, manifest, &assets, now);
-        if let Some((page, text)) = page {
-            self.blobs
-                .put(&page.blob(), text.as_bytes())
-                .map_err(|why| Unfit::Io(io::Error::other(why.to_string())))?;
+        // One after another: what one receipt takes back is never what another just relied on.
+        let _one = self.place.storing();
+        let mut begun = Vec::new();
+        let stored = open().and_then(|mut files| {
+            for asset in &assets {
+                let mut bytes = Vec::new();
+                files.next_file(&mut bytes)?;
+                self.store(&mut begun, asset.blob(), &bytes)?;
+            }
+            match &page {
+                Some((page, text)) => self.store(&mut begun, page.blob(), text.as_bytes()),
+                None => Ok(()),
+            }
+        });
+        if let Err(why) = stored {
+            for name in begun {
+                if let Err(why) = self.blobs.remove(&name) {
+                    eprintln!("share links: {name} was not removed: {why}");
+                }
+            }
+            return Err(why);
         }
         Ok(Arrival { new, assets })
+    }
+
+    /// Keeps these bytes under this name, and writes down in `begun` what was not there before.
+    fn store(&self, begun: &mut Vec<String>, name: String, bytes: &[u8]) -> Result<(), Unfit> {
+        // The store says in words alone why it did not take it.
+        let other = |why: StoreError| match self.room(0) {
+            true => io::Error::other(why.to_string()),
+            false => io::ErrorKind::StorageFull.into(),
+        };
+        if self.blobs.len(&name).map_err(other)?.is_some() {
+            // One that was damaged is mended by it.
+            self.blobs.put(&name, bytes).map_err(other)?;
+            return Ok(());
+        }
+        if !self.room(bytes.len() as u64) {
+            return Err(Unfit::Io(io::ErrorKind::StorageFull.into()));
+        }
+        self.blobs.put(&name, bytes).map_err(other)?;
+        begun.push(name);
+        Ok(())
     }
 
     /// What was brought is in the library.

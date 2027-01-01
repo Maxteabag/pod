@@ -7,8 +7,6 @@ use serde_json::{Map, Value};
 
 /// The form this Host writes, and the newest it reads.
 pub const VERSION: u32 = 1;
-/// The longest a sealed artifact is: the server keeps no more than this of everybody's together.
-pub const SEALED_MOST: u64 = 100_000_000_000;
 /// The longest manifest that is read into memory. Files are not part of it. No Host takes an
 /// artifact whose text is half as long.
 pub const MANIFEST_MOST: u64 = 32 * 1024 * 1024;

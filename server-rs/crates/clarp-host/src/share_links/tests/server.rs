@@ -125,11 +125,6 @@ impl Server {
         content[middle] ^= 1;
     }
 
-    /// Has it say that something else is kept there than is.
-    pub(super) fn says_it_has(&self, id: &str, bytes: usize) {
-        self.shelf().links.get_mut(id).unwrap().bytes = bytes;
-    }
-
     pub(super) fn taken(&self, id: &str) -> usize {
         self.shelf().links[id].takers.len()
     }

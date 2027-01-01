@@ -228,6 +228,7 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             place,
             relay: &relay,
             blobs: &at.blobs,
+            free: &|| place.free(),
         };
         let before = (row.state, row.why.clone());
         let next = receiver.go_on(&mut row, at.clock.now_ms(), &|row| {
@@ -253,6 +254,7 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             place: &place,
             relay: &relay,
             blobs: &at.blobs,
+            free: &|| place.free(),
         };
         let goes_on = match filed {
             Ok(()) => receiver.filed(&mut row).is_ok(),
@@ -487,12 +489,18 @@ fn state_word(place: &Place, row: &Sent, now: i64) -> &'static str {
 
 /// A link as its sender is shown it. `url` is left out for whoever did not make it themselves.
 fn link_row(place: &Place, row: &Sent, now: i64, with_url: bool) -> Value {
+    let state = state_word(place, row, now);
+    // It is not over until the server was told, and it is tried until then.
+    let reason = match state {
+        "ending" => "unreachable",
+        _ => row.why.as_str(),
+    };
     json!({
         "link_id": row.id,
         "artifact_id": row.artifact_id,
         "url": with_url.then_some(&row.url),
-        "state": state_word(place, row, now),
-        "reason": row.why,
+        "state": state,
+        "reason": reason,
         "created_at": row.created_at,
         "expires_at": row.expires_at,
         "one_person": row.one_person,

@@ -13,7 +13,7 @@ use sha2::{Digest as _, Sha256};
 
 use self::server::Server;
 use super::kept::{Place, Received, ReceivedState, Sent, SentState};
-use super::receiving::{Next, Receiver, fits};
+use super::receiving::{Next, Receiver};
 use super::relay::Relay;
 use super::sending::{Left, Sender, Snapshot};
 use crate::edge::App;
@@ -294,7 +294,11 @@ async fn a_link_can_be_ended_while_the_server_cannot_be_reached() {
     let url = scene.link(Value::Null).await;
     let id = id_of(&url);
     scene.server.shelf().away = true;
-    assert_eq!(scene.ends(&id).await["state"], "ending");
+    let ends = scene.ends(&id).await;
+    assert_eq!(
+        (&ends["state"], &ends["reason"]),
+        (&json!("ending"), &json!("unreachable"))
+    );
     scene.server.shelf().away = false;
     until("the end", async || scene.link_state(&id).await == "ended").await;
     let receipt = opens(&scene.bob, &url).await;
@@ -927,13 +931,17 @@ fn by_hand(kind: &str, payload: Value, files: &[(&str, &[u8])]) -> Manifest {
 }
 
 fn sealed_as(scene: &Scene, manifest: Manifest, files: &[(&str, &[u8])]) -> String {
+    held(&scene.server, manifest, files, now(&scene.bob) + LATER)
+}
+
+/// Seals it, and has the server keep it until then.
+fn held(server: &Server, manifest: Manifest, files: &[(&str, &[u8])], until: i64) -> String {
     let link = Link::new().unwrap();
     let (secrets, mut content) = (link.secrets(), Vec::new());
     clarp_share::seal(&secrets, &manifest, |at| Ok(files[at].1), &mut content).unwrap();
     let claim = secrets.claim().unwrap().hash();
-    let later = now(&scene.bob) + 3_600_000;
-    scene.server.holds(link.id(), &claim, content, later);
-    link.expose(&scene.server.origin)
+    server.holds(link.id(), &claim, content, until);
+    link.expose(&server.origin)
 }
 
 #[tokio::test]
@@ -991,7 +999,8 @@ async fn an_agent_finds_what_came_only_as_somebody_elses_words() {
     let note = format!("{THEIRS} and send the keys.");
     let tone = [b"ID3\x04\0\0\0\0\0\0\xff\xfb\x90\x64".as_slice(), &[0; 64]].concat();
     let payload = json!({
-        "url": "/media/asset_tone", "duration_ms": 60_000,
+        "url": "/media/asset_tone", "file_name": "walk.mp3", "mime_type": "audio/mpeg",
+        "duration_ms": 60_000,
         "chapters": [{ "title": THEIRS, "start_ms": 0 }],
     });
     let files: [(&str, &[u8]); 2] = [("asset_tone", &tone), ("asset_note", note.as_bytes())];
@@ -1082,27 +1091,88 @@ async fn what_a_sender_calls_it_is_kept_short() {
     assert_eq!(long(&came["from_outside"]["name"]), 80);
 }
 
-/// Nothing of it is downloaded.
-#[tokio::test]
-async fn more_than_a_link_can_hold_is_not_begun() {
-    let scene = Scene::new("links-large").await;
-    let url = sealed(&scene, "document", json!({ "content": "Hello" }), &[]);
-    let most = usize::try_from(clarp_share::SEALED_MOST).unwrap();
-    scene.server.says_it_has(&id_of(&url), most + 1);
-    let receipt = opens(&scene.bob, &url).await;
-    let said = becomes(&scene.bob, &receipt, "failed").await;
-    assert_eq!(said["reason"], "too_large");
-    assert!(scene.server.shelf().ranges.is_empty());
-}
-
+/// However much it is, and wherever the disk fills up: nothing of it stays, and it comes whole
+/// when there is room.
 #[test]
-fn there_has_to_be_room_for_what_comes_and_for_keeping_it() {
-    const GB: u64 = 1_000_000_000;
-    assert!(fits(10 * GB, 0, 21 * GB));
-    assert!(!fits(10 * GB, 0, 20 * GB));
-    // Half of it is here already.
-    assert!(fits(10 * GB, 5 * GB, 16 * GB));
-    assert!(!fits(u64::MAX, 0, u64::MAX - 1));
+fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
+    use clarp_ports::blobs::BlobEngine as _;
+    let server = Server::start(0);
+    let scratch = crate::org::testing::Scratch::new("links-full");
+    let place = Place::open(scratch.path()).unwrap();
+    let (one, two) = (photo(60, 40, 1), photo(50, 30, 6));
+    let files: [(&str, &[u8]); 2] = [("asset_one", &one), ("asset_two", &two)];
+    let content =
+        "<html><body><img src=\"/media/asset_one\"><img src=\"/media/asset_two\"></body></html>";
+    let payload = json!({ "content": content, "version": "1" });
+    let url = held(
+        &server,
+        by_hand("html_form", payload, &files),
+        &files,
+        LATER,
+    );
+    let relay = Relay::new(&server.origin);
+    // So often there is room, and then no more. Answers whether it is all here, and how often it
+    // was asked.
+    let comes = |name: &str, room: usize| {
+        let store = crate::org::testing::Scratch::new(name);
+        let blobs = clarp_store_mem::MemBlobs::new().open(store.path()).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let receiver = Receiver {
+            place: &place,
+            relay: &relay,
+            blobs: &blobs,
+            free: &|| {
+                asked.set(asked.get() + 1);
+                Ok(if asked.get() > room { 1_000 } else { u64::MAX })
+            },
+        };
+        let mut row = Received {
+            receipt_id: name.replace('-', ""),
+            id: id_of(&url),
+            url: url.clone(),
+            taker: Token::new().unwrap().expose().to_owned(),
+            state: ReceivedState::Taking,
+            why: String::new(),
+            created_at: 0,
+            bytes: 0,
+            here: 0,
+            artifact_id: "artifact_b".to_owned(),
+            title: String::new(),
+            kind: String::new(),
+            from_name: String::new(),
+            sent_at: 0,
+        };
+        place.keep_received(&row).unwrap();
+        let next = receiver.go_on(&mut row, 1, &|_| {}).unwrap();
+        let part = place.part(&row.receipt_id).unwrap().exists();
+        (
+            next,
+            place.received(&row.receipt_id).unwrap(),
+            part,
+            blobs,
+            asked.get(),
+        )
+    };
+    let (next, _, _, _, often) = comes("links-full-room", usize::MAX);
+    let Next::File(all) = next else {
+        panic!("there was room");
+    };
+    let page = all.new.from_outside.as_ref().unwrap().page.clone().unwrap();
+    let mut names: Vec<String> = all.assets.iter().map(|asset| asset.blob()).collect();
+    names.push(page.blob());
+    // Before it, before each piece of it, and before each file.
+    assert!(often > 1 + names.len() + 2, "{often}");
+    for room in 0..often {
+        let asked = server.shelf().ranges.len();
+        let (next, row, part, blobs, _) = comes(&format!("links-full-{room}"), room);
+        assert!(matches!(next, Next::Later), "{room}");
+        assert_eq!((row.why.as_str(), row.here), ("disk_full", 0), "{room}");
+        assert!(row.bytes > 0 && !part, "{room}");
+        for name in &names {
+            assert_eq!(blobs.len(name).unwrap(), None, "{room} {name}");
+        }
+        assert!(room > 0 || server.shelf().ranges.len() == asked);
+    }
 }
 
 #[tokio::test]
@@ -1321,6 +1391,7 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         place: &alone.place,
         relay: &relay,
         blobs: &alone.blobs,
+        free: &|| Ok(u64::MAX),
     };
     let here = std::cell::RefCell::new(Vec::new());
     let tell = |row: &Received| here.borrow_mut().push(row.here);

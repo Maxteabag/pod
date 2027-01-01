@@ -7,7 +7,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,8 @@ pub(super) struct Place {
     dir: PathBuf,
     /// Held while a link's row is read and written again.
     writing: Arc<Mutex<()>>,
+    /// Held while the files of what came are put into the library's store.
+    storing: Arc<Mutex<()>>,
 }
 
 fn plain(id: &str) -> bool {
@@ -140,7 +142,12 @@ impl Place {
         Ok(Self {
             dir: dir.to_owned(),
             writing: Arc::default(),
+            storing: Arc::default(),
         })
+    }
+
+    pub(super) fn storing(&self) -> MutexGuard<'_, ()> {
+        self.storing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// How much more fits on this disk.

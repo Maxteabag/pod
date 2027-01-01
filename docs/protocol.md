@@ -4490,7 +4490,8 @@ All of these are for the administrator and devices of full scope. A refusal is `
   a link made now would be told: `looks_private`, `as_text`, `taken_out`, `contains_place`. `checked` is false
   where the server could not be asked how they stand now.
 - **`DELETE /artifacts/{id}/links/{link_id}`** lets nobody new open it and stops downloads. Where the server
-  cannot be reached the state is `ending` until it was told.
+  cannot be told now, the state is `ending` and `reason` `unreachable`. It is tried until it was told: till
+  then the link may still open.
 - **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
   `failed`), `reason`, `created_at`, `expires_at`, `one_person`, `from_name`, `made_by` (an agent's session,
   empty for the user), `taken`, `received` and `bytes`.
@@ -4501,9 +4502,10 @@ All of these are for the administrator and devices of full scope. A refusal is `
   `failed`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`, `from_name`
   and `sent_at`.
 - **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
-  that failed**: `damaged`, `newer`, `too_large`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
-  While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. Nothing is downloaded where
-  there is no room for it, and `bytes` says how much it is.
+  that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
+  While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. There is
+  no limit to how much it is, and `bytes` says it. Whether there is room is asked before the download and
+  while it runs. Where there is none, nothing of it stays, and it begins anew when there is.
 - **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
   without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
   be shared as a file), `file_gone`, `file_of_another`,
@@ -4526,9 +4528,10 @@ leads nowhere.
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
 of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The
 history of what was played gives it no titles of them. It makes and ends links only in a turn in which its
-user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that
-says what, for whom and for how long. The user's own yes, and nobody's on their behalf, has the Host make that
-one link once, for the time it names from the yes on. Where the artifact was changed after the card was made,
+user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an
+ordinary decision card that says what, for whom and for how long. The user's own yes, and nobody's on their
+behalf, has the Host make that one link once, for the time it names from the yes on. Where the artifact was
+changed after the card was made,
 no link is made. The agent is told either, and a janitor finds the link with `links ID`.
 
 ### Moving a render spec: `GET /artifacts/<id>/export`

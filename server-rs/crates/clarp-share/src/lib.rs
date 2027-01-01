@@ -13,7 +13,7 @@ mod content;
 mod link;
 mod seal;
 
-pub use content::{File, MANIFEST_MOST, Manifest, SEALED_MOST, VERSION};
+pub use content::{File, MANIFEST_MOST, Manifest, VERSION};
 pub use link::{Link, NotALink, Secrets, Token, hash};
 pub use seal::{Opened, Unopened, Unsealed, seal, sealed_len};
 

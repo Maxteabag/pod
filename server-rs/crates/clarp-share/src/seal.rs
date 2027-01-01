@@ -18,7 +18,7 @@ use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::error::Unspecified;
 use sha2::{Digest as _, Sha256};
 
-use crate::content::{File, MANIFEST_MOST, Manifest, SEALED_MOST, VERSION, few_enough};
+use crate::content::{File, MANIFEST_MOST, Manifest, VERSION, few_enough};
 use crate::link::{Secrets, salt};
 
 const MAGIC: &[u8; 8] = b"podshare";
@@ -99,7 +99,7 @@ fn sealed(plain: u64) -> Option<u64> {
 /// How long this artifact is sealed, known before a byte of it is read. `None`: it is too long,
 /// has too many files, or names one twice.
 pub fn sealed_len(manifest: &Manifest) -> Option<u64> {
-    sealed(manifest_bytes(manifest)?.1).filter(|len| *len <= SEALED_MOST)
+    sealed(manifest_bytes(manifest)?.1)
 }
 
 struct Sealer<W> {
