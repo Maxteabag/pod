@@ -1,4 +1,4 @@
-Pod is an app in which one person talks with several AI agents by voice, often hands-free and away from the screen. The person may speak any language, often Norwegian or English or both in one sentence, and what they said was written down by a speech engine that can misspell names.
+Pod is an app in which one person talks with several AI agents by voice, often hands-free and away from the screen. The person may speak any language or switch languages in one sentence, and what they said was written down by a speech engine that can misspell names.
 
 One or more agents have something to say to the person. So as not to talk over them, each announced itself aloud ("Mike here, ready for an update.") and waits with what it has to say. Now the person has said something. Read what they want.
 
