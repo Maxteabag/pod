@@ -62,3 +62,10 @@ other holder remains and its wait has not ended. The switch prompts another sele
 The pool resumes the turns whose models the selector confirms. A switch by itself does not
 confirm that an account serves a model. Without a configured selector, or without an answer
 qualifying the model, a turn can remain parked until its normal retry or reset.
+
+Two Codex processes can also try to renew the same login at once. If one gets a sign-in
+refusal after the other has saved a newer generation, Pod first retries the affected turn
+once on that generation. This requires the same workspace and user, a later refresh time,
+a changed renewal token and a different access token that has not expired. Only fingerprints
+and times are compared in memory. A quota limit still requires a different membership.
+If the new generation is not yet on disk, normal account recovery still applies.

@@ -7,6 +7,8 @@ use clarp_kernel::failures;
 pub(crate) struct CodexLogin {
     membership: [u8; 32],
     access: Option<[u8; 32]>,
+    refresh: Option<[u8; 32]>,
+    refreshed: Option<jiff::Timestamp>,
     expires: Option<i64>,
 }
 
@@ -31,11 +33,13 @@ impl CodexLogin {
         Some(Self {
             membership: Sha256::digest(json!([workspace, member]).to_string()).into(),
             access: access.map(|s| Sha256::digest(s).into()),
+            refresh: token("refresh_token").map(|s| Sha256::digest(s).into()),
+            refreshed: login["last_refresh"].as_str().and_then(|s| s.parse().ok()),
             expires,
         })
     }
 
-    pub(crate) fn replaced(&self, kind: &str, reason: &str, now: i64) -> bool {
+    pub(crate) fn replaced(&self, kind: &str, reason: &str, now: i64, first: bool) -> bool {
         // These two Codex outcomes are ambiguous without a change of user
         // or workspace. In particular a genuine policy error must stand.
         let across_switch = matches!(
@@ -53,9 +57,25 @@ impl CodexLogin {
         if kind == failures::USAGE_LIMIT {
             return current.membership != self.membership;
         }
-        self.access.is_some()
-            && current.membership != self.membership
-            && current.expires.is_some_and(|at| at > now / 1000)
-            && current.access != self.access
+        if current.expires.is_none_or(|at| at <= now / 1000)
+            || self.access.is_none()
+            || current.access == self.access
+        {
+            return false;
+        }
+        if current.membership != self.membership {
+            return true;
+        }
+        // A new token for the same user does not lift a usage limit. Only
+        // the loser of a refresh race should follow the winner's generation.
+        first
+            && kind == failures::AUTH
+            && self.refresh.is_some()
+            && current.refresh.is_some()
+            && current.refresh != self.refresh
+            && current
+                .refreshed
+                .zip(self.refreshed)
+                .is_some_and(|(new, old)| new > old)
     }
 }

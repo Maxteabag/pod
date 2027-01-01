@@ -43,6 +43,10 @@ fn a_refusal_from_a_previous_login_retries_only_its_own_thread() {
     });
 
     let refusals = [
+        (
+            "first",
+            "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.",
+        ),
         ("second", "Account credentials changed during refresh."),
         (
             "first",

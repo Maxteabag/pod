@@ -243,10 +243,11 @@ impl Actor {
         &mut self,
         turn: TurnId,
         attempt: u32,
-        check: impl Fn(&str, &str, i64) -> bool + Send + Sync + 'static,
+        check: impl Fn(&str, &str, i64, bool) -> bool + Send + Sync + 'static,
     ) {
+        let first = self.login_retry.is_none_or(|(prior, _)| prior != turn);
         self.login_check = Some(Box::new(move |id, number, kind, reason, now| {
-            (id, number) == (turn, attempt) && check(kind, reason, now)
+            (id, number) == (turn, attempt) && check(kind, reason, now, first)
         }));
     }
 

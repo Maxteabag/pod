@@ -96,11 +96,15 @@ impl Worker {
             && let Some(actor) = self.actor.as_mut()
         {
             let before = crate::logins::CodexLogin::current();
-            actor.watch_login(order.turn, order.attempt, move |kind, reason, now| {
-                before
-                    .as_ref()
-                    .is_some_and(|login| login.replaced(kind, reason, now))
-            });
+            actor.watch_login(
+                order.turn,
+                order.attempt,
+                move |kind, reason, now, first| {
+                    before
+                        .as_ref()
+                        .is_some_and(|login| login.replaced(kind, reason, now, first))
+                },
+            );
         }
         let action = match action {
             // An opening turn keeps its own gated launch.
