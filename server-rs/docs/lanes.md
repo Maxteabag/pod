@@ -748,8 +748,8 @@ id in its environment (measured with 2.1.321 and 2.1.358).
 - The turn that gets the new process is told which commands run on. When one has ended the agent is
   told once: in its next turn, or, where it rests, by a wake of its own (`automation_kind`
   `command`), one turn for all that ended by then. It gets the output file and the last lines. The
-  wake notifies nobody, and none comes for a command someone ended, nor to an agent that is
-  paused, archived or open in a terminal.
+  wake notifies nobody, and none comes to an agent that is paused, archived or open in a
+  terminal, nor for a command someone ended: of that the next turn is told, with who ended it.
 - A Stop on the job ends the command: by Claude Code (`stop_task`) where it runs it, else the
   processes of its session get SIGTERM, and SIGKILL after 5 s. `stop_task` ends everything under
   the command, what it detached too, and says "killed" while a command that ignores SIGTERM runs

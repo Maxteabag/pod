@@ -329,9 +329,10 @@ mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
 
-    const NATIVE: &str = "11111111-2222-4333-8444-555555555555";
-
     struct Started {
+        /// A conversation of its own: each look is among all the processes there are, and the
+        /// tests run beside each other.
+        native: String,
         child: Child,
         root: PathBuf,
     }
@@ -341,25 +342,30 @@ mod tests {
         /// the file of its task, `task`.
         fn new(name: &str, script: &str) -> Self {
             let root = std::env::temp_dir().join(format!("followed-{name}-{}", std::process::id()));
-            let tasks = root.join(NATIVE).join("tasks");
+            let native = format!("made-up-{name}-{}", std::process::id());
+            let tasks = root.join(&native).join("tasks");
             std::fs::create_dir_all(&tasks).unwrap();
             let output = std::fs::File::create(tasks.join("task.output")).unwrap();
             let child = Command::new("setsid")
                 .args(["bash", "-c", script])
                 .current_dir(&root)
-                .env("CLAUDE_CODE_SESSION_ID", NATIVE)
+                .env("CLAUDE_CODE_SESSION_ID", &native)
                 .stdin(Stdio::null())
                 .stderr(output.try_clone().unwrap())
                 .stdout(output)
                 .spawn()
                 .unwrap();
-            Self { child, root }
+            Self {
+                native,
+                child,
+                root,
+            }
         }
 
         fn place(&self) -> Place {
             let until = Instant::now() + Duration::from_secs(10);
             loop {
-                let found = Processes::read(Path::new("/proc"), NATIVE)
+                let found = Processes::read(Path::new("/proc"), &self.native)
                     .unwrap()
                     .find("task");
                 if let Some(place) = found.filter(|place| {
@@ -371,6 +377,14 @@ mod tests {
                 assert!(Instant::now() < until, "the command was not found");
                 std::thread::sleep(Duration::from_millis(20));
             }
+        }
+
+        fn looked(&self, place: &Place) -> Look {
+            let session = clarp_kernel::provider_tasks::Session::default();
+            let mut visit = session.visit(self.native.clone());
+            visit.tasks.insert("task".into(), Some(place.clone()));
+            look(&mut visit);
+            visit.looks.remove("task").unwrap()
         }
 
         fn say(&self, word: &str) {
@@ -388,14 +402,6 @@ mod tests {
         }
     }
 
-    fn looked(place: &Place) -> Look {
-        let mut visit = clarp_kernel::provider_tasks::Session::default().visit(NATIVE.into());
-        visit.tasks.insert("task".into(), Some(place.clone()));
-        look(&mut visit);
-        visit.looks.remove("task").unwrap()
-    }
-
-    /// One test: each look for a task's file is among all the processes there are.
     #[test]
     fn a_command_runs_until_nothing_of_it_is_left() {
         let wait = |word: &str| format!("until [ -e {word} ]; do sleep 0.05; done");
@@ -406,13 +412,13 @@ mod tests {
         );
         let mut command = Started::new("left", &script);
         let place = command.place();
-        assert_eq!(looked(&place), Look::Runs(place.clone()));
+        assert_eq!(command.looked(&place), Look::Runs(place.clone()));
 
         // Its shell ends, and what the shell started runs on.
         command.say("shell");
         command.child.wait().unwrap();
-        assert_eq!(looked(&place), Look::Runs(place.clone()));
-        let again = Processes::read(Path::new("/proc"), NATIVE)
+        assert_eq!(command.looked(&place), Look::Runs(place.clone()));
+        let again = Processes::read(Path::new("/proc"), &command.native)
             .unwrap()
             .still("task", &place);
         assert_eq!(again, Some(Look::Runs(place.clone())));
@@ -421,7 +427,7 @@ mod tests {
         command.say("child");
         let until = Instant::now() + Duration::from_secs(10);
         let last = loop {
-            match looked(&place) {
+            match command.looked(&place) {
                 Look::Ended(last) => break last,
                 Look::Runs(_) if Instant::now() < until => {
                     std::thread::sleep(Duration::from_millis(20));
@@ -436,15 +442,18 @@ mod tests {
             boot: "another".into(),
             ..place.clone()
         };
-        assert_eq!(looked(&other), Look::Lost);
+        assert_eq!(command.looked(&other), Look::Lost);
         let mine = Process::read(Path::new("/proc"), std::process::id().try_into().unwrap());
         let taken = Place {
             session: mine.unwrap().session,
             start: None,
             ..place
         };
-        assert_eq!(looked(&taken), Look::Lost);
-        assert!(!end(NATIVE, "task", &taken), "nothing of it is ours to end");
+        assert_eq!(command.looked(&taken), Look::Lost);
+        assert!(
+            !end(&command.native, "task", &taken),
+            "nothing of it is ours to end"
+        );
     }
 
     #[test]
@@ -458,11 +467,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            detached(NATIVE, &place),
+            detached(&command.native, &place),
             "seen while it hangs on the command"
         );
-        assert!(end(NATIVE, "task", &place));
-        assert!(matches!(looked(&place), Look::Ended(_)));
+        assert!(end(&command.native, "task", &place));
+        assert!(matches!(command.looked(&place), Look::Ended(_)));
         let detached = std::fs::read_to_string(command.root.join("detached")).unwrap();
         let pid = detached.trim().parse().unwrap();
         let left = Process::read(Path::new("/proc"), pid);

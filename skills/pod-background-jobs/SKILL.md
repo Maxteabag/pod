@@ -198,7 +198,8 @@ the conversation, `/compact` or a crash end the process and not the command. Pod
 ended, with its output file and the last lines. Its outcome and exit code are then unknown: read
 the output. If Claude Code says such a command "was stopped" and Pod says it runs, Pod is right: do
 not start it again. `provider_task_not_followed` means Pod could not find it for certain: it may
-still run. No wake comes for a command that you or the user ended, or while your queue is paused.
+still run. No wake comes for a command that someone ended (your next turn says who), or while your
+queue is paused.
 Archiving, deleting or moving you to another computer ends your commands, and on a Mac so does
 every change of the process: work that must survive those belongs in
 a durable Pod job. A task with no provider

@@ -354,7 +354,7 @@ impl Commands {
             told[1].contains("outcome and exit code unknown"),
             "{told:?}"
         );
-        assert!(told[1].contains("made-up"), "{told:?}");
+        assert!(told[1].contains("  | made-up"), "{told:?}");
         assert!(told[1].contains("kolibri-task.output"), "{told:?}");
         let prompts = this.world.host.conversation(SESSION);
         let shown = |text: &str| prompts.iter().any(|(_, said)| said.contains(text));
@@ -368,7 +368,7 @@ impl Commands {
     /// Two commands, one of them deaf to SIGTERM, and a third that started something detached.
     /// Someone ends them: each job says so only once its command is gone, the agent is not woken,
     /// and what was detached runs on.
-    fn ended_by(name: &str, reason: &str, ends: impl FnOnce(&World)) {
+    fn ended_by(name: &str, reason: &str, ends: impl FnOnce(&World)) -> Self {
         let this = Self::new(name);
         let apart = format!(
             "setsid bash -c 'echo $$ > {}; exec sleep 614' & sleep 613",
@@ -394,6 +394,7 @@ impl Commands {
         assert!(!of_session(detached).is_empty(), "the detached one ended");
         std::thread::sleep(Duration::from_secs(1));
         assert_eq!(this.texts(), texts, "the agent was woken");
+        this
     }
 }
 
@@ -467,7 +468,7 @@ fn a_stop_on_a_job_ends_its_command() {
 
 #[test]
 fn a_stop_on_a_job_ends_its_command_when_its_process_has_gone() {
-    Commands::ended_by("end-job-later", "provider_ended_by_user", |world| {
+    let this = Commands::ended_by("end-job-later", "provider_ended_by_user", |world| {
         let lane = world.lane();
         claude_code_dies(&lane);
         lane_gone(&lane);
@@ -480,6 +481,16 @@ fn a_stop_on_a_job_ends_its_command_when_its_process_has_gone() {
             assert_eq!(world.host.ask("DELETE", &path, None).0, 200);
         }
     });
+    // Nobody woke the agent for it, and its next turn hears of it, once.
+    for turn in ["next", "last"] {
+        this.whole_turn(turn);
+        for tool in ["linde", "eiche", "ahorn"] {
+            let told = this.told_of(tool);
+            assert_eq!(told.len(), 1, "{told:?}");
+            let words = format!("The user ended it: {tool}");
+            assert!(told[0].contains(&words), "{told:?}");
+        }
+    }
 }
 
 #[test]

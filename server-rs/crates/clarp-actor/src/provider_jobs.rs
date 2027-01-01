@@ -348,9 +348,8 @@ impl Actor {
             }
             let mut outlived = false;
             if left && let Some(gone @ (Look::Ended(_) | Look::Lost)) = look {
-                // Who had it ended knows: the agent is not told of that.
-                let asked = !job.metadata["ended_by"].is_null();
-                outlived = next.end(&id, gone, !asked);
+                let by = serde_json::from_value(job.metadata["ended_by"].clone()).ok();
+                outlived = next.end(&id, gone, by);
             }
             // One that ended before its receipt was written cannot be found by its task.
             if left && (look == Some(&Look::Lost) || task.is_empty()) {
@@ -610,12 +609,15 @@ impl Actor {
         }
         Ok(told)
     }
-    /// The job of a command that ended with no Claude process to say so, where no turn was told
-    /// of it yet: the agent, if it rests, is woken for it.
+    /// The job of a command that ended by itself with no Claude process to say so, where no turn
+    /// was told of it yet: the agent, if it rests, is woken for it.
     pub fn owes_an_end(&self) -> Option<&str> {
         let native = self.recorder.agent().backend_session()?;
         let session = self.provider_sessions.get(native)?;
-        let owed = session.ends.iter().find(|end| end.told.is_none())?;
+        let owed = session
+            .ends
+            .iter()
+            .find(|end| end.told.is_none() && end.by.is_none())?;
         Some(&owed.job)
     }
     fn commit_provider(&mut self, entry: JournalEntry, now: i64) -> Result<Outputs, ActorError> {

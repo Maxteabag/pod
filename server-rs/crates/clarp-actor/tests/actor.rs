@@ -4103,7 +4103,7 @@ fn commands_that_outlive_their_process_are_followed_and_told_once() {
     let mut session = actor.provider_session(NATIVE).unwrap().clone();
     assert!(session.followed.is_empty());
     let mut owed: Vec<_> = session.ends.iter().map(|end| end.job.clone()).collect();
-    let mut ended = vec![first.id, job_of(&actor, "second").id];
+    let mut ended = vec![first.id, job_of(&actor, "second").id, third.id.clone()];
     owed.sort();
     ended.sort();
     assert_eq!(owed, ended);
@@ -4112,8 +4112,9 @@ fn commands_that_outlive_their_process_are_followed_and_told_once() {
         told.contains("outcome and exit code unknown: Check"),
         "{told}"
     );
-    assert!(told.contains("the last it wrote:\nthe last"), "{told}");
+    assert!(told.contains("\n  | the last"), "{told}");
     assert!(told.contains("Can no longer be followed"), "{told}");
+    assert!(told.contains("The user ended it: Check"), "{told}");
     // The next attempt of that turn is told the same, and no later turn is.
     assert_eq!(session.tell(5, |_| "Check".to_owned()), Some(told));
     assert_eq!(session.tell(6, |_| "Check".to_owned()), None);

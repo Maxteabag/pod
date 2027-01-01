@@ -113,6 +113,9 @@ pub struct End {
     pub last: String,
     /// It was lost sight of: whether it ended is not known.
     pub lost: bool,
+    /// Who ended it, where someone did: the next turn hears of it, and nobody is woken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<EndedBy>,
     /// The turn that was told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<u64>,
@@ -170,16 +173,23 @@ impl Session {
         }
         for end in &mut self.ends {
             end.told = Some(turn);
-            let how = if end.lost {
-                "Can no longer be followed (it may have ended or still run)"
-            } else {
-                "Ended, outcome and exit code unknown"
+            let how = match end.by {
+                _ if end.lost => "Can no longer be followed (it may have ended or still run)",
+                Some(EndedBy::User) => "The user ended it",
+                Some(EndedBy::Agent) => "An agent ended it with a Stop on its job",
+                Some(EndedBy::Leaving) => "It was ended when you were put away or moved",
+                None => "Ended, outcome and exit code unknown",
             };
             let wrote = if end.last.is_empty() {
                 "nothing it wrote is there".to_owned()
             } else {
+                // Marked line by line, so that none passes for a line of the Host.
                 let last = crate::chat_view::quoted_in_reminder(&end.last);
-                format!("the last it wrote:\n{last}")
+                let marked: Vec<_> = last.lines().map(|line| format!("  | {line}")).collect();
+                format!(
+                    "its last output, each line after a |:\n{}",
+                    marked.join("\n")
+                )
             };
             lines.push(format!(
                 "- {how}: {}. {}; {wrote}",
@@ -226,13 +236,14 @@ impl Session {
             one.alone |= jobs.contains(job);
         }
     }
-    /// A look did not find the command of `job` any more. The agent is owed a word of it where
-    /// it was seen to run on alone (then this is true): one that ended with its process is no news.
-    pub fn end(&mut self, job: &str, look: &Look, owed: bool) -> bool {
+    /// A look did not find the command of `job` any more, which `by` had ended, if anyone. The
+    /// agent is owed a word of it where it was seen to run on alone (then this is true): one that
+    /// ended with its process is no news, nor is one the agent stopped itself.
+    pub fn end(&mut self, job: &str, look: &Look, by: Option<EndedBy>) -> bool {
         let Some(one) = self.followed.remove(job).filter(|one| one.alone) else {
             return false;
         };
-        if !owed {
+        if one.stopped && by == Some(EndedBy::Agent) {
             return true;
         }
         self.ends.push(End {
@@ -243,6 +254,7 @@ impl Session {
                 _ => String::new(),
             },
             lost: *look == Look::Lost,
+            by,
             told: None,
         });
         true
