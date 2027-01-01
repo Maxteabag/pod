@@ -599,7 +599,8 @@ fn a_goal_that_waits_for_a_command_wakes_the_agent_once() {
         job["generation"],
         job["job_id"].as_str().unwrap()
     );
-    let commitment = r#"{"outcome":"Deliver","criteria":["Checked"],"limits":"Local"}"#;
+    let commitment =
+        r#"{"outcome":"Deliver","criteria":["Checked"],"limits":"Local","enroll":true}"#;
     let made = ["create", SESSION, "fixture", "Fixture", "[]", commitment];
     let plan = goal(host, dir, &made);
     let id = plan["plan_id"].as_str().unwrap().to_owned();
