@@ -275,6 +275,7 @@ pub(super) enum Ask {
     /// A built-in persona is the original again. The inner error is why not, in words for the app.
     PersonaRestore {
         name: String,
+        if_revision: Option<String>,
         by: crate::bound_privacy::Reader,
         answer: Answer<Result<serde_json::Value, String>>,
     },
