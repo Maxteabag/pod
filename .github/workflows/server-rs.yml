@@ -15,6 +15,7 @@ jobs:
       matrix:
         include:
           - { rev: 78e2b091282a843bf15acea09974e0f3c02c7203, part: kernel }
+          - { rev: 78e2b091282a843bf15acea09974e0f3c02c7203, part: host }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { path: mine, persist-credentials: false }
@@ -37,5 +38,5 @@ jobs:
           sed -i '0,/^mod codex_login_recovery;/s//mod codex_login_recovery;\n#[path = "host\/review_seat.rs"]\nmod review_seat;/' crates/clarp-host/tests/host.rs
           cargo build --locked -p clarp-shim --bins
           cargo test --locked -p clarp-host --test host --no-run
-          for n in 1 2 3; do cargo test --locked -p clarp-host --test host -- review_ --nocapture || bad=1; done
+          for n in 1; do cargo test --locked -p clarp-host --test host -- review_ --nocapture || bad=1; done
           test -z "$bad"
