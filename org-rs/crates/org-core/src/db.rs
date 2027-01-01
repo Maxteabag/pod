@@ -555,6 +555,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
             // Before there was a choice, everybody in the scope could change it.
             "ALTER TABLE artifacts ADD COLUMN scope_role TEXT NOT NULL DEFAULT 'edit'",
             "ALTER TABLE artifacts ADD COLUMN sharing_revision INTEGER NOT NULL DEFAULT 1",
+            // Where a copy of something from a direct message is from.
+            "ALTER TABLE artifacts ADD COLUMN copied_from_json TEXT",
             "ALTER TABLE artifact_revisions ADD COLUMN artifact_kind TEXT",
             "ALTER TABLE artifact_revisions ADD COLUMN payload_json TEXT",
             "ALTER TABLE artifact_revisions ADD COLUMN version_label TEXT",
@@ -572,6 +574,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     tx.execute_batch(include_str!("settings.sql"))?;
     tx.execute_batch(include_str!("push.sql"))?;
     crate::rooms::migrate(&tx)?;
+    // What a line in a direct message says beside whom it is about.
+    add_columns(&tx, &["ALTER TABLE dm_notices ADD COLUMN said_json TEXT"])?;
     tx.execute_batch(include_str!("subscriptions.sql"))?;
     tx.execute_batch(include_str!("calls.sql"))?;
     // The agent of the caller that asked an app of theirs to call.

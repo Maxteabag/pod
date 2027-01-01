@@ -1,5 +1,6 @@
 //! Artifacts of the organization. There is one of each, however many it is shared with. A change
 //! makes a new revision, from the one its writer saw, and the earlier ones stay readable.
+use crate::media::Media;
 use crate::pieces;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::ETAG;
@@ -18,9 +19,10 @@ use org_merge::Version;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sharing::{Given, Sharing};
+use sharing::{Given, Shared, Sharing};
 
 mod change;
+mod copies;
 mod delete;
 mod fields;
 mod files;
@@ -35,6 +37,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/artifacts", get(list_artifacts).post(create_artifact))
         .route("/v1/artifacts/{id}", one)
+        .route("/v1/artifacts/{id}/copies", post(copies::copy))
         .route("/v1/artifacts/{id}/restore", post(change::restore))
         .route("/v1/artifacts/{id}/revisions", get(history::list))
         .route("/v1/artifacts/{id}/revisions/{rev}", get(history::one))
@@ -69,6 +72,8 @@ struct Artifact {
     updated_by_name: Option<String>,
     updated_by_agent: Option<String>,
     restored_from: Option<u64>,
+    /// Of a copy: what it is a copy of, and by whom and when it was made.
+    copied_from: Option<Value>,
 }
 
 /// The columns of an [`Artifact`]: `a` is the artifact, and `r` is where to take a revision from.
@@ -86,7 +91,7 @@ fn columns_with(r: &str, content: &str, payload: &str) -> String {
          (SELECT size_bytes FROM media_blobs WHERE id = {r}.media_id
           UNION ALL SELECT size_bytes FROM room_media WHERE id = {r}.media_id),
          {},
-         {content}, {payload}",
+         {content}, {payload}, a.copied_from_json",
         author(r)
     )
 }
@@ -101,8 +106,10 @@ fn author(r: &str) -> String {
 
 impl Artifact {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        let payload: Option<String> = row.get(23)?;
-        let payload = payload.and_then(|json| serde_json::from_str(&json).ok());
+        let stored = |place| -> rusqlite::Result<Option<Value>> {
+            let json: Option<String> = row.get(place)?;
+            Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+        };
         Ok(Self {
             id: row.get(0)?,
             scope: row.get(1)?,
@@ -126,8 +133,9 @@ impl Artifact {
                 content_type: row.get(18)?,
                 file: row.get(19)?,
                 content: row.get(22)?,
-                payload: payload.unwrap_or(Value::Null),
+                payload: stored(23)?.unwrap_or_default(),
             },
+            copied_from: stored(24)?,
             size_bytes: row.get(20)?,
             updated_by_name: row.get(21)?,
         })
@@ -217,6 +225,7 @@ impl Artifact {
             "updated_by": self.updated_by,
             "updated_by_name": self.updated_by_name,
             "updated_by_agent": self.updated_by_agent,
+            "copied_from": shared.copied_from,
         })
     }
 
@@ -286,7 +295,7 @@ impl Artifact {
     }
 
     /// Writes down who made or changed it. The log of actions is read by administrators, who are
-    /// not told what somebody says in a room, nor given a hash to know it by.
+    /// not told what somebody says in a room, nor given a hash to know it by, also not of a copy.
     fn log(
         &self,
         conn: &Connection,
@@ -294,10 +303,11 @@ impl Artifact {
         action: &str,
         mut said: Value,
     ) -> Result<(), ApiError> {
-        if self.room(conn)?.is_none() {
+        if self.room(conn)?.is_none() && self.copied_from.is_none() {
             said["sha256"] = json!(self.sha256);
         }
-        record_audit(conn, Some(&who.user_id), action, &self.id, "success", &said)?;
+        let (by, said) = (Some(who.user_id.as_str()), who.noting(said));
+        record_audit(conn, by, action, &self.id, "success", &said)?;
         Ok(())
     }
 }
@@ -370,41 +380,23 @@ async fn create_artifact(
             Some(file) if content.is_empty() => file.content_type.clone(),
             _ => TEXT.to_string(),
         });
-        let now = now_ms();
+        let version = Version {
+            kind: fields::kind(req.artifact_kind)?,
+            title: req.title.trim().to_string(),
+            summary: req.summary,
+            version_label: fields::label(req.version_label)?,
+            content_type,
+            content,
+            file: req.media_id,
+            payload,
+        };
         let artifact = Artifact {
-            id: format!("art_{}", uuid::Uuid::new_v4().simple()),
-            scope: req.scope,
-            scope_role: shared.scope_role,
-            sharing_revision: 1,
-            owner_user_id: who.user_id.clone(),
             source_room_id: source,
             source_agent: req.source_agent,
-            created_at: now,
-            revision: 1,
-            sha256: files::digest(&content, file.as_ref()),
-            version: Version {
-                kind: fields::kind(req.artifact_kind)?,
-                title: req.title.trim().to_string(),
-                summary: req.summary,
-                version_label: fields::label(req.version_label)?,
-                content_type,
-                content,
-                file: req.media_id,
-                payload,
-            },
-            size_bytes: None,
-            updated_at: now,
-            updated_by: who.user_id.clone(),
-            updated_by_name: None,
             updated_by_agent: agent,
-            restored_from: None,
+            ..Artifact::new(&who, req.scope, shared.scope_role, version, file.as_ref())
         };
-        artifact.insert(conn)?;
-        shared.give(conn, &artifact.id)?;
-        files::show(conn, &artifact, &who, files::named(&artifact.version))?;
-        artifact.record(conn, &state.org_id, ARTIFACT_CREATED)?;
-        let said = json!({"scope": artifact.scope, "members": shared.said()});
-        artifact.log(conn, &who, "artifact.create", said)?;
+        artifact.publish(conn, &state.org_id, &who, &shared, "artifact.create")?;
         told(conn, &who, &state.org_id, &artifact.id)
     })?;
     state.org_events.send_replace(());
@@ -412,6 +404,54 @@ async fn create_artifact(
 }
 
 impl Artifact {
+    /// One of this member that nobody has seen yet. `file` is the one beside its text.
+    fn new(
+        who: &Principal,
+        scope: String,
+        scope_role: Access,
+        version: Version,
+        file: Option<&Media>,
+    ) -> Self {
+        let now = now_ms();
+        Self {
+            id: format!("art_{}", uuid::Uuid::new_v4().simple()),
+            scope,
+            scope_role,
+            sharing_revision: 1,
+            owner_user_id: who.user_id.clone(),
+            source_room_id: None,
+            source_agent: None,
+            created_at: now,
+            revision: 1,
+            sha256: files::digest(&version.content, file),
+            version,
+            size_bytes: None,
+            updated_at: now,
+            updated_by: who.user_id.clone(),
+            updated_by_name: None,
+            updated_by_agent: None,
+            restored_from: None,
+            copied_from: None,
+        }
+    }
+
+    /// Puts it among the others, for these readers and with its files, and tells whoever listens.
+    fn publish(
+        &self,
+        conn: &Connection,
+        org_id: &str,
+        who: &Principal,
+        shared: &Shared,
+        action: &str,
+    ) -> Result<(), ApiError> {
+        self.insert(conn)?;
+        shared.give(conn, &self.id)?;
+        files::show(conn, self, who, files::named(&self.version))?;
+        self.record(conn, org_id, ARTIFACT_CREATED)?;
+        let said = json!({"scope": self.scope, "members": shared.said()});
+        self.log(conn, who, action, said)
+    }
+
     /// Refuses one of which a list would have too much to say.
     fn check(&self) -> Result<(), ApiError> {
         let version = &self.version;
@@ -432,9 +472,9 @@ impl Artifact {
                                     owner_user_id, source_room_id, source_agent, created_at,
                                     revision, updated_at, updated_by, media_id, artifact_kind,
                                     payload_json, version_label, updated_by_agent, scope_role,
-                                    sharing_revision)
+                                    sharing_revision, copied_from_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                     ?18, ?19, ?20, ?21)",
+                     ?18, ?19, ?20, ?21, ?22)",
             params![
                 self.id,
                 version.title,
@@ -456,7 +496,8 @@ impl Artifact {
                 version.version_label,
                 self.updated_by_agent,
                 self.scope_role.as_str(),
-                self.sharing_revision
+                self.sharing_revision,
+                self.copied_from.as_ref().map(Value::to_string)
             ],
         )?;
         Ok(())

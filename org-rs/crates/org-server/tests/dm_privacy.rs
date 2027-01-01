@@ -486,9 +486,12 @@ async fn what_administrators_read_does_not_say_what_was_said() {
     ] {
         assert!(actions.contains(action), "{action} is not in {actions}");
     }
-    let refused = scene
-        .org
-        .look("SELECT group_concat(data_json) FROM org_events");
+    // A copy that one of them took along is like anything else of theirs.
+    let refused = scene.org.look(
+        "SELECT group_concat(data_json) FROM org_events
+         WHERE coalesce(json_extract(data_json, '$.artifact_id'), '') NOT IN
+             (SELECT id FROM artifacts WHERE copied_from_json IS NOT NULL)",
+    );
     scene.says_nothing("the log of events", &text(&refused));
 }
 

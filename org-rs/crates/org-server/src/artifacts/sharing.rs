@@ -9,7 +9,7 @@ use axum::Json;
 use org_core::artifacts::sharing::{self, everybody, Everybody, Member};
 use org_core::artifacts::{self, Access, Placed};
 use org_core::auth::Session;
-use org_core::{people, record_audit, ApiError, AppState, Principal, Role};
+use org_core::{people, record_audit, rooms, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,6 +24,8 @@ pub(super) struct Sharing {
     /// How many are named, for whoever decides it.
     count: Option<usize>,
     members: Vec<Member>,
+    /// Where a copy is from. Where in the chat that was, only whoever may enter it is told.
+    pub copied_from: Value,
 }
 
 impl Sharing {
@@ -49,7 +51,16 @@ impl Sharing {
         if !can_manage {
             members.retain(|member| member.user_id == who.user_id);
         }
+        let mut copied_from = artifact.copied_from.clone().unwrap_or_default();
+        if let Some(room) = copied_from["room_id"].as_str() {
+            if rooms::entered(conn, who, room)?.is_none() {
+                for name in ["room_id", "artifact_id", "revision"] {
+                    copied_from[name] = Value::Null;
+                }
+            }
+        }
         Ok(Self {
+            copied_from,
             // Nobody writes in a transcript, not even whoever owns it.
             access: match artifact.is_transcript() {
                 true => access.min(Access::View),
@@ -110,6 +121,14 @@ fn may_manage(
         && who.is_org_admin()
         && access > Access::None
         && artifacts::is_left_behind(conn, artifact)?)
+}
+
+/// What is shared is for a scope, and not for another room.
+pub(super) fn invalid_scope() -> ApiError {
+    ApiError::bad_request(
+        "invalid_scope",
+        "scope must be private, org or group:<slug>",
+    )
 }
 
 fn not_owner(message: &str) -> ApiError {
@@ -203,6 +222,11 @@ impl Shared {
             stmt.execute([artifact_id, id, access.as_str()])?;
         }
         Ok(())
+    }
+
+    /// How many are named.
+    pub fn count(&self) -> usize {
+        self.members.len()
     }
 
     /// For the log of actions, by their IDs.
@@ -310,10 +334,7 @@ pub(super) async fn put(
         let scope_role = role(&req.scope_role)?;
         if req.scope != artifact.scope {
             if req.scope.starts_with("room:") {
-                return Err(ApiError::bad_request(
-                    "invalid_scope",
-                    "scope must be private, org or group:<slug>",
-                ));
+                return Err(invalid_scope());
             }
             artifacts::authorize_publish(conn, &who, &req.scope)?;
         }
@@ -352,7 +373,14 @@ pub(super) async fn put(
             "sharing_revision": sharing_revision,
         });
         let by = Some(who.user_id.as_str());
-        record_audit(conn, by, "artifact.share", &id, "success", &said)?;
+        record_audit(
+            conn,
+            by,
+            "artifact.share",
+            &id,
+            "success",
+            &who.noting(said),
+        )?;
         let access = artifacts::seen(conn, &who, &changed.placed())?;
         let now = Sharing::of(conn, &who, &changed, access)?;
         Ok(Ok(now.whole(&changed)))

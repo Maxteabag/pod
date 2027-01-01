@@ -1,0 +1,86 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_alice",
+            "kind": "human",
+            "display_name": "alice",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": {
+            "seq": 1,
+            "from_user_id": "usr_alice",
+            "from_agent": null,
+            "written_by_agent": null,
+            "preview": "Shall we ship on Friday?",
+            "ts_ms": 1767225600000
+          },
+          "last_read_seq": 0,
+          "unread": 1,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 2,
+          "settings": {
+            "muted_until": null,
+            "notify": "all",
+            "calls": "ring",
+            "transcribe": "default"
+          },
+          "agents": [
+            {
+              "seat_id": "seat_for_owner",
+              "room_id": "room_alice_bob",
+              "owner_user_id": "usr_alice",
+              "owner_display_name": "alice",
+              "host_id": "hst_alice",
+              "host_managed": false,
+              "agent_name": "agent-alice",
+              "history": "all",
+              "from_seq": 0,
+              "from_ms": 0,
+              "state": "active",
+              "created_at": 1767225600000,
+              "removed_at": null,
+              "removed_by": null
+            }
+          ],
+          "agents_of": [],
+          "active_call": null,
+          "notices": [
+            {
+              "type": "shared",
+              "user_id": "usr_bob",
+              "ts_ms": 1767225600000,
+              "by_agent": null,
+              "title": "Release notes",
+              "scope": "org",
+              "shared_count": 0
+            },
+            {
+              "type": "shared",
+              "user_id": "usr_alice",
+              "ts_ms": 1767225600000,
+              "by_agent": "agent-alice",
+              "title": "Notes",
+              "scope": "private",
+              "shared_count": 0
+            }
+          ],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}

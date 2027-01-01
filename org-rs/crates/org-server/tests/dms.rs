@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 #[path = "dms/all_agents.rs"]
 mod all_agents;
+#[path = "dms/copies.rs"]
+mod copies;
 #[path = "dms/files.rs"]
 mod files;
 #[path = "dms/for_owner.rs"]

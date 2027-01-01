@@ -181,8 +181,8 @@ pub async fn one_of_them_leaves(wire: &mut Wire) {
     wire.heard("event-dm-updated-closed").await;
 }
 
-/// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
-pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
+/// alice and bob have a room, and she has a Host that none of them let in yet.
+async fn two_with_a_host(wire: &mut Wire) -> (Person, Person) {
     let carol = wire.org.found("carol").await;
     wire.sign_in("carol", &carol);
     wire.name("usr_carol", &carol.id);
@@ -196,6 +196,35 @@ pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
     let host = wire.org.host(&alice).await;
     wire.sign_in("alice-host", &host);
     wire.name("hst_alice", &host.device);
+    (alice, host)
+}
+
+/// bob takes a copy of something along, and an agent of alice does it for her.
+pub async fn something_is_shared_from_it(wire: &mut Wire) {
+    two_with_a_host(wire).await;
+    all(
+        wire,
+        &[
+            "message-post",
+            "media-upload",
+            "artifact-create",
+            "artifact-copy",
+            "artifact-copied",
+            "artifact-copy-not-from-a-chat",
+            "artifact-copy-stale",
+            "agent-invite-for-owner",
+            "artifact-copy-may-not",
+            "artifact-copy-for-owner",
+            "dms-list-shared",
+        ],
+    )
+    .await;
+    wire.heard("event-dm-updated-shared").await;
+}
+
+/// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
+pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
+    let (alice, host) = two_with_a_host(wire).await;
     all(
         wire,
         &[

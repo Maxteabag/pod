@@ -97,6 +97,7 @@
       "updated_by": "usr_alice",
       "updated_by_name": "alice",
       "updated_by_agent": "agent-alice",
+      "copied_from": null,
       "content": ""
     }
   }

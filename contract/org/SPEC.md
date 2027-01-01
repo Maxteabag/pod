@@ -156,7 +156,7 @@ redaction rules. These endpoints require a signed-in internal user's device.
 The [guide](../../org-rs/docs/live-artifacts.md) shows how to use it, and every request, answer and refusal has an example in [`fixtures/artifact-refs-v1`](fixtures/README.md).
 A server that has all of it names `artifact_refs` among the capabilities of its peer card, and says there in `limits.media_bytes` how large a file may be.
 
-**There is one of each artifact.** To share it lets somebody read or change that one, and nothing is copied. So a new version reaches everybody under the same ID, and whoever is shut out has nothing left to read.
+**There is one of each artifact.** To share it lets somebody read or change that one, and nothing is copied. So a new version reaches everybody under the same ID, and whoever is shut out has nothing left to read. Only what is in a direct message is shared [as a copy](#a-copy-for-others).
 
 ### Publish, find and change
 
@@ -192,7 +192,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 - `PUT /v1/artifacts/:id/sharing` `{"scope","scope_role","members":[{"user_id","role"}],"expected_sharing_revision"}` replaces all of it at once, by its owner (`403 not_artifact_owner`). `428 revision_required`, `409 sharing_conflict` with how it is now, `400 unknown_member`, `invalid_role` and `invalid_scope`, and what publishing in that scope refuses.
 - To take it back, send `private` and no members. From that moment on nobody else reads it, finds it, opens its files or is told of it.
 - What was shared with somebody by name ends with their membership. When its owner has left, an administrator who could read it all along can take access away, and give none.
-- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`).
+- What belongs to a room is for the room alone (`400 dm_scope_fixed`), and a transcript is changed and shared by nobody (`403 transcript_fixed`). Of both, each of the two in the conversation may share [a copy](#a-copy-for-others).
 
 ### Revisions
 
@@ -382,6 +382,7 @@ The server can see neither. It takes the word of the Host or the app, and writes
 | --- | --- | --- |
 | `seat` | `asked` | To let an agent [into a direct message](#agents), to answer for the owner when one asks, and to send one away |
 | `write` | `never` | To write a [message in the owner's name](#messages-reading-and-settings) |
+| `share` | `asked` | To share [a copy of something from a direct message](#a-copy-for-others) |
 | `call` | `asked` | To ring somebody. The Host and the app go by this one, and the server does not see it |
 | `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one |
 
@@ -402,7 +403,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 - `POST /v1/dms` `{"user_id":"..."}` -> the direct message with this member, `201` if it was made just now and `200` if it was there. Two who ask at once get the same room. `400 invalid_peer` for oneself, `404 member_not_found` for nobody and for a former member, `403 guest_forbidden` where one of the two is a guest.
 - `GET /v1/dms` -> `{"dms":[...]}`: the caller's own, the latest activity first. One that only the other person has opened is listed once there is a message or a call in it.
 - A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `written_by_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `agents_of` (those of the two whose agents [may all read it](#settings)), `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
-- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation. `{"type":"agents_read","user_id","host_managed","ts_ms"}` is there for each of the two who [opened their chats to all of their agents](#settings), for as long as it is so. With `"host_managed":true` the organization runs one of the [Hosts](#hosts) that read along, so its administrators can read this conversation, and a client says that too. `ts_ms` is since when it is as the line says.
+- `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation. `{"type":"agents_read","user_id","host_managed","ts_ms"}` is there for each of the two who [opened their chats to all of their agents](#settings), for as long as it is so. With `"host_managed":true` the organization runs one of the [Hosts](#hosts) that read along, so its administrators can read this conversation, and a client says that too. `ts_ms` is since when it is as the line says. `{"type":"shared","user_id","by_agent","title","scope","shared_count","ts_ms"}` is there, for both, for each [copy](#a-copy-for-others) that one of them shared: `by_agent` is the agent that did it for them, or `null`, and `shared_count` how many members it was shared with by name. Of `new_device` and `shared` the latest 200 are listed.
 - `POST /v1/rooms` with `"kind":"dm"` opens the same room, for older clients. `400 dm_needs_two_people`, `dm_group_forbidden` or `dm_guest_forbidden`.
 - When one of the two leaves the organization the other one keeps what is there. `writable` is `false`, and to add anything is `409 peer_inactive`. Whoever comes back is in the same room again.
 - An invitation cannot name a direct message among its `room_ids` (`400 dm_invite_forbidden`), and an older one that does lets nobody in.
@@ -450,16 +451,27 @@ A person lets an agent in, in an app of theirs, or has [an agent do it for them]
 
 - `POST /v1/media?room_id=<room_id>` sends a file to the room. It has a `media_id` of its own, whatever else has the same bytes, and only those who read the room can open it. Everybody else gets `403 media_forbidden`.
 - Whoever gets such a file, or a part of it, is told the room in the header `Pod-Room-Id`, and in `Pod-Sent-Ms` when it was sent, by the clock of this server. Both stand on `304` and `416` too. A Host has one token for all its agents. Whatever names the file, it refuses an agent that has no seat in that room, and one whose `from_ms` is later than that time. A file that was sent without `room_id` has neither header, also where an artifact of a room shows it.
-- An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, publish a new one.
+- An artifact with `"scope":"room:<room_id>"` belongs to the room. What names a direct message as its `source_room_id` has that scope and no other, and a file of the room is shown only by an artifact of the room (`400 dm_scope_required`). It is taken out of the room by no change (`400 dm_scope_fixed`), and neither a grant nor a front desk opens it. To show it to others, share [a copy](#a-copy-for-others).
 - To send a file: upload it with `room_id`, publish an artifact with that `media_id` and the scope of the room, and post a message that names the artifact.
 - An artifact from elsewhere is posted as it is, and stays the one there is. When a person posts one that they own, the other person may `view` it from then on, and hears so with `artifact_access_changed`. Its owner [takes that back](#who-may-read-and-change-it) like anything else. A message from an agent, or one that names what somebody else owns, gives nobody access.
 - `GET /v1/artifacts` without a scope, or with another one, never lists what belongs to a room, not even for those who read it. With `scope=room:<room_id>` it does, and answers `403` to whoever may not enter.
 - The room is asked first, whatever the artifact says of itself. One with the scope `org` that was made in a direct message is still read by nobody but those in it.
 - The two of them, and their agents, change and restore it like any other. Whoever published it can delete it.
 
+### A copy for others
+
+What is in a direct message stays there, and each of the two may share a copy of it. A server that has this names `artifact_copies` among the capabilities of its peer card.
+
+- `POST /v1/artifacts/:id/copies` `{"scope":"org","expected_revision":4}`, by one of the two, or by [an agent for its owner](#what-an-agent-does-for-its-owner) as the act `share`, and then only of what the agent's Host may read itself -> `201` with a new artifact, which is theirs. `scope` is `private`, `org` or `group:<slug>` (`400 invalid_scope`). It takes `scope_role` and `members` too, and refuses what [publishing](#publish-find-and-change) refuses. `400 not_from_a_chat` for anything that is not in a direct message, for that is shared itself, and `403 person_required` for a Host that does not say that it acts for its owner.
+- It has what the newest revision has, files with IDs of their own and no history. From then on it is an artifact like any other. That of a transcript is a text, which its owner changes and deletes as they like.
+- With `expected_revision` nobody shares what they have not seen. Where there is a later one: `409 revision_conflict` with `current_revision` and its `ETag`.
+- `title`, `summary`, `content` and `payload` stand in the copy in place of what is there, and `"payload":null` leaves it out. The server takes nothing out by itself: a Host that is to leave something out reads the artifact and sends what is left.
+- `copied_from` of every artifact is `null`, or says where the copy is from: `{"kind":"dm","user_ids":["usr_bob","usr_alice"],"by_user_id","by_agent","ts_ms","changed","room_id","artifact_id","revision"}`. `user_ids` has first the one who shared it, and then the other. `changed` is `true` where its `summary`, `content` or `payload` is not what was there. The last three are `null` for whoever may not enter the room.
+- The other person is not asked. Both find the line `shared` among the `notices` of the room.
+
 ### `dm_updated`
 
-`GET /v1/events` tells those in the room `{"org_id","room_id","change"}` when something is to be read again: `agents`, `closed` (the other person left), and `device` (a new line in `notices`). `read` and `settings` go to the caller's own devices alone. A `room_notice` says that there is a message. Neither holds a word of what was said.
+`GET /v1/events` tells those in the room `{"org_id","room_id","change"}` when something is to be read again: `agents`, `closed` (the other person left), and `device` and `shared` (a new line in `notices`). `read` and `settings` go to the caller's own devices alone. A `room_notice` says that there is a message. Neither holds a word of what was said.
 
 ### Notifications
 

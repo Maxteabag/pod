@@ -1,0 +1,22 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_notes/copies",
+    "body": {
+      "scope": "org",
+      "expected_revision": 2
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "ETag": "\"1\""
+    },
+    "body": {
+      "error": "revision_conflict",
+      "message": "the artifact is at revision 1 now",
+      "current_revision": 1
+    }
+  }
+}

@@ -215,26 +215,42 @@ fn too_large() -> ApiError {
 /// The ID of these bytes as a file of this type. The same bytes sent before have one already.
 pub(crate) fn name(
     conn: &Connection,
-    received: &Received,
+    sha256: &str,
+    size_bytes: u64,
     content_type: &str,
 ) -> Result<String, ApiError> {
     let new_id = format!("med_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
         "INSERT INTO media_blobs (id, sha256, size_bytes, content_type, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sha256, content_type) DO NOTHING",
-        params![
-            new_id,
-            received.sha256,
-            received.size_bytes,
-            content_type,
-            now_ms()
-        ],
+        params![new_id, sha256, size_bytes, content_type, now_ms()],
     )?;
     let id = conn.query_row(
         "SELECT id FROM media_blobs WHERE sha256 = ?1 AND content_type = ?2",
-        [&received.sha256, content_type],
+        [sha256, content_type],
         |row| row.get(0),
     )?;
+    Ok(id)
+}
+
+/// Notes down that this member sent the file.
+fn note_sender(conn: &Connection, id: &str, user_id: &str) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
+        [id, user_id],
+    )?;
+    Ok(())
+}
+
+/// Makes a file of a room one of the organization too, as if the caller had sent it there. Its
+/// bytes are on the disk already.
+pub(crate) fn send_on(
+    conn: &Connection,
+    principal: &Principal,
+    file: &Media,
+) -> Result<String, ApiError> {
+    let id = name(conn, &file.sha256, file.size_bytes, &file.content_type)?;
+    note_sender(conn, &id, &principal.user_id)?;
     Ok(id)
 }
 
@@ -245,11 +261,8 @@ fn send(
     received: &Received,
     content_type: &str,
 ) -> Result<String, ApiError> {
-    let id = name(conn, received, content_type)?;
-    conn.execute(
-        "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
-        [&id, &principal.user_id],
-    )?;
+    let id = name(conn, &received.sha256, received.size_bytes, content_type)?;
+    note_sender(conn, &id, &principal.user_id)?;
     let said = json!({
         "sha256": received.sha256,
         "size_bytes": received.size_bytes,

@@ -194,7 +194,7 @@ fn seen_revision(headers: &HeaderMap, in_body: Option<u64>) -> Result<u64, ApiEr
 
 /// Somebody else was first, and nothing was stored. The writer reads what they wrote, and tries
 /// again from there.
-struct Stale {
+pub(super) struct Stale {
     revision: u64,
     etag: String,
     /// What both changed, each in their own way, where the two were to be put together.
@@ -202,7 +202,7 @@ struct Stale {
 }
 
 impl Stale {
-    fn at(current: &Artifact, conflicts: Vec<&'static str>) -> Self {
+    pub fn at(current: &Artifact, conflicts: Vec<&'static str>) -> Self {
         Self {
             revision: current.revision,
             etag: current.etag(),

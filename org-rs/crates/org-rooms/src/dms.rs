@@ -14,7 +14,7 @@ use org_core::settings::{self, OpenToAgents, SEAT};
 use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -277,7 +277,11 @@ fn shown_in_list(message: &RoomMessage) -> Value {
     })
 }
 
-/// What the server has to say in the room: about the other person, and whose agents all read it.
+/// The most lines of a conversation that the server tells at once.
+const LINES: i64 = 200;
+
+/// What the server has to say in the room: about the other person, what one of the two shared out of
+/// it, and whose agents all read it.
 fn notices(
     conn: &Connection,
     room_id: &str,
@@ -286,17 +290,25 @@ fn notices(
     open: &[OpenToAgents],
 ) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
-        "SELECT type, user_id, ts_ms FROM dm_notices
-         WHERE room_id = ?1 AND user_id != ?2 AND ts_ms >= ?3 ORDER BY ts_ms",
+        "SELECT type, user_id, ts_ms, said_json FROM dm_notices
+         WHERE room_id = ?1 AND (user_id != ?2 OR type = 'shared') AND ts_ms >= ?3
+         ORDER BY ts_ms DESC, rowid DESC LIMIT ?4",
     )?;
-    let notices = stmt.query_map(params![room_id, reader, since.ms], |row| {
-        Ok(json!({
+    let notices = stmt.query_map(params![room_id, reader, since.ms, LINES], |row| {
+        let mut notice = json!({
             "type": row.get::<_, String>(0)?,
             "user_id": row.get::<_, String>(1)?,
             "ts_ms": row.get::<_, i64>(2)?,
-        }))
+        });
+        let said: Option<String> = row.get(3)?;
+        let said = said.and_then(|said| serde_json::from_str::<Map<_, _>>(&said).ok());
+        for (name, value) in said.into_iter().flatten() {
+            notice[name] = value;
+        }
+        Ok(notice)
     })?;
     let mut notices = notices.collect::<Result<Vec<_>, _>>()?;
+    notices.reverse();
     // This holds now, also for whoever sees only what came after it was decided.
     notices.extend(open.iter().map(|one| {
         json!({
@@ -310,8 +322,15 @@ fn notices(
     Ok(notices)
 }
 
+/// Whether this one of the two knows of the room: that there is one which the other opened and
+/// nobody has written in yet is not for them to know.
+fn is_known(conn: &Connection, room_id: &str, user_id: &str) -> Result<bool, ApiError> {
+    let opened = Prefs::load(conn, room_id, user_id)?.opened_at.is_some();
+    Ok(opened || latest(conn, room_id, Since::START)?.is_some())
+}
+
 /// The direct messages of this member, each with the other person in it and whether that one knows
-/// of it: that there is a room which nobody has written in yet is not for them to know.
+/// of it.
 fn with_others(conn: &Connection, user_id: &str) -> Result<Vec<(String, String, bool)>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT room_id, CASE ?1 WHEN user_a THEN user_b ELSE user_a END FROM dm_pairs
@@ -321,8 +340,7 @@ fn with_others(conn: &Connection, user_id: &str) -> Result<Vec<(String, String, 
     let pairs = pairs.collect::<Result<Vec<(String, String)>, _>>()?;
     let mut found = Vec::new();
     for (room_id, peer) in pairs {
-        let opened = Prefs::load(conn, &room_id, &peer)?.opened_at.is_some();
-        let known = opened || latest(conn, &room_id, Since::START)?.is_some();
+        let known = is_known(conn, &room_id, &peer)?;
         found.push((room_id, peer, known));
     }
     Ok(found)
@@ -346,6 +364,28 @@ pub fn tell_of_new_device(
         }
     }
     Ok(())
+}
+
+/// Says to both, in their conversation, that one of them shared a copy of something from it.
+pub fn tell_of_copy(
+    conn: &Connection,
+    org_id: &str,
+    room_id: &str,
+    by_user_id: &str,
+    at_ms: i64,
+    said: &Value,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
+         VALUES (?1, ?2, 'shared', ?3, ?4)",
+        params![room_id, by_user_id, at_ms, said.to_string()],
+    )?;
+    let known = match rooms::peer(conn, room_id, by_user_id)? {
+        Some(peer) => is_known(conn, room_id, &peer.user_id)?,
+        None => false,
+    };
+    let audience = (!known).then_some(by_user_id);
+    record_dm_updated(conn, org_id, room_id, "shared", audience)
 }
 
 /// Does what this member decides. Where other agents of theirs read all of their direct messages

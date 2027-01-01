@@ -289,3 +289,72 @@ async fn a_message_has_one_voice_and_the_organization_vouches_for_it() {
             .refused(400, code);
     }
 }
+
+#[tokio::test]
+async fn an_agent_shares_from_a_chat_where_its_owner_leaves_that_to_it() {
+    let two = Two::new().await;
+    let Two {
+        org,
+        carol,
+        alice,
+        bob,
+        ..
+    } = &two;
+    two.say(bob, "look").await;
+    let plan = json!({"title":"Plan","content":"ours","scope":format!("room:{}", two.room)});
+    let plan = org.post("/v1/artifacts", bob, plan).await.is(201);
+    let path = format!("/v1/artifacts/{}/copies", text(&plan["id"]));
+    let host = org.host(alice).await;
+    let share = |turn| {
+        let ask = two.for_alice("POST", &path, &host, turn);
+        ask.json(json!({"scope":"org"}))
+    };
+    // What no agent of the Host was let into none of them shares, whatever else it may do.
+    leaves(org, alice, "share", "always").await;
+    share(ASKED).await.refused(403, "room_forbidden");
+    leaves(org, alice, "share", "asked").await;
+    // The Host reads it, by a seat of its agent, and that does not let it share anything.
+    two.seat(alice, &host, "agent-alice", "all").await;
+    org.post(&path, &host, json!({"scope":"org"}))
+        .await
+        .refused(403, "person_required");
+    may_not(&share(UNASKED).await, "share", "asked");
+    leaves(org, alice, "share", "never").await;
+    may_not(&share(ASKED).await, "share", "never");
+    leaves(org, alice, "share", "always").await;
+    let copy = share(UNASKED).await.is(201);
+    assert_eq!(
+        (&copy["owner_user_id"], &copy["updated_by_agent"]),
+        (&json!(alice.id), &json!("agent-alice"))
+    );
+    assert_eq!(copy["copied_from"]["by_agent"], "agent-alice");
+    let line = &two.listed(bob).await["notices"][0];
+    assert_eq!(
+        (&line["type"], &line["user_id"], &line["by_agent"]),
+        (&json!("shared"), &json!(alice.id), &json!("agent-alice"))
+    );
+    // Administrators read this log. Of the chat it says nothing.
+    let log = org.look(
+        "SELECT json_array(metadata_json, resource) FROM audit_log WHERE action = 'artifact.copy'",
+    );
+    let said: Value = serde_json::from_str(&text(&log[0])).unwrap();
+    assert_eq!(
+        (&said["by_agent"], &said["turn"], &said["host_id"]),
+        (&json!("agent-alice"), &json!(UNASKED), &json!(host.device))
+    );
+    assert_eq!(log[1], copy["id"]);
+    assert!(!log.to_string().contains(&two.room));
+
+    // In her app an agent is only noted, and another Host of hers does not act for her.
+    let strange = org.again(carol, "alice", "alice tablet", "app").await;
+    let strange = org.host(&strange).await;
+    two.seat(alice, &strange, "agent-alice", "all").await;
+    let ask = two.for_alice("POST", &path, &strange, ASKED);
+    ask.json(json!({"scope":"org"}))
+        .await
+        .refused(403, "host_may_not");
+    leaves(org, alice, "share", "never").await;
+    let ask = two.for_alice("POST", &path, alice, UNASKED);
+    let copy = ask.json(json!({"scope":"private"})).await.is(201);
+    assert_eq!(copy["copied_from"]["by_agent"], "agent-alice");
+}

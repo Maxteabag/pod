@@ -108,7 +108,8 @@ async fn set(
     let received = upload.finish().await?;
     let (answer, unused) = state.db.write(|conn| {
         let principal = session.human(conn)?;
-        let id = media::name(conn, &received, picture::CONTENT_TYPE)?;
+        let (sha256, size) = (&received.sha256, received.size_bytes);
+        let id = media::name(conn, sha256, size, picture::CONTENT_TYPE)?;
         let unused = replace(conn, &principal, Some(&id))?;
         // Before the commit, so that there is never a name without its file.
         state.media.keep(received)?;
