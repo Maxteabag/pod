@@ -1,5 +1,6 @@
 //! Artifacts of the organization. There is one of each, however many it is shared with. A change
 //! makes a new revision, from the one its writer saw, and the earlier ones stay readable.
+use crate::pieces;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::ETAG;
 use axum::http::StatusCode;
@@ -503,89 +504,142 @@ struct ListQuery {
     limit: Option<usize>,
 }
 
-async fn list_artifacts(
-    State(state): State<AppState>,
-    session: Session,
-    Query(query): Query<ListQuery>,
-) -> Result<Json<Value>, ApiError> {
-    let wanted = |field: Option<String>| {
-        let field = field.map(|text| text.trim().to_string());
-        field.filter(|text| !text.is_empty())
-    };
-    let scope = wanted(query.scope);
-    let q = wanted(query.q).map(|q| q.to_lowercase());
-    let kind = wanted(query.kind);
-    let room = scope
-        .as_deref()
-        .and_then(|scope| scope.strip_prefix("room:"));
-    let is_lean = is_lean(query.payload.as_deref())?;
-    let before = query.before.as_deref();
-    let before = before.map(|mark| paging::place::<(i64, String)>(mark, "before"));
-    let before = before.transpose()?;
-    // Whoever does not ask for a part of it gets all of it.
-    let is_paged = before.is_some() || query.limit.is_some();
-    let most = is_paged.then(|| query.limit.unwrap_or(PAGE).clamp(1, PAGE));
-    let (moment, last) = before.unwrap_or((i64::MAX, String::new()));
+/// What somebody wants to have in a list.
+struct Wanted {
+    scope: Option<String>,
+    q: Option<String>,
+    kind: Option<String>,
+    is_lean: bool,
+}
 
-    let page = session.read(&state.db, |conn, who| {
+/// Where a list goes on: when the last one before it was made, and its number in the table.
+type Place = (i64, i64);
+
+impl Wanted {
+    /// What comes after this place, as much as `page` takes, and where the list goes on after that.
+    fn read(
+        &self,
+        conn: &Connection,
+        who: &Principal,
+        org_id: &str,
+        mut place: Place,
+        mut page: Page<Value>,
+    ) -> Result<(Page<Value>, Place), ApiError> {
+        let scope = self.scope.as_deref();
+        let room = scope.and_then(|scope| scope.strip_prefix("room:"));
         if let Some(room) = room {
-            room_access(conn, &who, room)?;
+            room_access(conn, who, room)?;
         }
         // What may be large is only read where it is of use.
-        let content = if q.is_some() { "a.content" } else { "''" };
-        let payload = if is_lean { "NULL" } else { "a.payload_json" };
-        // When an artifact was made never changes, and so none moves from one page to another. The
-        // one that a page ended with may be gone. Then those of its moment come once more, for it
-        // is not known which of them were there before it.
+        let content = if self.q.is_some() { "a.content" } else { "''" };
+        let payload = if self.is_lean {
+            "NULL"
+        } else {
+            "a.payload_json"
+        };
+        // When an artifact was made never changes, and so none moves from one page to another.
         let sql = format!(
-            "SELECT {} FROM artifacts a
-             WHERE a.created_at <= ?1 AND (a.created_at < ?1 OR a.rowid < coalesce(
-                 (SELECT rowid FROM artifacts WHERE id = ?2), 9223372036854775807))
-             {NEWEST_FIRST}",
+            "SELECT {}, a.rowid AS number FROM artifacts a
+             WHERE a.created_at <= ?1 AND (a.created_at < ?1 OR a.rowid < ?2) {NEWEST_FIRST}",
             columns_with("a", content, payload)
         );
-        let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query(params![moment, last])?;
-        let mut page = Page::new(most);
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params![place.0, place.1])?;
         while let Some(row) = rows.next()? {
             let artifact = Artifact::from_row(row)?;
             // What belongs to a room is listed for whoever asks for that room, and never among
             // the rest: there it would be carried from one conversation into another.
             let wanted = match artifact.room(conn)? {
                 Some(its) => room == Some(its),
-                None => scope.as_ref().is_none_or(|scope| *scope == artifact.scope),
+                None => scope.is_none_or(|scope| scope == artifact.scope),
             };
             let version = &artifact.version;
-            if !wanted || (kind.is_some() && kind != version.kind) {
+            if !wanted || (self.kind.is_some() && self.kind != version.kind) {
                 continue;
             }
-            let access = artifacts::seen(conn, &who, &artifact.placed())?;
+            let access = artifacts::seen(conn, who, &artifact.placed())?;
             if access == Access::None {
                 continue;
             }
-            if let Some(q) = &q {
+            if let Some(q) = &self.q {
                 let text = [&*version.title, &version.summary, &version.content].join("\n");
                 if !text.to_lowercase().contains(q) {
                     continue;
                 }
             }
-            let shared = Sharing::of(conn, &who, &artifact, access)?;
-            if !page.take(artifact.row(&state.org_id, &shared, is_lean))? {
+            let shared = Sharing::of(conn, who, &artifact, access)?;
+            let after = (artifact.created_at, row.get("number")?);
+            if !page.take(artifact.row(org_id, &shared, self.is_lean))? {
                 break;
             }
+            place = after;
         }
-        Ok(page)
-    })?;
+        Ok((page, place))
+    }
+}
 
-    let mut answer = json!({});
+async fn list_artifacts(
+    State(state): State<AppState>,
+    session: Session,
+    Query(query): Query<ListQuery>,
+) -> Result<Response, ApiError> {
+    let given = |field: Option<String>| {
+        let field = field.map(|text| text.trim().to_string());
+        field.filter(|text| !text.is_empty())
+    };
+    let wanted = Wanted {
+        scope: given(query.scope),
+        q: given(query.q).map(|q| q.to_lowercase()),
+        kind: given(query.kind),
+        is_lean: is_lean(query.payload.as_deref())?,
+    };
+    let before = query.before.as_deref();
+    let before = before.map(|mark| paging::place::<(i64, String)>(mark, "before"));
+    let before = before.transpose()?;
+    // Whoever does not ask for a part of it gets all of it.
+    let is_paged = before.is_some() || query.limit.is_some();
+    let (page, place) = session.read(&state.db, |conn, who| {
+        let from = match &before {
+            // The one that the page before ended with may be gone. Then those of its moment come
+            // once more, for it is not known which of them were there before it.
+            Some((moment, last)) => {
+                let number = conn
+                    .prepare_cached("SELECT rowid FROM artifacts WHERE id = ?1")?
+                    .query_row([last], |row| row.get(0))
+                    .optional()?;
+                (*moment, number.unwrap_or(i64::MAX))
+            }
+            None => (i64::MAX, i64::MAX),
+        };
+        let page = match is_paged {
+            true => Page::new(query.limit.unwrap_or(PAGE).clamp(1, PAGE)),
+            false => Page::piece(),
+        };
+        wanted.read(conn, &who, &state.org_id, from, page)
+    })?;
     if is_paged {
         let last = page.rows.last().filter(|_| page.has_more);
         let next = last.map(|row| paging::mark(&[&row["created_at"], &row["id"]]));
-        answer["next"] = json!(next.transpose()?);
-        answer["has_more"] = json!(page.has_more);
+        let next = next.transpose()?;
+        let answer = json!({"artifacts": page.rows, "next": next, "has_more": page.has_more});
+        return Ok(Json(answer).into_response());
     }
-    answer["artifacts"] = Value::Array(page.rows);
-    Ok(Json(answer))
+    if !page.has_more {
+        return Ok(Json(json!({"artifacts": page.rows})).into_response());
+    }
+    Ok(pieces::answer(move |mut answer| async move {
+        let (mut page, mut place) = (page, place);
+        answer.text(r#"{"artifacts":["#);
+        while page.has_more {
+            answer.rows(&page.rows).await?;
+            (page, place) = session.read(&state.db, |conn, who| {
+                wanted.read(conn, &who, &state.org_id, place, Page::piece())
+            })?;
+        }
+        answer.rows(&page.rows).await?;
+        answer.text("]}");
+        Ok(answer)
+    }))
 }
 
 async fn get_artifact(

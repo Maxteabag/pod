@@ -6,19 +6,12 @@ use people::{Org, Person, AVATAR};
 use serde_json::json;
 use std::io::Cursor;
 
+#[path = "people/memory.rs"]
+mod memory;
 #[path = "people/org.rs"]
 mod people;
 
 const SIDE: u32 = 2500;
-
-/// The most that the process had of it since this was asked last, in bytes.
-fn most_memory() -> usize {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let most = status.lines().find_map(|line| line.strip_prefix("VmHWM:"));
-    let most = most.unwrap().trim().trim_end_matches(" kB");
-    std::fs::write("/proc/self/clear_refs", "5").unwrap();
-    most.parse::<usize>().unwrap() * 1024
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_large_pictures_at_once_take_no_more_memory_than_one_of_them() {
@@ -38,11 +31,11 @@ async fn two_large_pictures_at_once_take_no_more_memory_than_one_of_them() {
         ask.header("content-type", "image/png").send(file.clone())
     };
 
-    most_memory();
-    let before = most_memory();
+    memory::most();
+    let before = memory::most();
     let (one, other) = tokio::join!(put(&alice), put(&bob));
     one.is(200);
     other.is(200);
-    let taken = most_memory() - before;
+    let taken = memory::most() - before;
     assert!(taken < unpacked * 3 / 2, "{taken} bytes for {unpacked}");
 }

@@ -104,6 +104,14 @@ impl Ask {
         self
     }
 
+    /// The answer while it is still on its way.
+    pub async fn open(self, body: impl Into<Body>) -> Body {
+        let request = self.head.body(body.into()).unwrap();
+        let response = self.app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        response.into_body()
+    }
+
     pub async fn send(self, body: impl Into<Body>) -> Reply {
         let request = self.head.body(body.into()).unwrap();
         let response = self.app.oneshot(request).await.unwrap();
