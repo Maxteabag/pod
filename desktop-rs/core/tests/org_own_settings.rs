@@ -198,7 +198,7 @@ fn a_chat_says_what_was_given_to_others() {
     assert_eq!(said, [
         (user("usr_alice"), Some("agent-alice"), "Lake plan", &CopiedTo::Everyone, 7),
         (user("usr_bob"), None, "Notes", &CopiedTo::Group("sales".into()), 8),
-        (user("usr_bob"), None, "Notes", &CopiedTo::Some, 9),
+        (user("usr_bob"), None, "Notes", &CopiedTo::Named, 9),
     ]);
 }
 

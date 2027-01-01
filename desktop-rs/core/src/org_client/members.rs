@@ -27,6 +27,8 @@ pub struct OrgAbilities {
     pub calls: bool,
     pub transcripts: bool,
     pub artifact_refs: bool,
+    /// A copy of something from a chat can be given to others.
+    pub artifact_copies: bool,
     /// The largest file it takes, where it says so.
     pub media_bytes: Option<u64>,
     /// How many characters somebody can say about themselves, where it says
@@ -49,6 +51,7 @@ impl OrgPeerCard {
             calls: can("calls"),
             transcripts: can("call_transcripts"),
             artifact_refs: can("artifact_refs"),
+            artifact_copies: can("artifact_copies"),
             media_bytes: self.media_bytes,
             bio_chars: self.bio_chars.and_then(|most| usize::try_from(most).ok()),
         }

@@ -81,8 +81,9 @@ impl People {
     /// where nobody is signed in, where one cannot choose people yet, and for
     /// what this person may not read any more.
     pub fn sharing_source(&self, org: &OrgKey, id: &str) -> Option<Arc<dyn SharingSource>> {
-        let org = &self.orgs[self.at(org)?];
-        let client = org.client.clone().filter(|_| org.abilities.artifact_refs && !org.closed.contains(id))?;
+        let at = self.at(org)?;
+        let org = &self.orgs[at];
+        let client = self.way_to(at).filter(|_| org.abilities.artifact_refs && !org.closed.contains(id))?;
         Some(Arc::new(OrganizationSharing::new(client, id)))
     }
 

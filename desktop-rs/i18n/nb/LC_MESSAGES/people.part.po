@@ -238,6 +238,18 @@ msgstr "Sammenlignet med det andre leser"
 msgid "Continue without older messages"
 msgstr "Fortsett uten eldre meldinger"
 
+#. of an artifact that is a copy of something from a chat of two people whose names aren't known
+msgid "Copied from a chat"
+msgstr "Kopiert fra en chat"
+
+#. of an artifact that is a copy of something from a chat; {} is the person you have that chat with
+msgid "Copied from your chat with {}"
+msgstr "Kopiert fra chatten din med {}"
+
+#. of an artifact that is a copy of something from a chat of two other people; {0} is the one who shared it, {1} the other one
+msgid "Copied from {0}’s chat with {1}"
+msgstr "Kopiert fra chatten mellom {0} og {1}"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -303,6 +315,10 @@ msgstr "Alle med dette navnet kan allerede lese dette"
 msgid "Everyone in the organization"
 msgstr "Alle i organisasjonen"
 
+#. sharing a copy of something from a chat, before it is opened to an organization whose name this app doesn't know
+msgid "Everyone in the organization can open the copy."
+msgstr "Alle i organisasjonen kan åpne kopien."
+
 #. sharing an artifact, before it is opened to an organization whose name this app doesn't know
 msgid "Everyone in the organization can open this and its earlier versions."
 msgstr "Alle i organisasjonen kan åpne dette og de tidligere versjonene."
@@ -310,6 +326,10 @@ msgstr "Alle i organisasjonen kan åpne dette og de tidligere versjonene."
 #. sharing an artifact, choice; {} is the organization's name
 msgid "Everyone in {}"
 msgstr "Alle i {}"
+
+#. sharing a copy of something from a chat, before it is opened to an organization or a group; {} is its name
+msgid "Everyone in {} can open the copy."
+msgstr "Alle i {} kan åpne kopien."
 
 #. sharing an artifact, before it is opened to an organization or a group; {} is its name
 msgid "Everyone in {} can open this and its earlier versions."
@@ -669,6 +689,10 @@ msgstr "Andre får da en kopi, og chatten sier det til dere begge."
 msgid "Owner of {}"
 msgstr "Eier av {}"
 
+#. of an artifact that is a copy, under where it came from: whoever shared it took something out of it, or wrote something else there
+msgid "Parts were changed or left out"
+msgstr "Deler er endret eller utelatt"
+
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
 msgstr "Lim inn"
@@ -774,6 +798,18 @@ msgstr "Send på nytt"
 #. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent writes to people of the organization in your name (verb phrase)
 msgid "Send messages for you"
 msgstr "Sende meldinger for deg"
+
+#. key hint on a selected card of something from a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy"
+msgstr "Del en kopi"
+
+#. title of the sheet where you give others a copy of something from a chat; {} is what it is called
+msgid "Share a copy of “{}”"
+msgstr "Del en kopi av «{}»"
+
+#. menu of something that was sent in a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy…"
+msgstr "Del en kopi…"
 
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
@@ -944,6 +980,12 @@ msgstr "Datamaskinen som har dette, er ikke med i organisasjonen."
 msgid "The connection was lost"
 msgstr "Forbindelsen ble brutt"
 
+#. sharing a copy of something from a chat, a line that always stands there; {0} is the person you have that chat with, {0} stands there twice
+msgid ""
+"The copy has only the newest version. It says that it’s from your chat with {0}, and {0} sees in the chat that you shared it."
+msgstr ""
+"Kopien har bare den nyeste versjonen. Det står på den at den er fra chatten din med {0}, og {0} ser i chatten at du delte den."
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "Den nyeste versjonen sier allerede det samme."
@@ -956,11 +998,21 @@ msgstr "Bildet er ikke her ennå. Prøv igjen."
 msgid "The transcript is delayed"
 msgstr "Transkripsjonen er forsinket"
 
+#. sharing a copy of something from a chat, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+msgid "The {n} member of {} can open the copy."
+msgid_plural "All {n} members of {} can open the copy."
+msgstr[0] "Det ene medlemmet i {} kan åpne kopien ({n})."
+msgstr[1] "Alle {n} medlemmer i {} kan åpne kopien."
+
 #. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
 msgid "The {n} member of {} can open this and its earlier versions."
 msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{n} medlem av {} kan åpne dette og de tidligere versjonene."
 msgstr[1] "Alle de {n} medlemmene av {} kan åpne dette og de tidligere versjonene."
+
+#. a copy of something from a chat was to be shared, and there is a newer version than the one you looked at
+msgid "There is a newer version, so this wasn’t shared. Look at it first."
+msgstr "Det finnes en nyere versjon, så dette ble ikke delt. Se på den først."
 
 #. under a call in the chat: making text of it did not work
 msgid "There is no transcript: it could not be written"
@@ -1123,7 +1175,7 @@ msgstr "Transkribere denne samtalen?"
 msgid "Transcribing"
 msgstr "Transkriberer"
 
-#. under a call in the chat: one of the two deleted what was written down
+#. under a call in the chat, and to whoever was reading it: one of the two deleted what was written down
 msgid "Transcript deleted"
 msgstr "Transkripsjonen er slettet"
 
@@ -1131,9 +1183,9 @@ msgstr "Transkripsjonen er slettet"
 msgid "Transcript with gaps"
 msgstr "Transkripsjon med hull"
 
+#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. Account page, row label (noun): whether what is said in your calls becomes text
 #. Account page, accessibility label of the choice whether your calls become text (noun)
-#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. colleague's profile, row label (noun): whether what is said in calls with them becomes text
 #. colleague's profile, accessibility label of the choice whether calls with them become text (noun)
 msgid "Transcription"
@@ -1554,6 +1606,10 @@ msgstr "{0} svarte ikke, så {1} er ikke med i chatten. Prøv igjen om en stund.
 msgid "{0} has left {1}."
 msgstr "{0} har forlatt {1}."
 
+#. a line in the chat with a teammate: nobody else can read the copy so far; {0} is a person or an agent with its owner's name, {1} the name of a file or a page
+msgid "{0} made a private copy of “{1}” from this chat."
+msgstr "{0} laget en privat kopi av «{1}» fra denne chatten."
+
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid ""
 "{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
@@ -1580,9 +1636,25 @@ msgstr "{0} delte en kopi av «{1}» fra denne chatten med alle i {2}."
 msgid "{0} shared a copy of “{1}” from this chat with others."
 msgstr "{0} delte en kopi av «{1}» fra denne chatten med andre."
 
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people, {n} how many others were named besides
+msgid ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more person."
+msgid_plural ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more people."
+msgstr[0] ""
+"{0} delte en kopi av «{1}» fra denne chatten med gruppen {2} og {n} person til."
+msgstr[1] ""
+"{0} delte en kopi av «{1}» fra denne chatten med gruppen {2} og {n} personer til."
+
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
 msgid "{0} shared a copy of “{1}” from this chat with the group {2}."
 msgstr "{0} delte en kopi av «{1}» fra denne chatten med gruppen {2}."
+
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {n} how many people one of the two chose
+msgid "{0} shared a copy of “{1}” from this chat with {n} person."
+msgid_plural "{0} shared a copy of “{1}” from this chat with {n} people."
+msgstr[0] "{0} delte en kopi av «{1}» fra denne chatten med {n} person."
+msgstr[1] "{0} delte en kopi av «{1}» fra denne chatten med {n} personer."
 
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"

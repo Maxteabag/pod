@@ -66,8 +66,8 @@ fn key_of(choice: &Choice) -> &'static str {
 
 impl Place {
     /// `told`: the newest version that anybody told of. `label`: what the
-    /// maker of what is on the panel called it.
-    fn view<Tz: TimeZone>(&self, told: u64, label: &str, may_change: bool, writes: bool, now: &DateTime<Tz>) -> View
+    /// maker of what is on the panel called it. `copied`: where it came from.
+    fn view<Tz: TimeZone>(&self, told: u64, label: &str, may_change: bool, writes: bool, copied: &str, now: &DateTime<Tz>) -> View
     where
         Tz::Offset: std::fmt::Display,
     {
@@ -80,7 +80,7 @@ impl Place {
         let several = newest > 1 || !label.is_empty() || self.reading.open;
         let looking = self.reading.looking.as_ref().map_or(0, |looking| looking.number);
         let last = page.version(newest).filter(|_| newest > 1 && mounted == newest && looking == 0);
-        let versions = if self.reading.open { words::rows(page, mounted, may_change, now) } else { Vec::new() };
+        let versions = if self.reading.open { words::told_where_from(words::rows(page, mounted, may_change, now), copied) } else { Vec::new() };
         View {
             open: self.reading.open,
             versions: versions.into_iter().zip(page.versions.iter().cloned()).collect(),
@@ -134,13 +134,13 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     let here = with(|place| (place.of.clone(), place.name.clone()));
     let (offered, may_change, is_text) = here.as_ref().map(|(of, _)| (of.source(app).is_some(), of.may_change(app), of.is_text(app))).unwrap_or_default();
     let view = here.as_ref().and_then(|(of, name)| {
-        let told = of.newest(app);
+        let (told, copied) = (of.newest(app), of.copied(app));
         let label = app.engine.borrow().artifact_row(name).and_then(|row| row["version_label"].as_str().map(str::to_owned));
         with(|place| {
             // The row of the artifact itself speaks of its newest version.
             let label = label.filter(|_| names::number(name).is_some() || place.mounted == told);
             place.asks(writes);
-            place.view(told, label.as_deref().unwrap_or_default(), may_change, writes, &chrono::Local::now())
+            place.view(told, label.as_deref().unwrap_or_default(), may_change, writes, &copied, &chrono::Local::now())
         })
     });
     let view = view.unwrap_or(View { selected: -1, ..View::default() });

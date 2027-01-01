@@ -9,11 +9,12 @@ use serde_json::{Map, Value, json};
 use crate::chat_key::UserId;
 use crate::json::{Object, array, boolean, integer, object, string};
 
-use super::calls::CallNews;
+use super::calls::{Call, CallNews};
+use super::copying::{CopyGiven, copy_given, copy_given_to_json};
 use super::http::encode_segment;
 use super::members::some;
 use super::parse::{opt_string, string_vec};
-use super::{OrgApiBuilder, OrgApiRequest};
+use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
 
 /// The room two people's messages are in. Like a [`UserId`], it has no way to
 /// become text outside this crate, so that it cannot be sent to a Host.
@@ -37,6 +38,11 @@ impl RoomId {
     /// The scope of an artifact that belongs to the chat.
     fn scope(&self) -> String {
         format!("room:{}", self.0)
+    }
+
+    /// Whether an artifact belongs to the chat, and not only to somebody in it.
+    pub fn holds(&self, artifact: &OrgArtifactSummary) -> bool {
+        artifact.scope.strip_prefix("room:") == Some(&*self.0)
     }
 }
 
@@ -62,6 +68,8 @@ pub struct DirectChat {
     pub seats: Vec<AgentSeat>,
     /// A call that rings or goes on.
     pub active_call: Option<CallNews>,
+    /// The latest one that is over, where the organization says it.
+    pub last_call: Option<Call>,
     /// Those of the two whose agents all read it, without being let in.
     pub agents_of: Vec<EveryAgent>,
     /// What one of the two gave to others.
@@ -101,32 +109,6 @@ pub struct EveryAgent {
     /// The organization runs one of the computers that read along, so its
     /// administrators can read what it reads.
     pub managed: bool,
-}
-
-/// Others were given a copy of something that was shared in the chat.
-#[derive(Clone, PartialEq, Eq)]
-pub struct CopyGiven {
-    pub by: UserId,
-    /// The agent that did it for them.
-    pub agent: Option<String>,
-    pub title: String,
-    pub to: CopiedTo,
-    pub ts_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CopiedTo {
-    Everyone,
-    Group(String),
-    /// People who were chosen one by one.
-    Some,
-}
-
-/// Without what it was: this ends up in messages.
-impl fmt::Debug for CopyGiven {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CopyGiven").field("by", &self.by).field("ts_ms", &self.ts_ms).finish_non_exhaustive()
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -382,20 +364,6 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
         let since = of("agents_read").rfind(|notice| string(notice, "user_id") == owner.wire());
         EveryAgent { since_ms: since.map_or(0, |notice| integer(notice, "ts_ms")), managed: since.is_some_and(|notice| boolean(notice, "host_managed")), owner }
     };
-    let copy = |notice: &&Object| {
-        let scope = string(notice, "scope");
-        Some(CopyGiven {
-            by: UserId::new(&string(notice, "user_id"))?,
-            agent: opt_string(notice, "by_agent"),
-            title: string(notice, "title"),
-            to: match scope.strip_prefix("group:") {
-                Some(group) => CopiedTo::Group(group.to_owned()),
-                None if scope == "org" => CopiedTo::Everyone,
-                None => CopiedTo::Some,
-            },
-            ts_ms: integer(notice, "ts_ms"),
-        })
-    };
     Some(DirectChat {
         room: RoomId::new(&string(obj, "room_id"))?,
         peer: DirectPeer { user: person.user, name: person.name, active: person.active, picture: person.picture },
@@ -415,7 +383,8 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
         seats: parse_seats(obj),
         active_call: obj.get("active_call").and_then(Value::as_object).and_then(super::calls::call_news),
         agents_of: string_vec(obj, "agents_of").iter().filter_map(|user| UserId::new(user)).map(every).collect(),
-        copies: of("shared").filter_map(copy).collect(),
+        last_call: obj.get("last_call").and_then(Call::restore),
+        copies: of("shared").filter_map(|notice| copy_given(notice)).collect(),
         new_device_ms: new_device,
         last_activity_ms: integer(obj, "last_activity_ms"),
     })
@@ -543,6 +512,7 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
         })).collect::<Vec<_>>(),
         "agents_of": chat.agents_of.iter().map(|every| every.owner.wire()).collect::<Vec<_>>(),
         "notices": notices_of(chat),
+        "last_call": chat.last_call.as_ref().and_then(Call::saved),
         "last_activity_ms": chat.last_activity_ms,
     })
 }
@@ -553,15 +523,7 @@ fn notices_of(chat: &DirectChat) -> Vec<Value> {
     let every = chat.agents_of.iter().map(|every| json!({
         "type": "agents_read", "user_id": every.owner.wire(), "host_managed": every.managed, "ts_ms": every.since_ms,
     }));
-    let copies = chat.copies.iter().map(|copy| {
-        let scope = match &copy.to {
-            CopiedTo::Everyone => "org".to_owned(),
-            CopiedTo::Group(group) => format!("group:{group}"),
-            CopiedTo::Some => "private".to_owned(),
-        };
-        json!({"type": "shared", "user_id": copy.by.wire(), "by_agent": copy.agent, "title": copy.title, "scope": scope, "ts_ms": copy.ts_ms})
-    });
-    every.chain(copies).collect()
+    every.chain(chat.copies.iter().map(copy_given_to_json)).collect()
 }
 
 // ---- requests

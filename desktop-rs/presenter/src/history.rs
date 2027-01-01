@@ -107,6 +107,18 @@ where
     page.versions.iter().map(row).collect()
 }
 
+/// Has the version that a copy began with say where it came from, as
+/// [`crate::sharing::copied`] does. What is no copy says nothing.
+pub fn told_where_from(mut rows: Vec<Row>, copied: &str) -> Vec<Row> {
+    if let Some(first) = rows.iter_mut().find(|row| row.number == 1) {
+        for line in copied.lines() {
+            first.spoken = format!("{}, {line}", first.spoken);
+            first.note = if first.note.is_empty() { line.to_owned() } else { format!("{}\n{line}", first.note) };
+        }
+    }
+    rows
+}
+
 fn said<Tz: TimeZone>(version: &Version, current: bool, private: bool, now: &DateTime<Tz>) -> Row
 where
     Tz::Offset: std::fmt::Display,

@@ -332,7 +332,14 @@ pub fn card_with_overrides(
         let mark = mark.unwrap_or_default();
         (item.shared, item.shared_words) = (mark.label.into(), mark.words.into());
         // That is a longer search, and only its key hint says it.
-        item.can_share = (item.selected || state.apart) && state.signs.say(&item.id) == Say::Decide;
+        item.share_hint = match (item.selected || state.apart).then(|| state.signs.say(&item.id)) {
+            // i18n: key hint on a selected card: opens the sheet where you say who can read it (verb)
+            Some(Say::Decide) => tr!("button" => "Share"),
+            // i18n: key hint on a selected card of something from a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+            Some(Say::Copy) => tr!("Share a copy"),
+            _ => String::new(),
+        }
+        .into();
     }
     item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, overrides)));
     if item.kind == "render_spec" && !item.spec_state.is_empty() {
@@ -405,11 +412,10 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
             chosen: false,
         });
     }
-    if item.can_share {
+    if !item.share_hint.is_empty() {
         hints.push(CardHint {
             key: card_key("share-artifact", overrides).into(),
-            // i18n: key hint on a selected card: opens the sheet where you say who can read it (verb)
-            label: tr!("button" => "Share").into(),
+            label: item.share_hint.clone(),
             action: "share".into(),
             chosen: false,
         });

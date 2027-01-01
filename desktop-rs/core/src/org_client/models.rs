@@ -296,6 +296,8 @@ pub struct OrgArtifactSummary {
     pub can_manage: bool,
     /// What this person may do with it. None: nobody said.
     pub my_role: Option<super::ArtifactRole>,
+    /// The chat it was copied from, if it was.
+    pub copied_from: Option<super::CopiedFrom>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

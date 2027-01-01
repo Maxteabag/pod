@@ -20,10 +20,12 @@ mod chats;
 mod decided;
 mod choices;
 mod circles;
+mod copying;
 mod disk;
 mod files;
 mod find;
 mod invite;
+mod list;
 mod look_up;
 mod named;
 mod opened;
@@ -52,10 +54,11 @@ use tokio::runtime::Handle;
 pub use account::Account;
 pub use clarp_calls::{Begin, Picture as CallPicture, Them, Trouble, Whose};
 pub use calls::{CallOver, CallStage, LiveCall, Ring};
-pub use chats::{OnTheLine, Person, PersonRow};
+pub use chats::Person;
 pub use choices::OwnChoices;
 pub use decided::{OwnWish, Remote};
 pub use invite::{OwnAgent, OwnComputer};
+pub use list::{Called, OnTheLine, PersonRow};
 pub use look_up::{Found, FoundPerson, Hit, Hits};
 pub use opened::Opened;
 pub use outgoing::NewFile;
@@ -636,6 +639,16 @@ impl People {
         Back { run: self.orgs[at].run, tell: self.answers.0.clone(), wake: self.wake.clone() }
     }
 
+    /// The way to an organization for whoever acts now. None when nobody is
+    /// signed in there.
+    fn way_to(&self, at: usize) -> Option<OrgHttpClient> {
+        let client = self.orgs[at].client.clone()?;
+        Some(match &self.acting {
+            Some(Remote { agent: Some(agent), asked }) => client.signed(agent, *asked),
+            _ => client,
+        })
+    }
+
     /// Asks the organization, and takes in its answer. False when nobody is
     /// signed in there.
     fn ask<T: Send + 'static, F: Future<Output = Result<T, OrgFailure>> + Send + 'static>(
@@ -644,13 +657,8 @@ impl People {
         request: impl FnOnce(OrgHttpClient) -> F,
         then: impl FnOnce(&mut Self, usize, Result<T, OrgFailure>) + Send + 'static,
     ) -> bool {
-        let Some(client) = self.orgs[at].client.clone() else { return false };
-        let acting = self.acting.clone();
-        let client = match &acting {
-            Some(Remote { agent: Some(agent), asked }) => client.signed(agent, *asked),
-            _ => client,
-        };
-        let (back, request) = (self.back(at), request(client));
+        let Some(client) = self.way_to(at) else { return false };
+        let (acting, back, request) = (self.acting.clone(), self.back(at), request(client));
         self.runtime.spawn(async move {
             let answer = request.await;
             back.send(move |people, at| {

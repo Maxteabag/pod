@@ -6,8 +6,10 @@ use clarp_core::chat_preview;
 use clarp_core::json::Object;
 use clarp_core::text::plain_preview_text;
 use clarp_core::tr;
-use clarp_engine::people::{OnTheLine, PersonRow};
+use clarp_engine::people::{Called, OnTheLine, PersonRow};
 use serde_json::json;
+
+use super::calls::{CallLine, call_line};
 
 // i18n-screen: chat list
 
@@ -101,6 +103,8 @@ pub struct Line {
 pub fn line(row: &PersonRow) -> Line {
     // Its signs are for the chat, where they are drawn.
     let words = plain_preview_text(&row.preview).split_whitespace().collect::<Vec<_>>().join(" ");
+    // Nothing was said since.
+    let called = row.called.as_ref().and_then(|Called { call, mine }| call_line(call, if *mine { &call.caller } else { &call.callee }));
     let preview = match &row.agent {
         // i18n: chat list, a teammate's row, in place of the last message while that person calls you
         _ if row.now == OnTheLine::Rings => tr!("Calling you…"),
@@ -108,6 +112,7 @@ pub fn line(row: &PersonRow) -> Line {
         _ if matches!(row.now, OnTheLine::Talks | OnTheLine::IsTranscribed) => tr!("In a call with you"),
         // i18n: chat list, a teammate's row, in place of the last message while that person is called and has not answered yet
         _ if row.now == OnTheLine::IsCalled => tr!("Ringing…"),
+        _ if called.is_some() => called.map(|CallLine { text, .. }| text).unwrap_or_default(),
         _ if words.is_empty() => words,
         // i18n: chat list preview of what somebody else's agent said in a chat; {0} is the agent, {1} what it said
         Some(agent) => tr!("{0}: {1}", agent, words),

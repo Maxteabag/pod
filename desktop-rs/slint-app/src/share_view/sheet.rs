@@ -13,7 +13,7 @@ use clarp_presenter::history::{self, Kept};
 use clarp_presenter::sharing::{Next, Note, Page, Seen, Sheet, left_out, told, whoever_looks};
 
 use crate::App;
-use crate::people_view::names;
+use crate::people_view::{names, rows};
 
 /// Before this nobody is told that they wait.
 const SLOW: Duration = Duration::from_millis(400);
@@ -25,6 +25,9 @@ pub(super) enum What {
     Own(String),
     /// Only an organization has it.
     Shared(OrgKey, String),
+    /// It lies in a chat of two people, which stays closed: others are given
+    /// a copy, and only of this version.
+    Copy(OrgKey, String, u64),
 }
 
 impl What {
@@ -36,7 +39,13 @@ impl What {
             if let Some(own) = engine.own_artifact_at(&org, &id) {
                 return Some(Self::Own(own));
             }
-            return app.people.borrow().place(&org).map(|_| Self::Shared(org, id));
+            let people = app.people.borrow();
+            if people.copies_from(&org, &id).is_some() {
+                let newest = || people.known_artifact(&org, &id).map(|artifact| artifact.revision);
+                let seen = names::number(&rows::shown(name)).or_else(newest).unwrap_or_default();
+                return Some(Self::Copy(org, id, seen));
+            }
+            return people.place(&org).map(|_| Self::Shared(org, id));
         }
         let id = names::own(name).unwrap_or_else(|| name.to_owned());
         engine.own_artifact(&id).is_some().then_some(Self::Own(id))
@@ -65,6 +74,8 @@ pub(super) struct Drawing {
 
 pub(super) struct Open {
     what: What,
+    /// The other one of the chat that a copy is made from.
+    copied_with: Option<UserId>,
     pub title: String,
     readers: Readers,
     /// What the person chose, once it is known how it is.
@@ -94,10 +105,18 @@ impl Open {
     pub(super) fn new(app: &App, what: What, wake: fn()) -> Self {
         let title = match &what {
             What::Own(id) => app.engine.borrow().artifact_row(id).map(|row| row["title"].as_str().unwrap_or_default().to_owned()),
-            What::Shared(org, id) => app.people.borrow().known_artifact(org, id).map(|artifact| artifact.title.clone()),
+            What::Shared(org, id) | What::Copy(org, id, _) => app.people.borrow().known_artifact(org, id).map(|artifact| artifact.title.clone()),
+        };
+        let copied_with = match &what {
+            What::Copy(org, id, _) => app.people.borrow().copies_from(org, id).and_then(|chat| match chat {
+                ChatKey::Teammate { user, .. } => Some(user),
+                ChatKey::Agent(_) => None,
+            }),
+            _ => None,
         };
         Self {
             what,
+            copied_with,
             title: title.unwrap_or_default(),
             readers: Readers::new(crate::platform::runtime::handle(), wake),
             sheet: None,
@@ -132,6 +151,10 @@ impl Open {
                 let Some((place, source)) = people.place(org).zip(people.sharing_source(org, id)) else { return };
                 self.readers.open(place, source);
             }
+            What::Copy(org, id, seen) => {
+                let Some((place, source)) = people.place(org).zip(people.copy_source(org, id, *seen)) else { return };
+                self.readers.open(place, source);
+            }
         }
         // The cards say who reads it, so that is known mostly.
         if let Some(before) = self.org().zip(self.there()).and_then(|(org, there)| people.sharing_of(org, there)) {
@@ -145,6 +168,7 @@ impl Open {
         match &self.what {
             What::Shared(_, id) => Some(id),
             What::Own(_) => Some(self.share.as_ref()?.artifact_id.as_str()).filter(|id| !id.is_empty()),
+            What::Copy(..) => None,
         }
     }
 
@@ -207,13 +231,23 @@ impl Open {
         match &mut self.sheet {
             Some(sheet) if sheet.now() == now.as_ref() => {}
             Some(sheet) => sheet.outrun(now),
-            None => self.sheet = Some(Sheet::new(&me, now)),
+            None => {
+                self.sheet = Some(match &self.copied_with {
+                    Some(with) => Sheet::copy(&me, with),
+                    None => Sheet::new(&me, now),
+                });
+            }
         }
     }
 
     /// What the person is told of it, and whether the sheet stays open.
     pub(super) fn becomes(&mut self, app: &App, outcome: &Outcome) -> (Note, bool) {
         let note = told(outcome, &self.organization(&app.people.borrow()));
+        if *outcome == Outcome::Failed(SharingProblem::Newer) {
+            // Nothing on the sheet helps: it is somewhere else that they look
+            // at it.
+            return (note, false);
+        }
         if note.trouble {
             self.told = Some(note.clone());
             return (note, true);
@@ -265,6 +299,8 @@ impl Open {
                 let revision = app.people.borrow().known_artifact(org, id).map_or(0, |artifact| artifact.sharing_revision);
                 (false, revision > now.1)
             }
+            // Nobody reads what is not made yet.
+            What::Copy(..) => return,
         };
         if anew {
             self.asks_who(app);
@@ -277,7 +313,7 @@ impl Open {
         if self.readers.sheet().is_some_and(|known| known.problem == Some(SharingProblem::Closed)) {
             return Stands::Closed;
         }
-        let What::Shared(org, id) = &self.what else { return Stands::There };
+        let (What::Shared(org, id) | What::Copy(org, id, _)) = &self.what else { return Stands::There };
         let people = app.people.borrow();
         match people.place(org) {
             None => Stands::Left,
@@ -289,7 +325,7 @@ impl Open {
     pub(super) fn why_closed(&self) -> String {
         let kept = match self.what {
             What::Own(_) => Kept::Own,
-            What::Shared(..) => Kept::Shared,
+            What::Shared(..) | What::Copy(..) => Kept::Shared,
         };
         history::why(&HistoryProblem::Closed, kept)
     }
@@ -410,14 +446,31 @@ impl Open {
         (asked && yes).then_some(Next::Stop)
     }
 
-    pub(super) fn writes(&mut self, change: SharingChange) {
+    pub(super) fn writes(&mut self, app: &App, change: SharingChange) {
         self.told = None;
+        self.said_by(app);
         self.readers.write(change);
     }
 
-    pub(super) fn stops(&mut self) {
+    pub(super) fn stops(&mut self, app: &App) {
         (self.asks, self.told) = (false, None);
+        self.said_by(app);
         self.readers.stop();
+    }
+
+    /// The organization is told of an agent that does it for the person, and
+    /// of none where they press the button themselves, whoever opened the
+    /// sheet.
+    fn said_by(&mut self, app: &App) {
+        let people = app.people.borrow();
+        let source = match &self.what {
+            What::Own(_) => None,
+            What::Shared(org, id) => people.sharing_source(org, id),
+            What::Copy(org, id, seen) => people.copy_source(org, id, *seen),
+        };
+        if let Some(source) = source {
+            self.readers.through(source);
+        }
     }
 
     // ---- what is shown
@@ -425,7 +478,7 @@ impl Open {
     /// Where it is shared, or will be.
     pub(super) fn org(&self) -> Option<&OrgKey> {
         match &self.what {
-            What::Shared(org, _) => Some(org),
+            What::Shared(org, _) | What::Copy(org, ..) => Some(org),
             What::Own(_) => self.readers.sheet()?.place.as_ref().map(|place| &place.org),
         }
     }
@@ -480,6 +533,7 @@ impl Open {
             place: org.as_ref().and_then(|org| places.iter().position(|place| place.org == *org)).unwrap_or_default(),
             one_of_several: people.places().len() > 1,
             owner: owner.zip(org.as_ref()).and_then(|(owner, org)| people.member_name(org, owner)).unwrap_or_default(),
+            copy_with: self.copied_with.as_ref().map(|with| org.as_ref().and_then(|org| people.member_name(org, with)).unwrap_or_default()),
             groups: &self.groups(&people),
             members: org.as_ref().and_then(|org| people.members_counted(org)),
             reading: known.map_or(trouble.is_none(), |known| known.reading),
@@ -490,6 +544,7 @@ impl Open {
             looks_only: match &self.what {
                 What::Own(_) => self.share.as_ref().is_some_and(|share| share.role != ArtifactRole::Owner),
                 What::Shared(org, id) => people.known_artifact(org, id).is_some_and(|artifact| !artifact.can_manage),
+                What::Copy(..) => false,
             },
             typed: &self.typed,
             found: &found,

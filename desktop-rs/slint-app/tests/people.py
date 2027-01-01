@@ -11,8 +11,9 @@ of chat, one for what only people have, for the member's own page, and for two
 more starts of the app, and seven for what is shared: every kind of it on its
 card, and where it is listed, while it changes and is taken back, on the
 Organization page, what it was before, what the person writes in it, and who
-they let read it. One more is about calls, and one about coming into an
-organization.
+they let read it. Then there is one each for what the person gives others of a
+chat, for calls, for coming into an organization, and for what the member lets
+their agents do.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -335,6 +336,13 @@ def sharing(scene):
     shared(scene, "sharing")
 
 
+def copying(scene):
+    """The person gives others a copy of something from a chat."""
+    scene.run("copying")
+    scene.told_the_host()
+    scene.told_the_organizations()
+
+
 def calls(scene):
     """One calls the other. Nobody hears of it but their organization."""
     scene.run("calls")
@@ -389,7 +397,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, calls, joining, deciding)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, copying, calls, joining, deciding)
     parts = [part for part in scenes if not only or part.__name__ in only]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]

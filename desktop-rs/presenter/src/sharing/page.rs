@@ -31,6 +31,8 @@ pub struct Seen<'a> {
     pub one_of_several: bool,
     /// Whoever it belongs to, where that is somebody else.
     pub owner: &'a str,
+    /// It is for a copy of something from the chat with this person.
+    pub copy_with: Option<&'a str>,
     /// The groups the person is in.
     pub groups: &'a [String],
     /// How many there are in the organization, once that is counted.
@@ -138,6 +140,9 @@ impl Seen<'_> {
             title: if looks_only {
                 // i18n: title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
                 tr!("Who can read “{}”", self.title)
+            } else if self.copy_with.is_some() {
+                // i18n: title of the sheet where you give others a copy of something from a chat; {} is what it is called
+                tr!("Share a copy of “{}”", self.title)
             } else {
                 // i18n: title of the sheet where you share an artifact; {} is the artifact's title
                 tr!("Share “{}”", self.title)
@@ -195,8 +200,12 @@ impl Seen<'_> {
             audience_role: roles.iter().position(|one| *one == role).unwrap_or_default(),
             audience_roles: roles.into_iter().map(role_label).collect(),
             widening: sheet.widening(self.organization, self.members).unwrap_or_default(),
-            // i18n: sharing an artifact, a line that always stands there: whoever can read it can read what it was before too
-            earlier: tr!("People can see earlier versions."),
+            earlier: match self.copy_with {
+                // i18n: sharing a copy of something from a chat, a line that always stands there; {0} is the person you have that chat with, {0} stands there twice
+                Some(with) => tr!("The copy has only the newest version. It says that it’s from your chat with {0}, and {0} sees in the chat that you shared it.", named(with)),
+                // i18n: sharing an artifact, a line that always stands there: whoever can read it can read what it was before too
+                None => tr!("People can see earlier versions."),
+            },
             left_out: self.taken_out.and_then(left_out).unwrap_or_default(),
             done: self.done(sheet),
             ready: !self.busy && reach != Reach::Nothing && sheet.done().is_some(),
@@ -370,6 +379,8 @@ fn why(problem: &SharingProblem) -> String {
         SharingProblem::Closed => tr!("This isn’t shared with you any more."),
         // i18n: sharing an artifact in an organization whose software is too old for it
         SharingProblem::Outdated => tr!("Your organization needs an update before you can share this with people you choose."),
+        // i18n: a copy of something from a chat was to be shared, and there is a newer version than the one you looked at
+        SharingProblem::Newer => tr!("There is a newer version, so this wasn’t shared. Look at it first."),
         SharingProblem::Said(said) => said.clone(),
     }
 }

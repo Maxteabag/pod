@@ -10,6 +10,7 @@ use clarp_presenter::history::Kept;
 use serde_json::Value;
 
 use crate::people_view::{names, things};
+use crate::share_view::Signs;
 use crate::{App, artifacts_view};
 
 /// The artifact, and who keeps it.
@@ -99,6 +100,15 @@ impl Of {
         match self {
             Self::Own { id, .. } => names::earlier(id, number),
             Self::Shared { org, id } => names::version(org, id, number),
+        }
+    }
+
+    /// Where a copy of something from a chat came from. Nothing for anything
+    /// else.
+    pub fn copied(&self, app: &App) -> String {
+        match self {
+            Self::Own { .. } => String::new(),
+            Self::Shared { org, id } => Signs::new(app).copied(org, id),
         }
     }
 

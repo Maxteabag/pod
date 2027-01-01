@@ -238,6 +238,18 @@ msgstr "En comparación con lo que leen los demás"
 msgid "Continue without older messages"
 msgstr "Continuar sin los mensajes anteriores"
 
+#. of an artifact that is a copy of something from a chat of two people whose names aren't known
+msgid "Copied from a chat"
+msgstr "Copiado de un chat"
+
+#. of an artifact that is a copy of something from a chat; {} is the person you have that chat with
+msgid "Copied from your chat with {}"
+msgstr "Copiado de tu chat con {}"
+
+#. of an artifact that is a copy of something from a chat of two other people; {0} is the one who shared it, {1} the other one
+msgid "Copied from {0}’s chat with {1}"
+msgstr "Copiado del chat de {0} con {1}"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -303,6 +315,10 @@ msgstr "Todas las personas con este nombre ya pueden leer esto"
 msgid "Everyone in the organization"
 msgstr "Todos en la organización"
 
+#. sharing a copy of something from a chat, before it is opened to an organization whose name this app doesn't know
+msgid "Everyone in the organization can open the copy."
+msgstr "Todos los miembros de la organización pueden abrir la copia."
+
 #. sharing an artifact, before it is opened to an organization whose name this app doesn't know
 msgid "Everyone in the organization can open this and its earlier versions."
 msgstr "Todos en la organización pueden abrir esto y sus versiones anteriores."
@@ -310,6 +326,10 @@ msgstr "Todos en la organización pueden abrir esto y sus versiones anteriores."
 #. sharing an artifact, choice; {} is the organization's name
 msgid "Everyone in {}"
 msgstr "Todos en {}"
+
+#. sharing a copy of something from a chat, before it is opened to an organization or a group; {} is its name
+msgid "Everyone in {} can open the copy."
+msgstr "Todos en {} pueden abrir la copia."
 
 #. sharing an artifact, before it is opened to an organization or a group; {} is its name
 msgid "Everyone in {} can open this and its earlier versions."
@@ -671,6 +691,10 @@ msgstr "Otros reciben entonces una copia, y el chat os lo indica a los dos."
 msgid "Owner of {}"
 msgstr "Propietario de {}"
 
+#. of an artifact that is a copy, under where it came from: whoever shared it took something out of it, or wrote something else there
+msgid "Parts were changed or left out"
+msgstr "Hay partes cambiadas u omitidas"
+
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
 msgstr "Pegar"
@@ -777,6 +801,18 @@ msgstr "Volver a enviar"
 #. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent writes to people of the organization in your name (verb phrase)
 msgid "Send messages for you"
 msgstr "Enviar mensajes por ti"
+
+#. key hint on a selected card of something from a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy"
+msgstr "Compartir una copia"
+
+#. title of the sheet where you give others a copy of something from a chat; {} is what it is called
+msgid "Share a copy of “{}”"
+msgstr "Compartir una copia de «{}»"
+
+#. menu of something that was sent in a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy…"
+msgstr "Compartir una copia…"
 
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
@@ -947,6 +983,12 @@ msgstr "El equipo que guarda esto no está en la organización."
 msgid "The connection was lost"
 msgstr "Se perdió la conexión"
 
+#. sharing a copy of something from a chat, a line that always stands there; {0} is the person you have that chat with, {0} stands there twice
+msgid ""
+"The copy has only the newest version. It says that it’s from your chat with {0}, and {0} sees in the chat that you shared it."
+msgstr ""
+"La copia solo tiene la versión más reciente. Indica que procede de tu chat con {0}, y {0} ve en el chat que la compartiste."
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "La versión más reciente ya dice lo mismo."
@@ -959,11 +1001,21 @@ msgstr "La foto aún no ha llegado. Inténtalo de nuevo."
 msgid "The transcript is delayed"
 msgstr "La transcripción se retrasa"
 
+#. sharing a copy of something from a chat, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+msgid "The {n} member of {} can open the copy."
+msgid_plural "All {n} members of {} can open the copy."
+msgstr[0] "El único miembro de {} ({n}) puede abrir la copia."
+msgstr[1] "Los {n} miembros de {} pueden abrir la copia."
+
 #. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
 msgid "The {n} member of {} can open this and its earlier versions."
 msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{n} miembro de {} puede abrir esto y sus versiones anteriores."
 msgstr[1] "Los {n} miembros de {} pueden abrir esto y sus versiones anteriores."
+
+#. a copy of something from a chat was to be shared, and there is a newer version than the one you looked at
+msgid "There is a newer version, so this wasn’t shared. Look at it first."
+msgstr "Hay una versión más reciente, así que esto no se compartió. Mírala primero."
 
 #. under a call in the chat: making text of it did not work
 msgid "There is no transcript: it could not be written"
@@ -1129,7 +1181,7 @@ msgstr "¿Transcribir esta llamada?"
 msgid "Transcribing"
 msgstr "Transcribiendo"
 
-#. under a call in the chat: one of the two deleted what was written down
+#. under a call in the chat, and to whoever was reading it: one of the two deleted what was written down
 msgid "Transcript deleted"
 msgstr "Transcripción eliminada"
 
@@ -1137,9 +1189,9 @@ msgstr "Transcripción eliminada"
 msgid "Transcript with gaps"
 msgstr "Transcripción con huecos"
 
+#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. Account page, row label (noun): whether what is said in your calls becomes text
 #. Account page, accessibility label of the choice whether your calls become text (noun)
-#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. colleague's profile, row label (noun): whether what is said in calls with them becomes text
 #. colleague's profile, accessibility label of the choice whether calls with them become text (noun)
 msgid "Transcription"
@@ -1561,6 +1613,10 @@ msgstr ""
 msgid "{0} has left {1}."
 msgstr "{0} ha dejado {1}."
 
+#. a line in the chat with a teammate: nobody else can read the copy so far; {0} is a person or an agent with its owner's name, {1} the name of a file or a page
+msgid "{0} made a private copy of “{1}” from this chat."
+msgstr "{0} hizo una copia privada de «{1}» de este chat."
+
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid ""
 "{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
@@ -1587,9 +1643,25 @@ msgstr "{0} compartió una copia de «{1}» de este chat con todos en {2}."
 msgid "{0} shared a copy of “{1}” from this chat with others."
 msgstr "{0} compartió una copia de «{1}» de este chat con otras personas."
 
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people, {n} how many others were named besides
+msgid ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more person."
+msgid_plural ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more people."
+msgstr[0] ""
+"{0} compartió una copia de «{1}» de este chat con el grupo {2} y {n} persona más."
+msgstr[1] ""
+"{0} compartió una copia de «{1}» de este chat con el grupo {2} y {n} personas más."
+
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
 msgid "{0} shared a copy of “{1}” from this chat with the group {2}."
 msgstr "{0} compartió una copia de «{1}» de este chat con el grupo {2}."
+
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {n} how many people one of the two chose
+msgid "{0} shared a copy of “{1}” from this chat with {n} person."
+msgid_plural "{0} shared a copy of “{1}” from this chat with {n} people."
+msgstr[0] "{0} compartió una copia de «{1}» de este chat con {n} persona."
+msgstr[1] "{0} compartió una copia de «{1}» de este chat con {n} personas."
 
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"

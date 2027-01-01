@@ -28,9 +28,10 @@ DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
                 "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
-                "calls", "call_transcripts"]
+                "calls", "call_transcripts", "artifact_copies"]
 # What came with them, and what an older server lacks.
-RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts")
+RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts",
+          "artifact_copies")
 
 
 def png(size, color):
@@ -166,7 +167,7 @@ class Org(Artifacts, Calls, Own):
                                        preview=last["body"][:120], ts_ms=last["ts_ms"]),
             last_read_seq=read, unread=self.unread(room, user), writable=self.members[peer]["status"] == "active",
             stopped=room["stopped"], max_hops=2, settings=room["settings"][user], agents=agents,
-            active_call=self.active_call(room_id, user), notices=[row for row in room["notices"] if row["type"] != "new_device" or row["user_id"] != self.uid(user)] + self.read_notices(room),
+            active_call=self.active_call(room_id, user), last_call=self.last_call(room_id, user), notices=[row for row in room["notices"] if row["type"] != "new_device" or row["user_id"] != self.uid(user)] + self.read_notices(room),
             **self.agents_of(room),
             last_activity_ms=max(last["ts_ms"] if last else room["created"], self.last_call_at(room_id, user)))
 

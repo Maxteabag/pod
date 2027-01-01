@@ -2,9 +2,10 @@
 //! search leaves, what is counted, and what a teammate's row says.
 
 use clarp_core::chat_key::{ChatKey, UserId};
-use clarp_core::org_client::OrgKey;
-use clarp_engine::people::{OnTheLine, PersonRow};
+use clarp_core::org_client::{Call, OrgKey, parse_call};
+use clarp_engine::people::{Called, OnTheLine, PersonRow};
 use clarp_presenter::people::{Kept, Place, PutOff, counts, in_scope, line, matches, merge};
+use serde_json::{Value, json};
 
 fn at(at_ms: i64) -> Place {
     Place { pinned: false, snoozed: false, at_ms }
@@ -37,6 +38,7 @@ fn person(name: &str) -> PersonRow {
         muted: false,
         active: true,
         now: OnTheLine::Nobody,
+        called: None,
     }
 }
 
@@ -244,6 +246,37 @@ fn a_row_says_who_said_the_last_thing() {
 }
 
 /// The sign is in the list too, wherever the call itself is.
+/// What `more` says of a call between alice, who is at this computer, and bob.
+fn called(mine: bool, more: Value) -> Option<Called> {
+    let (from, to) = if mine { ("usr_alice", "usr_bob") } else { ("usr_bob", "usr_alice") };
+    let mut call = json!({
+        "call_id": "call_1", "room_id": "room_alice_bob", "media": "audio", "state": "missed", "caller_user_id": from, "callee_user_id": to,
+        "created_at": 2_000, "expires_at": 47_000, "ended_at": 47_000, "revision": 2, "transcript_state": "off",
+    });
+    call.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let call: Call = parse_call(json!({"call": call}).as_object().unwrap()).unwrap();
+    Some(Called { call, mine })
+}
+
+/// Somebody called after the last message, or nobody ever wrote: the call is
+/// what happened last.
+#[test]
+fn a_row_says_that_somebody_called() {
+    let said = |mine, more| line(&PersonRow { called: called(mine, more), ..person("bob") }).preview;
+    assert_eq!(said(false, json!({})), "Missed call");
+    assert_eq!(said(false, json!({"media": "video"})), "Missed video call");
+    assert_eq!(said(true, json!({})), "Audio call, no answer");
+    assert_eq!(said(true, json!({"state": "declined"})), "Audio call, declined");
+    assert_eq!(said(true, json!({"state": "ended", "active_at": 3_000, "ended_at": 303_000})), "Audio call, 5 min");
+    // Nobody wrote it, whoever wrote last, and it is not the person's own words.
+    let row = PersonRow { called: called(false, json!({})), own: true, agent: Some("bob's agent \"agent-bob\"".into()), ..person("bob") };
+    assert_eq!(line(&row).preview, "Missed call");
+    // What goes on now is said first.
+    assert_eq!(line(&PersonRow { now: OnTheLine::Rings, ..row }).preview, "Calling you…");
+    let empty = PersonRow { preview: String::new(), called: called(false, json!({})), ..person("bob") };
+    assert_eq!(line(&empty).preview, "Missed call", "a chat with nothing but a call");
+}
+
 #[test]
 fn a_row_says_that_one_talks_with_them_and_that_it_is_written_down() {
     let row = |now| line(&PersonRow { now, ..person("bob") });

@@ -231,8 +231,9 @@ export struct ArtifactItem {
     shared: string,
     shared-words: string,
     shared-room: bool,
-    // The person says who reads it.
-    can-share: bool,
+    // What its key hint offers, where the person says who reads it, or gives
+    // others a copy.
+    share-hint: string,
     // video: its poster once fetched (has-poster), else a placeholder.
     poster: image,
     has-poster: bool,

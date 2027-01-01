@@ -72,7 +72,7 @@ fn take(label: &str, chapters: &[&str]) -> Value {
 
 // ---- the sheet
 
-fn sheet(window: &AppWindow) -> ShareBridge<'_> {
+pub(super) fn sheet(window: &AppWindow) -> ShareBridge<'_> {
     window.global::<ShareBridge>()
 }
 
@@ -90,7 +90,7 @@ pub(super) fn people(window: &AppWindow) -> Vec<String> {
     sheet(window).get_people().iter().map(|person| format!("{}: {}", person.name, person.said)).collect()
 }
 
-fn offered(window: &AppWindow) -> Vec<String> {
+pub(super) fn offered(window: &AppWindow) -> Vec<String> {
     sheet(window).get_offered().iter().map(|offer| offer.name.to_string()).collect()
 }
 
@@ -103,7 +103,7 @@ pub(super) fn shift_s() {
 }
 
 /// This control has the keyboard. What has it may be a little larger.
-fn on(id: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
+pub(super) fn on(id: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
     move |_, at| drawn(id).is_some_and(|it| {
         let apart = |from: f32, size: f32, to: f32, other: f32| (from + size / 2.0 - to - other / 2.0).abs();
         apart(at.0, at.2, it.0, it.2) < 4.0 && apart(at.1, at.3, it.1, it.3) < 4.0 && (at.2 - it.2).abs() < 12.0
@@ -123,12 +123,12 @@ fn for_bob(title: &'static str) -> Vec<Stage> {
 // ---- its card
 
 /// Who else can read it, and what the person has to know, as its card says.
-fn sign(window: &AppWindow, title: &str) -> [String; 2] {
+pub(super) fn sign(window: &AppWindow, title: &str) -> [String; 2] {
     let card = card(window, title).unwrap_or_default();
     [card.shared.into(), card.shared_words.into()]
 }
 
-fn quiet(label: &str) -> [String; 2] {
+pub(super) fn quiet(label: &str) -> [String; 2] {
     [label.to_owned(), String::new()]
 }
 

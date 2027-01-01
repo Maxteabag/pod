@@ -233,6 +233,18 @@ msgstr "与其他人读到的内容相比"
 msgid "Continue without older messages"
 msgstr "继续（不含旧消息）"
 
+#. of an artifact that is a copy of something from a chat of two people whose names aren't known
+msgid "Copied from a chat"
+msgstr "复制自一个聊天"
+
+#. of an artifact that is a copy of something from a chat; {} is the person you have that chat with
+msgid "Copied from your chat with {}"
+msgstr "复制自你与 {} 的聊天"
+
+#. of an artifact that is a copy of something from a chat of two other people; {0} is the one who shared it, {1} the other one
+msgid "Copied from {0}’s chat with {1}"
+msgstr "复制自 {0} 与 {1} 的聊天"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -297,6 +309,10 @@ msgstr "叫这个名字的人都已经可以阅读此内容"
 msgid "Everyone in the organization"
 msgstr "组织中的所有人"
 
+#. sharing a copy of something from a chat, before it is opened to an organization whose name this app doesn't know
+msgid "Everyone in the organization can open the copy."
+msgstr "组织中的所有人都能打开这份副本。"
+
 #. sharing an artifact, before it is opened to an organization whose name this app doesn't know
 msgid "Everyone in the organization can open this and its earlier versions."
 msgstr "组织中的所有人都可以打开此内容及其早期版本。"
@@ -304,6 +320,10 @@ msgstr "组织中的所有人都可以打开此内容及其早期版本。"
 #. sharing an artifact, choice; {} is the organization's name
 msgid "Everyone in {}"
 msgstr "{} 中的所有人"
+
+#. sharing a copy of something from a chat, before it is opened to an organization or a group; {} is its name
+msgid "Everyone in {} can open the copy."
+msgstr "{} 中的所有人都能打开这份副本。"
 
 #. sharing an artifact, before it is opened to an organization or a group; {} is its name
 msgid "Everyone in {} can open this and its earlier versions."
@@ -659,6 +679,10 @@ msgstr "其他人会得到一份副本，聊天中会向你们双方说明。"
 msgid "Owner of {}"
 msgstr "{} 的所有者"
 
+#. of an artifact that is a copy, under where it came from: whoever shared it took something out of it, or wrote something else there
+msgid "Parts were changed or left out"
+msgstr "部分内容已更改或省略"
+
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
 msgstr "粘贴"
@@ -764,6 +788,18 @@ msgstr "重新发送"
 #. Organization, under "What your agents may do", with the answers Never, When you ask and Always: an agent writes to people of the organization in your name (verb phrase)
 msgid "Send messages for you"
 msgstr "代你发送消息"
+
+#. key hint on a selected card of something from a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy"
+msgstr "共享副本"
+
+#. title of the sheet where you give others a copy of something from a chat; {} is what it is called
+msgid "Share a copy of “{}”"
+msgstr "共享“{}”的副本"
+
+#. menu of something that was sent in a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+msgid "Share a copy…"
+msgstr "共享副本…"
 
 #. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
@@ -931,6 +967,11 @@ msgstr "保存此内容的电脑不在该组织中。"
 msgid "The connection was lost"
 msgstr "连接已断开"
 
+#. sharing a copy of something from a chat, a line that always stands there; {0} is the person you have that chat with, {0} stands there twice
+msgid ""
+"The copy has only the newest version. It says that it’s from your chat with {0}, and {0} sees in the chat that you shared it."
+msgstr "副本只包含最新版本。副本会注明来自你与 {0} 的聊天，{0} 也会在聊天中看到你分享了它。"
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "最新版本的内容已与此相同。"
@@ -943,10 +984,19 @@ msgstr "头像尚未就绪。请重试。"
 msgid "The transcript is delayed"
 msgstr "转写文本延迟"
 
+#. sharing a copy of something from a chat, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+msgid "The {n} member of {} can open the copy."
+msgid_plural "All {n} members of {} can open the copy."
+msgstr[0] "{} 的全部 {n} 位成员都能打开这份副本。"
+
 #. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
 msgid "The {n} member of {} can open this and its earlier versions."
 msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{} 的全部 {n} 名成员都可以打开此内容及其早期版本。"
+
+#. a copy of something from a chat was to be shared, and there is a newer version than the one you looked at
+msgid "There is a newer version, so this wasn’t shared. Look at it first."
+msgstr "有更新的版本，因此未共享。请先查看新版本。"
 
 #. under a call in the chat: making text of it did not work
 msgid "There is no transcript: it could not be written"
@@ -1105,7 +1155,7 @@ msgstr "要转写这次通话吗？"
 msgid "Transcribing"
 msgstr "正在转写"
 
-#. under a call in the chat: one of the two deleted what was written down
+#. under a call in the chat, and to whoever was reading it: one of the two deleted what was written down
 msgid "Transcript deleted"
 msgstr "转写文本已删除"
 
@@ -1113,9 +1163,9 @@ msgstr "转写文本已删除"
 msgid "Transcript with gaps"
 msgstr "转写文本（有缺失）"
 
+#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. Account page, row label (noun): whether what is said in your calls becomes text
 #. Account page, accessibility label of the choice whether your calls become text (noun)
-#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
 #. colleague's profile, row label (noun): whether what is said in calls with them becomes text
 #. colleague's profile, accessibility label of the choice whether calls with them become text (noun)
 msgid "Transcription"
@@ -1531,6 +1581,10 @@ msgstr "{0} 没有响应，因此 {1} 未加入聊天。请稍后再试。"
 msgid "{0} has left {1}."
 msgstr "{0} 已离开 {1}。"
 
+#. a line in the chat with a teammate: nobody else can read the copy so far; {0} is a person or an agent with its owner's name, {1} the name of a file or a page
+msgid "{0} made a private copy of “{1}” from this chat."
+msgstr "{0} 为此聊天中的“{1}”制作了一份私人副本。"
+
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid ""
 "{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
@@ -1556,9 +1610,21 @@ msgstr "{0} 将此聊天中“{1}”的副本分享给了 {2} 的所有人。"
 msgid "{0} shared a copy of “{1}” from this chat with others."
 msgstr "{0} 将此聊天中“{1}”的副本分享给了其他人。"
 
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people, {n} how many others were named besides
+msgid ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more person."
+msgid_plural ""
+"{0} shared a copy of “{1}” from this chat with the group {2} and {n} more people."
+msgstr[0] "{0} 将此聊天中“{1}”的副本分享给了群组 {2} 和另外 {n} 人。"
+
 #. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
 msgid "{0} shared a copy of “{1}” from this chat with the group {2}."
 msgstr "{0} 将此聊天中“{1}”的副本分享给了群组 {2}。"
+
+#. a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {n} how many people one of the two chose
+msgid "{0} shared a copy of “{1}” from this chat with {n} person."
+msgid_plural "{0} shared a copy of “{1}” from this chat with {n} people."
+msgstr[0] "{0} 将此聊天中“{1}”的副本分享给了 {n} 人。"
 
 #. chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
 msgid "{0}, teammate, {1}"

@@ -11,7 +11,8 @@
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
 //! `page` for what is shared, `history`, `writing` and `rewriting` for what it
 //! was before and what the person makes of it, `sharing` for who they let read
-//! it, `calls`, `calls_behind` and `calls_back` for calls with a teammate,
+//! it, `copying` for what they give others of a chat, `calls`, `calls_behind`
+//! and `calls_back` for calls with a teammate,
 //! `calls_real` for one over the real servers, which another script starts,
 //! `joining` for coming into an organization, `deciding` for what the member
 //! lets their agents do, `again` for a start while one is
@@ -23,6 +24,7 @@ mod both;
 mod calls;
 mod calls_real;
 mod choices;
+mod copying;
 mod deciding;
 mod history;
 mod joining;
@@ -78,6 +80,7 @@ pub(super) fn run(out: String) {
         "writing" => writing::walk(&out),
         "rewriting" => writing::again(&out),
         "sharing" => sharing::walk(&out),
+        "copying" => copying::walk(&out),
         "calls" => calls::walk(&out),
         "calls_behind" => calls::behind(),
         "calls_back" => calls::back(),

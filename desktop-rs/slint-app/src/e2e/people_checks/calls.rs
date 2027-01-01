@@ -80,7 +80,17 @@ fn picture(red: u8, blue: u8) -> Picture {
 }
 
 fn rings(app: &App) -> String {
-    format!("call-ring:{}", app.name_for(&Side::Person.chat()))
+    rings_of(app, "bob")
+}
+
+fn rings_of(app: &App, user: &str) -> String {
+    format!("call-ring:{}", app.name_for(&person("org-alpha", user)))
+}
+
+/// What the list of chats says of this person. None: they are not in it.
+fn listed(app: &App, window: &AppWindow, user: &str) -> Option<String> {
+    let name = app.name_for(&person("org-alpha", user));
+    window.get_chats().iter().find(|row| row.session == name.as_str()).map(|row| row.preview.to_string())
 }
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
@@ -89,7 +99,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(agents(out, 1));
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [makes(out), is_asked(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(), reads(out)] {
+    for part in [makes(out), is_asked(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out)] {
         steps.extend(part);
     }
     steps.extend(go("Rachel", "", || Side::Agent.chat()));
@@ -178,7 +188,7 @@ fn instead() -> Vec<Stage> {
             check(is_on_stage(window) && bridge(window).get_people().row_count() == 1, "the call stays as it was");
             ctrl_alt("k");
         }),
-        when("the person hangs up, and the chats are there", |_, window| bridge(window).get_mode().is_empty() && window.get_surface() != "calls", |_, _| ctrl("1")),
+        when("the person hangs up, and is where they called the agent", |_, window| !is_on_stage(window) && window.get_surface() == "calls" && bridge(window).get_choices().iter().any(|agent| agent.session == "rachel"), |_, _| ctrl("1")),
         when("the chat with bob is there again", |app, window| window.get_surface() == "chats" && app.displays_teammate(&Side::Person.chat()), |app, _| app.focus_composer()),
     ]
 }
@@ -355,7 +365,7 @@ fn ends(out: &str) -> Vec<Stage> {
         when("it is read beside the chat", |_, window| is_open(window) && text(window).contains(SAID), |_, window| {
             let panel = window.global::<ArtifactPanelBridge>();
             check(drawn("artifact-panel-edit-toggle").is_none() && panel.get_read_only(), &format!("and not written in: {:?}", text(window)));
-            check(panel.get_share_label() != "Share…", &format!("nor shared with others: {:?}", panel.get_share_label()));
+            check(panel.get_share_label() == "Share a copy…", &format!("and others read a copy of it: {:?}", panel.get_share_label()));
             check(panel.get_can_delete_transcript() && !panel.get_asks_delete_transcript(), "it can be deleted");
             press(Key::Delete);
         }),
@@ -376,6 +386,7 @@ fn ends(out: &str) -> Vec<Stage> {
         }),
         when("Return deletes it, and the panel says so", |_, window| gone() && (!is_open(window) || !text(window).contains(SAID)), |_, window| {
             check(drawn("transcript-question").is_none(), "nothing is asked any more");
+            check(window.get_error().is_empty(), &format!("whoever deletes it knows that it is gone: {:?}", window.get_error()));
             if is_open(window) {
                 press(Key::Escape);
             }
@@ -427,7 +438,8 @@ fn takes(out: &str) -> Vec<Stage> {
 }
 
 /// Calls that the person does not take.
-fn misses() -> Vec<Stage> {
+fn misses(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
     let over = |app: &App| drawn(&rings(app)).is_none() && app.people.borrow().rings().is_empty();
     vec![
         when("the call is in the chat", |_, window| line(window, "Video call, "), |_, _| {
@@ -449,7 +461,19 @@ fn misses() -> Vec<Stage> {
         when("a last time", |app, _| drawn(&rings(app)).is_some(), |_, _| {
             org_does("alpha", "call_time", json!({"ms": 45_000}));
         }),
-        when("nobody took it", move |app, window| over(app) && line(window, "Missed call"), |_, _| ctrl("i")),
+        when("nobody took it", move |app, window| over(app) && line(window, "Missed call"), |_, _| {}),
+        when("the list of chats says it too", |app, window| listed(app, window, "bob").as_deref() == Some("Missed call"), |app, window| {
+            check(listed(app, window, "carol").is_none(), "carol has said nothing so far");
+            does("carol", "start");
+        }),
+        when("carol calls, who never wrote", |app, _| drawn(&rings_of(app, "carol")).is_some(), |_, _| {
+            does("carol", "end");
+        }),
+        when("carol is in the list with the call alone", |app, window| listed(app, window, "carol").as_deref() == Some("Missed call"), move |app, _| {
+            check(drawn(&rings_of(app, "carol")).is_none(), "and does not ring any more");
+            shot(&out, "call-in-the-list");
+            ctrl("i");
+        }),
     ]
 }
 

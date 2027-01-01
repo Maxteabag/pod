@@ -11,6 +11,8 @@ use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
 use clarp_core::tr;
 
+use crate::org_governance::readable_slug;
+
 use super::calls::{asked_for_call, call_line};
 
 // i18n-screen: a teammate's chat
@@ -128,13 +130,19 @@ fn all_read(managed: bool, mine: bool, beside: &Beside<'_>) -> String {
 fn given(copy: &CopyGiven, mine: bool, beside: &Beside<'_>) -> String {
     let (person, organization) = (if mine { beside.my_name } else { beside.name }, beside.organization);
     let who = copy.agent.as_ref().map_or_else(|| person.to_owned(), |agent| agents_name(person, agent));
-    match &copy.to {
+    match (&copy.to, copy.named) {
         // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} the organization
-        CopiedTo::Everyone => tr!("{0} shared a copy of “{1}” from this chat with everybody in {2}.", who, copy.title, organization),
+        (CopiedTo::Everyone, _) => tr!("{0} shared a copy of “{1}” from this chat with everybody in {2}.", who, copy.title, organization),
+        // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people, {n} how many others were named besides
+        (CopiedTo::Group(group), Some(more @ 1..)) => tr!("{0} shared a copy of “{1}” from this chat with the group {2} and {n} more person." | "{0} shared a copy of “{1}” from this chat with the group {2} and {n} more people." % more, who, copy.title, readable_slug(group)),
         // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {2} a group of people
-        CopiedTo::Group(group) => tr!("{0} shared a copy of “{1}” from this chat with the group {2}.", who, copy.title, group),
+        (CopiedTo::Group(group), _) => tr!("{0} shared a copy of “{1}” from this chat with the group {2}.", who, copy.title, readable_slug(group)),
+        // i18n: a line in the chat with a teammate: nobody else can read the copy so far; {0} is a person or an agent with its owner's name, {1} the name of a file or a page
+        (CopiedTo::Named, Some(0)) => tr!("{0} made a private copy of “{1}” from this chat.", who, copy.title),
+        // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page, {n} how many people one of the two chose
+        (CopiedTo::Named, Some(people)) => tr!("{0} shared a copy of “{1}” from this chat with {n} person." | "{0} shared a copy of “{1}” from this chat with {n} people." % people, who, copy.title),
         // i18n: a line in the chat with a teammate; {0} is a person or an agent with its owner's name, {1} the name of a file or a page. Others: people that one of the two chose
-        CopiedTo::Some => tr!("{0} shared a copy of “{1}” from this chat with others.", who, copy.title),
+        (CopiedTo::Named, None) => tr!("{0} shared a copy of “{1}” from this chat with others.", who, copy.title),
     }
 }
 

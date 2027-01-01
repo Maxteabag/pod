@@ -208,9 +208,10 @@ fn drawn_alike(card: &ArtifactItem) -> Vec<String> {
     parts
 }
 
-/// The keys that a card offers. What an organization keeps has no Delete.
+/// The keys that a card offers. What an organization keeps has no Delete, and
+/// this computer shares nothing of its own yet.
 fn hints_of(card: &ArtifactItem) -> Vec<String> {
-    card.hints.iter().filter(|hint| hint.action != "discard").map(|hint| format!("{} {}", hint.key, hint.label)).collect()
+    card.hints.iter().filter(|hint| !matches!(hint.action.as_str(), "discard" | "share")).map(|hint| format!("{} {}", hint.key, hint.label)).collect()
 }
 
 /// Everything a card says. A computer lists the texts themselves, and an
@@ -348,6 +349,8 @@ fn cards(side: Side, out: &str) -> Vec<Stage> {
         }, move |_, window| {
             let card = card(window, title).unwrap_or_default();
             check(card.kept == (side == Side::Person), "only the organization's has no Delete");
+            let share = card.hints.iter().find(|hint| hint.action == "share").map(|hint| hint.label.to_string());
+            check(share.as_deref() == (side == Side::Person).then_some("Share a copy"), &format!("what lies in a chat is given to others as a copy: {share:?}"));
             if opens != Opens::Folder {
                 same(&format!("what the card {title} says"), says(&card));
             } else if side == Side::Person {

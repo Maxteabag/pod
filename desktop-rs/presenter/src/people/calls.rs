@@ -151,6 +151,11 @@ pub fn call_line(call: &Call, me: &UserId) -> Option<CallLine> {
     Some(CallLine { text, transcript: transcript(call), artifact })
 }
 
+pub fn transcript_deleted() -> String {
+    // i18n: under a call in the chat, and to whoever was reading it: one of the two deleted what was written down
+    tr!("Transcript deleted")
+}
+
 fn transcript(call: &Call) -> Option<String> {
     Some(match call.transcript.state {
         // i18n: under a call in the chat: what was said in it was written down, and parts are missing (noun)
@@ -161,8 +166,7 @@ fn transcript(call: &Call) -> Option<String> {
         TranscriptState::Processing => tr!("Writing the transcript…"),
         // i18n: under a call in the chat: making text of it did not work
         TranscriptState::Failed => tr!("There is no transcript: it could not be written"),
-        // i18n: under a call in the chat: one of the two deleted what was written down
-        TranscriptState::Deleted => tr!("Transcript deleted"),
+        TranscriptState::Deleted => transcript_deleted(),
         TranscriptState::Ready | TranscriptState::Off | TranscriptState::Waiting | TranscriptState::Recording => return None,
     })
 }

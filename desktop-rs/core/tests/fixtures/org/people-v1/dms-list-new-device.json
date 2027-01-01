@@ -41,6 +41,7 @@
           "agents": [],
           "agents_of": [],
           "active_call": null,
+          "last_call": null,
           "notices": [
             {
               "type": "new_device",

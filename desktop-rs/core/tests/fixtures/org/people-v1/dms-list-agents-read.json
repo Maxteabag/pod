@@ -43,6 +43,7 @@
             "usr_alice"
           ],
           "active_call": null,
+          "last_call": null,
           "notices": [
             {
               "type": "agents_read",

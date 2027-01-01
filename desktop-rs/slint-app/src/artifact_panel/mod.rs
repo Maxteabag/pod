@@ -58,7 +58,7 @@ pub use citations::{
 #[allow(unused_imports)]
 pub use external::open_external;
 pub use keys::key;
-pub(crate) use transcript::sync as sync_transcript;
+pub(crate) use transcript::{sync as sync_transcript, why_gone as why_transcript_gone};
 pub use pdf::settle_inline_fetches;
 pub(crate) use pdf::forget as forget_file;
 #[allow(unused_imports)]

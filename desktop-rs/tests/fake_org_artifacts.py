@@ -96,7 +96,7 @@ class Artifacts:
     def shown(self, row, version=None, user=None):
         version = version or row["versions"][-1]
         media = self.media.get(version["media_id"] or "", {})
-        own = {key: value for key, value in row.items() if key not in ("versions", "scope_role", "sharing_revision")}
+        own = {key: value for key, value in row.items() if key not in ("versions", "scope_role", "sharing_revision", "copied_from")}
         answer = dict(own, **{key: version[key] for key in (*CONTENT, "revision", "sha256", "updated_at", "updated_by",
                                                             "updated_by_agent", "restored_from")})
         sharing = self.sharing_of(row, user or self.who(row["owner_user_id"]))
@@ -104,10 +104,19 @@ class Artifacts:
                       version_label=version["version_label"] or None, members=sharing["members"],
                       sharing={name: sharing[name] for name in ("mode", "shared_count", "scope_role", "sharing_revision", "can_manage", "my_role")},
                       updated_by_name=self.members[self.who(version["updated_by"])]["display_name"])
+        if "artifact_copies" in self.capabilities:
+            answer.update(copied_from=self.origin_of(row, user or self.who(row["owner_user_id"])))
         if not self.by_reference:
             for name in ("payload", "version_label", "members", "sharing", "updated_by_name", "updated_by_agent", "restored_from", "size_bytes"):
                 del answer[name]
         return answer
+
+    def origin_of(self, row, user):
+        """Where a copy came from. Only the two of the chat are told which one it is."""
+        origin = row["copied_from"]
+        if origin is None or self.uid(user) in origin["user_ids"]:
+            return origin
+        return dict(origin, room_id=None, artifact_id=None, revision=None)
 
     def sharing_of(self, row, user):
         """Whoever decides who can read it is told of everybody named, and anybody else of themselves."""
@@ -143,7 +152,7 @@ class Artifacts:
         row["versions"].append(version)
         return version
 
-    def publish(self, by, body, agent=None):
+    def publish(self, by, body, agent=None, copied_from=None):
         media = self.media.get(body.get("media_id") or "", {})
         payload = body.get("payload") or {}
         if len(json.dumps(payload)) > 1 << 20:
@@ -158,7 +167,7 @@ class Artifacts:
                    scope_role=body.get("scope_role") or KEPT_BACK.get(scope, "edit"),
                    members=self.checked_members(body.get("members") or []), source_room_id=body.get("source_room_id"),
                    source_agent=body.get("source_agent"), owner_user_id=self.uid(by), created_by=self.uid(by),
-                   artifact_kind=body.get("artifact_kind"), sharing_revision=1, versions=[])
+                   artifact_kind=body.get("artifact_kind"), sharing_revision=1, copied_from=copied_from, versions=[])
         version = self.add_version(
             row, by, agent, title=body["title"], summary=body.get("summary", ""), content=body.get("content", ""),
             content_type=body.get("content_type") or media.get("kind", "text/plain"), media_id=body.get("media_id"),
@@ -167,6 +176,50 @@ class Artifacts:
         self.artifacts[artifact_id] = row
         self.told_of(row, created=True)
         return row
+
+    def copy(self, there, by, ask, agent=None):
+        """A copy for others of what lies in a chat of two people. It has files of its own and no history."""
+        room_id = there["scope"].removeprefix("room:") if there["scope"].startswith("room:") else None
+        room, now, scope = self.rooms.get(room_id), there["versions"][-1], ask["scope"]
+        if room is None or room["name"]:
+            self.refuse(400, "not_from_a_chat", "only what is in a direct message is copied; share this one itself")
+        if ask.get("expected_revision") not in (None, now["revision"]):
+            self.refuse(409, "revision_conflict", f"the artifact is at revision {now['revision']} now", current_revision=now["revision"])
+        if scope.startswith("room:"):
+            self.refuse(400, "invalid_scope", "a copy is for people, a group or the organization")
+        if scope.startswith("group:") and scope.removeprefix("group:") not in self.members[by]["groups"]:
+            self.refuse(403, "forbidden", "the caller is not in that group")
+        files = {}
+
+        def own(value):
+            if isinstance(value, dict):
+                return {key: own(part) for key, part in value.items()}
+            if isinstance(value, list):
+                return [own(part) for part in value]
+            found = MEDIA.match(value) if isinstance(value, str) else None
+            return f"/v1/media/{file(found.group(1))}" if found else value
+
+        def file(media_id):
+            if media_id and media_id not in files:
+                files[media_id] = self.next_id("med")
+                self.media[files[media_id]] = dict(self.media[media_id], by=by, room=None)
+            return files.get(media_id)
+
+        kept = ("summary", "content", "payload")
+        given = {key: ask.get(key, now[key]) for key in ("title", *kept)}
+        peer = next(user for user in room["people"] if user != by)
+        origin = dict(kind="dm", user_ids=[self.uid(by), self.uid(peer)], by_user_id=self.uid(by), by_agent=agent, ts_ms=self.now(),
+                      changed=any((given[key] or None) != (now[key] or None) for key in kept), room_id=room_id,
+                      artifact_id=there["artifact_id"], revision=now["revision"])
+        kind = now["artifact_kind"]
+        made = self.publish(by, dict(
+            given, payload=own(given["payload"]), media_id=file(now["media_id"]), content_type=now["content_type"],
+            artifact_kind=None if kind == "call_transcript" else kind, version_label=now["version_label"], source_agent=agent,
+            scope=scope, scope_role=ask.get("scope_role"), members=ask.get("members")), agent, origin)
+        room["notices"].append(dict(type="shared", user_id=self.uid(by), by_agent=agent, title=given["title"], scope=scope,
+                                    shared_count=len(made["members"]), ts_ms=origin["ts_ms"]))
+        self.tell("dm_updated", dict(room_id=room_id, change="shared"), room["people"])
+        return made
 
     def change(self, row, by, body, agent=None):
         """A new version, with what somebody else changed meanwhile where that goes together."""
@@ -311,6 +364,10 @@ class Artifacts:
             if rest[1:] == ["restore"] and method == "POST":
                 self.bring_back(row, me, body, self.agent_of(body))
                 return 200, self.shown(row, user=me), tag()
+            if rest[1:] == ["copies"] and method == "POST" and "artifact_copies" in self.capabilities:
+                by = self.asked_by(headers)
+                made = self.copy(row, me, body, by and by[0])
+                return 201, self.shown(made, user=me), {"ETag": '"1"'}
             if rest[1:] == ["sharing"]:
                 if method == "PUT":
                     self.change_sharing(row, body)
@@ -400,7 +457,8 @@ class Artifacts:
             media_id = self.keep_media(by, ask.get("content_type", "application/octet-stream"), data)
             self.media[media_id]["untagged"] = ask.get("untagged", False)
             return dict(media_id=media_id, sha256=sha256(data).hexdigest(), size_bytes=len(data))
-        if what not in ("rename_artifact", "change_artifact", "restore_artifact", "share_artifact", "drop_artifact", "delete_artifact"):
+        if what not in ("rename_artifact", "change_artifact", "restore_artifact", "share_artifact", "drop_artifact", "delete_artifact",
+                        "copy_artifact"):
             return None
         # By its ID, or the newest one with this title.
         row = self.artifacts[ask["id"]] if "id" in ask else next(
@@ -412,6 +470,8 @@ class Artifacts:
             self.delete(row)
         elif what == "share_artifact":
             self.share(row, ask)
+        elif what == "copy_artifact":
+            return self.shown(self.copy(row, by, ask, agent), user=by)
         elif what == "restore_artifact":
             self.bring_back(row, by, dict(ask, expected_revision=row["versions"][-1]["revision"]), agent)
         else:

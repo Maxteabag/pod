@@ -56,7 +56,12 @@ pub(super) fn again(out: &str) -> Vec<Stage> {
             steps.extend(goes_on());
             steps.extend(kept_back(out));
         }
-        steps.push(when(format!("{side:?}: it is done"), |_, _| true, |app, _| app.focus_composer()));
+        steps.push(when(format!("{side:?}: Escape closes the panel"), |_, window| {
+            if is_open(window) {
+                press(Key::Escape);
+            }
+            !is_open(window)
+        }, |app, _| app.focus_composer()));
     }
     steps
 }

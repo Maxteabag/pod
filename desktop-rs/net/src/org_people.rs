@@ -277,6 +277,11 @@ impl OrgHttpClient {
         read(org_client::parse_sharing(&self.asked(self.api.set_sharing(id, change)).await?))
     }
 
+    /// Makes a copy for others of what lies in a chat of two people.
+    pub(crate) async fn copy_artifact(&self, id: &str, change: &SharingChange, seen: u64) -> Answer<OrgArtifactSummary> {
+        Ok(org_client::parse_artifact_summary(&self.asked(self.api.copy_artifact(id, change, seen)).await?))
+    }
+
     /// What was shared in a chat of two people.
     pub async fn direct_artifacts(&self, room: &RoomId, query: &str) -> Answer<Vec<OrgArtifactSummary>> {
         Ok(org_client::parse_artifacts_list(&self.asked(self.api.direct_artifacts(room, query)).await?))

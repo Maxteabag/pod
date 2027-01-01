@@ -43,6 +43,7 @@
       "updated_by": "usr_alice",
       "updated_by_name": "alice",
       "updated_by_agent": null,
+      "copied_from": null,
       "content": "# Call between alice and bob\n2026-01-01 00:00 UTC · 12 min · transcribed with consent from both\n\n**alice** 00:03  Shall we ship on Friday?  \n**bob** 00:07  Yes, if the migration test is green.  \n_Transcription paused 04:10–04:32_  \n"
     }
   }

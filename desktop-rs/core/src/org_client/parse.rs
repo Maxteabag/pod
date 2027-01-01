@@ -403,6 +403,7 @@ pub fn parse_artifact_summary(obj: &Object) -> OrgArtifactSummary {
         version_label: string(obj, "version_label"),
         size_bytes: Some(number(obj, "size_bytes")).filter(|size| *size > 0),
         payload: std::sync::Arc::new(crate::json::object(obj, "payload")),
+        copied_from: super::copying::copied_from(obj),
     }
 }
 
@@ -424,6 +425,7 @@ pub fn artifact_to_json(artifact: &OrgArtifactSummary) -> Value {
         "updated_by_agent": artifact.updated_by_agent, "restored_from": artifact.restored_from, "artifact_kind": artifact.kind,
         "version_label": artifact.version_label, "size_bytes": artifact.size_bytes, "payload": *artifact.payload,
         "sharing": rights.to_json(), "members": super::sharing::readers_to_json(&artifact.readers),
+        "copied_from": super::copying::copied_from_to_json(artifact.copied_from.as_ref()),
     })
 }
 

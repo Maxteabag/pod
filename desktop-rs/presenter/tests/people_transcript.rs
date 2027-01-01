@@ -59,6 +59,7 @@ fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
         settings: DirectSettings::default(),
         seats,
         active_call: None,
+        last_call: None,
         agents_of: Vec::new(),
         copies: Vec::new(),
         new_device_ms,
@@ -215,7 +216,6 @@ fn only_agents_that_are_in_the_chat_have_a_line() {
     assert_eq!(names, ["msg_1", "agent-seat_4", "agent-seat_5", "new-device-2026-01-01T00:01:30.000Z", "msg_2", "agent-seat_3"]);
 }
 
-/// bob called at `ms`, and nobody took it unless `more` says otherwise.
 /// Both are told, and it stays where it began.
 #[test]
 fn whoever_lets_all_their_agents_read_is_told_of() {
@@ -240,17 +240,28 @@ fn whoever_lets_all_their_agents_read_is_told_of() {
 #[test]
 fn what_was_given_to_others_is_told_of() {
     let talk = talk([said(1, "bob", "Hi")], false);
-    let copy = |by: &str, agent: Option<&str>, to| CopyGiven { by: user(by), agent: agent.map(str::to_owned), title: "Lake plan".into(), to, ts_ms: THEN + 90_000 };
+    let copy = |by: &str, agent: Option<&str>, to, named| CopyGiven { by: user(by), agent: agent.map(str::to_owned), title: "Lake plan".into(), to, named, ts_ms: THEN + 90_000 };
+    let sales = || CopiedTo::Group("sales".into());
     for (copy, told) in [
-        (copy("bob", None, CopiedTo::Everyone), "bob shared a copy of “Lake plan” from this chat with everybody in org-alpha."),
-        (copy("alice", Some("agent-alice"), CopiedTo::Group("sales".into())), "alice’s agent “agent-alice” shared a copy of “Lake plan” from this chat with the group sales."),
-        (copy("alice", None, CopiedTo::Some), "alice shared a copy of “Lake plan” from this chat with others."),
+        (copy("bob", None, CopiedTo::Everyone, Some(0)), "bob shared a copy of “Lake plan” from this chat with everybody in org-alpha."),
+        // Whoever was named besides is one of everybody.
+        (copy("bob", None, CopiedTo::Everyone, Some(2)), "bob shared a copy of “Lake plan” from this chat with everybody in org-alpha."),
+        (copy("alice", Some("agent-alice"), sales(), None), "alice’s agent “agent-alice” shared a copy of “Lake plan” from this chat with the group Sales."),
+        (copy("alice", None, sales(), Some(0)), "alice shared a copy of “Lake plan” from this chat with the group Sales."),
+        (copy("alice", None, sales(), Some(1)), "alice shared a copy of “Lake plan” from this chat with the group Sales and 1 more person."),
+        (copy("alice", None, sales(), Some(3)), "alice shared a copy of “Lake plan” from this chat with the group Sales and 3 more people."),
+        (copy("alice", None, CopiedTo::Named, Some(1)), "alice shared a copy of “Lake plan” from this chat with 1 person."),
+        (copy("bob", None, CopiedTo::Named, Some(2)), "bob shared a copy of “Lake plan” from this chat with 2 people."),
+        // It is theirs alone so far.
+        (copy("bob", Some("agent-bob"), CopiedTo::Named, Some(0)), "bob’s agent “agent-bob” made a private copy of “Lake plan” from this chat."),
+        (copy("alice", None, CopiedTo::Named, None), "alice shared a copy of “Lake plan” from this chat with others."),
     ] {
         let open = DirectChat { copies: vec![copy], ..chat(None, Vec::new()) };
         assert_eq!(bodies(&shown(&talk, Beside { chat: Some(&open), ..bob() })), ["Hi", told]);
     }
 }
 
+/// bob called at `ms`, and nobody took it unless `more` says otherwise.
 fn call(ms: i64, more: Value) -> Call {
     let mut call = json!({
         "call_id": format!("call_{ms}"), "room_id": "room_alice_bob", "media": "audio", "state": "missed", "caller_user_id": "usr_bob",

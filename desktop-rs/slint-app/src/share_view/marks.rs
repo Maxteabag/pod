@@ -13,7 +13,7 @@ use clarp_core::own_sharing::{OwnShare, ShareState};
 use clarp_engine::Change;
 use clarp_engine::people::{People, PeopleChange};
 use clarp_engine::sharing::Place;
-use clarp_presenter::sharing::{Mark, Say, mark, own_mark};
+use clarp_presenter::sharing::{Mark, Say, copied, mark, own_mark};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, VecModel};
 
@@ -87,18 +87,36 @@ impl<'a> Signs<'a> {
         artifacts.into_iter().filter_map(|artifact| Some((artifact["artifact_id"].as_str()?.to_owned(), self.of(artifact)?))).collect()
     }
 
-    /// The sign of what only an organization has.
+    /// The sign of what only an organization has. Of a copy it says where it
+    /// came from, too.
     pub(crate) fn of_theirs(&self, org: &OrgKey, id: &str) -> Option<Mark> {
         let people = self.app.people.borrow();
         let sharing = self.readers(&people, org, id)?;
-        mark(&people.organization(org)?.name, &sharing, &self.owner(&people, org, &sharing))
+        let Mark { label, words } = mark(&people.organization(org)?.name, &sharing, &self.owner(&people, org, &sharing))?;
+        let from = self.came_from(&people, org, id);
+        Some(Mark { label: if from.is_empty() { label } else { format!("{label}\n{from}") }, words })
     }
 
-    /// Who reads what only an organization has, where the person is signed in
-    /// and may read it.
+    /// Where the person is signed in, and may read this.
+    fn place(&self, people: &People, org: &OrgKey, id: &str) -> Option<&Place> {
+        self.places.iter().find(|place| place.org == *org).filter(|_| !people.artifact_closed(org, id))
+    }
+
+    /// Who reads what only an organization has.
     fn readers(&self, people: &People, org: &OrgKey, id: &str) -> Option<Sharing> {
-        let here = self.places.iter().any(|place| place.org == *org) && !people.artifact_closed(org, id);
-        here.then(|| people.sharing_of(org, id)).flatten()
+        self.place(people, org, id).and_then(|_| people.sharing_of(org, id))
+    }
+
+    /// Where a copy of something from a chat came from, a sentence on each
+    /// line. Nothing for anything else.
+    pub(crate) fn copied(&self, org: &OrgKey, id: &str) -> String {
+        self.came_from(&self.app.people.borrow(), org, id)
+    }
+
+    fn came_from(&self, people: &People, org: &OrgKey, id: &str) -> String {
+        let from = people.known_artifact(org, id).and_then(|artifact| artifact.copied_from.as_ref());
+        let Some((place, from)) = self.place(people, org, id).zip(from) else { return String::new() };
+        copied(from, &place.me, |user| self.called(people, org, user))
     }
 
     fn of_own(&self, share: &OwnShare) -> Option<Mark> {
@@ -127,9 +145,14 @@ impl<'a> Signs<'a> {
     /// What whoever it belongs to is called. Nothing for the person themselves.
     fn owner(&self, people: &People, org: &OrgKey, sharing: &Sharing) -> String {
         let me = self.places.iter().find(|place| place.org == *org).map(|place| &place.me);
-        let Some(owner) = sharing.owner.as_ref().filter(|owner| Some(*owner) != me) else { return String::new() };
-        people.member_name(org, owner).map(str::to_owned).unwrap_or_else(|| {
-            want(Want::Name(org.clone(), owner.clone()));
+        let owner = sharing.owner.as_ref().filter(|owner| Some(*owner) != me);
+        owner.map(|owner| self.called(people, org, owner)).unwrap_or_default()
+    }
+
+    /// What somebody is called. Nothing until that is known.
+    fn called(&self, people: &People, org: &OrgKey, user: &UserId) -> String {
+        people.member_name(org, user).map(str::to_owned).unwrap_or_else(|| {
+            want(Want::Name(org.clone(), user.clone()));
             String::new()
         })
     }
@@ -137,7 +160,9 @@ impl<'a> Signs<'a> {
     /// What say the person has in who reads what the window calls `name`.
     pub(crate) fn say(&self, name: &str) -> Say {
         if let Some((org, id)) = names::named(name) {
-            return Say::of(self.readers(&self.app.people.borrow(), &org, &id).as_ref());
+            let people = self.app.people.borrow();
+            let in_a_chat = self.place(&people, &org, &id).and_then(|_| people.copies_from(&org, &id)).is_some();
+            return if in_a_chat { Say::Copy } else { Say::of(self.readers(&people, &org, &id).as_ref()) };
         }
         let own = names::own(name);
         match self.app.engine.borrow().own_artifact(own.as_deref().unwrap_or(name)) {

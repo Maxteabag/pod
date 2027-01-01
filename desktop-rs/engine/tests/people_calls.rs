@@ -495,6 +495,26 @@ fn an_agent_of_the_other_one_asked_for_their_call() {
     assert_eq!(desk.people.call().unwrap().asked_by(), Some("agent-bob"));
 }
 
+/// Somebody called, and neither of the two ever wrote.
+#[test]
+fn a_chat_with_a_call_alone_stays_in_the_list() {
+    let org = org("call-listed", &[]);
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("the organization is there", |people| people.place(&key).is_some());
+    assert!(desk.people.chats().is_empty());
+    call(&org, "bob", "start");
+    desk.until("bob is in the list", |people| people.chats().len() == 1);
+    assert!(desk.people.chats()[0].called.is_none(), "it goes on");
+    call(&org, "bob", "end");
+    desk.until("the call is over", |people| people.chats().first().is_some_and(|row| row.called.is_some()));
+    let called = desk.people.chats()[0].called.clone().unwrap();
+    assert!(!called.mine && called.call.state.is_over() && called.call.active_ms.is_none());
+    say(&org, "bob", "call me back");
+    desk.until("what is said later stands there", |people| people.chats()[0].preview == "call me back");
+    assert!(desk.people.chats()[0].called.is_none());
+}
+
 // ---- one at a time
 
 #[test]

@@ -13,7 +13,7 @@ const READERS: &str = "All your agents can read this chat, also what was said be
 
 /// An agent on the member's computer asks for a command. `asked`: the member
 /// asked it for that.
-fn agent(asked: bool, command: &str, params: Value) -> Result<(), String> {
+pub(super) fn agent(asked: bool, command: &str, params: Value) -> Result<(), String> {
     let remote = Remote { agent: Some("agent-alice".into()), asked };
     crate::control::commanded_by(remote, || crate::control::registry::DesktopCommandRegistry::named(command, params))
 }
@@ -169,7 +169,7 @@ fn writes(out: &str) -> Vec<Stage> {
         }),
         when("the page with the call says whose idea it was", |_, window| window.global::<StageBridge>().get_status() == "Ringing…" && drawn("call-asked").is_some(), |_, window| {
             let asked = posted("alpha", "/v1/rooms/room_alice_bob/calls");
-            check(asked.len() == 1 && asked[0]["body"]["started_by_agent"] == "agent-alice", &format!("bob is told too: {asked:?}"));
+            check(asked.len() == 1 && asked[0]["body"]["started_by_agent"] == "agent-alice", &format!("bob is told too: {:?}", asked.iter().map(|call| &call["body"]).collect::<Vec<_>>()));
             check(window.global::<StageBridge>().get_asked() == "“agent-alice” asked for this call", &format!("{:?}", window.global::<StageBridge>().get_asked()));
             ctrl_alt("k");
         }),

@@ -140,8 +140,10 @@ pub(crate) fn who_reads(app: &App, window: &AppWindow) {
     let changed = if open.updated_at > 0 { open.updated_at } else { open.created_at };
     let mut facts = vec![audience(window, &open.scope, sign), day_and_time(changed)];
     facts.retain(|fact| !fact.trim().is_empty());
+    let facts = facts.join(clarp_core::text::list_comma());
+    let lines: Vec<String> = [facts, signs.copied(&org, &open.artifact_id)].into_iter().filter(|line| !line.is_empty()).collect();
     let b = window.global::<OrgBridge>();
-    b.set_selected_artifact_meta(facts.join(clarp_core::text::list_comma()).into());
+    b.set_selected_artifact_meta(lines.join("\n").into());
     b.set_selected_artifact_share(signs.say(&things::name(&org, &open.artifact_id)).label().into());
 }
 

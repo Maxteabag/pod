@@ -7,19 +7,27 @@ use std::path::Path;
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange};
 use clarp_net::org::OrgHttpClient;
-use clarp_net::sharing::{Ended, OrganizationSharing, OwnSharing, Shared, SharingProblem, SharingSource};
+use clarp_net::sharing::{ChatCopy, Ended, OrganizationSharing, OwnSharing, Shared, SharingProblem, SharingSource};
 use clarp_net::{ApiClient, OwnHost};
 use common::{Org, Reply, Request};
 use serde_json::{Value, json};
 
 /// What the organization's own server answers.
 fn example(name: &str) -> Reply {
-    let (status, body) = told(name);
+    answered("artifact-refs-v1", name)
+}
+
+fn answered(of: &str, name: &str) -> Reply {
+    let (status, body) = said(of, name);
     Reply::new(status, "application/json", body.to_string())
 }
 
 fn told(name: &str) -> (u16, Value) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../core/tests/fixtures/org/artifact-refs-v1/{name}.json"));
+    said("artifact-refs-v1", name)
+}
+
+fn said(of: &str, name: &str) -> (u16, Value) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../core/tests/fixtures/org/{of}/{name}.json"));
     let told: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     (told["response"]["status"].as_u64().unwrap() as u16, told["response"]["body"].clone())
 }
@@ -141,6 +149,62 @@ async fn an_organization_says_why_not() {
     // Access is never read out of silence.
     let gone = OrganizationSharing::new(OrgHttpClient::new("http://127.0.0.1:1".to_owned(), "access-alice"), "art_podcast");
     assert_eq!(gone.read().await, Err(SharingProblem::Unreachable));
+}
+
+// ---- what lies in a chat of two people
+
+/// Version 3 of what somebody shared in a chat, as `org` has it.
+fn in_a_chat(org: &Org) -> ChatCopy {
+    ChatCopy::new(OrgHttpClient::new(org.base.clone(), "access-alice"), "art_notes", 3)
+}
+
+fn for_everybody() -> SharingChange {
+    SharingChange { audience: Audience::Everyone, audience_role: ArtifactRole::View, readers: Vec::new(), expected: 0 }
+}
+
+#[tokio::test]
+async fn others_get_a_copy_of_what_lies_in_a_chat() {
+    let org = Org::start(|_, _| answered("people-v1", "artifact-copy")).await;
+    let copy = in_a_chat(&org);
+    assert_eq!(copy.read().await, Ok(None), "nobody reads what is not made yet");
+    assert_eq!(copy.stop().await, Ok(Ended::Unsent));
+    assert!(lines(&org).is_empty(), "and nobody is asked for that");
+    let made = copy.write(&for_everybody()).await.unwrap();
+    let sharing = made.sharing.expect("it says who can read it");
+    assert_eq!((sharing.artifact_id.as_str(), sharing.audience), ("art_copy", Audience::Everyone), "the copy, and not what lies in the chat");
+    assert!(sharing.can_manage && !made.waits && made.taken_out.is_nothing());
+    assert_eq!(lines(&org), ["POST /v1/artifacts/art_notes/copies"]);
+    assert_eq!(sent(&org), json!({"scope": "org", "scope_role": "view", "members": [], "expected_revision": 3}));
+}
+
+/// The organization writes down that an agent did it, and for whom.
+#[tokio::test]
+async fn an_agent_that_makes_one_is_named() {
+    let org = Org::start(|_, _| answered("people-v1", "artifact-copy-for-owner")).await;
+    let client = OrgHttpClient::new(org.base.clone(), "access-alice").signed("agent-alice", true);
+    ChatCopy::new(client, "art_notes", 1).write(&for_everybody()).await.unwrap();
+    assert_eq!((org.header("pod-by-agent"), org.header("pod-turn")), (vec![Some("agent-alice".to_owned())], vec![Some("owner".to_owned())]));
+}
+
+#[tokio::test]
+async fn a_copy_is_not_made_of_what_nobody_looked_at() {
+    for (name, problem) in [
+        ("artifact-copy-stale", Some(SharingProblem::Newer)),
+        ("artifact-copy-may-not", None),
+        ("artifact-copy-not-from-a-chat", None),
+    ] {
+        let org = Org::start(move |_, _| answered("people-v1", name)).await;
+        let why = in_a_chat(&org).write(&for_everybody()).await.expect_err("it was made");
+        match problem {
+            Some(problem) => assert_eq!(why, problem),
+            None => assert!(matches!(&why, SharingProblem::Said(said) if !said.is_empty() && !said.contains("art_")), "{name}: {why:?}"),
+        }
+        assert_eq!(lines(&org).len(), 1, "{name}: it is not tried again");
+    }
+    for (status, code, problem) in [(404, "artifact_not_found", SharingProblem::Closed), (503, "unavailable", SharingProblem::Unreachable)] {
+        let org = Org::start(move |_, _| refused(status, code)).await;
+        assert_eq!(in_a_chat(&org).write(&for_everybody()).await, Err(problem), "{code}");
+    }
 }
 
 // ---- what one's own computer has

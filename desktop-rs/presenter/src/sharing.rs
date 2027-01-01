@@ -4,7 +4,7 @@
 
 use clarp_core::chat_key::UserId;
 use clarp_core::i18n::{self, format};
-use clarp_core::org_client::{ArtifactRole, Audience, OrgMember, Sharing};
+use clarp_core::org_client::{ArtifactRole, Audience, CopiedFrom, OrgMember, Sharing};
 use clarp_core::own_sharing::{OwnShare, ShareState, TakenOut};
 use clarp_core::tr;
 use clarp_core::versions::Author;
@@ -131,6 +131,9 @@ pub enum Say {
     /// Somebody else decides, and the person can see what.
     Look,
     Decide,
+    /// It lies in a chat of two people, which stays closed to everybody else.
+    /// Others can be given a copy.
+    Copy,
 }
 
 impl Say {
@@ -160,6 +163,8 @@ impl Say {
             Self::Look => tr!("Who can read this"),
             // i18n: menu of an artifact: opens the sheet where you say who can read it (verb)
             Self::Decide => tr!("Share…"),
+            // i18n: menu of something that was sent in a chat with a teammate: opens the sheet where you give others a copy of it (verb)
+            Self::Copy => tr!("Share a copy…"),
         }
     }
 }
@@ -176,13 +181,36 @@ pub fn role_label(role: ArtifactRole) -> String {
     }
 }
 
+/// Where a copy of something came from, and whether all of it is in there: a
+/// sentence on each line. `name`: what somebody is called, and nothing where
+/// that is not known.
+pub fn copied(from: &CopiedFrom, me: &UserId, name: impl Fn(&UserId) -> String) -> String {
+    let (mine, two) = (from.by == *me || from.with.as_ref() == Some(me), [Some(&from.by), from.with.as_ref()]);
+    let others: Vec<String> = two.into_iter().flatten().filter(|user| *user != me).map(name).filter(|name| !name.is_empty()).collect();
+    let chat = match &others[..] {
+        // i18n: of an artifact that is a copy of something from a chat; {} is the person you have that chat with
+        [other] if mine => tr!("Copied from your chat with {}", other),
+        // i18n: of an artifact that is a copy of something from a chat of two other people; {0} is the one who shared it, {1} the other one
+        [by, with] => tr!("Copied from {0}’s chat with {1}", by, with),
+        // i18n: of an artifact that is a copy of something from a chat of two people whose names aren't known
+        _ => tr!("Copied from a chat"),
+    };
+    // i18n: of an artifact that is a copy, under where it came from: whoever shared it took something out of it, or wrote something else there
+    let parts = from.changed.then(|| tr!("Parts were changed or left out"));
+    std::iter::once(chat).chain(parts).collect::<Vec<_>>().join("\n")
+}
+
 /// Who can be added, of those that were `found`: those the person `talks` to
 /// first, as they talked last, and the others as they were found. What is
 /// typed is looked for at once, before the organization has answered.
+/// Whoever has it in their chat with the person is found, and not suggested.
 pub fn suggestions<'a>(sheet: &Sheet, typed: &str, found: &'a [OrgMember], talks: &[UserId]) -> Vec<&'a OrgMember> {
     let typed = typed.trim().to_lowercase();
-    let mut free: Vec<&OrgMember> =
-        found.iter().filter(|member| sheet.can_add(&member.user) && member.name.to_lowercase().contains(&typed)).collect();
+    let has_it = |user: &UserId| typed.is_empty() && sheet.copied_with() == Some(user);
+    let mut free: Vec<&OrgMember> = found
+        .iter()
+        .filter(|member| sheet.can_add(&member.user) && !has_it(&member.user) && member.name.to_lowercase().contains(&typed))
+        .collect();
     // The order of the others stays as it is.
     free.sort_by_key(|member| talks.iter().position(|user| *user == member.user).unwrap_or(talks.len()));
     free

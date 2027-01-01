@@ -89,9 +89,10 @@ app. Each is never, when the member asks, or always (`ui.computers.answer`).
 Where one of them is allowed, the command does what it says, and the
 organization hears which agent did it. A command says that itself: `by_agent` is
 the agent's name, and `turn` is `owner` when the member asked for it in their own
-chat with that agent. Without a name no message is sent. A computer that an
-organization runs is never allowed any of it, and neither is one that the member
-has taken it from.
+chat with that agent. Without a name no message is sent. On a computer that the
+member's own organization runs all of it is off until the member turns it on for
+that computer. It stays off on one that another organization runs, and on one
+that the member has taken it from.
 
 ## Versions of an artifact
 
@@ -139,9 +140,15 @@ at 0.
   member belongs to several and it isn't shared yet.
 - `ui.share.close` closes the sheet and forgets what was chosen.
 
-What is chosen waits in the sheet. Only the person at this computer shares it,
-changes who can read it and stops sharing it (`ui.share.apply`,
-`ui.share.stop_sharing` and its question `ui.share.answer`).
+What is chosen waits in the sheet. The person at this computer shares it, changes
+who can read it and stops sharing it (`ui.share.apply`, `ui.share.stop_sharing`
+and its question `ui.share.answer`). An agent does so only where the member lets
+it share from their chats.
+
+What lies in a chat with a teammate stays there. Its sheet is for a copy, which
+belongs to the member, has the newest version alone and says which chat it is
+from. The chat tells both that it was made. Nothing is shared when there is a
+newer version than the one that the member looked at.
 
 ## Uploads
 

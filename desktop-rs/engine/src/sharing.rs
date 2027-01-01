@@ -171,6 +171,14 @@ impl Readers {
         }
     }
 
+    /// What is done next goes this way to where it is decided: who acts can be
+    /// somebody else than who opened it.
+    pub fn through(&mut self, source: Arc<dyn SharingSource>) {
+        if let Some(open) = self.open.as_mut().filter(|open| !open.busy && open.source.is_some()) {
+            open.source = Some(source);
+        }
+    }
+
     /// Where it is to be shared, of its `places`.
     pub fn choose(&mut self, org: &OrgKey) {
         let Some(open) = self.open.as_mut().filter(|open| !open.busy) else { return };

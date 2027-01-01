@@ -58,6 +58,7 @@
           ],
           "agents_of": [],
           "active_call": null,
+          "last_call": null,
           "notices": [],
           "last_activity_ms": 1767225600000
         }

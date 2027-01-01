@@ -305,6 +305,10 @@ class Calls:
                 return dict(org_id=self.org_id, **self.call_news(call))
         return None
 
+    def last_call(self, room_id, user):
+        over = [call for call in self.calls.values() if call["room"] == room_id and call["state"] in OVER]
+        return self.described(over[-1], user) if over else None
+
     def last_call_at(self, room_id, user):
         return max((call["created"] for call in self.calls.values() if call["room"] == room_id
                     and not (self.is_quiet(call) and call["people"][1] == user)), default=0)

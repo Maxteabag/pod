@@ -63,8 +63,8 @@ pub(super) fn sync(app: &Rc<App>, window: &AppWindow) {
     let bridge = window.global::<StageBridge>();
     sync_model_rc(&bridge.get_rings(), rows.collect(), |rings| bridge.set_rings(rings));
     // Whoever talks already sees the card, and does not get the tone into
-    // their ear.
-    let quiet = app.people.borrow().is_in_call() || control::talks_with_agents() || app.engine.borrow().muted();
+    // their ear. Whether agents' answers are spoken is another matter.
+    let quiet = app.people.borrow().is_in_call() || control::talks_with_agents();
     sound::ring(!calls.is_empty() && !quiet);
     popups(app, &calls);
     LOOKS.with_borrow_mut(|looks| match looks {

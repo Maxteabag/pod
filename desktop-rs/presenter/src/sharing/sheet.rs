@@ -44,6 +44,8 @@ pub enum Next {
 #[derive(Debug, Clone)]
 pub struct Sheet {
     me: UserId,
+    /// It is for a copy of something from the chat with this person.
+    copied_with: Option<UserId>,
     /// None: nobody else can read it so far.
     now: Option<Sharing>,
     /// Everybody who stood on the sheet, where they stood.
@@ -56,9 +58,20 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn new(me: &UserId, now: Option<Sharing>) -> Self {
-        let mut sheet = Self { me: me.clone(), now: None, order: Vec::new(), chosen: Vec::new(), audience: None, audience_role: None };
+        let mut sheet =
+            Self { me: me.clone(), copied_with: None, now: None, order: Vec::new(), chosen: Vec::new(), audience: None, audience_role: None };
         sheet.settled(now);
         sheet
+    }
+
+    /// For a copy of something that lies in the chat with `with`. Nobody can
+    /// read it before it is made, and it has no earlier versions.
+    pub fn copy(me: &UserId, with: &UserId) -> Self {
+        Self { copied_with: Some(with.clone()), ..Self::new(me, None) }
+    }
+
+    pub fn copied_with(&self) -> Option<&UserId> {
+        self.copied_with.as_ref()
     }
 
     /// This is how it is now, and the person has chosen nothing since.
@@ -273,7 +286,16 @@ impl Sheet {
     /// organization, once they are counted.
     pub fn widening(&self, organization: &str, members: Option<usize>) -> Option<String> {
         let chosen = self.audience.as_ref().filter(|audience| **audience != Audience::Named)?;
-        Some(match (chosen, members.filter(|_| !organization.is_empty())) {
+        let members = members.filter(|_| !organization.is_empty());
+        if self.copied_with.is_some() {
+            return Some(match (chosen, members) {
+                (Audience::Group(group), _) => everyone_can_open_the_copy(&readable_slug(group)),
+                // i18n: sharing a copy of something from a chat, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+                (_, Some(members)) => tr!("The {n} member of {} can open the copy." | "All {n} members of {} can open the copy." % members, organization),
+                (_, None) => everyone_can_open_the_copy(organization),
+            });
+        }
+        Some(match (chosen, members) {
             (Audience::Group(group), _) => everyone_can(&readable_slug(group)),
             // i18n: sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
             (_, Some(members)) => tr!("The {n} member of {} can open this and its earlier versions." | "All {n} members of {} can open this and its earlier versions." % members, organization),
@@ -341,6 +363,15 @@ fn everyone_can(whose: &str) -> String {
     }
     // i18n: sharing an artifact, before it is opened to an organization or a group; {} is its name
     tr!("Everyone in {} can open this and its earlier versions.", whose)
+}
+
+fn everyone_can_open_the_copy(whose: &str) -> String {
+    if whose.is_empty() {
+        // i18n: sharing a copy of something from a chat, before it is opened to an organization whose name this app doesn't know
+        return tr!("Everyone in the organization can open the copy.");
+    }
+    // i18n: sharing a copy of something from a chat, before it is opened to an organization or a group; {} is its name
+    tr!("Everyone in {} can open the copy.", whose)
 }
 
 /// Who an artifact is open to, as its owner chooses it.

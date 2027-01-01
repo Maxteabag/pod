@@ -17,7 +17,7 @@ use clarp_engine::people::PeopleChange;
 use clarp_engine::sharing::{Outcome, SharingProblem};
 use slint::ComponentHandle;
 
-use clarp_presenter::sharing::{Next, Say};
+use clarp_presenter::sharing::{Next, Note, Say};
 pub(crate) use marks::{Signs, footprint, on_panel};
 use sheet::{Open, Stands, What};
 
@@ -205,12 +205,21 @@ fn settle(app: &App, window: &AppWindow) {
 /// What the person did is done, or not.
 fn became(app: &App, window: &AppWindow, outcome: &Outcome) {
     let told = with(|open| {
-        let told = open.becomes(app, outcome);
+        let (note, stays) = open.becomes(app, outcome);
         count_at_once(app, open, outcome);
-        told
+        (open.title.clone(), note, stays)
     });
-    if let Some((note, false)) = told {
+    if let Some((title, note, false)) = told {
         close(app, window);
+        tell(app, window, &title, &note);
+    }
+}
+
+/// The sheet is not there to say it.
+fn tell(app: &App, window: &AppWindow, title: &str, note: &Note) {
+    if note.trouble {
+        app.engine.borrow_mut().report_error(&format!("{title}: {}", note.text));
+    } else {
         show_save_toast(window, &note.text);
     }
 }
@@ -230,11 +239,7 @@ fn finish(app: &App, window: &AppWindow) {
         let outcome = open.hears().unwrap_or(Outcome::Failed(SharingProblem::Closed));
         let (note, _) = open.becomes(app, &outcome);
         count_at_once(app, &open, &outcome);
-        if note.trouble {
-            app.engine.borrow_mut().report_error(&format!("{}: {}", open.title, note.text));
-        } else {
-            show_save_toast(window, &note.text);
-        }
+        tell(app, window, &open.title, &note);
     }
 }
 
@@ -326,10 +331,10 @@ fn go_on(app: &App, window: &AppWindow, next: Option<Next>) {
             with(|open| open.asks = true);
         }
         Some(Next::Write(change)) if may() => {
-            with(|open| open.writes(change));
+            with(|open| open.writes(app, change));
         }
         Some(Next::Stop) if may() => {
-            with(Open::stops);
+            with(|open| open.stops(app));
         }
         _ => {}
     }

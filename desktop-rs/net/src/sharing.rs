@@ -35,6 +35,8 @@ pub enum SharingProblem {
     Closed,
     /// The organization knows nothing of sharing with chosen people yet.
     Outdated,
+    /// There is a newer version than the one the person looked at.
+    Newer,
     /// Why, in words.
     Said(String),
 }
@@ -129,6 +131,40 @@ impl SharingSource for OrganizationSharing {
             }
             Err(SharingProblem::Outrun(now))
         })
+    }
+}
+
+/// Something that lies in a chat of two people, of which others get a copy.
+/// The chat stays closed to them, and the copy is an artifact of its own.
+pub struct ChatCopy {
+    client: OrgHttpClient,
+    id: String,
+    /// The version the person looked at.
+    seen: u64,
+}
+
+impl ChatCopy {
+    pub fn new(client: OrgHttpClient, id: &str, seen: u64) -> Self {
+        Self { client, id: id.to_owned(), seen }
+    }
+}
+
+impl SharingSource for ChatCopy {
+    /// Nobody reads a copy that is not made yet.
+    fn read(&self) -> Soon<'_, Option<Sharing>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn write<'a>(&'a self, change: &'a SharingChange) -> Soon<'a, Shared> {
+        Box::pin(async move {
+            let made = self.client.copy_artifact(&self.id, change, self.seen).await;
+            let made = made.map_err(|failure| if failure.is("revision_conflict") { SharingProblem::Newer } else { problem(failure) })?;
+            Ok(Shared { sharing: Sharing::of(&made), ..Shared::default() })
+        })
+    }
+
+    fn stop(&self) -> Soon<'_, Ended> {
+        Box::pin(async { Ok(Ended::Unsent) })
     }
 }
 
