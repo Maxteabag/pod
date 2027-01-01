@@ -288,6 +288,7 @@ impl Actor {
                 ))
             }
             Command::StartFailed { reason, .. } => failure_marker(Failure {
+                joined: crate::turn_failures::user_steer(batch.agent(), batch.log(), turn)?,
                 turn,
                 message_id: &message_id,
                 origin: &origin,

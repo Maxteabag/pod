@@ -127,7 +127,8 @@ pub(super) fn published(member: &Member) -> Which {
 /// Whether the running turn is work for this chat, and not another agent's coordination, which
 /// its user does not see. A helper's chat is the turns other agents give it.
 pub(super) fn for_the_chat(member: &Member, live: &clarp_actor::LiveStatus) -> bool {
-    !matches!(live.origin, Origin::Agent { .. }) || member.record.is_helper_chat()
+    live.origin.name() != "heartbeat"
+        && (!matches!(live.origin, Origin::Agent { .. }) || member.record.is_helper_chat())
 }
 
 /// A row of the visible chat, as who said what.

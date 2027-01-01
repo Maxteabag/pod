@@ -19,6 +19,18 @@ impl Agent {
         &self.joins
     }
 
+    /// A user's message that the tool actually read in a background turn.
+    /// Keep the last turn distinct from one that may already have started.
+    pub fn background_user(&self, turn: TurnId) -> Option<u64> {
+        if self.live_id() == Some(turn) {
+            self.background_user
+        } else if self.last.as_ref().is_some_and(|ended| ended.id == turn) {
+            self.last_background_user
+        } else {
+            None
+        }
+    }
+
     /// Message sequences of follow-ups read into earlier parked attempts of the live turn.
     pub fn carried_joins(&self) -> &[u64] {
         &self.carried_joins

@@ -465,6 +465,151 @@ fn still_an_answer(world: &mut World, actor: &mut Actor, text: &str) {
 }
 
 #[test]
+fn a_held_prefix_is_not_published_but_survives_a_cut() {
+    for restart in [false, true] {
+        let mut world = World::new("held-prefix");
+        let mut actor = running(&mut world);
+        world.says(1, &chunk("HEART"));
+        world.hint(&mut actor);
+        if restart {
+            drop(actor);
+            actor = world.open();
+        }
+        assert!(replies(&actor).is_empty());
+        assert!(
+            actor
+                .after(0, 100)
+                .unwrap()
+                .entries
+                .iter()
+                .all(|row| !row.live)
+        );
+        let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+        world.carry_out(&mut actor, out);
+        assert_eq!(replies(&actor), [("HEART".to_string(), 1, false)]);
+    }
+}
+
+fn steered_check(origin: &str) -> (World, Actor, String) {
+    let mut world = World::new("heartbeat-read");
+    let mut actor = world.open();
+    let primary = Message {
+        id: "u-1".into(),
+        text: "Check the package".into(),
+        origin: Origin::Trigger {
+            name: origin.into(),
+        },
+        trace_id: Some("trace-1".into()),
+        ..Message::default()
+    };
+    let (_, out) = actor
+        .send(&primary, Admission::Queue, world.tick())
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(1, &bound());
+    world.says(1, &chunk("Checking the plan."));
+    world.hint(&mut actor);
+    world.send_while_running(&mut actor, "2", "Is the package ready?");
+    if origin == "heartbeat" {
+        assert_eq!(actor.shown_whole(world.tick())["items"], json!([]));
+    }
+    let second = takeover::prompt_uuid("trace-2").unwrap();
+    world.says(1, &echo(&second));
+    (world, actor, second)
+}
+
+#[test]
+fn a_heartbeat_keeps_a_users_unfinished_answer_after_a_restart_and_shim_loss() {
+    let (mut world, mut actor, _) = steered_check("heartbeat");
+    world.says(1, &chunk("The package is ready"));
+    world.hint(&mut actor);
+    let visible = |actor: &Actor| {
+        actor.tail_of(100, Which::WithoutAutomated).unwrap().entries.iter().any(|row|
+            matches!(&row.entry, Entry::Reply(reply) if reply.text == "The package is ready"))
+    };
+    assert!(visible(&actor));
+    drop(actor);
+    let mut actor = world.open();
+    assert!(visible(&actor));
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    world.carry_out(&mut actor, out);
+    assert!(visible(&actor));
+}
+
+#[test]
+fn a_heartbeat_cut_inside_the_acknowledgement_cannot_file_a_users_answer() {
+    let (mut world, mut actor, _) = steered_check("heartbeat");
+    world.says(1, &chunk("HEARTBEAT_"));
+    world.exits(1, Some(1), None);
+    world.hint(&mut actor);
+    assert!(
+        actor
+            .tail_of(100, Which::WithoutAutomated)
+            .unwrap()
+            .entries
+            .iter()
+            .all(|row| !matches!(&row.entry, Entry::Reply(reply) if reply.text.contains("HEART")))
+    );
+}
+
+#[test]
+fn a_users_steer_into_background_work_has_a_visible_answer() {
+    // Retired leader ticks fail before a process can take a steer.
+    for origin in ["watcher", "made-way"] {
+        let (mut world, mut actor, second) = steered_check(origin);
+        let first = world.primary(1);
+        world.says(1, &chunk("Your package is ready."));
+        world.hint(&mut actor);
+        assert_eq!(
+            live_phase(&mut world, &mut actor, "Your package is ready.").as_deref(),
+            Some("final")
+        );
+        world.says(1, &prompted());
+        world.says(1, &result(&[&first, &second]));
+        world.exits(1, Some(0), None);
+        world.hint(&mut actor);
+        let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+        let words: Vec<_> = page
+            .entries
+            .iter()
+            .filter_map(|row| match &row.entry {
+                Entry::Reply(reply) => Some(reply.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words, ["Your package is ready."], "{origin}");
+    }
+}
+
+#[test]
+fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() {
+    let (mut world, mut actor, second) = steered_check("heartbeat");
+    world.says(1, &chunk("Here"));
+    world.hint(&mut actor);
+    assert_eq!(
+        live_phase(&mut world, &mut actor, "Here").as_deref(),
+        Some("final")
+    );
+    let first = world.primary(1);
+    world.says(1, &chunk(" it is."));
+    world.says(1, &prompted());
+    world.says(1, &result(&[&first, &second]));
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    still_an_answer(&mut world, &mut actor, "Here it is.");
+    let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+    let words: Vec<_> = page
+        .entries
+        .iter()
+        .filter_map(|row| match &row.entry {
+            Entry::Reply(reply) => Some(reply.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(words, ["Here it is."]);
+}
+
+#[test]
 fn a_message_read_before_the_first_answer_joins_the_running_turn() {
     let mut world = World::new("joined");
     let mut actor = running(&mut world);
@@ -1264,6 +1409,10 @@ fn a_turn_with_two_steered_messages_cut_by_restart_leaves_one_note_naming_all_th
 /// attempt 2 so it is never lost.
 #[test]
 fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt() {
+    resumed_with_steer(Origin::User, true);
+}
+
+fn resumed_with_steer(origin: Origin, restart_while_parked: bool) -> (World, Actor) {
     let mut world = World::new("steer-carried-recovery");
     world.backend = clarp_backend::by_id("claude").unwrap();
     world.profile.accounts = clarp_kernel::recovery::Accounts::Follow;
@@ -1272,7 +1421,7 @@ fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt
     let first = Message {
         id: "u-1".into(),
         text: "original claude task".into(),
-        origin: Origin::User,
+        origin,
         trace_id: Some("trace-1".into()),
         ..Message::default()
     };
@@ -1320,9 +1469,12 @@ fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt
         .expect("turn parked waiting for account recovery");
 
     // Reopen the actor from disk to prove carried_joins survives replay without schema changes.
-    drop(actor);
-    let mut actor = world.open();
-    assert_eq!(actor.retry_at(), Some(retry_at));
+    if restart_while_parked {
+        drop(actor);
+        actor = world.open();
+        assert_eq!(actor.retry_at(), Some(retry_at));
+    }
+    world.now_ms = retry_at;
 
     // When the account recovers, attempt 2 launches with BOTH the original and steered messages.
     let out = actor.retry_due(retry_at).unwrap();
@@ -1341,4 +1493,117 @@ fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt
         prompt.contains("steered before five hour limit"),
         "recovery prompt missing steered message: {prompt}"
     );
+    (world, actor)
+}
+
+#[test]
+fn a_user_steer_survives_restart_during_a_background_wait_or_the_next_attempt() {
+    for name in ["heartbeat", "watcher"] {
+        for parked in [true, false] {
+            let (mut world, mut actor) =
+                resumed_with_steer(Origin::Trigger { name: name.into() }, parked);
+            world.says(
+                1,
+                &json!({"type":"system","subtype":"init","session_id":"ses_recover"}),
+            );
+            world.hint(&mut actor);
+            if !parked {
+                drop(actor);
+                actor = world.open();
+            }
+            world.says(1, &json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"msg_after","role":"assistant","content":[]}}}));
+            world.says(1, &json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"The package is ready."}}}));
+            world.hint(&mut actor);
+            assert_eq!(
+                live_phase(&mut world, &mut actor, "The package is ready.").as_deref(),
+                Some("final"),
+                "{name} parked={parked}"
+            );
+            world.says(1, &json!({"type":"result","subtype":"success","is_error":false,"session_id":"ses_recover","result":"The package is ready."}));
+            world.exits(1, Some(0), None);
+            world.hint(&mut actor);
+            let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+            assert!(page.entries.iter().any(|row| !row.live && matches!(&row.entry,
+                Entry::Reply(reply) if reply.text == "The package is ready." && reply.origin == Origin::User)),
+                "{name} parked={parked}");
+        }
+    }
+}
+
+#[test]
+fn a_failed_check_with_a_confirmed_user_steer_explains_the_failure_without_the_provider_text() {
+    for name in ["heartbeat", "watcher"] {
+        let (mut world, mut actor, _) = steered_check(name);
+        world.says(1, &json!({"clarp":"failed","stage":"prompt","text":"Invalid request: private diagnostic HEARTBEAT_OK"}));
+        world.exits(1, Some(1), None);
+        world.hint(&mut actor);
+        let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+        let failure = page
+            .entries
+            .iter()
+            .find_map(|row| match &row.entry {
+                Entry::Notice(notice)
+                    if notice.code == clarp_kernel::conversation::Notice::TURN_FAILED =>
+                {
+                    Some(notice)
+                }
+                _ => None,
+            })
+            .expect("the user sees why the turn failed");
+        assert!(!failure.text.is_empty() && !failure.text.contains("private diagnostic"));
+        let snapshot = actor.shown_whole(world.tick());
+        assert_eq!(snapshot["turn"]["status"], "failed");
+        assert!(
+            snapshot["turn"]["error"]["message"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert!(!snapshot.to_string().contains("HEARTBEAT_OK"));
+    }
+}
+
+#[test]
+fn a_steered_failure_keeps_the_hosts_advice_for_sign_in_and_installation() {
+    for (reason, advice) in [
+        (
+            "Not logged in · Please run /login".to_string(),
+            "Not signed in yet",
+        ),
+        (
+            clarp_kernel::failures::tool_missing("codex", None),
+            "codex login",
+        ),
+    ] {
+        let (mut world, mut actor, _) = steered_check("heartbeat");
+        world.says(
+            1,
+            &json!({"clarp":"failed","stage":"provider","text":reason}),
+        );
+        world.exits(1, Some(1), None);
+        world.hint(&mut actor);
+        let snapshot = actor.shown_whole(world.tick());
+        let error = &snapshot["turn"]["error"];
+        assert!(
+            error["message"]
+                .as_str()
+                .is_some_and(|text| text.contains(advice)),
+            "{error}"
+        );
+        assert_eq!(error["detail"], "");
+        let page = actor.tail_of(100, Which::WithoutAutomated).unwrap();
+        assert!(
+            page.entries
+                .iter()
+                .any(|row| matches!(&row.entry, Entry::Notice(n)
+            if n.text.contains(advice) && !n.text.contains("Please run /login")))
+        );
+        assert!(
+            actor
+                .last_end()
+                .unwrap()
+                .unwrap()
+                .reason
+                .is_some_and(|text| text.contains(advice))
+        );
+    }
 }
