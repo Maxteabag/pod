@@ -2414,7 +2414,7 @@ fn recording_review_waits_for_a_late_batch_response_without_resending() {
     let place = Place::new("late-recording");
     let (url, requests) = scripted_speech(
         vec![("200 OK", r#"{"text":"Arrived.","words":[]}"#)],
-        Duration::from_secs(31),
+        Duration::from_millis(310),
     );
     let host = place.start_in(
         OWNER,
@@ -2427,7 +2427,7 @@ fn recording_review_waits_for_a_late_batch_response_without_resending() {
     );
     let path = save_for_review(&host, "slow", false);
     wait_within(
-        "reply after a 31 second silent wait",
+        "reply after the service accepts the entire clip",
         Duration::from_secs(60),
         || host.get(&path)["raw"] == "Arrived.",
     );

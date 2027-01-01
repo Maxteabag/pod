@@ -80,7 +80,7 @@ impl OpenAiCompatibleListener {
             key,
             requires_api_key,
             style: FieldStyle::OpenAi,
-            timeout: Duration::from_secs(60),
+            timeout: Duration::from_secs(600),
             forms: AtomicU64::new(0),
         }
     }
@@ -184,7 +184,7 @@ impl OpenAiCompatibleListener {
         self
     }
 
-    /// Overrides the per-request HTTP timeout.
+    /// Caps the wait for response headers after sending the audio.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -284,15 +284,14 @@ impl Listener for OpenAiCompatibleListener {
             clip.audio,
         );
 
-        let mut request = shared_http_agent()
-            .post(&self.endpoint)
-            .config()
-            .timeout_global(Some(self.timeout))
-            .build()
-            .header(
-                "Content-Type",
-                format!("multipart/form-data; boundary={boundary}"),
-            );
+        let mut request = crate::listen::batch_request(
+            shared_http_agent().post(&self.endpoint),
+            crate::listen::response_wait(clip.audio.len()).min(self.timeout),
+        )
+        .header(
+            "Content-Type",
+            format!("multipart/form-data; boundary={boundary}"),
+        );
         if let Some(token) = key.as_deref() {
             request = request.header("Authorization", format!("Bearer {token}"));
         }

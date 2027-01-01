@@ -234,14 +234,18 @@ impl Endpoint {
                 text: String,
             }
             let start = Instant::now();
-            let response = self
+            let request = self
                 .agent
                 .get_or_init(client)
-                .post(format!("{}/v1/audio/transcriptions", self.origin))
-                .header("Authorization", format!("Bearer {}", self.token))
-                .header("Content-Type", content_type)
-                .send(audio.as_ref())
-                .map_err(|_| StatusCode::BAD_GATEWAY)?;
+                .post(format!("{}/v1/audio/transcriptions", self.origin));
+            let response = clarp_speech::listen::batch_request(
+                request,
+                clarp_speech::listen::response_wait(audio.len()),
+            )
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", content_type)
+            .send(audio.as_ref())
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
             let bytes = accepted(response)?
                 .with_config()
                 .limit(1024 * 1024)

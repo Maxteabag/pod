@@ -377,11 +377,13 @@ impl Chirp {
         what: &str,
         audio: Option<&Observation>,
     ) -> Result<Value, String> {
-        let mut request = shared_http_agent()
-            .post(url)
-            .config()
-            .timeout_global(Some(timeout))
-            .build();
+        let request = shared_http_agent().post(url);
+        let mut request = if audio.is_some() {
+            crate::listen::batch_request(request, timeout)
+        } else {
+            // OAuth exchanges have no audio and retain their own deadline.
+            request.config().timeout_global(Some(timeout)).build()
+        };
         for (name, value) in headers {
             request = request.header(*name, *value);
         }

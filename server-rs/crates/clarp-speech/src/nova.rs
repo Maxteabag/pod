@@ -5,8 +5,6 @@
 //! the clip is. The request is the Python Host's (`server/lib/deepgram_stt.py`), and so
 //! are the words it fails with.
 
-use std::time::Duration;
-
 use serde_json::Value;
 
 use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, shared_http_agent, terms};
@@ -40,7 +38,6 @@ pub struct Nova {
     /// The model, by Deepgram's own name (`nova-3`).
     model: String,
     endpoint: String,
-    timeout: Duration,
 }
 
 /// A text as it stands in an address after a name: letters, digits and four other signs as
@@ -65,7 +62,6 @@ impl Nova {
             key,
             model: model.into(),
             endpoint: ENDPOINT.to_string(),
-            timeout: Duration::from_secs(30),
         }
     }
 
@@ -134,13 +130,12 @@ impl Listener for Nova {
             given => given,
         };
         let address = format!("{}?{}", self.endpoint, self.asked_for(&asked));
-        let request = shared_http_agent()
-            .post(&address)
-            .config()
-            .timeout_global(Some(self.timeout))
-            .build()
-            .header("Authorization", format!("Token {key}"))
-            .header("Content-Type", content_type);
+        let request = crate::listen::batch_request(
+            shared_http_agent().post(&address),
+            crate::listen::response_wait(clip.audio.len()),
+        )
+        .header("Authorization", format!("Token {key}"))
+        .header("Content-Type", content_type);
         let mut response = observed
             .send_http(|| request.send(clip.audio))
             // How it failed, and nothing of what was sent: the error of a transport can
@@ -168,6 +163,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
+    use std::time::Duration;
 
     use serde_json::json;
 
