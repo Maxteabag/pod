@@ -76,7 +76,7 @@ pub(crate) struct Thinker {
 
 impl Thinker {
     /// The helper for this agent, or why it has none.
-    pub async fn open(
+    async fn open(
         app: &App,
         record: &AgentRecord,
         scope: settings::Scope,
