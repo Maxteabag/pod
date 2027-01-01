@@ -284,6 +284,56 @@ fn a_bound_agent_runs_in_its_own_home_on_its_own_provider_and_never_on_another()
     assert_eq!(said["error"], "own_provider", "{said}");
 }
 
+/// An agent whose message was refused for the recipient's provider is told that it never ran,
+/// with the reason where it may read the recipient. One whose message reached a Codex that was
+/// stopped for it is not: that message was given to a tool.
+#[test]
+fn the_sender_is_told_of_a_launch_refused_for_the_provider_and_not_of_a_stopped_turn() {
+    use crate::folder_missing::{run_admin, told_of};
+
+    let place = Place::new("codex-own-provider-sender");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let heard = host.listen();
+    let sender = host.new_agent("Sender");
+    let bea = bound_agent(&host, "Bea", &own_home(&place, "home-b", "openai"));
+    let third = own_home(&place, "home-c", "stand-in");
+    std::fs::write(third.join("reports"), "openai").unwrap();
+    let cleo = bound_agent(&host, "Cleo", &third);
+    let prompt = |to: &str, text: &str| {
+        let args = ["prompt", "--to", to, "--from", &sender, "--text", text];
+        run_admin(&host, &place, &args);
+    };
+
+    prompt(&cleo, "Please join the branch.");
+    wait_for("the stopped turn", || mismatched(&heard, &cleo) > 0);
+    wait_for("Cleo at rest", || row_of(&host, &cleo)["busy"] == false);
+
+    prompt(&bea, "Please look at the tests.");
+    wait_for("the sender to be told", || {
+        !told_of(&host, &sender).is_empty()
+    });
+    host.post(
+        "/agent-provider",
+        json!({ "session": bea, "add_readers": [sender] }),
+    );
+    prompt(&bea, "And at the others.");
+    wait_for("the sender to be told again", || {
+        told_of(&host, &sender).len() > 1
+    });
+    let told = told_of(&host, &sender);
+    assert_eq!(told.len(), 2, "{told:#?}");
+    let (kind, named) = ("another model provider than its own", "model_provider = ");
+    assert!(told[0].contains("Your message to Bea"), "{}", told[0]);
+    assert!(
+        told[0].contains(kind) && !told[0].contains(named),
+        "{}",
+        told[0]
+    );
+    assert!(told[1].contains(named), "{}", told[1]);
+}
+
 #[test]
 fn a_bound_agent_on_the_chat_lane_runs_in_its_own_home_and_leaves_another_provider() {
     let place = Place::new("codex-own-lane");

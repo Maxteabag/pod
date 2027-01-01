@@ -84,6 +84,7 @@ pub fn unrun_kind(why: &str) -> &'static str {
     match crate::turn_error::code_of("", why) {
         "folder_missing" => "its folder no longer exists",
         "tool_missing" => "its tool is not installed, or not in a version that can be run",
+        "provider_mismatch" => "its tool would have run on another model provider than its own",
         _ => "its tool could not be started",
     }
 }

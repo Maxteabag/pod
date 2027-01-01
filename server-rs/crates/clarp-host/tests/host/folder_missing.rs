@@ -162,7 +162,7 @@ fn goal_of(host: &Host, place: &Place, session: &str) -> String {
 }
 
 /// What this agent was told of its messages that never ran.
-fn told_of(host: &Host, session: &str) -> Vec<String> {
+pub(crate) fn told_of(host: &Host, session: &str) -> Vec<String> {
     host.conversation(session)
         .into_iter()
         .filter(|(role, text)| role != "assistant" && text.contains("was never run"))
@@ -170,7 +170,7 @@ fn told_of(host: &Host, session: &str) -> Vec<String> {
         .collect()
 }
 
-fn run_admin(host: &Host, place: &Place, args: &[&str]) -> String {
+pub(crate) fn run_admin(host: &Host, place: &Place, args: &[&str]) -> String {
     let args: Vec<&str> = ["clarp-admin"].iter().chain(args).copied().collect();
     let (code, said, error) = tool(host, &place.root, None, &args);
     assert_eq!(code, 0, "{args:?}: {said}{error}");

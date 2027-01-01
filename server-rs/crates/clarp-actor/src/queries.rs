@@ -307,7 +307,8 @@ impl Actor {
             .and_then(|item| match Entry::from_item(item) {
                 Ok(Some(Entry::Notice(notice)))
                     if notice.turn == Some(turn)
-                        && notice.text.starts_with(launch_refused::NEVER_RUN) =>
+                        && (end.never_ran == Some(true)
+                            || notice.text.starts_with(launch_refused::NEVER_RUN)) =>
                 {
                     Some(notice.text)
                 }

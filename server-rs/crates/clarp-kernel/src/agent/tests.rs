@@ -2363,6 +2363,27 @@ fn a_start_that_fails_frees_the_agent_for_the_next_message() {
     assert_eq!(a.agent.settled(), 1);
 }
 
+/// Refused for its model provider before its tool was started, a turn never ran. Ended for it
+/// by the tool's process, it did, also where nothing was heard of the tool before.
+#[test]
+fn only_a_turn_refused_for_its_provider_before_its_start_never_ran() {
+    let reason = crate::failures::provider_mismatch("another provider");
+    let (turn, mut a) = (TurnId(1), Driven::new());
+    a.user(10);
+    let refused = Command::StartFailed {
+        turn,
+        reason: reason.clone(),
+    };
+    a.send(refused).unwrap();
+    assert!(a.agent.last().unwrap().never_ran);
+
+    let mut a = Driven::new();
+    a.user(10);
+    let outcome = RunOutcome::Failed { reason };
+    a.send(Command::TurnEnded { turn, outcome }).unwrap();
+    assert!(!a.agent.last().unwrap().never_ran);
+}
+
 /// A small deterministic storm of commands. Whatever the order, no accepted message is lost
 /// and none starts twice, and the history always rebuilds the state (checked in `send`).
 #[test]

@@ -76,7 +76,8 @@ you if none comes. Exit 5 means delivery is uncertain: the request may have
 arrived, so do not send it again; the goal keeps waiting.
 
 A message or request that never ran at all (the recipient's folder is gone, its
-tool is not installed or could not be started) comes back once: the Host tells you
+tool is not installed, could not be started or was refused because it would have run
+on another model provider than its own) comes back once: the Host tells you
 which message it was and why, or wakes the goal that waits for the request with
 that reason (held for the resume while the user has the goal paused or blocked).
 Where you may not read the recipient you hear only what kind of reason it was, or
