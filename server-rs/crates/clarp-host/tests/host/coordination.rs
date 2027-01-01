@@ -2158,12 +2158,10 @@ esac
     assert_eq!(list()["prompts"], json!([]));
 }
 
-#[test]
-fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
-    let place = Place::new("prompt-retry");
-    stand_in(&place);
+fn temporarily_refused(place: &Place) -> (Host, rusqlite::Connection, String) {
+    stand_in(place);
     let host = start_host_as(
-        &place,
+        place,
         &["--schedules-checked-every-ms", "200"],
         "fixture-owner-token",
     );
@@ -2230,8 +2228,17 @@ fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
             .count()
     };
     wait_for("one retry notice", || notices() == 1);
+    (host, log, id.to_owned())
+}
+
+#[test]
+fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
+    let place = Place::new("prompt-retry");
+    let (host, log, id) = temporarily_refused(&place);
     log.execute_batch("DROP TRIGGER refused").unwrap();
-    wait_for("the retry to be accepted", || list() == json!([]));
+    wait_for("the retry to be accepted", || {
+        host.get("/agent-schedules/one-offs?session=maple")["prompts"] == json!([])
+    });
     let delivered = rows_of(&host, "oak");
     assert_eq!(delivered[&format!("u-{id}")]["text"], "remind once");
     assert_eq!(
@@ -2241,7 +2248,15 @@ fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
             .count(),
         1
     );
-    assert_eq!(notices(), 1);
+    assert_eq!(
+        rows_of(&host, "maple")
+            .values()
+            .filter(|r| r["text"]
+                .as_str()
+                .is_some_and(|s| s.contains("remind once")))
+            .count(),
+        1
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -2266,36 +2281,42 @@ fn no_user_bus_means_no_old_timers_to_warn_about() {
 #[test]
 fn an_already_announced_retry_that_becomes_impossible_gets_a_final_notice() {
     let place = Place::new("prompt-final-notice");
-    stand_in(&place);
-    let host = start_host(&place, &[]);
-    host.post(
-        "/agents",
-        json!({"name":"Maple","session":"maple","backend":"claude"}),
-    );
-    let sender = ids_of(&host)["maple"].clone();
-    drop(host);
-    // The retry notice was already received before shutdown. Its target
-    // is no longer in the directory when the Host starts up again.
-    let id = "clarp-admin-1234567890abcdef1234567890abcdef";
-    keep_record(
-        &place,
-        "delayed-prompt",
-        id,
-        &json!({
-            "due_ms":1000,"sender":sender,"turn":null,"owner_scheduled":true,
-            "target":"gone","options":{"--from":"maple","--to":"oak","--text":"a reminder"},
-            "retry_reason":"will keep trying","notified":true
-        }),
-    );
-    let host = start_host(&place, &[]);
-    wait_for("the final delivery failure", || {
-        rows_of(&host, "maple").values().any(|row| {
-            row["text"]
-                .as_str()
-                .is_some_and(|s| s.contains("recipient no longer exists") && s.contains("oak"))
-        })
+    let (host, log, id) = temporarily_refused(&place);
+    // The refusal trigger belongs to Oak's database and stays in force
+    // until Oak is deleted. No intervening retry can succeed.
+    drop(log);
+    let removed = host.ask("DELETE", "/agents/oak", None);
+    assert_eq!(removed.0, 200, "{removed:?}");
+    let receipts = || {
+        rows_of(&host, "maple")
+            .into_values()
+            .filter_map(|row| {
+                let text = row["text"].as_str()?;
+                (text.contains("remind once") && text.contains("oak")).then(|| text.to_owned())
+            })
+            .collect::<Vec<_>>()
+    };
+    wait_for("the final failure after the delay notice", || {
+        receipts().len() >= 2
     });
+    let notices = receipts();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!(
+        notices
+            .iter()
+            .filter(|s| s.contains("will keep trying"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        notices
+            .iter()
+            .filter(|s| s.contains("recipient no longer exists"))
+            .count(),
+        1
+    );
     let rows = host.get("/agent-schedules/one-offs?session=maple");
+    assert_eq!(rows["prompts"][0]["id"], id);
     assert_eq!(rows["prompts"][0]["status"], "failed");
     assert_eq!(rows["prompts"][0]["reason"], "recipient no longer exists");
 }
