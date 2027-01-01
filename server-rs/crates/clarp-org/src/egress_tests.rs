@@ -111,6 +111,10 @@ fn a_phone_number_is_told_from_versions_dates_and_sizes() {
         ("Tel+12025550143", "Tel[REDACTED:PHONE]"),
         // An added line of a diff.
         ("++1 202 555 0143", "+[REDACTED:PHONE]"),
+        // Right behind the number of a list.
+        ("1.+1 202 555 0143", "1.[REDACTED:PHONE]"),
+        ("2-+12025550143", "2-[REDACTED:PHONE]"),
+        ("3_+12025550143", "3_[REDACTED:PHONE]"),
         ("_Call +1 202 555 0143_", "_Call [REDACTED:PHONE]_"),
         ("+1 202 555 0143 1234567890", "[REDACTED:PHONE] 1234567890"),
         ("電話は+12025550143まで", "電話は[REDACTED:PHONE]まで"),

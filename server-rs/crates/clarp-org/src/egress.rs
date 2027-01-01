@@ -277,7 +277,9 @@ fn phone(text: &str, last: usize, found: Range<usize>) -> Result<Range<usize>, u
     let before = text[last..found.start].trim_end_matches('+');
     let is_beside = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_');
     let beside = &before[before.trim_end_matches(is_beside).len()..];
-    match beside.bytes().any(|ch| ch.is_ascii_digit()) {
+    // A build stands right behind its version. In `1.+12025550143` the dot ends the number of a list.
+    let is_right_behind = beside.ends_with(|ch: char| ch.is_ascii_alphanumeric());
+    match is_right_behind && beside.bytes().any(|ch| ch.is_ascii_digit()) {
         true => Err(found.end),
         false => Ok(found),
     }
