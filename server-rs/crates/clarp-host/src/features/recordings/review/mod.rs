@@ -266,7 +266,9 @@ async fn preferences(
 ) -> Answer<Json<Value>> {
     require(&app, &who, &headers)?;
     let prefs = settings(&app).ok_or_else(missing)?;
-    let pending = store::access(&app, |_, db| upgrade_pending(db)).await? && !prefs.enabled;
+    let pending = !prefs.enabled
+        && prefs.revision == 1
+        && store::access(&app, |_, db| upgrade_pending(db)).await?;
     Ok(Json(
         json!({"enabled":(!pending).then_some(prefs.enabled),"handoff":prefs.handoff,
         "revision":prefs.revision,"janitor_session":contact(&app).ok_or_else(missing)?.record.session}),
@@ -288,6 +290,9 @@ async fn configure(
     Json(patch): Json<Patch>,
 ) -> Answer<Json<Value>> {
     require(&app, &who, &headers)?;
+    if patch.revision != 1 || !store::access(&app, |_, db| upgrade_pending(db)).await? {
+        return Err(conflict(json!({"error":"upgrade_already_answered"})));
+    }
     let saved = app
         .janitors
         .change(&app, identity(), |book, world, now| {
@@ -298,6 +303,14 @@ async fn configure(
                 world,
                 now,
             )?;
+            // A decline starts from disabled. Still advance the revision so a
+            // stale offer on another device cannot turn it back on.
+            if !patch.enabled
+                && let Some(config) = book.configs.get_mut(identity())
+            {
+                config.revision = config.revision.saturating_add(1);
+                config.updated_at = now;
+            }
             Ok(Vec::new())
         })
         .await

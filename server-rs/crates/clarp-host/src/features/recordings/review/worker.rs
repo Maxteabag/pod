@@ -6,6 +6,7 @@ pub(in crate::features::recordings) async fn run(app: App) {
     let Some(library) = app.features.service::<store::Library>() else {
         return;
     };
+    cards::withdraw_orphans(&app).await;
     cards::recover(&app).await;
     loop {
         let delay = match next(&app).await {

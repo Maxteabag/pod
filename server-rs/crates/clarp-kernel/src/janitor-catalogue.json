@@ -312,6 +312,7 @@
   },
   {
    "id": "recording-review",
+   "versioned_instructions": true,
    "name": "Recordings",
    "description": "Find requests in new recordings and save both versions of the text.",
    "recommended_backend": null,

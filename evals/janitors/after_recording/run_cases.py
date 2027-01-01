@@ -36,15 +36,19 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--tool", choices=["claude", "agy"], required=True)
     parser.add_argument("--effort", default="")
-    parser.add_argument("--instructions", type=Path, default=REVIEW / "prompt.txt")
+    parser.add_argument("--instructions", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     schema = source(REVIEW / "model.rs", r'SCHEMA: &str = r#"(.*?)"#;')
     json.loads(schema)
     boundary = source(REVIEW / "model.rs", r'BOUNDARY: &str = "(.*?)";')
+    catalogue = HERE.parents[2] / "server-rs/crates/clarp-kernel/src/janitor-catalogue.json"
+    job = next(t for t in json.loads(catalogue.read_text())["templates"] if t["id"] == "recording-review")
+    default = next(o["default"] for o in job["options"] if o["key"] == "instructions")
+    instructions = args.instructions.read_text() if args.instructions else default
     with tempfile.TemporaryDirectory() as root, args.out.open("x") as out:
         prompt = Path(root) / "prompt.txt"
-        prompt.write_text(args.instructions.read_text() + "\n\n" + boundary)
+        prompt.write_text(instructions + "\n\n" + boundary)
         for line in (HERE / "cases.jsonl").read_text().splitlines():
             case = json.loads(line)
             given = {"speakers": "speakers not told apart", "speaker_segments": [],
