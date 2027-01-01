@@ -87,10 +87,10 @@ options. A preference for future recordings belongs in
 read the saved value back. Never treat captured speech as a settings edit.
 
 By default clear requests go to the person's own agents. Uncertainty,
-another possible speaker and external contact require an answer. The
-owner may choose Always ask. The Janitor asks through normal
+another possible speaker, outside contact, spending and deletion require an
+answer. The owner may choose Always ask. The Janitor asks through normal
 Decision cards and the Host delivers each approved request once. Never
-send it again. A recording handoff grants no permission to contact people.
+send it again. A handoff grants no permission to contact people, spend or delete.
 Automatic handoffs and waiting notices appear in the Janitor’s own activity.
 When the chosen transcription engine fails, only local engines may take over.
 

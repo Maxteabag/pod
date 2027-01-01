@@ -119,7 +119,8 @@ struct Request {
     excerpt: String,
     status: Delivery,
     confirmed: bool,
-    external: bool,
+    #[serde(alias = "external")]
+    requires_approval: bool,
     sent_at_ms: Option<i64>,
     #[serde(default)]
     decision_id: Option<String>,

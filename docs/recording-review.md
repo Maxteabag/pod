@@ -2,7 +2,7 @@
 
 Host contract 358 advertises `recording_janitor` with the Recordings module.
 Older clients keep their audio library, playback and manual sharing. Check
-for this capability before showing review controls.
+for this capability before fetching the saved text.
 
 ## Settings and privacy
 
@@ -13,9 +13,15 @@ There is no separate chat contact, tab or composer.
 
 Use the ordinary Janitor settings for the model, instructions, switch and
 `handoff` option. The default `send_clear` delegates a clear request to one
-of the owner's agents. When the model is unsure or someone else may have
-spoken, the Janitor asks. With `always_ask` every request waits. The owner
-must approve outside contact separately, including recipients and wording.
+of the owner's agents. A clear request gives a colleague enough to start
+reversible work. The model reads a personal voice note as the owner's intent
+unless the words, conversation or speaker evidence suggest otherwise.
+It asks when unsure. With `always_ask` every request waits.
+
+Requests involving outside contact, spending or deletion always wait for an
+answer. Sending a request to an agent never approves these actions. The agent
+must get separate approval for the exact action, including recipients and
+wording for outside contact.
 
 For an existing audio library, `GET /recordings/review-settings` returns
 `enabled: null` and the Janitor revision until the owner answers.

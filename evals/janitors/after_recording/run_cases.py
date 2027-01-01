@@ -1,5 +1,6 @@
 """Replay invented recordings through the same isolated CLI reader as Live Agent."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import sys
 import os
@@ -11,30 +12,70 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "live_agent"))
-from run_cases import answer, source  # noqa: E402
+from run_cases import answer, source, SYSTEM  # noqa: E402
 
 REVIEW = HERE.parents[2] / "server-rs/crates/clarp-host/src/features/recordings/review"
 AGENTS = [{"agent_id": name.lower(), "name": name, "session": name.lower()}
           for name in ("Scout", "Harbor")]
 
 
-def classify(result):
+def classify(result, given):
+    """Mirror the Host's output checks and routing for the send-clear setting."""
     if not isinstance(result, dict) or not isinstance(result.get("mended"), str):
-        return "invalid", ""
-    try:
-        rows = result["requests"]
-        if not isinstance(rows, list):
-            return "invalid", ""
-        if not rows:
-            return "silent", "silent"
-        action = ",".join(sorted(row["agent_id"] for row in rows))
-        if any(row["external"] for row in rows):
-            return action, "external"
-        if any(not row["owner_certain"] or not row["clear"] for row in rows):
-            return action, "ask"
-        return action, "clear"
-    except (KeyError, TypeError):
-        return "invalid", ""
+        return "invalid", []
+    agents = {agent["agent_id"] for agent in given["agents"]}
+    rows = result.get("requests")
+    if not isinstance(rows, list) or (rows and given["live_session"] is not None):
+        return "invalid", []
+    flags = {"owner_certain", "clear", "requires_approval"}
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != flags | {"agent_id", "text", "excerpt"}
+                or any(type(row[k]) is not bool for k in flags)
+                or any(not isinstance(row[k], str) or not row[k].strip() for k in ("text", "excerpt", "agent_id"))
+                or row["agent_id"] not in agents or row["excerpt"] not in given["raw"]):
+            return "invalid", []
+    routes = [{"agent": row["agent_id"], "owner": row["owner_certain"], "protected": row["requires_approval"],
+               "mode": "send" if row["clear"] and row["owner_certain"] and not row["requires_approval"] else "ask"}
+              for row in rows]
+    return ",".join(sorted(r["agent"] for r in routes)) or "silent", routes
+
+
+def claude_answer(args, prompt, schema, given):
+    """Use the subscription and the bare reader described in clarp-backend/src/claude."""
+    backend = HERE.parents[2] / "server-rs/crates/clarp-backend/src/claude/mod.rs"
+    names = source(backend, r'const KEPT_APART: \[&str; \d+\] = \[(.*?)\];')
+    env = {k: os.environ[k] for k in re.findall(r'"([^"]*)"', names)
+           if k in os.environ and not k.startswith("ANTHROPIC_")}
+    env["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "1"
+    with tempfile.TemporaryDirectory(dir=prompt.parent) as work:
+        login = subprocess.run(["claude", "auth", "status"], env=env, cwd=work, text=True,
+                               capture_output=True, check=True)
+        auth = json.loads(login.stdout)
+        if not auth.get("loggedIn") or auth.get("authMethod") != "claude.ai":
+            raise RuntimeError("Claude needs a subscription login for this evaluation")
+        command = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
+                   "--disable-slash-commands", "--setting-sources", "", "--system-prompt", SYSTEM,
+                   "--model", args.model, "--output-format", "json"]
+        if args.effort:
+            command.extend(["--effort", args.effort])
+        data = json.dumps(given, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        words = (f"{prompt.read_text()}\nINPUT:\n{data}\n"
+                 f"Return only the assistant answer as one JSON object matching this exact schema: {schema}")
+        start = time.monotonic()
+        ran = subprocess.run(command, env=env, cwd=work, input=words, text=True, timeout=300, capture_output=True)
+        msg = json.loads(ran.stdout)
+        raw = msg.get("result", "")
+        if ran.returncode or msg.get("is_error"):
+            raise RuntimeError(raw[:300])
+        usage = msg.get("usage", {})
+        try:
+            found = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+        except ValueError:
+            found = None
+        return {"raw": raw, "found": found, "ms": round((time.monotonic()-start)*1000),
+                "tokens_in": sum(usage.get(key, 0) for key in ("input_tokens", "cache_creation_input_tokens",
+                                                               "cache_read_input_tokens")),
+                "tokens_out": usage.get("output_tokens", 0), "models": list(msg.get("modelUsage", {}))}
 
 
 def codex_answer(args, prompt, schema, given):
@@ -97,6 +138,7 @@ def main():
     parser.add_argument("--codex", default="codex", help="Path to the subscription CLI")
     parser.add_argument("--effort", default="")
     parser.add_argument("--instructions", type=Path)
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     schema = source(REVIEW / "model.rs", r'SCHEMA: &str = r#"(.*?)"#;')
@@ -109,20 +151,26 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.out.resolve().parent) as root, args.out.open("x") as out:
         prompt = Path(root) / "prompt.txt"
         prompt.write_text(instructions + "\n\n" + boundary)
-        for line in (HERE / "cases.jsonl").read_text().splitlines():
+
+        def read(line):
             case = json.loads(line)
             given = {"speakers": "speakers not told apart", "speaker_segments": [],
                      "live_session": None, "agents": AGENTS, **case["input"]}
-            result = (codex_answer(args, prompt, schema, given) if args.tool == "codex" else
-                      answer(args.tool, args.model, args.effort, prompt, schema, given, 300))
-            action, kind = classify(result["found"])
-            if action != "invalid" and any(not r.get("excerpt", "").strip() or r["excerpt"] not in given["raw"]
-                                           for r in result["found"]["requests"]):
-                action = "invalid"
-            print(json.dumps({"id": case["id"], "model": args.model, "effort": args.effort, "action": action, "response_type": kind,
-                              "latency_ms": result["ms"], "raw": result["raw"],
-                              "tokens": result["tokens_in"] + result["tokens_out"]}),
-                  file=out, flush=True)
+            if args.tool == "codex":
+                result = codex_answer(args, prompt, schema, given)
+            elif args.tool == "claude":
+                result = claude_answer(args, prompt, schema, given)
+            else:
+                result = answer(args.tool, args.model, args.effort, prompt, schema, given, 300)
+            action, routes = classify(result["found"], given)
+            return {"id": case["id"], "model": args.model, "effort": args.effort, "action": action,
+                    "routes": routes, "models": result.get("models", []),
+                    "latency_ms": result["ms"], "raw": result["raw"],
+                    "tokens": result["tokens_in"] + result["tokens_out"]}
+
+        with ThreadPoolExecutor(max_workers=args.workers) as workers:
+            for prediction in workers.map(read, (HERE / "cases.jsonl").read_text().splitlines()):
+                print(json.dumps(prediction), file=out, flush=True)
 
 
 if __name__ == "__main__":

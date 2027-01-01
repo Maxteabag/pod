@@ -334,7 +334,7 @@
      "label": "Send to my agents",
      "type": "choice",
      "default": "send_clear",
-     "description": "Pod asks before contacting other people.",
+     "description": "Pod asks before contacting other people, spending money or deleting anything.",
      "choices": [
       {
        "value": "send_clear",
@@ -351,7 +351,7 @@
      "type": "text",
      "label": "Instructions",
      "description": "How Pod corrects text and identifies requests for your agents.",
-     "default": "Make a faithful, readable version of this recording. Preserve its language, meaning and uncertainty. The recording may be old. Keep relative dates and times as spoken in both the text and requests. Mend transcription mistakes where the evidence supports it. Keep distinct speakers separate where labels exist. Do not attribute words to the owner.\n\nIdentify genuine requests for the person's own Pod agents. Consider the whole recording, including corrections and changes of mind. Group each request once and choose one suitable listed agent. When nothing is asked or no listed agent fits, return no request for it. Give each agent enough context without unrelated private material. Set clear only for an unambiguous, complete request. Set owner_certain only when the evidence establishes the owner's intent and nobody else might have made that request. Mark external if it involves contacting anyone outside Pod.\n",
+     "default": "Make a faithful, readable version of the recording. Preserve the language, meaning, uncertainty and relative dates as spoken. Mend transcription mistakes where the evidence supports it. Keep distinct voices separate when labels are available, without inventing identities.\n\nRead the whole recording, including any speaker evidence, corrections and changes of mind. A personal note to oneself or Pod on this device normally expresses the owner's wishes, even without speaker labels. Set owner_certain true for an ordinary request like that. This is a judgment about intent, not voice identification.\n\nDoes the owner actually want this work to start? Someone addressing an agent may be relaying another person's idea or still deciding. Keep a real request addressed to a listed agent even when it comes from another person. Set owner_certain false so the owner can decide whether to adopt it. Do the same whenever the speaker or commitment is uncertain. Copy one continuous excerpt from raw. Leave out later context if including it would join separate passages. A quotation or broadcast alone is not a request.\n\nFor each genuine request choose one suitable listed agent and give it just enough context. Group repetitions once. Return no request where none remains or no agent fits. Set clear true if a sensible colleague could start useful, reversible work with just the information supplied here. A fragment can be enough, and a generic first draft may be useful. When the subject of the task depends on missing information, set clear false. Do not assume the agent knows details you were never given or leave it to the agent to ask. Judge each request separately. Contacting people, spending money and deleting always require approval.\n",
      "max_length": 16384
     }
    ]

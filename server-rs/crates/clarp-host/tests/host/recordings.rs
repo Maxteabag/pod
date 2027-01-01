@@ -1482,8 +1482,8 @@ if "answer" in clip:
     answer={"action":"skip","agent_id":"","question":""}
 else:
     assert clip["raw"]=="count boats"
-    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","excerpt":"count boats","clear":True,"owner_certain":True,"external":False}
-    answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
+    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","excerpt":"count boats","clear":True,"owner_certain":True,"requires_approval":False}
+    answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",requires_approval=True)]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
