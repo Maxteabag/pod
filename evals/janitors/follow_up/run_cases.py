@@ -51,7 +51,7 @@ def main():
             path = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / key
             if path.exists():
                 (home / key).symlink_to(path)
-        env = {k: v for k, v in os.environ.items() if k in values("KEPT_APART")}
+        env = {k: v for k, v in os.environ.items() if k != "OPENAI_API_KEY" and k in values("KEPT_APART")}
         env.update(CODEX_HOME=str(home), HOME=str(root), CODEX_EXEC_SERVER_URL="none")
         instructions = root / "instructions.txt"
         instructions.write_text(prompt + "\n" + boundary)
@@ -72,7 +72,8 @@ def main():
             got = subprocess.run(command + ["--enable", "skip_host_skill_discovery", "-"], env=env, cwd=root,
                                  input=json.dumps(given), text=True, capture_output=True, timeout=300)
             if got.returncode:
-                raise RuntimeError(f"CLI failed {got.returncode}: {got.stderr[-350:]}")
+                errors = [json.loads(row).get("message","") for row in got.stdout.splitlines() if row.startswith("{")]
+                raise RuntimeError(f"CLI failed {got.returncode}: {got.stderr[-350:]} {errors[-3:]}")
             rows = [json.loads(row) for row in got.stdout.splitlines()]
             items = [row["item"] for row in rows if row.get("type") == "item.completed"]
             plan = json.loads(next(item["text"] for item in items if item["type"] == "agent_message"))
