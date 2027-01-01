@@ -245,6 +245,7 @@ impl Engine {
     }
 
     pub fn recordings_changed(&mut self) {
+        self.refresh_decision_recordings(true);
         self.recordings.refresh = true;
     }
 

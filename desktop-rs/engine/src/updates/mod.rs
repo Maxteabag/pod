@@ -112,6 +112,8 @@ pub(crate) struct Updates {
     host_epoch: u64,
     changed_host: bool,
     attention_items: Vec<Value>,
+    decision_recordings: HashMap<String, String>,
+    recording_reads: HashMap<String, String>,
     snoozed_items: Vec<Value>,
     snooze_writes: HashMap<String, SnoozeWrite>,
     snooze_error: String,
@@ -738,6 +740,9 @@ impl Engine {
 }
 
 mod commands;
+mod decision_links;
+#[cfg(test)]
+use decision_links::decision_target;
 mod snooze;
 
 impl Engine {

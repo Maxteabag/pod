@@ -33,6 +33,9 @@ impl Engine {
 
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
+        if self.finish_decision_recording(tag, Some(object)) {
+            return true;
+        }
         if let Some(n) = tag.strip_prefix("media-check:") {
             self.finish_media_check(n, object.get("artifact"), false);
         } else if let Some(current) = self.current_list(tag) {
@@ -41,6 +44,7 @@ impl Engine {
             match feed {
                 Feed::Attention => {
                     self.updates.read_attention(object);
+                    self.refresh_decision_recordings(false);
                 }
                 Feed::Jobs => self.apply_job_list(object),
                 Feed::Artifacts => {
@@ -180,6 +184,9 @@ impl Engine {
 
     pub(crate) fn updates_failure(&mut self, tag: &str, message: &str, status: u16, detail: &str) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
+        if self.finish_decision_recording(tag, None) {
+            return true;
+        }
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.transcript_images.get_mut(tag) {
                 *reply = Some(Err((detail.to_owned(), status)));
