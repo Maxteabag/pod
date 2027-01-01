@@ -546,3 +546,119 @@ fn one_automatic_check_waits_for_a_gap_between_turns_while_the_desk_keeps_readin
     });
     assert_eq!(calls("codex "), 2, "one quota read and one active check");
 }
+
+#[test]
+fn a_busy_login_keeps_both_checks_on_schedule() {
+    let place = Place::new("hotseat-busy");
+    let tool = place.root.join("seat-tool");
+    let clock = place.root.join("offset");
+    program(
+        &tool,
+        r#"#!/bin/sh
+here="$(dirname "$0")"
+case "$1" in
+list)
+  if [ -f "$here/changed" ]; then
+    echo '{"accounts":[{"alias":"backup","is_active":true}]}'
+  else
+    echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"used_5h":0.9,"used_7d":0.1}},{"alias":"backup","usage":{"used_5h":0.1,"used_7d":0.1}}]}'
+    if [ -f "$here/change-after-read" ]; then touch "$here/changed"; fi
+  fi ;;
+codex) echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"worst_used":0.1}}]}' ;;
+switch) touch "$here/switched"; echo '{"switched":true}' ;;
+*) exit 2 ;;
+esac
+"#,
+    );
+    let host = place.start_in(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--seats-tool",
+            tool.to_str().unwrap(),
+            "--janitors-checked-every-ms",
+            "100",
+        ],
+        &[("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap())],
+    );
+    let scanner = host.post("/agents", json!({"name":"Scanner","backend":"codex"}))["session"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let job = host.post(
+        "/janitors",
+        json!({"session":scanner,"template_id":"account-hotseat",
+            "options":{"interval_seconds":300,"max_interval_seconds":1200}}),
+    );
+    let path = format!("/janitors/{scanner}");
+    let runs = || host.get(&format!("{path}/runs?limit=10"))["runs"].clone();
+    let finished = |tool: &str| {
+        runs()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                r["configuration"]["context"]["summary"] == tool && r["finished_at"].is_number()
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    std::thread::scope(|scope| {
+        // An active turn holds the login while a manual switch owns the provider queue.
+        let turn = std::fs::File::create(place.root.join("data/account-claude.lock")).unwrap();
+        turn.lock_shared().unwrap();
+        let manual = scope.spawn(|| {
+            host.ask(
+                "POST",
+                "/hotseat/switch",
+                Some(&json!({"provider":"claude","alias":"current"})),
+            )
+        });
+        wait_for("manual switch waiting for the login", || {
+            host.get("/hotseat/desk")["switches"][0]["waiting_for"] == "login"
+        });
+        host.post(
+            &format!("{path}/enabled"),
+            json!({"enabled":true,"expected_revision":job["janitor"]["revision"]}),
+        );
+        wait_for("both providers' first checks", || {
+            !finished("claude").is_empty() && !finished("codex").is_empty()
+        });
+        assert_eq!(finished("codex")[0]["status"], "completed");
+        let first = &finished("claude")[0];
+        assert_eq!(first["status"], "failed", "{first}");
+        assert_eq!(first["demand_result"]["reason"], "login_busy");
+        let lane = &host.get(&path)["janitor"]["cadence"][0];
+        assert_eq!(lane["last_activity"], "failed");
+        assert_eq!(lane["current_interval_seconds"], 300);
+        std::fs::write(&clock, "301000").unwrap();
+        wait_for("the next check while still busy", || {
+            finished("claude").len() == 2
+        });
+        assert!(
+            finished("claude")
+                .iter()
+                .all(|r| r["demand_result"]["reason"] == "login_busy")
+        );
+        drop(turn);
+        assert_eq!(manual.join().unwrap().1["reason"], "already_active");
+    });
+    // A new active account found at the locked recheck supersedes the decision.
+    std::fs::write(place.root.join("change-after-read"), "").unwrap();
+    std::fs::write(clock, "602000").unwrap();
+    wait_for("the superseded check", || finished("claude").len() == 3);
+    let last = &finished("claude")[0];
+    assert_eq!(last["status"], "completed", "{last}");
+    assert_eq!(last["demand_result"]["status"], "noop");
+    assert_ne!(last["demand_result"]["reason"], "login_busy");
+    assert!(place.root.join("changed").exists());
+    assert!(!place.root.join("switched").exists());
+    assert!(
+        host.get("/hotseat/status")["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|action| action["provider"] != "claude")
+    );
+}
