@@ -358,12 +358,28 @@ export component OrgArtifactsTab inherits Rectangle {
                                 wrap: word-wrap;
                             }
                             if root.selected && OrgBridge.organizations.length > 1: OrgTag { tag-id: "artifact-organization"; }
-                            if OrgBridge.selected-artifact-meta != "": Text {
-                                text: OrgBridge.selected-artifact-meta;
-                                color: Palette.muted;
-                                font-size: ChromeText.note;
-                                min-width: 0px;
-                                wrap: word-wrap;
+                            if OrgBridge.selected-artifact-meta != "": HorizontalLayout {
+                                // Nothing moves once it is known what the person can do about it.
+                                min-height: Grid.u16;
+                                spacing: Space.normal;
+                                cross-axis-alignment: center;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: OrgBridge.selected-artifact-meta;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.note;
+                                    wrap: word-wrap;
+                                }
+                                if OrgBridge.selected-artifact-share != "": KeyButton {
+                                    button-id: "pub-share";
+                                    text: OrgBridge.selected-artifact-share;
+                                    plain: true;
+                                    changed has-focus => {
+                                        if (self.has-focus) { shown.reveal(self.absolute-position.y - shown.top, self.height); }
+                                    }
+                                    clicked => { OrgBridge.open-artifact-sharing(); }
+                                }
                             }
                             if root.selected: Rectangle { height: Grid.pixel; background: Palette.rule; }
                             if root.filed && OrgBridge.selected-artifact-image.width > 0: Rectangle {

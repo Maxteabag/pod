@@ -1089,6 +1089,10 @@ def own_file(path):
 # What is shared with an organization (feature org_artifact_refs); see that file.
 shares = Shares(histories, own_file, state_lock, lambda ids: announce(ids))
 shares.named = artifact_named
+# The recordings and pictures in the folder of /__control/files are served as
+# /media/<name>, also in parts.
+given_folder = None
+GIVEN_KINDS = {".wav": "audio/wav", ".png": "image/png"}
 # The Host's v2 example (tests/fixtures/render_spec/deploy-v2.json) with a
 # bar chart in decimals, a pie, numbers in the table and a required note.
 RENDER_SPEC_V2_PAYLOAD = {
@@ -2574,6 +2578,10 @@ class Handler(BaseHTTPRequestHandler):
             events = [{"type": "audio", "clip_id": 50, "session": query.get("session"), "url": "/clips/50/complete.mp3",
                        "complete_url": "/clips/50/complete.mp3", "trace_id": "recovered"}] if query.get("session") == "mike" else []
             return self.reply(200, {"events": events})
+        if url.path.startswith("/media/") and given_folder:
+            given = given_folder / pathlib.PurePath(url.path).name
+            if given.suffix in GIVEN_KINDS and given.is_file():
+                return self.reply_range(given.read_bytes(), GIVEN_KINDS[given.suffix])
         if url.path == "/media/pdf1":
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
         if url.path == "/media/reader.pdf":
@@ -3109,6 +3117,11 @@ class Handler(BaseHTTPRequestHandler):
             # Test control: the organizations this Host works for (GET /orgs), and how it refuses to seat an agent.
             org_side.update(rows=body.get("rows"), refuse=body.get("refuse"))
             shares.orgs = body.get("rows") or []
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/files":
+            # Test control: the folder whose recordings and pictures are served here.
+            global given_folder
+            given_folder = pathlib.Path(body["folder"])
             return self.reply(200, {"ok": True})
         if url.path == "/__control/artifact-sharing":
             # Test control: what this Host shares with an organization, and how

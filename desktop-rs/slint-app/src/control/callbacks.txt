@@ -328,6 +328,7 @@ OrgBridge load_oidc void -
 OrgBridge load_peer_card void -
 OrgBridge older_audit void -
 OrgBridge open_artifact_in_panel void -
+OrgBridge open_artifact_sharing void -
 OrgBridge publish_artifact void -
 OrgBridge refresh_agents void -
 OrgBridge refresh_artifacts void -

@@ -35,6 +35,8 @@ struct Kept {
     away: bool,
     /// An answer waits for a permit, once a test gave none.
     gate: Semaphore,
+    /// And how it was when somebody asked is told once there is one here.
+    told: Semaphore,
 }
 
 fn read_by(names: &[&str], revision: u64) -> Sharing {
@@ -66,6 +68,7 @@ impl Kept {
             taken_out: TakenOut::default(),
             away: false,
             gate: Semaphore::new(Semaphore::MAX_PERMITS),
+            told: Semaphore::new(Semaphore::MAX_PERMITS),
         }
     }
 
@@ -100,8 +103,11 @@ impl Kept {
 impl SharingSource for Kept {
     fn read(&self) -> Soon<'_, Option<Sharing>> {
         Box::pin(async move {
+            let now = self.now.lock().unwrap().clone();
             self.asks("read".into()).await?;
-            Ok(self.now.lock().unwrap().clone())
+            self.told.acquire().await.unwrap().forget();
+            self.told.add_permits(1);
+            Ok(now)
         })
     }
 
@@ -130,6 +136,42 @@ fn of(kept: &Arc<Kept>) -> Desk {
     let desk = Desk::of(alpha(), kept.clone());
     kept.asked();
     desk
+}
+
+/// What was known before stands there until it was read, and longer where its
+/// organization is away.
+#[test]
+fn what_was_known_before_is_there_at_once() {
+    let kept = Kept::of(&["bob"]);
+    kept.hold();
+    kept.refuses(SharingProblem::Unreachable);
+    let mut desk = Desk::new();
+    desk.readers.open(alpha(), kept.clone());
+    desk.readers.knows(read_by(&["bob"], 1));
+    assert_eq!((desk.open().reading, desk.number()), (true, Some(1)));
+    kept.let_go();
+    desk.until("it was asked", |open| !open.reading);
+    assert_eq!((desk.number(), &desk.open().problem), (Some(1), &Some(SharingProblem::Unreachable)));
+    // What was read is not overruled by it.
+    let mut desk = of(&kept);
+    desk.readers.knows(read_by(&["bob", "carol"], 0));
+    assert_eq!((desk.number(), desk.open().now.as_ref().unwrap().readers.len()), (Some(1), 1));
+}
+
+/// What was asked before the person changed it says nothing any more.
+#[test]
+fn an_answer_from_before_a_change_is_not_taken() {
+    let kept = Kept::of(&["bob"]);
+    kept.told.forget_permits(Semaphore::MAX_PERMITS);
+    let mut desk = Desk::new();
+    desk.readers.open(alpha(), kept.clone());
+    desk.readers.knows(read_by(&["bob"], 1));
+    desk.until("it was asked", |_| !kept.asked.lock().unwrap().is_empty());
+    assert!(matches!(desk.writes(only(&["bob", "carol"], 1)), Outcome::Shared(_)));
+    kept.told.add_permits(Semaphore::MAX_PERMITS);
+    desk.readers.again();
+    desk.until("it was read", |open| !open.reading);
+    assert_eq!(desk.number(), Some(2));
 }
 
 #[test]

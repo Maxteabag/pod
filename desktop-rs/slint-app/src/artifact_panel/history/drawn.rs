@@ -282,7 +282,8 @@ mod tests {
     fn a_clash_asks_until_it_is_answered() {
         clarp_core::i18n::set_current("en");
         let org = OrgKey::new("org-alpha", "https://org-alpha.example.test");
-        let mut place = Place::new(Of::Shared { org, id: "plan".into() });
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut place = Place::new(Of::Shared { org, id: "plan".into() }, runtime.handle().clone());
         (place.mounted, place.base) = (7, Some(8));
         place.asks();
         assert!(place.reading.notice.is_none());

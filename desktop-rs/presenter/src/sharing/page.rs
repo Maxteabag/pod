@@ -8,7 +8,7 @@ use clarp_core::own_sharing::TakenOut;
 use clarp_core::tr;
 use clarp_engine::sharing::{Outcome, SharingProblem};
 
-use super::{Next, Reach, Sheet, left_out, mark, role_label, suggestions};
+use super::{Next, Reach, Sheet, left_out, mark, role_label, suggestions, will_stop};
 use crate::org_governance::role_name;
 
 // i18n-screen: sharing an artifact
@@ -55,6 +55,11 @@ pub struct Seen<'a> {
     pub look_problem: &'a str,
     /// It is on its way to its organization, which doesn't have it yet.
     pub waits: bool,
+    /// The person took it back, and its organization, which has it, doesn't
+    /// know yet.
+    pub ends: bool,
+    /// It can be taken back from everybody also while nobody says who that is.
+    pub can_end: bool,
     /// What became of the last thing the person did.
     pub told: Option<&'a Note>,
     /// The person wants nobody else to read it, and has not said yes yet.
@@ -128,7 +133,7 @@ pub struct Page {
 impl Seen<'_> {
     pub fn page(self) -> Page {
         let chooses = self.places.len() > 1;
-        let looks_only = self.sheet.map_or(self.looks_only, |sheet| sheet.reach() == Reach::Nothing);
+        let looks_only = self.sheet.map_or(self.looks_only || self.ends, |sheet| self.reach(sheet) == Reach::Nothing);
         let page = Page {
             title: if looks_only {
                 // i18n: title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
@@ -146,12 +151,23 @@ impl Seen<'_> {
         };
         match self.sheet {
             Some(sheet) => self.with_choices(sheet, page),
+            None if self.can_end && !self.ends => Page {
+                stop: stop(Next::Ask),
+                question: if self.asks { question(Reach::All) } else { String::new() },
+                ..page
+            },
             None => page,
         }
     }
 
+    /// What the person can do here. Nothing that they choose would last while
+    /// it is being taken back.
+    fn reach(self, sheet: &Sheet) -> Reach {
+        if self.ends { Reach::Nothing } else { sheet.reach() }
+    }
+
     fn with_choices(self, sheet: &Sheet, page: Page) -> Page {
-        let reach = sheet.reach();
+        let reach = self.reach(sheet);
         let can_add = reach == Reach::All && !self.organization.is_empty();
         let typed = self.typed.trim();
         let asked = can_add && !typed.is_empty();
@@ -179,8 +195,8 @@ impl Seen<'_> {
             earlier: tr!("People can see earlier versions."),
             left_out: self.taken_out.and_then(left_out).unwrap_or_default(),
             done: self.done(sheet),
-            ready: !self.busy && sheet.done().is_some(),
-            stop: sheet.stop(self.waits).map(stop).unwrap_or_default(),
+            ready: !self.busy && reach != Reach::Nothing && sheet.done().is_some(),
+            stop: sheet.stop(self.waits).filter(|_| reach != Reach::Nothing).map(stop).unwrap_or_default(),
             question: if self.asks { question(reach) } else { String::new() },
             ..page
         }
@@ -195,7 +211,7 @@ impl Seen<'_> {
             said: role_label(ArtifactRole::Owner),
             ..Person::default()
         };
-        let offers = sheet.reach() != Reach::Nothing;
+        let offers = self.reach(sheet) != Reach::Nothing;
         let readers = sheet.people().into_iter().map(|reader| Person {
             name: if reader.me { you() } else { named(&reader.name) },
             said: role_label(reader.role),
@@ -236,7 +252,7 @@ impl Seen<'_> {
     }
 
     fn done(self, sheet: &Sheet) -> String {
-        match (sheet.reach(), sheet.is_shared(), self.busy) {
+        match (self.reach(sheet), sheet.is_shared(), self.busy) {
             (Reach::Nothing, ..) => String::new(),
             // i18n: sharing an artifact, the button that lets the chosen people read it (verb)
             (_, false, false) => tr!("button" => "Share"),
@@ -253,6 +269,9 @@ impl Seen<'_> {
         let trouble = |text: String, again: bool| Note { text, trouble: true, again };
         if let Some(told) = self.told {
             return told.clone();
+        }
+        if self.ends {
+            return plain(will_stop());
         }
         if let Some(problem) = self.problem {
             return trouble(why(problem), !matches!(problem, SharingProblem::Closed | SharingProblem::Outdated));
@@ -351,7 +370,7 @@ pub fn told(outcome: &Outcome, organization: &str) -> Note {
             None => super::somewhere(organization),
         },
         Outcome::Stopped => nobody_else(),
-        Outcome::WillStop => tr!("Still shared, will stop when connected"),
+        Outcome::WillStop => will_stop(),
         // i18n: after you took an artifact back that was still on its way to the people you shared it with
         Outcome::Unsent => tr!("This won’t be shared."),
         Outcome::Outrun => return trouble(outrun()),

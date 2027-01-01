@@ -87,7 +87,8 @@ impl<'a> Signs<'a> {
         artifacts.into_iter().filter_map(|artifact| Some((artifact["artifact_id"].as_str()?.to_owned(), self.of(artifact)?))).collect()
     }
 
-    fn of_theirs(&self, org: &OrgKey, id: &str) -> Option<Mark> {
+    /// The sign of what only an organization has.
+    pub(crate) fn of_theirs(&self, org: &OrgKey, id: &str) -> Option<Mark> {
         let people = self.app.people.borrow();
         let sharing = self.readers(&people, org, id)?;
         mark(&people.organization(org)?.name, &sharing, &self.owner(&people, org, &sharing))
@@ -202,6 +203,7 @@ pub(super) fn people_changed(app: &App, window: &AppWindow, changes: &[PeopleCha
         org_view::cards::models().iter().for_each(|cards| signs.renew(cards, &mine));
     }
     on_panel(app, window);
+    org_view::who_reads(app, window);
 }
 
 /// The side panel says it of what is on it, whichever version that is.

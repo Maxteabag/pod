@@ -8,9 +8,10 @@ organization of what belongs to the other one.
 
 Such scenes are played side by side: one where everything is done in both kinds
 of chat, one for what only people have, for the member's own page, and for two
-more starts of the app, and six for what is shared: every kind of it on its
+more starts of the app, and seven for what is shared: every kind of it on its
 card, and where it is listed, while it changes and is taken back, on the
-Organization page, what it was before, and what the person writes in it.
+Organization page, what it was before, what the person writes in it, and who
+they let read it.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
@@ -21,6 +22,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import socket
 import struct
 import subprocess
@@ -157,6 +159,7 @@ class Scene:
                 tone(folder / f"v{take}-{chapter}.wav", 1, 10 * chapter + take)
                 (folder / f"v{take}-{chapter}.png").write_bytes(png(8, (60, 40 * chapter, 90 * take)))
         (folder / "long.md").write_text("## Long notes\n\nEverything from the boat.\n")
+        self.ask_host("files", dict(folder=str(folder)))
         return str(folder)
 
     def run(self, part, **changes):
@@ -176,7 +179,8 @@ class Scene:
             self.check(secret not in log, f"{part}: {secret} is not in what the app wrote out")
 
     def told_the_host(self):
-        """The Host hears nothing of teammates, but for the agent it is asked to seat."""
+        """The Host hears nothing of teammates, but for the agent it is asked to seat, and for who is to
+        read what it shares."""
         asked = lines(self.scratch / "host.log")
         self.check(len(asked) > 20, f"the Host was in use ({len(asked)} requests)")
         for entry in asked:
@@ -184,6 +188,10 @@ class Scene:
             if entry["path"].startswith("/orgs/org_alpha/rooms/room_alice_bob/join"):
                 self.check("usr_" not in text and "bob" not in text.replace("room_alice_bob", ""), f"seating names the chat and the agent alone: {entry['body']}")
                 continue
+            if re.fullmatch("/artifacts/[^/]+/share-to-org|/orgs/org_alpha/artifacts/[^/]+/sharing", entry["path"]):
+                named = entry["body"].get("members", [])
+                self.check(all(set(member) == {"user_id", "role"} for member in named), f"sharing names people by their IDs alone: {entry['body']}")
+                text = text.replace("usr_", "")
             # The words that were looked for in every chat are asked of the Host too, as ever.
             found = [word for word in PRIVATE if word in text and not (entry["path"] == "/search" and word == "heron")]
             if entry["path"] in ("/send", "/upload") and entry["body"].get("session", "rachel") == "rachel":
@@ -312,6 +320,12 @@ def shared_writing(scene):
     scene.check(not left, f"no text waits to be saved any more: {left}")
 
 
+def sharing(scene):
+    """The person says who can read what their agent made."""
+    scene.ask_host("artifact-sharing", dict(on=True))
+    shared(scene, "sharing")
+
+
 def play(part, out, *look):
     """One scene from its start to its end. Answers what failed."""
     with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
@@ -334,7 +348,7 @@ def play(part, out, *look):
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
     only = os.environ.get("PEOPLE_ONLY", "")
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing)
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing)
     parts = [part for part in scenes if only in ("", part.__name__)]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]

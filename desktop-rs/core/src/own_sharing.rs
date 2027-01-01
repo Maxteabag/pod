@@ -54,6 +54,12 @@ pub enum ShareState {
 }
 
 impl OwnShare {
+    /// Its owner took it back, and its organization, which has it, does not
+    /// know yet.
+    pub fn ends(&self) -> bool {
+        self.state == ShareState::Stopping && !self.artifact_id.is_empty()
+    }
+
     /// None: nobody else reads it.
     pub fn of(row: &Value) -> Option<Self> {
         let link = row["org_sync"].as_object()?;

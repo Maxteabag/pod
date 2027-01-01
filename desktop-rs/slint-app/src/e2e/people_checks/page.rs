@@ -64,7 +64,7 @@ fn focused(window: &AppWindow) -> Rect {
 }
 
 /// Tab goes on until what has the keyboard is where `place` says.
-fn tab_to(place: impl Fn(&AppWindow, Rect) -> bool + 'static) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
+pub(super) fn tab_to(place: impl Fn(&AppWindow, Rect) -> bool + 'static) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
     move |_, window| {
         let there = place(window, focused(window));
         if !there {
@@ -75,8 +75,9 @@ fn tab_to(place: impl Fn(&AppWindow, Rect) -> bool + 'static) -> impl FnMut(&Rc<
 }
 
 /// The list of artifacts has the keyboard: it is around its rows.
-fn on_list(_: &AppWindow, at: Rect) -> bool {
-    drawn(&format!("pub-row:{}", id(PLAN))).is_some_and(|row| {
+pub(super) fn on_list(window: &AppWindow, at: Rect) -> bool {
+    let first = window.global::<OrgBridge>().get_artifacts().row_data(0).unwrap_or_default();
+    drawn(&format!("pub-row:{}", first.artifact_id)).is_some_and(|row| {
         at.0 <= row.0 && at.1 <= row.1 && at.0 + at.2 >= row.0 + row.2 && at.2 < row.2 + 60.0 && at.3 > 2.0 * row.3
     })
 }
@@ -88,7 +89,11 @@ fn on_card(window: &AppWindow, at: Rect) -> bool {
 
 /// Chooses an artifact in the list with the arrow keys.
 fn choose(window: &AppWindow, title: &str) {
-    let at = window.global::<OrgBridge>().get_artifacts().iter().position(|row| row.artifact_id == id(title));
+    choose_row(window, |row| row.artifact_id == id(title));
+}
+
+pub(super) fn choose_row(window: &AppWindow, is_it: impl Fn(&crate::OrgArtifactItem) -> bool) {
+    let at = window.global::<OrgBridge>().get_artifacts().iter().position(|row| is_it(&row));
     press(Key::Home);
     for _ in 0..at.unwrap_or_default() {
         press(Key::DownArrow);

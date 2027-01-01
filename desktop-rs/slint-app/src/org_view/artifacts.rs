@@ -11,6 +11,7 @@ use clarp_engine::people::PeopleChange;
 use slint::{ComponentHandle, SharedString};
 
 use crate::people_view::{rows, things};
+use crate::share_view::{self, Signs};
 use crate::{App, AppWindow, MessageBlock, OrgArtifactItem, OrgBridge, artifacts_view, model_sync};
 
 use super::{
@@ -63,10 +64,11 @@ impl OrgState {
     }
 }
 
-fn audience(window: &AppWindow, scope: &str) -> String {
+/// Who can read it. `sign`: what its sign says, where others can.
+fn audience(window: &AppWindow, scope: &str, sign: Option<String>) -> String {
     match scope {
         // i18n: Shared artifacts, visibility limited to the owner
-        "private" => tr!("Only you"),
+        "private" => sign.unwrap_or_else(|| tr!("Only you")),
         // i18n: Shared artifacts, organization-wide visibility
         "org" => tr!("Everyone"),
         other => match other.strip_prefix("group:") {
@@ -106,10 +108,6 @@ pub(super) fn show_detail(app: &App, window: &AppWindow, detail: OrgArtifactDeta
 
     b.set_selected_artifact_id(summary.artifact_id.clone().into());
     b.set_selected_artifact_title(summary.title.clone().into());
-    let changed = if summary.updated_at > 0 { summary.updated_at } else { summary.created_at };
-    let mut parts = vec![audience(window, &summary.scope), day_and_time(changed)];
-    parts.retain(|part| !part.trim().is_empty());
-    b.set_selected_artifact_meta(parts.join(clarp_core::text::list_comma()).into());
     b.set_selected_artifact_content(words.as_ref().into());
     let blocks: Vec<MessageBlock> = if words.is_empty() || !formatted(summary, kind) && row["beside"].is_null() {
         Vec::new()
@@ -128,7 +126,23 @@ pub(super) fn show_detail(app: &App, window: &AppWindow, detail: OrgArtifactDeta
         st.selected_artifact = Some(detail);
     });
     sync_list(window);
+    who_reads(app, window);
     cards::refresh(app, window);
+}
+
+/// The page says of the artifact that is open who can read it, when it
+/// changed, and what the person can do about the first.
+pub(crate) fn who_reads(app: &App, window: &AppWindow) {
+    let open = STATE.with_borrow(|st| st.open_artifact().map(|open| (st.orgs.active.key(), open.clone())));
+    let Some((org, open)) = open else { return };
+    let signs = Signs::new(app);
+    let sign = signs.of_theirs(&org, &open.artifact_id).map(|mark| mark.label);
+    let changed = if open.updated_at > 0 { open.updated_at } else { open.created_at };
+    let mut facts = vec![audience(window, &open.scope, sign), day_and_time(changed)];
+    facts.retain(|fact| !fact.trim().is_empty());
+    let b = window.global::<OrgBridge>();
+    b.set_selected_artifact_meta(facts.join(clarp_core::text::list_comma()).into());
+    b.set_selected_artifact_share(signs.say(&things::name(&org, &open.artifact_id)).label().into());
 }
 
 /// Whether the words of an artifact are Markdown. Whoever shares something
@@ -145,6 +159,7 @@ pub(super) fn close_detail(window: &AppWindow) {
     b.set_selected_artifact_id("".into());
     b.set_selected_artifact_title("".into());
     b.set_selected_artifact_meta("".into());
+    b.set_selected_artifact_share("".into());
     b.set_selected_artifact_content("".into());
     b.set_selected_artifact_blocks(Default::default());
     b.set_selected_artifact_file("".into());
@@ -479,6 +494,11 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
     bridge.bind_open_artifact_in_panel(|| crate::with_window(|app, window| {
         if let Some((org, id)) = open_artifact() {
             things::open_beside(app, window, &things::name(&org, &id));
+        }
+    }));
+    bridge.bind_open_artifact_sharing(|| crate::with_window(|app, window| {
+        if let Some((org, id)) = open_artifact() {
+            share_view::open(app, window, &things::name(&org, &id));
         }
     }));
     cards::wire(bridge);

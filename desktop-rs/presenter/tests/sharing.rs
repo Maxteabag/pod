@@ -588,6 +588,43 @@ fn what_is_still_on_its_way_can_be_taken_back() {
     assert_eq!(sharing::own_mark("org-alpha", &taken_back, None, "", None), None);
 }
 
+/// Its organization is away. What was known before is there, and the computer
+/// that keeps it ends it by itself later, whoever reads it.
+#[test]
+fn it_can_be_stopped_while_its_organization_is_away() {
+    clarp_core::i18n::set_current("en");
+    let away = SharingProblem::Unreachable;
+    let known = sheet(Some(shared(&[("bob", View)])));
+    let page = Seen { problem: Some(&away), ..seen(Some(&known)) }.page();
+    assert!(page.note.trouble && page.note.again, "{:?}", page.note);
+    assert_eq!((page.stop.as_str(), drawn(&page)), ("Stop sharing", vec![("You", "Owner"), ("bob", "Can view")]));
+
+    let unknown = Seen { problem: Some(&away), can_end: true, ..seen(None) };
+    let page = unknown.page();
+    assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", ""));
+    assert!(page.people.is_empty() && page.audiences.is_empty() && page.done.is_empty() && !page.can_add, "nothing else is made up");
+    let page = Seen { asks: true, ..unknown }.page();
+    assert_eq!((page.stop.as_str(), page.question.as_str()), ("Stop sharing", "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."));
+}
+
+/// The person took it back, and its organization has not heard of it. Nothing
+/// that is chosen now would last.
+#[test]
+fn what_is_being_taken_back_is_only_looked_at() {
+    clarp_core::i18n::set_current("en");
+    let known = sheet(Some(shared(&[("bob", View)])));
+    for problem in [None, Some(&SharingProblem::Unreachable)] {
+        let page = Seen { ends: true, problem, ..seen(Some(&known)) }.page();
+        assert_eq!(page.title, "Who can read “Field guide”");
+        assert_eq!(page.note, Note { text: "Still shared, will stop when connected".into(), ..Note::default() });
+        assert_eq!(drawn(&page), [("You", "Owner"), ("bob", "Can view")]);
+        assert!(page.people.iter().all(|person| person.choices.is_empty()) && !page.can_add && page.offered.is_empty());
+        assert_eq!((page.done.as_str(), page.ready, page.stop.as_str()), ("", false, ""));
+        let page = Seen { ends: true, problem, ..seen(None) }.page();
+        assert_eq!((page.note.text.as_str(), page.stop.as_str()), ("Still shared, will stop when connected", ""));
+    }
+}
+
 /// Its owner has left, and an administrator sees to who can read it.
 #[test]
 fn an_administrator_is_told_what_they_can_do() {

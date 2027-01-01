@@ -32,7 +32,7 @@ mod rooms;
 mod switcher;
 mod workspace;
 
-pub(crate) use artifacts::{open_artifact, people_changed};
+pub(crate) use artifacts::{open_artifact, people_changed, who_reads};
 pub(crate) use credentials::finish as finish_saving;
 pub(crate) use live::again as listen_again;
 pub(crate) use members::begin as know_members;

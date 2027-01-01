@@ -36,10 +36,10 @@ pub(super) fn publish(side: Side, at: usize, thing: &Value, agent: bool) {
     match side {
         Side::Agent => {
             let mut fields = thing.as_object().cloned().unwrap_or_default();
-            for name in ["type", "title", "summary"] {
+            for name in ["type", "title", "summary", "version_label"] {
                 fields.remove(name);
             }
-            let set = json!({"title": thing["title"], "summary": thing["summary"].as_str().unwrap_or_default(), "payload": fields});
+            let set = json!({"title": thing["title"], "summary": thing["summary"].as_str().unwrap_or_default(), "version_label": thing["version_label"], "payload": fields});
             let done = control("/__control/artifact-history", &json!({"id": format!("thing-{at}"), "session": "rachel", "set": set}));
             check(done.is_ok(), &format!("Rachel makes a newer version of {}: {:?}", title_of(thing), done.err()));
         }
@@ -115,7 +115,7 @@ pub(super) fn line(window: &AppWindow) -> [String; 3] {
 }
 
 /// Chooses it in the list beside the chat, with the arrow keys.
-fn choose(window: &AppWindow, names: &[String]) {
+pub(super) fn choose(window: &AppWindow, names: &[String]) {
     let bridge = bridge(window);
     let at = bridge.get_items().iter().position(|item| names.iter().any(|name| item.title == name)).unwrap_or_default() as i32;
     let now = bridge.get_selected_index();

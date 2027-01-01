@@ -14,10 +14,12 @@ use clarp_presenter::history::reading::{Coming, Leave, Move, Reading, around};
 use clarp_presenter::history::{self as words, Choice, Kept, Notice};
 use serde_json::Value;
 use slint::{ComponentHandle, SharedString};
+use tokio::runtime::Handle;
 
 use super::{canvas, differences, show_save_toast, viewer};
 use crate::control::bindings::*;
 use crate::people_view::{names, rows, things};
+use crate::platform::runtime;
 use crate::{App, AppWindow, ArtifactPanelBridge, control};
 
 mod compare;
@@ -92,10 +94,10 @@ fn woken() {
 }
 
 impl Place {
-    fn new(of: Of) -> Self {
+    fn new(of: Of, runtime: Handle) -> Self {
         Self {
             of,
-            history: History::new(crate::platform::runtime::handle(), wake),
+            history: History::new(runtime, wake),
             reading: Reading::default(),
             name: String::new(),
             mounted: 0,
@@ -220,7 +222,7 @@ fn opened_in(app: &App, window: &AppWindow, drawn: Option<u64>) {
     let mounted = number.or(drawn).unwrap_or_else(|| of.newest(app));
     if with(|place| place.of == of) != Some(true) {
         unsaved::leave_behind(PLACE.take());
-        let mut place = unsaved::come_back(&of).unwrap_or_else(|| Place::new(of));
+        let mut place = unsaved::come_back(&of).unwrap_or_else(|| Place::new(of, runtime::handle()));
         if names::own(&read).is_some() {
             place.reading.looking = Some(place.version(mounted));
         }

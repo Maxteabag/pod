@@ -280,7 +280,10 @@ export global OrgBridge {
     in property <[OrgArtifactItem]> artifacts;
     in property <string> selected-artifact-id;
     in property <string> selected-artifact-title;
+    // Who can read it, and when it changed.
     in property <string> selected-artifact-meta;
+    // What the person can do about who reads it. Empty where that is nothing.
+    in property <string> selected-artifact-share;
     in property <string> selected-artifact-content;
     // Markdown is drawn as the chat draws it, plain text as it was written.
     in property <[MessageBlock]> selected-artifact-blocks;
@@ -398,6 +401,7 @@ export global OrgBridge {
     callback select-artifact(string);
     callback publish-artifact();
     callback open-artifact-in-panel();
+    callback open-artifact-sharing();
     callback show-newer-artifact();
     // A key that was pressed on card `id`, with Ctrl, Alt and Shift. False
     // when it is for nothing there.

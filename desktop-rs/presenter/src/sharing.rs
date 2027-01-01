@@ -48,8 +48,7 @@ pub fn own_mark(organization: &str, share: &OwnShare, sharing: Option<&Sharing>,
         // i18n: sign on a shared artifact: others can't see it, or its last change, because the organization was not reached
         ShareState::Sending { failed: true } => tr!("Not sent yet"),
         ShareState::Conflict { .. } => changed_too(other),
-        // i18n: sign on an artifact that was to be shared no more while the organization could not be reached
-        ShareState::Stopping => tr!("Still shared, will stop when connected"),
+        ShareState::Stopping => will_stop(),
         // i18n: a chat with a teammate, in place of something they shared with you and then took back
         ShareState::Revoked => tr!("No longer shared with you"),
     };
@@ -66,6 +65,11 @@ pub fn own_mark(organization: &str, share: &OwnShare, sharing: Option<&Sharing>,
         None if words.is_empty() => None,
         label => Some(Mark { label: label.unwrap_or_else(|| words.clone()), words }),
     }
+}
+
+fn will_stop() -> String {
+    // i18n: of an artifact that was to be shared no more while the organization could not be reached
+    tr!("Still shared, will stop when connected")
 }
 
 fn changed_too(other: Option<&Author>) -> String {

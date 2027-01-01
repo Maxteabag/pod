@@ -82,6 +82,9 @@ pub struct Open {
     pub now: Option<Sharing>,
     /// It is on its way to its organization, which does not have it yet.
     pub waits: bool,
+    /// The person took it back, and its organization, which has it, does not
+    /// know yet.
+    pub ends: bool,
     /// Why that could not be read.
     pub problem: Option<SharingProblem>,
     /// Something is being changed.
@@ -136,8 +139,16 @@ impl Readers {
         let org = place.as_ref().map_or_else(|| OrgKey::new(&share.org_id, ""), |place| place.org.clone());
         let source: Arc<dyn SharingSource> = Arc::new(OwnSharing::new(host, &id, &org, &share.artifact_id));
         let waits = share.artifact_id.is_empty() && matches!(share.state, ShareState::Sending { .. });
-        self.show(Open { place, source: Some(source), waits, ..Open::default() });
+        self.show(Open { place, source: Some(source), waits, ends: share.ends(), ..Open::default() });
         self.read();
+    }
+
+    /// Who could read it when that was asked last. It stands there until it is
+    /// read, and for as long as it can't be.
+    pub fn knows(&mut self, before: Sharing) {
+        if let Some(open) = self.open.as_mut().filter(|open| open.reading && open.now.is_none()) {
+            open.now = Some(before);
+        }
     }
 
     fn show(&mut self, open: Open) {
@@ -246,11 +257,13 @@ impl Readers {
         });
     }
 
-    /// One thing at a time is done to it.
+    /// One thing at a time is done to it. What was asked before says nothing of
+    /// how it is then.
     fn begin(&mut self) -> Option<Arc<dyn SharingSource>> {
         let open = self.open.as_mut().filter(|open| !open.busy)?;
         let source = open.source.clone()?;
-        open.busy = true;
+        self.answers.turn();
+        (open.busy, open.reading) = (true, false);
         open.outcome = None;
         Some(source)
     }

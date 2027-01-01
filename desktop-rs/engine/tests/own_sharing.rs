@@ -162,10 +162,15 @@ fn what_an_organization_that_is_away_has_to_do_waits() {
     d.until("it is there", |engine| share(engine).is_some_and(|share| share.state == ShareState::Live));
     assert_eq!(there(&org)[0].3, ["bob view"]);
 
-    let mut sheet = opened(&d, &[alpha]);
+    let mut before = opened(&d, std::slice::from_ref(&alpha));
     org.control("/__control/offline", json!({}));
-    sheet.readers.stop();
-    assert_eq!((sheet.told(), names(&sheet)), (Outcome::WillStop, vec!["bob".to_owned()]));
+    before.readers.stop();
+    assert_eq!((before.told(), names(&before)), (Outcome::WillStop, vec!["bob".to_owned()]));
+    // Nobody has to say first who reads it.
+    let mut since = opened(&d, &[alpha]);
+    assert_eq!((&since.open().problem, since.number()), (&Some(SharingProblem::Unreachable), None));
+    since.readers.stop();
+    assert_eq!(since.told(), Outcome::WillStop);
     d.until("it is still shared", |engine| share(engine).is_some_and(|share| share.state == ShareState::Stopping));
     org.control("/__control/online", json!({}));
     d.until("nobody else reads it", |engine| share(engine).is_none());

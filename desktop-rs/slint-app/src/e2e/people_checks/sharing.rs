@@ -1,0 +1,606 @@
+//! The person says who can read what their agent made: from its card, from the
+//! side panel and from the Organization page, with the keyboard alone. What
+//! the window says of it is held against what the organization has.
+
+use clarp_engine::people::Link;
+use slint::ComponentHandle;
+
+use super::history::{choose, line, lists, publish, versions};
+use super::page::{choose_row, on_list, tab_to};
+use super::things::{card, drawn_card, file, is_open, made, reach};
+use super::versions::text;
+use super::*;
+use crate::{ArtifactPanelBridge, OrgBridge, ShareBridge, artifacts_view, playback, share_view};
+
+const PLAN: &str = "Count plan";
+/// As long as the plan, so that their cards can be compared.
+const TIDES: &str = "Tide table";
+const TALK: &str = "Lake talk";
+/// What bob lets the person read.
+const RULES: &str = "House rules";
+/// What these are called on the agent's computer.
+const PLAN_ID: &str = "thing-0";
+const TIDES_ID: &str = "thing-1";
+const TALK_ID: &str = "thing-2";
+const AWAY: &str = "Still shared, will stop when connected";
+
+pub(super) fn walk(out: &str) -> Vec<Stage> {
+    let mut steps = vec![everybody(|app, _| {
+        check(app.engine.borrow().host_mode_info().org_sharing, "the computer shares what it keeps");
+        check(control("/__control/artifact-history", &json!({"on": true})).is_ok(), "and keeps what it was");
+    })];
+    steps.extend(made(Side::Agent, mine));
+    for part in [
+        shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), left_out(out),
+        recording(out), theirs(out), on_the_page(out), driven(),
+    ] {
+        steps.extend(part);
+    }
+    steps
+}
+
+// ---- what there is
+
+fn words(first: &str) -> String {
+    format!("{first}\n\nCount twice.\n")
+}
+
+fn plan(first: &str) -> Value {
+    json!({"type": "document", "title": PLAN, "summary": "Where to count.", "content": words(first)})
+}
+
+fn mine() -> Vec<Value> {
+    let mut tides = plan("Start at low water.");
+    tides["title"] = json!(TIDES);
+    vec![plan("Start at the north shore."), tides, take("v1", &["Arrivals", "Nests"])]
+}
+
+/// One take of a recording: whole and with a cover, and a file and a picture
+/// for every chapter.
+fn take(label: &str, chapters: &[&str]) -> Value {
+    let rows: Vec<_> = (1..).zip(chapters).map(|(number, title)| json!({
+        "title": title, "start_ms": 0, "duration_ms": 1000, "mime_type": "audio/wav",
+        "url": format!("/media/{label}-{number}.wav"), "thumbnail_url": format!("/media/{label}-{number}.png"),
+    })).collect();
+    let size = std::fs::metadata(file(&format!("{label}.wav"))).map(|file| file.len()).unwrap_or_default();
+    json!({
+        "type": "audio", "title": TALK, "summary": "Two voices and a boat.", "version_label": label, "url": format!("/media/{label}.wav"),
+        "thumbnail_url": format!("/media/{label}-cover.png"), "mime_type": "audio/wav", "file_name": format!("{label}.wav"),
+        "duration_ms": 1000 * chapters.len(), "size_bytes": size, "chapters": rows,
+    })
+}
+
+// ---- the sheet
+
+fn sheet(window: &AppWindow) -> ShareBridge<'_> {
+    window.global::<ShareBridge>()
+}
+
+fn is_up(window: &AppWindow) -> bool {
+    window.get_overlay() == share_view::OVERLAY
+}
+
+/// It is gone, with everything that stood on it.
+fn is_down(window: &AppWindow) -> bool {
+    !is_up(window) && sheet(window).get_title().is_empty()
+}
+
+/// Everybody who can read it, and what they can do.
+fn people(window: &AppWindow) -> Vec<String> {
+    sheet(window).get_people().iter().map(|person| format!("{}: {}", person.name, person.said)).collect()
+}
+
+fn offered(window: &AppWindow) -> Vec<String> {
+    sheet(window).get_offered().iter().map(|offer| offer.name.to_string()).collect()
+}
+
+fn note(window: &AppWindow) -> (String, bool) {
+    (sheet(window).get_note().into(), sheet(window).get_trouble())
+}
+
+fn shift_s() {
+    headless::press_with(&[Key::Shift], "S");
+}
+
+/// This control has the keyboard. What has it may be a little larger.
+fn on(id: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
+    move |_, at| drawn(id).is_some_and(|it| {
+        let apart = |from: f32, size: f32, to: f32, other: f32| (from + size / 2.0 - to - other / 2.0).abs();
+        apart(at.0, at.2, it.0, it.2) < 4.0 && apart(at.1, at.3, it.1, it.3) < 4.0 && (at.2 - it.2).abs() < 12.0
+    })
+}
+
+/// Opens the sheet of the artifact the keyboard is on, and lets bob read it.
+fn for_bob(title: &'static str) -> Vec<Stage> {
+    vec![
+        when(format!("the keyboard is on {title}"), reach(title), |_, _| shift_s()),
+        when(format!("the sheet of {title} is open"), |_, window| is_up(window) && offered(window).contains(&"bob".to_owned()), |_, _| headless::type_text("bo")),
+        when(format!("bob is found for {title}"), |_, window| offered(window) == ["bob"], |_, _| press(Key::Return)),
+        when(format!("bob can read {title}"), |_, window| people(window) == ["You: Owner", "bob: Can view"], |_, _| ctrl(Key::Return)),
+    ]
+}
+
+// ---- its card
+
+/// Who else can read it, and what the person has to know, as its card says.
+fn sign(window: &AppWindow, title: &str) -> [String; 2] {
+    let card = card(window, title).unwrap_or_default();
+    [card.shared.into(), card.shared_words.into()]
+}
+
+fn quiet(label: &str) -> [String; 2] {
+    [label.to_owned(), String::new()]
+}
+
+fn height(window: &AppWindow, title: &str) -> f32 {
+    card(window, title).and_then(|card| drawn_card(&card)).map_or(0.0, |card| card.size().height)
+}
+
+fn is_as_high(window: &AppWindow, what: &str) {
+    let heights = (height(window, PLAN), height(window, TIDES));
+    check(heights.0 > 0.0 && heights.0 == heights.1, &format!("{what}: {heights:?}"));
+}
+
+fn says(window: &AppWindow, words: &str) {
+    let said = window.global::<ArtifactPanelBridge>().get_save_toast();
+    check(said == words, &format!("the person is told: {said:?}"));
+}
+
+// ---- what was asked for, and what the organization has
+
+fn bodies(method: &str, path: &str) -> Vec<Value> {
+    requests(method, path).into_iter().map(|entry| entry["body"].clone()).collect()
+}
+
+/// What the organization calls it.
+fn there(app: &App, id: &str) -> String {
+    let row = app.engine.borrow().artifact_row(id).map(|row| row["org_sync"]["org_artifact_id"].clone());
+    row.and_then(|name| name.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Every change of who can read it that its computer was asked for.
+fn changes(app: &App, id: &str) -> Vec<Value> {
+    bodies("PUT", &format!("/orgs/org_alpha/artifacts/{}/sharing", there(app, id)))
+}
+
+fn kept_there() -> Vec<Value> {
+    org("alpha", "state", json!({})).ok().and_then(|state| state["artifacts"].as_array().cloned()).unwrap_or_default()
+}
+
+/// The newest of this name that the organization has.
+fn titled(title: &str) -> Value {
+    kept_there().into_iter().rev().find(|row| row["title"] == title).unwrap_or_default()
+}
+
+/// Who can read it there: everybody at all, and everybody by name.
+fn readers(title: &str) -> Vec<String> {
+    let row = titled(title);
+    let named = row["members"].as_array().into_iter().flatten().map(|one| format!("{} {}", one["user_id"], one["role"]).replace('"', ""));
+    let mut all: Vec<_> = named.collect();
+    all.sort();
+    all.insert(0, row["scope"].as_str().unwrap_or_default().to_owned());
+    all
+}
+
+fn is_connected(app: &App) -> bool {
+    app.people.borrow().organizations().iter().any(|org| org.name == "org-alpha" && org.link == Link::Connected)
+}
+
+// ---- shared for the first time
+
+fn shared(out: &str) -> Vec<Stage> {
+    let (found, done) = (out.to_owned(), out.to_owned());
+    vec![
+        when("Ctrl+H goes to what Rachel made", |_, window| {
+            report().composer_focused && [PLAN, TIDES, TALK].iter().all(|title| card(window, title).is_some())
+        }, |_, _| ctrl("h")),
+        when("K reaches the plan", reach(PLAN), |_, window| {
+            let card = card(window, PLAN).unwrap_or_default();
+            check(sign(window, PLAN) == quiet("") && drawn("card-shared:thing-0").is_none(), "nobody else reads it, and nothing says so");
+            check(card.hints.iter().any(|hint| hint.key == "Shift+S" && hint.label == "Share"), "its keys offer to share it");
+            is_as_high(window, "both texts have a card of the same height");
+            shift_s();
+        }),
+        when("Shift+S opens the sheet", |_, window| is_up(window) && offered(window) == ["bob", "carol"], move |_, window| {
+            let sheet = sheet(window);
+            check(sheet.get_title() == "Share “Count plan”" && people(window) == ["You: Owner"], &format!("it is the person’s own: {:?} {:?}", sheet.get_title(), people(window)));
+            check(sheet.get_done() == "Share" && !sheet.get_ready() && sheet.get_stop().is_empty(), "there is nobody to share it with yet");
+            check(sheet.get_organization().is_empty() && sheet.get_places().row_count() == 0, "its computer works for one organization");
+            shot(&found, "sharing-sheet");
+            headless::type_text("bo");
+        }),
+        when("typing finds bob", |_, window| offered(window) == ["bob"] && sheet(window).get_marked() == 0, |_, _| press(Key::Return)),
+        when("Return adds bob", |_, window| people(window) == ["You: Owner", "bob: Can view"], move |_, window| {
+            check(sheet(window).get_typed().is_empty() && offered(window) == ["carol"], "somebody else can be looked for next");
+            check(sheet(window).get_ready(), "now it can be shared");
+            check(bodies("POST", "/artifacts/thing-0/share-to-org").is_empty(), "nothing was sent before the person says so");
+            shot(&done, "sharing-bob");
+            ctrl(Key::Return);
+        }),
+        when("Ctrl+Return shares it", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with bob in org-alpha"), |app, window| {
+            says(window, "Shared with bob in org-alpha");
+            let asked = bodies("POST", "/artifacts/thing-0/share-to-org");
+            let wanted = asked.len() == 1 && asked[0]["scope"] == "private" && asked[0]["members"] == json!([{"user_id": "usr_bob", "role": "view"}]);
+            check(wanted, &format!("its computer was asked once: {asked:?}"));
+            check(readers(PLAN) == ["private", "usr_bob view"], &format!("the organization has it so: {:?}", readers(PLAN)));
+            check(drawn("card-shared:thing-0").is_some() && drawn("card-shared:thing-1").is_none(), "the sign stands on this card alone");
+            is_as_high(window, "and its card is as high as before");
+            check(artifacts_view::selected(app).as_deref() == Some(PLAN_ID) && report().transcript_focused, "the keyboard is on the card again");
+        }),
+    ]
+}
+
+// ---- changed by the person, and by somebody else at the same time
+
+fn changed() -> Vec<Stage> {
+    vec![
+        when("the sign is drawn", |_, _| drawn("card-shared:thing-0").is_some(), |_, _| {
+            // Whoever uses a mouse presses the sign itself.
+            check(click("card-shared:thing-0"), "the sign takes the click");
+        }),
+        when("it opens the sheet", |_, window| is_up(window) && people(window) == ["You: Owner", "bob: Can view"], |_, window| {
+            let sheet = sheet(window);
+            check(sheet.get_done() == "Done" && sheet.get_stop() == "Stop sharing", &format!("it is shared already: {:?} {:?}", sheet.get_done(), sheet.get_stop()));
+        }),
+        when("Tab goes to what bob can do", tab_to(on("share-role:1")), |_, _| press(Key::DownArrow)),
+        when("Down lets bob edit", |_, window| people(window)[1] == "bob: Can edit", |app, _| {
+            check(changes(app, PLAN_ID).is_empty(), "nothing is sent before the person is done");
+            ctrl(Key::Return);
+        }),
+        when("Ctrl+Return saves it", |_, window| is_down(window), |app, _| {
+            let asked = changes(app, PLAN_ID);
+            check(asked.len() == 1 && asked[0]["expected_sharing_revision"] == 1, &format!("all of it at once: {asked:?}"));
+            check(readers(PLAN) == ["private", "usr_bob edit"], &format!("the organization has it so: {:?}", readers(PLAN)));
+        }),
+    ]
+}
+
+fn outrun(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    vec![
+        when("the keyboard is on the plan again", reach(PLAN), |_, _| shift_s()),
+        when("the sheet says what bob can do", |_, window| is_up(window) && people(window) == ["You: Owner", "bob: Can edit"], |_, _| {
+            // The person's phone lets bob only read it meanwhile.
+            org_does("alpha", "share_artifact", json!({"titled": PLAN, "scope": "private", "members": [{"user_id": "usr_bob", "role": "view"}]}));
+            headless::type_text("car");
+        }),
+        when("typing finds carol", |_, window| offered(window) == ["carol"], |_, _| press(Key::Return)),
+        when("carol is added", |_, window| people(window) == ["You: Owner", "carol: Can view", "bob: Can edit"], |_, _| ctrl(Key::Return)),
+        when("somebody was faster, and the sheet stays", |_, window| is_up(window) && note(window).1, move |app, window| {
+            check(note(window).0 == "Who can read this was changed at the same time. What you chose is still here.", &format!("it says so: {:?}", note(window)));
+            check(people(window) == ["You: Owner", "carol: Can view", "bob: Can view"], &format!("both are on it: {:?}", people(window)));
+            check(readers(PLAN) == ["private", "usr_bob view"] && changes(app, PLAN_ID).len() == 2, "nothing was written over it");
+            shot(&out, "sharing-outrun");
+            ctrl(Key::Return);
+        }),
+        when("Ctrl+Return saves it on top of that", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with 2 people in org-alpha"), |_, _| {
+            check(readers(PLAN) == ["private", "usr_bob view", "usr_carol view"], &format!("both can read it: {:?}", readers(PLAN)));
+        }),
+    ]
+}
+
+fn for_everybody(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    vec![
+        when("the plan has the keyboard", reach(PLAN), |_, _| shift_s()),
+        when("the sheet lists both", |_, window| is_up(window) && people(window).len() == 3, |_, _| {}),
+        when("Tab goes to who else can read it", tab_to(on("share-audience")), |_, _| press(Key::DownArrow)),
+        when("Down opens it to everybody", |_, window| {
+            sheet(window).get_widening() == "All 3 members of org-alpha can open this and its earlier versions."
+        }, move |_, window| {
+            let roles: Vec<_> = sheet(window).get_audience_roles().iter().map(|role| role.to_string()).collect();
+            check(roles == ["Can view", "Can edit"] && sheet(window).get_audience_role() == 0, &format!("they can view it unless the person says more: {roles:?}"));
+            shot(&out, "sharing-everybody");
+            ctrl(Key::Return);
+        }),
+        when("everybody there can read it", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with everyone in org-alpha"), |_, window| {
+            check(readers(PLAN) == ["org", "usr_bob view", "usr_carol view"], &format!("the organization has it so: {:?}", readers(PLAN)));
+            is_as_high(window, "its card is as high as before");
+        }),
+    ]
+}
+
+// ---- on the side panel
+
+fn beside(out: &str) -> Vec<Stage> {
+    let (read, listed) = (out.to_owned(), out.to_owned());
+    let bridge = |window: &AppWindow| {
+        let panel = window.global::<ArtifactPanelBridge>();
+        [panel.get_shared(), panel.get_shared_words(), panel.get_share_label()].map(String::from)
+    };
+    vec![
+        when("the keyboard is on the plan", reach(PLAN), |_, _| headless::type_text("o")),
+        when("O opens it beside the chat", |_, window| is_open(window) && text(window).contains("north shore"), move |_, window| {
+            check(bridge(window) == ["Shared with everyone in org-alpha", "", "Share…"], &format!("the panel says it too: {:?}", bridge(window)));
+            check(drawn("artifact-panel-shared").is_some(), "with the same sign");
+            shot(&read, "sharing-panel");
+            shift_s();
+        }),
+        when("Shift+S opens its sheet there", |_, window| is_up(window) && people(window).len() == 3, |_, _| press(Key::Escape)),
+        when("Escape goes back to the panel", |_, window| is_down(window) && is_open(window) && window.get_artifact_panel_focused(), |_, _| press(Key::Backspace)),
+        when("Backspace goes to the list", |_, window| lists(window) && drawn("panel-artifact:thing-0").is_some(), move |_, window| {
+            let high = |id: &str| drawn(&format!("panel-artifact:{id}")).map_or(0.0, |row| row.3);
+            check(high(PLAN_ID) > 0.0 && high(PLAN_ID) == high(TIDES_ID), &format!("its row is as high as the others: {} {}", high(PLAN_ID), high(TIDES_ID)));
+            check(drawn("panel-shared:thing-0").is_some() && drawn("panel-shared:thing-1").is_none(), "and has the sign");
+            shot(&listed, "sharing-list");
+            check(window.global::<ArtifactPanelBridge>().get_items().row_data(window.global::<ArtifactPanelBridge>().get_selected_index() as usize).is_some_and(|row| row.id == PLAN_ID), "the list is at what was read");
+            shift_s();
+        }),
+        when("Shift+S opens the sheet of its row", |_, window| is_up(window) && sheet(window).get_title() == "Share “Count plan”" && people(window).len() == 3, |_, _| press(Key::Escape)),
+        when("Escape goes back to the list", |_, window| is_down(window) && lists(window) && window.get_artifact_panel_focused(), |_, _| press(Key::Escape)),
+        when("Escape closes the list", |_, window| !is_open(window), |app, _| app.focus_transcript()),
+    ]
+}
+
+// ---- taken back while the organization is away
+
+fn taken_back(out: &str) -> Vec<Stage> {
+    let (asks, card_out, sheet_out) = (out.to_owned(), out.to_owned(), out.to_owned());
+    let stops = || bodies("POST", "/artifacts/thing-0/org-sync").into_iter().filter(|body| body["stop"] == true).count();
+    let question = |window: &AppWindow| String::from(sheet(window).get_question());
+    vec![
+        when("the plan is there to be taken back", reach(PLAN), |_, _| {
+            org_does("alpha", "offline", json!({}));
+        }),
+        when("org-alpha is away", |app, _| !is_connected(app), |_, _| shift_s()),
+        when("the sheet says who could read it", |_, window| is_up(window) && note(window).1, |_, window| {
+            let (said, _) = note(window);
+            check(said == "Your organization couldn’t be reached. Check your connection and try again.", &format!("and that nobody answers: {said:?}"));
+            check(people(window).len() == 3 && sheet(window).get_again(), &format!("what was known stays: {:?}", people(window)));
+        }),
+        when("Tab goes to Stop sharing", tab_to(on("share-stop")), |_, _| press(Key::Return)),
+        when("the person is asked once", move |_, window| question(window).starts_with("Your copy stays with you. Others lose access now."), move |_, _| {
+            shot(&asks, "sharing-question");
+            press(Key::Return);
+        }),
+        when("a hasty Return changes nothing", move |_, window| is_up(window) && question(window).is_empty(), move |_, _| check(stops() == 0, "nothing was sent")),
+        when("Tab goes back to Stop sharing", tab_to(on("share-stop")), |_, _| press(Key::Return)),
+        when("the question is there again", move |_, window| !question(window).is_empty(), |_, _| {}),
+        when("Tab goes to the yes", tab_to(on("share-stop-yes")), |_, _| press(Key::Return)),
+        when("it is still shared, and says so", |_, window| is_down(window) && sign(window, PLAN)[1] == AWAY, move |_, window| {
+            check(stops() == 1, "its computer knows");
+            says(window, AWAY);
+            check(sign(window, PLAN)[0] == "Shared with everyone in org-alpha", &format!("others can still read it: {:?}", sign(window, PLAN)));
+            shot(&card_out, "sharing-stopping");
+            shift_s();
+        }),
+        when("its sheet says the same", |_, window| is_up(window) && note(window) == (AWAY.to_owned(), false), move |_, window| {
+            let sheet = sheet(window);
+            check(sheet.get_stop().is_empty() && sheet.get_done().is_empty() && !sheet.get_can_add(), "there is nothing left to choose");
+            check(sheet.get_people().iter().all(|person| person.choices.row_count() == 0) && people(window).len() == 3, &format!("but it says who can read it: {:?}", people(window)));
+            shot(&sheet_out, "sharing-stopping-sheet");
+            press(Key::Escape);
+        }),
+        when("Escape closes it", |_, window| is_down(window), |_, _| {
+            org_does("alpha", "online", json!({}));
+        }),
+        when("org-alpha is there, and nobody else reads the plan", |app, window| is_connected(app) && sign(window, PLAN) == quiet(""), |_, window| {
+            check(titled(PLAN).is_null(), "the organization does not have it any more");
+            is_as_high(window, "its card is as high as the other again");
+        }),
+    ]
+}
+
+// ---- what the person has to know
+
+fn on_its_way(out: &str) -> Vec<Stage> {
+    let (not_sent, too) = (out.to_owned(), out.to_owned());
+    let mut steps = for_bob(PLAN);
+    steps.extend([
+        when("bob reads the plan", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with bob in org-alpha"), |_, _| {
+            org_does("alpha", "offline", json!({}));
+        }),
+        when("org-alpha is away once more", |app, _| !is_connected(app), |_, _| publish(Side::Agent, 0, &plan("Start at dawn."), true)),
+        when("Rachel’s change could not be sent, and the card says so", |_, window| sign(window, PLAN)[1] == "Not sent yet", move |_, window| {
+            check(sign(window, PLAN)[0] == "Shared with bob in org-alpha", &format!("it is shared as before: {:?}", sign(window, PLAN)));
+            check(drawn("card-shared-words:thing-0").is_some(), "the words stand on the card");
+            shot(&not_sent, "sharing-not-sent");
+            org_does("alpha", "online", json!({}));
+        }),
+        when("it is sent by itself", |app, window| is_connected(app) && sign(window, PLAN) == quiet("Shared with bob in org-alpha"), |_, window| {
+            check(titled(PLAN)["revision"] == 2 && titled(PLAN)["content"] == words("Start at dawn."), &format!("the organization has it: {}", titled(PLAN)["content"]));
+            is_as_high(window, "and the card says nothing any more");
+            // bob may edit it, and writes the same line as Rachel.
+            org_does("alpha", "share_artifact", json!({"titled": PLAN, "scope": "private", "members": [{"user_id": "usr_bob", "role": "edit"}]}));
+            org_does("alpha", "change_artifact", json!({"titled": PLAN, "by": "bob", "content": words("Start at noon.")}));
+            publish(Side::Agent, 0, &plan("Start at dusk."), true);
+        }),
+        when("bob wrote the same line, and the card says so", |_, window| sign(window, PLAN)[1] == "Changed by bob too", move |_, _| {
+            check(titled(PLAN)["content"] == words("Start at noon."), "nothing was written over what bob wrote");
+            shot(&too, "sharing-changed-too");
+        }),
+    ]);
+    steps
+}
+
+fn left_out(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let mut steps = vec![when("the computer leaves something out of what it sends", |_, _| true, |_, _| {
+        let kinds = json!({"count": 3, "kinds": ["email_address", "org_token"], "by_kind": {"email_address": 2, "org_token": 1}});
+        check(control("/__control/artifact-sharing", &json!({"taken_out": kinds})).is_ok(), "two addresses and a key");
+    })];
+    steps.extend(for_bob(TIDES));
+    steps.extend([
+        when("the sheet stays to say what was left out", |_, window| is_up(window) && !sheet(window).get_left_out().is_empty(), move |_, window| {
+            let sheet = sheet(window);
+            check(sheet.get_left_out() == "2 email addresses and 1 key were left out of the shared version. Your own copy is unchanged.", &format!("of what, and how many: {:?}", sheet.get_left_out()));
+            check(note(window) == ("Shared with bob in org-alpha".to_owned(), false), &format!("it is shared: {:?}", note(window)));
+            shot(&out, "sharing-left-out");
+            ctrl(Key::Return);
+        }),
+        when("Ctrl+Return closes it", |_, window| is_down(window) && sign(window, TIDES) == quiet("Shared with bob in org-alpha"), |_, _| {
+            let nothing = json!({"taken_out": {"count": 0, "kinds": []}});
+            check(control("/__control/artifact-sharing", &nothing).is_ok(), "from now on nothing is left out");
+        }),
+    ]);
+    steps
+}
+
+// ---- a recording that gets a second take
+
+fn chapters_of(row: &Value) -> Vec<String> {
+    row["payload"]["chapters"].as_array().into_iter().flatten().map(|chapter| chapter["title"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// Every file that the organization needs for this take is there.
+fn has_its_files(row: &Value) -> bool {
+    let state = org_does("alpha", "state", json!({}));
+    let kept: Vec<&str> = state["media"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let payload = &row["payload"];
+    let chapters = payload["chapters"].as_array().into_iter().flatten().flat_map(|chapter| [&chapter["url"], &chapter["thumbnail_url"]]);
+    [&payload["url"], &payload["thumbnail_url"]].into_iter().chain(chapters)
+        .all(|path| path.as_str().and_then(|path| path.strip_prefix("/v1/media/")).is_some_and(|id| kept.contains(&id)))
+}
+
+fn recording(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let name = Rc::new(RefCell::new(String::new()));
+    let (first, second, third) = (name.clone(), name.clone(), name);
+    let panel = |window: &AppWindow| window.global::<ArtifactPanelBridge>().get_history_open();
+    let mut steps = for_bob(TALK);
+    steps.extend([
+        when("bob can hear the recording", |_, window| is_down(window) && sign(window, TALK) == quiet("Shared with bob in org-alpha"), move |_, _| {
+            let sent = titled(TALK);
+            check(sent["version_label"] == "v1" && chapters_of(&sent) == ["Arrivals", "Nests"] && has_its_files(&sent), &format!("all of it is there: {sent}"));
+            *first.borrow_mut() = sent["artifact_id"].as_str().unwrap_or_default().to_owned();
+            publish(Side::Agent, 2, &take("v2", &["Arrivals", "Nests", "Ice"]), true);
+        }),
+        when("Rachel’s second take goes there by itself", |_, _| titled(TALK)["revision"] == 2, move |app, _| {
+            let sent = titled(TALK);
+            check(sent["artifact_id"] == *second.borrow(), "bob hears it under the name he knows");
+            check(sent["version_label"] == "v2" && chapters_of(&sent) == ["Arrivals", "Nests", "Ice"] && has_its_files(&sent), &format!("all of it is there: {sent}"));
+            app.focus_composer();
+        }),
+        when("Ctrl+Alt+A lists what the chat has", |_, _| report().composer_focused, |_, _| ctrl_alt("a")),
+        when("the recording is in the list", |_, window| lists(window), |_, window| choose(window, &[TALK.to_owned()])),
+        when("Return opens it", |_, window| is_open(window) && !lists(window) && window.global::<ArtifactPanelBridge>().get_title() == TALK, |_, _| headless::type_text("h")),
+        when("H lists both takes", move |_, window| panel(window) && versions(window).len() == 2, |_, _| {
+            press(Key::DownArrow);
+            press(Key::Return);
+        }),
+        when("the first take is looked at", |_, window| line(window)[0].starts_with("v1, version 1,") && line(window)[1] == "Restore", |_, _| headless::type_text("r")),
+        when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, move |_, _| {
+            shot(&out, "sharing-recording");
+        }),
+        when("the organization has the first take again", |_, _| titled(TALK)["revision"] == 3, move |app, window| {
+            let sent = titled(TALK);
+            check(sent["artifact_id"] == *third.borrow(), "bob still hears it under the name he knows");
+            check(sent["version_label"] == "v1" && chapters_of(&sent) == ["Arrivals", "Nests"] && has_its_files(&sent), &format!("with its own files: {sent}"));
+            let row = app.engine.borrow().artifact_row(TALK_ID).map(|row| row.clone().into_owned()).unwrap_or_default();
+            check(row["url"] == "/media/v1.wav" && row["thumbnail_url"] == "/media/v1-cover.png" && row["chapters"].as_array().is_some_and(|all| all.len() == 2), &format!("so has the person: {} {}", row["url"], row["thumbnail_url"]));
+            let played = commanded("audio.play_artifact", json!({"id": TALK_ID, "chapter_index": 1}));
+            check(played.is_ok(), &format!("its second chapter is asked for: {played:?}"));
+            let _ = window;
+        }),
+        when("its second chapter plays from its own file", |_, _| playback::active() && !requests("GET", "/media/v1-2.wav").is_empty(), |_, _| press(Key::Escape)),
+        when("Escape closes the player", |_, window| !is_open(window), |app, _| {
+            if playback::active() {
+                playback::close();
+            }
+            app.focus_composer();
+        }),
+    ]);
+    steps
+}
+
+// ---- somebody else's
+
+fn theirs(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let mut steps = go("bob", "org-alpha", || person("org-alpha", "bob"));
+    steps.extend([
+        when("bob lets the person read something", |_, _| true, |app, _| {
+            let made = org_does("alpha", "artifact", json!({"by": "bob", "title": RULES, "artifact_kind": "document", "content_type": "text/markdown",
+                "content": "Close the gate.\n", "scope": "private"}));
+            org_does("alpha", "say", json!({"from": "bob", "body": "And the rules", "artifacts": [made["artifact_id"]]}));
+            app.focus_transcript();
+        }),
+        when("K reaches the rules", reach(RULES), |_, window| {
+            let card = card(window, RULES).unwrap_or_default();
+            check(sign(window, RULES) == quiet("Shared by bob in org-alpha"), &format!("the card says whose they are: {:?}", sign(window, RULES)));
+            check(!card.hints.iter().any(|hint| hint.action == "share"), "no key offers to share them");
+            shift_s();
+        }),
+        when("Shift+S says who can read them", |_, window| is_up(window) && people(window) == ["bob: Owner", "You: Can view"], move |_, window| {
+            let sheet = sheet(window);
+            check(sheet.get_title() == "Who can read “House rules”", &format!("it is asked and not chosen: {:?}", sheet.get_title()));
+            check(note(window) == ("Only bob can change who can read this.".to_owned(), false), &format!("it says who can: {:?}", note(window)));
+            check(!sheet.get_can_add() && sheet.get_done().is_empty() && sheet.get_stop().is_empty(), "there is nothing to choose");
+            shot(&out, "sharing-theirs");
+            press(Key::Escape);
+        }),
+        when("Escape goes back to the card", |app, window| {
+            is_down(window) && report().transcript_focused && artifacts_view::selected(app) == card(window, RULES).map(|card| card.id.to_string())
+        }, |app, _| app.focus_composer()),
+    ]);
+    steps
+}
+
+// ---- on the Organization page
+
+fn on_the_page(out: &str) -> Vec<Stage> {
+    let out = out.to_owned();
+    let page = |window: &AppWindow| {
+        let page = window.global::<OrgBridge>();
+        [page.get_selected_artifact_title(), page.get_selected_artifact_meta(), page.get_selected_artifact_share()].map(String::from)
+    };
+    vec![
+        when("Ctrl+7 opens the Organization page", |_, window| window.get_overlay().is_empty(), |_, _| ctrl("7")),
+        when("its artifacts are chosen", |_, window| window.get_surface() == "organization" && window.global::<OrgBridge>().get_signed_in(), |_, window| {
+            if !click("org-artifacts") {
+                window.global::<OrgBridge>().invoke_select_tab("artifacts".into());
+            }
+        }),
+        when("they are listed", |_, window| window.global::<OrgBridge>().get_artifacts().iter().any(|row| row.title == TIDES), |_, _| {}),
+        when("Tab goes to the list", tab_to(on_list), |_, window| choose_row(window, |row| row.title == TIDES)),
+        when("the person’s own table is open", move |_, window| page(window)[0] == TIDES && page(window)[1].starts_with("Shared with bob in org-alpha"), move |_, window| {
+            check(page(window)[2] == "Share…", &format!("the person decides who reads it: {:?}", page(window)));
+            shot(&out, "sharing-page");
+        }),
+        when("Tab goes to Share", tab_to(on("pub-share")), |_, _| press(Key::Return)),
+        when("Return opens the same sheet", |_, window| is_up(window) && people(window) == ["You: Owner", "bob: Can view"], |_, _| press(Key::Escape)),
+        when("Escape goes back to the page", |_, window| is_down(window) && window.get_overlay().is_empty() && window.get_surface() == "organization", |_, _| {}),
+        when("Tab goes back to the list", tab_to(on_list), |_, window| choose_row(window, |row| row.title == RULES)),
+        when("bob’s rules are open", move |_, window| page(window)[0] == RULES && page(window)[2] == "Who can read this", move |_, window| {
+            check(page(window)[1].starts_with("Shared by bob in org-alpha"), &format!("the page says whose they are: {:?}", page(window)));
+            ctrl("1");
+        }),
+        when("Ctrl+1 goes back to the chats", |_, window| window.get_surface() == "chats", |_, _| {}),
+    ]
+}
+
+// ---- an agent at the controls
+
+/// An agent can have the sheet filled in. It shares nothing and takes nothing
+/// back.
+fn driven() -> Vec<Stage> {
+    let asked = Rc::new(Cell::new(0));
+    let (before, after) = (asked.clone(), asked);
+    let wishes = |app: &App| bodies("POST", "/artifacts/thing-1/share-to-org").len() + bodies("POST", "/artifacts/thing-1/org-sync").len() + changes(app, TIDES_ID).len();
+    vec![
+        when("an agent opens the sheet", |_, _| true, move |app, _| {
+            before.set(wishes(app));
+            let done = commanded("ui.share.open", json!({"arg0": TIDES_ID}));
+            check(done.is_ok(), &format!("it can: {done:?}"));
+        }),
+        when("it looks for carol", |_, window| is_up(window) && people(window) == ["You: Owner", "bob: Can view"], |_, _| {
+            let done = commanded("ui.share.look_for", json!({"arg0": "car"}));
+            check(done.is_ok(), &format!("it can: {done:?}"));
+        }),
+        when("it adds her", |_, window| offered(window) == ["carol"], |_, _| {
+            let done = commanded("ui.share.add", json!({"arg0": 0}));
+            check(done.is_ok(), &format!("it can: {done:?}"));
+        }),
+        when("the rest is the person’s", |_, window| people(window) == ["You: Owner", "carol: Can view", "bob: Can view"], move |app, window| {
+            for (command, params) in [("ui.share.apply", json!({})), ("ui.share.stop_sharing", json!({})), ("ui.share.answer", json!({"arg0": true}))] {
+                let done = commanded(command, params);
+                let refused = command == "ui.share.stop_sharing" || done == Err("only the person at this computer can do that".to_owned());
+                check(refused, &format!("{command}: {done:?}"));
+            }
+            check(wishes(app) == after.get() && is_up(window), "nothing was sent");
+            check(readers(TIDES) == ["private", "usr_bob view"], &format!("and nobody new can read it: {:?}", readers(TIDES)));
+            press(Key::Escape);
+        }),
+        when("Escape forgets what it chose", |_, window| is_down(window), |_, _| {}),
+    ]
+}

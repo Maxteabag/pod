@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::{ChatKey, UserId};
-use clarp_core::org_client::{OrgKey, OrgMember, SharingChange};
+use clarp_core::org_client::{ArtifactRole, OrgKey, OrgMember, SharingChange};
 use clarp_core::own_sharing::{OwnShare, TakenOut};
 use clarp_engine::history::HistoryProblem;
 use clarp_engine::people::{Link, People};
@@ -133,7 +133,19 @@ impl Open {
                 self.readers.open(place, source);
             }
         }
+        // The cards say who reads it, so that is known mostly.
+        if let Some(before) = self.org().zip(self.there()).and_then(|(org, there)| people.sharing_of(org, there)) {
+            self.readers.knows(before);
+        }
         self.waits();
+    }
+
+    /// What its organization calls it, once it has it.
+    fn there(&self) -> Option<&str> {
+        match &self.what {
+            What::Shared(_, id) => Some(id),
+            What::Own(_) => Some(self.share.as_ref()?.artifact_id.as_str()).filter(|id| !id.is_empty()),
+        }
     }
 
     fn hears_of(&mut self, share: Option<OwnShare>) {
@@ -176,12 +188,13 @@ impl Open {
 
     /// How it is becomes the ground under what the person chose.
     pub(super) fn takes_in(&mut self) {
-        let Some(known) = self.readers.sheet().filter(|known| !known.reading) else { return };
-        match &known.problem {
-            None => {}
-            Some(SharingProblem::Closed) => return self.sheet = None,
-            // What was known before is as good as ever.
-            Some(_) => return,
+        let Some(known) = self.readers.sheet() else { return };
+        if known.problem == Some(SharingProblem::Closed) {
+            return self.sheet = None;
+        }
+        // What was known before is as good as ever until it was read.
+        if known.now.is_none() && (known.reading || known.problem.is_some()) {
+            return;
         }
         let (place, now) = (known.place.clone(), known.now.clone());
         let me = place.as_ref().map(|place| &place.me).or_else(|| now.as_ref().and_then(whoever_looks)).cloned();
@@ -200,14 +213,14 @@ impl Open {
 
     /// What the person is told of it, and whether the sheet stays open.
     pub(super) fn becomes(&mut self, app: &App, outcome: &Outcome) -> (Note, bool) {
-        let organization = self.organization(&app.people.borrow());
-        let Some(sheet) = &mut self.sheet else { return (Note::default(), true) };
-        let note = told(outcome, &organization);
+        let note = told(outcome, &self.organization(&app.people.borrow()));
         if note.trouble {
             self.told = Some(note.clone());
             return (note, true);
         }
-        sheet.settled(self.readers.sheet().and_then(|known| known.now.clone()));
+        if let Some(sheet) = &mut self.sheet {
+            sheet.settled(self.readers.sheet().and_then(|known| known.now.clone()));
+        }
         let taken = match outcome {
             Outcome::Shared(shared) => Some(&shared.taken_out).filter(|taken| !taken.is_nothing()),
             _ => None,
@@ -242,7 +255,8 @@ impl Open {
                 let (there, revision) = share.as_ref().map_or(("", 0), |share| (share.artifact_id.as_str(), share.sharing_revision));
                 let before = self.share.as_ref().map(|share| (&share.org_id, &share.artifact_id));
                 let moved = share.as_ref().map(|share| (&share.org_id, &share.artifact_id)) != before && (there != now.0 || there.is_empty());
-                let anew = moved || app.people.borrow().places() != self.mine;
+                let turned = share.as_ref().is_some_and(OwnShare::ends) != known.ends;
+                let anew = moved || turned || app.people.borrow().places() != self.mine;
                 let newer = revision > now.1;
                 self.hears_of(share);
                 (anew, newer)
@@ -282,9 +296,14 @@ impl Open {
 
     // ---- what the person does
 
-    /// Nothing is chosen while something is being done.
+    /// Nothing is chosen while something is being done, and nothing that is
+    /// would last while it is being taken back.
+    fn is_free(&self) -> bool {
+        self.readers.sheet().is_some_and(|known| !known.busy && !known.ends)
+    }
+
     fn free(&mut self) -> Option<&mut Sheet> {
-        if self.is_busy() {
+        if !self.is_free() {
             return None;
         }
         self.told = None;
@@ -365,13 +384,23 @@ impl Open {
         typed
     }
 
-    /// Nothing else is begun while something is being done.
     pub(super) fn done(&self) -> Option<Next> {
-        self.sheet.as_ref().filter(|_| !self.is_busy())?.done()
+        self.sheet.as_ref().filter(|_| self.is_free())?.done()
     }
 
     pub(super) fn stop(&self) -> Option<Next> {
-        self.sheet.as_ref().filter(|_| !self.is_busy())?.stop(self.readers.sheet()?.waits)
+        let known = self.readers.sheet().filter(|_| self.is_free())?;
+        match &self.sheet {
+            Some(sheet) => sheet.stop(known.waits),
+            None => self.can_end().then_some(Next::Ask),
+        }
+    }
+
+    /// Nobody says who reads it. Its computer ends that all the same, once its
+    /// organization is there.
+    fn can_end(&self) -> bool {
+        let others = self.share.as_ref().is_some_and(|share| share.role == ArtifactRole::Owner) && self.there().is_some();
+        others && self.readers.sheet().is_some_and(|known| known.problem.as_ref().is_some_and(|why| *why != SharingProblem::Away))
     }
 
     /// To the question whether nobody else is to read it any more.
@@ -459,7 +488,7 @@ impl Open {
             busy: self.is_busy(),
             sheet: self.sheet.as_ref(),
             looks_only: match &self.what {
-                What::Own(_) => self.share.as_ref().is_some_and(|share| share.role != clarp_core::org_client::ArtifactRole::Owner),
+                What::Own(_) => self.share.as_ref().is_some_and(|share| share.role != ArtifactRole::Owner),
                 What::Shared(org, id) => people.known_artifact(org, id).is_some_and(|artifact| !artifact.can_manage),
             },
             typed: &self.typed,
@@ -469,6 +498,8 @@ impl Open {
             more: looked.more && !looked.loading,
             look_problem: looked.problem.as_deref().unwrap_or_default(),
             waits: known.is_some_and(|known| known.waits),
+            ends: known.is_some_and(|known| known.ends),
+            can_end: self.can_end(),
             told: self.told.as_ref(),
             asks: self.asks,
             taken_out: self.taken_out.as_ref(),

@@ -10,8 +10,9 @@
 //! `CLARP_CHECK_PASS` names the part of the walk: `both` for the two chats,
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
 //! `page` for what is shared, `history`, `writing` and `rewriting` for what it
-//! was before and what the person makes of it, `again` for a start while an
-//! organization is away, `alone` without a Host.
+//! was before and what the person makes of it, `sharing` for who they let read
+//! it, `again` for a start while an organization is away, `alone` without a
+//! Host.
 
 mod account;
 mod again;
@@ -19,6 +20,7 @@ mod both;
 mod history;
 mod page;
 mod person;
+mod sharing;
 mod things;
 mod versions;
 mod writing;
@@ -62,6 +64,7 @@ pub(super) fn run(out: String) {
         "history" => history::walk(&out),
         "writing" => writing::walk(&out),
         "rewriting" => writing::again(&out),
+        "sharing" => sharing::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
