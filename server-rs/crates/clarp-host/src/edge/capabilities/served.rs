@@ -5,6 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("hotseat_enrollment", 359),
+    ("hotseat_claude_enrollment", 359),
     ("hotseat_switching", 359),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.

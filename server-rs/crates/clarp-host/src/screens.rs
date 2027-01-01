@@ -67,6 +67,16 @@ async fn hotseat_desk(
     if app.seats.told() {
         desk["switching"] = details;
     }
+    if let Some(rows) = desk["accounts"].as_array_mut() {
+        let directory = app.fleet.directory();
+        for row in rows {
+            if let (Some(tool), Some(alias)) = (row["provider"].as_str(), row["alias"].as_str())
+                && let Some(name) = directory.setting(&format!("hotseat.label.{tool}.{alias}"))
+            {
+                row["display_alias"] = json!(name);
+            }
+        }
+    }
     Ok(Json(desk))
 }
 
@@ -148,6 +158,7 @@ pub fn routes() -> Router<App> {
         )
         .route("/diagnostics/health", get(crate::diagnostics::health))
         .route("/hotseat/status", get(hotseat_status))
+        .route("/hotseat/accounts", post(crate::seats::enroll::route))
         .route("/hotseat/desk", get(hotseat_desk))
         .route("/hotseat/resume", post(hotseat_resume))
         .route("/hotseat/switch", post(hotseat_switch))

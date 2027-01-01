@@ -193,6 +193,8 @@ mod helper_reports;
 mod hotseat_auto_repair;
 #[path = "host/hotseat_demand.rs"]
 mod hotseat_demand;
+#[path = "host/hotseat_enroll.rs"]
+mod hotseat_enroll;
 #[path = "host/import_devices.rs"]
 mod import_devices;
 #[path = "host/import_jobs.rs"]

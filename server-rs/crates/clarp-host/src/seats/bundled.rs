@@ -13,14 +13,14 @@ pub(super) const MAC_READ_ONLY: &str =
 
 pub(crate) const SELECT: &str = "hotseat.switching";
 
-fn executable(tool: &str) -> bool {
+pub(super) fn executable(tool: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     clarp_child::which(tool)
         .and_then(|p| p.metadata().ok())
         .is_some_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
-fn root(variable: &str, default: &str) -> PathBuf {
+pub(super) fn root(variable: &str, default: &str) -> PathBuf {
     std::env::var_os(variable)
         .filter(|p| !p.is_empty())
         .map_or_else(|| crate::config::home().join(default), PathBuf::from)

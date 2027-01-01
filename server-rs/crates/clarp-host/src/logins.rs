@@ -98,7 +98,7 @@ fn expiry_of(token: &str) -> i64 {
         .saturating_mul(1000)
 }
 
-fn jwt_payload(token: &str) -> Option<Value> {
+pub(crate) fn jwt_payload(token: &str) -> Option<Value> {
     let parts: Vec<&str> = token.split('.').collect();
     let [_, payload, _] = parts.as_slice() else {
         return None;
