@@ -99,8 +99,12 @@ pub(super) async fn look(app: &App, org: &Arc<Membership>, wish: &Wish) -> Resul
         return Ok(());
     }
     // Told first: what is told under this id a second time is not said again, and what is written
-    // down as ended and was not told would never be.
-    ask::was_not_let_in(app, wish, how, called(org, wish).await.as_deref()).await?;
+    // down as ended and was not told would never be. One that cannot be told now, as an agent that
+    // was moved to another computer, holds up nobody: its request stays as it is for the next look.
+    let person = called(org, wish).await;
+    if !ask::was_not_let_in(app, wish, how, person.as_deref()).await {
+        return Ok(());
+    }
     let ended = Ended {
         org_id: wish.org_id.clone(),
         room_id: wish.room_id.clone(),

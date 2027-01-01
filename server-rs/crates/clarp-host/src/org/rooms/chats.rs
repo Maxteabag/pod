@@ -246,7 +246,9 @@ async fn open(
         said["seat"] = shown(&app, &seat);
         return Ok(Json(said).into_response());
     }
-    let before = ended::of(&app, &org_id, &whom, &record.agent_id).await;
+    // By the chat it is, however it was asked for before and is now.
+    let chat = Whom::Room(place.room_id.clone());
+    let before = ended::of(&app, &org_id, &chat, &record.agent_id).await;
     let before = before.map_err(OrgRefusal::from)?;
     let again = before
         .filter(|_| asker.0.agent_id().is_some())

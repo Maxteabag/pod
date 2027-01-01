@@ -22,7 +22,6 @@ use super::says::{self, Approved, Line, Place};
 use super::server::OrgRefusal;
 use super::who::Asker;
 use super::{artifacts, binding};
-use crate::agent::Unavailable;
 use crate::bound_privacy::{Asked, Change, ask_for_org};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
@@ -201,19 +200,13 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, seat: &Seat, person: Opti
     };
     let line = says::let_in(seat.name_of(&agent.record), person);
     let id = format!("{ORG_LET_IN_PREFIX}{room_id}-{}", wish.asked_at_ms);
-    // It stands in the journal where it could not be told.
-    let _ = tell(app, &wish.agent_id, id, (line, text)).await;
+    tell(app, &wish.agent_id, id, (line, text)).await;
 }
 
 /// Tells an agent that it does not come into the chat it had asked to come into, how that came, and
 /// that nobody is to be asked for it any more. It hears that once, whatever it does then. Its owner
-/// reads who it was not let in to.
-pub(super) async fn was_not_let_in(
-    app: &App,
-    wish: &Wish,
-    how: End,
-    person: Option<&str>,
-) -> Result<(), Unavailable> {
+/// reads who it was not let in to. Answers whether both of them were told.
+pub(super) async fn was_not_let_in(app: &App, wish: &Wish, how: End, person: Option<&str>) -> bool {
     let Wish {
         org_id, room_id, ..
     } = wish;
@@ -256,16 +249,12 @@ const FROM_POD: &str = "[A note from Pod, not from your owner. They did not writ
                         see it: they see a short line about the same, with names in place of ids.]";
 
 /// Says something to an agent in its own conversation, and to its owner what that is about. Either
-/// is said once under this id, and told in the journal where it could not be said.
-async fn tell(
-    app: &App,
-    agent_id: &str,
-    id: String,
-    (line, text): (Line, String),
-) -> Result<(), Unavailable> {
+/// is said once under this id, and told in the journal where it could not be said. Answers whether
+/// both were said.
+async fn tell(app: &App, agent_id: &str, id: String, (line, text): (Line, String)) -> bool {
     let directory = app.fleet.directory();
     let Some(agent) = directory.member_by_id(agent_id) else {
-        return Ok(());
+        return true;
     };
     let shown = agent.agent.note_line(format!("said:{id}"), line).await;
     if let Err(why) = &shown {
@@ -290,5 +279,5 @@ async fn tell(
             why.0
         );
     }
-    shown.and(sent).map(|_| ())
+    shown.is_ok() && sent.is_ok()
 }
