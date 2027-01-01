@@ -266,6 +266,37 @@ pub(crate) fn resolve_frontier_runtime(
     Err(not_a_tool(&configured_provider))
 }
 
+/// A fresh delegator recommends its own provider before the general
+/// installation order. A saved Fast default takes precedence over that
+/// recommendation. Only user choices pin a tool.
+async fn single_reader(app: &App, settings: &rules::Settings) -> Result<FrontierRuntime, String> {
+    use janitor_defaults::{Job, choose, read, resolve};
+    let automatic = settings.model.is_empty()
+        && janitor_defaults::own_choice_of(app, rules::JOB)
+            .backend
+            .is_empty();
+    let fast = read(app, Tier::Fast);
+    let tier_chosen = !fast.backend.is_empty() || !fast.model.is_empty();
+    let provider = if automatic && tier_chosen {
+        ""
+    } else {
+        &settings.provider
+    };
+    let preferred = resolve(app, Tier::Fast, provider, &settings.model, &settings.effort);
+    let pinned = !automatic || tier_chosen;
+    let selected = choose(Job::Reader, preferred, pinned, |tool| async move {
+        crate::logins::sign_in::ready(app, &tool, pinned).await
+    })
+    .await?;
+    if automatic {
+        let mut actual = settings.clone();
+        actual.provider.clone_from(&selected.backend);
+        resolve_frontier_runtime(&actual, &selected)
+    } else {
+        resolve_frontier_runtime(settings, &selected)
+    }
+}
+
 fn scope(roster: &[RosterEntry]) -> context::Scope {
     roster
         .iter()
@@ -400,7 +431,7 @@ pub(crate) async fn route(
         }
     };
 
-    let mut settings = app
+    let settings = app
         .janitors
         .with(app, |book, world, _| rules::settings(book, world))
         .await?
@@ -415,14 +446,6 @@ pub(crate) async fn route(
     let started = Instant::now();
     let roster = build_roster(app, requested, only).await;
     let defaults = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
-    // A stored identity has a backend even when its owner never picked one.
-    if settings.model.is_empty()
-        && janitor_defaults::own_choice_of(app, rules::JOB)
-            .backend
-            .is_empty()
-    {
-        settings.provider.clear();
-    }
     let told = match chain::of(app, request, trace_id).await? {
         Some(chain) => {
             let asking = chain::Asking {
@@ -435,17 +458,7 @@ pub(crate) async fn route(
             };
             asking.chain(chain).await?
         }
-        None => match janitor_defaults::for_job(
-            app,
-            janitor_defaults::Job::Reader,
-            Tier::Fast,
-            &settings.provider,
-            &settings.model,
-            &settings.effort,
-        )
-        .await
-        .and_then(|choice| resolve_frontier_runtime(&settings, &choice))
-        {
+        None => match single_reader(app, &settings).await {
             Ok(runtime) => {
                 let reading = build_reading(text, requested, &roster, &runtime);
                 let within = patience(&settings);
