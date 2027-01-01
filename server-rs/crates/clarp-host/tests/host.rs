@@ -31441,7 +31441,7 @@ else:sys.exit(2)
             assert!(answer.starts_with("HTTP/1.1 202"),"{answer}");
             let (_,body)=answer.split_once("\r\n\r\n").unwrap();
             let pending:Value=serde_json::from_str(body).unwrap();
-            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"The switch is still running. The desk shows how it ended."}));
+            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"Waiting for work using this account to finish."}));
         });
         wait_for("the pending Claude switch", || {
             h.get("/hotseat/desk")["switches"][0]["state"] == "running"
@@ -32865,7 +32865,10 @@ fn whoever_asks_for_a_reading_of_the_seats_while_one_is_made_waits_for_that_one(
     let host = place.start_with("", &["--seats-tool", tool.to_str().unwrap()]);
     let (first, meanwhile, second) = std::thread::scope(|scope| {
         let first = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));
-        wait_for("the tool to be asked", || seats_asked(&place).len() == 3);
+        wait_for("the snapshot to start", || {
+            seats_asked(&place).iter().any(|s| s.starts_with("tui "))
+        });
+        assert!(!seats_asked(&place).iter().any(|s| s.starts_with("list ")));
         // While the read is under way the desk is served as it is kept, and says so.
         let meanwhile = host.get("/hotseat/desk");
         let second = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));
