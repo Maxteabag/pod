@@ -5,7 +5,7 @@ mod cli;
 mod discard;
 mod finalize;
 mod live_agent;
-pub(super) mod review;
+pub(crate) mod review;
 pub(crate) use review::speech_changed;
 mod sessions;
 mod store;
@@ -108,6 +108,14 @@ impl PodHostFeature for Recordings {
             .merge(live_agent::routes())
             .merge(review::routes())
     }
+    fn at_start<'a>(&'a self, ctx: &'a super::FeatureContext<'a>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if let Err(why) = crate::janitors::install(ctx.app, &[review::NAME.into()]).await {
+                eprintln!("recording janitor unavailable: {}", why.0);
+            }
+        })
+    }
+
     fn start_workers(&self, ctx: &super::FeatureContext<'_>) {
         tokio::spawn(review::worker::run(ctx.app.clone()));
     }

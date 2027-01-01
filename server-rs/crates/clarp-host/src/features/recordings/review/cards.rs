@@ -1,0 +1,281 @@
+//! A recording refers to ordinary Decision artifacts by stable request and round.
+//! The artifact is authoritative across lost acknowledgements and Host restarts.
+use super::*;
+use crate::library::{DecisionRequest, asked_of};
+use clarp_kernel::artifacts::{Artifact, decisions::Decision};
+
+pub(crate) fn ours(card: &Artifact) -> bool {
+    card.agent_id == identity()
+        && card.reference_id.starts_with("recording-request:")
+        && card.decision.as_ref().is_some_and(|d| d.by_host)
+}
+
+pub(crate) async fn recover(app: &App) {
+    if let Err(why) = store::access(app, |_, db| {
+        db.execute(
+            "UPDATE recording_reviews SET due=0 WHERE EXISTS (
+          SELECT 1 FROM json_each(recording_reviews.body,'$.requests') r
+          WHERE json_extract(r.value,'$.status')='ask')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await
+    {
+        eprintln!("recording decisions: {}", why.message());
+    }
+    wake(app);
+}
+
+fn reference(row: &Request) -> String {
+    format!("recording-request:{}:{}", row.id, row.round)
+}
+
+fn lookup(member: &crate::fleet::Member, row: &Request) -> Option<Decision> {
+    let view = member.agent.view();
+    let reference = reference(row);
+    view.books
+        .artifacts
+        .artifacts()
+        .find(|c| ours(c) && c.reference_id == reference)?
+        .decision
+        .clone()
+}
+
+async fn ask(
+    app: &App,
+    member: &crate::fleet::Member,
+    row: &Request,
+    title: &str,
+    recording: &str,
+) -> Answer<String> {
+    if let Some(card) = lookup(member, row) {
+        return Ok(card.decision_id);
+    }
+    let name = app
+        .member(&row.session)
+        .filter(|m| m.record.agent_id == row.agent_id)
+        .map(|m| m.record.persona.clone())
+        .unwrap_or_else(|| row.session.clone());
+    let about = json!({"kind":"recording","id":recording});
+    let question = row
+        .follow_up
+        .as_deref()
+        .unwrap_or("Who should handle this request?");
+    let mut fields = json!({
+        "title":title, "reference_id":reference(row),
+        "about":about,"payload":{"about":about},
+        "question":format!("{title} · {question}"),
+        "context":format!("“{}”\n\n{}",row.excerpt,row.text),
+        "response_type":"single_choice","allow_custom_text":true,
+        "options":[{"id":"send","label":format!("Send to {name}")},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
+    });
+    if row.follow_up.is_some() {
+        fields["response_type"] = json!("text_input");
+        fields
+            .as_object_mut()
+            .ok_or_else(missing)?
+            .remove("options");
+    }
+    let request = DecisionRequest {
+        fields: fields.as_object().ok_or_else(missing)?,
+        guard: None,
+        by_host: true,
+    };
+    let result = asked_of(app, member, request)
+        .await
+        .map_err(|why| bad(why.message()))?;
+    result["decision"]["decision_id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(missing)
+}
+
+pub(super) fn follow(row: &mut Request, question: String) {
+    row.round = row.round.saturating_add(1);
+    row.decision_id = None;
+    row.follow_up = Some(question);
+}
+
+async fn answer(
+    app: &App,
+    prefs: &Settings,
+    row: &mut Request,
+    d: &Decision,
+) -> Result<(), &'static str> {
+    if d.status != "answered" || d.resolved_by != "user" {
+        row.status = Delivery::Dismissed;
+        return Ok(());
+    }
+    match d.answer["option_id"].as_str() {
+        Some("send") => {
+            row.status = Delivery::Pending;
+            row.confirmed = true;
+        }
+        Some("skip") => row.status = Delivery::Dismissed,
+        Some("another") => follow(row, "Which agent should handle this request?".into()),
+        _ => {
+            let answer = d.answer["text"].as_str().ok_or("invalid_answer")?;
+            model::interpret(app, prefs, row, answer).await?;
+        }
+    }
+    Ok(())
+}
+
+/// A crash can separate deletion of the source from withdrawal in the janitor’s journal.
+pub(in crate::features::recordings) async fn withdraw_orphans(app: &App) {
+    let Some(member) = janitor(app) else { return };
+    let candidates: Vec<_> = member
+        .agent
+        .view()
+        .books
+        .artifacts
+        .artifacts()
+        .filter(|c| ours(c))
+        .filter_map(|c| {
+            let decision = c.decision.as_ref()?;
+            if decision.status != "pending" {
+                return None;
+            }
+            let recording = c.payload.get("about")?.get("id")?.as_str()?.to_owned();
+            Some((recording, decision.decision_id.clone()))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let absent = store::access(app, move |_, db| {
+        let mut absent = Vec::new();
+        let mut find = db.prepare("SELECT 1 FROM recording_reviews WHERE id=?")?;
+        for (id, key) in candidates {
+            if !find.exists([id])? {
+                absent.push(key);
+            }
+        }
+        Ok(absent)
+    })
+    .await;
+    if let Ok(absent) = absent {
+        let mut body = serde_json::Map::new();
+        body.insert("session".into(), json!(member.record.session));
+        for key in absent {
+            let _ =
+                crate::library::decide(app, &format!("{key}/withdraw"), None, None, &body).await;
+        }
+    }
+}
+
+pub(super) async fn advance(
+    app: &App,
+    mut job: Review,
+    title: &str,
+    prefs: &Settings,
+) -> Answer<Option<u64>> {
+    let member = janitor(app).ok_or_else(missing)?;
+    let mut changed_state = false;
+    let mut delay = None;
+    let now = app.clock.now_ms();
+    for row in &mut job.requests {
+        if row.status != Delivery::Ask {
+            continue;
+        }
+        let Some(id) = row.decision_id.as_ref() else {
+            row.decision_id = Some(ask(app, &member, row, title, &job.id).await?);
+            changed_state = true;
+            break;
+        };
+        let Some(card) = lookup(&member, row).filter(|d| &d.decision_id == id) else {
+            // Never recreate an acknowledged card a user deleted.
+            row.status = Delivery::Held;
+            changed_state = true;
+            break;
+        };
+        if card.status == "pending" {
+            continue;
+        }
+        if card.delivery_pending() {
+            let due = card.undo_until().unwrap_or(now + 1000).max(now + 250);
+            delay = Some(delay.map_or(due, |other: i64| other.min(due)));
+            continue;
+        }
+        if let Err(reason) = answer(app, prefs, row, &card).await {
+            job.error = Some(reason.into());
+            delay = Some(now + 60_000);
+            continue;
+        }
+        job.error = None;
+        job.announced = false;
+        changed_state = true;
+        break;
+    }
+    if !changed_state && !job.announced {
+        let sent: Vec<_> = job
+            .requests
+            .iter()
+            .filter(|r| r.status == Delivery::Sent)
+            .map(|r| r.session.as_str())
+            .collect();
+        let waiting = job
+            .requests
+            .iter()
+            .filter(|r| r.status == Delivery::Ask)
+            .count();
+        let held = job
+            .requests
+            .iter()
+            .filter(|r| r.status == Delivery::Held)
+            .count();
+        let mut parts = Vec::new();
+        if job.live_session.is_some() {
+            parts.push("Live Agent handled requests".into())
+        }
+        if !sent.is_empty() {
+            parts.push(format!("Sent to {}", sent.join(", ")))
+        }
+        if waiting > 0 {
+            parts.push(format!("{waiting} waiting for your answer"))
+        }
+        if held > 0 {
+            parts.push(format!("{held} need a delivery check"))
+        }
+        if parts.is_empty() {
+            parts.push(
+                if job.requests.is_empty() {
+                    "No requests found"
+                } else {
+                    "Nothing sent"
+                }
+                .into(),
+            )
+        }
+        let key = format!(
+            "review:{}:{}",
+            job.id,
+            model::revision(&json!(job.requests).to_string())
+        );
+        member
+            .agent
+            .note(key, format!("{title} · {}", parts.join(", ")))
+            .await
+            .map_err(|e| disk(e.0))?;
+        job.announced = true;
+        changed_state = true;
+    }
+    let orphan=store::access(app,move|app,db|{
+        if load(db,&job.id)?.is_none(){return Ok(true)}
+        if changed_state{
+            save(db,&job)?;
+            // Reconcile once more in case the owner answered while the card was being posted.
+            db.execute("UPDATE recording_reviews SET due=0 WHERE id=? AND EXISTS (
+                SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
+            changed(app,&job);
+        }else{
+            db.execute("UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",params![delay,job.id])?;
+        }
+        Ok(false)
+    }).await?;
+    if orphan {
+        withdraw_orphans(app).await;
+    }
+    Ok(Some(0))
+}

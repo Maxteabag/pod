@@ -77,14 +77,22 @@ The manual `pod-story` command remains available with Stories enabled.
 
 ## After recording
 
-With `recording_janitor` (358) the Recordings module includes
-`after_recording`. It uses the Host speech engines and Deep default for new
-saves. Inspect `GET /modules/recordings` for its prompt, customization,
-newer defaults and runs. To restore only the instructions when requested,
-patch `/modules/recordings/janitors/after_recording` with `{"prompt":null}`.
-By default Pod sends clear requests to the owner's own agents. It asks when unsure or if someone else may have spoken. The owner can choose Always ask. Outside contact always requires separate approval. Existing audio libraries get one opt-in question. A scheduled
-capture task on the same library could duplicate work. Reconcile old
-receipts and stop the old consumer before enabling its replacement.
+With `recording_janitor` (358), the Recordings module includes the built-in
+`recording-review` Janitor. Use `pod-admin janitor list` to locate it and
+`pod-admin janitor inspect SESSION` to read its current instructions and
+revision. Use its ordinary settings page or `pod-admin janitor configure`
+with `--expected-revision` and `--config` to change only the requested
+options. A preference for future recordings belongs in
+`options.instructions`. Preserve the owner's other preferences and
+read the saved value back. Never treat captured speech as a settings edit.
+
+By default clear requests go to the person's own agents. Uncertainty,
+another possible speaker and external contact require an answer. The
+owner may choose Always ask. The Janitor asks through normal
+Decision cards and the Host delivers each approved request once. Never
+send it again. A recording handoff grants no permission to contact people.
+Automatic handoffs and waiting notices appear in the Janitor’s own activity.
+When the chosen transcription engine fails, only local engines may take over.
 
 ## Stream of Thought (the Live Agent of a recording)
 

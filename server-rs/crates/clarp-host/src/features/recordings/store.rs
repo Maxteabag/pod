@@ -344,7 +344,7 @@ pub(super) async fn edit(app: &App, id: String, edit: Edit, out: LeftOut) -> Ans
     .await
 }
 pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value> {
-    access(app, move |app, db| {
+    let removed = access(app, move |app, db| {
         let r = readable(db, &id, &out)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
@@ -367,5 +367,7 @@ pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value>
         }
         Ok(json!({"ok":true,"id":id}))
     })
-    .await
+    .await?;
+    review::cards::withdraw_orphans(app).await;
+    Ok(removed)
 }

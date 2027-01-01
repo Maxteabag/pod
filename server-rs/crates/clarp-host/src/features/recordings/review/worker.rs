@@ -6,6 +6,8 @@ pub(in crate::features::recordings) async fn run(app: App) {
     let Some(library) = app.features.service::<store::Library>() else {
         return;
     };
+    cards::withdraw_orphans(&app).await;
+    cards::recover(&app).await;
     loop {
         let delay = match next(&app).await {
             Ok(Some(0)) => continue,
@@ -25,14 +27,10 @@ pub(in crate::features::recordings) async fn run(app: App) {
 }
 
 async fn next(app: &App) -> Answer<Option<u64>> {
-    let Some((config, policy)) = package_control::runtime_config(app, "recordings", NAME) else {
+    let Some(prefs) = settings(app).filter(|s| s.enabled) else {
         return Ok(None);
     };
-    let work = store::access(app, |_, db| {
-        let prefs = settings(db)?;
-        if prefs.enabled != Some(true) {
-            return Ok(None);
-        }
+    let work = store::access(app, |app, db| {
         let row: Option<(String, i64)> = db.query_row(
             "SELECT id,due FROM recording_reviews WHERE due IS NOT NULL ORDER BY due,rowid LIMIT 1",
             [], |r| Ok((r.get(0)?,r.get(1)?))
@@ -41,29 +39,78 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             return Ok(None);
         };
         let job = load(db, &id)?.ok_or_else(missing)?;
-        Ok(Some((job, prefs, due, store::find(db, &id)?)))
+        if job.mended.is_some()
+            && due <= app.clock.now_ms()
+            && !job.requests.iter().any(|r| r.status == Delivery::Pending)
+        {
+            db.execute("UPDATE recording_reviews SET due=NULL WHERE id=?", [&id])?;
+        }
+        Ok(Some((job, due, store::find(db, &id)?)))
     })
     .await?;
-    let Some((mut job, prefs, due, recording)) = work else {
+    let Some((mut job, due, recording)) = work else {
         return Ok(None);
     };
     let now = app.clock.now_ms();
     if due > now {
         return Ok(Some((due - now) as u64));
     }
+    if job.waiting_notice {
+        let member = janitor(app).ok_or_else(missing)?;
+        let state = if job.raw.is_none() {
+            "Waiting for transcription"
+        } else {
+            "Waiting for the model"
+        };
+        member
+            .agent
+            .note(
+                format!("review-wait:{}:{}", job.id, job.status),
+                format!(
+                    "{} · {state}. The recording is saved. I’ll retry automatically.",
+                    recording.title
+                ),
+            )
+            .await
+            .map_err(|why| disk(why.0))?;
+        store::access(app, move |_, db| {
+            if let Some(mut current) = load(db, &job.id)? {
+                current.waiting_notice = false;
+                save(db, &current)?;
+            }
+            Ok(())
+        })
+        .await?;
+        return Ok(Some(0));
+    }
     if let Some(row) = job.requests.iter().find(|r| r.status == Delivery::Pending) {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
+    }
+    if job.mended.is_some() {
+        let id = job.id.clone();
+        let advanced = cards::advance(app, job, &recording.title, &prefs).await;
+        if advanced.is_err() {
+            store::access(app, move |app, db| {
+                db.execute(
+                    "UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",
+                    params![app.clock.now_ms() + 60_000, id],
+                )?;
+                Ok(())
+            })
+            .await?;
+        }
+        return advanced;
     }
     let began = Instant::now();
     let listening = job.raw.is_none();
     let result = if listening {
         listen(app, &mut job, &recording).await
     } else {
-        model::plan(app, &mut job, &prefs, &config, &policy).await
+        model::plan(app, &mut job, &prefs).await
     };
     job.error = result.err().map(str::to_owned);
-    let notify = result.is_err() && job.attempts == 0;
+    job.waiting_notice = result.is_err() && job.attempts == 0;
     if result.is_err() {
         job.attempts = job.attempts.saturating_add(1);
         job.status = if listening {
@@ -90,24 +137,11 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         if load(db, &job.id)?.is_none() {
             return Ok(());
         }
-        if !listening {
-            let current = package_control::runtime_config(app, "recordings", NAME);
-            if current.is_none_or(|(active, rules)| active != config || rules != policy)
-                || settings(db)?.backend != prefs.backend
-            {
-                return Ok(());
-            }
+        if !listening && settings(app).as_ref() != Some(&prefs) {
+            return Ok(());
         }
         save(db, &job)?;
-        changed(app, &job.id);
-        if notify {
-            let event = json!({
-                "type": "recording.review_waiting",
-                "recording_id": job.id,
-                "status": job.status
-            });
-            app.hub.publish(event, app.clock.now_ms());
-        }
+        changed(app, &job);
         Ok(())
     })
     .await?;
@@ -139,12 +173,9 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
     let key = row.id.clone();
     let source = id.to_owned();
     let allowed = store::access(app, move |app, db| {
-        let prefs = settings(db)?;
-        if prefs.enabled != Some(true)
-            || package_control::runtime_config(app, "recordings", NAME).is_none()
-        {
+        let Some(prefs) = settings(app).filter(|p| p.enabled) else {
             return Ok(false);
-        }
+        };
         let Some(mut job) = load(db, &source)? else {
             return Ok(false);
         };
@@ -158,7 +189,7 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         if !request.confirmed && (prefs.handoff == Handoff::AlwaysAsk || request.external) {
             request.status = Delivery::Ask;
             save(db, &job)?;
-            changed(app, &source);
+            changed(app, &job);
             return Ok(false);
         }
         Ok(true)
@@ -201,7 +232,7 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
             request.status = if sent { Delivery::Sent } else { Delivery::Held };
             request.sent_at_ms = sent.then(|| app.clock.now_ms());
             save(db, &job)?;
-            changed(app, &source);
+            changed(app, &job);
         }
         Ok(())
     })

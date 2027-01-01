@@ -739,24 +739,18 @@ pub(crate) async fn recording(
     };
     let long = ears.long_model(&directory, &audio, kind).await;
     let mut plan = ears.order("", &[], &directory, long);
-    if let Some(first) = plan.order.escalated_from.take() {
-        plan.order.fallbacks.push(first);
-    }
+    // Only the selected engine may receive the audio remotely. Even the
+    // short-clip default is not a fallback for a different long-form service.
     if let Some(local) = ears.own_id() {
         plan.order.fallbacks.push(local);
     }
-    let mut inventory = ears.inventory.models();
-    if !local_only {
-        inventory.extend(
-            settings::cloud_models(ears)
-                .into_iter()
-                .filter(|m| m["available"] == true),
-        );
-    }
     plan.order.fallbacks.extend(
-        inventory
+        ears.inventory
+            .models()
             .iter()
-            .filter_map(|m| m["id"].as_str().map(str::to_owned)),
+            .filter_map(|m| m["id"].as_str())
+            .filter(|id| !heard::is_cloud(id))
+            .map(str::to_owned),
     );
     let own = ears.own_id();
     let (mut order, _) = plan.order.chat_order(own.as_deref());

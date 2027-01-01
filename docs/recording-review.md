@@ -4,40 +4,33 @@ Host contract 358 advertises `recording_janitor` with the Recordings module.
 Older clients keep their audio library, playback and manual sharing. Check
 for this capability before showing review controls.
 
-## Setup
+## Settings and privacy
 
-`GET /recordings/review-settings` returns the owner's `enabled`, `handoff`
-and `backend`. A new library starts enabled. For an existing audio library
-`enabled: null` means the app should ask once whether to review future saves.
-Show the returned `upgrade_question` in the app's language. By default it reads
+The Recordings module installs one built-in `recording-review` Janitor.
+Discover its session in `GET /janitors` by template ID. It stays in the
+Janitor roster. Its work and questions belong to its own activity log.
+There is no separate chat contact, tab or composer.
 
-> Review new recordings? Pod uses your speech service and Deep model to save
-> the original and corrected text. Pod sends clear requests to your agents
-> automatically. It asks first if a request is unclear or someone else may
-> have spoken. Contacting other people always needs your approval. Existing
-> recordings stay as they are.
+Use the ordinary Janitor settings for the model, instructions, switch and
+`handoff` option. The default `send_clear` delegates a clear request to one
+of the owner's agents. When the model is unsure or someone else may have
+spoken, the Janitor asks. With `always_ask` every request waits. The owner
+must approve outside contact separately, including recipients and wording.
 
-Persist the answer through
-`PATCH /recordings/review-settings`. Answering later never starts old clips.
+For an existing audio library, `GET /recordings/review-settings` returns
+`enabled: null` and the Janitor revision until the owner answers.
+Ask “Let Pod act on your recordings?” Explain that the speech service
+hears the recording, clear requests go to the owner's agents and uncertain
+requests wait for an answer. Send `enabled` and `revision` to
+`PATCH /recordings/review-settings` for Turn on or Not now. Either answer
+persists. Existing recordings stay as they are. New libraries start on.
 Calls, discarded recordings and uploads with `auto_transcribe: false` or
 `X-Recording-Auto-Transcribe: false` stay audio only.
 
-The default is `send_clear`. Switch to `always_ask` to review each suggestion. With `send_clear` the model must
-judge that the request is clear and that someone else could not have made it.
-Requests involving another person still wait. Only the owner's app can
-confirm. The approval covers delivery to one Pod agent. The receiving agent
-must ask separately before contacting anyone, with the exact recipients and
-message. The janitor has no external delivery operation.
-
-An empty `backend` follows Deep. An override must come from
-`GET /janitors/defaults` field `deep_backends`. In `GET /modules/recordings`,
-look up the `after_recording` janitor. Use `current_config.prompt` and
-`default_config.prompt` for the two versions. Show **Yours** when
-`prompt_customized` is true. Mention a newer version when
-`new_default_available` is true. Save only changed fields through
-`PATCH /modules/recordings/janitors/after_recording`. **Use Pod’s
-instructions** sends `{"prompt":null}`, retaining model and effort.
-The module switch can pause the worker independently of the upgrade answer.
+Only the selected speech engine may receive audio remotely. On failure the
+Host tries available local models within speech policy. If those fail, the
+Janitor writes a waiting notice in its conversation and retries with backoff.
+A second provider's credentials never grant permission to send it the audio.
 
 ## Choosing the upload before recording
 
@@ -57,29 +50,34 @@ a partially uploaded session. Retry the same finalization after the missing
 tool is restored. An unavailable tool returns 503 with `tool` and
 `retryable: true`. The Host wakes capture consumers only on initial publication.
 
-## Playback and review
+## Playback and text
 
 Fetch `GET /recordings/{id}/review` on open and after
-`recording.review_updated` for that ID. Keep playback available in every state.
+`recording.review_updated`. Show the player and text only. Offer the original
+`raw` and corrected `mended` versions when available. `speaker_segments`
+contains pairs of anonymous number and text from the engine. Omit speaker
+labels when absent. A voice label does not establish identity.
 
-- `audio_only` has no job. A new job starts `queued`.
-- `waiting_transcription` keeps the audio. Tell the owner when
-  `recording.review_waiting` arrives. The Host retries at `retry_at_ms`.
-  An owner can also `POST /recordings/{id}/review/retry`.
-- `mending` and `waiting_model` already have `raw` text and the effective
-  `engine`. Retrying uses that text. When the provider returns labels,
-  `speaker_segments` contains pairs of anonymous number and spoken text.
-  Otherwise display “speakers not told apart”. Labels do not establish identity.
-- `ready` adds `mended` and the frozen `requests`. Show each request’s
-  `text`, destination `session`, `status` and `sent_at_ms` when present.
-  When `live_session` is present, load that session's Live Agent timeline
-  for activity. The review never hands off those requests.
-- For `ask`, send an empty POST to
-  `/recordings/{id}/review/requests/{request_id}/confirm` or
-  `/recordings/{id}/review/requests/{request_id}/dismiss`. On conflict,
-  refresh. A `pending` request is awaiting admission, `sent` means the
-  mailbox accepted it, `dismissed` ends it and `held` requires inspection.
-  Never send a second copy on a lost response.
+The response contains no request ledger or decisions. The Host retains the
+audio and any completed text while waiting. Retrying a model uses saved text.
+An owner can request an immediate retry through `POST /recordings/{id}/review/retry`.
 
-Deleting a recording removes its review. A message already handed to an
-agent remains in its conversation. No extra storage account is required.
+## Decisions
+
+Each uncertain request becomes a standard Decision in the Janitor's own
+session. Its question names the recording. Its context includes an exact
+excerpt and the proposed handoff. The optional `about` object links to
+`{"kind":"recording","id":"rec_…"}` on the same Host. Contract 367
+(`janitor_decisions`) also surfaces the same card in Updates.
+
+The owner can choose the named agent, another agent or Don’t send, or
+write an answer. Another agent opens a follow-up question. The Janitor
+interprets a written answer with the selected model. Dismissal, withdrawal
+and expiry confer no permission. Use the displayed revision on the normal
+`/decisions/{id}/resolve` path. The Host waits through the undo window,
+then admits the frozen request once under its stable key. Automatic
+handoffs are logged only in the Janitor's conversation. When Live Agent
+owns a take, it retains sole responsibility for its requests.
+
+Deleting a recording removes its review and withdraws open cards. Delivered
+messages remain in their conversations. No extra storage account is required.
