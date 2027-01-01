@@ -8,7 +8,7 @@ use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
 
-mod cards;
+pub(super) mod cards;
 mod model;
 pub(super) mod worker;
 
