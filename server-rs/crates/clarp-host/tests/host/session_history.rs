@@ -899,6 +899,9 @@ for line in sys.stdin:
     elif method == 'thread/fork':
         record('fork '+p['threadId']+' '+str(p.get('lastTurnId')))
         assert not p.get('ephemeral') and not p.get('deferGoalContinuation')
+        if (home/'refuse').exists():
+            say(id=req['id'],error=dict(code=-32602,message='Unsupported cut'))
+            continue
         if p.get('lastTurnId')=='turn-B': sys.exit() # lost after native allocation
         result = dict(thread=dict(id=child,forkedFromId=parent,ephemeral=False),modelProvider='openai')
     elif method not in ('initialize','initialized'):
@@ -965,4 +968,21 @@ for line in sys.stdin:
     }
     let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
     assert_eq!(actions.matches("turn-B").count(), 1, "{actions}");
+
+    // A definitive error permits fallback and leaves the strict request retryable.
+    let refuse = place.root.join("refuse");
+    std::fs::write(&refuse, "").unwrap();
+    request["request_id"] = json!("native-branch-000005");
+    let text = host.post(&path, request.clone());
+    assert_eq!(text["full_history"], false);
+    assert_eq!(host.post(&path, request.clone()), text);
+    request["request_id"] = json!("native-branch-000006");
+    request["full_history"] = json!(true);
+    for _ in 0..2 {
+        let (status, why) = host.ask("POST", &path, Some(&request));
+        assert_eq!(status, 409, "{why}");
+        assert_eq!(why["error"], "native_branch_unavailable");
+    }
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("turn-B").count(), 4, "{actions}");
 }

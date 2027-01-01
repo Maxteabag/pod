@@ -7,6 +7,11 @@ use std::process::Stdio;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+enum Fork {
+    Created(String),
+    Refused,
+}
+
 struct Connection {
     server: AppServer,
     frames: Receiver<io::Result<Frame>>,
@@ -28,12 +33,12 @@ impl Connection {
         let (mut server, frames) = AppServer::spawn(&mut command).ok()?;
         let init = server.initialize().ok()?;
         let mut connection = Self { server, frames };
-        connection.reply(init)?;
+        connection.reply(init)?.ok()?;
         connection.server.initialized().ok()?;
         Some(connection)
     }
 
-    fn reply(&mut self, request: u64) -> Option<Value> {
+    fn reply(&mut self, request: u64) -> Option<Result<Value, String>> {
         let deadline = std::time::Instant::now() + crate::lane::RPC_TIMEOUT;
         loop {
             match self
@@ -42,7 +47,7 @@ impl Connection {
                 .ok()?
                 .ok()?
             {
-                Frame::Reply { id, result } if id == request => return result.ok(),
+                Frame::Reply { id, result } if id == request => return Some(result),
                 Frame::Request { id } => self.server.refuse_server_request(id).ok()?,
                 _ => {}
             }
@@ -51,7 +56,7 @@ impl Connection {
 
     fn call(&mut self, method: &str, params: Value) -> Option<Value> {
         let id = self.server.request(method, params).ok()?;
-        self.reply(id)
+        self.reply(id)?.ok()
     }
 
     // exec's item_0 etc. repeat and are unrelated to the app server's message IDs.
@@ -106,7 +111,7 @@ impl Connection {
         }
     }
 
-    fn fork(&mut self, record: &AgentRecord, parent: &str, through: &str) -> Option<String> {
+    fn fork(&mut self, record: &AgentRecord, parent: &str, through: &str) -> Option<Fork> {
         let mut params = json!({"threadId":parent,"lastTurnId":through,"ephemeral":false,
             "excludeTurns":true,"deferGoalContinuation":false,"cwd":record.cwd});
         if !record.model.is_empty() {
@@ -118,7 +123,10 @@ impl Connection {
         if record.codex_bound() {
             params["modelProvider"] = json!(record.codex_provider);
         }
-        let reply = self.call("thread/fork", params)?;
+        let request = self.server.request("thread/fork", params).ok()?;
+        let Ok(reply) = self.reply(request)? else {
+            return Some(Fork::Refused);
+        };
         let child = &reply["thread"];
         let id = child["id"].as_str()?;
         if id == parent
@@ -134,7 +142,8 @@ impl Connection {
             json!({"threadId":id,"sortDirection":"desc","limit":1,"itemsView":"notLoaded"}),
         )?;
         let last = &page["data"][0];
-        (last["id"] == through && last["status"] == "completed").then(|| id.to_owned())
+        (last["id"] == through && last["status"] == "completed")
+            .then(|| Fork::Created(id.to_owned()))
     }
 }
 
@@ -289,12 +298,22 @@ pub(super) async fn prepare(
         reserve(&path, &json!({"request":request})).ok()?;
         let child = conn.fork(&record, &parent, &through)?;
         conn.server.close(Duration::from_secs(5));
-        atomic_write_json(&path, &json!({"request":request,"child":child})).ok()?;
+        match &child {
+            Fork::Created(id) => {
+                atomic_write_json(&path, &json!({"request":request,"child":id})).ok()?
+            }
+            // Only a definite error on the fork RPC releases the reservation.
+            // A lost reply or a failed child readback might leave a real thread.
+            Fork::Refused => std::fs::remove_file(&path).ok()?,
+        }
         Some(child)
     })
     .await
     .map_err(|_| uncertain())?
     .ok_or_else(uncertain)?;
+    let Fork::Created(child) = child else {
+        return unavailable();
+    };
     branch.native = Some(child);
     messages.reverse();
     branch.messages = messages;
