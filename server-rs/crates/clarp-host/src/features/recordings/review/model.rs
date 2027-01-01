@@ -231,12 +231,18 @@ pub(super) async fn plan(
         });
     }
     if comparing {
+        backup::reconcile(job, &mut requests, answer.settled)?;
         if same_engine {
             for request in &mut requests {
-                request.status = Delivery::Ask;
+                if request.status == Delivery::Pending {
+                    request.status = Delivery::Ask;
+                } else if request.status == Delivery::Ask && request.deliver_after.take().is_some()
+                {
+                    request.delivery_issue = None;
+                    request.card_change = CardChange::Revise;
+                }
             }
         }
-        backup::reconcile(job, &mut requests, answer.settled)?;
         job.announced = false;
     }
     if let Some(b) = job.backup.as_mut() {

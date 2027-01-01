@@ -222,6 +222,12 @@ pub(super) fn reconcile(
         correction.corrects = Some(old.id.clone());
         correction.id = format!("{}-correction", old.id);
         correction.text = outcome.correction;
+        // Its recipient is fixed, but approval of the original handoff
+        // cannot authorize a correction or answer its question.
+        correction.confirmed = false;
+        correction.decision_id = None;
+        correction.owner_answer = None;
+        correction.follow_up = None;
         correction.status = Delivery::Pending;
         correction.sent_at_ms = None;
         requests.push(correction);
@@ -259,8 +265,12 @@ mod tests {
             owner_answer: None,
             corrects: None,
         };
+        let mut sent = row("a", Delivery::Sent);
+        sent.confirmed = true;
+        sent.decision_id = Some("approved-earlier".into());
+        sent.owner_answer = Some(json!({"option_id":"send"}));
         let plan = Review {
-            requests: vec![row("a", Delivery::Sent), row("b", Delivery::Verify)],
+            requests: vec![sent, row("b", Delivery::Verify)],
             ..Review::default()
         };
         let settle = |id: &str, correction: &str| Settlement {
@@ -307,5 +317,8 @@ mod tests {
         assert_eq!(correction.conversation_id, "original-chat");
         assert_eq!(correction.corrects.as_deref(), Some("a"));
         assert_eq!(correction.id, "a-correction");
+        assert!(!correction.confirmed);
+        assert!(correction.owner_answer.is_none());
+        assert!(correction.decision_id.is_none());
     }
 }
