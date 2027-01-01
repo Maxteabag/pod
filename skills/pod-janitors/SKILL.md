@@ -21,8 +21,11 @@ A janitor runs on the default of its tier unless it was given a model of its own
 - **Fast** (asked often, somebody waits): Attention Arbiter, Decision Catcher,
   Intentions, Storyteller, call routing, the Stream of Thought listener.
 - **Deep** (asked rarely, judgment matters most): Second Thought, Lingering, Goal
-  Keeper, the speech vocabulary curator, Stream of Thought. It is the same value as `provider` and
-  `model` of `/proactive-settings`.
+  Keeper, the speech vocabulary curator, Stream of Thought. These defaults also appear in
+  `/proactive-settings`. From contract 371 (`proactive_agent_model`), `provider: "agent"` there
+  makes Second Thought and deep research use the strongest model the account offers on
+  the chat agent's provider at its highest individual reasoning effort (up to `max` on Codex). The Deep backend remains
+  `fallback_provider`. Changing the defaults leaves this mode in place.
 
 Read or change them on the local Host:
 - `GET /janitors/defaults` → `{"fast": {"backend", "model", "effort"}, "deep": {...}, "deep_backends": [...]}`,

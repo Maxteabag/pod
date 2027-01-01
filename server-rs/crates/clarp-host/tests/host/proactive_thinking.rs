@@ -31,6 +31,15 @@ if "--version" in sys.argv:
     raise SystemExit(0)
 
 root = pathlib.Path(__file__).resolve().parent
+if "--print" in sys.argv and "--input-format" in sys.argv and "--disable-slash-commands" in sys.argv:
+    assert json.loads(sys.argv[sys.argv.index("--settings")+1])["disableAllHooks"] is True
+    request = json.loads(sys.stdin.readline())
+    if request.get("request", {}).get("subtype") == "initialize":
+        offers = root / "installed-models"
+        print(json.dumps({"type":"control_response","response":{"subtype":"success",
+          "request_id":request["request_id"],"response":{"models":json.loads(offers.read_text()) if offers.exists() else []}}}))
+        raise SystemExit(0)
+    raise SystemExit(2)
 if "--no-session-persistence" in sys.argv:
     prompt = sys.stdin.read()
     deep = "You just had to correct yourself here" in prompt
@@ -39,6 +48,16 @@ if "--no-session-persistence" in sys.argv:
             "CLARP_SESSION", "CLARP_HOST_ADDR", "CLARP_PROVIDER_TURN", "CLARP_RUST_MANAGED_TURN")}
         lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                                 "pid": os.getpid(), "told": told}) + "\n")
+    if (root / "refuse-models").exists() and "--model" in sys.argv:
+        selected = sys.argv[sys.argv.index("--model") + 1]
+        if selected in json.loads((root / "refuse-models").read_text()):
+            reason = f"There's an issue with the selected model ({selected}). It may not exist or you may not have access to it."
+            print(json.dumps({"type":"system","subtype":"init"}))
+            print(json.dumps({"type":"system","subtype":"status"}))
+            print(json.dumps({"type":"assistant","error":"model_not_found","message":{
+                "model":"<synthetic>", "content":[{"type":"text","text":reason}]}}))
+            print(json.dumps({"type":"result","subtype":"success","is_error":True,"result":reason}))
+            raise SystemExit(1)
     if deep:
         found = (root / "deeper").read_text() if (root / "deeper").exists() else ""
         print(json.dumps({"speak": bool(found), "message": found,
@@ -716,4 +735,187 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
     wait_for("the end of the profile", || !profile.exists());
     assert!(gemini.join("oauth_creds.json").exists());
     assert!(gemini.join("config").is_dir());
+}
+
+#[test]
+fn proactive_settings_in_the_admin_tool_round_trip_without_replacing_the_deep_backend() {
+    let place = Place::new("proactive-admin");
+    let at = super::agent_capabilities::scene(&place);
+    let set = |fields: &str| {
+        at.said(
+            &place,
+            &["pod-admin", "proactive", "settings", "--set", fields],
+        )
+    };
+    set(r#"{"provider":"codex","model":"gpt-5.5","effort":"medium"}"#);
+    let deep = at.host.get("/janitors/defaults")["deep"].clone();
+    let answer = set(r#"{"provider":"agent"}"#);
+    assert_eq!(answer["provider"], "agent");
+    assert_eq!(answer["fallback_provider"], "codex");
+    assert_eq!(answer["effort"], "medium");
+    assert_eq!(at.host.get("/janitors/defaults")["deep"], deep);
+    assert_eq!(
+        at.said(&place, &["pod-admin", "proactive", "settings"]),
+        answer
+    );
+    let bad = json!({"provider":"claude","effort":"invalid"});
+    assert_eq!(at.host.ask("PUT", "/proactive-settings", Some(&bad)).0, 400);
+    assert_eq!(at.host.get("/proactive-settings"), answer);
+    assert_eq!(set(r#"{"provider":"codex","effort":""}"#)["effort"], "");
+}
+
+#[test]
+fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entries() {
+    let place = Place::new("proactive-agent-model");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    // The CLI resolves aliases and withholds the model that needs an upgrade.
+    std::fs::write(place.root.join("installed-models"),json!([
+        {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","supportedEffortLevels":["low","high"]},
+        {"value":"fable","resolvedModel":"claude-fable-5-2","disabled":true},
+        {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["high","max"]}
+    ]).to_string()).unwrap();
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("proactive-agent-owner", &[], &world);
+    let made = host.post(
+        "/agents",
+        json!({"name":"Reader","backend":"claude",
+        "model":"claude-sonnet-5-6","effort":"low"}),
+    );
+    let session = made["session"].as_str().unwrap();
+    let explicit = json!({"provider":"codex","model":"gpt-5.5"});
+    assert_eq!(
+        host.ask("PUT", "/proactive-settings", Some(&explicit)).0,
+        200
+    );
+    let settings = json!({"second_thought_enabled":true, "audit_log":true,
+        "quiet_hours_start":0, "quiet_hours_end":0, "provider":"agent", "effort":"medium"});
+    let (status, answer) = host.ask("PUT", "/proactive-settings", Some(&settings));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["provider"], "agent");
+    assert_eq!(answer["effort"], "medium");
+    assert_eq!(host.get("/proactive-settings"), answer);
+    host.send(session, "What is here?", "proactive-agent-1");
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    wait_for("both proactive checks", || {
+        entries().as_array().unwrap().len() == 2
+    });
+    for (track, file) in [
+        ("second_thought", "checks.jsonl"),
+        ("deep_research", "research.jsonl"),
+    ] {
+        let entries = entries();
+        let entry = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["track"] == track)
+            .unwrap();
+        assert_eq!(entry["provider"], "claude");
+        assert_eq!(entry["model"], "claude-opus-5-6");
+        assert_eq!(entry["effort"], "max");
+        let launches = kept(&place, file);
+        let args = words(&launches[0]["argv"]);
+        assert!(
+            args.windows(2).any(|a| a == ["--model", "claude-opus-5-6"]),
+            "{args:?}"
+        );
+        assert!(
+            args.windows(2).any(|a| a == ["--effort", "max"]),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn claude_model_rejection_tries_the_next_offer_then_reports_the_deep_fallback() {
+    let place = Place::new("proactive-model-rejected");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r##"#!/usr/bin/env python3
+import json, pathlib, sys
+if sys.argv[1:3] == ["debug","models"]:
+    print(json.dumps({"models":[{"visibility":"list","slug":"test-deep",
+        "supported_reasoning_levels":[{"effort":"high"}, {"effort":"ultra"}]}]}))
+    raise SystemExit(0)
+prompt = sys.stdin.read()
+with (pathlib.Path(__file__).resolve().parent / "shared.jsonl").open("a") as out:
+    print(json.dumps(sys.argv[1:]),file=out)
+deep = "You just had to correct yourself here" in prompt
+said = {"speak":not deep,"message":"Check the statement." if not deep else "", "private_note":"verified"}
+print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps(said)}}))
+"##,
+    );
+    std::fs::write(place.root.join("installed-models"),json!([
+        {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","supportedEffortLevels":["low","high"]},
+        {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["max"]},
+        {"value":"fable","resolvedModel":"claude-fable-5-2","supportedEffortLevels":["high"]}
+    ]).to_string()).unwrap();
+    std::fs::write(
+        place.root.join("refuse-models"),
+        r#"["claude-fable-5-2","claude-opus-5-6"]"#,
+    )
+    .unwrap();
+    let host = place.start_in(
+        "proactive-rejection-owner",
+        &[],
+        &[
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_MODULES_DISABLE", "stories,intentions"),
+        ],
+    );
+    let made = host.post(
+        "/agents",
+        json!({"name":"Reader","backend":"claude","model":"claude-sonnet-5-6"}),
+    );
+    let session = made["session"].as_str().unwrap();
+    for settings in [
+        json!({"provider":"codex","model":"test-deep"}),
+        json!({"provider":"agent","second_thought_enabled":true,"audit_log":true,
+            "quiet_hours_start":0,"quiet_hours_end":0}),
+    ] {
+        assert_eq!(
+            host.ask("PUT", "/proactive-settings", Some(&settings)).0,
+            200
+        );
+    }
+    host.send(session, "What is here?", "refused-1");
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    wait_for("both checks after two model rejections", || {
+        entries().as_array().unwrap().len() == 2
+    });
+    for name in ["checks.jsonl", "research.jsonl"] {
+        let attempts = kept(&place, name);
+        assert_eq!(attempts.len(), 2);
+        for (attempt, model) in attempts.iter().zip(["claude-fable-5-2", "claude-opus-5-6"]) {
+            assert!(
+                words(&attempt["argv"])
+                    .windows(2)
+                    .any(|args| args == ["--model", model])
+            );
+        }
+    }
+    assert_eq!(kept(&place, "shared.jsonl").len(), 2);
+    for entry in entries().as_array().unwrap() {
+        assert_eq!(entry["provider"], "codex");
+        assert_eq!(entry["model"], "test-deep");
+        assert_eq!(entry["effort"], "high");
+        let reason = entry["fallback"].as_str().unwrap();
+        assert!(
+            reason.contains("could not run")
+                && reason.contains("shared Deep")
+                && reason.contains("test-deep"),
+            "{reason}"
+        );
+    }
+    assert!(
+        host.turns(session)
+            .iter()
+            .any(|row| row["proactive"] == "second_thought"
+                && row["text"].as_str().unwrap().contains("shared Deep"))
+    );
 }

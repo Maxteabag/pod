@@ -203,13 +203,22 @@ fn waiting(app: &App, agent_id: &str, call: &InCall) -> (Vec<Held>, Vec<Held>) {
 }
 
 /// Looks at all that waits undecided for one call, and brings it on where its moment is there.
-pub(super) async fn look(app: &App, settings: &Settings, member: &Arc<Member>, call: &InCall) {
+pub(super) async fn look(app: &App, member: &Arc<Member>, call: &InCall) {
     let agent_id = &member.record.agent_id;
     let (findings, _) = waiting(app, agent_id, call);
     let moment = Moment::of(app, member, call).await;
     if !ripe(app.clock.now_ms(), &moment, &findings) {
         return;
     }
+    // A judgement shared with a Second Thought follows that agent's provider too.
+    let settings = &if findings
+        .iter()
+        .any(|one| one.track() != super::Track::Lingering)
+    {
+        Settings::for_tap(app, agent_id).await
+    } else {
+        Settings::of(&app.fleet.directory())
+    };
     let began = Instant::now();
     // Alone, what was chosen for the moment the user is done is said as it was chosen.
     if let [finding] = findings.as_slice()

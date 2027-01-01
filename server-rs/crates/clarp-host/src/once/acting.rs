@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use clarp_backend::Question;
 
-use super::{Scratch, Unanswered, a_place, own_home, routing_result, run};
+use super::{Scratch, Unanswered, a_place, execute, own_home, routing_result};
 
 /// Where such a question is worked on, and as whom.
 #[derive(Debug, Default)]
@@ -66,8 +66,63 @@ pub(crate) async fn act_on(
         None
     };
     let asked = (tool, question.prompt.as_str());
-    let printed = run(&app.config.shim, &launch, &workspace.cwd, within, asked).await;
+    let printed = execute(
+        &app.config.shim,
+        &launch,
+        &workspace.cwd,
+        within,
+        None,
+        asked,
+        true,
+    )
+    .await;
     let printed = routing_result(tool, within, printed)?;
+    if tool == "claude"
+        && !started_work(&printed)
+        && let Some(reason) = clarp_backend::agy_acp::question_failure(&printed)
+    {
+        return Err(Unanswered::Failed(clarp_kernel::failures::cli_failure(
+            tool,
+            &reason,
+            &question.prompt,
+            Some(0),
+        )));
+    }
     let answer = backend.acted(&printed).map_err(Unanswered::NoAnswer)?;
     Ok(Acted { answer, printed })
+}
+
+// A late failure must never replay a tool call. Claude Code emits status reports
+// and a synthetic assistant error even when the requested model never ran.
+pub(super) fn started_work(printed: &str) -> bool {
+    printed
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .any(|line| {
+            let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+                return true;
+            };
+            match event["type"].as_str() {
+                Some("system" | "rate_limit_event") => false,
+                Some("assistant") => event["message"]["model"] != "<synthetic>",
+                Some("result") => event["is_error"] != true,
+                _ => true,
+            }
+        })
+}
+
+#[test]
+fn a_model_error_after_tool_use_cannot_replay_that_work() {
+    let error = r#"{"type":"result","is_error":true,"result":"unknown model"}"#;
+    let init = r#"{"type":"system","subtype":"init"}"#;
+    let work = r#"{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}"#;
+    let status = r#"{"type":"system","subtype":"status"}"#;
+    let limit = r#"{"type":"rate_limit_event"}"#;
+    let synthetic =
+        r#"{"type":"assistant","error":"model_not_found","message":{"model":"<synthetic>"}}"#;
+    let refused = format!("{init}\n{status}\n{limit}\n{synthetic}\n{error}");
+    assert!(!started_work(&refused));
+    for event in [work, r#"{"type":"user"}"#, "unparseable"] {
+        assert!(started_work(&format!("{init}\n{event}\n{refused}")));
+    }
 }
