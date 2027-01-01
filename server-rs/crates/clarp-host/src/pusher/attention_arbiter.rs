@@ -494,12 +494,12 @@ pub(super) fn evaluate(
             Job::Attention,
             preferred,
             pinned,
-            async |tool: &str| {
+            |tool| async move {
                 crate::logins::sign_in::ready_with(
                     &works.sign_ins,
                     works.clock.as_ref(),
                     &works.limits,
-                    tool,
+                    &tool,
                 )
                 .await
             },

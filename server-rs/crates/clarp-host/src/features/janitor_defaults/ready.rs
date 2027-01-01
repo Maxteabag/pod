@@ -36,12 +36,15 @@ impl Job {
 
 /// A model belongs to its tool. Choosing a different tool loses the first
 /// tool's defaults. Never move an explicit choice to another account.
-pub(crate) async fn choose(
+pub(crate) async fn choose<F>(
     job: Job,
     preferred: JanitorDefaults,
     pinned: bool,
-    ready: impl AsyncFn(&str) -> Result<(), &'static str>,
-) -> Result<JanitorDefaults, String> {
+    ready: impl Fn(String) -> F + Send,
+) -> Result<JanitorDefaults, String>
+where
+    F: std::future::Future<Output = Result<(), &'static str>> + Send,
+{
     let mut missing = Vec::new();
     let first = preferred.backend.as_str();
     let alternatives = super::LOOKED_FOR
@@ -53,7 +56,7 @@ pub(crate) async fn choose(
             missing.push(format!("{tool} cannot do this job"));
             continue;
         }
-        match ready(tool).await {
+        match ready(tool.to_owned()).await {
             Ok(()) if tool == first => return Ok(preferred.clone()),
             Ok(()) => {
                 return Ok(JanitorDefaults {
@@ -101,8 +104,8 @@ pub(crate) async fn for_job(
     {
         return Ok(preferred);
     }
-    choose(job, preferred, pinned, async |tool: &str| {
-        crate::logins::sign_in::ready(app, tool).await
+    choose(job, preferred, pinned, |tool| async move {
+        crate::logins::sign_in::ready(app, &tool).await
     })
     .await
 }
@@ -120,7 +123,7 @@ mod tests {
                 ..Default::default()
             },
             true,
-            async |tool: &str| {
+            |tool| async move {
                 if tool == "deepseek" {
                     Ok(())
                 } else {
@@ -132,7 +135,7 @@ mod tests {
         .unwrap();
         assert_eq!(choice.backend, "deepseek");
         assert!(
-            choose(Job::Proactive, choice, true, async |_: &str| Ok(()))
+            choose(Job::Proactive, choice, true, |_| std::future::ready(Ok(())))
                 .await
                 .is_err()
         );
@@ -145,10 +148,12 @@ mod tests {
             model: "provider-specific".into(),
             effort: "high".into(),
         };
-        let available = async |tool: &str| match tool {
-            "claude" => Err("needs sign-in"),
-            "opencode" | "grok" => Ok(()),
-            _ => Err("is not installed"),
+        let available = |tool: String| {
+            std::future::ready(match tool.as_str() {
+                "claude" => Err("needs sign-in"),
+                "opencode" | "grok" => Ok(()),
+                _ => Err("is not installed"),
+            })
         };
         let found = choose(Job::Reader, first.clone(), false, available)
             .await
