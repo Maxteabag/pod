@@ -42,7 +42,7 @@ use crate::edge::{ApiError, App};
 use crate::library::{self, libraries};
 
 pub(crate) use routes::{artifact_links, received_page, routes, share_artifact};
-pub(crate) use theirs::{as_an_agent_reads, for_agents};
+pub(crate) use theirs::{UNNAMED, as_an_agent_reads, files_for_agents, for_agents, found};
 
 /// The folder of all of it in the Host's own.
 const FOLDER: &str = "share-links";

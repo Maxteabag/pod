@@ -86,6 +86,11 @@ fn project(a: &Artifact) -> Value {
 pub(super) fn display(value: &Value) -> String {
     let mut out = String::new();
     for row in value["artifacts"].as_array().into_iter().flatten() {
+        if let Some(framed) = row["framed"].as_str() {
+            let id = row["artifact_id"].as_str().unwrap_or_default();
+            let _ = writeln!(out, "{id}  came by a link\n{framed}");
+            continue;
+        }
         let duration = row["duration_sec"]
             .as_f64()
             .map_or_else(|| "unknown duration".into(), |s| format!("{s}s"));

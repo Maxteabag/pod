@@ -143,6 +143,12 @@ impl Place {
         })
     }
 
+    /// How much more fits on this disk.
+    pub(super) fn free(&self) -> io::Result<u64> {
+        let disk = rustix::fs::statvfs(&self.dir)?;
+        Ok(disk.f_bavail.saturating_mul(disk.f_frsize))
+    }
+
     fn at(&self, part: &str, id: &str, extension: &str) -> io::Result<PathBuf> {
         if !plain(id) {
             return Err(io::ErrorKind::InvalidInput.into());

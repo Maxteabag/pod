@@ -18,7 +18,7 @@ use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::error::Unspecified;
 use sha2::{Digest as _, Sha256};
 
-use crate::content::{File, MANIFEST_MOST, Manifest, VERSION};
+use crate::content::{File, MANIFEST_MOST, Manifest, SEALED_MOST, VERSION, few_enough};
 use crate::link::{Secrets, salt};
 
 const MAGIC: &[u8; 8] = b"podshare";
@@ -81,7 +81,7 @@ fn nonce(number: u64, last: bool) -> Nonce {
 fn manifest_bytes(manifest: &Manifest) -> Option<(Vec<u8>, u64)> {
     let said = serde_json::to_vec(manifest).ok()?;
     let len = said.len() as u64;
-    if len > MANIFEST_MOST {
+    if len > MANIFEST_MOST || !few_enough(&said) {
         return None;
     }
     let plain = manifest.files_len()?.checked_add(len)?.checked_add(8)?;
@@ -96,9 +96,10 @@ fn sealed(plain: u64) -> Option<u64> {
         .checked_add(HEADER as u64)
 }
 
-/// How long this artifact is sealed, known before a byte of it is read.
+/// How long this artifact is sealed, known before a byte of it is read. `None`: it is too long,
+/// has too many files, or names one twice.
 pub fn sealed_len(manifest: &Manifest) -> Option<u64> {
-    sealed(manifest_bytes(manifest)?.1)
+    sealed(manifest_bytes(manifest)?.1).filter(|len| *len <= SEALED_MOST)
 }
 
 struct Sealer<W> {
@@ -144,10 +145,21 @@ impl<W: Write> Sealer<W> {
 pub fn seal<R: Read>(
     secrets: &Secrets,
     manifest: &Manifest,
+    file: impl FnMut(usize) -> io::Result<R>,
+    out: impl Write,
+) -> Result<(), Unsealed> {
+    let (said, _) = manifest_bytes(manifest).ok_or(Unsealed::Manifest)?;
+    seal_said(secrets, &said, &manifest.files, file, out)
+}
+
+/// Seals what is said and the files that it tells of.
+pub(crate) fn seal_said<R: Read>(
+    secrets: &Secrets,
+    said: &[u8],
+    files: &[File],
     mut file: impl FnMut(usize) -> io::Result<R>,
     mut out: impl Write,
 ) -> Result<(), Unsealed> {
-    let (said, _) = manifest_bytes(manifest).ok_or(Unsealed::Manifest)?;
     let mut header = [0; HEADER];
     header[..8].copy_from_slice(MAGIC);
     header[8..12].copy_from_slice(&VERSION.to_be_bytes());
@@ -161,9 +173,9 @@ pub fn seal<R: Read>(
         segment: Vec::with_capacity(SEGMENT + TAG),
     };
     sealer.take(&(said.len() as u64).to_be_bytes())?;
-    sealer.take(&said)?;
+    sealer.take(said)?;
     let mut piece = vec![0; 256 * 1024];
-    for (at, told) in manifest.files.iter().enumerate() {
+    for (at, told) in files.iter().enumerate() {
         let mut from = file(at)?;
         let (mut digest, mut len) = (Sha256::new(), 0u64);
         loop {
@@ -299,6 +311,9 @@ impl<R: Read> Opened<R> {
         }
         let mut said = Vec::new();
         opener.give(long, |bytes| said.write_all(bytes))?;
+        if !few_enough(&said) {
+            return Err(Unopened::Damaged);
+        }
         let manifest: Manifest = serde_json::from_slice(&said).map_err(|_| Unopened::Damaged)?;
         // What is told of the files is all that follows, and nothing else does.
         let whole = manifest

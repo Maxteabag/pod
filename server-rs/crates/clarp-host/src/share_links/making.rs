@@ -249,8 +249,12 @@ pub(super) async fn outgoing(
         sent_at: app.clock.now_ms(),
         files,
     };
-    let bytes = clarp_share::sealed_len(&manifest)
-        .ok_or_else(|| conflict("too_long", "The text of this is too long to be sent."))?;
+    let bytes = clarp_share::sealed_len(&manifest).ok_or_else(|| {
+        conflict(
+            "too_long",
+            "This is too long, or has too many files, to be sent.",
+        )
+    })?;
     Ok(Outgoing {
         snapshot: Snapshot {
             manifest,

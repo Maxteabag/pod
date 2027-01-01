@@ -41,6 +41,8 @@ pub(super) struct Shelf {
     /// Nobody gets an answer.
     pub away: bool,
     pub full: bool,
+    /// It answers everything with this.
+    pub refuses: Option<(u16, &'static str)>,
     /// So many parts are taken before the line breaks.
     pub parts_left: Option<usize>,
     /// The next piece of a download breaks off after so many bytes.
@@ -123,6 +125,11 @@ impl Server {
         content[middle] ^= 1;
     }
 
+    /// Has it say that something else is kept there than is.
+    pub(super) fn says_it_has(&self, id: &str, bytes: usize) {
+        self.shelf().links.get_mut(id).unwrap().bytes = bytes;
+    }
+
     pub(super) fn taken(&self, id: &str) -> usize {
         self.shelf().links[id].takers.len()
     }
@@ -184,6 +191,9 @@ async fn answer(
     if shelf.away {
         // What stands between a Host and the server says it in words of its own.
         return (StatusCode::BAD_GATEWAY, "<html>bad gateway</html>").into_response();
+    }
+    if let Some(no) = shelf.refuses {
+        return said(Err(no));
     }
     let path = uri.path().to_owned();
     let words: Vec<&str> = path.trim_start_matches("/v1/shares/").split('/').collect();

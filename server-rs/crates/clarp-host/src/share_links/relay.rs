@@ -16,10 +16,36 @@ use ureq::{Body, SendBody};
 /// An answer that is no file. None is near this.
 const ANSWER_MOST: u64 = 4 * 1024 * 1024;
 
+/// What the server says of a link in words of its own. Any other refusal is of the one call, as
+/// when too many came at once or something between here and there wants a login: it is asked again.
+const ITS_OWN: [&str; 16] = [
+    "ended",
+    "expired",
+    "invalid_share",
+    "link_exists",
+    "no_such_link",
+    "no_such_part",
+    "not_ready",
+    "parts_missing",
+    "received",
+    "share_links_off",
+    "share_storage_full",
+    "share_too_large",
+    "taken",
+    "too_many_links",
+    "upload_restarted",
+    "wrong_part_length",
+];
+
+/// Whether nobody can open the link any more, by this word of the server's.
+pub(super) fn over(code: &str) -> bool {
+    matches!(code, "ended" | "expired" | "no_such_link")
+}
+
 /// Why the server did not do it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum No {
-    /// It may do it later: it cannot be reached, or has trouble of its own.
+    /// It may do it later: it cannot be reached, has trouble of its own, or did not say why not.
     Later(String),
     /// It said no, by this code.
     Refused(String),
@@ -95,10 +121,9 @@ fn read(answered: Result<Response<Body>, ureq::Error>) -> Result<Value, No> {
         .as_str()
         .or_else(|| said["error"].as_str())
         .unwrap_or_default();
-    // A refusal without a word of the server's own is something in between.
-    let its_own = matches!(code, "share_storage_full" | "share_links_off");
-    if code.is_empty() || (status >= 500 && !its_own) {
-        return Err(No::Later(format!("HTTP {status}")));
+    let busy = status >= 500 && !matches!(code, "share_storage_full" | "share_links_off");
+    if busy || !ITS_OWN.contains(&code) {
+        return Err(No::Later(format!("HTTP {status} {code}")));
     }
     Err(No::Refused(code.to_owned()))
 }

@@ -65,7 +65,8 @@ fn matching_artifacts<'a>(
     found
 }
 
-/// What a model or an agent's command looks through: never what others in an organization wrote.
+/// What a model or an agent's command looks through: never what others in an organization wrote,
+/// and what came by a link only as its sender's words.
 pub(crate) fn search_readable(
     app: &App,
     reader: &crate::bound_privacy::Reader,
@@ -85,7 +86,7 @@ pub(crate) fn search_readable(
     matching_artifacts(&fleet, &listing, reader, Side::Agent, matches)
         .into_iter()
         .take(limit)
-        .map(|(_, _, artifact)| project(&artifact))
+        .map(|(_, _, artifact)| crate::share_links::found(&artifact, project(&artifact)))
         .collect()
 }
 

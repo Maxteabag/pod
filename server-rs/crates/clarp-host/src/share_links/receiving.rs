@@ -11,12 +11,13 @@ use clarp_kernel::media::{self, Asset, MAX_BYTES};
 use clarp_org::Said;
 use clarp_org::said::Named;
 use clarp_ports::blobs::Blobs;
-use clarp_share::{Link, Manifest, Opened, Token, Unopened};
+use clarp_share::{Link, Manifest, Opened, SEALED_MOST, Token, Unopened};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::kept::{DISK_FULL, Place, Received, ReceivedState, disk, gone};
-use super::relay::{No, Relay, Taken};
+use super::making::name;
+use super::relay::{No, Relay, Taken, over};
 use crate::library::libraries::RECEIVED;
 use crate::library::sides;
 
@@ -24,6 +25,13 @@ use crate::library::sides;
 pub(super) const DAMAGED: &str = "damaged";
 /// A newer Pod made it.
 pub(super) const NEWER: &str = "newer";
+/// It is longer than a link can hold.
+pub(super) const TOO_LARGE: &str = "too_large";
+/// This much is left free for everything else on this computer.
+const SPARE: u64 = 256 * 1024 * 1024;
+/// No longer than this is what a sender calls it, and what they say of it in short.
+const TITLE_MOST: usize = 300;
+const SUMMARY_MOST: usize = 4_000;
 /// What stands in the place of a file that did not come along. It leads nowhere.
 pub(super) const NOT_HERE: &str = "theirs-not-here";
 
@@ -75,6 +83,17 @@ impl From<io::Error> for Unfit {
     }
 }
 
+/// Whether there is room for what is still to come, and for all of it again in the library.
+pub(super) fn fits(bytes: u64, here: u64, free: u64) -> bool {
+    let needed = bytes.saturating_sub(here).saturating_add(bytes);
+    needed.saturating_add(SPARE) <= free
+}
+
+/// What a sender wrote, no longer than a screen has use for.
+fn short(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
+}
+
 /// The id a file gets here: the same each time this receipt is filed.
 fn asset_id(row: &Received, at: usize) -> String {
     let digest = Sha256::digest(format!("{}/{at}", row.receipt_id));
@@ -102,8 +121,10 @@ impl Receiver<'_> {
     fn no(&self, row: &mut Received, no: &No) -> io::Result<Next> {
         match no {
             No::Later(_) => self.later(row, "unreachable"),
-            No::Refused(code) if code == "not_ready" || code == DISK_FULL => self.later(row, code),
-            No::Refused(code) => self.failed(row, code),
+            No::Refused(code) if over(code) || code == "taken" || code == "received" => {
+                self.failed(row, code)
+            }
+            No::Refused(code) => self.later(row, code),
         }
     }
 
@@ -137,8 +158,20 @@ impl Receiver<'_> {
             Ok(_) => return self.failed(row, DAMAGED),
             Err(no) => return self.no(row, &no),
         };
-        row.state = ReceivedState::Downloading;
         row.bytes = taken.bytes;
+        if taken.bytes > SEALED_MOST {
+            return self.failed(row, TOO_LARGE);
+        }
+        let here = self.place.part(&row.receipt_id)?.metadata();
+        let here = here.map_or(0, |part| part.len());
+        if self
+            .place
+            .free()
+            .is_ok_and(|free| !fits(taken.bytes, here, free))
+        {
+            return self.later(row, DISK_FULL);
+        }
+        row.state = ReceivedState::Downloading;
         row.why.clear();
         self.place.keep_going(row)?;
         tell(row);
@@ -194,7 +227,12 @@ impl Receiver<'_> {
             Ok(Opened::new(&link.secrets(), file, row.bytes)?)
         };
         let mut all = open()?;
-        let manifest = all.manifest().clone();
+        let mut manifest = all.manifest().clone();
+        let title = manifest.title.replace(char::is_control, " ");
+        manifest.title = short(&title, TITLE_MOST);
+        manifest.summary = short(&manifest.summary, SUMMARY_MOST);
+        manifest.version_label = name(&manifest.version_label);
+        manifest.from_name = name(&manifest.from_name);
         if !kinds().any(|kind| kind == manifest.kind) || !for_others(&manifest.kind) {
             return Err(Unfit::Newer);
         }
@@ -255,8 +293,10 @@ impl Receiver<'_> {
 
     /// Tells the server that it is safely kept, so that one person's is deleted there at once.
     fn say_received(&self, row: &mut Received, taker: &Token) -> io::Result<Next> {
-        if let Err(No::Later(_)) = self.relay.received(&row.id, taker) {
-            return Ok(Next::Later);
+        match self.relay.received(&row.id, taker) {
+            Ok(()) => {}
+            Err(No::Refused(code)) if over(&code) => {}
+            Err(_) => return Ok(Next::Later),
         }
         row.state = ReceivedState::Done;
         // Nothing is asked with them again.

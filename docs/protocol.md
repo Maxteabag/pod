@@ -4501,8 +4501,9 @@ All of these are for the administrator and devices of full scope. A refusal is `
   `failed`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`, `from_name`
   and `sent_at`.
 - **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
-  that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `expired`, `ended`. While it still tries:
-  `unreachable`, `not_ready`, `disk_full`.
+  that failed**: `damaged`, `newer`, `too_large`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
+  While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. Nothing is downloaded where
+  there is no room for it, and `bytes` says how much it is.
 - **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
   without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
   be shared as a file), `file_gone`, `file_of_another`,
@@ -4517,12 +4518,15 @@ moved out and back. Nothing else can be put in it, and it cannot be made, change
 has them, and nothing can be sent there. A row has `from_outside: {name, sent_at, received_at, page?}`; the
 name is what the sender wrote, and nothing vouches for it. `page` is there for an HTML page. Every other route
 answers a note in its place; **`GET /artifacts/{id}/received-page`** answers `{artifact_id, page, content}`
-for an app that opens it as somebody else's: shut off from the network, from the app and from the Host. Forms
-take no answers, and a file that did not come along leads nowhere.
+for an app that opens it as somebody else's website: in a web view and an origin of its own, without a login
+or a cookie of the app's, and without a way to the app, the Host, another artifact or a private address. It
+may use the internet as any website does. Forms take no answers here, and a file that did not come along
+leads nowhere.
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
-of the sender's in `framed`. It makes and ends links only in a turn in which its user wrote to it. In any
-other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that
+of the sender's in `framed`. So is what its commands find, and a file that came and can be read as text. The
+history of what was played gives it no titles of them. It makes and ends links only in a turn in which its
+user wrote to it. In any other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that
 says what, for whom and for how long. The user's own yes, and nobody's on their behalf, has the Host make that
 one link once, for the time it names from the yes on. Where the artifact was changed after the card was made,
 no link is made. The agent is told either, and a janitor finds the link with `links ID`.

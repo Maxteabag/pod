@@ -3,15 +3,17 @@
 //! The owner's apps are shown an artifact that came by a link like any other. An agent reads for
 //! its owner, and whoever wrote this is not its owner: nothing in it, from its title to its last
 //! word, may pass for something the agent is told to do. So every answer of the library goes
-//! through here on its way to an agent.
+//! through here on its way to an agent, and every file that came, and whatever a search finds for
+//! a model or an agent's command.
 
-use axum::body::to_bytes;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use axum::{Extension, Json};
 use clarp_kernel::artifacts::{Artifact, FROM_OUTSIDE};
+use clarp_kernel::media::{MAX_BYTES, unquoted};
 use clarp_org::frame_tool_output;
 use serde_json::{Map, Value, json};
 
@@ -29,9 +31,31 @@ const OURS: [&str; 7] = [
     "updated_at",
 ];
 
+/// What is called by this where an agent is told that something was done with it, and not what.
+pub(crate) const UNNAMED: &str = "Something that came by a link";
+
+fn in_frame(said: &str) -> String {
+    frame_tool_output("received", 0, "a shared link", said)
+}
+
 fn framed(said: &Value) -> Value {
     let said = serde_json::to_string_pretty(said).unwrap_or_default();
-    json!(frame_tool_output("received", 0, "a shared link", &said))
+    json!(in_frame(&said))
+}
+
+/// What a search says of this artifact, for a model or an agent's command.
+pub(crate) fn found(artifact: &Artifact, said: Value) -> Value {
+    if artifact.from_outside.is_none() {
+        return said;
+    }
+    let mut ours = Map::new();
+    for name in ["artifact_id", "id", "kind", "type", "created_at"] {
+        if let Some(value) = said.get(name) {
+            ours.insert(name.to_owned(), value.clone());
+        }
+    }
+    ours.insert("framed".to_owned(), framed(&said));
+    Value::Object(ours)
 }
 
 /// The row with everything its sender wrote inside the frame.
@@ -75,6 +99,47 @@ fn named<'a>(app: &App, path: &'a str) -> Option<(Artifact, &'a str)> {
     Some((artifact, what))
 }
 
+/// A file that came by a link, as an agent is given it. What can be read as text comes in the
+/// frame, whatever its sender calls it.
+pub(crate) async fn files_for_agents(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let path = unquoted(request.uri().path());
+    let theirs = || {
+        let id = path.strip_prefix("/media/")?.trim_matches('/');
+        let view = app.fleet.directory().received()?.agent.view();
+        view.books.media.get(id).map(|_| ())
+    };
+    if request.method() != Method::GET
+        || is_owner_reader(&principal, request.headers())
+        || theirs().is_none()
+    {
+        return next.run(request).await;
+    }
+    // A piece of it would say nothing of the rest, nor a tag of how it is given here.
+    for part in [header::RANGE, header::IF_RANGE, header::IF_NONE_MATCH] {
+        request.headers_mut().remove(part);
+    }
+    let response = next.run(request).await;
+    if !response.status().is_success() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = to_bytes(body, MAX_BYTES).await else {
+        return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return (parts, Body::from(bytes)).into_response();
+    };
+    for stale in [header::CONTENT_LENGTH, header::CONTENT_TYPE, header::ETAG] {
+        parts.headers.remove(stale);
+    }
+    (parts, in_frame(text)).into_response()
+}
+
 /// What a tool of an agent's prints, where it was asked with these words.
 pub(crate) fn as_an_agent_reads(app: &App, words: &[String], said: Value) -> Value {
     let about = words.iter().find_map(|id| {
@@ -93,16 +158,15 @@ pub(crate) async fn for_agents(
     mut request: Request,
     next: Next,
 ) -> Response {
-    if request.method() != Method::GET
-        || is_owner_reader(&principal, request.headers())
-        || app.fleet.directory().received().is_none()
+    if is_owner_reader(&principal, request.headers()) || app.fleet.directory().received().is_none()
     {
         return next.run(request).await;
     }
     // A tag is one of the answer as the owner's apps get it.
     request.headers_mut().remove(header::IF_NONE_MATCH);
-    let path = request.uri().path().to_owned();
+    let path = unquoted(request.uri().path());
     let named = named(&app, &path);
+    let reads = request.method() == Method::GET;
     let response = next.run(request).await;
     let kind = response.headers().get(header::CONTENT_TYPE);
     let json = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"application/json"));
@@ -121,7 +185,7 @@ pub(crate) async fn for_agents(
         }
         Some((artifact, _)) => {
             let page = artifact.from_outside.and_then(|from| from.page);
-            if let Some(page) = page {
+            if let Some(page) = page.filter(|_| reads) {
                 let text = library::page_of(&app, &page).await;
                 said["artifact"]["content"] = json!(text);
                 if let Some(row) = said["artifact"].as_object_mut() {

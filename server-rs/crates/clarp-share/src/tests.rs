@@ -183,6 +183,35 @@ fn a_file_named_twice_is_not_sealed() {
     assert_eq!(sealed_len(&told), None);
 }
 
+/// What is short when it is sealed can be long in memory, and is not read at all then.
+#[test]
+fn a_manifest_of_too_many_values_or_files_is_neither_sealed_nor_opened() {
+    let mut many = artifact(&[]);
+    many.payload
+        .insert("rows".into(), vec![json!(0); 600_000].into());
+    let mut files = artifact(&vec![Vec::new(); 2_001]);
+    files.summary = "Many".into();
+    for told in [many, files] {
+        let link = Link::new().unwrap();
+        let none = |_| Ok(io::empty());
+        let end = seal(&link.secrets(), &told, none, io::sink());
+        assert!(matches!(end, Err(Unsealed::Manifest)), "{end:?}");
+        assert_eq!(sealed_len(&told), None);
+        // Sealed by somebody who does not ask.
+        let (said, mut out) = (serde_json::to_vec(&told).unwrap(), Vec::new());
+        crate::seal::seal_said(&link.secrets(), &said, &told.files, none, &mut out).unwrap();
+        assert!(damaged(&link, &out));
+    }
+    // Signs in a text are no values, also behind a quote in it.
+    let mut text = artifact(&[]);
+    let content = format!("\\\"{}", "[,:{".repeat(200_000));
+    text.payload.insert("content".into(), content.into());
+    assert!(sealed_len(&text).is_some());
+    text.payload
+        .insert("content".into(), "x".repeat(33 * 1024 * 1024).into());
+    assert_eq!(sealed_len(&text), None);
+}
+
 #[test]
 fn a_newer_form_says_so() {
     let link = Link::new().unwrap();

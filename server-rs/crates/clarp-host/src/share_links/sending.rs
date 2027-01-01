@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::bare::Blob;
 use super::kept::{Place, Sent, SentState, disk, gone};
-use super::relay::{No, Relay};
+use super::relay::{No, Relay, over};
 
 /// What is kept of an artifact until it is sealed: what it says, and under which names its files
 /// lie here. The bytes under such a name never change.
@@ -133,8 +133,9 @@ impl Sender<'_> {
         match self.relay.end(&row.id, owner) {
             Ok(()) => {}
             // It was never made there, or is over already.
-            Err(No::Refused(_)) => {}
-            Err(No::Later(_)) => return Ok(Left::Later),
+            Err(No::Refused(code)) if over(&code) => {}
+            // Until the server has said so, it can still be opened.
+            Err(_) => return Ok(Left::Later),
         }
         if row.state != SentState::Failed {
             row.state = SentState::Ended;

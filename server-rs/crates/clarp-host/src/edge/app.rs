@@ -293,7 +293,10 @@ pub(super) fn served(app: &App) -> Router<App> {
                 ))
                 .layer(middleware::from_fn_with_state(app.clone(), library::texts)),
         )
-        .merge(media::routes())
+        .merge(media::routes().layer(middleware::from_fn_with_state(
+            app.clone(),
+            crate::share_links::files_for_agents,
+        )))
         .merge(crate::share_links::routes())
         .merge(plans::routes())
         .merge(crate::native_goal_routes::routes())
