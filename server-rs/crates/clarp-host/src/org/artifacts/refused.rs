@@ -55,17 +55,22 @@ fn plain(text: &str) -> String {
 }
 
 /// In whose chat its owner is told something about this agent: its own, or that of whoever made
-/// it, where they see that one. Otherwise an agent of the organization's, or any, and of these the
-/// one that was last at work.
+/// it, where they see that one. Otherwise an agent of the organization's, or one of none, and of
+/// these the one that was last at work. An agent that works for another organization hears nothing
+/// of this one, except of what it did here itself.
 fn holder(app: &App, org_id: &str, agent_id: &str) -> Option<Arc<Member>> {
     let directory = app.fleet.directory();
     let seen = |member: &Arc<Member>| member.record.archived_at_ms.is_none();
+    let may_hear = |member: &Arc<Member>| {
+        let works_for = member.record.org_id.as_deref();
+        member.record.agent_id == agent_id || !app.org.works_elsewhere(works_for, org_id)
+    };
     let mut next = Some(agent_id.to_owned());
     for _ in 0..directory.members.len() {
         let Some(member) = next.and_then(|id| directory.member_by_id(&id)) else {
             break;
         };
-        if seen(member) {
+        if seen(member) && may_hear(member) {
             return Some(member.clone());
         }
         next = member.record.parent_agent_id.clone();
@@ -80,7 +85,8 @@ fn holder(app: &App, org_id: &str, agent_id: &str) -> Option<Arc<Member>> {
             last.map_or(record.created_at_ms, |last| last.ended_at_ms),
         )
     };
-    directory.members.iter().max_by_key(rank).cloned()
+    let all = directory.members.iter().filter(|member| may_hear(member));
+    all.max_by_key(rank).cloned()
 }
 
 fn not_put(why: &str) -> OrgRefusal {
@@ -91,7 +97,7 @@ fn not_put(why: &str) -> OrgRefusal {
 /// Puts a card into the chat where the owner sees what becomes of this agent's.
 async fn put(app: &App, org_id: &str, agent_id: &str, card: Card) -> Result<(), OrgRefusal> {
     let holder = holder(app, org_id, agent_id);
-    let holder = holder.ok_or_else(|| not_put("there is no agent."))?;
+    let holder = holder.ok_or_else(|| not_put("there is no agent that may hear of it."))?;
     card.put(&holder).await.map_err(|why| not_put(&why))
 }
 
