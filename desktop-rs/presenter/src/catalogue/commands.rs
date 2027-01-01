@@ -778,4 +778,58 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Records your voice and sends it to the open agent."),
         &["voice", "microphone", "mic", "dictate", "speak", "record", "push to talk"],
     ),
+    e(
+        "call-person",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
+        en::tr!("Call this person"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Call this person” saying what it does
+        en::tr!("Calls the person whose chat is open, with sound."),
+        &["phone", "ring", "voice call", "audio call", "dial"],
+    ),
+    e(
+        "video-call-person",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with picture and sound.
+        en::tr!("Video call this person"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Video call this person” saying what it does
+        en::tr!("Calls the person whose chat is open, with picture and sound."),
+        &["camera", "ring", "face", "video chat", "dial"],
+    ),
+    e(
+        "answer-call",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
+        en::tr!("Answer call"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Answer call” saying what it does
+        en::tr!("Takes the call of whoever is calling you."),
+        &["pick up", "accept", "phone"],
+    ),
+    e(
+        "end-call",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
+        en::tr!("End or decline call"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “End or decline call” saying what it does
+        en::tr!("Declines the call that rings, or hangs up the one you are in."),
+        &["hang up", "reject", "leave", "phone"],
+    ),
+    e(
+        "mute-call",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
+        en::tr!("Mute microphone in call"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+        en::tr!("Turns your microphone off in a call with a person, or on again."),
+        &["unmute", "mic", "silence", "phone"],
+    ),
+    e(
+        "call-camera",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your camera on in a call with a person, or off again.
+        en::tr!("Camera in call"),
+        "audio",
+        // i18n: Ctrl+K command palette, the line under the command “Camera in call” saying what it does
+        en::tr!("Turns your camera on in a call with a person, or off again."),
+        &["video", "picture", "webcam", "show me"],
+    ),
 ];

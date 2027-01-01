@@ -2,6 +2,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{self, OrgAuthSession, OrgHealth, OrgJoinLink, OrgOidcConfig};
+use clarp_core::people::CALL_TEXT;
 use clarp_net::org::OrgHttpClient;
 use slint::{ComponentHandle, SharedString};
 
@@ -173,9 +174,17 @@ fn device_name(typed: &str) -> &str {
     if typed.trim().is_empty() { "Pod Desktop" } else { typed.trim() }
 }
 
+enum Joining {
+    Done(OrgHealth, OrgAuthSession),
+    /// Calls there become text. Whoever joins agrees to it, so they read
+    /// first what that means. The code was not sent yet.
+    Agree,
+}
+
 /// Redeems an invitation. It counts once, so the address first says which
-/// organization it is: a link that names another one is not for it.
-async fn join(client: &OrgHttpClient, invite: &OrgJoinLink, device: &str) -> Result<(OrgHealth, OrgAuthSession), String> {
+/// organization it is: a link that names another one is not for it. `agreed`:
+/// the number of the text about calls that stands above the button.
+async fn join(client: &OrgHttpClient, invite: &OrgJoinLink, device: &str, agreed: Option<i64>) -> Result<Joining, String> {
     let mut found = client.healthz().await.unwrap_or_default();
     if let Some(named) = invite.org_id.as_deref().filter(|named| !named.is_empty()) {
         if found.org_id.is_empty() {
@@ -185,8 +194,12 @@ async fn join(client: &OrgHttpClient, invite: &OrgJoinLink, device: &str) -> Res
             return Err(clarp_core::tr!("This invitation isn’t for {}. Ask your organization for a new link.", found.org_name));
         }
     }
-    match client.join_invite(&invite.code, device_name(device), None).await {
-        Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => Ok((found, session)),
+    // A text that this app does not have is asked about by nobody.
+    if agreed.is_none() && found.call_text == Some(CALL_TEXT) {
+        return Ok(Joining::Agree);
+    }
+    match client.join_invite(&invite.code, device_name(device), None, agreed).await {
+        Ok(session) if !session.access_token.is_empty() && !session.user.id.is_empty() => Ok(Joining::Done(found, session)),
         // i18n: Invite redemption, no confirmed membership and no automatic repeat
         _ => Err(clarp_core::tr!("We couldn’t confirm your invitation. Check your connection or ask your organization for a new link.")),
     }
@@ -315,22 +328,31 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let runtime = app.engine.borrow().runtime();
         // It carries no access: what is held here is for other organizations.
         let client = OrgHttpClient::new(target.clone(), "");
+        let agreed = b.get_join_agreement().then_some(CALL_TEXT);
+        // Nobody agrees in the person's place.
+        if agreed.is_some() && !crate::control::by_a_person() {
+            return;
+        }
         b.set_error_message(SharedString::new());
         set_busy(&window, true);
         let generation = console::epoch();
         runtime.spawn(async move {
-            let res = join(&client, &invite, &device).await;
+            let res = join(&client, &invite, &device, agreed).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
                 match res {
                     // The code is spent, so this is taken whatever is on
                     // screen by now.
-                    Ok((found, session)) => {
+                    Ok(Joining::Done(found, session)) => {
                         window.global::<OrgBridge>().set_join_input(SharedString::new());
                         // i18n: Organization, success after redeeming an invitation
                         save_auth_session(&window, &target, &found, &session, &clarp_core::tr!("You’ve joined the organization."));
                     }
-                    Err(_) if generation != console::epoch() => {}
+                    _ if generation != console::epoch() => {}
+                    Ok(Joining::Agree) => {
+                        set_busy(&window, false);
+                        window.global::<OrgBridge>().set_join_agreement(true);
+                    }
                     Err(message) => set_error(&window, message),
                 }
             });

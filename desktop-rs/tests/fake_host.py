@@ -264,6 +264,7 @@ LIVE_FIXTURES = REPO / "contract" / "live"
 # The reference reducer, kept beside this file since the Python Host it came from was removed.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from live_projection import LiveView  # noqa: E402
+from fake_host_calls import AGENT, ORACLE, Voices  # noqa: E402
 from fake_host_history import Histories  # noqa: E402
 from fake_host_sharing import Shares  # noqa: E402
 
@@ -1936,6 +1937,10 @@ def ws_read(rfile):
     return opcode, data
 
 
+# Calls with agents and with Oracle.
+voices = Voices(lambda entry: record(entry), ws_frame, ws_read)
+
+
 def serve_terminal(handler, session):
     """The agent's terminal: refused as /__control/terminal says, else each
     binary frame echoed back as `echo:<keys>`, each size recorded, and a
@@ -2111,6 +2116,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
+        if url.path in (AGENT, ORACLE):
+            return voices.serve(self, url.path)
+        if url.path == "/calls":
+            return self.reply(200, voices.asks("GET", url.path, None))
         if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
             with state_lock:
                 status = dict(host_update)
@@ -3001,6 +3010,9 @@ class Handler(BaseHTTPRequestHandler):
             org_id, room_id = url.path.split("/")[2], url.path.split("/")[4]
             return self.reply(200, {"ok": True, "org_id": org_id, "room_id": room_id,
                                     "seat": {"session": body.get("session"), "wake": body.get("wake")}})
+        if url.path == "/calls" or url.path.startswith("/calls/"):
+            record({"method": "POST", "path": url.path, "body": body})
+            return self.reply(200, voices.asks("POST", url.path, body))
         if url.path == "/agent-proactive" and proactive["on"]:
             record({"method": "POST", "path": url.path, "body": body})
             with state_lock:

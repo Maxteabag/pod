@@ -162,14 +162,14 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             // What follows its changes shows them by itself. Of everything else the newer one is offered.
             if bridge(window).get_newer() {
                 if !std::mem::replace(&mut asked, true) {
-                    headless::type_text("u");
+                    type_text("u");
                 }
                 return false;
             }
             SHOWN.with_borrow(|shown| seen(window) != shown[0]) && second(seen(window))
         }, |_, window| {
             SHOWN.with_borrow_mut(|shown| shown[1] = seen(window));
-            headless::type_text("h");
+            type_text("h");
         }),
         when(say("has two of them in its list"), |_, window| bridge(window).get_history_open() && versions(window).len() == 2, move |_, window| {
             check(versions(window)[0][5] == true && versions(window)[0][4] == true, "the newest is the one that counts, and the one that is read");
@@ -186,7 +186,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             check(bridge(window).get_read_only(), "nobody writes in it");
             let (out, name) = picture.split_once('|').unwrap_or_default();
             shot(out, name);
-            headless::type_text("r");
+            type_text("r");
         }),
         when(say("is brought back"), move |_, window| {
             line(window)[0] == "Version 1 restored" && bridge(window).get_version_number() == 0 && versions(window).len() == 3 && restored(seen(window))
@@ -195,7 +195,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             check(line(window)[1] == "Undo", &format!("it can be undone: {:?}", line(window)));
             check(versions(window)[0][3] == "Restored from version 1", &format!("the list says where it came from: {}", versions(window)[0]));
             check(makers(window)[0].starts_with("person "), &format!("and who brought it back: {:?}", makers(window)[0]));
-            headless::type_text("r");
+            type_text("r");
         }),
         when(say("is undone"), move |_, window| {
             line(window)[0] == "Version 2 restored" && versions(window).len() == 4 && undone(seen(window))

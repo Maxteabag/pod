@@ -13,7 +13,27 @@ fn no_audio() -> String {
     clarp_core::tr!("The microphone or speaker is not available.")
 }
 
+/// A check's own devices (`CLARP_TEST_CALL_AUDIO`): the microphone brings
+/// silence, and what comes out is heard by nobody.
+#[cfg(feature = "e2e")]
+fn silence() -> Audio {
+    let (tx, input) = channel::channel(10);
+    let (output, rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        while !tx.is_closed() {
+            let _ = tx.try_send(vec![0; 960]);
+            rx.try_iter().for_each(drop);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    Audio { input, output }
+}
+
 pub async fn open(controls: clarp_net::control_voice::AudioControl) -> Result<Audio, String> {
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CLARP_TEST_CALL_AUDIO").is_some() {
+        return Ok(silence());
+    }
     if std::env::var_os("CLARP_AUDIO_INPUT").is_some() {
         // i18n: Calls page, error: the microphone cannot be used
         return Err(clarp_core::tr!("The microphone is not available."));

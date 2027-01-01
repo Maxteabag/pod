@@ -193,6 +193,12 @@ export global OrgBridge {
     // Where a code leads that does not say so itself.
     in-out property <string> join-address;
     in-out property <string> join-device: "Pod Desktop";
+    // Calls there become text, and the button that joins is the yes to it.
+    in-out property <bool> join-agreement;
+    // A member from before that has not said yet whether theirs do.
+    in property <bool> asks-about-calls;
+    in property <bool> calls-answer-lost;
+    callback answer-about-calls(bool);
 
     // Tier 1: Device Code Approval & Start
     in-out property <string> device-user-code;

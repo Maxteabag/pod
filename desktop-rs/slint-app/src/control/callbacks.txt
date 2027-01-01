@@ -92,6 +92,7 @@ ArtifactBridge reader_moved void -
 ArtifactBridge send void string
 ArtifactBridge snooze_decision void string,int,int
 ArtifactPanelBridge answer_version void int
+ArtifactPanelBridge delete_transcript void -
 ArtifactPanelBridge aux_tab_changed void string
 ArtifactPanelBridge bounds_changed void float,float,float,float
 ArtifactPanelBridge close void -
@@ -356,6 +357,7 @@ OrgBridge submit_create_invite void -
 OrgBridge submit_create_runner void -
 OrgBridge submit_device_approve void -
 OrgBridge submit_join void -
+OrgBridge answer_about_calls void bool
 OrgBridge switch_org void string
 OrgBridge toggle_room_stopped void -
 OrgBridge toggle_scim_user void string,bool
@@ -559,8 +561,11 @@ LaunchHub look_further void -
 PersonBridge open_for void string
 PersonBridge close void -
 PersonBridge write void -
+PersonBridge call void bool
 PersonBridge set_mute void int
 PersonBridge set_notify void bool
+PersonBridge set_ring void bool
+PersonBridge set_transcribe void int
 PersonBridge stop_agents void -
 PersonBridge allow void string,bool
 PersonBridge decline void string
@@ -586,6 +591,7 @@ AccountBridge sign_in void string
 AccountBridge ask_leave void string
 AccountBridge leave void string
 AccountBridge join void -
+AccountBridge set_transcribe void int
 ShareBridge open void string
 ShareBridge follow void string
 ShareBridge close void -

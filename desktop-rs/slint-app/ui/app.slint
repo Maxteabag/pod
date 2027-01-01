@@ -62,10 +62,11 @@ export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
 import { Uploads, UploadsBridge, UploadRow } from "uploads.slint";
 export { UploadsBridge, UploadRow }
 import { Calls, CallPill } from "calls.slint";
+import { CallLayer } from "calls/person.slint";
 import { Oracle } from "oracle.slint";
 import { Meetings, MeetingBridge } from "meetings.slint";
-import { StageBridge, StageAgent } from "calls/stage.slint";
-export { StageBridge, StageAgent, MeetingBridge }
+import { StageBridge, StagePerson, RingingCall } from "calls/stage.slint";
+export { StageBridge, StagePerson, RingingCall, MeetingBridge }
 import { Recordings, RecordingsBridge, RecordingRow } from "recordings.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, RowAction } from "dashboards.slint";
@@ -696,7 +697,7 @@ export component AppWindow inherits Window {
                         if root.surface == "calls": Calls { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "oracle": Oracle { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "meetings": Meetings { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
-                        if root.surface == "chats" && StageBridge.mode != "": CallPill {
+                        if root.surface == "chats" && StageBridge.mode != "" && StageBridge.mode != "person": CallPill {
                             width: Math.min(Grid.u190, parent.width);
                             x: (parent.width - self.width) / 2;
                             y: Grid.u4;
@@ -835,6 +836,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 fills-window: true;
             }
+            CallLayer { x: (parent.width - self.width) / 2; y: Grid.u4; width: Math.min(Grid.u210, parent.width - Grid.u16); in-view: root.surface == "calls" && root.overlay == "" && !root.switcher-open && !PlaybackBridge.fullscreen; }
         }
         // Draw last, outside every pane, scroll viewport, clip and modal.
         if TooltipState.text != "" && ChatLook.window-shown: TooltipOverlay {

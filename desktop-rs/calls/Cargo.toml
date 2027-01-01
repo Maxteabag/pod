@@ -1,0 +1,40 @@
+[package]
+name = "clarp-calls"
+version = "0.1.0"
+edition = "2024"
+description = "Sound and pictures of calls between people: what the app asks for, the process that carries them, and a stand-in for tests"
+autotests = false
+
+[features]
+default = []
+# An engine that does what a test says, and a program that stands in for the
+# one with the media library.
+fake = []
+# The library that carries sound and pictures. On Linux it needs clang 21 or
+# newer and its own archive to build, so an app without calls leaves it out.
+media = ["dep:livekit", "dep:nokhwa", "dep:futures-util", "dep:tokio"]
+
+[[bin]]
+name = "stand-in-for-call-media"
+path = "tests/stand_in.rs"
+required-features = ["fake"]
+test = false
+
+[[bin]]
+name = "call-media"
+path = "tests/media.rs"
+required-features = ["media"]
+test = false
+
+[[test]]
+name = "process"
+required-features = ["fake"]
+
+[dependencies]
+clarp-core = { path = "../core" }
+serde_json = "1"
+livekit = { version = "=0.15.0", default-features = false, features = ["native", "rustls-tls-webpki-roots"], optional = true }
+# The computer's camera.
+nokhwa = { version = "0.10", default-features = false, features = ["input-native", "decoding"], optional = true }
+futures-util = { version = "0.3", default-features = false, optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"], optional = true }

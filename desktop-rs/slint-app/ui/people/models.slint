@@ -63,6 +63,11 @@ export global PersonBridge {
     in property <[string]> mute-choices;
     in property <int> mute-index;
     in property <bool> notify;
+    in property <bool> calls-offered;
+    in property <bool> ring;
+    in property <bool> transcripts-offered;
+    in property <[string]> transcribe-choices;
+    in property <int> transcribe-index;
     in property <[PersonAgent]> agents;
     // Stops the agents here, or lets them answer again ("" with none).
     in property <string> stop-label;
@@ -79,8 +84,11 @@ export global PersonBridge {
     callback open-for(string);
     callback close();
     callback write();
+    callback call(bool);
     callback set-mute(int);
     callback set-notify(bool);
+    callback set-ring(bool);
+    callback set-transcribe(int);
     callback stop-agents();
     callback allow(string, bool);
     callback decline(string);
@@ -154,6 +162,14 @@ export global AccountBridge {
     // The organization a press on Leave asks about ("" none), and what it says.
     in property <string> leaving;
     in property <string> leaving-note;
+    // Whether the member's calls in the organization whose profile is shown
+    // become text.
+    in property <bool> transcripts-offered;
+    in property <[string]> transcribe-choices;
+    in property <int> transcribe-index;
+    in property <string> transcribe-note;
+    in property <string> transcribe-problem;
+    callback set-transcribe(int);
     callback open();
     callback close();
     callback choose-profile(int);

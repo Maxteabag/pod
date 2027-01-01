@@ -153,6 +153,9 @@ pub(super) async fn execute(
         }
         return Ok(());
     }
+    if crate::call_view::is_talking() {
+        return Err(busy());
+    }
     if CONNECTING.replace(true) {
         return Err(connecting());
     }
@@ -243,6 +246,16 @@ pub(super) async fn execute(
         })
     });
     Ok(())
+}
+
+/// A teammate's call was taken: the agents' ends. Each says goodbye by
+/// itself.
+pub(super) fn leave() {
+    stage::invalidate();
+    for call in LIVE.take() {
+        call.controls.hold(true);
+        let _ = call.stop.send(());
+    }
 }
 
 pub(super) fn active() -> Option<&'static str> {

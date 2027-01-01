@@ -533,6 +533,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let enabled = app.engine.borrow().narrator_enabled();
             app.engine.borrow_mut().set_narrator_enabled(!enabled);
         }
+        "call-person" | "video-call-person" | "answer-call" | "end-call" | "mute-call" | "call-camera" => {
+            return crate::call_view::run(app, window, action);
+        }
         "talk" => {
             if !app.features.borrow().is_command_allowed(action) {
                 return false;
@@ -586,12 +589,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "refresh" if window.get_surface() == "uploads" => crate::uploads::open(app, window),
         "calls" | "oracle" | "meetings" => {
             if !app.features.borrow().is_command_allowed(action) { return false; }
-            window.set_surface(action.into());
-            crate::updates_view::clear_if_hidden(window);
-            crate::artifacts_library_view::clear_if_hidden(window);
-            crate::intentions_view::clear_if_hidden(window);
-            crate::dashboards_view::clear_if_hidden(window);
-            crate::org_view::clear_if_hidden(window);
+            show_voice_page(window, action);
             if action == "meetings" {
                 crate::recordings::wake();
             }
@@ -712,6 +710,16 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
 }
 
 /// A new tab (workspace) named `name` ("Workspace N" when empty), opened.
+/// The page of calls, of Oracle or of meetings.
+pub(crate) fn show_voice_page(window: &AppWindow, page: &str) {
+    window.set_surface(page.into());
+    crate::updates_view::clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
+    crate::intentions_view::clear_if_hidden(window);
+    crate::dashboards_view::clear_if_hidden(window);
+    crate::org_view::clear_if_hidden(window);
+}
+
 fn new_workspace(app: &Rc<App>, name: &str) {
     let name = if name.trim().is_empty() {
         // i18n: the name a new workspace tab gets when the user gives none (noun); {} is its number

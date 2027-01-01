@@ -8,7 +8,7 @@ use crate::control::bindings::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use clarp_core::org_client::{OrgKey, ProfileChange};
+use clarp_core::org_client::{OrgKey, ProfileChange, Standing};
 use clarp_engine::people::{Organization, PeopleChange};
 use clarp_presenter::people as presenter;
 use slint::ComponentHandle;
@@ -243,6 +243,16 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
     let sent = account.upload.map(|(sent, size)| sent as f32 / size.max(1) as f32);
     bridge.set_upload(sent.or(page.preparing.then_some(0.)).unwrap_or(-1.));
 
+    let standing = page.key.as_ref().and_then(|key| people.standing(key));
+    bridge.set_transcripts_offered(standing.is_some());
+    if let Some((known, standing)) = known.zip(standing) {
+        let choices = presenter::standing_choices(&standing);
+        sync_strings(&bridge.get_transcribe_choices(), choices.iter().map(|choice| &choice.label), |model| bridge.set_transcribe_choices(model));
+        bridge.set_transcribe_index(choices.iter().position(|choice| choice.current).map_or(-1, |at| at as i32));
+        bridge.set_transcribe_note(presenter::standing_note(&standing, &known.name).unwrap_or_default().into());
+        bridge.set_transcribe_problem(people.standing_problem(&known.key).unwrap_or_default().into());
+    }
+
     let waits = known.filter(|known| known.waits);
     bridge.set_waiting(waits.map(|known| presenter::waiting(&known.devices)).unwrap_or_default().into());
     bridge.set_fresh_offered(waits.is_some_and(|known| presenter::starts_fresh(&known.devices)));
@@ -389,6 +399,18 @@ pub(crate) fn wire(window: &AppWindow) {
     }));
     bridge.bind_leave(|id| leave(&id));
     bridge.bind_join(|| go(None, Place::Join));
+    // Nobody agrees in the member's place.
+    bridge.bind_set_transcribe(|index| by_the_member(|app, key| {
+        let Some(standing) = app.people.borrow().standing(key) else { return };
+        let choices = presenter::standing_choices(&standing);
+        let answer = match usize::try_from(index).ok().and_then(|index| choices.get(index)).map(|choice| choice.value) {
+            Some("always") => Standing::Always,
+            Some("ask") => Standing::Ask,
+            Some("off") => Standing::Off,
+            _ => return,
+        };
+        app.people.borrow_mut().answer_standing(key, answer);
+    }));
 }
 
 #[cfg(test)]

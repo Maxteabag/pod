@@ -15,19 +15,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import socket
 import struct
-from threading import Condition, Lock
+from threading import Condition, Lock, Thread
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 import zlib
 
 from fake_org_artifacts import Artifacts
+from fake_org_calls import Calls
 
 DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
-                "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs"]
+                "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
+                "calls", "call_transcripts"]
 # What came with them, and what an older server lacks.
-RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs")
+RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts")
 
 
 def png(size, color):
@@ -46,7 +48,7 @@ class Refused(Exception):
         self.status, self.body = status, {"error": code, "message": message or code, **more}
 
 
-class Org(Artifacts):
+class Org(Artifacts, Calls):
     Refused = Refused
 
     def __init__(self, name="org-alpha", log=None, members=0, capabilities=None, me="alice", today=False):
@@ -71,10 +73,12 @@ class Org(Artifacts):
         self.events, self.streams, self.ended = [], 0, 0
         self.faults, self.held, self.away, self.dismissed = [], set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False)}
+        # Who may come in with which code. Each counts once.
+        self.invites = {f"invite-{self.word}": me}
         # A computer asks, and no person: it may say which agent did it.
         self.names_agents = False
-        self.consents, self.calls = {}, {}
         self.last_seq = 0
+        self.begin_calls()
 
     # ---- the server's own state. Callers hold `changed`.
 
@@ -128,7 +132,7 @@ class Org(Artifacts):
     def make_room(self, room_id, people, name=""):
         """`name`: a room of the organization. A chat of two people has none."""
         self.rooms[room_id] = dict(
-            name=name, people=people, messages=[], reads={}, stopped=False, clients={}, notices=[], active_call=None,
+            name=name, people=people, messages=[], reads={}, stopped=False, clients={}, notices=[],
             created=self.now(), settings={user: dict(muted_until=None, notify="all", calls="ring", transcribe="default")
                                           for user in people})
         self.tell("room_notice", dict(room_id=room_id, notice="created", seq=0, ts_ms=self.clock), people)
@@ -159,8 +163,8 @@ class Org(Artifacts):
                                        preview=last["body"][:120], ts_ms=last["ts_ms"]),
             last_read_seq=read, unread=self.unread(room, user), writable=self.members[peer]["status"] == "active",
             stopped=room["stopped"], max_hops=2, settings=room["settings"][user], agents=agents,
-            active_call=room["active_call"], notices=[row for row in room["notices"] if row["user_id"] != self.uid(user)],
-            last_activity_ms=last["ts_ms"] if last else room["created"])
+            active_call=self.active_call(room_id, user), notices=[row for row in room["notices"] if row["user_id"] != self.uid(user)],
+            last_activity_ms=max(last["ts_ms"] if last else room["created"], self.last_call_at(room_id, user)))
 
     def unread(self, room, user):
         read = room["reads"].get(user, 0)
@@ -198,11 +202,28 @@ class Org(Artifacts):
 
     # ---- requests of the app
 
+    def redeem(self, body):
+        """Somebody comes in with a code. With the number of the text about calls they agree to it."""
+        user = self.invites.pop(body.get("code"), None)
+        if user is None:
+            raise Refused(401, "invalid_invite", "this invitation is not valid")
+        if body.get("transcription_text_version") == self.text_version:
+            self.standing[user] = dict(answer="always", text=self.text_version, at=self.now())
+        device = self.devices["dev_desktop"]
+        device["kind"] = body.get("device_kind", "app")
+        return dict(user=dict(id=self.uid(user), email=f"{user}@example.test", display_name=self.members[user]["display_name"],
+                              role=self.members[user]["role"], active=True, groups=self.members[user]["groups"], admin_groups=[]),
+                    device_id="dev_desktop", device_kind=device["kind"], private_from_ms=device["private_from_ms"],
+                    access_token=self.access, refresh_token=self.refresh)
+
     def respond(self, method, path, query, headers, body):
         """(status, answer or bytes, more headers), for one that is signed in as `me`."""
         parts = [unquote(part) for part in path.strip("/").split("/")]
         if (method, path) == ("GET", "/healthz"):
-            return 200, dict(ok=True, org_id=self.org_id, org_name=self.name, public_key="", version="1"), {}
+            health = dict(ok=True, org_id=self.org_id, org_name=self.name, public_key="", version="1")
+            # Whoever joins is told beforehand what becomes of their calls.
+            text = {} if self.no_text else dict(transcription=dict(text_version=self.text_version, locality=self.locality))
+            return 200, dict(health, **text), {}
         if (method, path) == ("GET", "/v1/peers/self/card"):
             card = dict(org_id=self.org_id, org_name=self.name, peer_id="self", public_key="cHVibGlj",
                         protocol_version="1", capabilities=self.capabilities)
@@ -218,6 +239,8 @@ class Org(Artifacts):
             device["kind"] = body.get("device_kind", device["kind"])
             return 200, dict(access_token=self.access, refresh_token=self.refresh, device_kind=device["kind"],
                              private_from_ms=device["private_from_ms"]), {}
+        if (method, path) == ("POST", "/v1/auth/join"):
+            return 200, self.redeem(body), {}
         if headers.get("Authorization") != f"Bearer {self.access}" or "dev_desktop" not in self.devices:
             raise Refused(401, "unauthorized", "sign in again")
         me, device = self.me, self.devices["dev_desktop"]
@@ -228,6 +251,8 @@ class Org(Artifacts):
         if path == "/v1/me/avatar":
             self.set_picture(me, body if method == "PUT" else None, headers.get("Content-Type", ""))
             return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
+        if path == "/v1/me/transcription-consent":
+            return 200, self.consent_route(method, body), {}
         if parts[:3] == ["v1", "me", "devices"]:
             return 200, self.device_route(method, parts[3:]), {}
         if (method, parts[:2]) == ("DELETE", ["v1", "devices"]) and len(parts) == 3:
@@ -248,6 +273,9 @@ class Org(Artifacts):
                 return 200, dict(rooms=rooms), {}
             self.private(device)
             return self.room_route(method, parts[2], parts[3:], query, body)
+        if parts[:2] == ["v1", "calls"]:
+            self.private(device)
+            return self.call_route(method, parts[2:], body)
         if parts[:2] == ["v1", "media"]:
             return self.media_route(method, parts[2:], query, headers, body)
         if parts[:2] == ["v1", "artifacts"]:
@@ -422,6 +450,8 @@ class Org(Artifacts):
             return 200, dict(ok=True), {}
         if rest[:1] == ["agents"]:
             return self.seat_route(method, room_id, room, rest[1:], body)
+        if rest == ["calls"]:
+            return self.room_calls(method, room_id, query, body)
         raise Refused(404, "not_found", "no such route")
 
     def seat_route(self, method, room_id, room, rest, body):
@@ -460,9 +490,10 @@ class Org(Artifacts):
     # ---- what the others do, and what goes wrong
 
     def control(self, what, ask):
-        done = self.artifact_control(what, ask)
-        if done is not None:
-            return done
+        for control in (self.artifact_control, self.call_control):
+            done = control(what, ask)
+            if done is not None:
+                return done
         if what == "request":
             return self.by_computer(ask)
         if what == "room":
@@ -543,11 +574,11 @@ class Org(Artifacts):
             self.changed.notify_all()
         elif what == "state":
             return dict(rooms={room_id: dict(messages=room["messages"], reads=room["reads"], stopped=room["stopped"],
-                                             settings=room["settings"][self.me])
+                                             settings=room["settings"].get(self.me))
                                for room_id, room in self.rooms.items()},
                         members=self.members, streams=self.streams, media=sorted(self.media),
                         artifacts=[self.shown(row) for row in self.artifacts.values()], seats=list(self.seats.values()),
-                        devices=self.devices)
+                        devices=self.devices, calls=[self.described(call, self.me) for call in self.calls.values()], standing=self.standing)
         else:
             raise Refused(404, "unknown_control", what)
         return dict(ok=True)
@@ -702,6 +733,7 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.org = org
         self.url = f"http://127.0.0.1:{self.server_port}"
+        Thread(target=org.keep_time, daemon=True).start()
 
     def handle_error(self, *_):
         pass  # A client that went away.

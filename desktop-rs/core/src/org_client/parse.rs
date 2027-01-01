@@ -38,6 +38,7 @@ pub fn parse_healthz(obj: &Object) -> OrgHealth {
         org_name: string(obj, "org_name"),
         public_key: string(obj, "public_key"),
         version: string(obj, "version"),
+        call_text: object(obj, "transcription").get("text_version").and_then(Value::as_i64),
     }
 }
 

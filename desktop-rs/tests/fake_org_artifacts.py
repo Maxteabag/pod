@@ -281,7 +281,9 @@ class Artifacts:
             rows = [row for row in self.artifacts.values() if self.role_of(row, me)
                     and (row["scope"] == scope if scope else not row["scope"].startswith("room:"))
                     and words in row["versions"][-1]["title"].casefold() and kind in (None, row["artifact_kind"])]
-            return 200, dict(artifacts=[self.shown(row, user=me) for row in rows]), {}
+            # A list says what there is, and not what is in it.
+            shown = [{key: value for key, value in self.shown(row, user=me).items() if key != "content"} for row in rows]
+            return 200, dict(artifacts=shown), {}
         row = self.readable(rest[0], me, change=method == "PUT" and len(rest) == 1 or rest[1:] == ["restore"])
         tag = lambda: {"ETag": f'"{row["versions"][-1]["revision"]}"'}
         if len(rest) == 1:

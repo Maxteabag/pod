@@ -63,7 +63,7 @@ pub(super) fn toggle_canvas_edit(app: &App, window: &AppWindow) {
     }
     // The version that is on its way would take the place of what is written.
     if history::is_busy() {
-        return;
+        return history::write_soon();
     }
     bridge.set_editing(true);
     bridge.set_tab("source".into());

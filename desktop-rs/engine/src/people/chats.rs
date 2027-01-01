@@ -9,6 +9,7 @@ use clarp_core::org_client::{
 use clarp_core::people::{Talk, agents_name};
 use serde_json::Value;
 
+use super::calls::Lines;
 use super::shelf::Shelf;
 use super::{AGAIN, Link, News, Organization, People, PeopleChange, now_ms};
 
@@ -51,6 +52,7 @@ pub(super) struct Open {
     /// It is read back to this message.
     back_to: Option<i64>,
     pub shelf: Shelf,
+    pub calls: Lines,
 }
 
 /// A line in the list of chats.
@@ -73,6 +75,21 @@ pub struct PersonRow {
     pub muted: bool,
     /// False for somebody who has left.
     pub active: bool,
+    pub now: OnTheLine,
+}
+
+/// Whether this computer is in a call with somebody.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum OnTheLine {
+    #[default]
+    Nobody,
+    /// They call.
+    Rings,
+    /// They were called, and did not answer yet.
+    IsCalled,
+    Talks,
+    /// And it is written down.
+    IsTranscribed,
 }
 
 /// Without who it is and what was said: this ends up in messages.
@@ -220,7 +237,7 @@ impl People {
     /// organizations.
     pub fn chats(&self) -> Vec<PersonRow> {
         let now = now_ms();
-        let mut rows = Vec::new();
+        let (mut rows, lines) = (Vec::new(), self.on_the_line());
         for org in &self.orgs {
             let new = org.outbox.people().filter(|user| !org.chats.contains_key(*user));
             for user in org.chats.keys().chain(new) {
@@ -233,6 +250,7 @@ impl People {
                 let failed = org.outbox.to(user).any(|message| message.failure.is_some());
                 let listed = chat.map_or(0, |chat| chat.last_activity_ms.max(last.map_or(0, |last| last.ts_ms)));
                 rows.push(PersonRow {
+                    now: lines.iter().find(|(chat, _)| *chat == org.chat_with(user)).map(|(_, now)| *now).unwrap_or_default(),
                     chat: org.chat_with(user),
                     name: org.name_of(user).to_owned(),
                     organization: org.name.clone(),
@@ -355,6 +373,7 @@ impl People {
         }
         self.orgs[at].unsaved.list = true;
         self.tell(PeopleChange::Chats);
+        self.calls_listed(at);
     }
 
     /// A chat this person began, or that is told of before the list has it.
@@ -505,6 +524,7 @@ impl People {
         org.names_in_talk(user);
         self.tell(PeopleChange::Conversation(self.orgs[at].chat_with(user)));
         self.read_on(at, user);
+        self.read_calls(at, user);
     }
 
     /// Brings a chat that is shown up to date, when there is somebody to ask.
@@ -617,6 +637,7 @@ impl People {
         if arrived {
             self.tell(PeopleChange::Chats);
             self.read_named(at, user, true);
+            self.calls_follow_messages(at, user);
         }
         self.read_next(at, user);
     }
@@ -796,7 +817,10 @@ impl Open {
     fn new(me: UserId) -> Self {
         let mut talk = Talk::new(me);
         talk.conversation_mut().set_loading(true);
-        Self { talk, restored: false, read: false, asking: false, newer: false, older: false, back_to: None, shelf: Shelf::default() }
+        Self {
+            talk, restored: false, read: false, asking: false, newer: false, older: false, back_to: None, shelf: Shelf::default(),
+            calls: Lines::default(),
+        }
     }
 
     /// As it is written down: what was said, and what came with it.

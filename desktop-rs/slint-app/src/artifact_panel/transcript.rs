@@ -1,0 +1,65 @@
+//! What was said in a call, read beside the chat. It stays as it was written.
+//! Either of the two who talked can delete it, for both of them.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::CallId;
+use slint::ComponentHandle;
+
+use super::ArtifactPanelBridge;
+use crate::control::bindings::*;
+use crate::people_view::{self, things};
+use crate::{App, AppWindow, control};
+
+thread_local! {
+    /// The call whose transcript is on the panel.
+    static SHOWN: RefCell<Option<(ChatKey, CallId)>> = const { RefCell::new(None) };
+}
+
+pub(super) fn bind(bridge: &ArtifactPanelBridge<'_>) {
+    bridge.bind_delete_transcript(|| crate::with_window(|app, window| delete(app, window)));
+}
+
+/// Something else can be on the panel now, and a question is only about what
+/// it was asked about.
+pub(crate) fn sync(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let on_panel = things::on_panel(window).filter(|_| bridge.get_open());
+    let now = on_panel.and_then(|(org, id)| app.people.borrow().call_of_transcript(&org, &id));
+    bridge.set_can_delete_transcript(now.is_some());
+    if SHOWN.with_borrow(|shown| *shown != now) {
+        bridge.set_asks_delete_transcript(false);
+        SHOWN.set(now);
+    }
+}
+
+/// Delete asks, Return does it, and Escape leaves everything as it is.
+pub(super) fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_mode() == "list" {
+        return false;
+    }
+    match (chord, bridge.get_asks_delete_transcript()) {
+        ("Delete", false) if bridge.get_can_delete_transcript() => bridge.set_asks_delete_transcript(true),
+        ("Return" | "Enter", true) => delete(app, window),
+        ("Escape", true) => bridge.set_asks_delete_transcript(false),
+        _ => return false,
+    }
+    true
+}
+
+/// It is gone for somebody else too, so only the person at this computer does
+/// it, and only after the question.
+fn delete(app: &Rc<App>, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_asks_delete_transcript() || !control::by_a_person() {
+        return;
+    }
+    bridge.set_asks_delete_transcript(false);
+    if let Some((chat, call)) = SHOWN.with_borrow(Clone::clone) {
+        app.people.borrow_mut().delete_transcript(&chat, &call);
+        people_view::settle(app, window);
+    }
+}

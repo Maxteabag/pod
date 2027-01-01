@@ -11,6 +11,8 @@ import { OrgBridge, OrgScimUserItem } from "models.slint";
 import { OrgPickMany } from "picks.slint";
 import { ComputersBridge } from "../people/models.slint";
 import { OwnComputer } from "computers.slint";
+import { CallText } from "../calls/text.slint";
+import { CallQuestion } from "../calls/question.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure } from "parts.slint";
 
@@ -19,6 +21,9 @@ import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure
 component JoinForm inherits VerticalLayout {
     in property <bool> cancellable;
     callback closed();
+    // What was read is about the organization that it leads to.
+    property <string> leads-to: OrgBridge.join-input + " " + OrgBridge.join-address;
+    changed leads-to => { OrgBridge.join-agreement = false; }
     spacing: Space.room;
     // i18n: Organization, title of the form where an invited person enters a link or code (verb phrase)
     OrgHead { title: @tr("Join an organization"); }
@@ -65,6 +70,15 @@ component JoinForm inherits VerticalLayout {
             // i18n: Organization, device name example
             placeholder-text: @tr("Pod Desktop");
         }
+    }
+    if OrgBridge.join-agreement: Text {
+        text: CallText.agreement;
+        color: Palette.text;
+        font-size: ChromeText.label;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-id: "org-join-agreement";
+        accessible-label: self.text;
     }
     HorizontalLayout {
         alignment: end;
@@ -309,6 +323,12 @@ export component OrgOverviewTab inherits VerticalLayout {
             }
             // i18n: Organization overview, label of the groups the member administers (verb, he or she manages)
             if OrgBridge.user-admin-groups-label != "": OrgFact { label: @tr("Manages"); value: OrgBridge.user-admin-groups-label; }
+        }
+        if OrgBridge.signed-in && OrgBridge.asks-about-calls: CallQuestion {
+            every: true;
+            lost: OrgBridge.calls-answer-lost;
+            place: "organization";
+            answered(yes) => { OrgBridge.answer-about-calls(yes); }
         }
         for computer[at] in OrgBridge.signed-in ? ComputersBridge.computers : []: OwnComputer {
             computer: computer;

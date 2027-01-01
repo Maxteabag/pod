@@ -14,6 +14,10 @@ msgstr "En fil som hører til, finnes ikke lenger, så dette kan ikke deles."
 msgid "A name has 1 to 80 visible characters."
 msgstr "Et navn har 1 til 80 synlige tegn."
 
+#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
+msgid "A question about transcribing"
+msgstr "Et spørsmål om transkribering"
+
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -66,9 +70,30 @@ msgstr "Tillat denne datamaskinen på en annen av enhetene dine."
 msgid "And what is shared with your groups."
 msgstr "Og det som er delt med gruppene dine."
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
+msgid "Answer call"
+msgstr "Svar på anrop"
+
+#. a call with a teammate, to have it turned into text you have to answer once what that means
+msgid "Answer first whether your calls may be transcribed."
+msgstr "Svar først på om samtalene dine kan transkriberes."
+
+#. a colleague calls with picture, button: you take it, and they do not see you (verb phrase)
+msgid "Answer without camera"
+msgstr "Svar uten kamera"
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "Artefakter av denne typen kan ikke deles."
+
+#. colleague's profile, Transcription: calls in this chat become text or not as the person decided for all their calls
+msgid "As for all my calls"
+msgstr "Som for alle samtalene mine"
+
+#. Account, Transcription: the person decides in each call whether it is turned into text
+msgid "Ask in each call"
+msgstr "Spør i hver samtale"
 
 #. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
 msgid "Asks to join and read everything in this chat."
@@ -77,6 +102,58 @@ msgstr "Ber om å bli med og lese alt i denne chatten."
 #. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
 msgid "Asks to join and read new messages only."
 msgstr "Ber om å bli med og lese bare nye meldinger."
+
+#. a call with a colleague with sound only (noun)
+msgid "Audio call"
+msgstr "Lydsamtale"
+
+#. call with a colleague that is over, button that calls them once more (verb phrase)
+msgid "Call again"
+msgstr "Ring igjen"
+
+#. call with a colleague: it is over
+msgid "Call ended"
+msgstr "Samtalen er avsluttet"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
+msgid "Call this person"
+msgstr "Ring denne personen"
+
+#. chat list, a teammate's row, in place of the last message while that person calls you
+msgid "Calling you…"
+msgstr "Ringer deg…"
+
+#. call with a colleague: the call is on its way and does not ring yet (verb, progressive)
+msgid "Calling…"
+msgstr "Ringer opp…"
+
+#. Account, Transcription: the organization does not turn calls into text; {} is its name
+msgid "Calls at {} are not transcribed."
+msgstr "Samtaler i {} blir ikke transkribert."
+
+#. call with a colleague, why it did not begin: this version of the app has no part that carries sound and pictures
+msgid "Calls don’t work on this computer."
+msgstr "Samtaler virker ikke på denne datamaskinen."
+
+#. shown before the button that joins an organization, as a question before the first call, and in Account. Every sentence has to stay, since this is what the person agrees to
+msgid ""
+"Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization’s own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account."
+msgstr ""
+"Samtaler i denne organisasjonen blir gjort om til tekst. Begge i samtalen kan lese den, og det kan også agentene de slipper til. Talegjenkjenningen er organisasjonens egen eller en tjeneste den velger. Når du blir med, sier du ja til dette. Du kan slå det av for deg selv senere under Konto."
+
+#. Ctrl+K command palette, the line under the command “Video call this person” saying what it does
+msgid "Calls the person whose chat is open, with picture and sound."
+msgstr "Ringer personen du har chatten åpen med, med bilde og lyd."
+
+#. Ctrl+K command palette, the line under the command “Call this person” saying what it does
+msgid "Calls the person whose chat is open, with sound."
+msgstr "Ringer personen du har chatten åpen med, med lyd."
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your camera on in a call with a person, or off again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+msgid "Camera in call"
+msgstr "Kamera i samtalen"
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -127,13 +204,37 @@ msgstr "Sammenlignet med det andre leser"
 msgid "Continue without older messages"
 msgstr "Fortsett uten eldre meldinger"
 
+#. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+#. a notification while a colleague calls, button: you do not take it (verb)
 msgid "Decline"
 msgstr "Avslå"
+
+#. Ctrl+K command palette, the line under the command “End or decline call” saying what it does
+msgid "Declines the call that rings, or hangs up the one you are in."
+msgstr "Avviser anropet som ringer, eller legger på samtalen du er i."
+
+#. side panel with what was said in a call with a colleague, question before it is deleted
+msgid ""
+"Delete this transcript? It goes for both of you. Backups and copies made earlier are not deleted."
+msgstr ""
+"Slette denne transkripsjonen? Den forsvinner for dere begge. Sikkerhetskopier og kopier som er laget tidligere, slettes ikke."
+
+#. answer to the question whether what was said in a call is deleted (verb phrase)
+msgid "Delete transcript"
+msgstr "Slett transkripsjonen"
+
+#. artifact menu, what was said in a call with a colleague: asks before it is deleted for both (verb phrase)
+msgid "Delete transcript…"
+msgstr "Slett transkripsjonen…"
 
 #. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
 msgid "Don’t share"
 msgstr "Ikke del"
+
+#. call with a colleague, answer to "Transcribe calls with teammates?" (verb phrase)
+msgid "Don’t transcribe"
+msgstr "Ikke transkriber"
 
 #. Keys (artifact side panel): begins to write in the text (verb)
 msgid "Edit text"
@@ -146,6 +247,15 @@ msgstr "Redigert av deg"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "Redigert av {}"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
+msgid "End or decline call"
+msgstr "Avslutt eller avvis anrop"
+
+#. call with a colleague, why it is over: somebody else came in under the name of one of the two
+msgid "Ended for security: the call was opened twice"
+msgstr "Avsluttet av sikkerhetshensyn: samtalen ble åpnet to ganger"
 
 #. sharing an artifact, search for people to add: everybody with such a name was added before
 msgid "Everybody with this name can read this already"
@@ -197,6 +307,10 @@ msgstr "Gjester kan lese dette, men ikke endre det."
 msgid "Guests can’t write to people in this organization."
 msgstr "Gjester kan ikke skrive til personer i denne organisasjonen."
 
+#. chat list, a teammate's row, in place of the last message while you talk with that person
+msgid "In a call with you"
+msgstr "I samtale med deg"
+
 #. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
 #. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
 msgid "Invite one of your agents"
@@ -217,6 +331,10 @@ msgstr "Bli med i en organisasjon for å skrive til kolleger og dele med dem."
 #. Account page, button below your organizations: opens the form for an invitation (verb phrase)
 msgid "Join an organization…"
 msgstr "Bli med i en organisasjon…"
+
+#. answer to the question whether what was said in a call is deleted (verb)
+msgid "Keep"
+msgstr "Behold"
 
 #. button when two people changed the same words at once: saves your text over theirs (verb phrase)
 msgid "Keep mine"
@@ -267,6 +385,19 @@ msgstr "Slått sammen med endringene til {}"
 msgid "Message not sent"
 msgstr "Meldingen ble ikke sendt"
 
+#. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
+msgid "Missed call"
+msgstr "Tapt anrop"
+
+#. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
+msgid "Missed video call"
+msgstr "Tapt videoanrop"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
+msgid "Mute microphone in call"
+msgstr "Demp mikrofonen i samtalen"
+
 #. Account page, state of an organization that runs a version without profiles and chats between people
 msgid "Needs an update"
 msgstr "Trenger en oppdatering"
@@ -287,9 +418,17 @@ msgstr "Ny versjon"
 msgid "Newer version"
 msgstr "Nyere versjon"
 
+#. call with a colleague, answer to "Transcribe this call?"
+msgid "No"
+msgstr "Nei"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "Ingen agenter eller personer passer"
+
+#. call with a colleague, why it is over: nobody took it (noun)
+msgid "No answer"
+msgstr "Ikke svar"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
 #. a chat with a teammate, in place of something they shared with you and then took back
@@ -320,6 +459,10 @@ msgid ""
 msgstr ""
 "Ingen av de andre enhetene dine kan åpne de eldre direktemeldingene dine. Hvis du logger inn igjen, starter du uten dem."
 
+#. Account, Transcription: the person has not decided whether their calls are turned into text (a state)
+msgid "Not answered yet"
+msgstr "Ikke besvart ennå"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "Ikke lagret"
@@ -335,6 +478,14 @@ msgstr "Ikke sendt ennå"
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
 msgstr "Ikke delt med deg"
+
+#. call with a colleague: nothing of it is written down, because one of the two did not agree
+msgid "Not transcribed"
+msgstr "Transkriberes ikke"
+
+#. call with a colleague: both agreed, and the other person's app does not show the red sign "Transcribing" yet; {} is their name
+msgid "Not transcribed until {} sees the sign too"
+msgstr "Transkriberes ikke før {} også ser skiltet"
 
 #. artifacts gallery of a chat between people, empty state under a kind filter such as Images
 msgid "Nothing of this kind in this chat"
@@ -356,6 +507,10 @@ msgstr "Eldre versjon"
 msgid "On another computer"
 msgstr "På en annen datamaskin"
 
+#. Account, Transcription: the person's calls are turned into text (a state)
+msgid "On for my calls"
+msgstr "På for mine samtaler"
+
 #. Organization, heading over what your own computer does in this organization
 msgid "On your computer"
 msgstr "På datamaskinen din"
@@ -363,6 +518,14 @@ msgstr "På datamaskinen din"
 #. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
 msgid "On {}"
 msgstr "På {}"
+
+#. call with a colleague, why it is over; {} is the organization's name
+msgid "One of you is no longer in {}"
+msgstr "En av dere er ikke lenger i {}"
+
+#. call with a colleague, under "Transcribe this call?"; {} is the colleague's name
+msgid "Only if {} agrees too. The text goes into your chat."
+msgstr "Bare hvis {} også sier ja. Teksten havner i chatten deres."
 
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
@@ -473,6 +636,19 @@ msgstr "Gjenopprett versjon"
 #. list of an artifact's versions: where one came from; {} is a version's number
 msgid "Restored from version {}"
 msgstr "Gjenopprettet fra versjon {}"
+
+#. under the question whether what was said in a call is deleted: which keys answer it. Return and Escape are keys
+msgid "Return deletes, Escape keeps it"
+msgstr "Enter sletter, Escape beholder den"
+
+#. colleague's profile, switch label (verb phrase): this computer rings when they call; off means it stays silent
+msgid "Ring when they call"
+msgstr "Ring når de ringer"
+
+#. call with a colleague: it rings at the other person (verb, progressive)
+#. chat list, a teammate's row, in place of the last message while that person is called and has not answered yet
+msgid "Ringing…"
+msgstr "Det ringer…"
 
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
@@ -627,6 +803,10 @@ msgstr "Forslag"
 msgid "Take theirs"
 msgstr "Bruk den andre"
 
+#. Ctrl+K command palette, the line under the command “Answer call” saying what it does
+msgid "Takes the call of whoever is calling you."
+msgstr "Tar anropet fra den som ringer deg."
+
 #. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
 #. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
 msgid "Team"
@@ -639,6 +819,10 @@ msgstr "Kollega, {}"
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "Agentens datamaskin er ikke koblet til denne organisasjonen."
+
+#. call with a colleague, why it is over: nobody could hear anybody
+msgid "The call could not connect"
+msgstr "Samtalen kom ikke i gang"
 
 #. sharing an artifact: the computer that has it is off or out of reach
 msgid "The computer that keeps this didn’t answer."
@@ -657,6 +841,10 @@ msgstr ""
 msgid "The computer that keeps this isn’t in the organization."
 msgstr "Datamaskinen som har dette, er ikke med i organisasjonen."
 
+#. call with a colleague, why it is over: one of the two was cut off and did not come back
+msgid "The connection was lost"
+msgstr "Forbindelsen ble brutt"
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "Den nyeste versjonen sier allerede det samme."
@@ -665,16 +853,28 @@ msgstr "Den nyeste versjonen sier allerede det samme."
 msgid "The picture isn’t here yet. Try again."
 msgstr "Bildet er ikke her ennå. Prøv igjen."
 
+#. under a call in the chat: what makes text of it cannot be reached, and is tried again
+msgid "The transcript is delayed"
+msgstr "Transkripsjonen er forsinket"
+
 #. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
 msgid "The {n} member of {} can open this and its earlier versions."
 msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{n} medlem av {} kan åpne dette og de tidligere versjonene."
 msgstr[1] "Alle de {n} medlemmene av {} kan åpne dette og de tidligere versjonene."
 
+#. under a call in the chat: making text of it did not work
+msgid "There is no transcript: it could not be written"
+msgstr "Det finnes ingen transkripsjon: den kunne ikke skrives"
+
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
 msgstr "Dette hører til en chat. Bare de som er med i den, kan lese det."
+
+#. a call with a teammate, it ended before it was answered or entered
+msgid "This call is over."
+msgstr "Denne samtalen er over."
 
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
@@ -730,13 +930,17 @@ msgstr "Dette finnes ikke lenger."
 msgid "This person has left the organization."
 msgstr "Personen har forlatt organisasjonen."
 
+#. calling a teammate, who talks with somebody else. It is not said with whom
+msgid "This person is in another call."
+msgstr "Denne personen er i en annen samtale."
+
 #. a teammate's profile or chat, the person was removed from the organization
 msgid "This person isn’t in the organization any more."
 msgstr "Personen er ikke lenger med i organisasjonen."
 
 #. Account, the chosen picture is over the organization's limit
-msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
-msgstr "Bildet er for stort. Det kan være på opptil 5 MB og 40 megapiksler."
+msgid "This picture is too large. Choose a smaller one."
+msgstr "Bildet er for stort. Velg et mindre."
 
 #. sharing one's own artifact, it shows a file that belongs to another agent
 msgid "This shows a file of another agent, so it can’t be shared."
@@ -751,6 +955,10 @@ msgstr ""
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "Dette fjerner {} fra denne datamaskinen."
+
+#. the text of a call, one of the two people in it has deleted it
+msgid "This transcript was deleted."
+msgstr "Denne transkripsjonen er slettet."
 
 #. a shared artifact's versions, the one that was to be brought back is not kept
 msgid "This version isn’t kept any more."
@@ -776,6 +984,51 @@ msgstr "Dette deles når {} kan nås."
 msgid "This won’t be shared."
 msgstr "Dette blir ikke delt."
 
+#. call with a colleague, question to somebody who has not decided about it yet
+msgid "Transcribe calls with teammates?"
+msgstr "Vil du ha samtaler med kolleger transkribert?"
+
+#. call with a colleague, question with the answers Yes and No, for this call alone
+msgid "Transcribe this call?"
+msgstr "Transkribere denne samtalen?"
+
+#. call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
+#. chat list, a teammate's row, while the call with that person is turned into text. The same word as in the call
+msgid "Transcribing"
+msgstr "Transkriberer"
+
+#. under a call in the chat: one of the two deleted what was written down
+msgid "Transcript deleted"
+msgstr "Transkripsjonen er slettet"
+
+#. under a call in the chat: what was said in it was written down, and parts are missing (noun)
+msgid "Transcript with gaps"
+msgstr "Transkripsjon med hull"
+
+#. Account page, row label (noun): whether what is said in your calls becomes text
+#. Account page, accessibility label of the choice whether your calls become text (noun)
+#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
+#. colleague's profile, row label (noun): whether what is said in calls with them becomes text
+#. colleague's profile, accessibility label of the choice whether calls with them become text (noun)
+msgid "Transcription"
+msgstr "Transkribering"
+
+#. call with a colleague, button: they do not see you any more (verb phrase)
+msgid "Turn camera off"
+msgstr "Slå av kamera"
+
+#. call with a colleague, button: they see you from now on (verb phrase)
+msgid "Turn camera on"
+msgstr "Slå på kamera"
+
+#. Ctrl+K command palette, the line under the command “Camera in call” saying what it does
+msgid "Turns your camera on in a call with a person, or off again."
+msgstr "Slår på kameraet ditt i en samtale med en person, eller av igjen."
+
+#. Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+msgid "Turns your microphone off in a call with a person, or on again."
+msgstr "Slår av mikrofonen din i en samtale med en person, eller på igjen."
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "Til jeg slår det på"
@@ -783,6 +1036,14 @@ msgstr "Til jeg slår det på"
 #. chat menu and row menu of a colleague's chat, Snooze choice: quiet until they write again
 msgid "Until the next message"
 msgstr "Til neste melding"
+
+#. the question whether calls may be turned into text, which a newer app asks with other words
+msgid "Update Pod to answer this."
+msgstr "Oppdater Pod for å svare på dette."
+
+#. Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
+msgid "Update Pod to decide about this."
+msgstr "Oppdater Pod for å bestemme dette."
 
 #. a teammate's chat, the organization needs a newer version of this app
 msgid "Update Pod to read direct messages."
@@ -821,9 +1082,25 @@ msgstr "Versjon {} ble lagret akkurat nå."
 msgid "Version {} was saved while you were writing."
 msgstr "Versjon {} ble lagret mens du skrev."
 
+#. colleague's profile, button that calls them with picture and sound (verb phrase)
+#. the chat with a colleague, ⋯ menu, item that calls them with picture and sound (verb phrase)
+#. the chat with a colleague, button that calls them with picture and sound (verb phrase)
+#. a call with a colleague with picture and sound (noun)
+msgid "Video call"
+msgstr "Videosamtale"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with picture and sound.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with picture and sound.
+msgid "Video call this person"
+msgstr "Start videosamtale med denne personen"
+
 #. voice message: the name of the sound file that a teammate gets
 msgid "Voice message"
 msgstr "Talemelding"
+
+#. calling a teammate who did not answer several times in a row
+msgid "Wait a minute before you call again."
+msgstr "Vent et minutt før du ringer igjen."
 
 #. Account page, state of an organization: this computer may not read direct messages until another device of yours says yes
 msgid "Waiting for a yes"
@@ -871,6 +1148,19 @@ msgstr "Hvem kan lese «{}»"
 msgid "Write the first message to {}."
 msgstr "Skriv den første meldingen til {}."
 
+#. under a call in the chat: what was said in it becomes text now (verb, progressive)
+msgid "Writing the transcript…"
+msgstr "Skriver transkripsjonen…"
+
+#. call with a colleague, answer to "Transcribe this call?"
+msgid "Yes"
+msgstr "Ja"
+
+#. a call was answered on another device of this person
+#. a call with a teammate, you answered it on your phone or another computer
+msgid "You answered on another device."
+msgstr "Du svarte på en annen enhet."
+
 #. Account page, says how else a profile picture can be given
 msgid "You can also paste a picture or drop one here."
 msgstr "Du kan også lime inn et bilde eller slippe det her."
@@ -907,9 +1197,21 @@ msgstr "Du lagret versjon {} akkurat nå."
 msgid "You saved version {} somewhere else while you were writing."
 msgstr "Du lagret versjon {} et annet sted mens du skrev."
 
+#. a call with a teammate, you have said that your calls are not to be turned into text
+msgid "You turned transcription off."
+msgstr "Du har slått av transkribering."
+
 #. list of an artifact's versions, under the name of an agent of yours that made it
 msgid "Your agent"
 msgstr "Agenten din"
+
+#. call with a colleague, under a question that was answered: the organization could not be reached
+msgid "Your answer did not arrive. Try again."
+msgstr "Svaret ditt kom ikke fram. Prøv igjen."
+
+#. call with a colleague: this computer has no camera that works, so nobody can see you
+msgid "Your camera is not available."
+msgstr "Kameraet ditt er ikke tilgjengelig."
 
 #. after the person threw away what they had written in a text
 msgid "Your changes are dropped"
@@ -921,9 +1223,21 @@ msgid ""
 msgstr ""
 "Du beholder din kopi. Andre mister tilgangen nå. Det de alt har lagret eller lest, kan ikke tas tilbake."
 
+#. call with a colleague: this computer has no microphone that works, so nobody can hear you
+msgid "Your microphone is not available."
+msgstr "Mikrofonen din er ikke tilgjengelig."
+
 #. a setting of one's own computer that the organization has decided for all its members
 msgid "Your organization decides this for everyone."
 msgstr "Organisasjonen din bestemmer dette for alle."
+
+#. a call with a teammate, the organization does not turn calls into text
+msgid "Your organization doesn’t transcribe calls."
+msgstr "Organisasjonen din transkriberer ikke samtaler."
+
+#. calling a teammate in an organization that has not set up calls
+msgid "Your organization has no calls yet."
+msgstr "Organisasjonen din har ikke samtaler ennå."
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -935,6 +1249,10 @@ msgstr ""
 msgid "Your own copy is unchanged."
 msgstr "Din egen kopi er uendret."
 
+#. call with a colleague, screen reader text for the small picture of yourself
+msgid "Your picture"
+msgstr "Bildet av deg"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "Bildet, navnet og organisasjonene dine"
@@ -942,6 +1260,10 @@ msgstr "Bildet, navnet og organisasjonene dine"
 #. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
 msgid "Your profile in"
 msgstr "Profilen din i"
+
+#. call with a colleague: this computer has no speaker that works, so you hear nobody
+msgid "Your speaker is not available."
+msgstr "Høyttaleren din er ikke tilgjengelig."
 
 #. others and you changed an artifact at the same time, and you let yours stand, which they can't read before they are reached
 msgid "Your version stays, but it isn’t sent yet."
@@ -1006,6 +1328,17 @@ msgstr "telefonnumre"
 msgid "signed in {0} at {1}"
 msgstr "logget inn {0} kl. {1}"
 
+#. Account, Transcription: the person's calls are not turned into text (a state)
+#. colleague's profile, Transcription: calls in this chat do not become text (a state)
+msgctxt "transcription"
+msgid "Off"
+msgstr "Av"
+
+#. colleague's profile, Transcription: calls in this chat become text (a state)
+msgctxt "transcription"
+msgid "On"
+msgstr "På"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"
@@ -1035,6 +1368,10 @@ msgstr "Du"
 msgctxt "version"
 msgid "Yours"
 msgstr "Din"
+
+#. a colleague calls, under the buttons; {0} and {1} are keys, such as Ctrl+Alt+Y
+msgid "{0} answers, {1} declines"
+msgstr "{0} svarer, {1} avviser"
 
 #. over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
 msgid "{0} changed this too. Others read {0}’s version."
@@ -1144,6 +1481,10 @@ msgstr "{} kan allerede lese dette"
 msgid "{} decides this for everyone."
 msgstr "{} bestemmer dette for alle."
 
+#. call with a colleague, why it is over: the other person did not take it; {} is their name
+msgid "{} declined"
+msgstr "{} svarte nei"
+
 #. Organization, a setting of one of your own computers was not changed; {} is the computer's name
 msgid "{} didn’t answer. Try again in a while."
 msgstr "{} svarte ikke. Prøv igjen om litt."
@@ -1151,6 +1492,14 @@ msgstr "{} svarte ikke. Prøv igjen om litt."
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} har sluttet. Du kan ta bort tilgang, men ikke gi den."
+
+#. call with a colleague: the other person turned their microphone off; {} is their name (a state)
+msgid "{} is muted"
+msgstr "{} har dempet mikrofonen"
+
+#. call with a colleague: the other person lost the connection and is coming back; {} is their name
+msgid "{} is reconnecting…"
+msgstr "{} kobler til igjen…"
 
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."
@@ -1185,6 +1534,22 @@ msgid "{} was left out of the shared version."
 msgid_plural "{} were left out of the shared version."
 msgstr[0] "{} ble utelatt fra den delte versjonen."
 msgstr[1] "{} ble utelatt fra den delte versjonen."
+
+#. a call in the chat with a colleague that was not taken; {} is "Audio call" or "Video call"
+msgid "{}, declined"
+msgstr "{}, avvist"
+
+#. a call in the chat with a colleague that goes on now; {} is "Audio call" or "Video call"
+msgid "{}, in progress"
+msgstr "{}, pågår"
+
+#. a call in the chat with a colleague that nobody took; {} is "Audio call" or "Video call"
+msgid "{}, no answer"
+msgstr "{}, ikke besvart"
+
+#. a call in the chat with a colleague in which nobody heard anybody; {} is "Audio call" or "Video call"
+msgid "{}, not connected"
+msgstr "{}, kom ikke i gang"
 
 #. over an earlier version of a shared artifact that the others were never given; {} names the version, as “Version 2, You, May 14”
 msgid "{}. Only you can see this version."

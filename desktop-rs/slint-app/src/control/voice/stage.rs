@@ -1,5 +1,5 @@
 use super::*;
-use crate::{StageAgent, StageBridge, control::bindings::*, model_sync::sync_model_rc};
+use crate::{StagePerson, StageBridge, control::bindings::*, model_sync::sync_model_rc};
 thread_local! {
     static EPOCH: Cell<u64>=const{Cell::new(0)};
     static GROUP:RefCell<Option<(u64,String)>>=const{RefCell::new(None)};
@@ -25,6 +25,9 @@ pub(in crate::control) fn wire(w: &AppWindow) {
             let b = w.global::<StageBridge>();
             let action = action.to_string();
             let session = session.to_string();
+            if crate::call_view::act(&app, &w, &action, &session) {
+                return;
+            }
             b.set_problem("".into());
             match action.as_str() {
                 "open" => {
@@ -297,6 +300,10 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
     if std::env::var_os("CLARP_CHECK_VOICE_STAGES").is_some() {
         return;
     }
+    // The stage is a teammate's.
+    if crate::call_view::is_shown(app) {
+        return;
+    }
     let b = w.global::<StageBridge>();
     let engine = app.engine.borrow();
     let generation = Some(engine.call_generation());
@@ -324,7 +331,7 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
     }
     let agent = |s: &str| {
         let name = engine.chat_name(s);
-        StageAgent {
+        StagePerson {
             session: s.into(),
             initial: name
                 .chars()
@@ -373,7 +380,7 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
                 // i18n: Calls, what an agent on the line does (a state)
                 clarp_core::tr!("Listening")
             };
-            people.push(StageAgent {
+            people.push(StagePerson {
                 status: status.into(),
                 held,
                 speaking: m.speaking,
@@ -396,7 +403,7 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
     b.set_status(status.into());
     b.set_handoff(handoff.into());
     let query = b.get_query().to_lowercase();
-    let choices: Option<Vec<StageAgent>> = (w.get_surface() == "calls").then(|| {
+    let choices: Option<Vec<StagePerson>> = (w.get_surface() == "calls").then(|| {
         engine
             .roster()
             .agents()
@@ -413,7 +420,7 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
     });
     // Asking for a portrait changes the engine, so its reader goes first.
     drop(engine);
-    let faces = |mut agents: Vec<StageAgent>| {
+    let faces = |mut agents: Vec<StagePerson>| {
         for agent in &mut agents {
             agent.portrait = crate::avatar_view::portrait(app, &agent.session, 34.0);
         }

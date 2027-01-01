@@ -31,6 +31,14 @@ pub enum Guard {
     Work,
     /// The open chat's queue strip lists a message Send now can hand over.
     Queued,
+    /// The person the open chat is with can be called.
+    Callable,
+    /// Somebody calls.
+    Ringing,
+    /// A call with a teammate goes on.
+    InCall,
+    /// One of the two.
+    RingingOrInCall,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +85,10 @@ pub(super) fn parent(state: &str) -> Option<&'static str> {
 }
 
 pub(super) fn state(name: &str) -> Vec<Binding> {
-    use Guard::{Agent, Artifact, Artifacts, Attention, Behind, Busy, Chat, Folds, LayoutWarning, None as Always, Playing, Queued, Rows, Send, Work};
+    use Guard::{
+        Agent, Artifact, Artifacts, Attention, Behind, Busy, Callable, Chat, Folds, InCall, LayoutWarning, None as Always, Playing, Queued, Ringing,
+        RingingOrInCall, Rows, Send, Work,
+    };
     let b = binding;
     match name {
         "main" => vec![
@@ -94,6 +105,15 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("update-preview", &["Ctrl+Alt+U"], tr!("verb" => "Update"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
             b("next-attention", &["Ctrl+J"], tr!("Next item that needs you"), true, Attention, false),
+            // Somebody calls, or is talked with, wherever the person is.
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
+            b("answer-call", &["Ctrl+Alt+Y"], tr!("Answer call"), true, Ringing, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
+            b("end-call", &["Ctrl+Alt+K"], tr!("End or decline call"), true, RingingOrInCall, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
+            b("mute-call", &["Ctrl+Alt+M"], tr!("Mute microphone in call"), true, InCall, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+            b("call-camera", &["Ctrl+Alt+P"], tr!("Camera in call"), false, InCall, false),
             // No keys of their own: for the user to bind (and the switcher).
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent in the list.
             b("next-agent", &[], tr!("Next agent"), false, Rows, false),
@@ -281,6 +301,10 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("stop-agent", &["Ctrl+.", "Ctrl+C"], tr!("verb" => "Stop"), false, Chat, false).hinted_while(Busy),
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It records your voice and sends it to the open agent.
             b("talk", &["Ctrl+Shift+Space"], tr!("verb" => "Talk"), false, Chat, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
+            b("call-person", &["Ctrl+Alt+C"], tr!("Call this person"), false, Callable, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with picture and sound.
+            b("video-call-person", &["Ctrl+Alt+Shift+C"], tr!("Video call this person"), false, Callable, false),
             // Link hints, from the composer too.
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It numbers the links on screen; type a number to open one.
             b("link-hints", &["Ctrl+L"], tr!("Open a link"), false, Always, false),
@@ -645,6 +669,12 @@ pub struct Facts {
     pub layout_warning: bool,
     pub work: bool,
     pub queued: bool,
+    /// The open chat is with a person who can be called.
+    pub callable: bool,
+    /// Somebody calls.
+    pub ringing: bool,
+    /// A teammate is talked with.
+    pub in_call: bool,
 }
 
 impl Facts {
@@ -665,6 +695,10 @@ impl Facts {
             Guard::LayoutWarning => self.layout_warning,
             Guard::Work => self.work,
             Guard::Queued => self.queued,
+            Guard::Callable => self.callable,
+            Guard::Ringing => self.ringing,
+            Guard::InCall => self.in_call,
+            Guard::RingingOrInCall => self.ringing || self.in_call,
         }
     }
 }

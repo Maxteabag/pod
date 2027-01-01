@@ -83,7 +83,7 @@ fn every_request_is_one_the_server_knows() {
     };
 
     // A device says what it is every time it gets access.
-    same("auth-join", &nobody.join_invite("code_alice", "alice phone", None));
+    same("auth-join", &nobody.join_invite("code_alice", "alice phone", None, None));
     same("auth-refresh", &nobody.refresh("pod_rt_alice_phone"));
 
     same("me", &api.me());

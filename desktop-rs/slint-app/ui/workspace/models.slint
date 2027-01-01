@@ -67,6 +67,7 @@ export global ChatMenu {
     in property <[ChatChoice]> mute-choices;
     in property <string> agents-label;
     callback agents-toggled();
+    in property <bool> calls-shown;
     // Managed Host mode & loaded skills/MCP count for this chat's Host.
     in property <bool> managed-host;
     in property <int> skills-count;
@@ -308,6 +309,8 @@ export struct PaneView {
     is-artifact: bool,
     // Nobody works behind this chat: model, skills, modes and terminal are absent.
     no-agent: bool,
+    // The person this chat is with can be called.
+    can-call: bool,
     // `availability` says something ordinary, not that the chat can't answer.
     quiet-status: bool,
     // More than two take part, so a message says who wrote it.

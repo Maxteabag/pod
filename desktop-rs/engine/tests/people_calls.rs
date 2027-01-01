@@ -1,0 +1,793 @@
+//! Calls with teammates, with the fake organization and a stage where the
+//! sound and the pictures would be.
+
+mod common;
+#[path = "common/people.rs"]
+mod desk;
+
+use std::time::{Duration, Instant};
+
+use clarp_calls::fake::Stage as Media;
+use clarp_calls::{Ask, Heard, Out, Picture, Them, Trouble, Whose};
+use clarp_core::chat_key::ChatKey;
+use clarp_core::org_client::{CallState, DirectSetting, Standing, TranscriptState};
+use clarp_core::people::{Note, Question};
+use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange};
+use common::Host;
+use desk::{Desk, answered, connection, everything_in, org, say};
+use serde_json::{Value, json};
+
+/// The app with a stage for its calls. bob has written to alice before.
+fn caller(org: &Host) -> (Desk, Media, ChatKey) {
+    say(org, "bob", "hello");
+    let (mut desk, media) = (Desk::at(org), Media::default());
+    desk.people.set_calls(Some(media.begin()));
+    let bob = desk.chat("bob");
+    desk.until("bob can be called", |people| people.can_call(&bob) && people.person(&bob).is_some_and(|bob| bob.chat.is_some()));
+    desk.changes.clear();
+    (desk, media, bob)
+}
+
+fn call(org: &Host, by: &str, does: &str) -> Value {
+    org.control_json("/__control/call", json!({"by": by, "does": does}))["call"].clone()
+}
+
+fn on_the_phone(org: &Host, does: &str) -> Value {
+    org.control_json("/__control/call", json!({"by": "alice", "device": "dev_phone", "does": does}))["call"].clone()
+}
+
+fn later(org: &Host, ms: u64) {
+    org.control("/__control/call_time", json!({"ms": ms}));
+}
+
+fn rules(org: &Host, rules: Value) {
+    org.control("/__control/call_rules", rules);
+}
+
+/// The newest call as the organization has it.
+fn kept(org: &Host) -> Value {
+    org.control_json("/__control/state", json!({}))["calls"].as_array().and_then(|calls| calls.last().cloned()).unwrap_or_default()
+}
+
+/// What was asked about a call, of whatever call it was.
+fn asked_about(org: &Host, what: &str) -> Vec<Value> {
+    let about = |line: &Value| line["method"] == "POST" && line["path"].as_str().is_some_and(|path| path.starts_with("/v1/calls/") && path.ends_with(what));
+    org.log().into_iter().filter(about).collect()
+}
+
+fn consent(org: &Host) -> String {
+    kept(org)["people"].as_array().and_then(|people| people.iter().find(|one| one["user_id"] == "usr_alice").map(|one| one["consent"].as_str().unwrap().to_owned())).unwrap_or_default()
+}
+
+fn sign(org: &Host) -> bool {
+    kept(org)["people"].as_array().is_some_and(|people| people.iter().any(|one| one["user_id"] == "usr_alice" && one["sign_shown"] == true))
+}
+
+fn stage(people: &People) -> Option<CallStage> {
+    people.call().map(|call| call.stage())
+}
+
+/// The person calls bob, who hears it.
+fn ring(desk: &mut Desk, video: bool) {
+    let bob = desk.chat("bob");
+    assert!(desk.people.start_call(&bob, video));
+    desk.until("the organization has answered", |people| stage(people) != Some(CallStage::Asking));
+    assert_eq!(stage(&desk.people), Some(CallStage::Ringing));
+}
+
+/// What the list of chats says about bob.
+fn in_the_list(people: &People) -> OnTheLine {
+    people.chats().iter().find(|row| row.name == "bob").unwrap().now
+}
+
+fn over(people: &People) -> Option<CallOver> {
+    match stage(people) {
+        Some(CallStage::Over(why)) => Some(why),
+        _ => None,
+    }
+}
+
+fn missed(desk: &Desk) -> usize {
+    desk.changes.iter().filter(|change| matches!(change, PeopleChange::Missed { .. })).count()
+}
+
+/// bob has answered, and the two hear each other.
+fn talk(org: &Host, desk: &mut Desk, media: &Media, video: bool) {
+    ring(desk, video);
+    call(org, "bob", "answer");
+    enter(org, desk, media);
+}
+
+/// Both are let in.
+fn enter(org: &Host, desk: &mut Desk, media: &Media) {
+    media.say(Heard::In);
+    call(org, "alice", "in");
+    call(org, "bob", "in");
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they talk", |people| stage(people) == Some(CallStage::Talking));
+    desk.until("the organization knows it", |people| people.call().and_then(|call| call.call()).is_some_and(|call| call.state == CallState::Active));
+}
+
+// ---- calling somebody
+
+#[test]
+fn it_rings_there_until_somebody_answers_and_then_both_hear_each_other() {
+    let org = org("call-main", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    assert!(desk.people.start_call(&bob, false));
+    assert_eq!(stage(&desk.people), Some(CallStage::Asking));
+    assert_eq!(media.engines(), 1, "what carries the sound is started right away");
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    assert!(matches!(&media.asked()[..], [Ask::Join { muted: false, camera: false, .. }]), "{:?}", media.asked());
+    media.say(Heard::In);
+    call(&org, "alice", "in");
+    call(&org, "bob", "answer");
+    desk.until("bob answers", |people| stage(people) == Some(CallStage::Connecting));
+    assert!(desk.people.call().unwrap().since.is_none(), "nobody has talked yet");
+    call(&org, "bob", "in");
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they talk", |people| stage(people) == Some(CallStage::Talking));
+    assert!(desk.people.call().unwrap().since.is_some());
+    assert!(desk.changes.contains(&PeopleChange::Call));
+
+    desk.people.hang_up();
+    assert!(desk.people.call().is_none(), "the window waits for nobody");
+    assert_eq!(media.asked().last(), Some(&Ask::Leave));
+    desk.until("the organization knows that it is over", |_| kept(&org)["state"] == "ended");
+    assert_eq!(kept(&org)["end_reason"], "hangup");
+}
+
+#[test]
+fn somebody_new_is_called_without_a_word_before() {
+    let org = org("call-new", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    let carol = desk.chat("carol");
+    desk.until("carol is somebody there", |people| people.can_call(&carol));
+    assert!(desk.people.start_call(&carol, false));
+    desk.until("it rings at carol", |people| stage(people) == Some(CallStage::Ringing));
+    assert_eq!(kept(&org)["callee_user_id"], "usr_carol");
+}
+
+#[test]
+fn a_call_whose_answer_got_lost_is_not_made_twice() {
+    let org = org("call-again", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    let asked = org.requests("POST", "/v1/rooms/room_alice_bob/calls");
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0]["body"]["client_nonce"], asked[1]["body"]["client_nonce"]);
+    assert_eq!(org.control_json("/__control/state", json!({}))["calls"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn giving_up_while_it_rings_stops_it_there() {
+    let org = org("call-give-up", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    desk.people.start_call(&bob, false);
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    desk.people.hang_up();
+    desk.until("nobody rings any more", |_| kept(&org)["state"] == "cancelled");
+}
+
+#[test]
+fn giving_up_before_the_organization_has_answered_stops_it_too() {
+    let org = org("call-give-up-early", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    org.control("/__control/hold", json!({"path": "/calls"}));
+    desk.people.start_call(&bob, false);
+    desk.until("the organization has it", |_| kept(&org)["state"] == "ringing");
+    desk.people.hang_up();
+    assert!(desk.people.call().is_none());
+    org.control("/__control/release", json!({}));
+    desk.until("nobody rings any more", |_| kept(&org)["state"] == "cancelled");
+    assert!(!media.asked().iter().any(|ask| matches!(ask, Ask::Join { .. })), "and this computer never went in");
+}
+
+#[test]
+fn how_it_ended_is_said() {
+    let org = org("call-ends", &[]);
+    let (mut desk, media, _) = caller(&org);
+    let ring = |desk: &mut Desk| {
+        desk.people.hang_up();
+        ring(desk, false);
+    };
+    ring(&mut desk);
+    call(&org, "bob", "end");
+    desk.until("bob declined", |people| over(people) == Some(CallOver::Declined));
+    assert_eq!(media.asked().last(), Some(&Ask::Leave), "nobody listens any more");
+    ring(&mut desk);
+    later(&org, 45_000);
+    desk.until("nobody answered", |people| over(people) == Some(CallOver::NotAnswered));
+    ring(&mut desk);
+    call(&org, "bob", "answer");
+    later(&org, 20_000);
+    desk.until("no sound came", |people| over(people) == Some(CallOver::NotConnected));
+    desk.people.hang_up();
+    talk(&org, &mut desk, &media, false);
+    call(&org, "bob", "end");
+    desk.until("bob hung up", |people| over(people) == Some(CallOver::HungUp));
+    desk.people.hang_up();
+    talk(&org, &mut desk, &media, false);
+    call(&org, "bob", "out");
+    later(&org, 30_000);
+    desk.until("bob did not come back", |people| over(people) == Some(CallOver::Lost));
+    desk.people.hang_up();
+    talk(&org, &mut desk, &media, false);
+    call(&org, "bob", "removed");
+    desk.until("bob is not in the organization any more", |people| over(people) == Some(CallOver::Removed));
+    desk.people.hang_up();
+    assert!(desk.people.call().is_none(), "and that is put away");
+    assert!(media.is_tidy());
+}
+
+#[test]
+fn why_it_did_not_begin_is_said() {
+    let org = org("call-refused", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    let refused = |desk: &mut Desk| {
+        desk.people.hang_up();
+        assert!(desk.people.start_call(&bob, false));
+        desk.until("it did not begin", |people| over(people).is_some());
+        match over(&desk.people) {
+            Some(CallOver::Refused(why)) => why,
+            other => panic!("{other:?}"),
+        }
+    };
+    org.control("/__control/call", json!({"between": ["bob", "carol"], "by": "bob", "does": "start"}));
+    assert_eq!(refused(&mut desk), "This person is in another call.");
+    org.control("/__control/call", json!({"between": ["bob", "carol"], "by": "bob", "does": "end"}));
+    org.control("/__control/call", json!({"by": "alice", "with": "carol", "device": "dev_phone", "does": "start"}));
+    assert_eq!(refused(&mut desk), "You are already in a call.");
+    org.control("/__control/call", json!({"by": "alice", "with": "carol", "device": "dev_phone", "does": "end"}));
+    org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "status": 429, "error": "too_many_calls"}));
+    let before = org.requests("POST", "/v1/rooms/room_alice_bob/calls").len();
+    assert_eq!(refused(&mut desk), "Wait a minute before you call again.");
+    assert_eq!(org.requests("POST", "/v1/rooms/room_alice_bob/calls").len(), before + 1, "asking again would only make it worse");
+    org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "status": 503, "error": "calls_unavailable", "times": 9}));
+    assert_eq!(refused(&mut desk), "Your organization has no calls yet.");
+    org.control("/__control/mend", json!({}));
+    assert!(media.asked().iter().all(|ask| *ask == Ask::Leave), "{:?}", media.asked());
+
+    media.break_down(true);
+    desk.people.hang_up();
+    assert!(desk.people.start_call(&bob, false));
+    assert_eq!(over(&desk.people), Some(CallOver::NoEngine));
+    assert!(kept(&org)["callee_user_id"] != "usr_bob" || kept(&org)["state"] != "ringing", "nobody is rung for a call that cannot be");
+}
+
+#[test]
+fn an_organization_that_cannot_be_reached_is_said() {
+    let org = org("call-offline", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    org.control("/__control/offline", json!({}));
+    desk.until("it is away", |people| people.organizations()[0].link == clarp_engine::people::Link::Offline);
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("it did not begin", |people| matches!(over(people), Some(CallOver::Refused(_))));
+}
+
+#[test]
+fn without_calls_nobody_can_be_called() {
+    let org = org("call-none", &[]);
+    org.control("/__control/capabilities", json!({"without": ["calls", "call_transcripts"]}));
+    say(&org, "bob", "hello");
+    let (mut desk, media) = (Desk::at(&org), Media::default());
+    let bob = desk.chat("bob");
+    desk.people.set_calls(Some(media.begin()));
+    desk.until("bob is in the list", |people| people.person(&bob).is_some());
+    desk.settle(Duration::from_millis(200));
+    assert!(!desk.people.can_call(&bob) && !desk.people.start_call(&bob, false));
+
+    org.control("/__control/capabilities", json!({"capabilities": ["direct_messages", "member_profiles", "org_events", "calls"]}));
+    org.control("/__control/cut", json!({}));
+    desk.until("the organization has calls now", |people| people.can_call(&bob));
+    desk.people.set_calls(None);
+    assert!(!desk.people.can_call(&bob), "this app cannot carry them");
+}
+
+// ---- being called
+
+#[test]
+fn it_rings_here_and_is_answered() {
+    let org = org("call-in", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    let begun = Instant::now();
+    org.control("/__control/call", json!({"by": "bob", "does": "start", "media": "video"}));
+    desk.until("it rings", |people| !people.rings().is_empty());
+    assert!(begun.elapsed() < Duration::from_secs(3), "{:?}", begun.elapsed());
+    let ring = &desk.people.rings()[0];
+    assert!(ring.chat == bob && ring.video);
+    assert_eq!(in_the_list(&desk.people), OnTheLine::Rings);
+    assert_eq!(media.engines(), 0, "nothing listens before it is answered");
+
+    assert!(desk.people.answer_call(&bob, true));
+    assert!(desk.people.rings().is_empty());
+    assert_eq!(stage(&desk.people), Some(CallStage::Connecting));
+    desk.until("this computer goes in", |_| matches!(&media.asked()[..], [Ask::Join { muted: false, camera: true, .. }]));
+    enter(&org, &mut desk, &media);
+    let live = desk.people.call().unwrap();
+    assert!(!live.outgoing && live.video && live.camera);
+    assert_eq!(in_the_list(&desk.people), OnTheLine::Talks);
+}
+
+#[test]
+fn it_stops_ringing_everywhere_at_once() {
+    let org = org("call-stops", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    let ring = |desk: &mut Desk| {
+        call(&org, "bob", "start");
+        desk.until("it rings", |people| !people.rings().is_empty());
+        desk.changes.clear();
+    };
+    let stops = |desk: &mut Desk, what: &str| {
+        let begun = Instant::now();
+        desk.until(what, |people| people.rings().is_empty());
+        assert!(begun.elapsed() < Duration::from_secs(2), "{what}: {:?}", begun.elapsed());
+    };
+    ring(&mut desk);
+    on_the_phone(&org, "answer");
+    stops(&mut desk, "the phone answered");
+    assert_eq!((missed(&desk), desk.people.call().is_none()), (0, true));
+    call(&org, "bob", "end");
+
+    ring(&mut desk);
+    on_the_phone(&org, "end");
+    stops(&mut desk, "declined on the phone");
+    assert_eq!(missed(&desk), 0);
+
+    ring(&mut desk);
+    call(&org, "bob", "end");
+    stops(&mut desk, "bob gave up");
+    assert_eq!(desk.changes.iter().filter(|change| **change == PeopleChange::Missed { chat: bob.clone(), video: false }).count(), 1);
+
+    ring(&mut desk);
+    later(&org, 45_000);
+    stops(&mut desk, "nobody answered");
+    assert_eq!(missed(&desk), 1);
+}
+
+#[test]
+fn it_stops_by_itself_when_the_organization_went_away() {
+    let org = org("call-stops-alone", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    rules(&org, json!({"ring_ms": 1_500}));
+    call(&org, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    org.control("/__control/offline", json!({}));
+    desk.until("it stops", |people| people.rings().is_empty());
+}
+
+#[test]
+fn declining_is_done_at_once() {
+    let org = org("call-decline", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    call(&org, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    org.control("/__control/fail", json!({"method": "POST", "path": "/decline"}));
+    desk.people.decline_call(&bob);
+    assert!(desk.people.rings().is_empty() && desk.people.call().is_none());
+    desk.until("bob hears it, though the first word got lost", |_| kept(&org)["state"] == "declined");
+    desk.settle(Duration::from_millis(200));
+    assert_eq!((missed(&desk), media.engines()), (0, 0));
+}
+
+#[test]
+fn a_chat_that_is_not_to_ring_does_not() {
+    let org = org("call-silent", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    desk.people.change(&bob, vec![DirectSetting::Ring(false)]);
+    desk.until("bob does not ring any more", |_| !answered(&org, "PATCH", "/v1/rooms/room_alice_bob/settings").is_empty());
+    call(&org, "bob", "start");
+    desk.settle(Duration::from_millis(400));
+    assert!(desk.people.rings().is_empty());
+    call(&org, "bob", "end");
+    desk.until("it is there as a call that was missed", |_| true);
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(missed(&desk), 1);
+    // And where nothing is to be told, that is not told either.
+    desk.people.change(&bob, vec![DirectSetting::Ring(true), DirectSetting::MutedUntil(Some(i64::MAX / 2))]);
+    desk.until("bob is muted", |_| answered(&org, "PATCH", "/v1/rooms/room_alice_bob/settings").len() >= 2);
+    call(&org, "bob", "start");
+    desk.until("it rings all the same", |people| !people.rings().is_empty());
+    call(&org, "bob", "end");
+    desk.until("it stops", |people| people.rings().is_empty());
+    assert_eq!(missed(&desk), 1);
+}
+
+#[test]
+fn a_call_from_before_the_app_was_there_rings_too() {
+    let org = org("call-before", &[]);
+    say(&org, "bob", "hello");
+    call(&org, "bob", "start");
+    let (mut desk, media) = (Desk::at(&org), Media::default());
+    desk.people.set_calls(Some(media.begin()));
+    desk.until("it rings", |people| !people.rings().is_empty());
+}
+
+#[test]
+fn an_app_that_cannot_carry_calls_does_not_ring() {
+    let org = org("call-cannot", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    desk.people.set_calls(None);
+    call(&org, "bob", "start");
+    desk.settle(Duration::from_millis(400));
+    assert!(desk.people.rings().is_empty());
+    call(&org, "bob", "end");
+    desk.settle(Duration::from_millis(300));
+    assert_eq!(missed(&desk), 1, "that somebody called is said all the same");
+}
+
+#[test]
+fn when_both_call_each_other_it_is_one_call() {
+    let org = org("call-crossed", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    // It does not ring here, so alice knows nothing of bob's call.
+    desk.people.change(&bob, vec![DirectSetting::Ring(false)]);
+    desk.until("bob does not ring any more", |_| !answered(&org, "PATCH", "/v1/rooms/room_alice_bob/settings").is_empty());
+    call(&org, "bob", "start");
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("bob’s call is answered", |_| kept(&org)["state"] == "connecting");
+    enter(&org, &mut desk, &media);
+    assert_eq!(org.control_json("/__control/state", json!({}))["calls"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn to_call_somebody_who_is_calling_answers_them() {
+    let org = org("call-calls-back", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    call(&org, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    assert!(desk.people.start_call(&bob, false));
+    assert!(desk.people.rings().is_empty());
+    desk.until("bob is answered", |_| kept(&org)["state"] == "connecting");
+}
+
+#[test]
+fn the_phone_was_faster() {
+    let org = org("call-elsewhere", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    call(&org, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    on_the_phone(&org, "answer");
+    desk.people.answer_call(&bob, false);
+    desk.until("it is said", |people| over(people) == Some(CallOver::Elsewhere));
+    assert!(!media.asked().iter().any(|ask| matches!(ask, Ask::Join { .. })));
+    assert_eq!(kept(&org)["state"], "connecting", "the phone’s call goes on");
+}
+
+// ---- one at a time
+
+#[test]
+fn answering_ends_the_call_before_it() {
+    let (alpha, beta) = (org("call-two-alpha", &[]), org("call-two-beta", &["--org", "org-beta"]));
+    let (mut desk, media, bob) = caller(&alpha);
+    say(&beta, "bob", "hello");
+    desk.join(connection(&beta, "org-beta"));
+    let other = desk.chat_in("org-beta", "bob");
+    desk.until("the other bob is there", |people| people.can_call(&other));
+    talk(&alpha, &mut desk, &media, false);
+    assert!(!desk.people.start_call(&other, false), "one at a time");
+    call(&beta, "bob", "start");
+    desk.until("it rings", |people| !people.rings().is_empty());
+    desk.people.answer_call(&other, false);
+    desk.until("the second one is answered", |_| kept(&beta)["state"] == "connecting");
+    assert_eq!((kept(&alpha)["state"].as_str(), kept(&alpha)["end_reason"].as_str()), (Some("ended"), Some("hangup")), "after the first one was left");
+    assert!(desk.people.call().is_some_and(|call| call.chat == other));
+    assert!(media.is_tidy(), "nobody is in two calls");
+    let _ = bob;
+}
+
+// ---- while it goes on
+
+#[test]
+fn what_the_person_turns_off_and_on_is_done_and_what_the_other_one_does_is_seen() {
+    let org = org("call-buttons", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, true);
+    assert!(matches!(media.asked()[0], Ask::Join { camera: true, .. }), "a call with pictures begins with one’s own");
+    desk.people.mute_call(true);
+    desk.people.call_speaker(false);
+    desk.people.call_camera(false);
+    assert_eq!(media.asked()[1..], [Ask::Mute(true), Ask::Speaker(false), Ask::Camera(false)]);
+    let live = desk.people.call().unwrap();
+    assert!(live.muted && !live.speaker && !live.camera);
+    media.say(Heard::Them(Some(Them { muted: true, camera: true })));
+    media.say(Heard::Levels { mine: 0.25, theirs: 0.5 });
+    desk.until("bob is muted and shows himself", |people| people.call().is_some_and(|call| call.them == Some(Them { muted: true, camera: true })));
+    assert_eq!(desk.people.call().unwrap().levels, (0.25, 0.5));
+    media.show(Whose::Theirs, Picture { width: 1, height: 1, points: vec![1, 2, 3] });
+    desk.changes.clear();
+    desk.until("there is something to see", |_| true);
+    desk.settle(Duration::from_millis(50));
+    assert_eq!(desk.people.call_picture(Whose::Theirs).map(|picture| picture.points), Some(vec![1, 2, 3]));
+    assert_eq!(desk.people.call_picture(Whose::Theirs), None, "each is seen once");
+    desk.people.call_camera(true);
+    media.say(Heard::Trouble(Trouble::NoCamera));
+    media.say(Heard::Camera(false));
+    desk.until("there is no camera", |people| people.call().is_some_and(|call| call.trouble == Some(Trouble::NoCamera)));
+    assert!(!desk.people.call().unwrap().camera);
+}
+
+#[test]
+fn a_short_loss_is_waited_out() {
+    let org = org("call-short", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    let since = desk.people.call().unwrap().since;
+    media.say(Heard::Reconnecting);
+    desk.until("this side is cut off", |people| stage(people) == Some(CallStage::Reconnecting(Whose::Mine)));
+    media.say(Heard::In);
+    desk.until("it is back", |people| stage(people) == Some(CallStage::Talking));
+    media.say(Heard::Them(None));
+    desk.until("the other side is cut off", |people| stage(people) == Some(CallStage::Reconnecting(Whose::Theirs)));
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they are back", |people| stage(people) == Some(CallStage::Talking));
+    assert_eq!(desk.people.call().unwrap().since, since, "it is the same call");
+    assert!(asked_about(&org, "/join").is_empty(), "nobody had to ask for another way in");
+}
+
+#[test]
+fn whoever_was_cut_off_goes_in_again_as_they_were() {
+    let org = org("call-back", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.people.mute_call(true);
+    org.control("/__control/fail", json!({"method": "POST", "path": "/join"}));
+    media.say(Heard::Out(Out::Lost));
+    desk.until("it is looked for", |people| stage(people) == Some(CallStage::Reconnecting(Whose::Mine)));
+    desk.until("another way in is taken", |_| media.engines() == 2 && !media.asked().is_empty());
+    assert!(matches!(&media.asked()[..], [Ask::Join { muted: true, camera: false, .. }]), "{:?}", media.asked());
+    media.say(Heard::In);
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they talk again", |people| stage(people) == Some(CallStage::Talking));
+    assert!(media.is_tidy());
+}
+
+#[test]
+fn whoever_does_not_come_back_is_out() {
+    let org = org("call-gone", &[]);
+    let (mut desk, media, _) = caller(&org);
+    desk.people.wait_for_calls(Duration::from_millis(1_500));
+    talk(&org, &mut desk, &media, false);
+    org.control("/__control/offline", json!({}));
+    media.say(Heard::Out(Out::Lost));
+    desk.until("it is given up", |people| over(people) == Some(CallOver::Lost));
+    assert!(media.is_tidy());
+}
+
+#[test]
+fn a_room_that_was_closed_is_not_entered_again() {
+    let org = org("call-closed", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    media.say(Heard::Out(Out::Closed));
+    desk.settle(Duration::from_millis(400));
+    assert!(over(&desk.people).is_none(), "the organization has the word");
+    assert!(asked_about(&org, "/join").is_empty());
+    call(&org, "bob", "end");
+    desk.until("and it says it", |people| over(people) == Some(CallOver::HungUp));
+}
+
+#[test]
+fn somebody_who_comes_in_under_ones_name_ends_it() {
+    let org = org("call-replaced", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    media.say(Heard::Out(Out::Replaced));
+    desk.until("it is over for security", |people| over(people) == Some(CallOver::Security));
+    assert_eq!(kept(&org)["end_reason"], "security");
+}
+
+#[test]
+fn a_way_in_that_does_not_open_is_tried_once_more() {
+    let org = org("call-failed", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    desk.people.start_call(&bob, false);
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    media.say(Heard::Out(Out::Failed));
+    desk.until("it is tried again", |_| media.engines() == 2 && !media.asked().is_empty());
+    media.say(Heard::Out(Out::Failed));
+    desk.until("that was all", |people| over(people) == Some(CallOver::NotConnected));
+    desk.until("and bob is not rung any more", |_| kept(&org)["state"] == "cancelled");
+}
+
+// ---- with the organization and the app
+
+#[test]
+fn a_call_ends_with_the_organization_it_is_in() {
+    let org = org("call-left", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    let ChatKey::Teammate { org: key, .. } = &bob else { unreachable!() };
+    desk.leave(key);
+    desk.until("nothing is left of it", |people| people.call().is_none());
+    assert_eq!(media.asked().last(), Some(&Ask::Leave));
+}
+
+#[test]
+fn a_call_ends_when_the_person_is_taken_out() {
+    let org = org("call-dismissed", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    org.control("/__control/dismiss", json!({}));
+    desk.until("it is over", |people| over(people) == Some(CallOver::Removed));
+    assert_eq!(media.asked().last(), Some(&Ask::Leave));
+}
+
+#[test]
+fn an_app_that_was_gone_for_a_moment_goes_in_again() {
+    let org = org("call-crash", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.settle(Duration::from_millis(100));
+    let folder = desk.folder.clone();
+    drop(desk);
+
+    let (mut desk, media) = (Desk::new(&folder), Media::default());
+    desk.people.set_calls(Some(media.begin()));
+    desk.join(connection(&org, "org-alpha"));
+    desk.until("it goes in again", |_| matches!(&media.asked()[..], [Ask::Join { .. }]));
+    media.say(Heard::In);
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they talk again", |people| stage(people) == Some(CallStage::Talking));
+    assert!(desk.people.call().is_some_and(|call| call.chat == bob && call.outgoing));
+    desk.people.hang_up();
+    desk.until("the organization knows that it is over", |_| kept(&org)["state"] == "ended");
+    desk.close();
+
+    // What another device is in is not taken from it.
+    call(&org, "bob", "start");
+    on_the_phone(&org, "answer");
+    let (mut desk, media) = (Desk::new(&folder), Media::default());
+    desk.people.set_calls(Some(media.begin()));
+    desk.join(connection(&org, "org-alpha"));
+    desk.until("the list is there", |people| people.can_call(&bob));
+    desk.settle(Duration::from_millis(400));
+    assert!(desk.people.call().is_none() && media.engines() == 0);
+}
+
+#[test]
+fn closing_the_app_hangs_up() {
+    let org = org("call-quit", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.people.leave_calls();
+    assert_eq!(kept(&org)["end_reason"], "hangup", "before the app is gone");
+    assert!(desk.people.call().is_none());
+}
+
+#[test]
+fn the_way_in_is_written_down_nowhere() {
+    let org = org("call-secret", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    media.say(Heard::Out(Out::Lost));
+    desk.until("another way in is taken", |_| media.engines() == 2 && !media.asked().is_empty());
+    desk.settle(Duration::from_millis(100));
+    let told = format!("{:?} {:?} {:?}", desk.changes, media.asked(), desk.people.call().map(|call| call.stage()));
+    let folder = desk.folder.clone();
+    desk.close();
+    for text in [told, everything_in(&folder)] {
+        assert!(!text.contains("join-token"), "{text}");
+    }
+}
+
+// ---- having it written down
+
+fn agreed(org: &Host) -> bool {
+    kept(org)["transcript_state"] == "waiting" || kept(org)["transcript_state"] == "recording"
+}
+
+#[test]
+fn the_question_waits_for_an_answer_and_the_call_does_not_wait_for_the_question() {
+    let org = org("call-asks", &[]);
+    let (mut desk, media, _) = caller(&org);
+    rules(&org, json!({"standing": {"bob": "always"}}));
+    talk(&org, &mut desk, &media, false);
+    desk.until("the question is there", |people| people.call().unwrap().question() == Some(Question::EveryCall));
+    desk.people.sign_seen(true);
+    desk.settle(Duration::from_millis(300));
+    assert_eq!((consent(&org).as_str(), sign(&org), agreed(&org)), ("unasked", false, false), "no answer is no");
+
+    desk.people.answer_every_call(true);
+    assert_eq!(desk.people.call().unwrap().question(), None);
+    desk.until("both have agreed", |people| people.call().unwrap().sign());
+    assert_eq!(consent(&org), "yes");
+    desk.people.sign_seen(true);
+    desk.until("the organization knows that the sign is there", |_| sign(&org));
+    call(&org, "bob", "sign");
+    desk.until("it is written down", |people| people.call().and_then(|call| call.call()).is_some_and(|call| call.transcript.state == TranscriptState::Recording));
+    let key = desk.people.organizations()[0].key.clone();
+    assert_eq!(desk.people.standing(&key).and_then(|standing| standing.answer), Some(Standing::Always));
+
+    desk.people.stop_transcribing();
+    desk.until("it is not any more", |people| !people.call().unwrap().sign());
+    assert_eq!((consent(&org).as_str(), desk.people.call().unwrap().note()), ("withdrawn", Some(Note::NotTranscribed)));
+    assert_eq!(stage(&desk.people), Some(CallStage::Talking), "and the call goes on");
+}
+
+#[test]
+fn what_was_answered_once_holds_for_the_next_call_and_its_sign_is_asked_for_again_after_a_loss() {
+    let org = org("call-standing", &[]);
+    rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    desk.until("the sign is to be there", |people| people.call().unwrap().sign());
+    assert_eq!(in_the_list(&desk.people), OnTheLine::IsTranscribed, "in the list too");
+    assert_eq!(desk.people.call().unwrap().question(), None, "nobody is asked twice");
+    assert!(!sign(&org), "and nobody says that it is there before it is");
+    desk.people.sign_seen(true);
+    desk.until("the organization knows it", |_| sign(&org));
+    desk.people.sign_seen(false);
+    desk.until("it knows that it cannot be seen", |_| !sign(&org));
+    desk.people.sign_seen(true);
+    desk.until("and that it can", |_| sign(&org));
+    media.say(Heard::Out(Out::Lost));
+    desk.until("another way in is taken", |_| media.engines() == 2 && !media.asked().is_empty());
+    desk.until("the sign is told of anew", |_| sign(&org));
+    let told: Vec<_> = asked_about(&org, "/sign").iter().map(|asked| asked["body"]["shown"] == true).collect();
+    assert_eq!(told, [true, false, true, true]);
+}
+
+#[test]
+fn an_answer_can_be_given_and_changed_without_a_call() {
+    let org = org("call-account", &[]);
+    let (mut desk, _media, _) = caller(&org);
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it is known that nobody asked yet", |people| people.standing(&key).is_some_and(|standing| standing.available));
+    assert_eq!(desk.people.standing(&key).unwrap().answer, None);
+    for answer in [Standing::Always, Standing::Off] {
+        desk.people.answer_standing(&key, answer);
+        desk.until("it is kept", |people| people.standing(&key).unwrap().answer == Some(answer));
+    }
+    org.control("/__control/fail", json!({"method": "PUT", "path": "/transcription-consent", "times": 1}));
+    desk.people.answer_standing(&key, Standing::Always);
+    desk.until("it did not arrive", |people| people.standing_problem(&key).is_some());
+    assert_eq!(desk.people.standing(&key).unwrap().answer, Some(Standing::Off), "what counts is what the organization has");
+}
+
+// ---- in the chat
+
+#[test]
+fn the_calls_of_a_chat_are_there_and_follow_what_happens() {
+    let org = org("call-lines", &[]);
+    for (at, state) in [(1_000, "missed"), (2_000, "ended")] {
+        say(&org, "bob", "hello");
+        org.control("/__control/call", json!({"by": "bob", "does": "past", "state": state, "ts_ms": at, "lasted_ms": 60_000}));
+    }
+    let (mut desk, media, _) = caller(&org);
+    let bob = desk.open("bob");
+    desk.until("they are there", |people| people.calls_in(&bob).len() == 2);
+    assert!(desk.people.calls_in(&bob).windows(2).all(|two| two[0].created_ms < two[1].created_ms), "in the order of time");
+    desk.changes.clear();
+    talk(&org, &mut desk, &media, false);
+    desk.people.hang_up();
+    desk.until("the new one is there too", |people| people.calls_in(&bob).last().is_some_and(|call| call.state == CallState::Ended));
+    assert_eq!(desk.people.calls_in(&bob).len(), 3);
+    assert!(desk.changes.contains(&PeopleChange::Conversation(bob.clone())));
+}
+
+#[test]
+fn a_transcript_can_be_deleted_for_both() {
+    let org = org("call-transcript", &[]);
+    rules(&org, json!({"standing": {"alice": "always", "bob": "always"}}));
+    let (mut desk, media, _) = caller(&org);
+    let bob = desk.open("bob");
+    talk(&org, &mut desk, &media, false);
+    desk.people.sign_seen(true);
+    desk.until("the sign is there", |_| sign(&org));
+    call(&org, "bob", "sign");
+    desk.until("it is written down", |_| kept(&org)["transcript_state"] == "recording");
+    desk.people.hang_up();
+    desk.until("it is over", |_| kept(&org)["state"] == "ended");
+    org.control("/__control/call", json!({"by": "bob", "does": "written", "said": [["bob", 3_000, "Shall we ship on Friday?"]]}));
+    desk.until("there is a transcript", |people| people.calls_in(&bob).last().is_some_and(|call| call.transcript.state == TranscriptState::Ready));
+    let call = desk.people.calls_in(&bob).last().unwrap().clone();
+    let (artifact, key) = (call.transcript.artifact.clone().unwrap(), desk.people.organizations()[0].key.clone());
+    assert!(desk.people.call_of_transcript(&key, &artifact) == Some((bob.clone(), call.id.clone())));
+    assert!(desk.people.call_of_transcript(&key, "art_other").is_none());
+    desk.people.delete_transcript(&bob, &call.id);
+    desk.until("it is gone", |people| people.calls_in(&bob).last().is_some_and(|call| call.transcript.state == TranscriptState::Deleted));
+    assert_eq!(kept(&org)["transcript_artifact_id"], Value::Null);
+}

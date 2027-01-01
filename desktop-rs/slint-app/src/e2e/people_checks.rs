@@ -11,14 +11,19 @@
 //! `person` and `account` for the rest, `things`, `lists`, `versions` and
 //! `page` for what is shared, `history`, `writing` and `rewriting` for what it
 //! was before and what the person makes of it, `sharing` for who they let read
-//! it, `again` for a start while an organization is away, `alone` without a
-//! Host.
+//! it, `calls`, `calls_behind` and `calls_back` for calls with a teammate,
+//! `calls_real` for one over the real servers, which another script starts,
+//! `joining` for coming into an organization, `again` for a start while one is
+//! away, `alone` without a Host.
 
 mod account;
 mod again;
 mod both;
+mod calls;
+mod calls_real;
 mod choices;
 mod history;
+mod joining;
 mod page;
 mod person;
 mod saving;
@@ -43,7 +48,11 @@ use super::{Rect, Stage, app_now, check, control, control_at, headless, posts, r
 use crate::{App, AppWindow, MessageRow};
 
 /// How long one step may take on a busy machine.
-const STEP: Duration = Duration::from_secs(20);
+fn step() -> Duration {
+    // Somebody talks there, and what they said is written down by another machine.
+    let real = std::env::var("CLARP_CHECK_PASS").is_ok_and(|pass| pass == "calls_real");
+    Duration::from_secs(if real { 90 } else { 20 })
+}
 
 thread_local! {
     /// What was seen in the first of the two chats, by what it is about.
@@ -67,6 +76,11 @@ pub(super) fn run(out: String) {
         "writing" => writing::walk(&out),
         "rewriting" => writing::again(&out),
         "sharing" => sharing::walk(&out),
+        "calls" => calls::walk(&out),
+        "calls_behind" => calls::behind(),
+        "calls_back" => calls::back(),
+        "calls_real" => calls_real::walk(&out),
+        "joining" => joining::walk(&out),
         "again" => again::away(&out),
         "alone" => again::alone(&out),
         _ => {
@@ -78,7 +92,7 @@ pub(super) fn run(out: String) {
             steps
         }
     };
-    run_with_timeout(steps, STEP);
+    run_with_timeout(steps, step());
 }
 
 /// What is said in the chat in front. Whatever is read or played beside it has
@@ -114,7 +128,7 @@ fn when(
             act(&app, window);
             return true;
         }
-        if elapsed + Duration::from_secs(1) > STEP && !STUCK.replace(true) {
+        if elapsed + Duration::from_secs(1) > step() && !STUCK.replace(true) {
             let seen: Vec<_> = rows(window).iter().rev().take(4).map(words).collect();
             println!("stuck at {name}: overlay {:?}, last rows {seen:?}, view {:?} {:?}", window.get_overlay(), view().name, view().draft);
             if window.get_switcher_open() {
@@ -370,6 +384,13 @@ fn press_with(held: &[Key], key: impl Into<slint::SharedString>) {
     headless::press_with(held, key);
 }
 
+/// What a person types, one key after the other.
+fn type_text(text: &str) {
+    for character in text.chars() {
+        press_with(&[], character.to_string());
+    }
+}
+
 /// Goes to a chat by keyboard: its name is typed into the list of chats, and
 /// its row, which says `about`, is chosen with the arrow keys. The list leaves
 /// out the chat that is open, and there is no need to go there.
@@ -384,7 +405,7 @@ fn go(name: &'static str, about: &'static str, chat: impl Fn() -> ChatKey + 'sta
         }),
         when(format!("{name} {about} is typed"), move |_, window| typed() || window.get_switcher_open(), move |_, _| {
             if !types() {
-                headless::type_text(name);
+                type_text(name);
             }
         }),
         when(format!("{name} {about} is chosen"), move |_, window| picked() || at(window).is_some(), move |_, window| {

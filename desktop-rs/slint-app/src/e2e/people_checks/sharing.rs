@@ -114,7 +114,7 @@ fn on(id: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
 fn for_bob(title: &'static str) -> Vec<Stage> {
     vec![
         when(format!("the keyboard is on {title}"), reach(title), |_, _| shift_s()),
-        when(format!("the sheet of {title} is open"), |_, window| is_up(window) && offered(window).contains(&"bob".to_owned()), |_, _| headless::type_text("bo")),
+        when(format!("the sheet of {title} is open"), |_, window| is_up(window) && offered(window).contains(&"bob".to_owned()), |_, _| type_text("bo")),
         when(format!("bob is found for {title}"), |_, window| offered(window) == ["bob"], |_, _| press(Key::Return)),
         when(format!("bob can read {title}"), |_, window| people(window) == ["You: Owner", "bob: Can view"], |_, _| ctrl(Key::Return)),
     ]
@@ -222,7 +222,7 @@ fn shared(out: &str) -> Vec<Stage> {
             check(sheet.get_done() == "Share" && !sheet.get_ready() && sheet.get_stop().is_empty(), "there is nobody to share it with yet");
             check(sheet.get_organization() == "org-alpha" && sheet.get_places().row_count() == 0, "its computer works for one of the person’s organizations");
             shot(&found, "sharing-sheet");
-            headless::type_text("bo");
+            type_text("bo");
         }),
         when("typing finds bob", |_, window| offered(window) == ["bob"] && sheet(window).get_marked() == 0, |_, _| press(Key::Return)),
         when("Return adds bob", |_, window| people(window) == ["You: Owner", "bob: Can view"], move |_, window| {
@@ -281,7 +281,7 @@ fn outrun(out: &str) -> Vec<Stage> {
         when("the sheet says what bob can do", |_, window| is_up(window) && people(window) == ["You: Owner", "bob: Can edit"], |_, _| {
             // The person's phone lets bob only read it meanwhile.
             org_does("alpha", "share_artifact", json!({"titled": PLAN, "scope": "private", "members": [{"user_id": "usr_bob", "role": "view"}]}));
-            headless::type_text("car");
+            type_text("car");
         }),
         when("typing finds carol", |_, window| offered(window) == ["carol"], |_, _| press(Key::Return)),
         when("carol is added", |_, window| people(window) == ["You: Owner", "carol: Can view", "bob: Can edit"], |_, _| ctrl(Key::Return)),
@@ -328,7 +328,7 @@ fn beside(out: &str) -> Vec<Stage> {
         [panel.get_shared(), panel.get_shared_words(), panel.get_share_label()].map(String::from)
     };
     vec![
-        when("the keyboard is on the plan", reach(PLAN), |_, _| headless::type_text("o")),
+        when("the keyboard is on the plan", reach(PLAN), |_, _| type_text("o")),
         when("O opens it beside the chat", |_, window| is_open(window) && text(window).contains("north shore"), move |_, window| {
             check(bridge(window) == ["Shared with everyone in org-alpha", "", "Share…"], &format!("the panel says it too: {:?}", bridge(window)));
             check(drawn("artifact-panel-shared").is_some(), "with the same sign");
@@ -460,16 +460,16 @@ fn apart(out: &str) -> Vec<Stage> {
             check(panel.get_shared_words().is_empty(), "nothing is said twice");
             check(drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some(), "both are drawn");
             shot(&both, "sharing-apart");
-            headless::type_text("d");
+            type_text("d");
         }),
         when("D shows what stands here", |_, window| panel(window).get_tab() == "preview", |_, window| {
             check(text(window).starts_with("Start at dusk.") && line(window) == asks(), &format!("it is the person’s own, and they are asked: {:?}", text(window)));
-            headless::type_text("u");
+            type_text("u");
         }),
         when("U takes what bob wrote", |_, window| line(window)[0] == "This is bob’s version now" && text(window).starts_with("Start at noon."), |_, window| {
             check(line(window)[1] == "Undo", &format!("they can have their own back: {:?}", line(window)));
             check(sign(window, PLAN) == quiet("Shared with bob in org-alpha"), &format!("and there is nothing left to know: {:?}", sign(window, PLAN)));
-            headless::type_text("r");
+            type_text("r");
         }),
         when("R gives their own text back", |_, window| panel(window).get_dirty(), |_, window| {
             check(panel(window).get_edit_text() == words("Start at dusk."), &format!("all of it: {:?}", panel(window).get_edit_text()));
@@ -477,7 +477,7 @@ fn apart(out: &str) -> Vec<Stage> {
             ctrl("s");
         }),
         when("Ctrl+S gives it to everybody", |_, window| line(window)[0].starts_with("Saved as version") && titled(PLAN)["content"] == words("Start at dusk."), |_, _| {
-            headless::type_text("h");
+            type_text("h");
         }),
         when("H lists all three", |_, window| panel(window).get_history_open() && versions(window).len() > 2, move |_, window| {
             let notes: Vec<_> = versions(window).iter().take(3).map(|row| row[3].clone()).collect();
@@ -490,7 +490,7 @@ fn apart(out: &str) -> Vec<Stage> {
         }),
         when("that one can be looked at", |_, window| line(window)[0].ends_with(". Only you can see this version."), |_, window| {
             check(line(window)[1..] == ["Current version", ""], &format!("and not brought back: {:?}", line(window)));
-            headless::type_text("r");
+            type_text("r");
             press(Key::Escape);
         }),
         when("Escape goes back to what counts", |_, window| line(window)[0].is_empty() && panel(window).get_version_number() == 0, |_, _| {
@@ -576,12 +576,12 @@ fn recording(out: &str) -> Vec<Stage> {
         }),
         when("Ctrl+Alt+A lists what the chat has", |_, _| report().composer_focused, |_, _| ctrl_alt("a")),
         when("the recording is in the list", |_, window| lists(window), |_, window| choose(window, &[TALK.to_owned()])),
-        when("Return opens it", |_, window| is_open(window) && !lists(window) && window.global::<ArtifactPanelBridge>().get_title() == TALK, |_, _| headless::type_text("h")),
+        when("Return opens it", |_, window| is_open(window) && !lists(window) && window.global::<ArtifactPanelBridge>().get_title() == TALK, |_, _| type_text("h")),
         when("H lists both takes", move |_, window| panel(window) && versions(window).len() == 2, |_, _| {
             press(Key::DownArrow);
             press(Key::Return);
         }),
-        when("the first take is looked at", |_, window| line(window)[0].starts_with("v1, version 1,") && line(window)[1] == "Restore", |_, _| headless::type_text("r")),
+        when("the first take is looked at", |_, window| line(window)[0].starts_with("v1, version 1,") && line(window)[1] == "Restore", |_, _| type_text("r")),
         when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, move |_, _| {
             shot(&out, "sharing-recording");
         }),

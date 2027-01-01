@@ -224,6 +224,7 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
             }
             row.insert("beside".to_owned(), beside);
         }
+        let text = if artifact.kind == TRANSCRIPT { with_times(text) } else { text.to_owned() };
         row.insert("content".to_owned(), json!(text));
         if artifact.text_file.is_some() {
             // Too long to be sent, so nobody here writes in it.
@@ -239,6 +240,34 @@ pub fn artifact_row(name: &str, artifact: &OrgArtifactSummary, content: Option<&
         row.insert("status".to_owned(), json!("ready"));
     }
     Value::Object(row)
+}
+
+/// What was said in a call.
+const TRANSCRIPT: &str = "call_transcript";
+/// How much of a call stands under one heading.
+const PART_MS: i64 = 5 * 60_000;
+
+/// When a line of a transcript was said, such as `**alice** 00:03  Hello`.
+fn said_at(line: &str) -> Option<i64> {
+    let clock = line.strip_prefix("**")?.split_once("** ")?.1.split(' ').next()?;
+    let parts: Vec<i64> = clock.split(':').map(|part| part.parse().ok().filter(|_| part.len() <= 2)).collect::<Option<_>>()?;
+    matches!(parts.len(), 2 | 3).then(|| parts.iter().fold(0, |all, part| all * 60 + part) * 1_000)
+}
+
+/// A long call has a heading every few minutes, so that the outline beside it
+/// leads to a time.
+fn with_times(text: &str) -> String {
+    let (mut all, mut part) = (String::with_capacity(text.len() + 64), 0);
+    for line in text.split_inclusive('\n') {
+        if let Some(now) = said_at(line).map(|at| at / PART_MS).filter(|now| *now > part) {
+            part = now;
+            let minutes = part * PART_MS / 60_000;
+            let clock = if minutes < 60 { format!("{minutes:02}:00") } else { format!("{}:{:02}:00", minutes / 60, minutes % 60) };
+            all.push_str(&format!("\n## {clock}\n\n"));
+        }
+        all.push_str(line);
+    }
+    all
 }
 
 /// These fields, where they hold what they may hold.

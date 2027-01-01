@@ -1,0 +1,308 @@
+//! The process that carries a call. It is this app's own program, started
+//! once more with [`ARGUMENT`]: what the app asks for comes in by the line,
+//! and what becomes of it goes out in frames.
+//!
+//! The library's own words name addresses and secrets of the connection, so
+//! nobody hears them.
+
+mod camera;
+
+use std::io::{BufRead, Stdout, stdin, stdout};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use livekit::options::TrackPublishOptions;
+use livekit::prelude::*;
+use livekit::webrtc::prelude::*;
+use livekit::webrtc::video_source::RtcVideoSource;
+use livekit::webrtc::video_source::native::NativeVideoSource;
+use livekit::webrtc::video_stream::native::NativeVideoStream;
+use livekit::{DisconnectReason, PlatformAudio};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use super::points::{self, Planes};
+use super::{Ask, Heard, Out, Picture, PATIENCE, Them, Trouble, WayIn, Whose, write_heard, write_picture};
+use camera::Camera;
+
+/// Started with this, the app is the process of a call and nothing else.
+pub const ARGUMENT: &str = "--call-media";
+
+/// Whoever writes a call down is in its room by a name that begins so.
+const SCRIBE: &str = "scribe:";
+/// No window draws the other person wider.
+const THEIRS: usize = 1_280;
+/// One's own picture stands in the corner.
+const MINE: usize = 320;
+/// How often it is said how loud somebody is.
+const LEVELS: Duration = Duration::from_millis(120);
+/// How long it may take to go in.
+const ENTERS: Duration = Duration::from_secs(15);
+
+/// The way back to the app. It ends when the app is gone.
+#[derive(Clone)]
+struct Back(Arc<Mutex<Stdout>>);
+
+impl Back {
+    fn say(&self, what: Heard) {
+        let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if write_heard(&mut *out, what).is_err() {
+            std::process::exit(0);
+        }
+    }
+
+    fn show(&self, whose: Whose, picture: &Picture) {
+        let mut out = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if write_picture(&mut *out, whose, picture).is_err() {
+            std::process::exit(0);
+        }
+    }
+}
+
+/// Carries one call, and then ends the process.
+pub fn serve() -> ! {
+    let (tell, asks) = unbounded_channel();
+    std::thread::spawn(move || {
+        for line in stdin().lock().lines().map_while(Result::ok) {
+            if Ask::read(&line).is_some_and(|ask| tell.send(ask).is_err()) {
+                return;
+            }
+        }
+        // That nobody asks any more also tells it to leave.
+    });
+    let back = Back(Arc::new(Mutex::new(stdout())));
+    if let Ok(runtime) = tokio::runtime::Runtime::new() {
+        runtime.block_on(carry(asks, back.clone()));
+    } else {
+        back.say(Heard::Out(Out::Failed));
+    }
+    // The library's threads may still be at it, and have nothing more to do.
+    std::process::exit(0);
+}
+
+async fn carry(mut asks: UnboundedReceiver<Ask>, back: Back) {
+    let (way_in, muted, camera) = loop {
+        match asks.recv().await {
+            Some(Ask::Join { way_in, muted, camera }) => break (way_in, muted, camera),
+            Some(Ask::Leave) | None => return back.say(Heard::Out(Out::Left)),
+            Some(_) => {}
+        }
+    };
+    let Some(mut call) = Carried::enter(&way_in, muted, &back).await else { return back.say(Heard::Out(Out::Failed)) };
+    drop(way_in);
+    if camera {
+        call.film(true).await;
+    }
+    let why = call.go_on(&mut asks).await;
+    call.leave().await;
+    back.say(Heard::Out(why));
+}
+
+/// A call this process is in.
+struct Carried {
+    room: Room,
+    events: UnboundedReceiver<RoomEvent>,
+    audio: Option<PlatformAudio>,
+    microphone: Option<LocalTrackPublication>,
+    camera: Option<Camera>,
+    /// The camera's track stays when the camera goes off.
+    film: Option<(NativeVideoSource, LocalTrackPublication)>,
+    speaker: bool,
+    them: Option<Them>,
+    levels: (f32, f32),
+    back: Back,
+}
+
+fn is_person(one: &RemoteParticipant) -> bool {
+    !one.identity().as_str().starts_with(SCRIBE)
+}
+
+fn why(reason: DisconnectReason) -> Out {
+    match reason {
+        DisconnectReason::ClientInitiated => Out::Left,
+        DisconnectReason::DuplicateIdentity => Out::Replaced,
+        // The organization closes the room, or takes somebody out of it.
+        DisconnectReason::RoomDeleted | DisconnectReason::RoomClosed | DisconnectReason::ParticipantRemoved => Out::Closed,
+        DisconnectReason::JoinFailure => Out::Failed,
+        _ => Out::Lost,
+    }
+}
+
+impl Carried {
+    async fn enter(way_in: &WayIn, muted: bool, back: &Back) -> Option<Self> {
+        // Its echo, noise and level are the library's own to take care of.
+        let audio = PlatformAudio::new().ok();
+        if audio.as_ref().is_none_or(|audio| audio.recording_devices().next().is_none()) {
+            back.say(Heard::Trouble(Trouble::NoMicrophone));
+        }
+        if audio.as_ref().is_none_or(|audio| audio.playout_devices().next().is_none()) {
+            back.say(Heard::Trouble(Trouble::NoSpeaker));
+        }
+        let mut options = RoomOptions::default();
+        // With one for both directions the other person's picture sometimes
+        // stays away after one's own camera went on.
+        options.single_peer_connection = false;
+        let entered = tokio::time::timeout(ENTERS, Room::connect(way_in.url(), way_in.token(), options)).await;
+        let (room, events) = entered.ok()?.ok()?;
+        let mut call = Self {
+            room, events, audio, microphone: None, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
+        };
+        call.speak(muted).await;
+        back.say(Heard::In);
+        call.look();
+        Some(call)
+    }
+
+    async fn speak(&mut self, muted: bool) {
+        let Some(audio) = &self.audio else { return };
+        let track = LocalAudioTrack::create_audio_track("microphone", audio.rtc_source());
+        if muted {
+            // Nothing is sent before it is known that nobody is to hear it.
+            track.mute();
+        }
+        let options = TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() };
+        self.microphone = self.room.local_participant().publish_track(LocalTrack::Audio(track), options).await.ok();
+        match &self.microphone {
+            Some(microphone) if muted => microphone.mute(),
+            Some(_) => {}
+            None => self.back.say(Heard::Trouble(Trouble::NoMicrophone)),
+        }
+    }
+
+    /// Until somebody leaves. Why it is over.
+    async fn go_on(&mut self, asks: &mut UnboundedReceiver<Ask>) -> Out {
+        let mut beat = tokio::time::interval(LEVELS);
+        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                ask = asks.recv() => match ask {
+                    Some(Ask::Leave) | None => return Out::Left,
+                    Some(Ask::Mute(on)) => if let Some(microphone) = &self.microphone {
+                        if on { microphone.mute() } else { microphone.unmute() }
+                    },
+                    Some(Ask::Speaker(on)) => self.listen(on),
+                    Some(Ask::Camera(on)) => self.film(on).await,
+                    Some(Ask::Join { .. }) => {}
+                },
+                event = self.events.recv() => match event {
+                    Some(RoomEvent::Disconnected { reason }) => return why(reason),
+                    None => return Out::Lost,
+                    Some(event) => self.hear(event),
+                },
+                _ = beat.tick() => self.measure(),
+            }
+        }
+    }
+
+    fn hear(&mut self, event: RoomEvent) {
+        match event {
+            RoomEvent::Reconnecting => return self.back.say(Heard::Reconnecting),
+            RoomEvent::Reconnected => self.back.say(Heard::In),
+            RoomEvent::TrackSubscribed { track: RemoteTrack::Audio(track), participant, .. } if is_person(&participant) => {
+                track.rtc_track().set_enabled(self.speaker);
+            }
+            RoomEvent::TrackSubscribed { track: RemoteTrack::Video(track), participant, .. } if is_person(&participant) => {
+                let (mut frames, back) = (NativeVideoStream::new(track.rtc_track()), self.back.clone());
+                tokio::spawn(async move {
+                    while let Some(frame) = frames.next().await {
+                        let frame = frame.buffer.to_i420();
+                        let ((y, u, v), rows) = (frame.data(), frame.strides());
+                        let (width, height) = (frame.width() as usize, frame.height() as usize);
+                        let rows = (rows.0 as usize, rows.1 as usize, rows.2 as usize);
+                        if let Some(picture) = points::shown(&Planes { y, u, v, rows, width, height }, THEIRS) {
+                            back.show(Whose::Theirs, &picture);
+                        }
+                    }
+                });
+            }
+            _ => {}
+        }
+        self.look();
+    }
+
+    /// Says what the other person does, when that is something else now.
+    fn look(&mut self) {
+        let other = self.room.remote_participants().into_values().find(is_person);
+        let them = other.map(|other| {
+            let tracks = other.track_publications();
+            let is = |source| tracks.values().find(|track| track.source() == source).map(RemoteTrackPublication::is_muted);
+            Them { muted: is(TrackSource::Microphone) == Some(true), camera: is(TrackSource::Camera) == Some(false) }
+        });
+        if self.them != them {
+            self.them = them;
+            self.back.say(Heard::Them(them));
+        }
+    }
+
+    fn measure(&mut self) {
+        let theirs = self.room.remote_participants().into_values().find(is_person).map_or(0., |other| other.audio_level());
+        let muted = self.microphone.as_ref().is_none_or(LocalTrackPublication::is_muted);
+        let now = (if muted { 0. } else { self.room.local_participant().audio_level() }, theirs);
+        if (now.0 - self.levels.0).abs() > 0.02 || (now.1 - self.levels.1).abs() > 0.02 {
+            self.levels = now;
+            self.back.say(Heard::Levels { mine: now.0, theirs: now.1 });
+        }
+    }
+
+    fn listen(&mut self, on: bool) {
+        self.speaker = on;
+        for other in self.room.remote_participants().into_values().filter(is_person) {
+            for track in other.track_publications().into_values() {
+                if let Some(RemoteTrack::Audio(track)) = track.track() {
+                    track.rtc_track().set_enabled(on);
+                }
+            }
+        }
+    }
+
+    /// The camera itself is off whenever nobody sees through it.
+    async fn film(&mut self, on: bool) {
+        if !on {
+            self.camera = None;
+            if let Some((_, film)) = &self.film {
+                film.mute();
+            }
+            return self.back.say(Heard::Camera(false));
+        }
+        if self.camera.is_some() {
+            return;
+        }
+        let shown = self.back.clone();
+        let opened = tokio::task::spawn_blocking(|| Camera::open(move |own| shown.show(Whose::Mine, &points::smaller(own, MINE)))).await;
+        let Some(camera) = opened.ok().flatten() else {
+            self.back.say(Heard::Trouble(Trouble::NoCamera));
+            return self.back.say(Heard::Camera(false));
+        };
+        if let Some((source, film)) = &self.film {
+            camera.sends_to(source.clone());
+            film.unmute();
+        } else {
+            let source = NativeVideoSource::new(camera.resolution(), false);
+            let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(source.clone()));
+            let options = TrackPublishOptions { source: TrackSource::Camera, ..Default::default() };
+            let Ok(film) = self.room.local_participant().publish_track(LocalTrack::Video(track), options).await else {
+                self.back.say(Heard::Trouble(Trouble::NoCamera));
+                return self.back.say(Heard::Camera(false));
+            };
+            camera.sends_to(source.clone());
+            self.film = Some((source, film));
+        }
+        self.camera = Some(camera);
+        self.back.say(Heard::Camera(true));
+    }
+
+    /// Leaving may never come back, so it is done apart and not waited for
+    /// much longer than the app waits.
+    async fn leave(self) {
+        let handle = tokio::runtime::Handle::current();
+        let (done, over) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let Self { room, events, audio, microphone, camera, film, .. } = self;
+            drop(camera);
+            let _ = handle.block_on(room.close());
+            drop((events, microphone, film, room, audio));
+            let _ = done.send(());
+        });
+        let _ = tokio::time::timeout(PATIENCE / 2, over).await;
+    }
+}

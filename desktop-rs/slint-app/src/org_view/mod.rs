@@ -12,6 +12,7 @@ mod artifacts;
 mod auth;
 pub(crate) mod cards;
 pub(crate) mod commands;
+pub(crate) mod calls;
 pub(crate) mod computers;
 mod console;
 mod credentials;
@@ -336,6 +337,7 @@ pub fn wire(window: &AppWindow) {
     artifacts::wire(&bridge);
     governance::wire(&bridge);
     computers::wire(window);
+    calls::wire(&window.global::<OrgBridge>());
     policy_editor::wire(&bridge);
     let gov = window.global::<OrgGovBridge>();
     managed_host::wire(&gov);

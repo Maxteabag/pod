@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use clarp_core::chat_preview;
 use clarp_core::json::Object;
 use clarp_core::tr;
-use clarp_engine::people::PersonRow;
+use clarp_engine::people::{OnTheLine, PersonRow};
 use serde_json::json;
 
 // i18n-screen: chat list
@@ -100,6 +100,12 @@ pub struct Line {
 pub fn line(row: &PersonRow) -> Line {
     let words = row.preview.split_whitespace().collect::<Vec<_>>().join(" ");
     let preview = match &row.agent {
+        // i18n: chat list, a teammate's row, in place of the last message while that person calls you
+        _ if row.now == OnTheLine::Rings => tr!("Calling you…"),
+        // i18n: chat list, a teammate's row, in place of the last message while you talk with that person
+        _ if matches!(row.now, OnTheLine::Talks | OnTheLine::IsTranscribed) => tr!("In a call with you"),
+        // i18n: chat list, a teammate's row, in place of the last message while that person is called and has not answered yet
+        _ if row.now == OnTheLine::IsCalled => tr!("Ringing…"),
         _ if words.is_empty() => words,
         // i18n: chat list preview of what somebody else's agent said in a chat; {0} is the agent, {1} what it said
         Some(agent) => tr!("{0}: {1}", agent, words),
@@ -108,8 +114,13 @@ pub fn line(row: &PersonRow) -> Line {
     };
     Line {
         preview,
-        // i18n: chat list, a teammate's row: the person's last message was refused and waits for them to decide
-        warning: if row.failed { tr!("Message not sent") } else { String::new() },
+        warning: match row.now {
+            // i18n: chat list, a teammate's row, while the call with that person is turned into text. The same word as in the call
+            OnTheLine::IsTranscribed => tr!("Transcribing"),
+            // i18n: chat list, a teammate's row: the person's last message was refused and waits for them to decide
+            _ if row.failed => tr!("Message not sent"),
+            _ => String::new(),
+        },
         // i18n: chat list, a teammate's row for a screen reader; {0} is the person's name, {1} the organization's
         label: tr!("{0}, teammate, {1}", row.name, row.organization),
     }

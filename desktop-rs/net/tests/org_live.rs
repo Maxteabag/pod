@@ -365,7 +365,7 @@ async fn only_the_members_own_access_is_renewed() {
     let (client, asked) = renewing(&org, vec![]);
     assert!(client.scim_list_users("scim-alice").await.is_err());
     assert_eq!(client.renew("refresh-alice").await.unwrap_err(), OrgAccess::Expired);
-    assert!(client.join_invite("invite-alpha", "Computer", None).await.is_err());
+    assert!(client.join_invite("invite-alpha", "Computer", None, None).await.is_err());
     assert!(asked.lock().unwrap().is_empty());
     let sent = org.header("authorization");
     assert_eq!(sent, [Some("Bearer scim-alice".to_owned()), None, None]);

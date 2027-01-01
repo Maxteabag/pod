@@ -14,6 +14,10 @@ msgstr "其中一个文件已不存在，因此无法共享。"
 msgid "A name has 1 to 80 visible characters."
 msgstr "名称应包含 1 到 80 个可见字符。"
 
+#. the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
+msgid "A question about transcribing"
+msgstr "关于转写的问题"
+
 #. Account page, label of the field where you write a few words about yourself (noun phrase)
 #. Account page, accessibility label of the field where you write a few words about yourself (noun phrase)
 msgid "About you"
@@ -65,9 +69,30 @@ msgstr "请在你的另一台设备上允许此电脑。"
 msgid "And what is shared with your groups."
 msgstr "以及与你的群组共享的内容。"
 
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the call of whoever is calling you.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague calls, and you take it (verb)
+msgid "Answer call"
+msgstr "接听来电"
+
+#. a call with a teammate, to have it turned into text you have to answer once what that means
+msgid "Answer first whether your calls may be transcribed."
+msgstr "请先回答你的通话是否可以转写。"
+
+#. a colleague calls with picture, button: you take it, and they do not see you (verb phrase)
+msgid "Answer without camera"
+msgstr "不开摄像头接听"
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "此类产物无法共享。"
+
+#. colleague's profile, Transcription: calls in this chat become text or not as the person decided for all their calls
+msgid "As for all my calls"
+msgstr "与我所有通话相同"
+
+#. Account, Transcription: the person decides in each call whether it is turned into text
+msgid "Ask in each call"
+msgstr "每次通话时询问"
 
 #. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
 msgid "Asks to join and read everything in this chat."
@@ -76,6 +101,58 @@ msgstr "请求加入并读取此聊天的全部内容。"
 #. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
 msgid "Asks to join and read new messages only."
 msgstr "请求加入，仅读取新消息。"
+
+#. a call with a colleague with sound only (noun)
+msgid "Audio call"
+msgstr "语音通话"
+
+#. call with a colleague that is over, button that calls them once more (verb phrase)
+msgid "Call again"
+msgstr "再次呼叫"
+
+#. call with a colleague: it is over
+msgid "Call ended"
+msgstr "通话已结束"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with sound.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with sound.
+msgid "Call this person"
+msgstr "呼叫此人"
+
+#. chat list, a teammate's row, in place of the last message while that person calls you
+msgid "Calling you…"
+msgstr "正在呼叫你…"
+
+#. call with a colleague: the call is on its way and does not ring yet (verb, progressive)
+msgid "Calling…"
+msgstr "正在呼叫…"
+
+#. Account, Transcription: the organization does not turn calls into text; {} is its name
+msgid "Calls at {} are not transcribed."
+msgstr "{} 的通话不会被转写。"
+
+#. call with a colleague, why it did not begin: this version of the app has no part that carries sound and pictures
+msgid "Calls don’t work on this computer."
+msgstr "此电脑上无法使用通话。"
+
+#. shown before the button that joins an organization, as a question before the first call, and in Account. Every sentence has to stay, since this is what the person agrees to
+msgid ""
+"Calls in this organization are turned into text. Both people in a call can read it, and so can the agents they allow. The speech engine is the organization’s own or a service that it chooses. By joining you agree to this. You can turn it off for yourself later in Account."
+msgstr ""
+"此组织中的通话会转换成文字。通话双方都可以阅读，他们允许的智能体也可以。语音引擎由组织自有，或是组织选择的服务。加入即表示你同意这一点。之后你可以在“账户”中为自己关闭。"
+
+#. Ctrl+K command palette, the line under the command “Video call this person” saying what it does
+msgid "Calls the person whose chat is open, with picture and sound."
+msgstr "呼叫当前聊天的对方，包括画面和声音。"
+
+#. Ctrl+K command palette, the line under the command “Call this person” saying what it does
+msgid "Calls the person whose chat is open, with sound."
+msgstr "呼叫当前聊天的对方，仅语音。"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your camera on in a call with a person, or off again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your camera goes on in a call with a colleague, or off again (verb phrase)
+msgid "Camera in call"
+msgstr "通话中的摄像头"
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -125,13 +202,36 @@ msgstr "与其他人读到的内容相比"
 msgid "Continue without older messages"
 msgstr "继续（不含旧消息）"
 
+#. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
+#. a notification while a colleague calls, button: you do not take it (verb)
 msgid "Decline"
 msgstr "拒绝"
+
+#. Ctrl+K command palette, the line under the command “End or decline call” saying what it does
+msgid "Declines the call that rings, or hangs up the one you are in."
+msgstr "拒绝正在响铃的来电，或挂断当前通话。"
+
+#. side panel with what was said in a call with a colleague, question before it is deleted
+msgid ""
+"Delete this transcript? It goes for both of you. Backups and copies made earlier are not deleted."
+msgstr "要删除此转写文本吗？双方都将无法再看到它。之前的备份和副本不会被删除。"
+
+#. answer to the question whether what was said in a call is deleted (verb phrase)
+msgid "Delete transcript"
+msgstr "删除转写文本"
+
+#. artifact menu, what was said in a call with a colleague: asks before it is deleted for both (verb phrase)
+msgid "Delete transcript…"
+msgstr "删除转写文本…"
 
 #. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
 msgid "Don’t share"
 msgstr "不共享"
+
+#. call with a colleague, answer to "Transcribe calls with teammates?" (verb phrase)
+msgid "Don’t transcribe"
+msgstr "不转写"
 
 #. Keys (artifact side panel): begins to write in the text (verb)
 msgid "Edit text"
@@ -144,6 +244,15 @@ msgstr "由你编辑"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "由 {} 编辑"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
+msgid "End or decline call"
+msgstr "结束或拒绝通话"
+
+#. call with a colleague, why it is over: somebody else came in under the name of one of the two
+msgid "Ended for security: the call was opened twice"
+msgstr "出于安全原因已结束：通话被打开了两次"
 
 #. sharing an artifact, search for people to add: everybody with such a name was added before
 msgid "Everybody with this name can read this already"
@@ -194,6 +303,10 @@ msgstr "访客可以阅读此内容，但不能更改。"
 msgid "Guests can’t write to people in this organization."
 msgstr "访客不能给此组织中的人发消息。"
 
+#. chat list, a teammate's row, in place of the last message while you talk with that person
+msgid "In a call with you"
+msgstr "正在与你通话"
+
 #. colleague's profile, menu that picks which of your own agents to bring into the chat (verb phrase)
 #. colleague's profile, menu before an agent was picked: bring one of your own agents into the chat (verb phrase)
 msgid "Invite one of your agents"
@@ -214,6 +327,10 @@ msgstr "加入组织后，即可与同事聊天和共享内容。"
 #. Account page, button below your organizations: opens the form for an invitation (verb phrase)
 msgid "Join an organization…"
 msgstr "加入组织…"
+
+#. answer to the question whether what was said in a call is deleted (verb)
+msgid "Keep"
+msgstr "保留"
 
 #. button when two people changed the same words at once: saves your text over theirs (verb phrase)
 msgid "Keep mine"
@@ -264,6 +381,19 @@ msgstr "已与 {} 的更改合并"
 msgid "Message not sent"
 msgstr "消息未发送"
 
+#. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
+msgid "Missed call"
+msgstr "未接来电"
+
+#. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
+msgid "Missed video call"
+msgstr "未接视频通话"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Turns your microphone off in a call with a person, or on again.
+#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. Your microphone goes off in a call with a colleague, or on again (verb phrase)
+msgid "Mute microphone in call"
+msgstr "通话中静音麦克风"
+
 #. Account page, state of an organization that runs a version without profiles and chats between people
 msgid "Needs an update"
 msgstr "需要更新"
@@ -284,9 +414,17 @@ msgstr "新版本"
 msgid "Newer version"
 msgstr "较新版本"
 
+#. call with a colleague, answer to "Transcribe this call?"
+msgid "No"
+msgstr "否"
+
 #. New chat dialog, list of agents and people: nothing matches what was typed
 msgid "No agent or person matches"
 msgstr "没有匹配的智能体或人员"
+
+#. call with a colleague, why it is over: nobody took it (noun)
+msgid "No answer"
+msgstr "无人接听"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
 #. a chat with a teammate, in place of something they shared with you and then took back
@@ -315,6 +453,10 @@ msgid ""
 "None of your other devices can open your older direct messages. If you sign in again, you start without them."
 msgstr "你的其他设备都无法打开较早的私信。如果你重新登录，将不再包含这些私信。"
 
+#. Account, Transcription: the person has not decided whether their calls are turned into text (a state)
+msgid "Not answered yet"
+msgstr "尚未回答"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "未保存"
@@ -330,6 +472,14 @@ msgstr "尚未发送"
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
 msgstr "未与你共享"
+
+#. call with a colleague: nothing of it is written down, because one of the two did not agree
+msgid "Not transcribed"
+msgstr "未转写"
+
+#. call with a colleague: both agreed, and the other person's app does not show the red sign "Transcribing" yet; {} is their name
+msgid "Not transcribed until {} sees the sign too"
+msgstr "在 {} 也看到标志之前不会转写"
 
 #. artifacts gallery of a chat between people, empty state under a kind filter such as Images
 msgid "Nothing of this kind in this chat"
@@ -351,6 +501,10 @@ msgstr "较早版本"
 msgid "On another computer"
 msgstr "在另一台电脑上"
 
+#. Account, Transcription: the person's calls are turned into text (a state)
+msgid "On for my calls"
+msgstr "对我的通话开启"
+
 #. Organization, heading over what your own computer does in this organization
 msgid "On your computer"
 msgstr "在你的电脑上"
@@ -358,6 +512,14 @@ msgstr "在你的电脑上"
 #. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
 msgid "On {}"
 msgstr "在 {} 上"
+
+#. call with a colleague, why it is over; {} is the organization's name
+msgid "One of you is no longer in {}"
+msgstr "你们中有一人已不在 {}"
+
+#. call with a colleague, under "Transcribe this call?"; {} is the colleague's name
+msgid "Only if {} agrees too. The text goes into your chat."
+msgstr "只有 {} 也同意才会转写。文字会保存在你们的聊天中。"
 
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
@@ -467,6 +629,19 @@ msgstr "恢复版本"
 #. list of an artifact's versions: where one came from; {} is a version's number
 msgid "Restored from version {}"
 msgstr "从版本 {} 恢复"
+
+#. under the question whether what was said in a call is deleted: which keys answer it. Return and Escape are keys
+msgid "Return deletes, Escape keeps it"
+msgstr "按 Enter 删除，按 Esc 保留"
+
+#. colleague's profile, switch label (verb phrase): this computer rings when they call; off means it stays silent
+msgid "Ring when they call"
+msgstr "对方来电时响铃"
+
+#. call with a colleague: it rings at the other person (verb, progressive)
+#. chat list, a teammate's row, in place of the last message while that person is called and has not answered yet
+msgid "Ringing…"
+msgstr "正在响铃…"
 
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
@@ -619,6 +794,10 @@ msgstr "建议"
 msgid "Take theirs"
 msgstr "采用对方的"
 
+#. Ctrl+K command palette, the line under the command “Answer call” saying what it does
+msgid "Takes the call of whoever is calling you."
+msgstr "接听正在呼叫你的来电。"
+
 #. New chat dialog, beside a colleague in the list of agents and people (noun: one of the team, not an agent)
 #. chat list, small badge on the row of a chat with a colleague (noun: one of the team, not an agent)
 msgid "Team"
@@ -631,6 +810,10 @@ msgstr "团队成员，{}"
 #. a teammate's chat, the computer an agent runs on is not connected to the organization
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "智能体所在的电脑未连接到此组织。"
+
+#. call with a colleague, why it is over: nobody could hear anybody
+msgid "The call could not connect"
+msgstr "通话无法接通"
 
 #. sharing an artifact: the computer that has it is off or out of reach
 msgid "The computer that keeps this didn’t answer."
@@ -648,6 +831,10 @@ msgstr "保存此内容的电脑不在你已登录的任何组织中。"
 msgid "The computer that keeps this isn’t in the organization."
 msgstr "保存此内容的电脑不在该组织中。"
 
+#. call with a colleague, why it is over: one of the two was cut off and did not come back
+msgid "The connection was lost"
+msgstr "连接已断开"
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "最新版本的内容已与此相同。"
@@ -656,15 +843,27 @@ msgstr "最新版本的内容已与此相同。"
 msgid "The picture isn’t here yet. Try again."
 msgstr "头像尚未就绪。请重试。"
 
+#. under a call in the chat: what makes text of it cannot be reached, and is tried again
+msgid "The transcript is delayed"
+msgstr "转写文本延迟"
+
 #. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
 msgid "The {n} member of {} can open this and its earlier versions."
 msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{} 的全部 {n} 名成员都可以打开此内容及其早期版本。"
 
+#. under a call in the chat: making text of it did not work
+msgid "There is no transcript: it could not be written"
+msgstr "没有转写文本：无法生成"
+
 #. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
 msgstr "此内容属于某个聊天。只有聊天中的人可以阅读。"
+
+#. a call with a teammate, it ended before it was answered or entered
+msgid "This call is over."
+msgstr "此通话已结束。"
 
 #. Account page, this computer may not read your direct messages yet, and you have no other device to allow it on
 msgid ""
@@ -719,13 +918,17 @@ msgstr "此内容已不存在。"
 msgid "This person has left the organization."
 msgstr "此人已离开组织。"
 
+#. calling a teammate, who talks with somebody else. It is not said with whom
+msgid "This person is in another call."
+msgstr "对方正在进行其他通话。"
+
 #. a teammate's profile or chat, the person was removed from the organization
 msgid "This person isn’t in the organization any more."
 msgstr "此人已不在组织中。"
 
 #. Account, the chosen picture is over the organization's limit
-msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
-msgstr "图片过大。最大可为 5 MB、4000 万像素。"
+msgid "This picture is too large. Choose a smaller one."
+msgstr "图片太大。请选择较小的图片。"
 
 #. sharing one's own artifact, it shows a file that belongs to another agent
 msgid "This shows a file of another agent, so it can’t be shared."
@@ -739,6 +942,10 @@ msgstr "这会让你在此电脑上退出 {}，并移除其中的聊天和草稿
 #. Account page, before an organization that has taken you out is removed from the list; {} is its name
 msgid "This takes {} off this computer."
 msgstr "这会将 {} 从此电脑上移除。"
+
+#. the text of a call, one of the two people in it has deleted it
+msgid "This transcript was deleted."
+msgstr "此转写文本已被删除。"
 
 #. a shared artifact's versions, the one that was to be brought back is not kept
 msgid "This version isn’t kept any more."
@@ -764,6 +971,51 @@ msgstr "{} 可连接后，此内容将被共享。"
 msgid "This won’t be shared."
 msgstr "此内容不会被共享。"
 
+#. call with a colleague, question to somebody who has not decided about it yet
+msgid "Transcribe calls with teammates?"
+msgstr "要转写与同事的通话吗？"
+
+#. call with a colleague, question with the answers Yes and No, for this call alone
+msgid "Transcribe this call?"
+msgstr "要转写这次通话吗？"
+
+#. call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
+#. chat list, a teammate's row, while the call with that person is turned into text. The same word as in the call
+msgid "Transcribing"
+msgstr "正在转写"
+
+#. under a call in the chat: one of the two deleted what was written down
+msgid "Transcript deleted"
+msgstr "转写文本已删除"
+
+#. under a call in the chat: what was said in it was written down, and parts are missing (noun)
+msgid "Transcript with gaps"
+msgstr "转写文本（有缺失）"
+
+#. Account page, row label (noun): whether what is said in your calls becomes text
+#. Account page, accessibility label of the choice whether your calls become text (noun)
+#. colleague's profile and Account, row label (noun): whether what is said in calls becomes text
+#. colleague's profile, row label (noun): whether what is said in calls with them becomes text
+#. colleague's profile, accessibility label of the choice whether calls with them become text (noun)
+msgid "Transcription"
+msgstr "转写"
+
+#. call with a colleague, button: they do not see you any more (verb phrase)
+msgid "Turn camera off"
+msgstr "关闭摄像头"
+
+#. call with a colleague, button: they see you from now on (verb phrase)
+msgid "Turn camera on"
+msgstr "打开摄像头"
+
+#. Ctrl+K command palette, the line under the command “Camera in call” saying what it does
+msgid "Turns your camera on in a call with a person, or off again."
+msgstr "在与某人的通话中打开或再次关闭你的摄像头。"
+
+#. Ctrl+K command palette, the line under the command “Mute microphone in call” saying what it does
+msgid "Turns your microphone off in a call with a person, or on again."
+msgstr "在与某人的通话中关闭或重新打开你的麦克风。"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "直到我重新开启"
@@ -771,6 +1023,14 @@ msgstr "直到我重新开启"
 #. chat menu and row menu of a colleague's chat, Snooze choice: quiet until they write again
 msgid "Until the next message"
 msgstr "直到下一条消息"
+
+#. the question whether calls may be turned into text, which a newer app asks with other words
+msgid "Update Pod to answer this."
+msgstr "请更新 Pod 后再回答。"
+
+#. Account, Transcription: what is to be agreed to has changed, and this version of the app does not have the new text
+msgid "Update Pod to decide about this."
+msgstr "请更新 Pod 后再作决定。"
 
 #. a teammate's chat, the organization needs a newer version of this app
 msgid "Update Pod to read direct messages."
@@ -809,9 +1069,25 @@ msgstr "版本 {} 刚刚保存。"
 msgid "Version {} was saved while you were writing."
 msgstr "你编辑期间，版本 {} 已保存。"
 
+#. colleague's profile, button that calls them with picture and sound (verb phrase)
+#. the chat with a colleague, ⋯ menu, item that calls them with picture and sound (verb phrase)
+#. the chat with a colleague, button that calls them with picture and sound (verb phrase)
+#. a call with a colleague with picture and sound (noun)
+msgid "Video call"
+msgstr "视频通话"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Calls the person whose chat is open, with picture and sound.
+#. Keys (key context “Chats”): the name of a key's action (verb phrase), in the shortcut bar, Keys help (?) and the key-binding editor. It calls the colleague whose chat is open, with picture and sound.
+msgid "Video call this person"
+msgstr "与此人视频通话"
+
 #. voice message: the name of the sound file that a teammate gets
 msgid "Voice message"
 msgstr "语音消息"
+
+#. calling a teammate who did not answer several times in a row
+msgid "Wait a minute before you call again."
+msgstr "请等一分钟再呼叫。"
 
 #. Account page, state of an organization: this computer may not read direct messages until another device of yours says yes
 msgid "Waiting for a yes"
@@ -858,6 +1134,19 @@ msgstr "谁可以阅读“{}”"
 msgid "Write the first message to {}."
 msgstr "给 {} 写第一条消息。"
 
+#. under a call in the chat: what was said in it becomes text now (verb, progressive)
+msgid "Writing the transcript…"
+msgstr "正在生成转写文本…"
+
+#. call with a colleague, answer to "Transcribe this call?"
+msgid "Yes"
+msgstr "是"
+
+#. a call was answered on another device of this person
+#. a call with a teammate, you answered it on your phone or another computer
+msgid "You answered on another device."
+msgstr "你已在另一台设备上接听。"
+
 #. Account page, says how else a profile picture can be given
 msgid "You can also paste a picture or drop one here."
 msgstr "你也可以粘贴图片，或将图片拖放到这里。"
@@ -894,9 +1183,21 @@ msgstr "你刚刚保存了版本 {}。"
 msgid "You saved version {} somewhere else while you were writing."
 msgstr "你编辑期间，在其他地方保存了版本 {}。"
 
+#. a call with a teammate, you have said that your calls are not to be turned into text
+msgid "You turned transcription off."
+msgstr "你已关闭转写。"
+
 #. list of an artifact's versions, under the name of an agent of yours that made it
 msgid "Your agent"
 msgstr "你的智能体"
+
+#. call with a colleague, under a question that was answered: the organization could not be reached
+msgid "Your answer did not arrive. Try again."
+msgstr "你的回答没有送达。请重试。"
+
+#. call with a colleague: this computer has no camera that works, so nobody can see you
+msgid "Your camera is not available."
+msgstr "你的摄像头不可用。"
 
 #. after the person threw away what they had written in a text
 msgid "Your changes are dropped"
@@ -907,9 +1208,21 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr "你的副本会保留。其他人将立即失去访问权限。他们已保存或读过的内容无法收回。"
 
+#. call with a colleague: this computer has no microphone that works, so nobody can hear you
+msgid "Your microphone is not available."
+msgstr "你的麦克风不可用。"
+
 #. a setting of one's own computer that the organization has decided for all its members
 msgid "Your organization decides this for everyone."
 msgstr "此设置由你的组织为所有人决定。"
+
+#. a call with a teammate, the organization does not turn calls into text
+msgid "Your organization doesn’t transcribe calls."
+msgstr "你的组织不转写通话。"
+
+#. calling a teammate in an organization that has not set up calls
+msgid "Your organization has no calls yet."
+msgstr "你的组织尚未开通通话。"
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -920,6 +1233,10 @@ msgstr "你的组织需要先更新，然后你才能与所选的人共享此内
 msgid "Your own copy is unchanged."
 msgstr "你自己的副本没有变化。"
 
+#. call with a colleague, screen reader text for the small picture of yourself
+msgid "Your picture"
+msgstr "你的画面"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "你的头像、名称和组织"
@@ -927,6 +1244,10 @@ msgstr "你的头像、名称和组织"
 #. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
 msgid "Your profile in"
 msgstr "你在以下组织的个人资料"
+
+#. call with a colleague: this computer has no speaker that works, so you hear nobody
+msgid "Your speaker is not available."
+msgstr "你的扬声器不可用。"
 
 #. others and you changed an artifact at the same time, and you let yours stand, which they can't read before they are reached
 msgid "Your version stays, but it isn’t sent yet."
@@ -991,6 +1312,17 @@ msgstr "电话号码"
 msgid "signed in {0} at {1}"
 msgstr "{0} {1} 登录"
 
+#. Account, Transcription: the person's calls are not turned into text (a state)
+#. colleague's profile, Transcription: calls in this chat do not become text (a state)
+msgctxt "transcription"
+msgid "Off"
+msgstr "关闭"
+
+#. colleague's profile, Transcription: calls in this chat become text (a state)
+msgctxt "transcription"
+msgid "On"
+msgstr "开启"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"
@@ -1020,6 +1352,10 @@ msgstr "你"
 msgctxt "version"
 msgid "Yours"
 msgstr "你的"
+
+#. a colleague calls, under the buttons; {0} and {1} are keys, such as Ctrl+Alt+Y
+msgid "{0} answers, {1} declines"
+msgstr "{0} 接听，{1} 拒绝"
 
 #. over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
 msgid "{0} changed this too. Others read {0}’s version."
@@ -1119,6 +1455,10 @@ msgstr "{} 已经可以阅读此内容"
 msgid "{} decides this for everyone."
 msgstr "此设置由 {} 为所有人决定。"
 
+#. call with a colleague, why it is over: the other person did not take it; {} is their name
+msgid "{} declined"
+msgstr "{} 已拒绝"
+
 #. Organization, a setting of one of your own computers was not changed; {} is the computer's name
 msgid "{} didn’t answer. Try again in a while."
 msgstr "{} 没有回应。请稍后再试。"
@@ -1126,6 +1466,14 @@ msgstr "{} 没有回应。请稍后再试。"
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} 已离开。你可以收回访问权限，但不能授予。"
+
+#. call with a colleague: the other person turned their microphone off; {} is their name (a state)
+msgid "{} is muted"
+msgstr "{} 已静音"
+
+#. call with a colleague: the other person lost the connection and is coming back; {} is their name
+msgid "{} is reconnecting…"
+msgstr "{} 正在重新连接…"
 
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."
@@ -1159,6 +1507,22 @@ msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
 msgid "{} was left out of the shared version."
 msgid_plural "{} were left out of the shared version."
 msgstr[0] "共享版本中已省略{}。"
+
+#. a call in the chat with a colleague that was not taken; {} is "Audio call" or "Video call"
+msgid "{}, declined"
+msgstr "{}，已拒绝"
+
+#. a call in the chat with a colleague that goes on now; {} is "Audio call" or "Video call"
+msgid "{}, in progress"
+msgstr "{}，进行中"
+
+#. a call in the chat with a colleague that nobody took; {} is "Audio call" or "Video call"
+msgid "{}, no answer"
+msgstr "{}，无人接听"
+
+#. a call in the chat with a colleague in which nobody heard anybody; {} is "Audio call" or "Video call"
+msgid "{}, not connected"
+msgstr "{}，未接通"
 
 #. over an earlier version of a shared artifact that the others were never given; {} names the version, as “Version 2, You, May 14”
 msgid "{}. Only you can see this version."

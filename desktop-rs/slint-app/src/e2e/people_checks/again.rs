@@ -22,7 +22,7 @@ pub(super) fn away(out: &str) -> Vec<Stage> {
             click_row(&bob());
         }),
         when("a saved chat opens with what was read", |app, window| app.active_chat() == Some(person("org-alpha", "bob")) && saying(window, "after the storm").is_some(), |_, _| {
-            headless::type_text("written while away");
+            type_text("written while away");
             press(Key::Return);
         }),
         when("it says why the message waits", |_, window| view().availability.contains("org-alpha") && saying(window, "written while away").is_some_and(|row| !row.failed), move |_, _| {
@@ -53,7 +53,7 @@ pub(super) fn alone(out: &str) -> Vec<Stage> {
             click_row(&bob());
         }),
         when("the chat opens", |app, _| app.active_chat() == Some(person("org-alpha", "bob")) && report().composer_focused, |_, _| {
-            headless::type_text("no computer here");
+            type_text("no computer here");
             press(Key::Return);
         }),
         when("a message goes", |_, _| posted("alpha", MESSAGES).iter().any(|entry| entry["body"]["body"] == "no computer here"), move |_, window| {

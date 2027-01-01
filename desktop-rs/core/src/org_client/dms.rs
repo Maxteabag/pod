@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 use crate::chat_key::UserId;
 use crate::json::{Object, array, boolean, integer, object, string};
 
+use super::calls::CallNews;
 use super::http::encode_segment;
 use super::members::some;
 use super::parse::{opt_string, string_vec};
@@ -29,7 +30,7 @@ impl RoomId {
         &self.0
     }
 
-    fn path(&self, rest: &str) -> String {
+    pub(super) fn path(&self, rest: &str) -> String {
         format!("/v1/rooms/{}{rest}", encode_segment(&self.0))
     }
 
@@ -59,8 +60,8 @@ pub struct DirectChat {
     pub stopped: bool,
     pub settings: DirectSettings,
     pub seats: Vec<AgentSeat>,
-    /// A call that rings or goes on, as the server tells it.
-    pub active_call: Option<Object>,
+    /// A call that rings or goes on.
+    pub active_call: Option<CallNews>,
     /// When the other person began to read this on a new device, if this
     /// person was not told of it before.
     pub new_device_ms: Option<i64>,
@@ -346,7 +347,7 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
         stopped: boolean(obj, "stopped"),
         settings: settings(&object(obj, "settings")),
         seats: parse_seats(obj),
-        active_call: obj.get("active_call").and_then(Value::as_object).cloned(),
+        active_call: obj.get("active_call").and_then(Value::as_object).and_then(super::calls::call_news),
         new_device_ms: new_device,
         last_activity_ms: integer(obj, "last_activity_ms"),
     })

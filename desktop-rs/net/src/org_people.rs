@@ -20,7 +20,7 @@ use tokio::io::AsyncReadExt;
 use crate::org::OrgHttpClient;
 use crate::org_media::OrgMediaError;
 
-type Answer<T> = Result<T, OrgFailure>;
+pub(crate) type Answer<T> = Result<T, OrgFailure>;
 
 /// A picture is 512 pixels square, so this is more than any has.
 const MOST_PICTURE: usize = 4 * 1024 * 1024;
@@ -38,12 +38,12 @@ fn unread(why: &dyn std::fmt::Display) -> OrgFailure {
     OrgFailure::Unreachable
 }
 
-fn read<T>(found: Option<T>) -> Answer<T> {
+pub(crate) fn read<T>(found: Option<T>) -> Answer<T> {
     found.ok_or_else(|| unread(&"a field is missing"))
 }
 
 impl OrgHttpClient {
-    async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
+    pub(crate) async fn asked(&self, request: OrgApiRequest) -> Answer<Object> {
         let ask = |request| async move {
             // The reason went to the log, without the address: that names people.
             let (status, _, body) = self.send_raw(request).await.map_err(|_| OrgFailure::Unreachable)?;

@@ -38,6 +38,7 @@ pub(crate) fn fill(app: &App, window: &AppWindow, chat: &ChatKey) {
     menu.set_snooze_choices(choices(put_off_choices(put_off.is_some()).into_iter().map(|(value, label)| (value, label, false))));
     let people = app.people.borrow();
     let direct = people.person(chat).and_then(|person| person.chat);
+    menu.set_calls_shown(people.can_call(chat));
     menu.set_mute_shown(direct.is_some());
     let (now, until) = (now_ms(), direct.and_then(|direct| direct.settings.muted_until));
     menu.set_mute_label(presenter::mute_label(until, now).into());

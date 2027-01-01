@@ -91,6 +91,11 @@ impl OrgFailure {
         ["room_forbidden", "room_not_found"].iter().any(|code| self.is(code))
     }
 
+    /// Whether the call it is about is over, or is none of this person's.
+    pub fn ends_call(&self) -> bool {
+        ["call_over", "call_not_found", "room_forbidden"].iter().any(|code| self.is(code))
+    }
+
     /// Whether an artifact is closed to this person, for good or because it is
     /// not there any more.
     pub fn closes_artifact(&self) -> bool {
@@ -165,7 +170,7 @@ fn said(code: &str) -> Option<String> {
         // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
         "unsupported_image" => tr!("Choose a JPEG, PNG or WebP picture."),
         // i18n: Account, the chosen picture is over the organization's limit
-        "image_too_large" => tr!("This picture is too large. It can have up to 5 MB and 40 megapixels."),
+        "image_too_large" => tr!("This picture is too large. Choose a smaller one."),
         // i18n: a teammate's chat, the person asking is an external guest of the organization
         "guest_forbidden" => tr!("Guests can’t write to people in this organization."),
         // i18n: a teammate's chat, somebody tried to open one with themselves
@@ -196,6 +201,28 @@ fn said(code: &str) -> Option<String> {
         "host_not_found" => tr!("The agent’s computer isn’t connected to this organization."),
         // i18n: a teammate's chat, the question whether an agent may join was answered already
         "seat_answered" => tr!("This has been answered already."),
+        // i18n: calling a teammate, who talks with somebody else. It is not said with whom
+        "busy" => tr!("This person is in another call."),
+        // i18n: calling a teammate while you are in a call on another device
+        "already_in_call" => tr!("You are already in a call."),
+        // i18n: calling a teammate who did not answer several times in a row
+        "too_many_calls" => tr!("Wait a minute before you call again."),
+        // i18n: calling a teammate in an organization that has not set up calls
+        "calls_unavailable" => tr!("Your organization has no calls yet."),
+        // i18n: a call with a teammate, it ended before it was answered or entered
+        "call_over" | "call_not_found" => tr!("This call is over."),
+        // i18n: a call with a teammate, you answered it on your phone or another computer
+        "answered_elsewhere" => tr!("You answered on another device."),
+        // i18n: a call with a teammate, to have it turned into text you have to answer once what that means
+        "consent_unanswered" => tr!("Answer first whether your calls may be transcribed."),
+        // i18n: a call with a teammate, you have said that your calls are not to be turned into text
+        "transcription_off" => tr!("You turned transcription off."),
+        // i18n: a call with a teammate, the organization does not turn calls into text
+        "transcription_unavailable" => tr!("Your organization doesn’t transcribe calls."),
+        // i18n: the question whether calls may be turned into text, which a newer app asks with other words
+        "consent_text_outdated" => tr!("Update Pod to answer this."),
+        // i18n: the text of a call, one of the two people in it has deleted it
+        "transcript_deleted" | "transcript_not_found" => tr!("This transcript was deleted."),
         _ => return None,
     })
 }

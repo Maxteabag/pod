@@ -16,6 +16,7 @@ pub mod live_transcribe;
 mod media;
 pub mod org;
 mod org_access;
+mod org_calls;
 pub mod org_console;
 pub mod org_credentials;
 mod org_enterprise;

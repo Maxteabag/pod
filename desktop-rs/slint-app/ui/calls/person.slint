@@ -1,0 +1,394 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { KeyButton, KeyToggle } from "../kit/focus.slint";
+import { Keys } from "../tooltip.slint";
+import { StageBridge, StagePerson, RingingCall, Pane, Label } from "stage.slint";
+import { CallQuestion } from "question.slint";
+
+// i18n-screen: Call with a colleague
+
+// The call is written down now. Nobody can put this away: it goes when that
+// ends, and the button beside it ends it.
+export component TranscribingSign inherits HorizontalLayout {
+    in property <string> place;
+    spacing: Space.normal;
+    cross-axis-alignment: center;
+    Rectangle {
+        width: Grid.u5;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Palette.danger;
+    }
+    Text {
+        // i18n: call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
+        text: @tr("Transcribing");
+        color: Palette.danger;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.label;
+        font-weight: 600;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-id: "call-sign:" + root.place;
+        accessible-label: self.text;
+    }
+    KeyButton {
+        // i18n: call with a colleague, button beside the red sign "Transcribing": what is said does not become text any more in this call (verb phrase)
+        text: @tr("Turn off");
+        button-id: "call-sign-off:" + root.place;
+        clicked => { StageBridge.stage-action("turn-off", ""); }
+    }
+}
+
+component PersonActions inherits HorizontalLayout {
+    alignment: center;
+    spacing: Grid.u4;
+    if !StageBridge.over: KeyButton {
+        // i18n: call with a colleague, button: your microphone goes on again (verb)
+        text: StageBridge.muted ? @tr("Unmute")
+            // i18n: call with a colleague, button: your microphone goes off (verb)
+            : @tr("Mute");
+        primary: StageBridge.muted;
+        button-id: "call-mute";
+        about: Keys.label("mute-call");
+        clicked => { StageBridge.stage-action("mute", ""); }
+    }
+    if !StageBridge.over: KeyButton {
+        // i18n: call with a colleague, button: they do not see you any more (verb phrase)
+        text: StageBridge.camera ? @tr("Turn camera off")
+            // i18n: call with a colleague, button: they see you from now on (verb phrase)
+            : @tr("Turn camera on");
+        button-id: "call-camera";
+        about: Keys.label("call-camera");
+        clicked => { StageBridge.stage-action("camera", ""); }
+    }
+    if !StageBridge.over: KeyToggle {
+        horizontal-stretch: 0;
+        control-id: "call-speaker";
+        // i18n: call with a colleague, switch: you hear them (noun)
+        label: @tr("Speaker");
+        checked: StageBridge.speaker;
+        toggled => { StageBridge.stage-action("speaker", ""); }
+    }
+    if !StageBridge.over: KeyButton {
+        // i18n: call with a colleague, button that hangs up (verb phrase)
+        text: @tr("End call");
+        danger: true;
+        button-id: "call-end";
+        about: Keys.label("end-call");
+        clicked => { StageBridge.stage-action("end", ""); }
+    }
+    if StageBridge.over && StageBridge.again: KeyButton {
+        // i18n: call with a colleague that is over, button that calls them once more (verb phrase)
+        text: @tr("Call again");
+        primary: true;
+        button-id: "call-again";
+        clicked => { StageBridge.stage-action("again", ""); }
+    }
+    if StageBridge.over: KeyButton {
+        // i18n: call with a colleague that is over, button that puts away what is said about it (verb)
+        text: @tr("Close");
+        button-id: "call-close";
+        clicked => { StageBridge.stage-action("end", ""); }
+    }
+}
+
+// Where a teammate is heard and seen. Agents' calls look the same, with their
+// portrait in the place of the pictures.
+export component PersonStage inherits Pane {
+    property <StagePerson> them: StageBridge.people[0];
+    property <int> wanted: StageBridge.wants-keyboard;
+    changed wanted => { keys.focus(); }
+    init => { keys.focus(); }
+    // Tab goes on from here to the buttons, and no letter does anything.
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => { reject }
+    }
+    VerticalLayout {
+        padding: Grid.u9;
+        spacing: Grid.u5;
+        HorizontalLayout {
+            spacing: Space.room;
+            cross-axis-alignment: center;
+            Label {
+                text: StageBridge.elapsed;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                min-width: Grid.u20;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if StageBridge.sign: TranscribingSign { place: "stage"; }
+        }
+        view := Rectangle {
+            property <length> face: Math.min(self.width, self.height) * 0.46;
+            vertical-stretch: 1;
+            min-height: Grid.u60;
+            border-radius: Look.r-control;
+            clip: true;
+            if !root.them.has-video: Rectangle {
+                for i in 3: Rectangle {
+                    width: view.face * (1.16 + i * 0.17 + StageBridge.level * 0.2);
+                    height: self.width;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: self.width / 2;
+                    border-width: Grid.pixel;
+                    border-color: Palette.link.with-alpha(0.32 - i * 0.09);
+                    background: Palette.link.with-alpha(0.05);
+                    animate width { duration: Look.t-fast; }
+                }
+                AgentAvatar {
+                    size: view.face;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    portrait: root.them.portrait;
+                    name: root.them.name;
+                    initial: root.them.initial;
+                }
+            }
+            if root.them.has-video: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.them.video;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-id: "call-video:theirs";
+                accessible-label: root.them.name;
+            }
+            if StageBridge.mine.has-video: Rectangle {
+                width: Math.min(view.width * 0.28, Grid.u110);
+                height: self.width * 0.75;
+                x: view.width - self.width - Space.medium;
+                y: view.height - self.height - Space.medium;
+                border-radius: Look.r-control;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: StageBridge.mine.video;
+                    image-fit: cover;
+                    accessible-role: image;
+                    accessible-id: "call-video:mine";
+                    // i18n: call with a colleague, screen reader text for the small picture of yourself
+                    accessible-label: @tr("Your picture");
+                }
+            }
+        }
+        Label {
+            text: root.them.name;
+            font-size: Grid.u14;
+            horizontal-alignment: center;
+        }
+        if StageBridge.status != "": Text {
+            text: StageBridge.status;
+            color: StageBridge.warns ? Palette.warning : Palette.muted;
+            font-size: ChromeText.body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "call-status";
+            accessible-label: self.text;
+        }
+        if StageBridge.problem != "": Text {
+            text: StageBridge.problem;
+            color: Palette.danger;
+            font-size: ChromeText.body;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if StageBridge.note != "": Text {
+            text: StageBridge.note;
+            color: Palette.muted;
+            font-size: ChromeText.label;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "call-note";
+            accessible-label: self.text;
+        }
+        if StageBridge.question != "": CallQuestion {
+            every: StageBridge.question == "every";
+            name: root.them.name;
+            lost: StageBridge.answer-lost;
+            place: "call";
+            answered(yes) => {
+                StageBridge.stage-action(self.every ? (yes ? "always" : "never") : yes ? "yes" : "no", "");
+            }
+        }
+        PersonActions { }
+    }
+}
+
+// The call while the person looks at something else.
+component PersonBar inherits Pane {
+    property <StagePerson> them: StageBridge.people[0];
+    height: column.preferred-height;
+    Rectangle { background: Palette.window.with-alpha(0.86); }
+    // What is under it does not get the clicks.
+    TouchArea { }
+    column := VerticalLayout {
+        padding: Grid.optical7;
+        spacing: Grid.u3;
+        HorizontalLayout {
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            AgentAvatar {
+                size: Grid.u15;
+                portrait: root.them.portrait;
+                name: root.them.name;
+                initial: root.them.initial;
+                ringed: root.them.speaking;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Label { text: root.them.name; font-size: ChromeText.label; font-weight: 500; min-width: Grid.u20; }
+                Label {
+                    text: StageBridge.status != "" ? StageBridge.status : StageBridge.elapsed;
+                    color: StageBridge.warns ? Palette.warning : Palette.muted;
+                    font-size: ChromeText.small;
+                    font-weight: 400;
+                }
+            }
+            if !StageBridge.over: KeyButton {
+                // i18n: the bar of a call with a colleague, button that shows the page with the call (verb)
+                text: @tr("Open");
+                button-id: "call-bar-open";
+                clicked => { StageBridge.stage-action("open", ""); }
+            }
+            if !StageBridge.over: KeyButton {
+                // i18n: the bar of a call with a colleague, button: your microphone goes on again (verb)
+                text: StageBridge.muted ? @tr("Unmute")
+                    // i18n: the bar of a call with a colleague, button: your microphone goes off (verb)
+                    : @tr("Mute");
+                button-id: "call-bar-mute";
+                about: Keys.label("mute-call");
+                clicked => { StageBridge.stage-action("mute", ""); }
+            }
+            if !StageBridge.over: KeyButton {
+                // i18n: the bar of a call with a colleague, button that hangs up (verb)
+                text: @tr("End");
+                danger: true;
+                button-id: "call-bar-end";
+                about: Keys.label("end-call");
+                clicked => { StageBridge.stage-action("end", ""); }
+            }
+            if StageBridge.over: KeyButton {
+                // i18n: the bar of a call with a colleague that is over, button that puts it away (verb)
+                text: @tr("Close");
+                button-id: "call-bar-close";
+                clicked => { StageBridge.stage-action("end", ""); }
+            }
+        }
+        if StageBridge.sign: TranscribingSign { place: "bar"; }
+        if StageBridge.question != "": HorizontalLayout {
+            alignment: start;
+            KeyButton {
+                // i18n: the bar of a call with a colleague, button that shows a question about turning calls into text, which the person has not answered yet (noun phrase)
+                text: @tr("A question about transcribing");
+                button-id: "call-bar-question";
+                clicked => { StageBridge.stage-action("open", ""); }
+            }
+        }
+    }
+}
+
+// Somebody calls. It takes nothing from the person: the keyboard stays where
+// they are typing.
+component RingCard inherits Pane {
+    in property <RingingCall> ring;
+    height: column.preferred-height;
+    Rectangle { background: Palette.window.with-alpha(0.86); }
+    TouchArea { }
+    column := VerticalLayout {
+        padding: Space.medium;
+        spacing: Space.room;
+        HorizontalLayout {
+            spacing: Space.room;
+            cross-axis-alignment: center;
+            AgentAvatar {
+                size: Grid.u20;
+                portrait: root.ring.portrait;
+                name: root.ring.name;
+                initial: root.ring.initial;
+                ringed: true;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Label { text: root.ring.name; font-size: ChromeText.control; min-width: Grid.u20; }
+                HorizontalLayout {
+                    spacing: Space.small;
+                    Text {
+                        text: root.ring.kind;
+                        color: Palette.muted;
+                        font-size: ChromeText.label;
+                        vertical-alignment: center;
+                        accessible-role: text;
+                        accessible-id: "call-ring:" + root.ring.chat;
+                        accessible-label: root.ring.name + ", " + self.text;
+                    }
+                    if root.ring.organization != "": VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: Grid.u3; height: self.width; border-radius: self.width / 2; background: root.ring.mark; }
+                    }
+                    if root.ring.organization != "": Text {
+                        text: root.ring.organization;
+                        color: Palette.muted;
+                        font-size: ChromeText.label;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            KeyButton {
+                // i18n: a colleague calls, button: you do not take it (verb)
+                text: @tr("Decline");
+                danger: true;
+                button-id: "call-decline:" + root.ring.chat;
+                about: Keys.label("end-call");
+                clicked => { StageBridge.stage-action("decline", root.ring.chat); }
+            }
+            if root.ring.video: KeyButton {
+                // i18n: a colleague calls with picture, button: you take it, and they do not see you (verb phrase)
+                text: @tr("Answer without camera");
+                button-id: "call-answer-unseen:" + root.ring.chat;
+                clicked => { StageBridge.stage-action("answer-unseen", root.ring.chat); }
+            }
+            KeyButton {
+                // i18n: a colleague calls, button: you take it (verb)
+                text: @tr("Answer");
+                primary: true;
+                button-id: "call-answer:" + root.ring.chat;
+                about: Keys.label("answer-call");
+                clicked => { StageBridge.stage-action("answer", root.ring.chat); }
+            }
+        }
+        if Keys.label("answer-call") != "": Text {
+            // i18n: a colleague calls, under the buttons; {0} and {1} are keys, such as Ctrl+Alt+Y
+            text: @tr("{0} answers, {1} declines", Keys.label("answer-call"), Keys.label("end-call"));
+            color: Palette.muted;
+            font-size: ChromeText.note;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// What of calls stands over everything else, wherever the person is.
+export component CallLayer inherits VerticalLayout {
+    // The page with the call is in view. Anywhere else the bar stands for it.
+    in property <bool> in-view;
+    alignment: start;
+    spacing: Space.normal;
+    if StageBridge.mode == "person" && !root.in-view: PersonBar { }
+    for ring in StageBridge.rings: RingCard { ring: ring; }
+}

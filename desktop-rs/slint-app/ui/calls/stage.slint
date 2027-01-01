@@ -6,10 +6,19 @@ import { ToggleRow } from "../agent_controls.slint";
 
 // i18n-screen: calls
 
-export struct StageAgent { session: string, name: string, initial: string, portrait: image, status: string, held: bool, speaking: bool }
+// Somebody in a call: an agent, or a teammate.
+export struct StagePerson {
+    session: string, name: string, initial: string, portrait: image, status: string, held: bool, speaking: bool,
+    // What a teammate shows of themselves. An agent has no camera.
+    video: image, has-video: bool, muted: bool, camera-on: bool,
+}
+// A teammate calls.
+export struct RingingCall { chat: string, name: string, initial: string, portrait: image, kind: string, organization: string, mark: color, video: bool }
 export global StageBridge {
-    in property <[StageAgent]> people;
-    in property <[StageAgent]> choices;
+    in property <[StagePerson]> people;
+    in property <[StagePerson]> choices;
+    // Who is talked with: "calls" (agents), "oracle", "person" (a teammate),
+    // or nobody.
     in property <string> mode;
     in property <string> elapsed;
     in property <string> status;
@@ -22,6 +31,24 @@ export global StageBridge {
     in property <float> level;
     in-out property <string> query;
     callback stage-action(string, string);
+
+    // ---- a call with a teammate
+    in property <StagePerson> mine;
+    in property <bool> camera;
+    // `status` says that something is not as it should be.
+    in property <bool> warns;
+    // It is over, and only says why.
+    in property <bool> over;
+    in property <bool> again;
+    // It is written down now, which stands wherever the person looks.
+    in property <bool> sign;
+    in property <string> note;
+    // What the person is asked: "every" call, "this" one, or nothing.
+    in property <string> question;
+    in property <bool> answer-lost;
+    in property <[RingingCall]> rings;
+    // The page takes the keyboard when this goes up.
+    in property <int> wants-keyboard;
 }
 
 export component Pane inherits Rectangle {

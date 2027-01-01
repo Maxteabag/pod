@@ -217,6 +217,7 @@ pub(crate) fn on_panel(app: &App, window: &AppWindow) {
     // The line over the artifact says it while it asks about it.
     bridge.set_shared_words(if artifact_panel::asks_about_others(window) { String::new() } else { mark.words }.into());
     bridge.set_share_label(signs.say(&name).label().into());
+    artifact_panel::sync_transcript(app, window);
 }
 
 /// The chat of an artifact that others changed at the same time as it was

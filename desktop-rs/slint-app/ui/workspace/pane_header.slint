@@ -8,6 +8,7 @@ import { ProfileBridge } from "../profile.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
 import { SkillsInspectorBridge } from "../skills_inspector.slint";
 import { ChatMenu, PaneView } from "models.slint";
+import { StageBridge } from "../calls/stage.slint";
 import { TooltipArea } from "../tooltip.slint";
 
 // Measure the actual translation and digits independently of their visibility.
@@ -120,7 +121,9 @@ export component PaneHeader inherits Rectangle {
     property <length> pill-limit: Math.max(Grid.u16,
         (self.actions-room - (self.action-count - 1) * Space.tight) / self.action-count);
     // Reserve the actual action bounds, including translated labels and counts.
-    property <length> readout-end: root.show-skills-pill ? header-skills.x : header-artifacts.x;
+    property <bool> show-calls: root.pane.can-call && !root.narrow;
+    property <length> readout-end: (root.show-skills-pill ? header-skills.x : header-artifacts.x)
+        - (root.show-calls ? 2 * (root.key-width + Space.tight) : 0px);
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
         - Math.max(Grid.u75, self.identity-min) - Space.large);
     property <bool> has-readout: root.model-label != "" && root.readout-room >= (Grid.u36);
@@ -258,6 +261,35 @@ export component PaneHeader inherits Rectangle {
       // i18n: chat header, button that opens the Skills & tools inspector
       accessible-label: @tr("Skills & tools");
       activated => { SkillsInspectorBridge.open-for-session(root.pane.session); }
+    }
+    // A narrow pane has them in its menu.
+    if root.show-calls: HeaderAction {
+      x: header-artifacts.x - 2 * (root.key-width + Space.tight);
+      y: (parent.height - self.height) / 2;
+      limit: root.key-width;
+      compact: true;
+      icon: @image-url("../icons/phone.svg");
+      // i18n: the chat with a colleague, button that calls them with sound (verb)
+      caption: @tr("Call");
+      shortcut-action: root.pane.active ? "call-person" : "";
+      accessible-id: "pane-call:" + root.pane.id;
+      // i18n: the chat with a colleague, button that calls them with sound (verb)
+      accessible-label: @tr("Call");
+      activated => { StageBridge.stage-action("call", root.pane.session); }
+    }
+    if root.show-calls: HeaderAction {
+      x: header-artifacts.x - root.key-width - Space.tight;
+      y: (parent.height - self.height) / 2;
+      limit: root.key-width;
+      compact: true;
+      icon: @image-url("../icons/camera.svg");
+      // i18n: the chat with a colleague, button that calls them with picture and sound (verb phrase)
+      caption: @tr("Video call");
+      shortcut-action: root.pane.active ? "video-call-person" : "";
+      accessible-id: "pane-video:" + root.pane.id;
+      // i18n: the chat with a colleague, button that calls them with picture and sound (verb phrase)
+      accessible-label: @tr("Video call");
+      activated => { StageBridge.stage-action("video", root.pane.session); }
     }
     header-artifacts := HeaderAction {
       x: root.actions-end - self.width;

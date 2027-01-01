@@ -1,0 +1,117 @@
+//! Somebody comes into an organization by its link: what is sent before they
+//! press, what they read about calls first, and what is asked, once, of a
+//! member who joined another one before.
+
+use clarp_core::org_client::Standing;
+use slint::ComponentHandle;
+
+use super::page::tab_to;
+use super::*;
+use crate::{AccountBridge, OrgBridge};
+
+/// It counts once, and the script looks for it in everything the app wrote.
+const CODE: &str = "invite-alpha";
+
+fn link() -> String {
+    format!("{}/join#org_id=org_alpha&code={CODE}", fixture("alpha", "url"))
+}
+
+fn paths(word: &str) -> Vec<String> {
+    asked(word).iter().map(|entry| entry["path"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+fn answers(word: &str) -> Vec<Value> {
+    with_method(word, "PUT", "/v1/me/transcription-consent").into_iter().map(|entry| entry["body"].clone()).collect()
+}
+
+fn standing(app: &App, name: &str) -> Option<Standing> {
+    let people = app.people.borrow();
+    let org = people.organizations().iter().find(|org| org.name == name)?.key.clone();
+    people.standing(&org)?.answer
+}
+
+/// What is drawn under this name says so much.
+fn says(id: &str) -> String {
+    element(id).filter(|one| one.size().width > 0.0).and_then(|one| one.accessible_label()).unwrap_or_default().to_string()
+}
+
+pub(super) fn walk(out: &str) -> Vec<Stage> {
+    let (out, later, last) = (out.to_owned(), out.to_owned(), out.to_owned());
+    let at = |id: &'static str| move |_: &AppWindow, at: Rect| drawn(id).is_some_and(|there| (there.0 - at.0).abs() < 2.0 && (there.1 - at.1).abs() < 2.0);
+    vec![
+        when("the member is in one organization", |app, _| {
+            let people = app.people.borrow();
+            matches!(people.organizations(), [only] if only.name == "org-beta" && only.link == clarp_engine::people::Link::Connected)
+        }, |_, _| {
+            let done = commanded("org.join", json!({"link": link()}));
+            check(done.is_ok(), &format!("anybody may fill in the form: {:?}", done.err()));
+        }),
+        when("the link fills in the form", |_, window| window.get_surface() == "organization" && drawn("org-invite-join").is_some(), |_, window| {
+            check(asked("alpha").is_empty(), "nobody there was told anything yet");
+            check(!window.global::<OrgBridge>().get_join_agreement(), "and nothing is said of calls before it is known");
+            check(click("org-invite-join"), "the button takes the click");
+        }),
+        when("it says first what becomes of calls there", |_, _| drawn("org-join-agreement").is_some(), move |_, _| {
+            check(paths("alpha") == ["/healthz"], &format!("only who it is was asked: {:?}", paths("alpha")));
+            check(!asked("alpha").iter().any(|entry| entry.to_string().contains(CODE)), "without the code");
+            let words = says("org-join-agreement");
+            check(words.starts_with("Calls in this organization are turned into text.") && words.contains("By joining you agree to this."), &format!("{words:?}"));
+            let (text, button) = (drawn("org-join-agreement").unwrap_or_default(), drawn("org-invite-join").unwrap_or_default());
+            check(text.1 + text.3 <= button.1, &format!("above the button that joins: {text:?} {button:?}"));
+            shot(&out, "join-agreement");
+            let done = commanded("ui.org.submit_join", json!({}));
+            check(done.is_err() && paths("alpha").len() == 1, &format!("no agent agrees for the person: {done:?}"));
+        }),
+        when("another link takes the text away", |_, window| {
+            // What was read is about the organization the link leads to.
+            window.global::<OrgBridge>().set_join_input(format!("{}/join#org_id=org_alpha&code=another", fixture("alpha", "url")).into());
+            true
+        }, |_, _| {}),
+        when("and it is asked anew", |_, window| drawn("org-join-agreement").is_none() && !window.global::<OrgBridge>().get_join_agreement(), |_, window| {
+            window.global::<OrgBridge>().set_join_input(link().into());
+            check(click("org-invite-join"), "the button takes the click");
+        }),
+        when("the text is there again", |_, _| drawn("org-join-agreement").is_some(), |_, _| {
+            check(paths("alpha") == ["/healthz", "/healthz"], &format!("still without the code: {:?}", paths("alpha")));
+            check(click("org-invite-join"), "the button joins");
+        }),
+        when("the member is in both", |app, _| app.people.borrow().organizations().len() == 2 && standing(app, "org-alpha").is_some(), |app, window| {
+            let sent = posted("alpha", "/v1/auth/join");
+            let agreed = sent.iter().map(|entry| (entry["body"]["code"].clone(), entry["body"]["transcription_text_version"].clone())).collect::<Vec<_>>();
+            check(agreed == [(json!(CODE), json!(2))], &format!("once, and with the text they read: {agreed:?}"));
+            check(standing(app, "org-alpha") == Some(Standing::Always), &format!("that is the answer: {:?}", standing(app, "org-alpha")));
+            check(!window.global::<OrgBridge>().get_asks_about_calls() && answers("alpha").is_empty(), "nothing is asked there any more");
+            check(window.global::<OrgBridge>().get_join_input().is_empty(), "the code is gone from the form");
+            let done = commanded("org.switch", json!({"org_id": "org_beta"}));
+            check(done.is_ok(), &format!("{:?}", done.err()));
+        }),
+        when("who joined before is asked", |_, window| window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_some(), move |_, _| {
+            shot(&later, "join-asks-member");
+            press(Key::Return);
+            check(answers("beta").is_empty(), "Return chooses nothing");
+            let done = commanded("ui.org.answer_about_calls", json!({"arg0": true}));
+            check(done.is_err() && answers("beta").is_empty(), &format!("no agent answers: {done:?}"));
+        }),
+        when("Tab reaches the answer", tab_to(at("call-question-no:organization")), |_, _| press(Key::Return)),
+        when("it is asked once", |_, window| !window.global::<OrgBridge>().get_asks_about_calls() && drawn("call-question:organization").is_none(), |app, _| {
+            check(answers("beta") == [json!({"answer": "off", "text_version": 2})], &format!("{:?}", answers("beta")));
+            check(standing(app, "org-beta") == Some(Standing::Off) && standing(app, "org-alpha") == Some(Standing::Always), "each organization has its own answer");
+            check(commanded("org.account.open", json!({})).is_ok(), "the member's own page opens");
+        }),
+        when("the member's own page has the answer", |_, window| window.get_overlay() == "account" && drawn("account-transcribe").is_some(), move |_, window| {
+            let page = window.global::<AccountBridge>();
+            let choices: Vec<_> = page.get_transcribe_choices().iter().map(|choice| choice.to_string()).collect();
+            check(choices == ["On", "Off"] && page.get_transcribe_index() == 1, &format!("{choices:?}, {}", page.get_transcribe_index()));
+            check(says("account-transcribe-note").starts_with("Calls in this organization are turned into text."), "with the same words");
+            shot(&last, "join-account");
+            let done = commanded("ui.account.set_transcribe", json!({"arg0": 0}));
+            check(done.is_err() && answers("beta").len() == 1, &format!("no agent changes it: {done:?}"));
+            page.invoke_set_transcribe(0);
+        }),
+        when("and it is changed there", |app, _| standing(app, "org-beta") == Some(Standing::Always), |_, _| {
+            check(answers("beta").last() == Some(&json!({"answer": "always", "text_version": 2})), &format!("{:?}", answers("beta")));
+            press(Key::Escape);
+        }),
+        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+    ]
+}

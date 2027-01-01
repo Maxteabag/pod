@@ -370,3 +370,22 @@ fn a_long_text_is_read_from_its_file() {
     assert_eq!((&row["content"], &row["text_file"]), (&json!("# Plan"), &json!(true)));
     assert!(row.get("beside").is_none());
 }
+
+/// The outline beside a text lists its headings. In what was said in a call
+/// they are times.
+#[test]
+fn a_long_call_can_be_gone_through_by_its_times() {
+    let call = artifact("call_transcript", "text/markdown", json!({}));
+    let said = "# Call between alice and bob\n2026-01-01 00:00 UTC · 74 min\n\n**alice** 00:03  Hello  \n**b*o*b** 04:59  Hi  \n\
+                _Transcription paused 05:10–06:00_  \n**alice** 06:01  Where were we?  \n**bob** 06:20  At 15:00 tomorrow.  \n\
+                **alice** 21:00  Right.  \n**bob** 1:13:07  Goodbye.  \n";
+    let shown = row(&call, said)["content"].as_str().unwrap().to_owned();
+    let headings: Vec<_> = shown.lines().filter(|line| line.starts_with("## ")).collect();
+    assert_eq!(headings, ["## 05:00", "## 20:00", "## 1:10:00"]);
+    assert!(shown.contains("\n## 05:00\n\n**alice** 06:01  Where were we?"), "{shown}");
+    let words: String = shown.lines().filter(|line| !line.starts_with("## ") && !line.is_empty()).collect();
+    assert_eq!(words, said.lines().filter(|line| !line.is_empty()).collect::<String>(), "and every word of it is there");
+    assert_eq!(row(&call, "**alice** 00:03  Hello  \n")["content"], "**alice** 00:03  Hello  \n", "a short one stays as it is");
+    let note = artifact("document", "text/markdown", json!({}));
+    assert!(!row(&note, said)["content"].as_str().unwrap().contains("## "), "and so does everything that is no call");
+}

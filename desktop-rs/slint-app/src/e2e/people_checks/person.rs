@@ -52,12 +52,12 @@ fn nothing_of_an_agent() -> Vec<Stage> {
 /// the other.
 fn two_organizations(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
-    let mut steps = vec![when("something is written to the bob of org-alpha", |_, _| report().composer_focused, |_, _| headless::type_text("only for alpha"))];
+    let mut steps = vec![when("something is written to the bob of org-alpha", |_, _| report().composer_focused, |_, _| type_text("only for alpha"))];
     steps.extend(go("bob", "org-beta", || person("org-beta", "bob")));
     steps.push(when("the bob of org-beta has a chat of his own", |_, window| saying(window, "hello from beta").is_some(), |app, window| {
         check(rows(window).iter().all(|row| !words(row).contains("lakes")), "nothing of the other chat");
         check(app.active_draft().is_empty(), "the other draft stayed there");
-        headless::type_text("only for beta");
+        type_text("only for beta");
         press(Key::Return);
     }));
     steps.push(when("it reaches org-beta alone", |_, _| posted("beta", "/v1/rooms/room_alice_bob/messages").iter().any(|entry| entry["body"]["body"] == "only for beta"), |_, _| {
@@ -90,7 +90,7 @@ fn new_chat(out: &str) -> Vec<Stage> {
         when("Ctrl+R, for somebody without a chat", |app, window| app.active_draft().is_empty() && window.get_overlay().is_empty(), |_, _| ctrl("r")),
         when("the chats are listed", |_, window| window.get_switcher_open() && window.get_switcher_rows().row_count() > 0, move |_, window| {
             check(found(window).is_empty(), "nobody is listed unasked");
-            headless::type_text("carol");
+            type_text("carol");
         }),
         when("typing finds carol there too", move |_, window| found(window).len() == 2, move |_, window| {
             let details = found(window);
@@ -107,7 +107,7 @@ fn new_chat(out: &str) -> Vec<Stage> {
         }, move |_, window| {
             check(!names(window).iter().any(|name| name == "dave" || name == "alice"), &format!("no guest, and not the member: {:?}", names(window)));
             shot(&out, "people-new-chat");
-            headless::type_text("caro");
+            type_text("caro");
         }),
         when("typing finds carol in both organizations", move |_, window| {
             let names = names(window);
@@ -127,7 +127,7 @@ fn new_chat(out: &str) -> Vec<Stage> {
             check(view().can_send && rows(window).is_empty(), "the first message can be written");
             check(!listed(window), "looking at somebody puts nobody in the list");
             check(posted("alpha", "/v1/dms").is_empty(), "and tells the organization nothing");
-            headless::type_text("hi carol");
+            type_text("hi carol");
             press(Key::Return);
         }),
         when("the first message makes the chat", move |_, window| {
@@ -175,7 +175,7 @@ fn seated(out: &str) -> Vec<Stage> {
     let names = || view().mentions.iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
     vec![
         when("alice's agent takes a seat", |_, _| report().composer_focused, |_, _| {
-            headless::type_text("@");
+            type_text("@");
             check(view().mentions.row_count() == 0, "without an agent in the chat, @ offers nobody");
             press(Key::Backspace);
             org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice"}));
@@ -183,14 +183,14 @@ fn seated(out: &str) -> Vec<Stage> {
         when("the chat says so", |_, window| rows(window).iter().any(|row| words(row).contains("agent-alice") && words(row).contains("joined")), |_, window| {
             let line = rows(window).into_iter().find(|row| words(row).contains("joined")).unwrap_or_default();
             check(words(&line).contains("new messages only"), &format!("and what it reads: {:?}", words(&line)));
-            headless::type_text("@age");
+            type_text("@age");
         }),
         when("@ lists the agents of this chat", move |_, _| !names().is_empty(), move |_, _| {
             check(names() == ["agent-alice"], &format!("and nobody else: {:?}", names()));
             press(Key::Tab);
         }),
         when("Tab writes the name", |app, _| app.active_draft() == "@agent-alice ", |_, _| {
-            headless::type_text("how many herons?");
+            type_text("how many herons?");
             press(Key::Return);
         }),
         when("the message names the agent", |_, _| posted("alpha", &at_alpha("messages")).iter().any(|entry| entry["body"]["mentions"] == json!(["@agent-alice"])), |_, _| {
@@ -383,7 +383,7 @@ fn away() -> Vec<Stage> {
             println!("     away: {:?}", view().availability);
             check(rows(window).len() > 1, "everything read stays");
             check(view().can_send, "writing goes on");
-            headless::type_text("after the storm");
+            type_text("after the storm");
             press(Key::Return);
         }),
         when("the message waits", |_, window| saying(window, "after the storm").is_some_and(|row| row.author == "user" && !row.failed), move |_, _| {

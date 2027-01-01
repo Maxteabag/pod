@@ -172,7 +172,7 @@ fn played(out: &str) -> Vec<Stage> {
             let card = card(window, FIRST).unwrap_or_default();
             check(card.kind == "audio", &format!("it is a recording, whatever its maker calls it: {:?}", card.kind));
             check(card.summary == "Two herons and a boat.", &format!("what was said about it stands on it: {:?}", card.summary));
-            headless::type_text("o");
+            type_text("o");
         }),
         when("O plays it", |_, window| plays(window, FIRST), |_, _| {
             check(fetched(&first("/payload/url")), "it comes from its own file");
@@ -183,7 +183,7 @@ fn played(out: &str) -> Vec<Stage> {
             check(plays(window, FIRST), "the first one plays on");
             check(!fetched(&second("/payload/url")) && !fetched(&second("/payload/thumbnail_url")), "nothing of the second was asked for");
             shot(&out, "things-newer");
-            headless::type_text("u");
+            type_text("u");
         }),
         when("U plays the second take", |_, window| plays(window, SECOND), |_, window| {
             check(!last(window).newer, "there is no newer one");
@@ -192,7 +192,7 @@ fn played(out: &str) -> Vec<Stage> {
         }),
         when("bob brings the first one back, and the card says so", |_, window| card(window, SECOND).is_some_and(|card| card.newer), |_, window| {
             check(plays(window, SECOND), "the second one plays on");
-            headless::type_text("u");
+            type_text("u");
         }),
         when("U plays the first again", |_, window| plays(window, FIRST), |app, window| {
             let card = last(window);
@@ -229,7 +229,7 @@ fn chapters(out: &str) -> Vec<Stage> {
             app.focus_transcript();
         }),
         when("the recording is there to be played again", |_, window| report().transcript_focused && last(window).media_state == "idle", |_, _| {}),
-        when("K goes to it", reach(FIRST), |_, _| headless::type_text("o")),
+        when("K goes to it", reach(FIRST), |_, _| type_text("o")),
         when("it plays when bob takes it back", |_, window| plays(window, FIRST), |_, _| taken()),
         when("nothing plays any more", |_, window| !playback::active() && is_gone(window), |_, window| says_so(window)),
     ]
@@ -248,7 +248,7 @@ fn read(out: &str) -> Vec<Stage> {
         when("bob shares a text", |_, _| report().transcript_focused, |_, _| {
             sent(json!({"title": NOTES, "artifact_kind": "document", "content_type": "text/markdown", "content": "# Field notes\n\nThe herons are late."}), "My notes so far");
         }),
-        when("K reaches the text", reach(NOTES), |_, _| headless::type_text("o")),
+        when("K reaches the text", reach(NOTES), |_, _| type_text("o")),
         when("it is read beside the chat", |_, window| is_open(window) && text(window).contains("The herons are late."), |_, window| {
             check(!window.global::<ArtifactPanelBridge>().get_newer(), "it is the newest");
             changed(json!({"content": "# Field notes\n\nThe herons are back."}));
@@ -257,7 +257,7 @@ fn read(out: &str) -> Vec<Stage> {
             check(text(window).contains("The herons are late."), "nothing changes under the reader’s eyes");
             check(drawn("artifact-panel-newer").is_some(), "New version stands in the title row");
             shot(&out, "things-newer-text");
-            headless::type_text("u");
+            type_text("u");
         }),
         when("U shows it", |_, window| text(window).contains("The herons are back."), |_, window| {
             check(!window.global::<ArtifactPanelBridge>().get_newer(), "it is the newest");
@@ -297,7 +297,7 @@ fn served() -> Vec<Stage> {
             sent(json!({"title": PAGE, "artifact_kind": "html_form", "content_type": "text/html",
                 "content": "<style>h1{color:teal}</style><h1>Season</h1><p>Herons by the week.</p><script>document.title = 'seen'</script>"}), "The page for it");
         }),
-        when("K reaches the page", reach(PAGE), |_, _| headless::type_text("b")),
+        when("K reaches the page", reach(PAGE), |_, _| type_text("b")),
         when("B opens it in the browser", move |_, _| page().is_some(), move |_, _| {
             let shown = get(&page().unwrap_or_default());
             let (head, body) = shown.split_once("\r\n\r\n").unwrap_or_default();
@@ -322,7 +322,7 @@ fn seen() -> Vec<Stage> {
             sent(json!({"title": "Where they nest", "artifact_kind": "file", "content_type": "image/png", "media_id": id_of(&map),
                 "payload": {"url": map, "mime_type": "image/png", "file_name": MAP}}), "Look at this");
         }),
-        when("K reaches the picture", reach(MAP), |_, _| headless::type_text("o")),
+        when("K reaches the picture", reach(MAP), |_, _| type_text("o")),
         when("it is seen beside the chat", |_, window| {
             let panel = window.global::<ArtifactPanelBridge>();
             is_open(window) && panel.get_images().iter().any(|picture| picture.loaded)
@@ -347,7 +347,7 @@ fn filed() -> Vec<Stage> {
             sent(json!({"title": "What was counted", "artifact_kind": "file", "content_type": "text/csv", "media_id": id_of(&counts),
                 "payload": {"url": counts, "mime_type": "text/csv", "file_name": COUNTS}}), "The numbers");
         }),
-        when("K reaches the file", reach(COUNTS), |_, _| headless::type_text("o")),
+        when("K reaches the file", reach(COUNTS), |_, _| type_text("o")),
         when("it is there beside the chat", |_, window| is_open(window) && drawn("artifact-panel-open-external").is_some(), |_, _| open_elsewhere()),
         when("another program has the file", |_, _| copy().is_some(), |_, _| {
             given(&std::fs::read(file("counts")).unwrap_or_default());
@@ -368,7 +368,7 @@ fn filmed() -> Vec<Stage> {
             sent(json!({"title": FILM, "artifact_kind": "video", "content_type": "video/mp4", "media_id": id_of(&film),
                 "payload": {"url": film, "mime_type": "video/mp4", "file_name": "over-the-lake.mp4", "duration_ms": 95000}}), "From the air");
         }),
-        when("K reaches the film", reach(FILM), |_, _| headless::type_text("o")),
+        when("K reaches the film", reach(FILM), |_, _| type_text("o")),
         when("O gives it to the computer’s player", |_, _| copy().is_some(), |_, _| {
             given(&std::fs::read(file("film")).unwrap_or_default());
             taken();
@@ -391,13 +391,13 @@ fn taken_out() -> Vec<Stage> {
             sent(json!({"title": NESTS, "artifact_kind": "document", "content_type": "text/markdown", "content": "# Nests\n\nNine in the reeds."}), "Write what you saw");
             org_does("alpha", "share_artifact", json!({"id": id(), "scope": "private", "members": [{"user_id": "usr_alice", "role": "edit"}]}));
         }),
-        when("K reaches that text", reach(NESTS), |_, _| headless::type_text("o")),
+        when("K reaches that text", reach(NESTS), |_, _| type_text("o")),
         when("it is there to be read", |_, window| is_open(window) && text(window).contains("Nine in the reeds."), |_, _| open_elsewhere()),
         when("another program has this text too", |_, _| copy().is_some(), |_, _| {
             given(b"# Nests\n\nNine in the reeds.");
-            headless::type_text("e");
+            type_text("e");
         }),
-        when("E writes in it", |_, window| window.global::<ArtifactPanelBridge>().get_editing(), |_, _| headless::type_text("Ten by the pier. ")),
+        when("E writes in it", |_, window| window.global::<ArtifactPanelBridge>().get_editing(), |_, _| type_text("Ten by the pier. ")),
         when("what alice writes waits on this computer", move |app, _| waits(app), move |_, window| {
             window.invoke_dismiss_error();
             org_does("alpha", "dismiss", json!({}));

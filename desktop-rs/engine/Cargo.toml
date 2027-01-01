@@ -11,6 +11,7 @@ e2e = []
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+clarp-calls = { path = "../calls" }
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
@@ -20,6 +21,7 @@ serde_json = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]
+clarp-calls = { path = "../calls", features = ["fake"] }
 serde_json = "1"
 # The agent terminal test drives clarp-net's terminal on pipes.
 tokio = { version = "1", features = ["rt-multi-thread", "time", "io-util", "sync", "macros"] }

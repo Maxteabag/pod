@@ -57,6 +57,14 @@ impl Place {
         self.0.join("attached.json")
     }
 
+    /// Which call this computer is in, as [`CallId::saved`] has it. An app
+    /// that was gone for a moment finds its way back by it.
+    ///
+    /// [`CallId::saved`]: crate::org_client::CallId::saved
+    pub fn call(&self) -> PathBuf {
+        self.0.join("call.json")
+    }
+
     /// How the name of each copy of a file begins that is to be sent.
     pub const FILES: &'static str = "file-";
 

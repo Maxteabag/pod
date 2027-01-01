@@ -96,7 +96,7 @@ fn requests_to(method: &str, path: &str) -> Vec<Value> {
 fn opened(side: Side) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the plan has a card"), |_, window| report().composer_focused && card(window, PLAN).is_some(), |_, _| ctrl("h")),
-        when(format!("{side:?}: K reaches the plan"), reach(PLAN), |_, _| headless::type_text("o")),
+        when(format!("{side:?}: K reaches the plan"), reach(PLAN), |_, _| type_text("o")),
     ]
 }
 
@@ -106,9 +106,9 @@ fn saved(side: Side) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the plan is beside the chat"), |_, window| is_open(window) && text(window).contains("north shore"), |_, window| {
             check(bridge(window).get_can_save_edit(), "a version of it can be saved");
-            headless::type_text("e");
+            type_text("e");
         }),
-        when(format!("{side:?}: E writes in it"), |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", |_, _| headless::type_text("Bring a lamp. ")),
+        when(format!("{side:?}: E writes in it"), |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", |_, _| type_text("Bring a lamp. ")),
         when(format!("{side:?}: what is typed is there"), |_, window| bridge(window).get_dirty(), |_, window| {
             check(written(window) == format!("Bring a lamp. {FIRST}"), &format!("as it was typed: {:?}", written(window)));
             ctrl("s");
@@ -119,7 +119,7 @@ fn saved(side: Side) -> Vec<Stage> {
             let asked = asked_to_save(side);
             let words = if side == Side::Agent { &asked["payload"]["content"] } else { &asked["content"] };
             check(*words == format!("Bring a lamp. {FIRST}") && asked["expected_revision"] == 1, &format!("it was made from version 1: {asked}"));
-            headless::type_text("e");
+            type_text("e");
         }),
     ]
 }
@@ -129,12 +129,12 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: E writes on"), |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", |_, window| {
             check(line(window)[0].is_empty(), "what was said before is gone");
-            headless::type_text("Two boats. ");
+            type_text("Two boats. ");
             press(Key::Escape);
         }),
         when(format!("{side:?}: Escape ends the writing"), |_, window| !bridge(window).get_editing(), |_, window| {
             check(bridge(window).get_dirty() && written(window).starts_with("Two boats. Bring a lamp."), &format!("and what was written is there: {:?}", written(window)));
-            headless::type_text("d");
+            type_text("d");
         }),
         when(format!("{side:?}: D shows what was written"), |_, window| {
             bridge(window).get_tab() == "diff" && bridge(window).get_version_diff_about() == "Not saved, compared with version 2"
@@ -143,7 +143,7 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
             shot(&out, &format!("writing-{side:?}-draft").to_lowercase());
             press(Key::Escape);
         }),
-        when(format!("{side:?}: Escape closes the panel"), |_, window| !is_open(window) && report().transcript_focused, |_, _| headless::type_text("o")),
+        when(format!("{side:?}: Escape closes the panel"), |_, window| !is_open(window) && report().transcript_focused, |_, _| type_text("o")),
         when(format!("{side:?}: it is there when the plan is opened again"), |_, window| is_open(window) && bridge(window).get_dirty(), |_, window| {
             check(written(window).starts_with("Two boats. Bring a lamp."), &format!("every word of it: {:?}", written(window)));
             check(bridge(window).get_tab() == "source" && !bridge(window).get_editing(), "it is read, and not written in yet");
@@ -152,7 +152,7 @@ fn waits(side: Side, out: &str) -> Vec<Stage> {
         when(format!("{side:?}: Revert drops it"), |_, window| line(window)[0] == "Your changes are dropped", |_, window| {
             check(!bridge(window).get_dirty() && !written(window).contains("Two boats"), &format!("the text is what was saved: {:?}", written(window)));
             check(line(window)[1] == "Undo", &format!("and it can be undone: {:?}", line(window)));
-            headless::type_text("r");
+            type_text("r");
         }),
         when(format!("{side:?}: R has it back"), |_, window| bridge(window).get_dirty(), move |_, window| {
             check(written(window).starts_with("Two boats. Bring a lamp."), &format!("every word of it: {:?}", written(window)));
@@ -207,12 +207,12 @@ fn chosen(side: Side) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the question is there after the next start"), |_, window| bridge(window).get_version_clash() && !line(window)[0].is_empty(), move |_, window| {
             is_asked(side, window);
-            headless::type_text("u");
+            type_text("u");
         }),
         when(format!("{side:?}: U takes theirs"), |_, window| line(window)[0] == "Your changes are dropped", |_, window| {
             check(!bridge(window).get_version_clash() && !bridge(window).get_dirty(), "there is one text again");
             check(text(window).contains("Start at dawn.") && !text(window).contains("Two boats."), &format!("it is theirs: {:?}", text(window)));
-            headless::type_text("r");
+            type_text("r");
         }),
         when(format!("{side:?}: R asks once more"), |_, window| bridge(window).get_version_clash() && !line(window)[0].is_empty(), move |_, window| {
             is_asked(side, window);
@@ -221,7 +221,7 @@ fn chosen(side: Side) -> Vec<Stage> {
         when(format!("{side:?}: Ctrl+S keeps what the person wrote"), |_, window| line(window)[0] == "Saved as version 4", move |_, window| {
             check(!bridge(window).get_dirty() && text(window).contains("Two boats. Bring a lamp."), &format!("the panel shows it: {:?}", text(window)));
             check(asked_to_save(side)["expected_revision"] == 3, "it was saved over version 3, knowingly");
-            headless::type_text("h");
+            type_text("h");
         }),
         when(format!("{side:?}: both are in the list of versions"), |_, window| bridge(window).get_history_open() && versions(window).len() == 4, move |_, window| {
             let them = if side == Side::Agent { "agent Rachel Your agent" } else { "person bob" };
@@ -238,7 +238,7 @@ fn both_write(side: Side) -> Vec<Stage> {
     vec![
         when(format!("{side:?}: the list of versions is closed"), |_, window| !bridge(window).get_history_open() && is_open(window), |app, _| app.focus_composer()),
         when(format!("{side:?}: the person writes in the chat"), |_, _| report().composer_focused, move |_, _| {
-            headless::type_text("half");
+            type_text("half");
             publish(side, 0, &saying_now(AT_NIGHT), false);
         }),
         when(format!("{side:?}: the plan beside it changes"), move |_, window| match side {
@@ -247,7 +247,7 @@ fn both_write(side: Side) -> Vec<Stage> {
             Side::Person => bridge(window).get_newer(),
         }, |_, _| {
             check(report().composer_focused, "the keyboard stays where the person writes");
-            headless::type_text(" a thought");
+            type_text(" a thought");
         }),
         when(format!("{side:?}: every word is in the message"), |_, _| view().draft == "half a thought", |app, window| {
             let chat = crate::control::composer_chat(app).expect("there is a chat beside the panel");
@@ -262,10 +262,10 @@ fn both_write(side: Side) -> Vec<Stage> {
 fn merged(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     vec![
-        when("the keyboard is on the panel", |_, window| window.get_artifact_panel_focused(), |_, _| headless::type_text("u")),
-        when("U shows the newest plan", |_, window| text(window).contains("Start at night.") && !bridge(window).get_newer(), |_, _| headless::type_text("e")),
+        when("the keyboard is on the panel", |_, window| window.get_artifact_panel_focused(), |_, _| type_text("u")),
+        when("U shows the newest plan", |_, window| text(window).contains("Start at night.") && !bridge(window).get_newer(), |_, _| type_text("e")),
         when("E writes in the newest", |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", |_, _| {
-            headless::type_text("Bring tea. ");
+            type_text("Bring tea. ");
             publish(Side::Person, 0, &saying_now(AT_THE_MILL), true);
         }),
         when("agent-bob changes another line", |app, window| newest(app, window) == 6, |_, _| ctrl("s")),
@@ -284,9 +284,9 @@ fn goes_on() -> Vec<Stage> {
     let held = Rc::new(RefCell::new(String::new()));
     let (hold, wait) = (held.clone(), held);
     vec![
-        when("what was said is put away", |_, window| line(window)[0].is_empty() && is_open(window), |_, _| headless::type_text("e")),
+        when("what was said is put away", |_, window| line(window)[0].is_empty() && is_open(window), |_, _| type_text("e")),
         when("E writes once more", |_, window| bridge(window).get_editing() && bridge(window).get_tab() == "source", move |_, window| {
-            headless::type_text("And milk. ");
+            type_text("And milk. ");
             let id = people_view::names::named(&card(window, PLAN).unwrap_or_default().id).map(|(_, id)| id).unwrap_or_default();
             *hold.borrow_mut() = format!("/v1/artifacts/{id}");
             org_does("alpha", "hold", json!({"path": *hold.borrow()}));
@@ -299,7 +299,7 @@ fn goes_on() -> Vec<Stage> {
             org_does("alpha", "release", json!({}));
         }),
         when("the person hears that it was saved", |_, window| bridge(window).get_save_toast() == "Saved as version 8", |app, _| app.focus_transcript()),
-        when("K goes back to the plan", reach(PLAN), |_, _| headless::type_text("o")),
+        when("K goes back to the plan", reach(PLAN), |_, _| type_text("o")),
         when("it says so", |_, window| is_open(window) && text(window).contains("And milk. Bring tea."), |_, window| {
             check(!bridge(window).get_dirty(), "and nothing waits any more");
             press(Key::Escape);
@@ -322,22 +322,22 @@ fn kept_back(out: &str) -> Vec<Stage> {
             }
             app.focus_transcript();
         }),
-        when("K reaches the long notes", reach(LONG), |_, _| headless::type_text("o")),
+        when("K reaches the long notes", reach(LONG), |_, _| type_text("o")),
         when("they are read from their file", |_, window| is_open(window) && text(window).contains("Everything from the boat."), |_, window| {
-            headless::type_text("e");
+            type_text("e");
             check(!bridge(window).get_editing() && drawn("artifact-panel-edit-toggle").is_none(), "they are not written in here");
             check(!bridge(window).get_can_save_edit(), "and no version of them is saved here");
             press(Key::Escape);
         }),
         when("the notes are closed", |_, window| !is_open(window) && report().transcript_focused, |_, _| {}),
-        when("J reaches the rules", reach(RULES), |_, _| headless::type_text("o")),
+        when("J reaches the rules", reach(RULES), |_, _| type_text("o")),
         when("the rules are beside the chat", |_, window| is_open(window) && text(window).contains("Close the gate."), |_, window| {
-            headless::type_text("e");
+            type_text("e");
             check(!bridge(window).get_editing() && drawn("artifact-panel-edit-toggle").is_none(), "nobody but their writer changes them");
             org_does("alpha", "change_artifact", json!({"titled": RULES, "by": "bob", "content": "Close both gates.\n"}));
         }),
-        when("bob changes the rules", |_, window| bridge(window).get_newer(), |_, _| headless::type_text("u")),
-        when("U shows the new rules", |_, window| text(window).contains("Close both gates."), |_, _| headless::type_text("h")),
+        when("bob changes the rules", |_, window| bridge(window).get_newer(), |_, _| type_text("u")),
+        when("U shows the new rules", |_, window| text(window).contains("Close both gates."), |_, _| type_text("h")),
         when("H lists both", |_, window| bridge(window).get_history_open() && versions(window).len() == 2, |_, _| {
             press(Key::DownArrow);
             press(Key::Return);
@@ -346,7 +346,7 @@ fn kept_back(out: &str) -> Vec<Stage> {
             let [_, primary, secondary] = line(window);
             check(primary == "Current version" && secondary.is_empty(), &format!("there is no way to bring them back: {primary:?} {secondary:?}"));
             shot(&out, "writing-only-read");
-            headless::type_text("r");
+            type_text("r");
             check(line(window)[1] == "Current version", "nor a key for it");
             for _ in 0..3 {
                 press(Key::Escape);

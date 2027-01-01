@@ -10,10 +10,14 @@ use clarp_engine::people::News;
 use crate::platform::desktop::{self, Note};
 use crate::{App, AppWindow};
 
-/// Tells of a message, unless its chat is being looked at. The organization
-/// has left out what the person muted.
+/// The organization has left out what the person muted.
 pub(super) fn arrived(app: &Rc<App>, window: &AppWindow, news: &News) {
-    if looked_at(app, window, &news.chat) {
+    tell(app, window, &news.chat, &news.title, &news.text);
+}
+
+/// Tells of something in a chat with somebody, unless it is being looked at.
+pub(crate) fn tell(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, title: &str, text: &str) {
+    if looked_at(app, window, chat) {
         return;
     }
     let sound = {
@@ -26,10 +30,10 @@ pub(super) fn arrived(app: &Rc<App>, window: &AppWindow, news: &News) {
         prefs::flag(engine.settings(), "notifysound") && !engine.muted()
     };
     desktop::notify(Note {
-        title: news.title.clone(),
-        name: news.title.clone(),
-        body: news.text.clone(),
-        session: app.name_for(&news.chat),
+        title: title.to_owned(),
+        name: title.to_owned(),
+        body: text.to_owned(),
+        session: app.name_for(chat),
         sound,
         ..Note::default()
     });
@@ -42,6 +46,10 @@ fn looked_at(app: &App, window: &AppWindow, chat: &ChatKey) -> bool {
 /// A button of a popup about `chat` was pressed.
 pub(crate) fn clicked(app: &Rc<App>, window: &AppWindow, chat: &ChatKey, key: &str) {
     match key {
+        desktop::ANSWER => return crate::call_view::answer(app, window, chat, true),
+        desktop::DECLINE => return crate::call_view::decline(app, window, chat),
+        // Whoever calls is on the card.
+        _ if app.people.borrow().rings().iter().any(|ring| ring.chat == *chat) && key == "default" => return,
         "mark-read" => app.people.borrow_mut().read_all(chat),
         "mute" => app.people.borrow_mut().change(chat, vec![DirectSetting::MutedUntil(Some(MUTED_FOR_GOOD))]),
         _ => super::open(app, window, chat),

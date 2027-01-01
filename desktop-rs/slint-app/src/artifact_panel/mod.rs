@@ -35,6 +35,7 @@ mod media;
 #[cfg(all(feature = "embedded-webview", feature = "e2e"))]
 pub(crate) use media::test_page as test_media_page;
 mod reader;
+mod transcript;
 mod viewer;
 mod zoom;
 #[cfg(test)]
@@ -57,6 +58,7 @@ pub use citations::{
 #[allow(unused_imports)]
 pub use external::open_external;
 pub use keys::key;
+pub(crate) use transcript::sync as sync_transcript;
 pub use pdf::settle_inline_fetches;
 pub(crate) use pdf::forget as forget_file;
 #[allow(unused_imports)]
@@ -330,6 +332,7 @@ pub fn bind(window: &AppWindow) {
         }
     });
     history::bind(&bridge);
+    transcript::bind(&bridge);
     bridge.bind_steer_canvas(|instruction, send_now| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             steer_canvas(&app, &window, instruction.as_str(), send_now);

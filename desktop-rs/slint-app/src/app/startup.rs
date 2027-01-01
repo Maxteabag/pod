@@ -54,6 +54,11 @@ fn launch_arguments(args: &[String]) -> Vec<String> {
 }
 
 pub(crate) fn run() {
+    // The process of a call has no window, and is nothing else.
+    #[cfg(feature = "calls")]
+    if std::env::args().nth(1).is_some_and(|first| first == clarp_calls::media::ARGUMENT) {
+        clarp_calls::media::serve();
+    }
     perf::launched();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // A protocol invocation must never be reparsed as arbitrary CLI flags.

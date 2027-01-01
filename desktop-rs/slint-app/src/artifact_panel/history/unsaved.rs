@@ -12,7 +12,7 @@ use clarp_presenter::history as words;
 use clarp_presenter::history::reading::Reading;
 use slint::{ComponentHandle, SharedString};
 
-use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, rival, show, show_save_toast, viewer, with};
+use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, is_elsewhere, rival, show, show_save_toast, viewer, with};
 use crate::{App, AppWindow, ArtifactPanelBridge, control, updates_view};
 
 thread_local! {
@@ -89,6 +89,20 @@ fn keep(app: &App, window: &AppWindow) {
 
 pub(in crate::artifact_panel) fn save(app: &App, window: &AppWindow) {
     act(app, window, keep);
+}
+
+/// The person wants to write while the version is still on its way that they
+/// would write in.
+pub(in crate::artifact_panel) fn write_soon() {
+    with(|place| place.writes_soon = true);
+}
+
+/// It may be here now.
+pub(super) fn write_now(app: &App, window: &AppWindow) {
+    let here = with(|place| !place.is_busy() && place.reading.coming.is_none() && std::mem::take(&mut place.writes_soon));
+    if here == Some(true) && !is_elsewhere(app, window) {
+        canvas::toggle_canvas_edit(app, window);
+    }
 }
 
 /// The person dropped what they wrote, which was `text`.

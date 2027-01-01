@@ -238,9 +238,10 @@ impl OrgHttpClient {
         code: &str,
         device_name: &str,
         device_public_key: Option<&str>,
+        agreed: Option<i64>,
     ) -> Result<OrgAuthSession, String> {
         let (_, _, obj) = self
-            .send_object(self.api.join_invite(code, device_name, device_public_key))
+            .send_object(self.api.join_invite(code, device_name, device_public_key, agreed))
             .await?;
         Ok(org_client::parse_auth_session(&obj))
     }

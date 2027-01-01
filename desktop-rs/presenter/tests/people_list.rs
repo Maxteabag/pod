@@ -3,7 +3,7 @@
 
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::OrgKey;
-use clarp_engine::people::PersonRow;
+use clarp_engine::people::{OnTheLine, PersonRow};
 use clarp_presenter::people::{Kept, Place, PutOff, counts, in_scope, line, matches, merge};
 
 fn at(at_ms: i64) -> Place {
@@ -36,6 +36,7 @@ fn person(name: &str) -> PersonRow {
         waiting: false,
         muted: false,
         active: true,
+        now: OnTheLine::Nobody,
     }
 }
 
@@ -238,6 +239,19 @@ fn a_row_says_who_said_the_last_thing() {
     assert_eq!(line(&lines).preview, "one two");
     let call = PersonRow { preview: String::new(), own: true, ..person("bob") };
     assert_eq!(line(&call).preview, "", "nothing was said yet");
+}
+
+/// The sign is in the list too, wherever the call itself is.
+#[test]
+fn a_row_says_that_one_talks_with_them_and_that_it_is_written_down() {
+    let row = |now| line(&PersonRow { now, ..person("bob") });
+    assert_eq!((row(OnTheLine::Rings).preview.as_str(), row(OnTheLine::Rings).warning.as_str()), ("Calling you…", ""));
+    assert_eq!(row(OnTheLine::IsCalled).preview, "Ringing…");
+    assert_eq!((row(OnTheLine::Talks).preview.as_str(), row(OnTheLine::Talks).warning.as_str()), ("In a call with you", ""));
+    let written = row(OnTheLine::IsTranscribed);
+    assert_eq!((written.preview.as_str(), written.warning.as_str()), ("In a call with you", "Transcribing"));
+    let refused = line(&PersonRow { now: OnTheLine::IsTranscribed, failed: true, ..person("bob") });
+    assert_eq!(refused.warning, "Transcribing", "the sign comes before everything else");
 }
 
 #[test]

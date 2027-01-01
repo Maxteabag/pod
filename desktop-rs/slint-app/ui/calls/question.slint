@@ -1,0 +1,73 @@
+import { Space } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { KeyButton } from "../kit/focus.slint";
+import { CallText } from "text.slint";
+
+// i18n-screen: Call with a colleague
+
+// Nothing is chosen beforehand, and both answers weigh the same.
+export component CallQuestion inherits Rectangle {
+    // About every call from now on, and not only this one.
+    in property <bool> every;
+    // Who the person talks with.
+    in property <string> name;
+    // The last answer did not arrive.
+    in property <bool> lost;
+    in property <string> place;
+    callback answered(bool);
+    background: Palette.control.with-alpha(0.55);
+    border-radius: Look.r-control;
+    VerticalLayout {
+        padding: Space.large;
+        spacing: Space.room;
+        Text {
+            // i18n: call with a colleague, question to somebody who has not decided about it yet
+            text: root.every ? @tr("Transcribe calls with teammates?")
+                // i18n: call with a colleague, question with the answers Yes and No, for this call alone
+                : @tr("Transcribe this call?");
+            color: Palette.text;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.control;
+            font-weight: 600;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "call-question:" + root.place;
+            accessible-label: self.text;
+        }
+        Text {
+            text: root.every ? CallText.agreement
+                // i18n: call with a colleague, under "Transcribe this call?"; {} is the colleague's name
+                : @tr("Only if {} agrees too. The text goes into your chat.", root.name);
+            color: Palette.text;
+            font-size: ChromeText.label;
+            wrap: word-wrap;
+        }
+        if root.lost: Text {
+            // i18n: call with a colleague, under a question that was answered: the organization could not be reached
+            text: @tr("Your answer did not arrive. Try again.");
+            color: Palette.danger;
+            font-size: ChromeText.label;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Space.normal;
+            KeyButton {
+                // i18n: call with a colleague, answer to "Transcribe calls with teammates?" (adverb)
+                text: root.every ? @tr("Always")
+                    // i18n: call with a colleague, answer to "Transcribe this call?"
+                    : @tr("Yes");
+                button-id: "call-question-yes:" + root.place;
+                clicked => { root.answered(true); }
+            }
+            KeyButton {
+                // i18n: call with a colleague, answer to "Transcribe calls with teammates?" (verb phrase)
+                text: root.every ? @tr("Don’t transcribe")
+                    // i18n: call with a colleague, answer to "Transcribe this call?"
+                    : @tr("No");
+                button-id: "call-question-no:" + root.place;
+                clicked => { root.answered(false); }
+            }
+        }
+    }
+}

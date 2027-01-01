@@ -29,7 +29,7 @@ mod rival;
 mod unsaved;
 
 pub(super) use compare::{Against, against, compared_again};
-pub(super) use unsaved::{reverted, save, written};
+pub(super) use unsaved::{reverted, save, write_soon, written};
 use drawn::show;
 use of::Of;
 use rival::Rival;
@@ -74,6 +74,8 @@ struct Place {
     sent: Option<(String, u64)>,
     /// Since when the person waits.
     since: Option<Instant>,
+    /// They want to write in what they wait for.
+    writes_soon: bool,
     /// Where they were when they asked for something.
     from: (SharedString, SharedString),
 }
@@ -119,6 +121,7 @@ impl Place {
             rival: None,
             sent: None,
             since: None,
+            writes_soon: false,
             from: Default::default(),
         }
     }
@@ -254,6 +257,7 @@ fn opened_in(app: &App, window: &AppWindow, drawn: Option<u64>) {
         rival::shows_both(window);
     }
     show(app, window);
+    unsaved::write_now(app, window);
 }
 
 /// What is on the panel has no versions, or nothing is there.
@@ -338,6 +342,7 @@ fn settle(app: &App, window: &AppWindow) {
     keep_up(app);
     arrived(app, window);
     show(app, window);
+    unsaved::write_now(app, window);
     draw_the_rest(app);
 }
 
@@ -444,7 +449,7 @@ fn arrived(app: &App, window: &AppWindow) {
     let Some((of, coming)) = with(|place| place.reading.coming.map(|coming| (place.of.clone(), coming))).flatten() else { return };
     let give_up = |why: Option<HistoryProblem>| {
         with(|place| {
-            (place.reading.coming, place.stood) = (None, None);
+            (place.reading.coming, place.stood, place.writes_soon) = (None, None, false);
             if let Some(why) = why {
                 place.failed(why);
             }

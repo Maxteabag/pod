@@ -607,7 +607,8 @@ fn written_rows(said: &[(&str, &str)]) -> Vec<crate::MessageRow> {
         "notices": [{"type": "new_device", "ts_ms": 1_767_225_700_000_i64}],
     });
     let direct = clarp_core::org_client::parse_direct_chat(direct.as_object().unwrap());
-    let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref() };
+    let me = user("alice");
+    let beside = clarp_presenter::people::Beside { name: "**bob**", chat: direct.as_ref(), me: &me, calls: &[] };
     let rows = clarp_presenter::people::rows(&talk, &beside, |_| None);
     super::RowCache::default().rows(&rows, false, &std::collections::HashSet::new(), "", None, None)
 }

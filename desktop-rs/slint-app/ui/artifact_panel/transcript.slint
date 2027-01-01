@@ -1,0 +1,58 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { ArtifactPanelBridge } from "models.slint";
+
+// i18n-screen: Transcript of a call
+
+// What was said in a call goes for both people, so it is asked first.
+export component TranscriptQuestion inherits Rectangle {
+    vertical-stretch: 0;
+    height: lines.preferred-height;
+    background: Palette.danger-surface;
+    lines := VerticalLayout {
+        padding-left: Look.panel-inset;
+        padding-right: Look.panel-inset;
+        padding-top: Space.normal;
+        padding-bottom: Space.normal;
+        spacing: Space.normal;
+        Text {
+            // i18n: side panel with what was said in a call with a colleague, question before it is deleted
+            text: @tr("Delete this transcript? It goes for both of you. Backups and copies made earlier are not deleted.");
+            color: Palette.text;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.detail;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "transcript-question";
+            accessible-label: self.text;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            Text {
+                // i18n: under the question whether what was said in a call is deleted: which keys answer it. Return and Escape are keys
+                text: @tr("Return deletes, Escape keeps it");
+                color: Palette.muted;
+                font-size: ChromeText.note;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            TextButton {
+                // i18n: answer to the question whether what was said in a call is deleted (verb)
+                text: @tr("Keep");
+                accessible-id: "transcript-keep";
+                clicked => { ArtifactPanelBridge.asks-delete-transcript = false; }
+            }
+            TextButton {
+                // i18n: answer to the question whether what was said in a call is deleted (verb phrase)
+                text: @tr("Delete transcript");
+                danger: true;
+                accessible-id: "transcript-delete";
+                clicked => { ArtifactPanelBridge.delete-transcript(); }
+            }
+        }
+    }
+}

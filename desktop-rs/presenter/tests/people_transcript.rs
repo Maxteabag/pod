@@ -1,17 +1,19 @@
 //! The rows of a chat with a teammate: their words as they were written, who
 //! wrote them, and a line where they began to use a new device.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{
-    AgentSeat, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, RoomId, SeatHistory, SeatState,
+    AgentSeat, Call, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, RoomId, SeatHistory, SeatState, parse_call,
 };
 use clarp_core::people::{Outgoing, Talk};
 use clarp_core::presentation::PresentedRow;
-use clarp_presenter::people::{Beside, WRITTEN, rows};
+use clarp_presenter::people::{Beside, WRITTEN, call_row, rows};
+use serde_json::{Value, json};
 
 const THEN: i64 = 1_767_225_600_000;
+static ALICE: LazyLock<UserId> = LazyLock::new(|| user("alice"));
 
 fn user(name: &str) -> UserId {
     UserId::new(&format!("usr_{name}")).unwrap()
@@ -40,7 +42,7 @@ fn talk(messages: impl IntoIterator<Item = DirectMessage>, more: bool) -> Talk {
 }
 
 fn bob() -> Beside<'static> {
-    Beside { name: "bob", chat: None }
+    Beside { name: "bob", chat: None, me: &ALICE, calls: &[] }
 }
 
 fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
@@ -206,7 +208,46 @@ fn only_agents_that_are_in_the_chat_have_a_line() {
     ];
     let rows = shown(&talk, Beside { chat: Some(&chat(Some(THEN + 90_000), seats)), ..bob() });
     let names: Vec<_> = rows.iter().map(|row| row.message.id.as_str()).collect();
-    assert_eq!(names, ["msg_1", "new-device-2026-01-01T00:01:30.000Z", "agent-seat_4", "agent-seat_5", "msg_2", "agent-seat_3"]);
+    assert_eq!(names, ["msg_1", "agent-seat_4", "agent-seat_5", "new-device-2026-01-01T00:01:30.000Z", "msg_2", "agent-seat_3"]);
+}
+
+/// bob called at `ms`, and nobody took it unless `more` says otherwise.
+fn call(ms: i64, more: Value) -> Call {
+    let mut call = json!({
+        "call_id": format!("call_{ms}"), "room_id": "room_alice_bob", "media": "audio", "state": "missed", "caller_user_id": "usr_bob",
+        "callee_user_id": "usr_alice", "created_at": ms, "expires_at": ms + 45_000, "revision": 2, "transcript_state": "off",
+    });
+    call.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    parse_call(json!({"call": call}).as_object().unwrap()).unwrap()
+}
+
+/// It is no message of anybody, so it is a quiet line.
+#[test]
+fn a_call_stands_where_it_was_made() {
+    let talk = talk([said(1, "bob", "One"), said(2, "alice", "Two")], false);
+    let calls = [
+        call(THEN + 1_000, json!({})),
+        call(THEN + 61_000, json!({"state": "ended", "active_at": THEN + 62_000, "ended_at": THEN + 62_000 + 300_000, "transcript_state": "processing"})),
+        call(THEN + 999_000, json!({"state": "ringing"})),
+    ];
+    let shown = shown(&talk, Beside { calls: &calls, ..bob() });
+    assert_eq!(bodies(&shown), ["Missed call", "One", "Audio call, 5 min\nWriting the transcript…", "Two"]);
+    assert_eq!(shown[0].message.role, "system");
+    assert_eq!((shown[0].message.id.clone(), shown[2].message.id.clone()), (call_row(&calls[0]), call_row(&calls[1])));
+    let times: Vec<_> = shown.iter().map(|row| row.message.timestamp.clone()).collect();
+    assert!(times.is_sorted(), "{times:?}");
+}
+
+#[test]
+fn a_call_before_what_is_read_here_waits_for_the_older_messages() {
+    let talk = talk([said(5, "bob", "Five")], true);
+    assert_eq!(bodies(&shown(&talk, Beside { calls: &[call(THEN, json!({}))], ..bob() })), ["Five"]);
+}
+
+#[test]
+fn a_chat_that_began_with_a_call_has_its_line() {
+    let calls = [call(THEN, json!({}))];
+    assert_eq!(bodies(&shown(&talk([], false), Beside { calls: &calls, ..bob() })), ["Missed call"]);
 }
 
 /// A row that stays the same is not built again, so it must have one name

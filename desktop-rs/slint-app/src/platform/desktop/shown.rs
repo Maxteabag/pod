@@ -94,5 +94,7 @@ pub fn set_shown(window: &AppWindow, shown: bool) {
         crate::scroll_book::pause();
     }
     crate::panel_webview::window_shown(shown);
+    // What nobody can see must not be said to be seen.
+    crate::with_window(crate::call_view::sync);
     crate::motion::sync_now();
 }

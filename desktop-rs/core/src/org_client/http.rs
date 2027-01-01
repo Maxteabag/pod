@@ -133,11 +133,14 @@ impl OrgApiBuilder {
         }
     }
 
+    /// `agreed`: the number of the text about calls that the person read above
+    /// the button, by which they agree that theirs become text.
     pub fn join_invite(
         &self,
         code: &str,
         device_name: &str,
         device_public_key: Option<&str>,
+        agreed: Option<i64>,
     ) -> OrgApiRequest {
         let mut body = Map::new();
         body.insert("code".into(), json!(code.trim()));
@@ -145,6 +148,9 @@ impl OrgApiBuilder {
         body.insert("device_kind".into(), json!(APP));
         if let Some(pk) = device_public_key.filter(|s| !s.trim().is_empty()) {
             body.insert("device_public_key".into(), json!(pk.trim()));
+        }
+        if let Some(text) = agreed {
+            body.insert("transcription_text_version".into(), json!(text));
         }
         OrgApiRequest {
             method: "POST",

@@ -100,6 +100,8 @@ export component PersonProfile inherits Modal {
         RowLabel { text: @tr("Organization"); }
         // i18n: colleague's profile, row label (noun): whether their messages raise popups
         RowLabel { text: @tr("Notifications"); }
+        // i18n: colleague's profile and Account, row label (noun): whether what is said in calls becomes text
+        RowLabel { text: @tr("Transcription"); }
     }
     VerticalLayout {
         HorizontalLayout {
@@ -133,6 +135,22 @@ export component PersonProfile inherits Modal {
                     font-size: ChromeText.note;
                     overflow: elide;
                     accessible-id: "person-status";
+                }
+            }
+            if PersonBridge.calls-offered: HorizontalLayout {
+                spacing: Space.normal;
+                cross-axis-alignment: center;
+                KeyButton {
+                    button-id: "person-call";
+                    // i18n: colleague's profile, button that calls them with sound (verb)
+                    text: @tr("Call");
+                    clicked => { PersonBridge.call(false); }
+                }
+                KeyButton {
+                    button-id: "person-video-call";
+                    // i18n: colleague's profile, button that calls them with picture and sound (verb phrase)
+                    text: @tr("Video call");
+                    clicked => { PersonBridge.call(true); }
                 }
             }
             VerticalLayout {
@@ -231,6 +249,29 @@ export component PersonProfile inherits Modal {
                         label: @tr("Notifications");
                         checked: PersonBridge.notify;
                         toggled(on) => { PersonBridge.set-notify(on); }
+                    }
+                }
+                if PersonBridge.calls-offered: SettingRow {
+                    KeyToggle {
+                        horizontal-stretch: 1;
+                        control-id: "person-ring";
+                        // i18n: colleague's profile, switch label (verb phrase): this computer rings when they call; off means it stays silent
+                        label: @tr("Ring when they call");
+                        checked: PersonBridge.ring;
+                        toggled(on) => { PersonBridge.set-ring(on); }
+                    }
+                }
+                if PersonBridge.transcripts-offered: SettingRow {
+                    // i18n: colleague's profile, row label (noun): whether what is said in calls with them becomes text
+                    label: @tr("Transcription");
+                    label-width: root.label-width;
+                    Choice {
+                        // i18n: colleague's profile, accessibility label of the choice whether calls with them become text (noun)
+                        accessible-label: @tr("Transcription");
+                        accessible-id: "person-transcribe";
+                        model: PersonBridge.transcribe-choices;
+                        index: PersonBridge.transcribe-index;
+                        selected => { PersonBridge.set-transcribe(self.current-index); }
                     }
                 }
             }

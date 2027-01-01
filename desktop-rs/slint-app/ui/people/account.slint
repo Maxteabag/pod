@@ -8,6 +8,7 @@ import { IconButton } from "../kit/buttons.slint";
 import { FocusBody, FocusPlace, KeyButton } from "../kit/focus.slint";
 import { SettingRow, SettingSection } from "../profile/rows.slint";
 import { OrgEmblem } from "../org/switcher.slint";
+import { CallText } from "../calls/text.slint";
 import { AccountBridge, AccountOrganization, AccountDevice, AccountResult } from "models.slint";
 
 export { AccountBridge, AccountOrganization, AccountDevice, AccountResult }
@@ -345,6 +346,33 @@ export component AccountDialog inherits Modal {
             if AccountBridge.device-problem != "": Note { text: AccountBridge.device-problem; color: Palette.danger; accessible-id: "account-device-problem"; }
             if AccountBridge.has-profile: ProfilePart { }
             if AccountBridge.profile-note != "": Note { text: AccountBridge.profile-note; accessible-id: "account-note"; }
+            if AccountBridge.transcripts-offered: SettingSection {
+                // i18n: Account page, section title (noun): what you chose for calls with colleagues
+                title: @tr("Calls");
+                if AccountBridge.transcribe-note == "": SettingRow {
+                    // i18n: Account page, row label (noun): whether what is said in your calls becomes text
+                    label: @tr("Transcription");
+                    FollowSelect {
+                        // i18n: Account page, accessibility label of the choice whether your calls become text (noun)
+                        accessible-label: @tr("Transcription");
+                        accessible-id: "account-transcribe";
+                        model: AccountBridge.transcribe-choices;
+                        index: AccountBridge.transcribe-index;
+                        selected => { AccountBridge.set-transcribe(self.current-index); }
+                        changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+                    }
+                }
+                // What somebody agrees to who turns it on.
+                Note {
+                    text: AccountBridge.transcribe-note != "" ? AccountBridge.transcribe-note : CallText.agreement;
+                    accessible-id: "account-transcribe-note";
+                }
+                if AccountBridge.transcribe-problem != "": Note {
+                    text: AccountBridge.transcribe-problem;
+                    color: Palette.danger;
+                    accessible-id: "account-transcribe-problem";
+                }
+            }
             SettingSection {
                 // i18n: Account page, section title (noun): the organizations you are a member of
                 title: @tr("Organizations");

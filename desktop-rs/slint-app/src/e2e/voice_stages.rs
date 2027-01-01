@@ -1,13 +1,13 @@
 //! Populated visual fixtures only. No provider, live microphone or recording.
 use super::super::{Stage, check, run_stages};
 use crate::{
-    AppWindow, LiquidPrism, MeetingBridge, RecordingRow, RecordingsBridge, StageAgent, StageBridge,
+    AppWindow, LiquidPrism, MeetingBridge, RecordingRow, RecordingsBridge, StagePerson, StageBridge,
 };
 use slint::{ComponentHandle, ModelRc};
 use std::time::Duration;
 
-fn person(name: &str, status: &str) -> StageAgent {
-    StageAgent {
+fn person(name: &str, status: &str) -> StagePerson {
+    StagePerson {
         name: name.into(),
         initial: name[..1].into(),
         status: status.into(),

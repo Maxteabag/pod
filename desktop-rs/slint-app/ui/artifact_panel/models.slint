@@ -332,6 +332,10 @@ export global ArtifactPanelBridge {
     callback more-versions();
     // 0 and 1 are the answers of the line over what is read, 2 puts it away.
     callback answer-version(int);
+    // What was said in a call the person was in: they can delete it.
+    in property <bool> can-delete-transcript;
+    in-out property <bool> asks-delete-transcript;
+    callback delete-transcript();
     callback steer-canvas(string, bool);
     callback export-action(string);
     callback open-file-diff(string);

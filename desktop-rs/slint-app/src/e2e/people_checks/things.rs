@@ -280,7 +280,7 @@ pub(super) fn reach(title: &'static str) -> impl FnMut(&Rc<App>, &AppWindow) -> 
         }
         // One press once the last has landed.
         if report().transcript_focused && (app.artifact_cursor.borrow().is_empty() || here.is_some()) {
-            headless::type_text(if here.is_some_and(|here| here < at) { "j" } else { "k" });
+            type_text(if here.is_some_and(|here| here < at) { "j" } else { "k" });
         }
         false
     }
@@ -319,7 +319,7 @@ fn cards(side: Side, out: &str) -> Vec<Stage> {
             }
             shot(&out, &format!("things-{side:?}-{title}").to_lowercase().replace([' ', '.'], "-"));
             if (opens, side) != (Opens::Folder, Side::Agent) {
-                headless::type_text("o");
+                type_text("o");
             }
         }));
         steps.extend(opened(side, title, called, &kind, opens));
@@ -351,7 +351,7 @@ fn opened(side: Side, title: &'static str, called: [String; 2], kind: &str, open
             when(format!("{side:?}: {title} plays on its card"), move |_, window| card(window, title).is_some_and(|card| card.media_state == "playing"), move |_, window| {
                 let card = card(window, title).unwrap_or_default();
                 same(&format!("a {kind} that plays"), json!([card.action.as_str(), hints_of(&card)]));
-                headless::type_text("s");
+                type_text("s");
             }),
             when(format!("{side:?}: S stops {title}"), move |_, window| card(window, title).is_some_and(|card| card.media_state == "idle"), |_, _| {}),
         ],
@@ -440,7 +440,7 @@ fn gallery(side: Side, out: &str) -> Vec<Stage> {
             check(gallery.get_agent() == side.name(), &format!("it says whose it is: {:?}", gallery.get_agent()));
             check(gallery.get_rows().iter().all(|row| row.deletable == (side == Side::Agent)), "only what is one’s own can be deleted");
             shot(&out, &format!("things-{side:?}-gallery").to_lowercase());
-            headless::type_text("1");
+            type_text("1");
         }),
         when(format!("{side:?}: 1 leaves the pictures"), move |_, window| rows_of(window).len() == 1, |_, window| {
             same("the pictures’ last line", json!(window.global::<PublicationsBridge>().get_footer().as_str()));
@@ -454,7 +454,7 @@ fn gallery(side: Side, out: &str) -> Vec<Stage> {
             same("the picture in the viewer", json!([picture.alt.as_str(), picture.image.size().width, picture.image.size().height]));
             press(Key::Escape);
         }),
-        when(format!("{side:?}: Escape goes back to the pictures"), move |_, window| is_there(window) && window.global::<PublicationsBridge>().get_viewing() < 0, |_, _| headless::type_text("0")),
+        when(format!("{side:?}: Escape goes back to the pictures"), move |_, window| is_there(window) && window.global::<PublicationsBridge>().get_viewing() < 0, |_, _| type_text("0")),
         when(format!("{side:?}: 0 shows everything again"), move |_, window| rows_of(window).len() == all, move |_, window| chosen(window, "Morning round")),
         when(format!("{side:?}: Return plays the recording"), |_, window| {
             let player = window.global::<crate::PlaybackBridge>();

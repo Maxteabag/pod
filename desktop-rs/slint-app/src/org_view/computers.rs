@@ -39,6 +39,7 @@ pub(crate) fn load(app: &App, window: &AppWindow) {
     if !is_shown(window) {
         return;
     }
+    super::calls::draw(app, window);
     let org = STATE.with_borrow(|st| st.orgs.active.key());
     let computers = app.engine.borrow().own_computers();
     app.people.borrow_mut().look_at_choices(&org, computers);

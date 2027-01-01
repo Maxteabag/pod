@@ -5,6 +5,7 @@
 //! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
 
 
+mod calls;
 mod changes;
 pub mod compliance;
 mod connections;
@@ -25,6 +26,7 @@ mod sharing;
 #[cfg(test)]
 mod tests;
 
+pub use calls::*;
 pub use changes::*;
 pub use connections::*;
 pub use dms::*;

@@ -20,6 +20,7 @@ import { CanvasActionPill } from "artifact_panel/pills.slint";
 import { ArtifactPanelTableView, ArtifactPanelImageView, ArtifactPanelSteerBar } from "artifact_panel/viewers.slint";
 import { ReaderText, ReportNavigator } from "artifact_panel/reader.slint";
 import { VersionDrawer, VersionStrip } from "artifact_panel/history.slint";
+import { TranscriptQuestion } from "artifact_panel/transcript.slint";
 import { VersionDifferences } from "artifact_panel/diff_view.slint";
 import { AudioBody, NoArtifacts, PlanOutcome, WebviewHint } from "artifact_panel/parts.slint";
 import { ArtifactPanelPdfViewer } from "artifact_panel/pdf_viewer.slint";
@@ -421,6 +422,9 @@ export component ArtifactSidePanel inherits Rectangle {
         if root.on-canvas && ArtifactPanelBridge.can-move-library
             && ArtifactsLibraryBridge.moving-in-detail && ArtifactsLibraryBridge.moving-title != "": MoveLibraryEditor { }
 
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.asks-delete-transcript: TranscriptQuestion {
+            width: root.body-width;
+        }
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.version-strip != "": VersionStrip {
             width: root.body-width;
         }

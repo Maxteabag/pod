@@ -30,7 +30,7 @@ use slint::SharedString;
 use crate::{App, AppWindow, Attachment, org_view, view};
 
 pub(crate) use list::{Teammates, visited};
-pub(crate) use notify::clicked as notice_clicked;
+pub(crate) use notify::{clicked as notice_clicked, tell};
 pub(crate) use pictures::{of as picture_of, portrait, trim_caches};
 
 /// Answers that arrive together are taken in together.
@@ -58,6 +58,7 @@ fn woken() {
 
 /// Shows what was saved at once, and looks for the sign-ins.
 pub(crate) fn begin(app: &Rc<App>, window: &AppWindow) {
+    crate::call_view::begin(app);
     org_view::know_members(app, window);
     settle(app, window);
 }
@@ -90,6 +91,11 @@ pub(crate) fn again_in(wait: Duration, change: PeopleChange) {
 
 /// Nothing borrows the source while the window changes: what is drawn asks it.
 fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
+    crate::call_view::people_changed(app, window, changes);
+    // While somebody talks that is all that happens, many times a second.
+    if changes.iter().all(|change| matches!(change, PeopleChange::CallSeen | PeopleChange::Call)) {
+        return;
+    }
     if changes.iter().any(|change| matches!(change, PeopleChange::Chats | PeopleChange::Account | PeopleChange::Picture(..))) {
         app.refresh_chat_list(window);
     }
@@ -106,6 +112,7 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::artifact_panel::sync_chat_artifacts_if_open(app, window);
     org_view::people_changed(app, window, changes);
     org_view::computers::people_changed(app, window, changes);
+    org_view::calls::people_changed(app, window, changes);
     // What the engine was told of it is drawn with the rest.
     let told = app.engine.borrow_mut().pump();
     if !told.is_empty() {
@@ -272,5 +279,6 @@ pub(crate) fn read(app: &Rc<App>, window: &AppWindow) -> bool {
 
 /// Everything is written before the app closes.
 pub(crate) fn finish(app: &App) {
+    crate::call_view::leave(app);
     app.people.borrow_mut().flush();
 }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use clarp_core::chat_key::ChatKey;
-use clarp_core::org_client::{DirectSetting, OrgArtifactSummary, SeatHistory};
+use clarp_core::org_client::{DirectSetting, OrgArtifactSummary, SeatHistory, Transcribe};
 use clarp_core::tr;
 use clarp_engine::people::Person;
 use clarp_presenter::org_governance::{readable_slug, role_name};
@@ -118,6 +118,8 @@ fn fill(app: &App, window: &AppWindow) {
     bridge.set_problem(person.problem.unwrap_or_default().into());
     bridge.set_readers(presenter::readers().into());
     chosen(&bridge, &person);
+    bridge.set_calls_offered(people.can_call(&chat));
+    bridge.set_transcripts_offered(people.can_call(&chat) && person.organization.abilities.transcripts);
     invite::fill(app, &bridge, &chat, &person);
     let shared: Vec<_> = people.shared(&chat).take(NEWEST).map(|artifact| thing(&chat, artifact)).collect();
     let nothing = shared.is_empty() && person.chat.is_some();
@@ -135,6 +137,11 @@ fn chosen(bridge: &PersonBridge<'_>, person: &Person<'_>) {
     sync_strings(&bridge.get_mute_choices(), mute.iter().map(|choice| &choice.label), |choices| bridge.set_mute_choices(choices));
     bridge.set_mute_index(current as i32);
     bridge.set_notify(direct.settings.notify);
+    bridge.set_ring(direct.settings.ring);
+    let transcribe = presenter::transcribe_choices(direct.settings.transcribe);
+    let current = transcribe.iter().position(|choice| choice.current).unwrap_or(0);
+    sync_strings(&bridge.get_transcribe_choices(), transcribe.iter().map(|choice| &choice.label), |choices| bridge.set_transcribe_choices(choices));
+    bridge.set_transcribe_index(current as i32);
     bridge.set_device_note(presenter::device_note(direct).unwrap_or_default().into());
     let organization = person.organization;
     let agents = presenter::seats(direct, organization.me(), &organization.name).into_iter().map(|seat| PersonAgent {
@@ -199,6 +206,21 @@ pub(crate) fn wire(window: &AppWindow) {
         }
     }));
     bridge.bind_set_notify(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Notify(on))));
+    bridge.bind_set_ring(|on| act(|app, _, chat| menu::set(app, chat, DirectSetting::Ring(on))));
+    bridge.bind_set_transcribe(|index| act(|app, _, chat| {
+        let choices = presenter::transcribe_choices(Transcribe::Default);
+        let Some(choice) = usize::try_from(index).ok().and_then(|index| choices.get(index)) else { return };
+        let setting = presenter::transcribe_setting(choice.value);
+        // All but one of them can come to a yes.
+        if setting == Transcribe::Never || crate::control::by_a_person() {
+            menu::set(app, chat, DirectSetting::Transcribe(setting));
+        }
+    }));
+    bridge.bind_call(|video| act(|app, window, chat| {
+        OPEN.take();
+        close(app, window);
+        crate::call_view::start(app, window, chat, video);
+    }));
     bridge.bind_stop_agents(|| act(|app, _, chat| {
         menu::toggle_agents(app, chat);
     }));

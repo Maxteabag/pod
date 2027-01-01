@@ -3,7 +3,27 @@ use super::editing::add_unchecked;
 use super::*;
 
 fn all() -> Facts {
-    Facts { attention: true, agent: true, rows: true, can_send: true, busy: true, playing: true, behind: true, folds: true, artifacts: true, artifact: true, layout_warning: true, work: true, queued: true, teammate: false }
+    Facts { attention: true, agent: true, rows: true, can_send: true, busy: true, playing: true, behind: true, folds: true, artifacts: true, artifact: true, layout_warning: true, work: true, queued: true, teammate: false, callable: true, ringing: true, in_call: true }
+}
+
+/// Whoever calls can be answered wherever the keyboard is, and none of these
+/// keys does anything when there is no call.
+#[test]
+fn a_call_has_its_keys_everywhere_and_only_then() {
+    let none = Overrides::new();
+    let quiet = Facts { agent: false, teammate: true, callable: false, ringing: false, in_call: false, ..all() };
+    let (callable, ringing, in_call) = (Facts { callable: true, ..quiet }, Facts { ringing: true, ..quiet }, Facts { in_call: true, ..quiet });
+    let keys = [
+        ("Ctrl+Alt+C", "call-person", callable), ("Ctrl+Alt+Shift+C", "video-call-person", callable),
+        ("Ctrl+Alt+Y", "answer-call", ringing), ("Ctrl+Alt+K", "end-call", ringing),
+        ("Ctrl+Alt+K", "end-call", in_call), ("Ctrl+Alt+M", "mute-call", in_call), ("Ctrl+Alt+P", "call-camera", in_call),
+    ];
+    for state in ["pane", "composer", "sidebar"] {
+        for (chord, action, facts) in keys {
+            assert_eq!(action_for(state, chord, &none, facts), Some(action), "{state}: {chord}");
+            assert_eq!(action_for(state, chord, &none, quiet), None, "{state}: {chord} without a call");
+        }
+    }
 }
 
 #[test]
@@ -482,10 +502,10 @@ fn shown_or_fast_path_and_customised_flag() {
     let none = Overrides::new();
     assert_eq!(shown_or("pane", "mute", &none, "Ctrl+M"), "Ctrl+M");
     assert!(!customised(&none, "mute", "main"));
-    let custom = add(&none, "mute", "main", "Ctrl+Alt+M").unwrap();
+    let custom = add(&none, "mute", "main", "Ctrl+Alt+G").unwrap();
     assert!(customised(&custom, "mute", "main"));
     assert!(!customised(&custom, "mute", "pane"));
-    assert_eq!(shown_or("pane", "mute", &custom, "Ctrl+M"), display("Ctrl+Alt+M"));
+    assert_eq!(shown_or("pane", "mute", &custom, "Ctrl+M"), display("Ctrl+Alt+G"));
     let cleared = reset(&custom, "mute", "main");
     assert!(!customised(&cleared, "mute", "main"));
     assert!(cleared.is_empty());

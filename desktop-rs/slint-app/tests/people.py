@@ -11,11 +11,12 @@ of chat, one for what only people have, for the member's own page, and for two
 more starts of the app, and seven for what is shared: every kind of it on its
 card, and where it is listed, while it changes and is taken back, on the
 Organization page, what it was before, what the person writes in it, and who
-they let read it.
+they let read it. One more is about calls, and one about coming into an
+organization.
 
     python3 slint-app/tests/people.py OUT [SIZE] [LANGUAGE] [THEME]
 
-CLARP_CHECK_PROFILE names the build under target/; without it, that is debug.
+PEOPLE_ONLY names some of the scenes. CLARP_CHECK_PROFILE names the build under target/; without it, that is debug.
 """
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -40,7 +41,7 @@ from fake_org import START, Org, Server, png  # noqa: E402
 
 # Words that only people wrote, and what names a person or their chat.
 PRIVATE = ["usr_", "room_alice", "lakes", "heron", "half a", "the survey is done", "one more thing", "three for you",
-           "only for", "hi carol", "after the storm", "Three so far", "Lake plan", "counts herons", "no computer here",
+           "only for", "half a thought", "ship on Friday", "hi carol", "after the storm", "Three so far", "Lake plan", "counts herons", "no computer here",
            "written while away", "alice@example.test"]
 
 
@@ -86,20 +87,8 @@ class Scene:
             org_id="org_alpha", name="org-alpha", url=self.orgs["alpha"].url, user_id="usr_alice",
             host_id="hst_alice", agents=["rachel", "mike"])]))
         self.ask_host("message-search", dict(on=True, positions=True))
-        self.settings = scratch / "settings.json"
-        rows = [dict(org_id=server.org.org_id, base_url=server.url, name=server.org.name, user_id="usr_alice", role="member",
-                     device_id="dev_desktop", color=None) for server in self.orgs.values()]
-        first = rows[0]
-        saved = {"org/connections": rows, "org/baseUrl": first["base_url"], "org/orgName": first["name"],
-                 "org/orgId": first["org_id"], "org/userId": "usr_alice", "org/role": "member", "org/deviceId": "dev_desktop"}
-        if theme:
-            saved["appearance/readingTheme"] = theme
-        self.settings.write_text(json.dumps(saved))
-        self.credentials = scratch / "credentials.json"
-        self.credentials.write_text(json.dumps({
-            f"org.{server.org.org_id}.{name}@{server.url}": secret for server in self.orgs.values()
-            for name, secret in (("accessToken", server.org.access), ("refreshToken", server.org.refresh))}))
-        self.credentials.chmod(0o600)
+        self.settings, self.credentials, self.theme = scratch / "settings.json", scratch / "credentials.json", theme
+        self.belongs_to("alpha", "beta")
         self.env = dict(
             PATH=os.environ["PATH"], HOME=str(scratch / "home"), LANG="C.UTF-8", TZ="UTC", TMPDIR=str(scratch / "tmp"),
             XDG_RUNTIME_DIR=str(scratch / "run"), XDG_CONFIG_HOME=str(scratch / "config"), XDG_CACHE_HOME=str(scratch / "cache"),
@@ -111,11 +100,28 @@ class Scene:
             CLARP_TEST_ATTACH_FILE=str(scratch / "photo.png"), CLARP_TEST_DROP_FILE=str(scratch / "notes.txt"),
             CLARP_TEST_NOTIFY_LOG=str(scratch / "notify.log"), CLARP_TEST_OPEN_URL=str(scratch / "urls"),
             CLARP_TEST_TERMINAL_LOG=str(scratch / "terminals"), CLARP_TEST_FOREGROUND="1",
+            CLARP_TEST_CALL_SOUNDS=str(scratch / "sounds.log"), CLARP_TEST_CALL_AUDIO="1",
             CLARP_TEST_ORGS=json.dumps({word: dict(url=server.url, log=str(server.org.log_path)) for word, server in self.orgs.items()}),
             CLARP_HEADLESS_SIZE=size, CLARP_LANGUAGE=language, CLARP_OUTAGE_GRACE_MS="300")
         for name in ("CLARP_CHECK_SHOTS", "RUST_BACKTRACE", "SLINT_LIVE_PREVIEW", "CARGO_MANIFEST_DIR"):
             if name in os.environ:
                 self.env[name] = os.environ[name]
+
+    def belongs_to(self, *words):
+        """The organizations the app is signed in to when it starts."""
+        servers = [self.orgs[word] for word in words]
+        rows = [dict(org_id=server.org.org_id, base_url=server.url, name=server.org.name, user_id="usr_alice", role="member",
+                     device_id="dev_desktop", color=None) for server in servers]
+        first = rows[0]
+        saved = {"org/connections": rows, "org/baseUrl": first["base_url"], "org/orgName": first["name"],
+                 "org/orgId": first["org_id"], "org/userId": "usr_alice", "org/role": "member", "org/deviceId": "dev_desktop"}
+        if self.theme:
+            saved["appearance/readingTheme"] = self.theme
+        self.settings.write_text(json.dumps(saved))
+        self.credentials.write_text(json.dumps({
+            f"org.{server.org.org_id}.{name}@{server.url}": secret for server in servers
+            for name, secret in (("accessToken", server.org.access), ("refreshToken", server.org.refresh))}))
+        self.credentials.chmod(0o600)
 
     @property
     def alpha(self):
@@ -178,7 +184,7 @@ class Scene:
         self.check(result.returncode == 0 and "E2E_PASS" in result.stdout, f"{part}: the walk ends well ({time.monotonic() - started:.0f} s)")
         if "E2E_" not in result.stdout:
             print(log[-3000:])
-        for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta"):
+        for secret in ("access-alpha", "refresh-alpha", "access-beta", "refresh-beta", "join-token", "invite-alpha"):
             self.check(secret not in log, f"{part}: {secret} is not in what the app wrote out")
 
     def told_the_host(self):
@@ -329,6 +335,31 @@ def sharing(scene):
     shared(scene, "sharing")
 
 
+def calls(scene):
+    """One calls the other. Nobody hears of it but their organization."""
+    scene.run("calls")
+    # Another window is in front now. In the end the app is gone in the middle of a call, comes back into
+    # it, and then closes as ever.
+    del scene.env["CLARP_TEST_FOREGROUND"]
+    scene.run("calls_behind")
+    scene.run("calls_back")
+    last = list(scene.alpha.calls.values())[-1]
+    scene.check((last["state"], last["reason"]) == ("ended", "hangup"), f"closing the app hangs up: {last['state']}, {last['reason']}")
+    scene.told_the_host()
+    scene.told_the_organizations()
+    kept = b"".join(path.read_bytes() for folder in ("people", "state", "data", "cache") for path in (scene.scratch / folder).rglob("*") if path.is_file())
+    scene.check(b"join-token" not in kept, "no way into a call is left on this computer")
+
+
+def joining(scene):
+    """Somebody comes into an organization by its link."""
+    scene.belongs_to("beta")
+    scene.run("joining")
+    kept = b"".join(path.read_bytes() for path in scene.scratch.rglob("*")
+                    if path.is_file() and path.name not in ("alpha.log", "beta.log"))
+    scene.check(b"invite-alpha" not in kept, "the code is left nowhere on this computer")
+
+
 def play(part, out, *look):
     """One scene from its start to its end. Answers what failed."""
     with tempfile.TemporaryDirectory(prefix="people-check-", dir="/var/tmp") as temp:
@@ -350,9 +381,9 @@ def play(part, out, *look):
 
 def main(out, size="1280x800", language="en", theme=""):
     out.mkdir(parents=True, exist_ok=True)
-    only = os.environ.get("PEOPLE_ONLY", "")
-    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing)
-    parts = [part for part in scenes if only in ("", part.__name__)]
+    only = [name for name in os.environ.get("PEOPLE_ONLY", "").split(",") if name]
+    scenes = (side_by_side, people_alone, shared_things, shared_lists, shared_versions, shared_page, shared_history, shared_writing, sharing, calls, joining)
+    parts = [part for part in scenes if not only or part.__name__ in only]
     with ThreadPoolExecutor() as pool:
         failed = [what for one in pool.map(lambda part: play(part, out, size, language, theme), parts) for what in one]
     print("PEOPLE_PASS" if not failed else f"PEOPLE_FAIL {len(failed)}: {failed}")

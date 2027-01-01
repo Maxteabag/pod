@@ -84,6 +84,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_skills_count(engine.loaded_skills_count_for_session(session) as i32);
     // Of a teammate's chat only.
     menu.set_mute_shown(false);
+    menu.set_calls_shown(false);
     menu.set_agents_label(SharedString::new());
 }
 

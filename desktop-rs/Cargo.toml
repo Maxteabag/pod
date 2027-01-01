@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["vendor/i-slint-renderer-skia"]
-members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "ui", "slint-app", "component-lab"]
+members = ["beauty-compiler", "core", "net", "engine", "input", "presenter", "ui", "calls", "slint-app", "component-lab"]
 
 # Skip DWARF for the generated component tree in debug and headless builds.
 [profile.dev.package.clarp-ui]

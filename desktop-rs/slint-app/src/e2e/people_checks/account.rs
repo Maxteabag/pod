@@ -53,10 +53,10 @@ fn written() -> Vec<Stage> {
         when("the name is changed", |_, _| drawn("account-save").is_some(), |_, _| {
             click("account-name");
             ctrl("a");
-            headless::type_text("alice a.");
+            type_text("alice a.");
             press(Key::Tab);
             ctrl("a");
-            headless::type_text("counts herons");
+            type_text("counts herons");
         }),
         when("there is something to save", |_, window| window.global::<AccountBridge>().get_changed(), |_, _| {
             check(click("account-save"), "Save takes the click");

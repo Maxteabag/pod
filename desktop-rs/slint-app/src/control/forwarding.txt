@@ -26,6 +26,7 @@ BlockIcon.clicked - void window.pointer
 BlockView.done - void ui.artifactpanel.close
 BlockView.link_clicked string void ui.appwindow.link_clicked
 BudgetRow.edit int void window.pointer
+CallQuestion.answered bool void window.pointer
 Calls.close - void sheet.dismiss
 CanvasActionPill.clicked - void window.pointer
 CanvasUtilities.close_menus - void window.pointer

@@ -40,11 +40,26 @@ pub(crate) fn composer_chat(app: &App) -> Option<clarp_core::chat_key::ChatKey> 
 /// is a command too, so without this an agent could speak as its owner. Asked
 /// only for what the person alone may do: whoever else asks for that is told.
 pub(crate) fn by_a_person() -> bool {
+    // A check drives a call through its commands, in the place of a person.
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CLARP_CHECK_COMMANDS_SPEAK").is_some() {
+        return true;
+    }
     let person = !COMMANDED.get();
     if !person {
         REFUSED.set(true);
     }
     person
+}
+
+/// A call with an agent goes on, or with Oracle.
+pub(crate) fn talks_with_agents() -> bool {
+    voice::active().is_some()
+}
+
+/// A teammate is talked with instead.
+pub(crate) fn leave_agents() {
+    voice::leave();
 }
 
 /// Runs what an agent or another device asked for.

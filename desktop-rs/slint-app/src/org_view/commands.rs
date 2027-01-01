@@ -16,7 +16,7 @@ use super::{STATE, artifacts, auth, know_connections, live, put_invitation, show
 use crate::control::field;
 use crate::control::registry::DesktopCommand;
 use crate::launch::protocol::Link;
-use crate::{App, AppWindow, OrgBridge, OrgGovBridge, account_view, people_view};
+use crate::{App, AppWindow, OrgBridge, OrgGovBridge, account_view, call_view, people_view};
 
 pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
     know_connections(app);
@@ -34,6 +34,32 @@ pub(crate) fn apply(command: DesktopCommand, app: &Rc<App>, window: &AppWindow, 
             Ok(())
         }
         DesktopCommand::OrgDirectSend => write(app, window, params),
+        DesktopCommand::OrgCallStart => {
+            let chat = teammate(app, params)?;
+            if !call_view::can_call(app, &chat) {
+                return Err("this teammate cannot be called".into());
+            }
+            call_view::start(app, window, &chat, params["video"] == true);
+            Ok(())
+        }
+        DesktopCommand::OrgCallAnswer => {
+            let chat = rings(app)?;
+            call_view::answer(app, window, &chat, params["camera"] != false);
+            Ok(())
+        }
+        DesktopCommand::OrgCallDecline => {
+            let chat = rings(app)?;
+            call_view::decline(app, window, &chat);
+            Ok(())
+        }
+        DesktopCommand::OrgCallEnd => {
+            if !call_view::is_shown(app) {
+                return Err("there is no call with a teammate".into());
+            }
+            call_view::end(app, window);
+            Ok(())
+        }
+        DesktopCommand::OrgCallConsent => consent(app, window, params),
         _ => share(app, window, params),
     }
 }
@@ -85,6 +111,21 @@ fn teammate(app: &App, params: &Value) -> Result<ChatKey, String> {
         return Err("no such teammate".into());
     }
     Ok(ChatKey::Teammate { org, user })
+}
+
+/// The chat of whoever rings first.
+fn rings(app: &App) -> Result<ChatKey, String> {
+    app.people.borrow().rings().first().map(|ring| ring.chat.clone()).ok_or_else(|| "nobody calls".into())
+}
+
+/// The stage takes the answer as from its buttons, and only from the member.
+fn consent(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String> {
+    let action = match field(params, "answer")? {
+        "withdraw" => "turn-off",
+        answer @ ("always" | "never" | "yes" | "no") => answer,
+        _ => return Err("answer is always, never, yes, no or withdraw".into()),
+    };
+    if call_view::act(app, window, action, "") { Ok(()) } else { Err("there is no call with a teammate".into()) }
 }
 
 /// Puts words where the member can read them and send them.

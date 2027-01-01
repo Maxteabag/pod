@@ -34,6 +34,13 @@ pub struct Note {
     pub choices: Vec<(String, String)>,
 }
 
+/// The `host` of a popup about somebody who calls. It stands as long as it
+/// rings, beside the one of what they wrote.
+pub const RINGING: &str = "call";
+/// The action keys of its buttons.
+pub const ANSWER: &str = "call-answer";
+pub const DECLINE: &str = "call-decline";
+
 /// The settings row a popup's Settings opens at: the Host's first switch,
 /// else this computer's.
 const NOTIFICATION_SETTINGS: &[&str] = &["notify-reply", "desktop-notifications"];
@@ -117,7 +124,7 @@ fn test_log(line: serde_json::Value) -> bool {
 pub fn notify(note: Note) {
     let logged = test_log(serde_json::json!({
         "title": note.title, "body": note.body, "sound": note.sound, "session": note.session,
-        "message_id": note.message_id, "image": note.image, "category": "im.received",
+        "message_id": note.message_id, "image": note.image, "category": category(&note),
         "actions": actions(&note).chunks(2).map(|pair| pair[0].clone()).collect::<Vec<_>>(),
         "replaces": SHOWN.with(|shown| shown.borrow().iter().any(|s| s.host == note.host && s.session == note.session)),
     }));
@@ -148,6 +155,16 @@ pub fn close_read(session: &str, host: &str, target: &clarp_core::notify_events:
 /// of it, so it has none.
 pub fn close_teammate(chat: &str) {
     close_where(|shown| shown.host.is_empty() && shown.session == chat, serde_json::json!({"closed": chat}));
+}
+
+/// A teammate does not ring any more.
+pub fn close_ring(chat: &str) {
+    close_where(|shown| shown.host == RINGING && shown.session == chat, serde_json::json!({"closed_ring": chat}));
+}
+
+/// What kind of popup it is, in the desktop's words.
+fn category(note: &Note) -> &'static str {
+    if note.host == RINGING { "call.incoming" } else { "im.received" }
 }
 
 /// Closes the popups `which` picks (`logged` is what a check records). A
@@ -266,6 +283,9 @@ fn actions(note: &Note) -> Vec<String> {
     for (key, label) in &note.choices {
         out.extend([key.clone(), label.clone()]);
     }
+    if note.host == RINGING {
+        return out;
+    }
     out.extend(["mark-read".to_owned(), text("notify.action.mark_read")]);
     if !note.name.is_empty() {
         out.extend(["mute".to_owned(), mute_label(&note.name)]);
@@ -371,7 +391,7 @@ fn dispatch_click(popup: Shown, key: &str, waiting: Option<clarp_engine::ClickSt
     }
     match teammate.zip(crate::window()).filter(|_| key != "settings") {
         Some((chat, window)) => {
-            if !matches!(key, "mark-read" | "mute") {
+            if !matches!(key, "mark-read" | "mute" | DECLINE) {
                 perform(Action::Show);
             }
             crate::people_view::notice_clicked(&app, &window, &chat, key);
@@ -545,7 +565,7 @@ fn send(note: Note, closed: Option<u32>) {
         let sent = async {
             let connection = zbus::Connection::session().await?;
             let mut hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
-            hints.insert("category", zbus::zvariant::Value::from("im.received"));
+            hints.insert("category", zbus::zvariant::Value::from(category(&note)));
             hints.insert("desktop-entry", zbus::zvariant::Value::from("clarp"));
             if let Some(image) = note.image.as_deref() {
                 hints.insert("image-path", zbus::zvariant::Value::from(image));
@@ -560,7 +580,7 @@ fn send(note: Note, closed: Option<u32>) {
                     NOTIFICATIONS_PATH,
                     Some(NOTIFICATIONS),
                     "Notify",
-                    &("Pod", replaces, "clarp", note.title.as_str(), note.body.as_str(), actions, hints, 8_000i32),
+                    &("Pod", replaces, "clarp", note.title.as_str(), note.body.as_str(), actions, hints, if note.host == RINGING { 0 } else { 8_000i32 }),
                 )
                 .await?;
             reply.body().deserialize::<u32>()

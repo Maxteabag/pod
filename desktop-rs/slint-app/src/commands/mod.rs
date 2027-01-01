@@ -9,6 +9,7 @@ mod switcher_ops;
 pub fn run(app: &std::rc::Rc<App>, window: &AppWindow, action: &str) -> bool {
     crate::control::registry::DesktopCommandRegistry::shortcut(app, window, action)
 }
+pub(crate) use dispatch::show_voice_page;
 pub use keyboard::{context, keyboard_region, regain_keyboard};
 pub use switcher_ops::{
     close_overlay, close_switcher, keymap_import, open_overlay, open_picker,
@@ -145,6 +146,9 @@ fn facts(app: &App, window: &AppWindow) -> Facts {
         layout_warning: !window.get_save_warning().is_empty(),
         work: engine.roster().find(selected).is_some_and(|a| engine.roster().running_work(a) > 0),
         queued: crate::queue_strip::first_waiting(&engine, selected).is_some(),
+        callable: teammate.is_some_and(|teammate| crate::call_view::can_call(app, teammate)),
+        ringing: !app.people.borrow().rings().is_empty(),
+        in_call: app.people.borrow().call().is_some(),
     }
 }
 
@@ -346,6 +350,12 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         return false;
     }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
+    // Somebody calls or is talked with, whatever page or dialog is open.
+    if (control || alt) && crate::call_view::has_keys(&app)
+        && let Some(action @ ("answer-call" | "end-call" | "mute-call" | "call-camera")) = keymap::action_for("main", &chord, &overrides(&app), facts(&app, &window))
+    {
+        return repeat || run(&app, &window, action);
+    }
     if context(&app,&window)=="hub" && !app.switcher.borrow().open {
         match chord.as_str(){
             "Escape" => return run(&app,&window,"chats"),

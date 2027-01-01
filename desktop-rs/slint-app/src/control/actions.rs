@@ -269,7 +269,8 @@ pub(super) fn apply(
             w.get_surface()
         ))?,
         Hold | Resume | Switch => voice::select(field(p, "session")?, cmd == Hold, cmd == Switch)?,
-        OrgSwitch | OrgJoin | OrgShareArtifact | OrgAccount | OrgProfile | OrgDirectOpen | OrgDirectSend => {
+        OrgSwitch | OrgJoin | OrgShareArtifact | OrgAccount | OrgProfile | OrgDirectOpen | OrgDirectSend | OrgCallStart
+        | OrgCallAnswer | OrgCallDecline | OrgCallEnd | OrgCallConsent => {
             crate::org_view::commands::apply(cmd, app, w, p)?
         }
         Account => {

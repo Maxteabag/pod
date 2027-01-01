@@ -59,9 +59,19 @@ left out of `ui.composer_text`.
   hear nothing of it.
 - `org.dm.send` with `org_id`, `user_id` and `text` shows that chat and puts the
   text in its composer, below what is written there. It never sends.
+- `org.call.decline` declines the call of whoever rings first, and `org.call.end`
+  hangs up a call with a teammate. `org.call.consent` with the `answer`
+  `withdraw` turns transcription off for the rest of the call. All three leave
+  everything else as it is.
+- `org.call.start` with `org_id`, `user_id` and `video`, `org.call.answer` with
+  `camera`, and `org.call.consent` with `always`, `never`, `yes` or `no` exist
+  for the person's own keys and for checks. An agent never calls, answers or
+  agrees for its owner: from anybody else they fail.
 
-Only the person at this computer writes to a teammate, starts a dictation to
-one, keeps a teammate's message as an artifact, invites an agent or lets it
+Only the person at this computer writes to a teammate, calls one or takes their
+call, opens the microphone or the camera in a call, agrees to a call being turned
+into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`),
+starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
 answer again, answers an agent that asks to join, allows a new device, leaves an
 organization and decides what their own computer does in one
 (`ui.computers.choose`). The callbacks behind those buttons are in the catalog

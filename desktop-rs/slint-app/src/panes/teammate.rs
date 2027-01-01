@@ -9,7 +9,7 @@ use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::OrgKey;
 use clarp_engine::people::PeopleChange;
 use clarp_presenter::artifact_panel::{Citation, extract_citations};
-use clarp_presenter::people::{Beside, Standing, rows as written, status};
+use clarp_presenter::people::{Beside, Standing, call_line, call_row, rows as written, status};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
@@ -133,7 +133,7 @@ impl App {
         let talk = people.talk(chat);
         // Nothing is left of an organization that was left.
         if let Some((person, talk)) = people.person(chat).zip(talk) {
-            let beside = Beside { name: person.name, chat: person.chat };
+            let beside = Beside { name: person.name, chat: person.chat, me: person.organization.me(), calls: people.calls_in(chat) };
             presented = written(talk, &beside, |id| people.artifact(chat, id).map(|artifact| artifact.title.as_str()));
             pane.view.several_speakers = talk.several_speakers();
             pane.view.loading_messages = talk.conversation().loading();
@@ -217,8 +217,12 @@ impl App {
     fn shared_with_rows(&self, org: &OrgKey, chat: &ChatKey) -> HashMap<String, Vec<Value>> {
         let shared: Vec<(String, String)> = {
             let people = self.people.borrow();
-            let talk = people.person(chat).and(people.talk(chat));
-            talk.iter().flat_map(|talk| talk.artifacts()).map(|(row, id)| (row.to_owned(), id.to_owned())).collect()
+            let Some((person, talk)) = people.person(chat).zip(people.talk(chat)) else { return HashMap::new() };
+            let me = person.organization.me();
+            let said = talk.artifacts().map(|(row, id)| (row.to_owned(), id.to_owned()));
+            // What was said in a call hangs under the call.
+            let spoken = people.calls_in(chat).iter().filter_map(|call| Some((call_row(call), call_line(call, me)?.artifact?)));
+            said.chain(spoken).collect()
         };
         let mut cards = HashMap::<String, Vec<Value>>::new();
         for (row, id) in shared {
@@ -257,6 +261,7 @@ impl App {
             view.availability = said.text.into();
             view.quiet_status = !said.trouble;
             view.can_send = person.writable;
+            view.can_call = people.can_call(chat);
             if let Some(left) = standing.settles_in() {
                 people_view::again_in(left, PeopleChange::Chats);
             }

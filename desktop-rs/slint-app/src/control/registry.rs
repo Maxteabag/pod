@@ -138,6 +138,11 @@ commands! {
     OrgProfile "org.profile.set" "org_id,name?,bio?,origin?";
     OrgDirectOpen "org.dm.open" "org_id,user_id,origin?";
     OrgDirectSend "org.dm.send" "org_id,user_id,text,origin?";
+    OrgCallStart "org.call.start" "org_id,user_id,video?:boolean,origin?";
+    OrgCallAnswer "org.call.answer" "camera?:boolean";
+    OrgCallDecline "org.call.decline" "";
+    OrgCallEnd "org.call.end" "";
+    OrgCallConsent "org.call.consent" "answer";
 }
 
 pub(super) fn legacy_ids() -> Vec<&'static str> {
@@ -246,6 +251,11 @@ fn description(id: &str) -> String {
         "org.profile.set" => "Change what the member is called in one organization, or the few words about them. The outcome is in the profile of that organization in organizations.".into(),
         "org.dm.open" => "Show the chat with a teammate. The teammate hears nothing of it.".into(),
         "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft: only the member sends it.".into(),
+        "org.call.start" => "Call a teammate. Only the person at this computer does that.".into(),
+        "org.call.answer" => "Take the call of whoever rings first. Only the person at this computer does that.".into(),
+        "org.call.decline" => "Decline the call of whoever rings first.".into(),
+        "org.call.end" => "Hang up the call with a teammate.".into(),
+        "org.call.consent" => "Answer whether a call is transcribed: always, never, yes, no or withdraw. Only the person at this computer agrees.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }
@@ -323,7 +333,8 @@ fn disabled(cmd: DesktopCommand, chat: bool, overlay: &str) -> Option<&'static s
             Some("start a call")
         }
         Account => Some("provider profiles unavailable on Desktop"),
-        OrgSwitch | OrgJoin | OrgShareArtifact | OrgAccount | OrgProfile | OrgDirectOpen | OrgDirectSend
+        OrgSwitch | OrgJoin | OrgShareArtifact | OrgAccount | OrgProfile | OrgDirectOpen | OrgDirectSend | OrgCallStart
+            | OrgCallAnswer | OrgCallDecline | OrgCallEnd | OrgCallConsent
             if !crate::app().is_some_and(|app| app.features.borrow().is_command_allowed("organization")) =>
         {
             Some("organization unavailable")

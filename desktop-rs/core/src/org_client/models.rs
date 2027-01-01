@@ -12,6 +12,9 @@ pub struct OrgHealth {
     pub org_name: String,
     pub public_key: String,
     pub version: String,
+    /// Calls there become text, and whoever joins agrees to the text with
+    /// this number.
+    pub call_text: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

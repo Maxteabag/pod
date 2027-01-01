@@ -22,6 +22,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         }
         return true;
     }
+    if transcript::key(app, window, chord) {
+        return true;
+    }
     if bridge.get_aux_tab() != "canvas" {
         if chord == "Escape" {
             close(app, window);

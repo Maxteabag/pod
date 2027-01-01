@@ -122,6 +122,7 @@ mod codeblock_checks;
 mod all_hosts_checks;
 // ---- teammates: everything a chat has, with an agent and with a person
 mod people_checks;
+pub(crate) mod calls;
 mod keyboard_hints;
 // ---- a send as it is drawn: the grace period and the send animation
 mod send_checks;
@@ -237,6 +238,12 @@ thread_local! {
     /// The window's scale and its root's logical size when a check first
     /// looked (`check_window_size_free`).
     static FIRST_LOOK: std::cell::Cell<Option<(f32, f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// The app is gone all at once, as after a crash, and its check with it.
+fn cut_off() -> ! {
+    println!("{}", if exit_code() == 0 { "E2E_PASS" } else { "E2E_FAIL" });
+    std::process::exit(exit_code());
 }
 
 fn finish() {

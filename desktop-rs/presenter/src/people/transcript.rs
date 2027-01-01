@@ -4,11 +4,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat};
-use clarp_core::org_client::{AgentSeat, DirectChat, SeatHistory};
+use clarp_core::chat_key::UserId;
+use clarp_core::org_client::{AgentSeat, Call, DirectChat, SeatHistory};
 use clarp_core::people::{Talk, agents_name};
 use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
 use clarp_core::tr;
+
+use super::calls::call_line;
 
 // i18n-screen: a teammate's chat
 
@@ -25,6 +28,15 @@ pub struct Beside<'a> {
     /// Who else reads the chat, and since when. None before one of the two
     /// said something.
     pub chat: Option<&'a DirectChat>,
+    /// Who looks at it.
+    pub me: &'a UserId,
+    /// The calls of the two.
+    pub calls: &'a [Call],
+}
+
+/// The row of a call. The card of its transcript stands there too.
+pub fn call_row(call: &Call) -> String {
+    format!("call-{}", call.created_ms)
 }
 
 /// `title` names an artifact of the organization, if its name is known.
@@ -53,10 +65,11 @@ pub fn rows<'a>(talk: &Talk, beside: &Beside<'_>, title: impl Fn(&str) -> Option
             present(at, message)
         })
         .collect();
-    let mut lines = beside.chat.map(|chat| lines(&rows, beside.name, chat)).unwrap_or_default();
+    let mut lines = beside.chat.filter(|_| !rows.is_empty()).map(|chat| lines(&rows, beside.name, chat)).unwrap_or_default();
+    lines.extend(calls(&rows, beside));
     // Where one belongs can be above what is read here.
-    lines.retain(|(at, _)| !rows.is_empty() && (*at > 0 || !conversation.has_more()));
-    lines.sort_by_key(|(at, _)| *at);
+    lines.retain(|(at, _)| *at > 0 || !conversation.has_more());
+    lines.sort_by(|(a, one), (b, other)| a.cmp(b).then_with(|| one.timestamp.cmp(&other.timestamp)));
     for (at, line) in lines.into_iter().rev() {
         rows.insert(at, present(at, line));
     }
@@ -81,6 +94,17 @@ fn lines(rows: &[Arc<PresentedRow>], name: &str, chat: &DirectChat) -> Vec<(usiz
         (at, line(format!("agent-{}", seat.id), joined(seat), time))
     });
     device.into_iter().chain(agents).collect()
+}
+
+/// A call stands where it was made.
+fn calls(rows: &[Arc<PresentedRow>], beside: &Beside<'_>) -> Vec<(usize, Message)> {
+    let of = |call: &Call| {
+        let (said, time) = (call_line(call, beside.me)?, iso(call.created_ms));
+        let at = rows.iter().position(|row| row.message.timestamp.as_str() >= time.as_str()).unwrap_or(rows.len());
+        let text = said.transcript.map_or(said.text.clone(), |transcript| format!("{}\n{transcript}", said.text));
+        Some((at, line(call_row(call), text, time)))
+    };
+    beside.calls.iter().filter_map(of).collect()
 }
 
 /// Said where an agent began to read.

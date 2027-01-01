@@ -102,7 +102,7 @@ fn history(side: Side) -> Vec<Stage> {
         }),
         when(format!("{side:?}: End goes to the newest message"), |_, _| report().reading_the_end(), |_, _| { press(Key::Home); }),
         when(format!("{side:?}: so does Ctrl+End"), |_, _| !report().at_end, |_, _| ctrl(Key::End)),
-        when(format!("{side:?}: and the keyboard goes back to the composer"), |_, _| report().reading_the_end(), |_, _| headless::type_text("i")),
+        when(format!("{side:?}: and the keyboard goes back to the composer"), |_, _| report().reading_the_end(), |_, _| type_text("i")),
         when(format!("{side:?}: the composer has it"), |_, _| report().composer_focused, |_, _| {}),
     ]
 }
@@ -139,9 +139,9 @@ fn reading(side: Side) -> Vec<Stage> {
 fn draft(side: Side) -> Vec<Stage> {
     let other = side.other();
     let mut steps = vec![when(format!("{side:?}: half a thought"), |_, _| report().composer_focused, move |_, _| {
-        headless::type_text("half a");
+        type_text("half a");
         headless::press_with(&[Key::Shift], Key::Return);
-        headless::type_text("thought");
+        type_text("thought");
         check(app_now().active_draft() == "half a\nthought", &format!("Shift+Return starts a line: {:?}", app_now().active_draft()));
     })];
     let about = |side: Side| if side == Side::Person { "org-alpha" } else { "" };
@@ -157,7 +157,7 @@ fn sent(side: Side) -> Vec<Stage> {
     let mut landed = things::still();
     vec![
         when(format!("{side:?}: a message is sent"), |app, _| app.active_draft().is_empty(), move |app, window| {
-            headless::type_text("the survey is done");
+            type_text("the survey is done");
             press(Key::Return);
             check(app.active_draft().is_empty(), "sending empties the composer");
             check(saying(window, "the survey is done").is_some_and(|row| row.author == "user"), "one's own words are there at once");
@@ -185,7 +185,7 @@ fn refused(side: Side, out: &str) -> Vec<Stage> {
                 Side::Agent => check(control("/__control/fail", &json!({"path": "/send", "status": 500, "count": 1})).is_ok(), "the Host fails once"),
                 Side::Person => { org_does("alpha", "fail", json!({"method": "POST", "path": "/messages", "status": 422, "error": "not_now", "message": "not now"})); }
             }
-            headless::type_text("one more thing");
+            type_text("one more thing");
             press(Key::Return);
         }),
         when(format!("{side:?}: it says so"), |_, window| saying(window, "one more thing").is_some_and(|row| row.failed), move |_, window| {
@@ -251,7 +251,7 @@ fn files(side: Side) -> Vec<Stage> {
             let chips: Vec<_> = view().attachments.iter().enumerate().map(|(at, chip)| json!([name(at, &chip.name), chip.thumbnail.size().width > 0])).collect();
             same("files that wait", json!(chips));
             check(error(window).is_empty(), &format!("nothing is wrong with them: {:?}", error(window)));
-            headless::type_text("three for you");
+            type_text("three for you");
             press(Key::Return);
         }),
         when(format!("{side:?}: they go with the words"), move |_, _| {
@@ -321,10 +321,10 @@ fn found(side: Side, out: &str) -> Vec<Stage> {
     };
     let mut steps = vec![
         when(format!("{side:?}: Ctrl+F opens the find bar"), |_, _| true, |_, _| {
-            headless::type_text("");
+            type_text("");
             ctrl("f");
         }),
-        when(format!("{side:?}: a word is looked for"), move |_, window| bar(window).0, |_, _| headless::type_text("heron")),
+        when(format!("{side:?}: a word is looked for"), move |_, window| bar(window).0, |_, _| type_text("heron")),
         when(format!("{side:?}: the newest is shown"), move |app, window| bar(window) == (true, 3, 3) && app.marked_row().as_str() == saying(window, &line(HERONS[2])).unwrap_or_default().id.as_str() && in_view(&app.marked_row()), move |_, _| {
             shot(&out, &format!("people-{side:?}-find").to_lowercase());
             press(Key::Return);
@@ -335,7 +335,7 @@ fn found(side: Side, out: &str) -> Vec<Stage> {
             check(app_now().marked_row().is_empty(), "nothing is marked any more");
             ctrl_shift("f");
         }),
-        when(format!("{side:?}: Ctrl+Shift+F searches every chat"), |_, window| window.get_switcher_open(), |_, _| headless::type_text("scope")),
+        when(format!("{side:?}: Ctrl+Shift+F searches every chat"), |_, window| window.get_switcher_open(), |_, _| type_text("scope")),
         when(format!("{side:?}: both kinds of chat are found"), move |_, window| {
             window.get_switcher_rows().iter().any(|row| row.kind == "message" && row.label.contains(side.name()))
         }, move |_, window| {

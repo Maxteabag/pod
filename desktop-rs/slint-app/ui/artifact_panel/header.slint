@@ -380,6 +380,18 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
                 PanelMenuRow {
                     room: options.width;
+                    offered: ArtifactPanelBridge.can-delete-transcript;
+                    icon: @image-url("../icons/trash.svg");
+                    // i18n: artifact menu, what was said in a call with a colleague: asks before it is deleted for both (verb phrase)
+                    label: @tr("Delete transcript…");
+                    key-id: "artifact-panel-delete-transcript";
+                    clicked => {
+                        root.close-menus();
+                        ArtifactPanelBridge.asks-delete-transcript = true;
+                    }
+                }
+                PanelMenuRow {
+                    room: options.width;
                     offered: ArtifactPanelBridge.export-text != "" && !root.copies-above;
                     icon: @image-url("../icons/copy.svg");
                     // i18n: artifact menu, copy the content (verb)

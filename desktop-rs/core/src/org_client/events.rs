@@ -6,7 +6,7 @@ use crate::sse::SseMessage;
 
 use super::http::encode_segment;
 use super::parse::{number, opt_string, revision};
-use super::{ArtifactRole, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange};
+use super::{ArtifactRole, CallNews, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange};
 
 #[cfg(test)]
 mod tests;
@@ -23,6 +23,7 @@ pub enum OrgEvent {
     /// Something about a chat of two people, other than a new message: that
     /// is a [`OrgEvent::Room`] like in every other room.
     Direct(OrgDirectChange),
+    Call(CallNews),
 }
 
 /// A new artifact, or a newer revision of one. It does not carry the content.
@@ -101,6 +102,7 @@ pub fn parse_org_event(message: &SseMessage, org_id: &str) -> Option<OrgEvent> {
         "artifact_deleted" => return opt_string(data, "artifact_id").map(OrgEvent::ArtifactGone),
         "member_updated" => return super::members::member_change(data).map(OrgEvent::Member),
         "dm_updated" => return super::dms::direct_change(data).map(OrgEvent::Direct),
+        "call_updated" => return super::calls::call_news(data).map(OrgEvent::Call),
         _ => {}
     }
     let happened = event.strip_prefix("room_").or((event == "message").then_some("message"))?;

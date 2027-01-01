@@ -58,9 +58,9 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         }),
         when("they are there", |_, window| is_open(window) && panel(window).get_title() == "bob", |_, window| {
             check(panel(window).get_can_save_artifact(), "and can be kept from there");
-            headless::type_text("e");
+            type_text("e");
         }),
-        when("E writes in the copy", |_, window| panel(window).get_editing(), |_, _| headless::type_text("Tonight. ")),
+        when("E writes in the copy", |_, window| panel(window).get_editing(), |_, _| type_text("Tonight. ")),
         when("what is typed is there", |_, window| panel(window).get_dirty(), |_, _| ctrl("s")),
         when("Ctrl+S keeps it as it is now", |_, window| is_open(window) && panel(window).get_title().starts_with("Tonight."), |app, window| {
             check(!panel(window).get_dirty() && text(window).contains("before dusk"), &format!("all of it: {:?}", text(window)));

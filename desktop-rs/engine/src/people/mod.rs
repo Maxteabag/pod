@@ -15,6 +15,7 @@
 
 mod account;
 mod attached;
+mod calls;
 mod chats;
 mod choices;
 mod circles;
@@ -40,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{
-    DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
+    CallId, DirectMessage, OrgAbilities, OrgConnection, OrgDevice, OrgEvent, OrgFailure, OrgKey, OrgMember, OrgProfile, RoomId,
 };
 use clarp_core::people::{Attachments, Outbox, Place, Saved};
 use clarp_net::KeptFiles;
@@ -48,7 +49,9 @@ use clarp_net::org::{OrgEventSignal, OrgHttpClient};
 use tokio::runtime::Handle;
 
 pub use account::Account;
-pub use chats::{Person, PersonRow};
+pub use clarp_calls::{Begin, Picture as CallPicture, Them, Trouble, Whose};
+pub use calls::{CallOver, CallStage, LiveCall, Ring};
+pub use chats::{OnTheLine, Person, PersonRow};
 pub use choices::OwnChoices;
 pub use invite::{OwnAgent, OwnComputer};
 pub use look_up::{Found, FoundPerson, Hit, Hits};
@@ -128,6 +131,14 @@ pub enum PeopleChange {
     Saved(SavedWords),
     /// Something new was said by somebody else.
     Arrived(News),
+    /// The call this person is in, or who calls them.
+    Call,
+    /// How loud somebody is, or a new picture of them.
+    CallSeen,
+    /// Somebody called, and nobody took it.
+    Missed { chat: ChatKey, video: bool },
+    /// Why something that the person asked for was not done.
+    NotDone(String),
 }
 
 /// A message to tell the person about. Whether they are looking at the chat
@@ -199,6 +210,10 @@ pub struct Organization {
     closed: HashSet<String>,
     own: invite::Own,
     chosen: choices::Chosen,
+    agreed: calls::Agreed,
+    /// The call this computer was in when the app was last there, and whether
+    /// the person was muted.
+    was_in: Option<(CallId, bool)>,
     /// Rooms something was said in that the list does not have, by how many
     /// times it had been asked for then.
     unknown_rooms: HashMap<RoomId, u64>,
@@ -255,6 +270,7 @@ pub struct People {
     found: look_up::Asking<OrgMember, Found>,
     hits: look_up::Asking<DirectMessage, Hits>,
     finding: find::Finding,
+    calls: calls::Calls,
 }
 
 fn now_ms() -> i64 {
@@ -277,6 +293,7 @@ impl People {
             found: Default::default(),
             hits: Default::default(),
             finding: Default::default(),
+            calls: Default::default(),
         }
     }
 
@@ -354,6 +371,7 @@ impl People {
                 self.greet(at);
             }
         }
+        self.calls_follow();
         self.tell(PeopleChange::Account);
         self.tell(PeopleChange::Chats);
     }
@@ -373,7 +391,12 @@ impl People {
             let waiting = outbox.all().flat_map(|message| &message.files).map(|file| &file.path);
             let kept: Vec<_> = waiting.chain(attachments.all().map(|file| &file.path)).map(PathBuf::from).collect();
             disk::remove_all(place.folder(), Place::FILES, &kept);
-            back.send(move |people, at| people.take_saved(at, saved, outbox, attachments));
+            let call: Option<serde_json::Value> = read(place.call());
+            let was_in = call.and_then(|note| Some((CallId::restore(&note)?, note["muted"] == true)));
+            back.send(move |people, at| {
+                people.orgs[at].was_in = was_in;
+                people.take_saved(at, saved, outbox, attachments);
+            });
         });
     }
 
@@ -422,6 +445,11 @@ impl People {
             OrgEventSignal::Unsupported => self.link(at, Link::Outdated),
             OrgEventSignal::Event(OrgEvent::Room(notice)) => self.said_in(at, &notice),
             OrgEventSignal::Event(OrgEvent::Direct(_)) => self.read_list(at),
+            OrgEventSignal::Event(OrgEvent::Call(news)) => {
+                self.call_told(at, &news);
+                self.calls_changed_in(at, &news.room);
+                self.read_list(at);
+            }
             OrgEventSignal::Event(OrgEvent::Member(change)) => self.member_changed(at, &change),
             OrgEventSignal::Event(OrgEvent::Artifact(change)) => self.artifact_changed(at, &change),
             OrgEventSignal::Event(OrgEvent::ArtifactAccess(change)) => self.access_changed(at, &change),
@@ -465,10 +493,12 @@ impl People {
             self.read_my_devices(at);
         }
         self.read_list(at);
+        self.read_standing(at);
         self.send_at_once(at);
         for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
             self.read_member(at, &user);
             self.read_named(at, &user, false);
+            self.read_calls(at, &user);
         }
         self.read_all_opened(at);
         self.read_all_named(at);
@@ -482,6 +512,9 @@ impl People {
             return;
         }
         self.tell(PeopleChange::Account);
+        if link == Link::SignedOut {
+            self.calls_end_in(at, CallOver::SignedOut);
+        }
         for user in self.orgs[at].talks.keys().cloned().collect::<Vec<_>>() {
             self.read_on(at, &user);
         }
@@ -498,6 +531,7 @@ impl People {
 
     /// Nothing the person was given there stays with them.
     fn let_go(&mut self, at: usize) {
+        self.calls_end_in(at, CallOver::Removed);
         self.forget_chats(at);
         self.close_all_opened(at);
         self.orgs[at].close_files();
@@ -538,6 +572,8 @@ impl People {
                 then(self, at);
             }
         }
+        self.hear_calls();
+        self.settle_calls();
         self.save();
         self.pumping = false;
         std::mem::take(&mut self.changes)
@@ -669,6 +705,8 @@ impl Organization {
             closed: HashSet::new(),
             own: Default::default(),
             chosen: Default::default(),
+            agreed: Default::default(),
+            was_in: None,
             unknown_rooms: HashMap::new(),
             other_rooms: HashSet::new(),
             outbox: Outbox::default(),

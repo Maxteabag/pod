@@ -160,11 +160,11 @@ fn heard(out: &str) -> Vec<Stage> {
         when("Tab goes on to its card", tab_to(on_card), |_, window| {
             let card = card(window);
             check(card.kind == "audio" && card.title == CHORUS, &format!("it is a recording: {:?} {:?}", card.kind, card.title));
-            headless::type_text("o");
+            type_text("o");
         }),
         when("O plays it there", |_, window| card(window).media_state == "playing", move |_, _| {
             shot(&out, "page-recording");
-            headless::type_text("s");
+            type_text("s");
         }),
         when("S stops it", |_, window| card(window).media_state == "idle" && !playback::active(), |_, _| {}),
     ]
@@ -237,7 +237,7 @@ fn room(out: &str) -> Vec<Stage> {
             check(cards(window, 0)[1].action.is_empty(), "there is nothing to do with what bob kept to himself");
             shot(&out, "page-room");
         }),
-        when("Tab reaches the card in the room", tab_to(on_first), |_, _| headless::type_text("o")),
+        when("Tab reaches the card in the room", tab_to(on_first), |_, _| type_text("o")),
         when("O opens it beside the page", |_, window| {
             let panel = window.global::<ArtifactPanelBridge>();
             is_open(window) && panel.get_blocks().iter().any(|block| block.text.contains("Start at the south shore."))
