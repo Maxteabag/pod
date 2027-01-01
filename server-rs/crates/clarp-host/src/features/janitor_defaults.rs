@@ -9,6 +9,8 @@
 //!   from either place, so that no janitor of this tier can run on something the other does not
 //!   show.
 
+mod ready;
+pub(crate) use ready::{Job, choose, for_job};
 use std::path::Path;
 
 use axum::http::StatusCode;
@@ -115,6 +117,24 @@ pub(crate) fn told(app: &App) -> Value {
     told["deep"] = json!(read(app, Tier::Deep));
     told["deep_backends"] = json!(proactive::PROVIDERS);
     told
+}
+
+/// Report the runtime alongside the stored choice. This is an observation,
+/// never an edit to the defaults.
+pub(crate) async fn with_readiness(app: &App) -> Value {
+    let mut result = told(app);
+    let status = async |job, tier| match for_job(app, job, tier, "", "", "").await {
+        Ok(runtime) => json!({"selected":runtime}),
+        Err(reason) => json!({"unavailable":reason}),
+    };
+    result["readiness"] = json!({
+        "fast":status(Job::Agent, Tier::Fast).await,
+        "deep":status(Job::Agent, Tier::Deep).await,
+        "fast_reader":status(Job::Reader, Tier::Fast).await,
+        "deep_reader":status(Job::Reader, Tier::Deep).await,
+        "proactive":status(Job::Proactive, Tier::Deep).await,
+    });
+    result
 }
 
 /// `now` with the fields a request names; `null` and `""` unset one. A model and an effort are a

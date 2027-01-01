@@ -220,6 +220,11 @@ fn signed(home: &Path, deepseek: bool) -> Vec<Value> {
     rows.into_iter().map(|(_, _, row)| row).collect()
 }
 
+/// The dedicated profile needs a signed-in provider that actually lists a DeepSeek model.
+pub(crate) fn deepseek_ready(home: &Path) -> bool {
+    !signed(home, true).is_empty()
+}
+
 /// Names only. Used by the Accounts usage projection alongside the recorded turns.
 pub(crate) fn signed_provider_ids(home: &Path) -> BTreeSet<String> {
     signed(home, false)
