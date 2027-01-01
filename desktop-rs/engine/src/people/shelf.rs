@@ -87,15 +87,20 @@ impl People {
     }
 
     pub(super) fn artifact_changed(&mut self, at: usize, change: &OrgArtifactChange) {
+        self.read_again(at, &change.artifact_id, change.source_room_id.as_deref().and_then(RoomId::new));
+    }
+
+    /// Whoever shows an artifact reads it again, and so does the chat in
+    /// `room`, where it was made.
+    pub(super) fn read_again(&mut self, at: usize, id: &str, room: Option<RoomId>) {
         let org = &self.orgs[at];
-        let room = change.source_room_id.as_deref().and_then(RoomId::new);
         let made_here = |user: &UserId| room.is_some() && org.chats.get(user).map(|known| &known.chat.room) == room.as_ref();
-        let concerned = org.talks.iter().filter(|(user, open)| open.shelf.known.contains_key(&change.artifact_id) || made_here(user));
+        let concerned = org.talks.iter().filter(|(user, open)| open.shelf.known.contains_key(id) || made_here(user));
         for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
             self.read_shelf(at, &user);
         }
-        self.named_changed(at, &change.artifact_id);
-        self.read_opened(at, &change.artifact_id);
+        self.named_changed(at, id);
+        self.read_opened(at, id);
     }
 
     /// This person may not read it any more: every chat it came with says so.

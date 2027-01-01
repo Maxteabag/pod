@@ -55,6 +55,7 @@ pub mod message_search;
 pub mod narrator;
 pub mod outage;
 pub mod own_host;
+pub mod own_sharing;
 pub mod panes;
 pub mod people;
 pub mod listening;

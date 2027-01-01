@@ -66,8 +66,12 @@ fn a_picture_goes_up_with_progress_and_is_refused_in_words() {
     let size = picture.len() as u64;
     desk.until("all of it is sent", |people| people.organizations()[0].account.upload == Some((size, size)));
     org.control("/__control/release", json!({}));
-    desk.until("it is there", |people| people.organizations()[0].profile.as_ref().unwrap().member.picture.is_some());
-    assert_eq!(desk.people.organizations()[0].account.upload, None);
+    // The event about it can be faster than the answer.
+    desk.until("it is there", |people| {
+        let mine = &people.organizations()[0];
+        mine.account.upload.is_none() && mine.profile.as_ref().unwrap().member.picture.is_some()
+    });
+    assert!(desk.people.organizations()[0].account.picture_problem.is_none());
 
     desk.people.set_picture(&key, "image/png", b"no picture".to_vec());
     desk.until("it is refused", |people| people.organizations()[0].account.picture_problem.is_some());
@@ -173,6 +177,7 @@ fn an_organization_that_takes_the_person_out_takes_its_chats_along() {
     desk.people.open(&bob);
     desk.people.open(&other);
     desk.until("what was said", |people| words(people, &bob).len() == 1 && words(people, &other).len() == 1);
+    desk.until("one's own profile", |people| people.organization(&key).unwrap().profile.is_some());
 
     alpha.control("/__control/dismiss", json!({}));
     desk.people.save_profile(&key, change("alice", "Still here?"));

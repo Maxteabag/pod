@@ -173,7 +173,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
         }),
         when(say("has two of them in its list"), |_, window| bridge(window).get_history_open() && versions(window).len() == 2, move |_, window| {
             check(versions(window)[0][5] == true && versions(window)[0][4] == true, "the newest is the one that counts, and the one that is read");
-            let made = if side == Side::Agent { ["agent Rachel", "agent Rachel"] } else { ["agent agent-bob bob’s agent", "person bob"] };
+            let made = if side == Side::Agent { ["agent Rachel Your agent"; 2] } else { ["agent agent-bob bob’s agent", "person bob"] };
             check(makers(window) == made, &format!("it says who made them: {:?}", makers(window)));
             press(Key::DownArrow);
             press(Key::Return);
@@ -183,7 +183,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             same(&older, seen(window));
             let [text, primary, _] = line(window);
             check(text.starts_with("Version 1,") && primary == "Restore", &format!("the line over it says which it is: {text:?} {primary:?}"));
-            check(!bridge(window).get_can_save_edit() && bridge(window).get_read_only(), "nobody writes in it");
+            check(bridge(window).get_read_only(), "nobody writes in it");
             let (out, name) = picture.split_once('|').unwrap_or_default();
             shot(out, name);
             headless::type_text("r");

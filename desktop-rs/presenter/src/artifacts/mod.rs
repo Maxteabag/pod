@@ -12,7 +12,7 @@ pub use detail::{
 };
 pub(crate) use helpers::same_words;
 pub use helpers::{
-    badge, card_label, clipped_cells, clock_now, countdown, epoch, host_path, https_sources,
+    badge, card_label, clipped_cells, clock_now, countdown, epoch, file_size, host_path, https_sources,
     is_drawn_render_spec, is_report, markdown_table, number, plan_items, plan_steps_markdown,
     preview_text, relative_ok, scalar, table, text,
 };

@@ -46,6 +46,7 @@ pub mod schedule;
 pub mod settings;
 pub mod settings_layout;
 pub mod settings_search;
+pub mod sharing;
 pub mod stories;
 pub mod fleet_brief;
 pub mod transcript;

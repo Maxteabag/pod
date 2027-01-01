@@ -191,24 +191,7 @@ pub(super) fn project_card(
                 // i18n: Artifact cards, fallback label for an attached file
                 tr!("File")
             };
-            let size = number(artifact, "size_bytes");
-            let tag = clarp_core::i18n::current();
-            let size = if size >= 1 << 20 {
-                // i18n: file card, the file's size in megabytes; {} is the number ("1.5")
-                tr!(
-                    "{} MB",
-                    clarp_core::i18n::format::decimal(tag, size as f64 / f64::from(1 << 20), 1)
-                )
-            } else if size > 0 {
-                // i18n: file card, the file's size in kilobytes; {} is the number ("12.5")
-                tr!(
-                    "{} KB",
-                    clarp_core::i18n::format::decimal(tag, size as f64 / 1024.0, 1)
-                )
-            } else {
-                String::new()
-            };
-            let info = [kind, size]
+            let info = [kind, file_size(number(artifact, "size_bytes"))]
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()

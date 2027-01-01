@@ -199,6 +199,7 @@ fn artifact_panel_large_diff_fast_path_and_edge_case_routing() {
     assert_eq!(kind_badge(&json!({"type": "html_form", "mode": "report"})), "Report");
     assert_eq!(kind_badge(&json!({"type": "html_form"})), "HTML");
     assert_eq!(format_file_size(0), "");
+    assert_eq!([1, 22, 1023, 1024].map(format_file_size), ["1 byte", "22 bytes", "1023 bytes", "1.0 KB"]);
     assert_eq!(format_file_size(1536), "1.5 KB");
     assert_eq!(normalize_zoom(9.9), 3.0);
     assert_eq!(normalize_zoom(0.1), 0.5);

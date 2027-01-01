@@ -9,6 +9,7 @@ for under /__control. Every request is a line in the log, with what it carried.
     python3 tests/fake_org.py --port-file FILE --log FILE [--org org-beta]
 """
 import argparse
+from base64 import b64decode
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -57,7 +58,7 @@ class Org(Artifacts):
         self.log_path = log
         self.clock, self.today = START, today
         self.members, self.pictures = {}, {}
-        for user, role in (("alice", "member"), ("bob", "member"), ("carol", "org_owner"), ("dave", "guest")):
+        for user, role in (("alice", "member"), ("bob", "member"), ("carol", "org_owner"), ("dave", "external_guest")):
             self.join(user, role)
         for number in range(members):
             self.join(f"member-{number:03}", "member")
@@ -70,6 +71,8 @@ class Org(Artifacts):
         self.events, self.streams, self.ended = [], 0, 0
         self.faults, self.held, self.away, self.dismissed = [], set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False)}
+        # A computer asks, and no person: it may say which agent did it.
+        self.names_agents = False
         self.consents, self.calls = {}, {}
         self.last_seq = 0
 
@@ -77,7 +80,7 @@ class Org(Artifacts):
 
     def join(self, user, role):
         self.members[user] = dict(
-            display_name=user, bio="", role=role, status="active", groups=[] if role == "guest" else ["engineering"],
+            display_name=user, bio="", role=role, status="active", groups=[] if role == "external_guest" else ["engineering"],
             picture=None, revision=1)
 
     def now(self):
@@ -318,7 +321,7 @@ class Org(Artifacts):
             words = query.get("q", "").casefold()
             limit = int(query.get("limit", "50"))
             rows = sorted((user for user, row in self.members.items() if row["status"] == "active"
-                           and row["role"] != "guest" and words in row["display_name"].casefold()),
+                           and row["role"] != "external_guest" and words in row["display_name"].casefold()),
                           key=lambda user: (self.members[user]["display_name"], user))
             after = query.get("after", "").removeprefix("after_")
             rows = [user for user in rows if not after or user > after]
@@ -358,7 +361,7 @@ class Org(Artifacts):
         peer = self.who(body["user_id"])
         if peer == me:
             raise Refused(400, "invalid_peer", "that is you")
-        if "guest" in (self.members[peer]["role"], self.members[me]["role"]):
+        if "external_guest" in (self.members[peer]["role"], self.members[me]["role"]):
             raise Refused(403, "guest_forbidden", "external guests have no direct messages")
         known = self.room_of(me, peer)
         room_id = known or self.room_of(me, peer, make=True)
@@ -460,6 +463,8 @@ class Org(Artifacts):
         done = self.artifact_control(what, ask)
         if done is not None:
             return done
+        if what == "request":
+            return self.by_computer(ask)
         if what == "room":
             people = tuple(ask.get("people", ("alice", "bob", "carol")))
             return dict(room_id=self.make_room(f"room_{ask['name']}", people, ask["name"]))
@@ -546,6 +551,22 @@ class Org(Artifacts):
         else:
             raise Refused(404, "unknown_control", what)
         return dict(ok=True)
+
+    def by_computer(self, ask):
+        """What one of the member's own computers asks for. It may say which
+        agent did it. Status 0: nobody answers."""
+        if self.away:
+            return dict(status=0, body={})
+        headers = {"Authorization": f"Bearer {self.access}", "Content-Type": ask.get("content_type") or "application/json"}
+        body = b64decode(ask["data"]) if "data" in ask else ask.get("body") or {}
+        self.names_agents = True
+        try:
+            status, answer, _ = self.respond(ask["method"], ask["path"], ask.get("query", {}), headers, body)
+        except Refused as refused:
+            status, answer = refused.status, refused.body
+        finally:
+            self.names_agents = False
+        return dict(status=status, body=answer)
 
     def fault(self, method, path):
         for row in self.faults:

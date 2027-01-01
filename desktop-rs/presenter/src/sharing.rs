@@ -1,0 +1,199 @@
+//! Who can read an artifact: the sign on its card, and the sheet where its
+//! owner decides. It is the same for what one's own computer keeps and for
+//! what only an organization has.
+
+use clarp_core::chat_key::UserId;
+use clarp_core::i18n::{self, format};
+use clarp_core::org_client::{ArtifactRole, Audience, OrgMember, Sharing};
+use clarp_core::own_sharing::{OwnShare, ShareState, TakenOut};
+use clarp_core::tr;
+
+mod sheet;
+pub use sheet::{Reach, Reader, Sheet, audience_label};
+
+// i18n-screen: sharing an artifact
+
+/// The sign on what others can read too. An artifact that nobody else can
+/// read has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mark {
+    /// Who can read it, for whoever looks closer.
+    pub label: String,
+    /// What the person has to know. Mostly there is nothing.
+    pub words: String,
+}
+
+/// The sign on what an organization has. `owner`: the name of whoever it
+/// belongs to, where that is somebody else.
+pub fn mark(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Option<Mark> {
+    Some(Mark { label: label(organization, me, sharing, owner)?, words: String::new() })
+}
+
+/// The sign on what one's own computer has. `sharing`: who can read it, once
+/// that is known. `other`: who changed it at the same time as the person.
+pub fn own_mark(organization: &str, me: &UserId, share: &OwnShare, sharing: Option<&Sharing>, other: &str) -> Option<Mark> {
+    let words = match share.state {
+        // A change that is on its way is nobody's concern.
+        ShareState::Live | ShareState::Sending { failed: false } => String::new(),
+        // i18n: sign on a shared artifact: others can't see it, or its last change, because the organization was not reached
+        ShareState::Sending { failed: true } => tr!("Not sent yet"),
+        // i18n: sign on a shared artifact: you and another person changed the same words; you have to choose
+        ShareState::Conflict { .. } if other.is_empty() => tr!("Changed by somebody else too"),
+        // i18n: sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
+        ShareState::Conflict { .. } => tr!("Changed by {} too", other),
+        // i18n: sign on an artifact that was to be shared no more while the organization could not be reached
+        ShareState::Stopping => tr!("Still shared, will stop when connected"),
+        // i18n: a chat with a teammate, in place of something they shared with you and then took back
+        ShareState::Revoked => tr!("No longer shared with you"),
+    };
+    // Nobody can read there what the organization does not have yet.
+    let there = !share.artifact_id.is_empty() && share.state != ShareState::Revoked;
+    let label = match sharing.filter(|_| there) {
+        Some(sharing) => label(organization, me, sharing, other),
+        None => there.then(|| somewhere(organization)),
+    };
+    match label {
+        None if words.is_empty() => None,
+        label => Some(Mark { label: label.unwrap_or_else(|| words.clone()), words }),
+    }
+}
+
+fn label(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Option<String> {
+    // Whoever is in a chat sees who reads what stands in it.
+    if sharing.audience == Audience::Room {
+        return None;
+    }
+    if sharing.owner.as_ref() != Some(me) {
+        // i18n: sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
+        return Some(if owner.is_empty() { somewhere(organization) } else { tr!("Shared by {0} in {1}", owner, organization) });
+    }
+    let readers = &sharing.readers[..];
+    Some(match (&sharing.audience, readers) {
+        // i18n: sign on an artifact you shared; {} is the organization's name
+        (Audience::Everyone, _) => tr!("Shared with everyone in {}", organization),
+        // i18n: sign on an artifact you shared; {0} is a person or a group, {1} the organization's name
+        (Audience::Group(group), []) => tr!("Shared with {0} in {1}", group, organization),
+        // i18n: sign on an artifact you shared; {0} is a group, {n} how many people were added besides, {1} the organization's name
+        (Audience::Group(group), more) => tr!("Shared with {0} and {n} more person in {1}" | "Shared with {0} and {n} more people in {1}" % more.len(), group, organization),
+        (_, []) => return None,
+        (_, [only]) if !only.name.is_empty() => tr!("Shared with {0} in {1}", only.name, organization),
+        // i18n: sign on an artifact you shared; {n} is how many people were added, {} the organization's name
+        (_, all) => tr!("Shared with {n} person in {}" | "Shared with {n} people in {}" % all.len(), organization),
+    })
+}
+
+fn somewhere(organization: &str) -> String {
+    // i18n: sign on a shared artifact while it is not known with whom; {} is the organization's name
+    tr!("Shared in {}", organization)
+}
+
+/// What somebody may do with an artifact.
+pub fn role_label(role: ArtifactRole) -> String {
+    match role {
+        // i18n: sharing an artifact, beside a person: they can read it and its earlier versions
+        ArtifactRole::View => tr!("Can view"),
+        // i18n: sharing an artifact, beside a person: they can also change it
+        ArtifactRole::Edit => tr!("Can edit"),
+        // i18n: sharing an artifact, beside the person it belongs to
+        ArtifactRole::Owner => tr!("artifact" => "Owner"),
+    }
+}
+
+/// Who can be added, of those that were `found`: those the person `talks` to
+/// first, as they talked last, and the others as they were found. What is
+/// typed is looked for at once, before the organization has answered.
+pub fn suggestions<'a>(sheet: &Sheet, typed: &str, found: &'a [OrgMember], talks: &[UserId]) -> Vec<&'a OrgMember> {
+    let typed = typed.trim().to_lowercase();
+    let mut free: Vec<&OrgMember> =
+        found.iter().filter(|member| sheet.can_add(&member.user) && member.name.to_lowercase().contains(&typed)).collect();
+    // The order of the others stays as it is.
+    free.sort_by_key(|member| talks.iter().position(|user| *user == member.user).unwrap_or(talks.len()));
+    free
+}
+
+/// What a computer takes out of what it shares, as the person knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Private {
+    Email,
+    Phone,
+    Key,
+    Invitation,
+    Path,
+    Other,
+}
+
+impl Private {
+    const ALL: [Self; 6] = [Self::Email, Self::Phone, Self::Key, Self::Invitation, Self::Path, Self::Other];
+
+    fn of(kind: &str) -> Self {
+        match kind {
+            "email_address" => Self::Email,
+            "international_phone" => Self::Phone,
+            "private_key" | "bearer_token" | "org_token" | "api_secret_key" | "github_token" | "slack_token" | "aws_access_key" => Self::Key,
+            "org_invitation" => Self::Invitation,
+            "local_home_path" => Self::Path,
+            _ => Self::Other,
+        }
+    }
+
+    fn counted(self, n: u64) -> String {
+        match self {
+            // i18n: what was left out of a shared version; part of a list
+            Self::Email => tr!("{n} email address" | "{n} email addresses" % n),
+            // i18n: what was left out of a shared version; part of a list
+            Self::Phone => tr!("{n} phone number" | "{n} phone numbers" % n),
+            // i18n: what was left out of a shared version: a key, token or other sign-in secret; part of a list
+            Self::Key => tr!("{n} key" | "{n} keys" % n),
+            // i18n: what was left out of a shared version: a link that lets somebody into an organization; part of a list
+            Self::Invitation => tr!("{n} invitation" | "{n} invitations" % n),
+            // i18n: what was left out of a shared version: where a file lies in your home folder; part of a list
+            Self::Path => tr!("{n} path on your computer" | "{n} paths on your computer" % n),
+            // i18n: what was left out of a shared version, of a kind the app has no word for; part of a list
+            Self::Other => tr!("{n} other private detail" | "{n} other private details" % n),
+        }
+    }
+
+    fn several(self) -> String {
+        match self {
+            // i18n: what was left out of a shared version, without a number; part of a list
+            Self::Email => tr!("email addresses"),
+            // i18n: what was left out of a shared version, without a number; part of a list
+            Self::Phone => tr!("phone numbers"),
+            // i18n: what was left out of a shared version, without a number: keys, tokens and other sign-in secrets; part of a list
+            Self::Key => tr!("keys"),
+            // i18n: what was left out of a shared version, without a number: links that let somebody into an organization; part of a list
+            Self::Invitation => tr!("invitations"),
+            // i18n: what was left out of a shared version, without a number: where files lie in your home folder; part of a list
+            Self::Path => tr!("paths on your computer"),
+            // i18n: what was left out of a shared version, without a number, of kinds the app has no word for; part of a list
+            Self::Other => tr!("other private details"),
+        }
+    }
+}
+
+/// What others do not see of it. None where they see all of it. It names what
+/// is looked for and found, and promises nothing of anything else.
+pub fn left_out(taken: &TakenOut) -> Option<String> {
+    if taken.is_nothing() {
+        return None;
+    }
+    let of = |one: Private| taken.kinds.iter().filter(move |(kind, _)| Private::of(kind) == one).map(|(_, count)| *count);
+    let found: Vec<Private> = Private::ALL.into_iter().filter(|one| of(*one).next().is_some()).collect();
+    let counted: Option<Vec<String>> = found.iter().map(|one| Some(one.counted(of(*one).sum::<Option<u64>>()?))).collect();
+    let list = |items: &[String]| format::and_list(i18n::current(), items);
+    let told = match counted.filter(|counted| !counted.is_empty()) {
+        // i18n: after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
+        Some(counted) => tr!("{} was left out of the shared version." | "{} were left out of the shared version." % taken.count, list(&counted)),
+        None if found.is_empty() => {
+            // i18n: after sharing an artifact; {n} is how many keys, addresses and the like were taken out
+            tr!("{n} private detail was left out of the shared version." | "{n} private details were left out of the shared version." % taken.count)
+        }
+        None => {
+            let what: Vec<String> = found.iter().map(|one| one.several()).collect();
+            // i18n: after sharing an artifact; {n} is how many keys, addresses and the like were taken out, {} names them, such as "email addresses and keys"
+            tr!("{n} private detail was left out of the shared version: {}." | "{n} private details were left out of the shared version: {}." % taken.count, list(&what))
+        }
+    };
+    // i18n: after sharing an artifact, behind what was left out of what others see
+    Some(format!("{told} {}", tr!("Your own copy is unchanged.")))
+}

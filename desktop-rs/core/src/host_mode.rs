@@ -118,6 +118,8 @@ pub struct HostModeInfo {
     pub e2e_tunnel_v1: bool,
     /// Its agents can sit in an organization's rooms.
     pub org_rooms: bool,
+    /// What it has can be shared with chosen people of an organization.
+    pub org_sharing: bool,
 }
 
 impl HostModeInfo {
@@ -152,6 +154,7 @@ impl HostModeInfo {
                 && has_server_info_feature(info, FEATURE_MANAGED_POD_V1),
             e2e_tunnel_v1: has_server_info_feature(info, FEATURE_E2E_TUNNEL_V1),
             org_rooms: has_server_info_feature(info, crate::own_host::FEATURE),
+            org_sharing: has_server_info_feature(info, crate::own_sharing::FEATURE),
         }
     }
 
@@ -196,6 +199,15 @@ mod tests {
             });
             assert_eq!(HostModeInfo::from_server_info(info.as_object().unwrap()).oauth_connectors, expected);
         }
+    }
+
+    #[test]
+    fn a_computer_says_what_it_does_for_an_organization() {
+        let info = |features: &[&str]| json!({"capabilities": {"features": features}}).as_object().cloned().unwrap();
+        let of = |features: &[&str]| HostModeInfo::from_server_info(&info(features));
+        let (rooms, both) = (of(&["org_rooms"]), of(&["org_rooms", "org_artifact_refs"]));
+        assert_eq!((rooms.org_rooms, rooms.org_sharing), (true, false), "it shares with chosen people only when it says so");
+        assert_eq!((both.org_rooms, both.org_sharing), (true, true));
     }
 
     #[test]

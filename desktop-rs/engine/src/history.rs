@@ -7,7 +7,6 @@
 //! UI's `wake` and are taken in by the next [`History::pump`].
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 use clarp_core::org_client::ArtifactEdit;
 use clarp_core::versions::VersionPage;
@@ -17,6 +16,7 @@ use serde_json::Value;
 use tokio::runtime::Handle;
 
 use crate::Engine;
+use crate::answers::Answers;
 
 impl Engine {
     /// Where one's own computer keeps what artifact `id` was. None for one
@@ -75,28 +75,21 @@ pub enum Outcome {
     Failed(HistoryProblem),
 }
 
-type Answer = (u64, Box<dyn FnOnce(&mut History) + Send>);
-
 pub struct History {
-    runtime: Handle,
-    wake: Arc<dyn Fn() + Send + Sync>,
-    sender: Sender<Answer>,
-    answers: Receiver<Answer>,
-    /// Which artifact an answer is about, and which version of it.
-    turn: u64,
+    answers: Answers<History>,
+    /// Which version an answer is about.
     looks: u64,
     open: Option<Versions>,
 }
 
 impl History {
     pub fn new(runtime: Handle, wake: impl Fn() + Send + Sync + 'static) -> Self {
-        let (sender, answers) = channel();
-        Self { runtime, wake: Arc::new(wake), sender, answers, turn: 0, looks: 0, open: None }
+        Self { answers: Answers::new(runtime, wake), looks: 0, open: None }
     }
 
     /// Reads the newest versions of what `source` keeps.
     pub fn open(&mut self, source: Arc<dyn HistorySource>) {
-        self.turn += 1;
+        self.answers.turn();
         self.open = Some(Versions {
             source,
             page: VersionPage::default(),
@@ -120,7 +113,7 @@ impl History {
     }
 
     pub fn close(&mut self) {
-        self.turn += 1;
+        self.answers.turn();
         self.open = None;
     }
 
@@ -137,11 +130,9 @@ impl History {
     /// Takes in what has arrived. True when something changed.
     pub fn pump(&mut self) -> bool {
         let mut changed = false;
-        while let Ok((turn, take)) = self.answers.try_recv() {
-            if turn == self.turn {
-                take(self);
-                changed = true;
-            }
+        while let Some(take) = self.answers.next() {
+            take(self);
+            changed = true;
         }
         changed
     }
@@ -175,7 +166,7 @@ impl History {
         let Some(open) = &mut self.open else { return };
         open.reading = true;
         let source = open.source.clone();
-        self.ask(async move { source.versions(known.as_ref()).await }, |history, answer| {
+        self.answers.ask(async move { source.versions(known.as_ref()).await }, |history, answer| {
             let Some(open) = &mut history.open else { return };
             open.reading = false;
             open.problem = None;
@@ -216,7 +207,7 @@ impl History {
         let Some(open) = &mut self.open else { return };
         *place(open) = Some(Shown { number, turn, row: None, problem: None });
         let (source, name) = (open.source.clone(), name.to_owned());
-        self.ask(async move { source.version(number, &name).await }, move |history, answer| {
+        self.answers.ask(async move { source.version(number, &name).await }, move |history, answer| {
             // Another may have been asked for since.
             let shown = history.open.as_mut().and_then(|open| place(open).as_mut()).filter(|shown| shown.turn == turn);
             let Some(shown) = shown else { return };
@@ -233,7 +224,7 @@ impl History {
     pub fn restore(&mut self, number: u64) {
         let expected = self.current();
         let Some(source) = self.begin() else { return };
-        self.ask(async move { source.restore(number, expected).await }, move |history, answer| {
+        self.answers.ask(async move { source.restore(number, expected).await }, move |history, answer| {
             let (outcome, current) = match answer {
                 Ok(Restored { changed: false, current }) => (Outcome::Same { number }, current),
                 Ok(Restored { current, .. }) => (Outcome::Restored { number, before: expected }, current),
@@ -250,7 +241,7 @@ impl History {
     /// Makes a version of what the person wrote on top of another.
     pub fn save(&mut self, edit: ArtifactEdit) {
         let Some(source) = self.begin() else { return };
-        self.ask(async move { source.save(&edit).await }, |history, answer| match answer {
+        self.answers.ask(async move { source.save(&edit).await }, |history, answer| match answer {
             Ok(Saved { current, merged_from }) => {
                 let with = merged_from.last().copied();
                 history.made(Outcome::Saved { current, with }, current);
@@ -274,7 +265,7 @@ impl History {
         let Some(open) = &mut self.open else { return };
         open.page.current = open.page.current.max(current);
         let source = open.source.clone();
-        self.ask(async move { source.versions(None).await }, |history, answer| {
+        self.answers.ask(async move { source.versions(None).await }, |history, answer| {
             let Some(open) = &mut history.open else { return };
             open.busy = false;
             open.outcome = Some(outcome);
@@ -305,19 +296,5 @@ impl History {
             (open.busy, open.outcome) = (false, None);
         }
         open.problem = Some(why);
-    }
-
-    fn ask<T: Send + 'static>(
-        &self,
-        answer: impl Future<Output = T> + Send + 'static,
-        take: impl FnOnce(&mut History, T) + Send + 'static,
-    ) {
-        let (turn, sender, wake) = (self.turn, self.sender.clone(), self.wake.clone());
-        self.runtime.spawn(async move {
-            let answer = answer.await;
-            if sender.send((turn, Box::new(move |history| take(history, answer)))).is_ok() {
-                wake();
-            }
-        });
     }
 }

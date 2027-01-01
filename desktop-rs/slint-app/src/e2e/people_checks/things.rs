@@ -29,11 +29,13 @@ enum Opens {
 /// One of each kind, as the agent's computer keeps it.
 fn things() -> Vec<(Opens, Value)> {
     use Opens::{Beside, Elsewhere, Folder, Nowhere, Plays};
+    // A computer says how large each file is.
+    let size = |path: &str| std::fs::metadata(file(path)).map(|file| file.len()).unwrap_or_default();
     vec![
         (Plays, json!({"type": "audio", "title": "Morning round", "summary": "Who saw what.", "url": "/media/aud1", "mime_type": "audio/mpeg",
-            "file_name": "round.mp3", "duration_ms": 72000})),
+            "file_name": "round.mp3", "duration_ms": 72000, "size_bytes": size("aud1")})),
         (Elsewhere("shore.mp4"), json!({"type": "video", "title": "The north shore", "url": "/media/vid1", "mime_type": "video/mp4",
-            "file_name": "shore.mp4", "duration_ms": 95000, "thumbnail_url": "/media/img-chart"})),
+            "file_name": "shore.mp4", "duration_ms": 95000, "size_bytes": size("vid1"), "thumbnail_url": "/media/img-chart"})),
         (Beside, json!({"type": "data", "title": "Birds by lake", "columns": ["Lake", "Birds"], "rows": [["North", 12], ["South", 7]],
             "chart": {"kind": "bar", "category_column": "Lake", "value_column": "Birds"}})),
         (Beside, json!({"type": "document", "title": "Field guide", "summary": "How to count.",
@@ -46,7 +48,7 @@ fn things() -> Vec<(Opens, Value)> {
         (Nowhere, json!({"type": "countdown", "title": "Low water", "target_at": "2036-05-14T08:00:00Z", "time_zone": "Europe/Oslo"})),
         (Beside, json!({"type": "file", "title": "Counts", "url": "/media/csv1", "mime_type": "text/csv", "file_name": "counts.csv", "size_bytes": 22})),
         (Beside, json!({"type": "file", "title": "Map", "url": "/media/img-a", "mime_type": "image/png", "file_name": "map.png",
-            "size_bytes": std::fs::metadata(file("img-a")).map(|file| file.len()).unwrap_or_default()})),
+            "size_bytes": size("img-a")})),
         (Beside, json!({"type": "release", "title": "Counting 2.4", "version": "2.4.0", "build": "12", "commit": "4560a8ed", "repository": "lakes",
             "content": "## What’s new\n\n- counts at night"})),
         (Folder, json!({"type": "directory", "title": "All counts", "root": "workspace", "relative_path": "counts/2026"})),
@@ -237,7 +239,7 @@ pub(super) fn panel(window: &AppWindow) -> Value {
     }).collect();
     // The rest of an overview stays from the last one.
     let overview = panel.get_overview_kind();
-    let overview = if overview.is_empty() { json!([]) } else { json!([overview.as_str(), panel.get_overview_mime().as_str(), panel.get_overview_size().as_str()]) };
+    let overview = if overview.is_empty() { json!([]) } else { json!([overview.as_str(), panel.get_overview_facts().as_str()]) };
     json!([
         [panel.get_open(), panel.get_mode().as_str(), panel.get_kind().as_str(), panel.get_title().as_str(), panel.get_subtitle().as_str()],
         overview, text, panel.get_code_block().text.as_str(), panel.get_table_body().row_count(), pictures,

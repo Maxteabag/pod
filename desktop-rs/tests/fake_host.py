@@ -26,6 +26,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import Request, urlopen
 
 TOKEN = "probe-token"
 upload_images = {}
@@ -83,6 +84,7 @@ MEDIA_PNG = solid_png(8, 8, (250, 200, 0, 255))
 SCREENSHOT_PNG = None  # made on first request
 # Pairing mints this device token; it is accepted like TOKEN afterwards.
 PAIRED_TOKEN = "cld_probe_paired_device"
+own_port = 0
 state_lock = threading.Lock()
 revision = 2
 pair_revision = 3
@@ -263,6 +265,7 @@ LIVE_FIXTURES = REPO / "contract" / "live"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from live_projection import LiveView  # noqa: E402
 from fake_host_history import Histories  # noqa: E402
+from fake_host_sharing import Shares  # noqa: E402
 
 live_features = False
 notification_events_offered = True
@@ -801,6 +804,7 @@ def represent(artifact, representation):
     default with it (the top-level fields again)."""
     top = {k: v for k, v in artifact.items() if k != "payload" and k not in PAYLOAD_ONLY}
     top.update(histories.shown(artifact))
+    top.update(shares.shown(artifact))
     if representation == "flat-v1":
         return top
     if "payload" in artifact:
@@ -1073,6 +1077,18 @@ RENDER_SPEC_PAYLOAD = {
 }
 # What each artifact was before (feature artifact_history); see that file.
 histories = Histories(PUBLIC_FIELDS + PAYLOAD_ONLY, RENDER_SPEC_PAYLOAD)
+
+
+def own_file(path):
+    """A file of this Host as it serves it, and its kind."""
+    asked = Request(f"http://127.0.0.1:{own_port}{path}", headers={"Authorization": f"Bearer {TOKEN}"})
+    with urlopen(asked, timeout=10) as answer:
+        return answer.read(), answer.headers.get_content_type()
+
+
+# What is shared with an organization (feature org_artifact_refs); see that file.
+shares = Shares(histories, own_file, state_lock, lambda ids: announce(ids))
+shares.named = artifact_named
 # The Host's v2 example (tests/fixtures/render_spec/deploy-v2.json) with a
 # bar chart in decimals, a pie, numbers in the table and a required note.
 RENDER_SPEC_V2_PAYLOAD = {
@@ -2076,6 +2092,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(failure[0], {"error": "Gateway Timeout"})
         if url.path == "/orgs" and org_side["rows"] is not None:
             return self.reply(200, {"orgs": org_side["rows"]})
+        if url.path.startswith("/orgs/") and self.shared("GET", url.path, {}):
+            return
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
         if url.path == "/server-update" and os.environ.get("CLARP_TEST_HOST_UPDATE"):
@@ -2192,6 +2210,8 @@ class Handler(BaseHTTPRequestHandler):
                 info["contract"]["features"]["artifact_summary_v1"] = 990
             if histories.on:
                 features.append("artifact_history")
+            if shares.on:
+                features.append("org_artifact_refs")
             if "message_search" in features:
                 info["contract"]["features"]["message_search"] = 196
             if "search_positions" in features:
@@ -2862,12 +2882,26 @@ class Handler(BaseHTTPRequestHandler):
         with state_lock:
             return self.reply(*modules_host_fixture.write(method, path, body))
 
+    def shared(self, method, path, body):
+        """Answers what is about sharing with an organization. Whether it was."""
+        with state_lock:
+            answer = shares.route(method, path, body) if shares.on else None
+        if answer is None:
+            return False
+        status, said, changed = answer
+        if changed:
+            announce([changed])
+        self.reply(status, said)
+        return True
+
     def new_version(self, path, body, make):
         with state_lock:
             found = kept_artifact(path)
             if found is None:
                 return self.reply(404, {"error": "artifact not found"})
             status, answer = make(found, body, "human", int(time.time() * 1000))
+            if answer.get("changed"):
+                shares.changed(found)
         if answer.get("changed"):
             announce([found["artifact_id"]], found.get("session", ""))
         return self.reply(status, answer)
@@ -2897,6 +2931,10 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
             record({"method": "PATCH", "path": path, "body": body})
             return self.new_version(path, body, histories.publish)
+        if path.startswith("/orgs/") and shares.on:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            record({"method": "PATCH", "path": path, "body": body})
+            return self.shared("PATCH", path, body) or self.reply(404, {"error": "unknown route"})
         if module_contract != "257" or not path.startswith("/modules/"):
             return self.reply(404, {"error": "unknown route"})
         return self.module_write("PATCH", path, json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")))))
@@ -3041,6 +3079,8 @@ class Handler(BaseHTTPRequestHandler):
                 answer = {"ok": True}
                 if found is not None and "set" in body:
                     _, made = histories.publish(found, body["set"], body.get("author", "agent:Rachel"), int(time.time() * 1000))
+                    if made.get("changed"):
+                        shares.changed(found)
                     answer.update(made)
             announce([body.get("id", "")], body.get("session", ""))
             return self.reply(200, answer)
@@ -3068,7 +3108,15 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/orgs":
             # Test control: the organizations this Host works for (GET /orgs), and how it refuses to seat an agent.
             org_side.update(rows=body.get("rows"), refuse=body.get("refuse"))
+            shares.orgs = body.get("rows") or []
             return self.reply(200, {"ok": True})
+        if url.path == "/__control/artifact-sharing":
+            # Test control: what this Host shares with an organization, and how
+            # that stands; see `Shares.control`.
+            with state_lock:
+                answer = shares.control(body)
+            announce([body.get("id", "")])
+            return self.reply(200, answer)
         if url.path == "/__control/form-events":
             # Test control: the next `lose_receipts` accepted event batches
             # are stored but answered 503, as if the reply never arrived.
@@ -3918,6 +3966,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"while_busy": value})
         if url.path.startswith("/artifacts/") and url.path.endswith("/restore") and histories.on:
             return self.new_version(url.path, body, histories.restore)
+        if url.path.endswith(("/share-to-org", "/org-sync")) and self.shared("POST", url.path, body):
+            return
         if url.path.startswith("/artifacts/") and url.path.endswith("/discard"):
             artifact_id = unquote(url.path.split("/")[2])
             with state_lock:
@@ -4291,6 +4341,8 @@ def do_PUT(self):
                     if i["queue_id"] == item:
                         i["text"] = body["text"]
         return self.reply(200, {"ok": True})
+    if url.path.startswith("/orgs/") and self.shared("PUT", url.path, body):
+        return
     return self.reply(404, {"error": "not found"})
 
 
@@ -4382,7 +4434,7 @@ def become_rich():
 
 
 def main():
-    global log_path
+    global log_path, own_port
     parser = argparse.ArgumentParser()
     parser.add_argument("--port-file", required=True)
     parser.add_argument("--log", required=True)
@@ -4432,6 +4484,7 @@ def main():
             if agent["session"] == "agent-8":
                 agent["last_message"] = "Review ready for the next run"
     server = Server(("127.0.0.1", 0), Handler)
+    own_port = server.server_address[1]
     with open(args.port_file, "w") as handle:
         handle.write(str(server.server_address[1]))
     server.serve_forever()

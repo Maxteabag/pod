@@ -140,12 +140,14 @@ impl People {
         self.orgs[at].closed.insert(id.to_owned());
         self.orgs[at].close_files_of(id);
         self.orgs[at].named.end(id);
+        self.orgs[at].circles.end(id);
         self.off_the_shelves(at, id);
     }
 
     /// The organization has taken the person out.
     pub(super) fn close_all_opened(&mut self, at: usize) {
         self.orgs[at].named = Default::default();
+        self.orgs[at].circles = Default::default();
         for id in std::mem::take(&mut self.orgs[at].opened).into_keys() {
             self.artifact_told(at, &id);
         }

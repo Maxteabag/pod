@@ -16,6 +16,7 @@
 mod account;
 mod attached;
 mod chats;
+mod circles;
 mod disk;
 mod files;
 mod find;
@@ -183,6 +184,7 @@ pub struct Organization {
     talks: HashMap<UserId, Open>,
     opened: HashMap<String, Opened>,
     named: named::Named,
+    circles: circles::Circles,
     /// The readers of the artifacts whose files were asked for.
     files: HashMap<String, KeptFiles>,
     /// Artifacts this person may not read any more, whatever showed them.
@@ -461,6 +463,7 @@ impl People {
         }
         self.read_all_opened(at);
         self.read_all_named(at);
+        self.read_next_circle(at);
         self.try_pictures_again(at);
     }
 
@@ -651,6 +654,7 @@ impl Organization {
             talks: HashMap::new(),
             opened: HashMap::new(),
             named: Default::default(),
+            circles: Default::default(),
             files: HashMap::new(),
             closed: HashSet::new(),
             own: Default::default(),

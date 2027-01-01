@@ -139,7 +139,23 @@ fn said(code: &str) -> Option<String> {
         // i18n: sharing the written record of a call
         "transcript_fixed" => tr!("Only the people who were in the call can read this."),
         // i18n: sharing an artifact that has too much in it
-        "payload_too_large" => tr!("This is too large for your organization."),
+        "payload_too_large" | "content_too_long" => tr!("This is too large for your organization."),
+        // i18n: sharing one's own artifact, which one organization at a time can have
+        "already_shared" => tr!("This is shared in another organization already. Stop that first."),
+        // i18n: sharing one's own artifact, one that asks a question or works on its own computer alone
+        "not_shareable" => tr!("Artifacts of this kind can’t be shared."),
+        // i18n: sharing one's own artifact, a picture, recording or other file that it shows was deleted
+        "file_gone" => tr!("A file of this isn’t there any more, so it can’t be shared."),
+        // i18n: sharing one's own artifact, it shows a file that belongs to another agent
+        "file_of_another" => tr!("This shows a file of another agent, so it can’t be shared."),
+        // i18n: one's own artifact was to be shared no more, and was opened to others again from another device
+        "shared_again" => tr!("This is still shared: it was shared again from another device just now."),
+        // i18n: sharing one's own artifact, the computer that keeps it does not belong to the organization
+        "org_not_joined" => tr!("The computer that keeps this isn’t in the organization."),
+        // i18n: sharing one's own artifact, the organization no longer takes the sign-in of the computer that keeps it
+        "org_sign_in_refused" => tr!("The computer that keeps this has to join the organization again."),
+        // i18n: sharing one's own artifact from a device with limited access to the computer that keeps it
+        "owner_only" => tr!("Only the owner of this computer can do this."),
         "invalid_display_name" => name_rule(),
         "invalid_bio" => bio_rule(),
         // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats

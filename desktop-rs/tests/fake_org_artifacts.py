@@ -65,7 +65,7 @@ class Artifacts:
         scope, person = row["scope"], self.members[user]
         if scope.startswith("room:"):
             return "edit" if user in self.rooms[scope.removeprefix("room:")]["people"] else None
-        inside = (scope == "org" and person["role"] != "guest"
+        inside = (scope == "org" and person["role"] != "external_guest"
                   or scope.startswith("group:") and scope.removeprefix("group:") in person["groups"])
         return row["scope_role"] if inside else None
 
@@ -225,7 +225,7 @@ class Artifacts:
             user = ask["user_id"].removeprefix("usr_")
             if user not in self.members or self.members[user]["status"] != "active":
                 self.refuse(400, "unknown_member", "nobody here has that ID")
-            if self.members[user]["role"] == "guest" and ask["role"] != "view":
+            if self.members[user]["role"] == "external_guest" and ask["role"] != "view":
                 self.refuse(400, "guest_view_only", "a guest can only read")
             members.append(dict(user_id=self.uid(user), display_name=self.members[user]["display_name"], role=ask["role"]))
         return members
@@ -272,12 +272,10 @@ class Artifacts:
         me = self.me
         if not rest:
             if method == "POST":
-                if body.get("updated_by_agent"):
-                    self.refuse(400, "agent_name_not_allowed", "a person writes as themselves")
                 scope = body.get("scope", "org")
                 if scope.startswith("room:"):
                     self.room_for(scope.removeprefix("room:"), me)
-                row = self.publish(me, body)
+                row = self.publish(me, body, self.agent_of(body))
                 return 201, self.shown(row, user=me), {"ETag": '"1"'}
             scope, words, kind = query.get("scope"), query.get("q", "").casefold(), query.get("kind")
             rows = [row for row in self.artifacts.values() if self.role_of(row, me)
@@ -290,12 +288,10 @@ class Artifacts:
             if method == "GET":
                 return 200, self.shown(row, user=me), tag()
             if method == "PUT":
-                if body.get("updated_by_agent"):
-                    self.refuse(400, "agent_name_not_allowed", "a person writes as themselves")
                 expected = body.get("expected_revision") or int(headers.get("If-Match", "0").strip('"'))
                 if not expected:
                     self.refuse(428, "revision_required", "say which revision this changes")
-                more = self.change(row, me, dict(body, expected_revision=expected))
+                more = self.change(row, me, dict(body, expected_revision=expected), self.agent_of(body))
                 return 200, dict(self.shown(row, user=me), **more), tag()
         if rest[1:] == ["revisions"] and method == "GET":
             return 200, self.history(row, query), {}
@@ -311,13 +307,20 @@ class Artifacts:
                 self.delete(row)
                 return 200, dict(ok=True, artifact_id=rest[0]), {}
             if rest[1:] == ["restore"] and method == "POST":
-                self.bring_back(row, me, body)
+                self.bring_back(row, me, body, self.agent_of(body))
                 return 200, self.shown(row, user=me), tag()
             if rest[1:] == ["sharing"]:
                 if method == "PUT":
                     self.change_sharing(row, body)
                 return 200, self.sharing_of(row, me), {}
         self.refuse(404, "not_found", "no such route")
+
+    def agent_of(self, body):
+        """The agent that did it. Only its own computer may say so."""
+        agent = body.get("updated_by_agent")
+        if agent and not self.names_agents:
+            self.refuse(400, "agent_name_not_allowed", "a person writes as themselves")
+        return agent
 
     def change_sharing(self, row, body):
         if row["scope"].startswith("room:"):

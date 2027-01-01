@@ -117,8 +117,8 @@ export global ArtifactPanelBridge {
     // Header metadata
     in property <string> kind;
     in property <string> overview-kind;
-    in property <string> overview-mime;
-    in property <string> overview-size;
+    // What it is about, in one line: when it is due, where it is, how large.
+    in property <string> overview-facts;
     in property <string> title;
     in property <string> subtitle;
     // The document belongs to this organization.

@@ -224,7 +224,7 @@ fn chosen(side: Side) -> Vec<Stage> {
             headless::type_text("h");
         }),
         when(format!("{side:?}: both are in the list of versions"), |_, window| bridge(window).get_history_open() && versions(window).len() == 4, move |_, window| {
-            let them = if side == Side::Agent { "agent Rachel" } else { "person bob" };
+            let them = if side == Side::Agent { "agent Rachel Your agent" } else { "person bob" };
             check(makers(window) == ["person You", them, "person You", them], &format!("each with who made it: {:?}", makers(window)));
             press(Key::Escape);
             press(Key::Escape);
@@ -250,7 +250,9 @@ fn both_write(side: Side) -> Vec<Stage> {
             headless::type_text(" a thought");
         }),
         when(format!("{side:?}: every word is in the message"), |_, _| view().draft == "half a thought", |app, window| {
-            app.replace_draft("");
+            let chat = crate::control::composer_chat(app).expect("there is a chat beside the panel");
+            app.engine.borrow_mut().set_draft(&chat, "");
+            app.replace_draft(&chat, "", None);
             window.invoke_focus_artifact_panel();
         }),
     ]

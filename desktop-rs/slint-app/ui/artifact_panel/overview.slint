@@ -59,10 +59,8 @@ export component ArtifactOverview inherits ScrollView {
                         }
                     }
                 }
-                if ArtifactPanelBridge.overview-mime != "" || ArtifactPanelBridge.overview-size != "": Text {
-                    text: ArtifactPanelBridge.overview-mime
-                        + (ArtifactPanelBridge.overview-mime != "" && ArtifactPanelBridge.overview-size != "" ? ", " : "")
-                        + ArtifactPanelBridge.overview-size;
+                if ArtifactPanelBridge.overview-facts != "": Text {
+                    text: ArtifactPanelBridge.overview-facts;
                     color: Palette.muted;
                     font-size: ChromeText.detail;
                     wrap: word-wrap;

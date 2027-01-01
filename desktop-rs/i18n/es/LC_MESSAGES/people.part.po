@@ -6,6 +6,10 @@ msgstr "El texto sobre ti puede tener hasta 280 caracteres visibles."
 msgid "A chat needs another person."
 msgstr "Un chat necesita a otra persona."
 
+#. sharing one's own artifact, a picture, recording or other file that it shows was deleted
+msgid "A file of this isn’t there any more, so it can’t be shared."
+msgstr "Falta un archivo de este contenido, así que no se puede compartir."
+
 #. Account, rule for a person's name
 msgid "A name has 1 to 80 visible characters."
 msgstr "Un nombre tiene entre 1 y 80 caracteres visibles."
@@ -57,9 +61,21 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "Permite este equipo desde otro de tus dispositivos."
 
+#. sharing one's own artifact, one that asks a question or works on its own computer alone
+msgid "Artifacts of this kind can’t be shared."
+msgstr "Los artefactos de este tipo no se pueden compartir."
+
 #. colleague's profile, under one's own agent that wants to come into the chat
 msgid "Asks to join this chat."
 msgstr "Pide unirse a este chat."
+
+#. sharing an artifact, beside a person: they can also change it
+msgid "Can edit"
+msgstr "Puede editar"
+
+#. sharing an artifact, beside a person: they can read it and its earlier versions
+msgid "Can view"
+msgstr "Puede ver"
 
 #. under a teammate's name; {} is the organization's name. What is written now is sent once it is back
 msgid "Can’t reach {}. Messages are sent later."
@@ -73,6 +89,14 @@ msgstr ""
 #. Account page, button that picks a file as your profile picture (verb phrase)
 msgid "Change picture…"
 msgstr "Cambiar foto…"
+
+#. sign on a shared artifact: you and another person changed the same words; you have to choose
+msgid "Changed by somebody else too"
+msgstr "También lo cambió otra persona"
+
+#. sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
+msgid "Changed by {} too"
+msgstr "También lo cambió {}"
 
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
@@ -101,6 +125,14 @@ msgstr "Editado por ti"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "Editado por {}"
+
+#. sharing an artifact, choice; {} is the organization's name
+msgid "Everyone in {}"
+msgstr "Todos en {}"
+
+#. sharing an artifact, before it is opened to an organization or a group; {} is its name
+msgid "Everyone in {} can open this and its earlier versions."
+msgstr "Todos en {} pueden abrir esto y sus versiones anteriores."
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
@@ -201,6 +233,7 @@ msgid "No agent or person matches"
 msgstr "No coincide ningún agente ni persona"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
+#. a chat with a teammate, in place of something they shared with you and then took back
 msgid "No longer shared with you"
 msgstr "Ya no se comparte contigo"
 
@@ -221,6 +254,10 @@ msgstr "Sin guardar"
 #. over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
 msgid "Not saved, compared with version {}"
 msgstr "Sin guardar, en comparación con la versión {}"
+
+#. sign on a shared artifact: others can't see it, or its last change, because the organization was not reached
+msgid "Not sent yet"
+msgstr "Aún sin enviar"
 
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
@@ -249,6 +286,18 @@ msgstr "En otro equipo"
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "Solo quien lo creó puede cambiar quién puede leerlo."
+
+#. sharing an artifact, choice: only the people in the list above can read it
+msgid "Only people added"
+msgstr "Solo las personas añadidas"
+
+#. sharing one's own artifact from a device with limited access to the computer that keeps it
+msgid "Only the owner of this computer can do this."
+msgstr "Solo puede hacer esto el propietario de este equipo."
+
+#. sharing an artifact that was sent in a chat of two people: who can read it, which cannot be changed
+msgid "Only the people in its chat"
+msgstr "Solo las personas de su chat"
 
 #. sharing the written record of a call
 msgid "Only the people who were in the call can read this."
@@ -349,9 +398,37 @@ msgstr "Buscar agentes y personas"
 msgid "Send again"
 msgstr "Volver a enviar"
 
+#. sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
+msgid "Shared by {0} in {1}"
+msgstr "Compartido por {0} en {1}"
+
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
 msgstr "Compartido en este chat"
+
+#. sign on a shared artifact while it is not known with whom; {} is the organization's name
+msgid "Shared in {}"
+msgstr "Compartido en {}"
+
+#. sign on an artifact you shared; {} is the organization's name
+msgid "Shared with everyone in {}"
+msgstr "Compartido con todos en {}"
+
+#. sign on an artifact you shared; {0} is a group, {n} how many people were added besides, {1} the organization's name
+msgid "Shared with {0} and {n} more person in {1}"
+msgid_plural "Shared with {0} and {n} more people in {1}"
+msgstr[0] "Compartido con {0} y {n} persona más en {1}"
+msgstr[1] "Compartido con {0} y {n} personas más en {1}"
+
+#. sign on an artifact you shared; {0} is a person or a group, {1} the organization's name
+msgid "Shared with {0} in {1}"
+msgstr "Compartido con {0} en {1}"
+
+#. sign on an artifact you shared; {n} is how many people were added, {} the organization's name
+msgid "Shared with {n} person in {}"
+msgid_plural "Shared with {n} people in {}"
+msgstr[0] "Compartido con {n} persona en {}"
+msgstr[1] "Compartido con {n} personas en {}"
 
 #. Keys (artifact side panel): shows what changed between two versions of a text (verb)
 msgid "Show changes"
@@ -385,6 +462,10 @@ msgstr "Vuelve a iniciar sesión en {} para enviar mensajes."
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "Una de las personas elegidas ya no está en la organización."
 
+#. sign on an artifact that was to be shared no more while the organization could not be reached
+msgid "Still shared, will stop when connected"
+msgstr "Sigue compartido; se detendrá al conectarse"
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "Detener a los agentes aquí"
@@ -406,6 +487,14 @@ msgstr "Miembro del equipo, {}"
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "El equipo del agente no está conectado a esta organización."
 
+#. sharing one's own artifact, the organization no longer takes the sign-in of the computer that keeps it
+msgid "The computer that keeps this has to join the organization again."
+msgstr "El equipo que guarda esto tiene que volver a unirse a la organización."
+
+#. sharing one's own artifact, the computer that keeps it does not belong to the organization
+msgid "The computer that keeps this isn’t in the organization."
+msgstr "El equipo que guarda esto no está en la organización."
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "La versión más reciente ya dice lo mismo."
@@ -413,6 +502,12 @@ msgstr "La versión más reciente ya dice lo mismo."
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
 msgstr "La foto aún no ha llegado. Inténtalo de nuevo."
+
+#. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+msgid "The {n} member of {} can open this and its earlier versions."
+msgid_plural "All {n} members of {} can open this and its earlier versions."
+msgstr[0] "{n} miembro de {} puede abrir esto y sus versiones anteriores."
+msgstr[1] "Los {n} miembros de {} pueden abrir esto y sus versiones anteriores."
 
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
@@ -436,6 +531,15 @@ msgstr "Este archivo ya no está en este equipo."
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "Esto ya se ha respondido."
+
+#. sharing one's own artifact, which one organization at a time can have
+msgid "This is shared in another organization already. Stop that first."
+msgstr "Esto ya se comparte en otra organización. Deja de compartirlo allí primero."
+
+#. one's own artifact was to be shared no more, and was opened to others again from another device
+msgid "This is still shared: it was shared again from another device just now."
+msgstr ""
+"Esto sigue compartido: se acaba de volver a compartir desde otro dispositivo."
 
 #. sharing an artifact that has too much in it
 msgid "This is too large for your organization."
@@ -464,6 +568,10 @@ msgstr "Esta persona ya no está en la organización."
 #. Account, the chosen picture is over the organization's limit
 msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
 msgstr "La imagen es demasiado grande. Puede tener hasta 5 MB y 40 megapíxeles."
+
+#. sharing one's own artifact, it shows a file that belongs to another agent
+msgid "This shows a file of another agent, so it can’t be shared."
+msgstr "Esto muestra un archivo de otro agente, así que no se puede compartir."
 
 #. Account page, before you leave an organization on this computer; {} is its name
 msgid ""
@@ -596,6 +704,10 @@ msgstr "Tu agente"
 msgid "Your changes are dropped"
 msgstr "Se descartaron tus cambios"
 
+#. after sharing an artifact, behind what was left out of what others see
+msgid "Your own copy is unchanged."
+msgstr "Tu propia copia no cambia."
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "Tu foto, tu nombre y tus organizaciones"
@@ -603,6 +715,23 @@ msgstr "Tu foto, tu nombre y tus organizaciones"
 #. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
 msgid "Your profile in"
 msgstr "Tu perfil en"
+
+#. sharing an artifact, beside the person it belongs to
+msgctxt "artifact"
+msgid "Owner"
+msgstr "Propietario"
+
+#. what was left out of a shared version, without a number; part of a list
+msgid "email addresses"
+msgstr "direcciones de correo"
+
+#. what was left out of a shared version, without a number: links that let somebody into an organization; part of a list
+msgid "invitations"
+msgstr "invitaciones"
+
+#. what was left out of a shared version, without a number: keys, tokens and other sign-in secrets; part of a list
+msgid "keys"
+msgstr "claves"
 
 #. chat with a teammate, button under a message that was refused: takes it away (imperative)
 msgctxt "message"
@@ -613,6 +742,18 @@ msgstr "Quitar"
 msgctxt "mute"
 msgid "Off"
 msgstr "Desactivado"
+
+#. what was left out of a shared version, without a number, of kinds the app has no word for; part of a list
+msgid "other private details"
+msgstr "otros datos privados"
+
+#. what was left out of a shared version, without a number: where files lie in your home folder; part of a list
+msgid "paths on your computer"
+msgstr "rutas de tu equipo"
+
+#. what was left out of a shared version, without a number; part of a list
+msgid "phone numbers"
+msgstr "números de teléfono"
 
 #. Account page, beside a new device of yours; {0} is a date, {1} a clock time
 msgid "signed in {0} at {1}"
@@ -690,6 +831,60 @@ msgstr "{0}, versión {1}"
 msgid "{0}’s agent “{1}”"
 msgstr "Agente «{1}» de {0}"
 
+#. file card, the size of a very small file; {n} is how many bytes
+msgid "{n} byte"
+msgid_plural "{n} bytes"
+msgstr[0] "{n} byte"
+msgstr[1] "{n} bytes"
+
+#. what was left out of a shared version; part of a list
+msgid "{n} email address"
+msgid_plural "{n} email addresses"
+msgstr[0] "{n} dirección de correo"
+msgstr[1] "{n} direcciones de correo"
+
+#. what was left out of a shared version: a link that lets somebody into an organization; part of a list
+msgid "{n} invitation"
+msgid_plural "{n} invitations"
+msgstr[0] "{n} invitación"
+msgstr[1] "{n} invitaciones"
+
+#. what was left out of a shared version: a key, token or other sign-in secret; part of a list
+msgid "{n} key"
+msgid_plural "{n} keys"
+msgstr[0] "{n} clave"
+msgstr[1] "{n} claves"
+
+#. what was left out of a shared version, of a kind the app has no word for; part of a list
+msgid "{n} other private detail"
+msgid_plural "{n} other private details"
+msgstr[0] "{n} dato privado más"
+msgstr[1] "{n} datos privados más"
+
+#. what was left out of a shared version: where a file lies in your home folder; part of a list
+msgid "{n} path on your computer"
+msgid_plural "{n} paths on your computer"
+msgstr[0] "{n} ruta de tu equipo"
+msgstr[1] "{n} rutas de tu equipo"
+
+#. what was left out of a shared version; part of a list
+msgid "{n} phone number"
+msgid_plural "{n} phone numbers"
+msgstr[0] "{n} número de teléfono"
+msgstr[1] "{n} números de teléfono"
+
+#. after sharing an artifact; {n} is how many keys, addresses and the like were taken out
+msgid "{n} private detail was left out of the shared version."
+msgid_plural "{n} private details were left out of the shared version."
+msgstr[0] "Se omitió {n} dato privado en la versión compartida."
+msgstr[1] "Se omitieron {n} datos privados en la versión compartida."
+
+#. after sharing an artifact; {n} is how many keys, addresses and the like were taken out, {} names them, such as "email addresses and keys"
+msgid "{n} private detail was left out of the shared version: {}."
+msgid_plural "{n} private details were left out of the shared version: {}."
+msgstr[0] "Se omitió {n} dato privado en la versión compartida: {}."
+msgstr[1] "Se omitieron {n} datos privados en la versión compartida: {}."
+
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."
 msgstr "{} usa un dispositivo nuevo que ningún dispositivo anterior ha confirmado."
@@ -717,6 +912,12 @@ msgstr "{} administra su equipo y puede ver lo que lee."
 #. colleague's profile, before an agent is invited into the chat; {} is the organization's name
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} administra ese equipo y puede ver lo que lee el agente."
+
+#. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
+msgid "{} was left out of the shared version."
+msgid_plural "{} were left out of the shared version."
+msgstr[0] "Se omitió {} en la versión compartida."
+msgstr[1] "Se omitieron {} en la versión compartida."
 
 #. over the text that somebody else wrote, beside your own; {} is a person or an agent
 msgid "{}’s"

@@ -105,7 +105,7 @@ class Histories:
     def publish(self, artifact, body, author, at):
         return self.refused(artifact, body) or self.write(artifact, body, author, at)
 
-    def write(self, artifact, change, author, at, restored_from=None):
+    def write(self, artifact, change, author, at, restored_from=None, more=None):
         known = self.of(artifact)
         before = known[-1]
         for name in ("title", "summary", "version_label"):
@@ -122,7 +122,7 @@ class Histories:
             for name in self.fields if restored_from else ():
                 artifact.pop(name, None)
             artifact.update({name: value for name, value in held.items() if name in self.fields})
-        now = self.made(artifact, before["revision"] + 1, author, at, restored_from)
+        now = {**self.made(artifact, before["revision"] + 1, author, at, restored_from), **(more or {})}
         said = ("title", "summary", "version_label", "payload")
         changed = any(now[name] != before[name] for name in said)
         if changed:

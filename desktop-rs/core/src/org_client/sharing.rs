@@ -10,7 +10,7 @@ use crate::json::{Object, array, boolean, string};
 use super::failure::OrgFailure;
 use super::http::encode_segment;
 use super::parse::number;
-use super::{OrgApiBuilder, OrgApiRequest};
+use super::{OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
 
 /// What somebody may do with an artifact.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,7 +26,7 @@ pub enum ArtifactRole {
 
 impl ArtifactRole {
     /// A word nobody knows allows no more than reading.
-    fn read(word: &str) -> Self {
+    pub(crate) fn read(word: &str) -> Self {
         match word {
             "owner" => Self::Owner,
             "edit" => Self::Edit,
@@ -151,6 +151,23 @@ pub struct Sharing {
     pub can_manage: bool,
     /// None: the person asking cannot read it any more.
     pub my_role: Option<ArtifactRole>,
+}
+
+impl Sharing {
+    /// What an artifact says of it without being asked. Nothing where that
+    /// does not tell who can read it.
+    pub fn of(artifact: &OrgArtifactSummary) -> Option<Self> {
+        Some(Self {
+            artifact_id: artifact.artifact_id.clone(),
+            owner: UserId::new(&artifact.owner_user_id),
+            audience: Audience::read(&artifact.scope)?,
+            audience_role: artifact.audience_role,
+            readers: artifact.readers.clone(),
+            revision: artifact.sharing_revision,
+            can_manage: artifact.can_manage,
+            my_role: artifact.my_role,
+        })
+    }
 }
 
 /// Nothing where nobody could say who can read it.

@@ -113,6 +113,20 @@ pub fn badge(status: &str) -> String {
     }
 }
 
+/// How large a file is ("12.5 KB"), and nothing where that is not known.
+pub fn file_size(bytes: i64) -> String {
+    let decimal = |value| clarp_core::i18n::format::decimal(clarp_core::i18n::current(), value, 1);
+    match bytes {
+        ..=0 => String::new(),
+        // i18n: file card, the size of a very small file; {n} is how many bytes
+        1..1024 => tr!("{n} byte" | "{n} bytes" % bytes),
+        // i18n: file card, the file's size in kilobytes; {} is the number ("12.5")
+        1024..0x10_0000 => tr!("{} KB", decimal(bytes as f64 / 1024.0)),
+        // i18n: file card, the file's size in megabytes; {} is the number ("1.5")
+        _ => tr!("{} MB", decimal(bytes as f64 / f64::from(1 << 20))),
+    }
+}
+
 /// The label over a card: its kind ("Code change"), in the app's language.
 pub fn card_label(kind: &str) -> String {
     match kind {

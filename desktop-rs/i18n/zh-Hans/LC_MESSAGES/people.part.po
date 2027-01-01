@@ -6,6 +6,10 @@ msgstr "个人简介最多包含 280 个可见字符。"
 msgid "A chat needs another person."
 msgstr "聊天需要另一个人。"
 
+#. sharing one's own artifact, a picture, recording or other file that it shows was deleted
+msgid "A file of this isn’t there any more, so it can’t be shared."
+msgstr "其中一个文件已不存在，因此无法共享。"
+
 #. Account, rule for a person's name
 msgid "A name has 1 to 80 visible characters."
 msgstr "名称应包含 1 到 80 个可见字符。"
@@ -56,9 +60,21 @@ msgstr "请在你的另一台设备上允许此电脑，以查看你的私信。
 msgid "Allow this computer on another of your devices."
 msgstr "请在你的另一台设备上允许此电脑。"
 
+#. sharing one's own artifact, one that asks a question or works on its own computer alone
+msgid "Artifacts of this kind can’t be shared."
+msgstr "此类产物无法共享。"
+
 #. colleague's profile, under one's own agent that wants to come into the chat
 msgid "Asks to join this chat."
 msgstr "请求加入此聊天。"
+
+#. sharing an artifact, beside a person: they can also change it
+msgid "Can edit"
+msgstr "可编辑"
+
+#. sharing an artifact, beside a person: they can read it and its earlier versions
+msgid "Can view"
+msgstr "可查看"
 
 #. under a teammate's name; {} is the organization's name. What is written now is sent once it is back
 msgid "Can’t reach {}. Messages are sent later."
@@ -71,6 +87,14 @@ msgstr "无法连接 {}。恢复连接后即可更改个人资料。"
 #. Account page, button that picks a file as your profile picture (verb phrase)
 msgid "Change picture…"
 msgstr "更换头像…"
+
+#. sign on a shared artifact: you and another person changed the same words; you have to choose
+msgid "Changed by somebody else too"
+msgstr "其他人也做了更改"
+
+#. sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
+msgid "Changed by {} too"
+msgstr "{} 也做了更改"
 
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
@@ -99,6 +123,14 @@ msgstr "由你编辑"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "由 {} 编辑"
+
+#. sharing an artifact, choice; {} is the organization's name
+msgid "Everyone in {}"
+msgstr "{} 中的所有人"
+
+#. sharing an artifact, before it is opened to an organization or a group; {} is its name
+msgid "Everyone in {} can open this and its earlier versions."
+msgstr "{} 中的所有人都可以打开此内容及其早期版本。"
 
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
@@ -198,6 +230,7 @@ msgid "No agent or person matches"
 msgstr "没有匹配的智能体或人员"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
+#. a chat with a teammate, in place of something they shared with you and then took back
 msgid "No longer shared with you"
 msgstr "不再与你共享"
 
@@ -217,6 +250,10 @@ msgstr "未保存"
 #. over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
 msgid "Not saved, compared with version {}"
 msgstr "未保存，与版本 {} 相比"
+
+#. sign on a shared artifact: others can't see it, or its last change, because the organization was not reached
+msgid "Not sent yet"
+msgstr "尚未发送"
 
 #. card under a message in an organization's room, in place of an artifact that this member may not see (nobody took anything away)
 msgid "Not shared with you"
@@ -245,6 +282,18 @@ msgstr "在另一台电脑上"
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "只有所有者可以更改谁能阅读此内容。"
+
+#. sharing an artifact, choice: only the people in the list above can read it
+msgid "Only people added"
+msgstr "仅限已添加的人"
+
+#. sharing one's own artifact from a device with limited access to the computer that keeps it
+msgid "Only the owner of this computer can do this."
+msgstr "只有这台电脑的所有者可以执行此操作。"
+
+#. sharing an artifact that was sent in a chat of two people: who can read it, which cannot be changed
+msgid "Only the people in its chat"
+msgstr "仅限其聊天中的人"
 
 #. sharing the written record of a call
 msgid "Only the people who were in the call can read this."
@@ -343,9 +392,35 @@ msgstr "搜索智能体和人员"
 msgid "Send again"
 msgstr "重新发送"
 
+#. sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
+msgid "Shared by {0} in {1}"
+msgstr "由 {0} 在 {1} 中共享"
+
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
 msgstr "此聊天中的共享内容"
+
+#. sign on a shared artifact while it is not known with whom; {} is the organization's name
+msgid "Shared in {}"
+msgstr "在 {} 中共享"
+
+#. sign on an artifact you shared; {} is the organization's name
+msgid "Shared with everyone in {}"
+msgstr "与 {} 中的所有人共享"
+
+#. sign on an artifact you shared; {0} is a group, {n} how many people were added besides, {1} the organization's name
+msgid "Shared with {0} and {n} more person in {1}"
+msgid_plural "Shared with {0} and {n} more people in {1}"
+msgstr[0] "与 {1} 中的 {0} 和另外 {n} 人共享"
+
+#. sign on an artifact you shared; {0} is a person or a group, {1} the organization's name
+msgid "Shared with {0} in {1}"
+msgstr "与 {1} 中的 {0} 共享"
+
+#. sign on an artifact you shared; {n} is how many people were added, {} the organization's name
+msgid "Shared with {n} person in {}"
+msgid_plural "Shared with {n} people in {}"
+msgstr[0] "与 {} 中的 {n} 人共享"
 
 #. Keys (artifact side panel): shows what changed between two versions of a text (verb)
 msgid "Show changes"
@@ -379,6 +454,10 @@ msgstr "请重新登录 {}，然后发送消息。"
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "你选择的人中有人已不在组织中。"
 
+#. sign on an artifact that was to be shared no more while the organization could not be reached
+msgid "Still shared, will stop when connected"
+msgstr "仍在共享，连接后将停止"
+
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "在此停止智能体"
@@ -400,6 +479,14 @@ msgstr "团队成员，{}"
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "智能体所在的电脑未连接到此组织。"
 
+#. sharing one's own artifact, the organization no longer takes the sign-in of the computer that keeps it
+msgid "The computer that keeps this has to join the organization again."
+msgstr "保存此内容的电脑需要重新加入该组织。"
+
+#. sharing one's own artifact, the computer that keeps it does not belong to the organization
+msgid "The computer that keeps this isn’t in the organization."
+msgstr "保存此内容的电脑不在该组织中。"
+
 #. a version was to be brought back that is no different from the newest one
 msgid "The newest version says the same already."
 msgstr "最新版本的内容已与此相同。"
@@ -407,6 +494,11 @@ msgstr "最新版本的内容已与此相同。"
 #. Account page, "Use this in all my organizations" while the picture itself is still being read
 msgid "The picture isn’t here yet. Try again."
 msgstr "头像尚未就绪。请重试。"
+
+#. sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
+msgid "The {n} member of {} can open this and its earlier versions."
+msgid_plural "All {n} members of {} can open this and its earlier versions."
+msgstr[0] "{} 的全部 {n} 名成员都可以打开此内容及其早期版本。"
 
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
@@ -428,6 +520,14 @@ msgstr "此文件已不在这台电脑上。"
 #. a teammate's chat, the question whether an agent may join was answered already
 msgid "This has been answered already."
 msgstr "此请求已得到答复。"
+
+#. sharing one's own artifact, which one organization at a time can have
+msgid "This is shared in another organization already. Stop that first."
+msgstr "此内容已在另一个组织中共享。请先停止那里的共享。"
+
+#. one's own artifact was to be shared no more, and was opened to others again from another device
+msgid "This is still shared: it was shared again from another device just now."
+msgstr "此内容仍在共享：刚刚有另一台设备重新共享了它。"
 
 #. sharing an artifact that has too much in it
 msgid "This is too large for your organization."
@@ -456,6 +556,10 @@ msgstr "此人已不在组织中。"
 #. Account, the chosen picture is over the organization's limit
 msgid "This picture is too large. It can have up to 5 MB and 40 megapixels."
 msgstr "图片过大。最大可为 5 MB、4000 万像素。"
+
+#. sharing one's own artifact, it shows a file that belongs to another agent
+msgid "This shows a file of another agent, so it can’t be shared."
+msgstr "此内容显示了另一个智能体的文件，因此无法共享。"
 
 #. Account page, before you leave an organization on this computer; {} is its name
 msgid ""
@@ -587,6 +691,10 @@ msgstr "你的智能体"
 msgid "Your changes are dropped"
 msgstr "已放弃你的更改"
 
+#. after sharing an artifact, behind what was left out of what others see
+msgid "Your own copy is unchanged."
+msgstr "你自己的副本没有变化。"
+
 #. Settings, what the row with your name and picture opens
 msgid "Your picture, name and organizations"
 msgstr "你的头像、名称和组织"
@@ -594,6 +702,23 @@ msgstr "你的头像、名称和组织"
 #. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
 msgid "Your profile in"
 msgstr "你在以下组织的个人资料"
+
+#. sharing an artifact, beside the person it belongs to
+msgctxt "artifact"
+msgid "Owner"
+msgstr "所有者"
+
+#. what was left out of a shared version, without a number; part of a list
+msgid "email addresses"
+msgstr "电子邮件地址"
+
+#. what was left out of a shared version, without a number: links that let somebody into an organization; part of a list
+msgid "invitations"
+msgstr "邀请"
+
+#. what was left out of a shared version, without a number: keys, tokens and other sign-in secrets; part of a list
+msgid "keys"
+msgstr "密钥"
 
 #. chat with a teammate, button under a message that was refused: takes it away (imperative)
 msgctxt "message"
@@ -604,6 +729,18 @@ msgstr "移除"
 msgctxt "mute"
 msgid "Off"
 msgstr "关闭"
+
+#. what was left out of a shared version, without a number, of kinds the app has no word for; part of a list
+msgid "other private details"
+msgstr "其他私密信息"
+
+#. what was left out of a shared version, without a number: where files lie in your home folder; part of a list
+msgid "paths on your computer"
+msgstr "你电脑上的路径"
+
+#. what was left out of a shared version, without a number; part of a list
+msgid "phone numbers"
+msgstr "电话号码"
 
 #. Account page, beside a new device of yours; {0} is a date, {1} a clock time
 msgid "signed in {0} at {1}"
@@ -679,6 +816,51 @@ msgstr "{0}，版本 {1}"
 msgid "{0}’s agent “{1}”"
 msgstr "{0} 的智能体“{1}”"
 
+#. file card, the size of a very small file; {n} is how many bytes
+msgid "{n} byte"
+msgid_plural "{n} bytes"
+msgstr[0] "{n} 字节"
+
+#. what was left out of a shared version; part of a list
+msgid "{n} email address"
+msgid_plural "{n} email addresses"
+msgstr[0] "{n} 个电子邮件地址"
+
+#. what was left out of a shared version: a link that lets somebody into an organization; part of a list
+msgid "{n} invitation"
+msgid_plural "{n} invitations"
+msgstr[0] "{n} 个邀请"
+
+#. what was left out of a shared version: a key, token or other sign-in secret; part of a list
+msgid "{n} key"
+msgid_plural "{n} keys"
+msgstr[0] "{n} 个密钥"
+
+#. what was left out of a shared version, of a kind the app has no word for; part of a list
+msgid "{n} other private detail"
+msgid_plural "{n} other private details"
+msgstr[0] "{n} 条其他私密信息"
+
+#. what was left out of a shared version: where a file lies in your home folder; part of a list
+msgid "{n} path on your computer"
+msgid_plural "{n} paths on your computer"
+msgstr[0] "{n} 个你电脑上的路径"
+
+#. what was left out of a shared version; part of a list
+msgid "{n} phone number"
+msgid_plural "{n} phone numbers"
+msgstr[0] "{n} 个电话号码"
+
+#. after sharing an artifact; {n} is how many keys, addresses and the like were taken out
+msgid "{n} private detail was left out of the shared version."
+msgid_plural "{n} private details were left out of the shared version."
+msgstr[0] "共享版本中已省略 {n} 条私密信息。"
+
+#. after sharing an artifact; {n} is how many keys, addresses and the like were taken out, {} names them, such as "email addresses and keys"
+msgid "{n} private detail was left out of the shared version: {}."
+msgid_plural "{n} private details were left out of the shared version: {}."
+msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
+
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."
 msgstr "{} 正在使用一台未经旧设备确认的新设备。"
@@ -706,6 +888,11 @@ msgstr "{} 管理运行它的电脑，可以看到它读取的内容。"
 #. colleague's profile, before an agent is invited into the chat; {} is the organization's name
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
+
+#. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
+msgid "{} was left out of the shared version."
+msgid_plural "{} were left out of the shared version."
+msgstr[0] "共享版本中已省略{}。"
 
 #. over the text that somebody else wrote, beside your own; {} is a person or an agent
 msgid "{}’s"

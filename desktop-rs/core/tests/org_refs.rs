@@ -339,6 +339,21 @@ fn sharing_names_the_people_and_what_everybody_may_do() {
     assert_eq!((stopped.audience, stopped.readers.len()), (Audience::Named, 0));
 }
 
+/// What an artifact says of its readers is what its organization answers when
+/// it is asked for them, so nobody has to ask about what is there already.
+#[test]
+fn an_artifact_says_as_much_as_its_sharing() {
+    let of = |name: &str| Sharing::of(&parse_artifact_summary(&answer(name)));
+    assert_eq!(of("artifact-create"), parse_sharing(&answer("sharing")));
+    assert_eq!(of("artifact"), parse_sharing(&answer("sharing-member")), "bob hears of himself");
+    let of_the_group = of("artifact-update-text").unwrap();
+    assert_eq!(of_the_group.audience, Audience::Group("engineering".into()));
+    // Nothing is said of what nobody can tell.
+    let mut odd = parse_artifact_summary(&answer("artifact"));
+    odd.scope = "galaxy".into();
+    assert!(Sharing::of(&odd).is_none());
+}
+
 /// Its owner has left. An administrator who could read it takes access away,
 /// also their own, and then may do nothing with it any more.
 #[test]

@@ -719,14 +719,6 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         .unwrap_or(id);
     let badge = kind_badge(artifact);
     let summary = artifact_summary(artifact);
-    let size = artifact
-        .get("size_bytes")
-        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
-        .unwrap_or(0);
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
     if *app.overlay.borrow() != "report" {
         crate::commands::open_overlay(app, window, "report");
     }
@@ -747,8 +739,7 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
     bridge.set_read_only(true);
     let kind = artifact["type"].as_str().unwrap_or_default();
     bridge.set_overview_kind(if kind.is_empty() { "item" } else { kind }.into());
-    bridge.set_overview_mime(mime.into());
-    bridge.set_overview_size(if size > 0 { format_file_size(size).into() } else { Default::default() });
+    bridge.set_overview_facts(clarp_presenter::artifact_panel::overview_facts(artifact).into());
     let engine = app.engine.borrow();
     let file = matches!(kind, "file" | "video" | "audio" | "podcast" | "story" | "image" | "media")
         && clarp_presenter::artifact_panel::artifact_file_url(artifact)

@@ -9,8 +9,9 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
-    ProfileChange, RoomId, SeatHistory,
+    ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
 };
+use clarp_core::versions::{Version, VersionPage};
 use futures_util::stream::try_unfold;
 use reqwest::{Body, Method};
 use serde_json::Value;
@@ -220,6 +221,22 @@ impl OrgHttpClient {
 
     pub(crate) async fn change_artifact(&self, id: &str, edit: &ArtifactEdit) -> Answer<EditOutcome> {
         Ok(org_client::parse_edit_outcome(&self.asked(self.api.change_artifact(id, edit)).await?))
+    }
+
+    // ---- who can read an artifact
+
+    /// Who made version `number` of an artifact, and when, without what it says.
+    pub async fn who_made(&self, id: &str, number: u64, me: &UserId) -> Answer<Option<Version>> {
+        let page = self.artifact_versions(id, Some(number + 1), 1).await?;
+        Ok(VersionPage::of_organization(&page, me).versions.into_iter().find(|version| version.number == number))
+    }
+
+    pub async fn artifact_sharing(&self, id: &str) -> Answer<Sharing> {
+        read(org_client::parse_sharing(&self.asked(self.api.sharing(id)).await?))
+    }
+
+    pub(crate) async fn share_artifact(&self, id: &str, change: &SharingChange) -> Answer<Sharing> {
+        read(org_client::parse_sharing(&self.asked(self.api.set_sharing(id, change)).await?))
     }
 
     /// What was shared in a chat of two people.

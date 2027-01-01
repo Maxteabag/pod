@@ -7,8 +7,11 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+mod facts;
 mod routing;
 
+pub use crate::artifacts::file_size as format_file_size;
+pub use facts::overview_facts;
 pub use routing::{
     MediaKind, PanelRoute, artifact_file_url, inline_media_kind, is_image_file_artifact,
     is_pdf_artifact, panel_route_for_artifact,
@@ -98,8 +101,11 @@ fn summary_source(artifact: &Value) -> &str {
 }
 
 fn written_summary(artifact: &Value) -> Option<&str> {
+    // The content of a countdown is a note to it, as on its card.
+    let note = (artifact.get("type").and_then(Value::as_str) == Some("countdown")).then_some("content");
     ["summary", "subtitle", "description"]
         .into_iter()
+        .chain(note)
         .filter_map(|key| artifact.get(key).and_then(Value::as_str))
         .find(|s| !s.trim().is_empty())
 }
@@ -150,16 +156,6 @@ pub fn artifact_stamp(artifact: &Value) -> String {
 /// "1.5", or "1,5" where the language writes it so.
 pub(crate) fn one_decimal(value: f64) -> String {
     clarp_core::i18n::format::decimal(clarp_core::i18n::current(), value, 1)
-}
-
-pub fn format_file_size(bytes: i64) -> String {
-    if bytes >= 1 << 20 {
-        format!("{} MB", one_decimal(bytes as f64 / f64::from(1 << 20)))
-    } else if bytes > 0 {
-        format!("{} KB", one_decimal(bytes as f64 / 1024.0))
-    } else {
-        String::new()
-    }
 }
 
 fn panel_title<'a>(artifact: &'a Value, id: &'a str) -> &'a str {

@@ -1,5 +1,5 @@
 use clarp_engine::Hydration;
-use clarp_presenter::artifact_panel::{PanelRoute, panel_route_for_artifact};
+use clarp_presenter::artifact_panel::{PanelRoute, artifact_summary, overview_facts, panel_route_for_artifact};
 use clarp_presenter::artifacts::{has_artifact_detail, project_artifact_detail};
 use serde_json::{Value, json};
 
@@ -514,4 +514,46 @@ fn a_citation_shows_the_cited_lines_or_says_it_shows_the_file() {
     // Lines the file does not have are not claimed for the whole text.
     assert_eq!(shown(Some((9, 12))), (text.into(), "/work/main.rs".into()));
     assert_eq!(shown(None), (text.into(), "/work/main.rs".into()));
+}
+
+/// What has no page of its own stands on the panel with its title and what was
+/// said about it. Two versions of it look the same there unless the panel also
+/// says when, where or how far.
+#[test]
+fn an_overview_says_when_where_and_how_far() {
+    clarp_core::i18n::set_current("en");
+    for (row, facts) in [
+        (json!({"type": "countdown", "title": "Low water", "target_at": "2036-05-14T08:00:00+02:00", "time_zone": "Europe/Oslo"}),
+            "May 14, 2036 at 08:00, Europe/Oslo"),
+        (json!({"type": "countdown", "target_at": "2036-05-14T08:00:00Z"}), "May 14, 2036 at 08:00, UTC"),
+        (json!({"type": "countdown", "target_at": "soon"}), "Countdown unavailable"),
+        (json!({"type": "countdown", "status": "cancelled", "target_at": "2036-05-14T08:00:00Z", "content": "Bring boots."}), "Cancelled"),
+        (json!({"type": "directory", "root": "workspace", "relative_path": "counts/2026"}), "counts/2026"),
+        (json!({"type": "workflow_run", "workflow_name": "Count", "run_id": "7", "total_steps": 4, "completed_steps": 1,
+            "current_step": "Add them up", "status": "active"}), "Count, run 7, 1 / 4 completed, Add them up"),
+        (json!({"type": "workflow_run", "run_id": "7", "status": "active"}), "run 7, In progress"),
+        (json!({"type": "workflow_run", "workflow_name": "Count", "status": "completed", "conclusion": "failure", "summary": "Nightly."}),
+            "Count, Failed"),
+        // Where nothing else was said of it, the line below says how it ended.
+        (json!({"type": "workflow_run", "workflow_name": "Count", "status": "failed"}), "Count"),
+        (json!({"type": "countdown", "status": "cancelled"}), ""),
+        (json!({"type": "file", "mime_type": "text/csv", "size_bytes": 2048}), "text/csv, 2.0 KB"),
+        (json!({"type": "file", "mime_type": "text/csv"}), "text/csv"),
+        (json!({"type": "file", "size_bytes": 2048.0}), "2.0 KB"),
+        (json!({"type": "release", "status": "failed"}), ""),
+        (json!(null), ""),
+    ] {
+        assert_eq!(overview_facts(&row), facts, "{row}");
+    }
+}
+
+/// The note somebody wrote to a countdown stands on its card, so the panel
+/// says it too where nothing else was said about it.
+#[test]
+fn an_overview_says_the_note_of_a_countdown() {
+    clarp_core::i18n::set_current("en");
+    let row = |summary: &str| json!({"type": "countdown", "target_at": "2036-05-14T08:00:00Z", "content": "Bring boots.\nAnd a lamp.", "summary": summary});
+    assert_eq!(artifact_summary(&row("")), "Bring boots. And a lamp.");
+    assert_eq!(artifact_summary(&row("From the jetty.")), "From the jetty.");
+    assert_eq!(artifact_summary(&json!({"type": "document", "content": "# Field guide"})), "", "a text is not its own summary");
 }
