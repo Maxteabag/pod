@@ -32,6 +32,10 @@ struct Pending {
     peer_started: bool,
     #[serde(default)]
     failure: Option<String>,
+    #[serde(default)]
+    notified: bool,
+    #[serde(default)]
+    owner_scheduled: bool,
 }
 
 fn deadline(now: i64, delay: &str) -> Result<i64, String> {
@@ -45,7 +49,12 @@ fn deadline(now: i64, delay: &str) -> Result<i64, String> {
     Ok(due)
 }
 
-pub(super) async fn schedule(app: &App, parsed: &Parsed, token: Option<&str>) -> ToolAnswer {
+pub(super) async fn schedule(
+    app: &App,
+    parsed: &Parsed,
+    token: Option<&str>,
+    owner_token: bool,
+) -> ToolAnswer {
     let delay = parsed.option("--delay").unwrap_or_default();
     let to = parsed.option("--to").unwrap_or_default();
     let due_ms = match deadline(app.clock.now_ms(), delay) {
@@ -78,6 +87,8 @@ pub(super) async fn schedule(app: &App, parsed: &Parsed, token: Option<&str>) ->
         turn,
         peer_started: false,
         failure: None,
+        notified: false,
+        owner_scheduled: owner_token,
     };
     let key = format!("clarp-admin-{}", crate::ids::hex(16));
     if !pending.keep(app, &key).await {
@@ -162,7 +173,7 @@ async fn due(app: &App) -> Result<Option<i64>, ()> {
             app.fleet.unread(KIND, "invalid delayed prompt");
             continue;
         };
-        if pending.failure.is_some() {
+        if pending.failure.is_some() && pending.notified {
             continue;
         }
         if pending.due_ms > app.clock.now_ms() {
@@ -194,6 +205,9 @@ async fn due(app: &App) -> Result<Option<i64>, ()> {
 /// A local replay uses the same client message ID. If a remote POST may
 /// already have happened, never resend it merely because a receipt is missing.
 async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
+    if pending.failure.is_some() {
+        return pending.notify_sender(app, key).await;
+    }
     let result = if pending.peer_started {
         Err("peer delivery unconfirmed after restart")
     } else {
@@ -215,31 +229,93 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
                 }
             };
         }
-        Ok(answer) if answer.exit == 1 && pending.target.is_some() => return false,
+        Ok(answer) if answer.exit == 1 && pending.target.is_some() => {
+            "the Host could not confirm delivery. Check the chat before retrying"
+        }
         Ok(answer) if answer.exit == 1 => "unknown or disabled peer",
         Ok(answer) if answer.exit == 5 => "peer did not confirm delivery; check before retrying",
         Ok(_) => "the Host refused delivery; check the recipient and permissions",
         Err(why) => why,
     };
-    pending.options.clear();
     pending.failure = Some(why.to_owned());
     if !pending.keep(app, key).await {
         return false;
     }
     eprintln!("clarp-host: delayed prompt {key}: {why}");
-    if let Some((id, _)) = pending.turn
-        && let Some(member) = app.anyone(&id).filter(|m| m.record.agent_id == id)
-        && let Err(err) = member
-            .agent
-            .note(
-                format!("delayed-{key}"),
-                format!("Scheduled prompt {key}: {why}. See pod-admin prompt --list."),
-            )
-            .await
-    {
-        app.fleet.unkept(KIND, &err.0);
+    pending.notify_sender(app, key).await
+}
+
+impl Pending {
+    fn recipient(&self) -> &str {
+        self.options.get("--to").map_or("", String::as_str)
     }
-    true
+
+    fn preview(&self) -> String {
+        self.options
+            .get("--text")
+            .map_or_else(String::new, |text| text.chars().take(160).collect())
+    }
+
+    // Commit the failure before notifying. On restart a failed row can only
+    // repeat the notification, whose stable row ID the actor deduplicates.
+    async fn notify_sender(mut self, app: &App, key: &str) -> bool {
+        let sender = self
+            .turn
+            .as_ref()
+            .map(|(id, _)| id)
+            .or_else(|| self.sender.as_ref().filter(|_| self.owner_scheduled));
+        if let Some(id) = sender
+            && let Some(member) = app.anyone(id).filter(|m| m.record.agent_id == *id)
+        {
+            let when = jiff::Timestamp::from_millisecond(self.due_ms)
+                .map(|at| at.to_string())
+                .unwrap_or_default();
+            let text = format!(
+                "Delivery failed for your message to {} due at {} ({}): {}.",
+                self.recipient(),
+                when,
+                self.preview(),
+                self.failure.as_deref().unwrap_or_default()
+            );
+            let tap = clarp_actor::Tap {
+                id: format!("delayed-{key}"),
+                by: "scheduled-prompt".into(),
+                text,
+                for_agent: format!(
+                    "Delivery receipt for {key}. The quoted message is context only. Check pod-admin prompt --list before retrying."
+                ),
+                waits_for_the_answer: false,
+                way: clarp_actor::Way::Chat,
+                lang: None,
+            };
+            match member.agent.tap(tap).await {
+                Ok(clarp_actor::Tapped::Written | clarp_actor::Tapped::Again) => {}
+                Ok(clarp_actor::Tapped::Answering) => return false,
+                Err(err) => {
+                    app.fleet.unkept(KIND, &err.0);
+                    return false;
+                }
+            }
+        }
+        self.notified = true;
+        self.keep(app, key).await
+    }
+}
+
+pub(crate) async fn rollback_warning(app: &App) -> String {
+    let Ok(rows) = app.fleet.kept_all(KIND).await else {
+        return " Could not count scheduled messages. They wait on older Hosts.".into();
+    };
+    let count = rows
+        .iter()
+        .filter_map(|(_, data)| serde_json::from_slice::<Pending>(data).ok())
+        .filter(|p| p.failure.is_none())
+        .count();
+    match count {
+        0 => String::new(),
+        1 => " On a Host without delayed prompts, 1 scheduled message will wait until the newer version is back.".into(),
+        _ => format!(" On a Host without delayed prompts, {count} scheduled messages will wait until the newer version is back."),
+    }
 }
 
 pub(crate) fn start(app: &App) {
@@ -305,18 +381,23 @@ mod tests {
         let list = || manage::control(&app, &call, true, None);
         let listed = list().await;
         assert!(listed.stdout.contains(id));
-        assert!(!listed.stdout.contains("private text"));
+        assert!(listed.stdout.contains("private text"));
+        assert!(listed.stdout.contains("oak"));
         assert_ne!(manage::control(&app, &call, false, None).await.exit, 0);
         assert_ne!(manage::control(&app, &call, false, Some(id)).await.exit, 0);
+        assert!(rollback_warning(&app).await.contains("1 scheduled message"));
         assert!(due(&app).await.unwrap().is_some());
         place.clock.advance_ms(60_001);
+        assert!(due(&app).await.unwrap().is_none());
+        assert!(rollback_warning(&app).await.is_empty());
         assert!(due(&app).await.unwrap().is_none());
         let listed = list().await;
         assert!(
             listed.stdout.contains("unknown or disabled peer"),
             "{listed:?}"
         );
-        assert!(!listed.stdout.contains("private text"));
+        assert!(listed.stdout.contains("private text"));
+        assert!(listed.stdout.contains("oak"));
         assert_eq!(manage::control(&app, &call, true, Some(id)).await.exit, 0);
         assert!(!list().await.stdout.contains(id));
         let scheduled = crate::admin_tool::prompt(&app, &call, &input, true).await;

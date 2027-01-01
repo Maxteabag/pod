@@ -130,7 +130,7 @@ pub(crate) async fn prompt(
             parsed.options.remove("--origin");
             parsed.options.insert("--from".into(), session);
         }
-        return super::delayed::schedule(app, &parsed, token).await;
+        return super::delayed::schedule(app, &parsed, token, owner_token).await;
     }
     deliver(
         app,

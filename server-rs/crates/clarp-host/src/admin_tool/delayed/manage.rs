@@ -1,5 +1,5 @@
 //! The owner can inspect every pending delivery. A turn sees its own timers
-//! only. No listing returns the message, a caller token or a peer address.
+//! only. A preview identifies the message without exposing a caller token or peer address.
 
 use super::{App, KIND, Pending, ToolAnswer, ToolCall};
 use serde_json::json;
@@ -72,6 +72,7 @@ pub(crate) async fn control(
                 "pending"
             };
             prompts.push(json!({"id":key, "due_ms":pending.due_ms,
+                "to":pending.recipient(), "preview":pending.preview(),
                 "status":status, "reason":pending.failure}));
         }
     }

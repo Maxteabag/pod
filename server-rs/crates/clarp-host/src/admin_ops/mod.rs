@@ -731,10 +731,13 @@ pub(crate) async fn update(app: &App, args: &[String]) -> ToolAnswer {
 }
 
 /// `pod-admin rollback`: points callers at `install-host --rollback`.
-pub(crate) fn rollback() -> ToolAnswer {
+pub(crate) async fn rollback(app: &App) -> ToolAnswer {
+    let warning = crate::admin_tool::delayed::rollback_warning(app).await;
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "pod-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
-         (or `server-rs/tools/install-host --rollback` from a source checkout).",
+        format!(
+            "pod-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
+         (or `server-rs/tools/install-host --rollback` from a source checkout).{warning}"
+        ),
     )
 }

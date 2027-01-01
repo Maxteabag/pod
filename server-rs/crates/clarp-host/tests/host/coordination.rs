@@ -1951,3 +1951,56 @@ fn delayed_prompt_survives_host_restart_without_an_installed_scheduler() {
     });
     assert_eq!(deliveries(&host), 1);
 }
+
+#[test]
+fn a_failed_prompt_is_told_to_its_sender_once() {
+    let place = Place::new("prompt-receipt");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let (exit, _, error) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--server",
+            "missing-peer",
+            "--delay",
+            "0s",
+            "--text",
+            "A particular reminder",
+        ],
+    );
+    assert_eq!(exit, 0, "{error}");
+    wait_for("a delivery failure in the sender's chat", || {
+        rows_of(&host, "maple").values().any(|row| {
+            row["text"].as_str().is_some_and(|s| {
+                s.contains("A particular reminder")
+                    && s.contains("oak")
+                    && s.contains("unknown or disabled peer")
+            })
+        })
+    });
+    let next = |message: &str, id: &str| {
+        host.send("maple", message, id);
+        let read = || std::fs::read_to_string(tokens.join("maple.prompt")).unwrap_or_default();
+        wait_for("sender read the message", || read().contains(message));
+        read()
+    };
+    assert_eq!(
+        next("read the first receipt", "one")
+            .matches("A particular reminder")
+            .count(),
+        1
+    );
+    assert!(!next("read the next message", "two").contains("A particular reminder"));
+}
