@@ -13,6 +13,7 @@ use futures_util::stream;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 
+use super::access::Rooms;
 use super::meant::Meant;
 use super::media::{Came, Files, named, no_such_file, valid};
 use crate::edge::App;
@@ -46,9 +47,15 @@ pub(super) fn files_of(artifact: &Value) -> Vec<String> {
     all
 }
 
-/// The files of an artifact as they are told of beside it. `server`: it is asked about those that
-/// nothing is known of yet; without it they are told of by their ids alone.
-pub(super) fn rows(files: &Files, server: Option<&Server>, artifact: &Value) -> Vec<Value> {
+/// The files of an artifact as they are told of beside it, to somebody who may have what was sent
+/// into these `rooms`: one that is not for them is told of by its id alone. `server`: it is asked
+/// about those that nothing is known of yet; without it they are told of by their ids as well.
+pub(super) fn rows(
+    files: &Files,
+    server: Option<&Server>,
+    artifact: &Value,
+    rooms: &Rooms,
+) -> Vec<Value> {
     let ids = files_of(artifact);
     let own = artifact["media_id"].as_str();
     // Of its own file the artifact says that itself.
@@ -57,7 +64,8 @@ pub(super) fn rows(files: &Files, server: Option<&Server>, artifact: &Value) -> 
         .filter(|id| own != Some(id.as_str()) || !artifact["size_bytes"].is_u64())
         .cloned()
         .collect();
-    let known = files.about(server, &others);
+    let mut known = files.about(server, &others);
+    known.retain(|_, about| rooms.open(about.room.as_deref()));
     let row = |id: String| {
         let known = known.get(&id);
         let mut row = json!({
@@ -77,10 +85,12 @@ pub(super) fn rows(files: &Files, server: Option<&Server>, artifact: &Value) -> 
     ids.into_iter().map(row).collect()
 }
 
-/// A file of an artifact that whoever asks may read; without an id the artifact's own.
+/// A file of an artifact that whoever asks may read; without an id the artifact's own. `rooms`:
+/// what was sent into another one is not for them.
 pub(super) async fn file(
     app: &App,
     meant: &Meant,
+    rooms: Rooms,
     media_id: Option<String>,
     asked: &HeaderMap,
 ) -> Result<Response, OrgRefusal> {
@@ -100,7 +110,7 @@ pub(super) async fn file(
         }
     };
     let server = meant.org.server();
-    let got = beside(move || files.get(&server, &media_id)).await;
+    let got = beside(move || files.get(&server, &media_id, &rooms)).await;
     if got
         .as_ref()
         .is_err_and(|why| matches!(why.status, 403 | 404))
@@ -142,10 +152,10 @@ async fn answered(
     asked: &HeaderMap,
 ) -> Result<Response, OrgRefusal> {
     let broken = |_| OrgRefusal::new(503, "not_kept", "The file could not be read.");
-    let total = came.bytes;
+    let total = came.about.bytes;
     let tag = format!("\"{}\"", came.sha256);
-    let said = HeaderValue::from_str(&came.content_type);
-    let served = HeaderValue::from_str(served_as(&came.content_type));
+    let said = HeaderValue::from_str(&came.about.content_type);
+    let served = HeaderValue::from_str(served_as(&came.about.content_type));
     let bytes = HeaderValue::from_static(BYTES);
     let response = Response::builder()
         .header(header::ACCEPT_RANGES, "bytes")

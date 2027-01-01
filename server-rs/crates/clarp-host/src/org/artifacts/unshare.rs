@@ -16,6 +16,7 @@ use clarp_org::{LinkState as State, OrgLink, Said, Upload};
 use serde_json::{Value, json};
 use tokio::sync::OwnedMutexGuard;
 
+use super::access::{Reads, Rooms};
 use super::settle::{Asking, Now, Settled, Step, There, Work, written};
 use super::{Shared, by_hand, cards, incoming};
 use crate::bound_privacy::Reader;
@@ -327,8 +328,14 @@ impl Work {
 
     /// Makes the files others put into it files of its own agent, in every revision that shows
     /// them. One that the server does not have any more keeps its name, and leads nowhere, as it
-    /// did there. `false`: there is none.
+    /// did there. So does one of a room that this agent does not sit in: it stays in that room.
+    /// `false`: there is none.
     fn takes_files(&self, now: &Now, there: &There) -> Result<bool, OrgRefusal> {
+        let reads = Reads::Inside {
+            agent_id: self.holder.record.agent_id.clone(),
+        };
+        let rooms = reads.rooms(&self.app, &now.link.org_id);
+        let rooms = self.runtime.block_on(rooms)?;
         let mut link = now.link.clone();
         let (mut again, mut texts) = (Vec::new(), Vec::new());
         for row in now.rows() {
@@ -347,7 +354,7 @@ impl Work {
                     .values()
                     .any(|upload| upload.media_id == media_id);
                 if here && !known {
-                    let taken = self.takes_file(there, &own, &media_id, &mut link);
+                    let taken = self.takes_file((there, &rooms), &own, &media_id, &mut link);
                     // What is here already is not kept once more when it goes on.
                     if taken.is_err() {
                         self.has_files(&link)?;
@@ -390,12 +397,15 @@ impl Work {
     /// the same.
     fn takes_file(
         &self,
-        there: &There,
+        (there, rooms): (&There, &Rooms),
         said: &Said,
         media_id: &str,
         link: &mut OrgLink,
     ) -> Result<(), OrgRefusal> {
-        let (path, came) = match there.files.get(&there.server, media_id) {
+        there
+            .files
+            .shown_by(&link.org_artifact_id, [media_id.to_owned()])?;
+        let (path, came) = match there.files.get(&there.server, media_id, rooms) {
             Err(why) if why.about_the_file() => return Ok(()),
             fetched => fetched?,
         };
@@ -416,7 +426,7 @@ impl Work {
             &self.app,
             &self.holder,
             bytes.into(),
-            (name, &came.content_type),
+            (name, &came.about.content_type),
             &link.org_id,
         );
         let kept = self.runtime.block_on(kept).map_err(|why| match why {

@@ -212,7 +212,8 @@ impl Hands<'_> {
         if !is_shown && !self.open_here(&artifact) {
             return Err(none());
         }
-        let words = artifacts::in_words(self.app, &self.member, id, &artifact).await;
+        let rooms = artifacts::Rooms::only(self.among.room_id.as_deref());
+        let words = artifacts::in_words(self.app, &self.member, rooms, id, &artifact).await;
         words.map(|words| given(&words)).map_err(|why| why.message)
     }
 

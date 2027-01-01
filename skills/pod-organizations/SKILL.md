@@ -261,7 +261,8 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 
 `create` is for a text that is no artifact on this Host, and takes the same `--with`, `--scope`,
 `--role` and `--room` as `share`. `list --scope room:ROOM` has what belongs to a chat. `show` names
-the files it has (`files`), and `download` saves one or all of them.
+the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
+where you do not sit is `media_not_found` for you, whichever artifact shows it.
 
 `update --revision` is the revision you read. What others changed since is kept where the two go
 together; `revision_conflict` means that they do not, so read it again and bring yours in.

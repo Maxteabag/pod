@@ -246,3 +246,26 @@ async fn what_an_agent_makes_in_a_chat_of_two_stays_with_them() {
         .unwrap();
     assert_eq!(made["scope"], format!("room:{chat}"));
 }
+
+/// A text may be so long that it lies in a file. One that was sent into a chat is read out to an
+/// agent that sits there.
+#[tokio::test]
+async fn a_text_that_was_sent_into_a_chat_is_read_out_there() {
+    const CHAT: &str = "room-two";
+    const WORDS: &str = "Between the two of us.";
+    let scene = Scene::new("follow-chat-file").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    org.lets_in(CHAT, "usr-alice", HERS);
+    scene.sits_in(CHAT, "").await;
+    scene.follows(json!({ "room_id": CHAT })).await;
+    scene.answers(|_, _| says(""));
+    let file = org.brings_to("usr-bob", "text/markdown", WORDS.as_bytes(), CHAT);
+    let made = json!({
+        "title": "Notes", "content": "", "media_id": file, "content_type": "text/markdown",
+        "scope": format!("room:{CHAT}"),
+    });
+    org.publishes("usr-bob", made);
+    let read = scene.reads(1).await.pop().unwrap();
+    assert!(read.asked.contains(WORDS), "{}", read.asked);
+}

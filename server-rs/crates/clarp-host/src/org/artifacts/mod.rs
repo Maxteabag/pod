@@ -43,7 +43,7 @@ use clarp_org::{LinkState, OrgLink};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
-pub(super) use access::{Place, Reads, Shelf};
+pub(super) use access::{Place, Reads, Rooms, Shelf};
 pub(crate) use by_hand::{change, restore, share};
 pub(super) use cards::{ended, shares};
 pub(super) use changed::{Changed, in_words, is_among, meant, open_to, outside, since, under};
@@ -168,13 +168,10 @@ pub fn start(app: &App) {
     if app.org.desk().news.set(news).is_err() {
         return;
     }
-    for folder in app
-        .org
-        .all()
-        .iter()
-        .filter_map(|org| app.org.folder(&org.org_id()))
-    {
-        media::sweep(&folder);
+    for org in app.org.all() {
+        if let Ok(files) = media::Files::of(&app.org, &org.org_id()) {
+            files.sweep();
+        }
     }
     look(app, |_| true);
     let app = app.clone();

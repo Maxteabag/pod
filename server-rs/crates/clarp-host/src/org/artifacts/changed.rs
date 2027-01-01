@@ -11,7 +11,7 @@ use clarp_org::Said;
 use clarp_org::follow::{Placed, To};
 use serde_json::Value;
 
-use super::access::{Place, Reads, listed, query};
+use super::access::{Place, Reads, Rooms, listed, query};
 use super::incoming::{Revision, Source};
 use super::meant::Meant;
 use super::media::Files;
@@ -112,10 +112,11 @@ pub(in crate::org) async fn is_among(
 }
 
 /// What stands in an artifact as its server answered with it, in words. A text that is so long
-/// that it lies in a file is read from there.
+/// that it lies in a file is read from there, where it was not sent into another room than these.
 pub(in crate::org) async fn in_words(
     app: &App,
     org: &Arc<Membership>,
+    rooms: Rooms,
     id: &str,
     there: &Value,
 ) -> Result<String, OrgRefusal> {
@@ -127,6 +128,7 @@ pub(in crate::org) async fn in_words(
             server: &server,
             files: &files,
             artifact_id: &id,
+            rooms: &rooms,
         };
         Ok(source
             .read(&there, &Said::default(), &HashMap::new())?
@@ -175,12 +177,12 @@ pub(in crate::org) async fn outside(org: &Arc<Membership>) -> Result<Value, OrgR
 }
 
 /// What is new in an artifact that was [`open_to`] an agent, which saw it at revision `seen` last.
-/// Zero: it never did.
+/// Zero: it never did. `rooms`: as in [`in_words`].
 pub(in crate::org) async fn since(
     app: &App,
     org: &Arc<Membership>,
-    id: &str,
-    there: Value,
+    rooms: Rooms,
+    (id, there): (&str, Value),
     seen: u64,
 ) -> Result<Changed, OrgRefusal> {
     let files = Files::of(&app.org, &org.org_id())?;
@@ -191,6 +193,7 @@ pub(in crate::org) async fn since(
             server: &server,
             files: &files,
             artifact_id: &id,
+            rooms: &rooms,
         };
         read(&source, there, seen)
     })

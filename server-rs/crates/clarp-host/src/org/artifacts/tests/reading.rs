@@ -3,7 +3,7 @@
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
 use super::*;
-use crate::org::artifacts::{meant::Meant, serve};
+use crate::org::artifacts::{Rooms, meant::Meant, serve};
 use crate::org::testing::Broken;
 
 pub(super) const ROOM: &str = "room-shared";
@@ -217,7 +217,8 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
     let made = scene.org.publishes("usr-bob", made);
     let meant = Meant::of(app, "org-alpha", made["id"].as_str().unwrap()).unwrap();
     let gives = async |asked: &[(header::HeaderName, &str)]| {
-        let answer = serve::file(app, &meant, Some(file.clone()), &headers(asked))
+        let asked = headers(asked);
+        let answer = serve::file(app, &meant, Rooms::All, Some(file.clone()), &asked)
             .await
             .unwrap();
         let (parts, body) = answer.into_parts();
@@ -273,7 +274,7 @@ async fn a_file_is_given_out_whole_or_in_parts_for_the_artifact_that_shows_it() 
     let other = scene.org.publish("usr-bob", "org", "Another", "Words.");
     let other = Meant::of(app, "org-alpha", &other).unwrap();
     for asked in [Some(file.clone()), None] {
-        let why = serve::file(app, &other, asked, &HeaderMap::new())
+        let why = serve::file(app, &other, Rooms::All, asked, &HeaderMap::new())
             .await
             .unwrap_err();
         assert_eq!((why.status, why.code.as_str()), (404, "media_not_found"));
@@ -339,4 +340,117 @@ async fn a_file_that_comes_broken_is_not_kept() {
         scene.host.asks(Method::GET, &path, Value::Null).await.0,
         200
     );
+}
+
+/// A chat's file is for those who sit in that chat, whatever names it. The server sees only that
+/// somebody of this computer sits there, and gives it out; who it is, this Host has to see to.
+#[tokio::test]
+async fn a_chats_file_is_given_to_nobody_without_a_seat_there() {
+    const CHAT: &str = "room-two";
+    let scene = Scene::new("reading-chat-file").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    org.lets_in(CHAT, "usr-alice", HERS);
+    let join = format!("/orgs/org-alpha/rooms/{CHAT}/join");
+    let seat = json!({ "session": HERS });
+    done(scene.host.asks(Method::POST, &join, seat).await);
+    let other = "agent-alice-two";
+    scene.host.agent(other, Some("org-alpha")).await;
+    let file = org.brings_to("usr-bob", "image/png", &png(b"for two"), CHAT);
+    let gets = async |by: &str, path: &str| match by {
+        "" => scene.host.asks(Method::GET, path, Value::Null).await,
+        by => {
+            scene
+                .host
+                .agent_asks(by, Method::GET, path, Value::Null)
+                .await
+        }
+    };
+
+    // It names the file in something of its own.
+    let text = format!("![a](/v1/media/{file})");
+    let own = json!({ "title": "Mine", "content": text, "scope": "private" });
+    let path = "/orgs/org-alpha/artifacts";
+    let own = done(
+        scene
+            .host
+            .agent_asks(other, Method::POST, path, own.clone())
+            .await,
+    );
+    let own = own["artifact"]["id"].as_str().unwrap().to_owned();
+    let of_its_own = format!("{}/media/{file}", at(&own));
+    let (status, said) = gets(other, &of_its_own).await;
+    assert_eq!(
+        (status, &said["error"]),
+        (404, &json!("media_not_found")),
+        "{said}"
+    );
+
+    // Nor is it told what was given to one that sits there.
+    let made = json!({
+        "title": "For two", "content": "", "media_id": file, "scope": format!("room:{CHAT}"),
+    });
+    let of_the_chat = org.publishes("usr-bob", made)["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let in_the_chat = format!("{}/media/{file}", at(&of_the_chat));
+    assert_eq!(gets(HERS, &in_the_chat).await.0, 200);
+    assert_eq!(gets(other, &of_its_own).await.0, 404);
+    let told = done(gets(other, &at(&own)).await);
+    assert_eq!(
+        told["files"],
+        json!([{ "media_id": file, "content_type": null, "size_bytes": null }])
+    );
+    // The owner sits in every chat of theirs.
+    for path in [&of_its_own, &in_the_chat] {
+        assert_eq!(gets("", path).await.0, 200, "{path}");
+    }
+
+    // With its seat goes what it could open there.
+    let leave = format!("/orgs/org-alpha/rooms/{CHAT}/leave");
+    let seat = json!({ "session": HERS });
+    done(scene.host.asks(Method::POST, &leave, seat).await);
+    assert_eq!(gets(HERS, &in_the_chat).await.0, 404);
+}
+
+/// A file may still be on its way when its artifact is closed to this member. It does not stay
+/// then either, and one that a Host was stopped over is gone at the next start.
+#[tokio::test]
+async fn a_file_that_comes_after_the_end_is_not_kept() {
+    let scene = Scene::new("reading-late").await;
+    scene.listens().await;
+    let file = scene.org.brings("usr-bob", "image/png", &png(b"of bob's"));
+    let text = format!("![a](/v1/media/{file})");
+    // The server gives it out all the same: another one shows it, which nobody here has read.
+    scene.org.publish("usr-bob", "org", "Another", &text);
+    let id = scene.org.publish("usr-bob", "org", "A picture", &text);
+    let path = format!("{}/media/{file}", at(&id));
+    let there = format!("/v1/media/{file}");
+    let asks = scene.org.asked("GET", &there);
+    scene.org.holds(&format!("GET {there}"));
+    let closes = async {
+        until("the request", async || {
+            scene.org.asked("GET", &there) > asks
+        })
+        .await;
+        scene.org.shares("usr-bob", &id, "private", &[]);
+        until("its end here", async || {
+            let read = scene.host.asks(Method::GET, &at(&id), Value::Null).await;
+            read.0 == 404
+        })
+        .await;
+        settled().await;
+        scene.org.lets_through();
+    };
+    let (came, ()) = tokio::join!(scene.host.asks(Method::GET, &path, Value::Null), closes);
+    assert_ne!(came.0, 200, "{came:?}");
+    assert!(scene.kept_in("media").is_empty());
+
+    let folder = scene.host.app.org.folder("org-alpha").unwrap();
+    std::fs::create_dir_all(folder.join("media")).unwrap();
+    std::fs::write(folder.join("media").join(&file), png(b"of bob's")).unwrap();
+    let files = crate::org::artifacts::media::Files::of(&scene.host.app.org, "org-alpha");
+    files.unwrap().sweep();
+    assert!(scene.kept_in("media").is_empty());
 }

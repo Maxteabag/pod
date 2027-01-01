@@ -8,7 +8,7 @@
 //! the organization and the owner let it, and then what is published for everybody there or for a
 //! group.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use clarp_org::follow::{Placed, To};
@@ -105,6 +105,30 @@ pub(in crate::org) enum Reads {
     Published,
 }
 
+/// The rooms whose files somebody may have. What was sent into a room stays that room's, whichever
+/// artifact shows it, and this computer's own sign-in opens more rooms than any one agent sits in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::org) enum Rooms {
+    /// Every one the sign-in opens.
+    All,
+    These(BTreeSet<String>),
+}
+
+impl Rooms {
+    /// For what is said in one room, or in none.
+    pub(in crate::org) fn only(room: Option<&str>) -> Self {
+        Self::These(room.into_iter().map(str::to_owned).collect())
+    }
+
+    /// Whether they may have a file that was sent into this room. `None`: it was sent into none.
+    pub(super) fn open(&self, room: Option<&str>) -> bool {
+        match (self, room) {
+            (Self::All, _) | (_, None) => true,
+            (Self::These(rooms), Some(room)) => rooms.contains(room),
+        }
+    }
+}
+
 /// Whether something under this scope is published, and not a member's own or a chat's.
 fn is_published(scope: &str) -> bool {
     scope == "org" || scope.starts_with("group:")
@@ -162,6 +186,16 @@ impl Reads {
         Ok(seats)
     }
 
+    /// The rooms of an organization whose files this one may have.
+    pub(super) async fn rooms(&self, app: &App, org_id: &str) -> Result<Rooms, OrgRefusal> {
+        if *self == Self::Everything {
+            return Ok(Rooms::All);
+        }
+        let seats = self.seats(app, org_id).await?;
+        let rooms = seats.into_iter().map(|seat| seat.room_id);
+        Ok(Rooms::These(rooms.collect()))
+    }
+
     /// Whether this one may read an artifact there, by the id it has there. The server is asked
     /// for nothing of it: at most what there is.
     pub(super) async fn opens(
@@ -213,14 +247,8 @@ impl Reads {
         org: &Membership,
         room_id: &str,
     ) -> Result<bool, OrgRefusal> {
-        Ok(match self {
-            Self::Everything => true,
-            Self::Inside { .. } => {
-                let seats = self.seats(app, &org.org_id()).await?;
-                seats.iter().any(|seat| seat.room_id == room_id)
-            }
-            Self::Published => false,
-        })
+        let rooms = self.rooms(app, &org.org_id()).await?;
+        Ok(rooms.open(Some(room_id)))
     }
 
     /// Whether this one could read what was kept here, for as long as it was.

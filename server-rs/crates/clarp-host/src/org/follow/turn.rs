@@ -21,7 +21,7 @@ use super::writers::Writers;
 use super::{Subscription, change, one};
 use crate::edge::App;
 use crate::fleet::Member;
-use crate::org::artifacts::{self, Changed};
+use crate::org::artifacts::{self, Changed, Rooms};
 use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
 use crate::org::rooms::acts::{About, Among, Hands};
@@ -201,6 +201,11 @@ impl Now {
         audit::note(app, &self.of.org_id, entry).await;
     }
 
+    /// What was sent into this room may be told of in this turn.
+    fn rooms(&self) -> Rooms {
+        Rooms::only(self.seat.as_ref().map(|seat| seat.room_id.as_str()))
+    }
+
     /// Among whom a turn about something under this scope is. In a room that is whoever is there.
     fn among(&self, scope: &str) -> Among {
         if let Some(seat) = &self.seat {
@@ -265,7 +270,8 @@ impl Now {
             change(app, &of.id, |of| of.memory.is_past(id, revision)).await?;
             return Ok(());
         }
-        let changed = artifacts::since(app, &self.org, id, there, span.seen).await?;
+        let changed = artifacts::since(app, &self.org, self.rooms(), (id, there), span.seen);
+        let changed = changed.await?;
         let made = changed
             .made
             .iter()
@@ -388,7 +394,7 @@ impl Now {
             made_by(&text(speaker, "display_name"), None, from)
         };
         let names: Vec<String> = speakers.iter().map(named).collect();
-        let transcript = artifacts::in_words(app, &self.org, &id, &there).await?;
+        let transcript = artifacts::in_words(app, &self.org, self.rooms(), &id, &there).await?;
         let asked = Call {
             id: call_id,
             artifact_id: &id,

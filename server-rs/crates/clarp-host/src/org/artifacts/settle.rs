@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::OwnedMutexGuard;
 
+use super::access::Rooms;
 use super::incoming::Source;
 use super::media::Files;
 use super::news::News;
@@ -174,6 +175,8 @@ impl There {
             server: &self.server,
             files: &self.files,
             artifact_id: &link.org_artifact_id,
+            // What others made of it is shown to its owner, and to nobody else.
+            rooms: &Rooms::All,
         }
     }
 

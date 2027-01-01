@@ -215,9 +215,10 @@ impl Asked<'_> {
             self.org.server(),
         );
         let (whole, shown_by) = (row.clone(), id.to_owned());
+        let rooms = self.reads.rooms(self.app, &self.org.org_id()).await?;
         let files = beside(move || {
             files.shown_by(&shown_by, serve::files_of(&whole))?;
-            Ok(serve::rows(&files, Some(&server), &whole))
+            Ok(serve::rows(&files, Some(&server), &whole, &rooms))
         });
         let files = files.await?.into_iter().map(|mut file| {
             file["content_type"] = plain(&file["content_type"]);

@@ -3,7 +3,8 @@
 //! Each lies in the organization's folder under the name it has there, whole and checked, or not
 //! at all. Beside them stands which artifact shows which file. A file is given out for an artifact
 //! that shows it and for no other, and is gone with the last one that does: when this member may
-//! not read an artifact any more, nothing of it stays here.
+//! not read an artifact any more, nothing of it stays here. One that was sent into a room is given
+//! only to whoever has a part in that room ([`Rooms`]), whichever artifact shows it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -16,10 +17,11 @@ use clarp_org::Said;
 use clarp_org::said::File as Named;
 use serde::{Deserialize, Serialize};
 
+use super::access::Rooms;
 use super::held;
 use crate::org::Orgs;
 use crate::org::members::write_private;
-use crate::org::server::{About, OrgRefusal, Server};
+use crate::org::server::{About, Fetched, OrgRefusal, Server};
 
 /// The folder of the files in the organization's own.
 pub(super) const FOLDER: &str = "media";
@@ -43,21 +45,18 @@ struct Entry {
 }
 
 impl Entry {
-    fn about(&self) -> Option<About> {
-        let came = self.fetched.as_ref().map(|came| About {
-            bytes: came.bytes,
-            content_type: came.content_type.clone(),
-        });
-        came.or_else(|| self.told.clone())
+    fn about(&self) -> Option<&About> {
+        let came = self.fetched.as_ref().map(|came| &came.about);
+        came.or(self.told.as_ref())
     }
 }
 
 /// A file as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Came {
-    pub bytes: u64,
     pub sha256: String,
-    pub content_type: String,
+    #[serde(flatten)]
+    pub about: About,
 }
 
 type Index = BTreeMap<String, Entry>;
@@ -151,7 +150,7 @@ impl Files {
     pub(super) fn about(&self, server: Option<&Server>, ids: &[String]) -> BTreeMap<String, About> {
         let mut known: BTreeMap<String, About> = {
             let (_one, index) = self.index();
-            let about = |id: &String| Some((id.clone(), index.get(id)?.about()?));
+            let about = |id: &String| Some((id.clone(), index.get(id)?.about()?.clone()));
             ids.iter().filter_map(about).collect()
         };
         let unknown: Vec<&String> = ids
@@ -187,43 +186,61 @@ impl Files {
         known
     }
 
-    /// A file, fetched where it is not here yet.
+    /// A file that an artifact is known to show, fetched where it is not here yet, for somebody who
+    /// may have what was sent into these `rooms`.
     pub(super) fn get(
         &self,
         server: &Server,
         media_id: &str,
+        rooms: &Rooms,
     ) -> Result<(PathBuf, Came), OrgRefusal> {
         if !valid(media_id) {
             return Err(no_such_file());
         }
         let path = self.dir.join(media_id);
         let known = {
-            let (_one, index) = self.index();
-            index.get(media_id).and_then(|entry| entry.fetched.clone())
+            let (_one, mut index) = self.index();
+            index.remove(media_id).unwrap_or_default()
         };
-        let whole = |came: &Came| fs::metadata(&path).is_ok_and(|file| file.len() == came.bytes);
-        if let Some(came) = known.filter(whole) {
+        let is_theirs = |about: &About| rooms.open(about.room.as_deref());
+        if known.about().is_some_and(|about| !is_theirs(about)) {
+            return Err(no_such_file());
+        }
+        let bytes = |came: &Came| came.about.bytes;
+        let whole = |came: &Came| fs::metadata(&path).is_ok_and(|file| file.len() == bytes(came));
+        if let Some(came) = known.fetched.filter(whole) {
             return Ok((path, came));
         }
         crate::crash_hook::ensure_private_dir(&self.dir).map_err(not_kept)?;
         let part = Part::new(&self.dir).map_err(not_kept)?;
-        let fetched = server.download(media_id, &mut part.file()?)?;
-        let came = Came {
-            bytes: fetched.bytes,
-            sha256: fetched.sha256,
-            content_type: fetched.content_type,
-        };
+        let Fetched { sha256, about } = server.download(media_id, &mut part.file()?)?;
+        let came = Came { sha256, about };
         let (_one, mut index) = self.index();
+        // The last artifact that showed it may have been closed to this member while it came.
+        let Some(entry) = index
+            .get_mut(media_id)
+            .filter(|entry| !entry.artifacts.is_empty())
+        else {
+            return Err(no_such_file());
+        };
         fs::rename(&part.path, &path).map_err(not_kept)?;
-        index.entry(media_id.to_owned()).or_default().fetched = Some(came.clone());
+        entry.fetched = Some(came.clone());
         self.write(&index)?;
-        Ok((path, came))
+        match is_theirs(&came.about) {
+            true => Ok((path, came)),
+            false => Err(no_such_file()),
+        }
     }
 
     /// The text a file holds, for an artifact whose text lies in one.
-    pub(super) fn text(&self, server: &Server, media_id: &str) -> Result<String, OrgRefusal> {
-        let (path, came) = self.get(server, media_id)?;
-        if came.bytes > TEXT_MOST {
+    pub(super) fn text(
+        &self,
+        server: &Server,
+        media_id: &str,
+        rooms: &Rooms,
+    ) -> Result<String, OrgRefusal> {
+        let (path, came) = self.get(server, media_id, rooms)?;
+        if came.about.bytes > TEXT_MOST {
             let why = "This text is too long to be shown.";
             return Err(OrgRefusal::new(413, "content_too_long", why));
         }
@@ -253,6 +270,20 @@ impl Files {
             self.write(&index)
         } else {
             Ok(())
+        }
+    }
+
+    /// What a Host that was stopped left here: files that were on their way, and those of artifacts
+    /// that were closed to this member just then.
+    pub(super) fn sweep(&self) {
+        let (_one, index) = self.index();
+        let entries = fs::read_dir(&self.dir).into_iter().flatten();
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name != INDEX && !index.contains_key(&*name) {
+                let _ = fs::remove_file(entry.path());
+            }
         }
     }
 }
@@ -294,19 +325,5 @@ impl Part {
 impl Drop for Part {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
-    }
-}
-
-/// Files that were on their way when the Host stopped.
-pub(super) fn sweep(folder: &Path) {
-    let Ok(entries) = fs::read_dir(folder.join(FOLDER)) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') && name.ends_with(".part") {
-            let _ = fs::remove_file(entry.path());
-        }
     }
 }

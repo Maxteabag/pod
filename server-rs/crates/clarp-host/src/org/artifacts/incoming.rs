@@ -12,6 +12,7 @@ use clarp_org::said::File;
 use clarp_org::{Incoming, Said};
 use serde_json::Value;
 
+use super::access::Rooms;
 use super::media::{Files, named};
 use crate::library::sides;
 use crate::org::server::{OrgRefusal, Server};
@@ -21,6 +22,8 @@ pub(super) struct Source<'a> {
     pub server: &'a Server,
     pub files: &'a Files,
     pub artifact_id: &'a str,
+    /// A text that lies in a file is read for somebody who may have what was sent into these.
+    pub rooms: &'a Rooms,
 }
 
 /// One revision of an artifact, as its server has it.
@@ -125,10 +128,11 @@ impl Source<'_> {
         let shows: Vec<String> = named(&said).chain(text_in.clone()).collect();
         self.files.shown_by(self.artifact_id, shows)?;
         if let Some(media_id) = text_in {
-            match self.files.text(self.server, &media_id) {
+            match self.files.text(self.server, &media_id, self.rooms) {
                 Ok(text) => said.text = Some(text),
-                // It is too long to be shown, or not there any more. Whatever others made of an
-                // artifact, it is in the way of nothing that its owner does with it.
+                // It is too long to be shown, not for whoever reads it, or not there any more.
+                // Whatever others made of an artifact, it is in the way of nothing that its owner
+                // does with it.
                 Err(why) if why.about_the_file() => said = said.as_the_file(&media_id, there),
                 Err(why) => return Err(why),
             }

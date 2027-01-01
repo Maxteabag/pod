@@ -212,19 +212,24 @@ impl Card {
     }
 }
 
+/// The field a server names the room of a file in.
+const ROOM: &str = "Pod-Room-Id";
+
 /// What a server says of a file before it is fetched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct About {
     pub bytes: u64,
     pub content_type: String,
+    /// The room it was sent into, where it was into one. It stays that room's, whatever shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
 }
 
 /// A file that was fetched whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fetched {
-    pub bytes: u64,
     pub sha256: String,
-    pub content_type: String,
+    pub about: About,
 }
 
 /// One membership's way to its server. The calls block: they are made off the Host's runtime.
@@ -353,6 +358,7 @@ impl Server {
         Ok(About {
             bytes: bytes.ok_or_else(|| self.not_read())?,
             content_type: told.content_type,
+            room: told.room,
         })
     }
 
@@ -402,11 +408,12 @@ impl Server {
             return Err(self.broke_off(media_id));
         }
         to.sync_all().map_err(not_written)?;
-        Ok(Fetched {
+        let about = About {
             bytes,
-            sha256,
             content_type: told.content_type,
-        })
+            room: told.room,
+        };
+        Ok(Fetched { sha256, about })
     }
 
     /// A file that is not all there, or is another one than it is called.
@@ -539,6 +546,7 @@ struct Told {
     /// The digest a server names its files by.
     sha256: Option<String>,
     content_type: String,
+    room: Option<String>,
 }
 
 impl Told {
@@ -554,6 +562,10 @@ impl Told {
                 .and_then(|(_, whole)| whole.trim().parse().ok()),
             sha256: named.filter(digest).map(str::to_ascii_lowercase),
             content_type: field(header::CONTENT_TYPE).unwrap_or_default().to_owned(),
+            // A room whose name cannot be read is one that nobody sits in.
+            room: headers
+                .get(ROOM)
+                .map(|room| room.to_str().unwrap_or_default().trim().to_owned()),
         }
     }
 }

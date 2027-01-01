@@ -5641,7 +5641,9 @@ is refused with `409 org_server_outdated`.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
   nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
-  here, and the `note` says what it waits for. One that belongs to a chat cannot be closed, and waits with
+  here, and the `note` says what it waits for. A file that was sent into a room where the artifact's agent
+  does not sit stays in that room, and its address here leads nowhere from then on. An artifact that belongs
+  to a chat cannot be closed, and waits with
   its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
   shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
@@ -5671,7 +5673,10 @@ the one the artifact has on this computer:
   stays the same.
 - `GET …/{id}/media` and `…/{id}/media/{media_id}`: its file, or one it shows, with `Range`. The Host
   fetches it once, checks it and keeps it for as long as this member may read the artifact. It is served
-  as a download; `X-Media-Type` is the type it is said to have.
+  as a download; `X-Media-Type` is the type it is said to have. What was sent into a room is for an agent
+  only where it sits in that room, whichever artifact shows it: elsewhere it is `404 media_not_found`, `files`
+  has its id alone, and a text that lies in it is not read out. The organization's server says which room it
+  is (`Pod-Room-Id`). Where it does not, no file is known to be a room's.
 - `PUT …/{id}` `{title, summary, content, content_type, version_label, expected_revision}`: a change on top
   of the revision that was read. What others changed since is kept where the two go together; else it is
   `409 revision_conflict` with `current_revision` and `conflicts`. One that this member may read and not

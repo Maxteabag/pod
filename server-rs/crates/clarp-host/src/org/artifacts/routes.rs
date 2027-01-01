@@ -138,8 +138,8 @@ async fn read(
     };
     let mut artifact = meant.read(&app, &which).await?;
     let (server, files) = (meant.org.server(), Files::of(&app.org, &org_id)?);
-    let asked = artifact.clone();
-    let of_it = beside(move || Ok(serve::rows(&files, Some(&server), &asked))).await?;
+    let (asked, rooms) = (artifact.clone(), reads.rooms(&app, &org_id).await?);
+    let of_it = beside(move || Ok(serve::rows(&files, Some(&server), &asked, &rooms))).await?;
     shown_here(&mut artifact, &org_id, &meant.id);
     if let Some(fields) = artifact.as_object_mut() {
         if !of_it.is_empty() {
@@ -221,8 +221,9 @@ async fn given_out(
 ) -> Result<Response, ApiError> {
     asker.may(app, Wants::Published(org_id))?;
     let meant = Meant::of(app, org_id, id)?;
-    meant.opens(app, asker).await?;
-    Ok(serve::file(app, &meant, media_id, headers).await?)
+    let reads = meant.opens(app, asker).await?;
+    let rooms = reads.rooms(app, org_id).await?;
+    Ok(serve::file(app, &meant, rooms, media_id, headers).await?)
 }
 
 /// The fields of a change, scrubbed like this, of those a caller may set.

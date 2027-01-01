@@ -352,6 +352,46 @@ async fn one_that_is_gone_there_stays_here_as_it_was() {
     );
 }
 
+/// Somebody put a picture into it that they had sent into a chat. At the end it becomes a file of the
+/// artifact's agent where that one sits in the chat. Where it does not, the picture stays there.
+#[tokio::test]
+async fn a_chats_file_becomes_its_agents_own_only_where_that_sits_there() {
+    const CHAT: &str = "room-two";
+    let scene = Scene::new("ending-chat-file").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    // Whether it is its agent's own by then, and how its address is answered.
+    let once_it_is_over = async |words: &str| {
+        let seen = png(words.as_bytes());
+        let picture = org.brings_to("usr-bob", "image/png", &seen, CHAT);
+        let digest = clarp_org::sha256_hex(&seen);
+        let id = scene.writes(HERS, "One.").await;
+        let there = scene.shares(&id).await;
+        org.revise("usr-bob", &there, &format!("![a](/v1/media/{picture})"));
+        let ended = scene.artifact("", &["unshare", &id]).await;
+        assert_eq!(
+            (ended.exit, &ended.out["org_sync"]),
+            (0, &Value::Null),
+            "{ended:?}"
+        );
+        assert!(!scene.keeps_a_file());
+        let shown = scene.text_of(&id).await;
+        let url = shown.strip_prefix("![a](").unwrap();
+        let url = url.strip_suffix(')').unwrap().to_owned();
+        let view = scene.host.app.member(HERS).unwrap().agent.view();
+        let mut its_own = view.books.media.assets();
+        let is_its_own = its_own.any(|asset| asset.sha256 == digest);
+        let answered = scene.host.asks(Method::GET, &url, Value::Null).await.0;
+        (is_its_own, answered)
+    };
+    assert_eq!(once_it_is_over("before").await, (false, 404));
+    org.lets_in(CHAT, "usr-alice", HERS);
+    let join = format!("/orgs/org-alpha/rooms/{CHAT}/join");
+    let seat = json!({ "session": HERS });
+    done(scene.host.asks(Method::POST, &join, seat).await);
+    assert_eq!(once_it_is_over("since").await, (true, 200));
+}
+
 /// Somebody there made a text of it that is longer than anything that is shown. It is kept as the
 /// file it is, and is in the way of nothing: neither of what the owner writes, nor of the end.
 #[tokio::test]
