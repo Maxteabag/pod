@@ -906,14 +906,43 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         &format!("{ROOT}/enable"),
         json!({"revision":edited["revision"]}),
     );
-    wait_for("initial review since install", || {
-        host.get(&format!("{ROOT}/export"))["notebook"]
+    say("first public request", "first-public");
+    let export = || host.get(&format!("{ROOT}/export"));
+    wait_for("initial review after enabling", || {
+        export()["notebook"]
             .as_str()
-            .is_some_and(|text| {
-                text.contains("after install but before first enable")
-                    && !text.contains("old session")
-            })
+            .is_some_and(|text| text.contains("first public request"))
     });
+    let first = export();
+    assert!(
+        !first["notebook"]
+            .as_str()
+            .unwrap()
+            .contains("before first enable"),
+        "{first}"
+    );
+    assert!(!first["notebook"].as_str().unwrap().contains("old session"));
+    let off = host.post(
+        &format!("{ROOT}/disable"),
+        json!({"revision":first["revision"]}),
+    );
+    say("during pause", "paused");
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":off["revision"]}),
+    );
+    say("after pause", "back");
+    wait_for("review after pause", || {
+        export()["notebook"]
+            .as_str()
+            .is_some_and(|text| text.contains("after pause"))
+    });
+    assert!(
+        !export()["notebook"]
+            .as_str()
+            .unwrap()
+            .contains("during pause")
+    );
     host.post(
         &format!("/agents/{session}/sessions/new"),
         json!({"mode":"fresh"}),
