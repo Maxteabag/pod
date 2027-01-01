@@ -19,7 +19,7 @@ impl Lane {
         if self.turn.as_ref().is_some_and(|turn| turn.claim == claim) {
             return Ok(());
         }
-        if self.turn.is_some() || self.leave_after {
+        if !self.is_free() {
             return Err(io::Error::other("the Claude lane cannot take a turn now"));
         }
         let uuid =

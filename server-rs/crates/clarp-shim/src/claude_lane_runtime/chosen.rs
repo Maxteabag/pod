@@ -36,6 +36,11 @@ impl Chosen {
         }
     }
 
+    /// Whether Claude Code has yet to answer a change.
+    pub(super) fn changes(&self) -> bool {
+        self.change.is_some()
+    }
+
     fn has(&self, model: Option<&String>, effort: Option<&String>) -> bool {
         self.model.as_ref() == model && self.effort.as_ref() == effort
     }
@@ -53,7 +58,7 @@ impl Lane {
     ) {
         let refused = |why: &str| json!({"ok": false, "error": why});
         let chosen = &self.chosen;
-        if self.turn.is_some() || self.leave_after || self.stale_login {
+        if !self.is_free() || self.stale_login {
             let _ = write(&mut stream, &refused("the Claude lane is not free"));
             return;
         }

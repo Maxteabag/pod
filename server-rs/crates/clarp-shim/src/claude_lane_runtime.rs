@@ -349,7 +349,7 @@ impl Lane {
             thread: self.thread.clone(),
             instance: std::process::id(),
             revision: self.revision,
-            available: self.turn.is_none() && !self.leave_after && !self.stale_login,
+            available: self.is_free() && !self.stale_login,
             claim: self.turn.as_ref().map(|turn| turn.claim.clone()),
             options: self.own.digest.clone(),
             model: self.chosen.model.clone(),
@@ -359,6 +359,12 @@ impl Lane {
             memory_bytes: self.memory,
             working: Some(self.works()),
         }
+    }
+
+    /// Whether the lane can take a turn, or another model for the next one. Not while Claude Code
+    /// has yet to answer a change of model or effort: a turn given now would run on either.
+    fn is_free(&self) -> bool {
+        self.turn.is_none() && !self.leave_after && !self.chosen.changes()
     }
 
     /// Whether something runs on the lane: an attempt, or a command an earlier one left behind.

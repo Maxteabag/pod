@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 /// change is told as Claude Code tells it, and it answers the end of one by itself, for as long
 /// as the file `slow` is there. A message waits for that answer; its text says how it ends:
 /// `hold` at an interrupt, `fail` in an error, `compact` after a compaction, others at once.
+/// The model `late` is taken once the file `wait` is gone.
 /// `together` is one it reads in one go with a Stop: dropped, with no result. A command named
 /// `watch-…` is a watcher: each of its lines, two a second, has the model asked (`asked`).
 const CLAUDE: &str = r#"#!/usr/bin/env python3
@@ -93,6 +94,8 @@ while True:
         waiting = left
         if asked["message_uuid"] == together:
             say("command_lifecycle", command_uuid=together, state="cancelled")
+    while asked.get("model") == "late" and (root / "wait").exists():
+        time.sleep(0.01)
     how = "error" if asked.get("model") == "made-up" else "success"
     say("control_response", response={"subtype": how, "request_id": line["request_id"], "response": answer, "error": "no such model"})
     if asked["subtype"] == "interrupt" and runs:
@@ -326,6 +329,30 @@ fn another_model_or_effort_is_taken_by_the_same_process_or_refused() {
     assert_eq!(said["error"], "no such model");
     assert_eq!(has(&lane.state()), (json!("opus"), json!("low")));
     assert_eq!(choose(None, Some("low"))["ok"], false);
+    // Until Claude Code answers a change, the lane is not free: a turn or another change given
+    // now would run on either model.
+    fs::write(lane.root.join("wait"), "").unwrap();
+    std::thread::scope(|scope| {
+        let changing = scope.spawn(|| choose(Some("late"), Some("low")));
+        until("the change is asked for", || {
+            lane.state()["available"] == false
+        });
+        assert_eq!(choose(Some("opus"), Some("low"))["ok"], false);
+        let claim = json!({"turn": 9, "attempt": 1, "spool": lane.root.join("9.jsonl"),
+            "socket": lane.root.join("9.sock")});
+        let line = json!({"type": "user", "uuid": "u-9", "message": {"content": "early"}});
+        let prompt = Request::Prompt {
+            claim: serde_json::from_value(claim).unwrap(),
+            text: line.to_string(),
+            token: None,
+        };
+        let prompt = serde_json::to_value(prompt).unwrap();
+        assert_eq!(ask(&lane.root.join("lane.sock"), &prompt)["ok"], false);
+        fs::remove_file(lane.root.join("wait")).unwrap();
+        assert_eq!(changing.join().unwrap()["state"]["available"], true);
+    });
+    assert_eq!(has(&lane.state()), (json!("late"), json!("low")));
+    assert!(!lane.began("early"));
     lane.turn("next");
     assert_eq!(lane.state()["working"], true);
 }
