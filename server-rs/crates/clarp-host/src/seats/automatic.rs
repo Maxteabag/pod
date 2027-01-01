@@ -347,6 +347,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         },
     );
     let mut switched = false;
+    let mut reason = decision["reason"].as_str().unwrap_or("");
     if let Ok(body) = &read
         && mode == "automatic"
     {
@@ -365,14 +366,20 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             if resume::switch_wanted(tool, target).is_ok() {
                 let answer =
                     switching::perform(app, tool, target, Some((active, &run, &last))).await;
-                if answer.1["reason"] == "superseded" {
-                    action = "noop".into();
-                } else {
-                    switched = answer.1["switched"] == true;
+                match answer.1["reason"].as_str() {
+                    Some("superseded") => action = "noop".into(),
+                    Some("login_busy") => reason = "login_busy",
+                    _ => switched = answer.1["switched"] == true,
                 }
             }
             if action == "switch" && !switched {
-                error = format!("{tool}: Hotseat did not confirm the switch");
+                error = if reason == "login_busy" {
+                    format!(
+                        "{tool}: the login is in use. The switcher will check again at the next interval."
+                    )
+                } else {
+                    format!("{tool}: Hotseat did not confirm the switch")
+                };
             }
         }
     } else {
@@ -387,7 +394,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         format!(
             "{tool}: the default account was switched while this check ran; deciding again at the next check"
         )
-    } else if error.is_empty() || !text.is_empty() {
+    } else if error.is_empty() || (!text.is_empty() && reason != "login_busy") {
         normal
     } else {
         error.clone()
@@ -407,7 +414,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         "worked"
     };
-    let done = json!({"status":action,"summary":summary,"reason":decision["reason"].as_str().unwrap_or("")});
+    let done = json!({"status":action,"summary":summary,"reason":reason});
     let next = app
         .janitors
         .with(app, |book, world, at| {

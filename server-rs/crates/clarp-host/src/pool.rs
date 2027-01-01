@@ -136,22 +136,29 @@ impl Service {
         .map_err(std::io::Error::other)?
     }
 
-    pub async fn switch_lock(&self) -> Option<std::fs::File> {
-        let path = self.login_lock.clone()?;
+    /// An automatic check must never leave a blocking waiter behind a long turn.
+    /// Dropping a spawn_blocking handle would still leave that waiter alive.
+    pub(crate) async fn switch_lock(&self, wait: bool) -> std::io::Result<std::fs::File> {
+        let path = self
+            .login_lock
+            .clone()
+            .ok_or(std::io::ErrorKind::NotFound)?;
         tokio::task::spawn_blocking(move || {
             let file = std::fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .create(true)
                 .truncate(false)
-                .open(path)
-                .ok()?;
-            file.lock().ok()?;
-            Some(file)
+                .open(path)?;
+            if wait {
+                file.lock()?;
+            } else {
+                file.try_lock()?;
+            }
+            Ok(file)
         })
         .await
-        .ok()
-        .flatten()
+        .map_err(std::io::Error::other)?
     }
 
     pub fn available(self: &Arc<Self>, switched: bool, serves: impl Fn(&str) -> bool) {

@@ -1,5 +1,6 @@
-//! Switching has one queue per provider. Wait for the machine's login lock before
-//! reading the active account, so a queued request sees the preceding switch.
+//! Switching has one queue per provider. Read the active account under the machine's
+//! login lock, so a queued request sees the preceding switch. Scheduled checks try
+//! both locks without waiting: the same worker must keep checking both providers.
 use super::*;
 use clarp_kernel::seat_switch;
 
@@ -50,7 +51,16 @@ pub(super) async fn perform(
         return unavailable(tool, target);
     };
     let desk = &app.seats;
-    let _serial = desk.switches[usize::from(tool == "codex")].lock().await;
+    let queue = &desk.switches[usize::from(tool == "codex")];
+    let busy = || (409, json!({"reason":"login_busy"}));
+    let _serial = if expected.is_some() {
+        let Ok(guard) = queue.try_lock() else {
+            return busy();
+        };
+        guard
+    } else {
+        queue.lock().await
+    };
     let now = app.clock.now_ms();
     let mut record = json!({"provider":tool,"alias":target,"requested_at":now,"finished_at":null,"state":"running","from":null});
     if expected.is_none() {
@@ -60,7 +70,13 @@ pub(super) async fn perform(
             .running
             .insert(tool.into(), record.clone());
     }
-    let lock = pool.switch_lock().await;
+    let lock = match pool.switch_lock(expected.is_none()).await {
+        Ok(file) => Some(file),
+        Err(why) if expected.is_some() && why.kind() == std::io::ErrorKind::WouldBlock => {
+            return busy();
+        }
+        Err(_) => None,
+    };
     let active_args: &[&str] = if tool == "claude" {
         &["list", "--json"]
     } else {
