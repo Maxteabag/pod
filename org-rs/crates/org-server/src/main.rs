@@ -3,7 +3,7 @@ mod cli;
 use axum::serve::ListenerExt;
 use org_core::{ApiError, AppState};
 use org_server::policy::leave_to_members;
-use org_server::try_build_app;
+use org_server::{standing, try_build_app};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -223,7 +223,7 @@ async fn main() -> ExitCode {
     });
     let stopping = Arc::new(Notify::new());
     let asked = Arc::clone(&stopping);
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let server = standing::serve(listener, app, standing::most(), async move {
         stop_requested().await;
         asked.notify_one();
     });

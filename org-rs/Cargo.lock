@@ -1024,6 +1024,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "http",
+ "http-body",
  "image",
  "memchr",
  "org-agents",

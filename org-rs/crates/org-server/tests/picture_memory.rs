@@ -1,6 +1,8 @@
 //! What the largest pictures take of the memory. A small machine has one gigabyte of it for
 //! everything. It is measured of this whole process, so there is one test here.
 #![cfg(target_os = "linux")]
+use axum::body::Bytes;
+use futures_util::future::join_all;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use people::{Org, Person, AVATAR};
 use serde_json::json;
@@ -13,6 +15,7 @@ mod memory;
 mod people;
 
 const SIDE: u32 = 2500;
+const MIB: usize = 1024 * 1024;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn of_many_large_pictures_one_is_in_the_memory_at_a_time() {
@@ -31,6 +34,29 @@ async fn of_many_large_pictures_one_is_in_the_memory_at_a_time() {
         let ask = org.ask("PUT", AVATAR, who);
         ask.header("content-type", "image/png").send(file.clone())
     };
+
+    // Ever so many wait for their turn, each with a file as large as it may be.
+    let mut small = Vec::new();
+    let image = RgbaImage::from_pixel(64, 64, Rgba([20, 20, 220, 200]));
+    image
+        .write_to(&mut Cursor::new(&mut small), ImageFormat::Png)
+        .unwrap();
+    small.resize(5 * MIB, 0);
+    let small = Bytes::from(small);
+    memory::most();
+    let before = memory::most();
+    let wait = (0..40).map(|_| {
+        let ask = org.ask("PUT", AVATAR, &alice);
+        ask.header("content-type", "image/png").send(small.clone())
+    });
+    let large = put(&bob);
+    let (one, others) = tokio::join!(large, join_all(wait));
+    one.is(200);
+    for other in others {
+        other.is(200);
+    }
+    let taken = memory::most() - before;
+    assert!(taken < unpacked * 3 / 2, "{taken} bytes while 40 wait");
 
     for hangs_up in [false, true] {
         memory::most();

@@ -20,6 +20,7 @@ pub mod push;
 pub mod routing;
 pub mod scim;
 pub mod sharing;
+pub mod standing;
 mod subscriptions;
 mod usage;
 

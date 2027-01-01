@@ -11,6 +11,7 @@ use axum::routing::{get, put};
 use axum::Router;
 use futures_util::StreamExt;
 use org_core::auth::Session;
+use org_core::media::Received;
 use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde_json::json;
@@ -26,26 +27,27 @@ pub(super) fn router() -> Router<AppState> {
         .route("/v1/members/{id}/avatar", get(show))
 }
 
-/// The file, of which no more is taken in than a picture may have.
-async fn received(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, ApiError> {
+/// The file, of which no more is taken in than a picture may have. It is on the disk, for it may
+/// have to wait, and many others with it.
+async fn received(state: &AppState, headers: &HeaderMap, body: Body) -> Result<Received, ApiError> {
     let declared = headers
         .get(CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok()?.parse::<usize>().ok());
     if declared.is_some_and(|length| length > picture::MAX_BYTES) {
         return Err(picture::too_large());
     }
-    let mut file = Vec::with_capacity(declared.unwrap_or_default());
+    let mut file = state.media.receive()?;
     let mut body = body.into_data_stream();
     while let Some(chunk) = body.next().await {
         let chunk = chunk.map_err(|_| {
             ApiError::bad_request("incomplete_upload", "the body ended before it was complete")
         })?;
-        if file.len() + chunk.len() > picture::MAX_BYTES {
+        if file.size_bytes + chunk.len() as u64 > picture::MAX_BYTES as u64 {
             return Err(picture::too_large());
         }
-        file.extend_from_slice(&chunk);
+        file.write(&chunk).await?;
     }
-    Ok(file)
+    Ok(file.finish().await?)
 }
 
 /// Shows this file, or none, as the picture of the member from now on. The answer is the hash of
@@ -92,13 +94,13 @@ async fn set(
     // Nothing is taken in from somebody who has no picture here. They are asked again when it is
     // all there.
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
-    let file = received(&headers, body).await?;
+    let file = received(&state, &headers, body).await?;
     let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
     let turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
     let work = tokio::task::spawn_blocking(move || {
         // It goes on to its end even if nobody waits for it any more, and so does its turn.
         let _turn = turn;
-        picture::portrait(&file)
+        picture::portrait(&file.read()?)
     });
     let jpeg = work.await.map_err(|err| failed(&err))??;
     let mut upload = state.media.receive()?;
