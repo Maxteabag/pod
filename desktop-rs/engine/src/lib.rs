@@ -417,8 +417,7 @@ pub struct Engine {
     connected: bool,
     connecting: bool,
     connection_state: String,
-    /// Bumped each time this Host's connection turns live: media that failed
-    /// while it was out of reach is asked for again after it.
+    /// Increments on reconnect so failed media requests can retry.
     live_epoch: u64,
     error: String,
     error_is_transport: bool,
@@ -464,8 +463,7 @@ pub struct Engine {
     rooms: Vec<Value>,
     rooms_in_flight: bool,
     rooms_dirty: bool,
-    /// The Host answered 404 to `/agent-conversations`: it has no pair rooms,
-    /// so it is not asked again until the desktop connects anew.
+    /// After a 404 on `/agent-conversations`, skip pair room reads until reconnect.
     rooms_unsupported: bool,
     rooms_refresh: u64,
     selected: String,
