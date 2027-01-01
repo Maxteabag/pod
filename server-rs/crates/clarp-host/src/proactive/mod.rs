@@ -30,8 +30,7 @@
 //! The checks run outside the agent's session, so the agent is told of what reached the user at
 //! the head of its next turn's prompt (`clarp_actor::Actor::tap`), with what its model had to say to
 //! the agent alone: the user reads the agent's own words to them and nothing else ([`VOICE`]).
-//! Checks are instructed to leave `wake_agent` false. The Host still honors a wake request
-//! ([`wake`]).
+//! Checks are told to leave `wake_agent` false. The Host still honors a wake request ([`wake`]).
 //!
 //! Quiet hours limit what reaches the user (enforced in [`deliver`]). A Second Thought thinks
 //! whatever the hour; what it finds then is held ([`held`]) and judged once more when it may be
