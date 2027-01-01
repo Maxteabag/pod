@@ -73,6 +73,43 @@ async fn a_file_that_is_sent_to_a_room_is_that_rooms_whatever_else_has_its_bytes
 }
 
 #[tokio::test]
+async fn whoever_gets_a_file_of_a_room_is_told_which_room_it_is_of() {
+    const ROOM: &str = "pod-room-id";
+    let two = Two::new().await;
+    let Two {
+        org,
+        alice,
+        bob,
+        carol,
+        ..
+    } = &two;
+    let here = media(&two.send(alice, &two.here(), b"for bob").await.is(201));
+    let tag = org.read(&here, bob).await.header("etag").to_string();
+    // All of it, the first byte, one that it does not have, and what the client has already.
+    for (method, name, value, status) in [
+        ("GET", "range", "", 200),
+        ("HEAD", "range", "", 200),
+        ("GET", "range", "bytes=0-0", 206),
+        ("GET", "range", "bytes=7-", 416),
+        ("GET", "if-none-match", tag.as_str(), 304),
+    ] {
+        let ask = org.ask(method, &here, bob).header(name, value);
+        let answer = ask.send("").await;
+        let got = (answer.status, answer.header(ROOM));
+        assert_eq!(got, (status, two.room.as_str()), "{method} {value}");
+    }
+    // Who may not have the file does not hear whose it is, and another file is of no room.
+    let refused = org.read(&here, carol).await;
+    refused.refused(403, "media_forbidden");
+    let open_file = media(&two.send(alice, "", b"for all").await.is(201));
+    let open_file = org.read(&open_file, bob).await;
+    assert_eq!(open_file.status, 200);
+    for answer in [refused, open_file] {
+        assert!(!answer.headers.contains_key(ROOM));
+    }
+}
+
+#[tokio::test]
 async fn a_file_of_a_room_is_shown_nowhere_else() {
     let two = Two::new().await;
     let Two {

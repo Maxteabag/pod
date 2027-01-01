@@ -216,7 +216,7 @@ impl Wire {
             return Err(format!("expected status {}", expected["status"]));
         }
         for (name, value) in expected["headers"].as_object().into_iter().flatten() {
-            let value = value.as_str().unwrap();
+            let value = self.filled(value.as_str().unwrap());
             let got = reply.header(name);
             let made = value.contains("etag_") && got.starts_with('"') && got.len() > 2;
             if !made && got != value {

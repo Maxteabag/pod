@@ -168,7 +168,7 @@ get the same `media_id` whoever sends them with the same type.
 `POST /v1/media?room_id=<room_id>` sends the file to a room instead. Only those
 who read the room can open it, and everybody else gets 403 `media_forbidden`. It
 always gets a `media_id` of its own, and only an artifact of that room can show
-it.
+it. Whoever gets the file is told the room in the header `Pod-Room-Id`.
 
 Put the ID into `media_id` of an artifact, or name it as
 `/v1/media/med_example` in the content or anywhere in the payload, as the

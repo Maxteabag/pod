@@ -1,0 +1,19 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/media/med_notes",
+    "headers": {
+      "Range": "bytes=0-0"
+    }
+  },
+  "response": {
+    "status": 206,
+    "headers": {
+      "Content-Type": "text/plain",
+      "Content-Range": "bytes 0-0/18",
+      "Pod-Room-Id": "room_alice_bob"
+    },
+    "bytes": 1
+  }
+}
