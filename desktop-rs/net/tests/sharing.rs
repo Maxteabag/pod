@@ -7,7 +7,7 @@ use std::path::Path;
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange};
 use clarp_net::org::OrgHttpClient;
-use clarp_net::sharing::{OrganizationSharing, OwnSharing, Shared, SharingProblem, SharingSource};
+use clarp_net::sharing::{Ended, OrganizationSharing, OwnSharing, Shared, SharingProblem, SharingSource};
 use clarp_net::{ApiClient, OwnHost};
 use common::{Org, Reply, Request};
 use serde_json::{Value, json};
@@ -109,7 +109,7 @@ async fn nobody_else_reads_it_any_more() {
         _ => example("sharing-stop"),
     })
     .await;
-    assert_eq!(shared(&org).stop().await, Ok(true));
+    assert_eq!(shared(&org).stop().await, Ok(Ended::Now));
     let asked = ["GET /v1/artifacts/art_podcast/sharing", "PUT /v1/artifacts/art_podcast/sharing", "PUT /v1/artifacts/art_podcast/sharing"];
     assert_eq!(lines(&org), asked);
     assert_eq!(sent(&org), json!({"scope": "private", "scope_role": "view", "members": [], "expected_sharing_revision": 2}));
@@ -220,7 +220,7 @@ async fn while_its_organization_is_away_it_waits() {
     })))
     .await;
     let made = own(&host, "").write(&wish(0)).await.unwrap();
-    assert_eq!((made.sharing, lines(&host).len()), (None, 1));
+    assert_eq!((made.sharing, made.waits, lines(&host).len()), (None, true, 1));
 }
 
 /// That it is shared is known, though not who can read it just now.
@@ -232,7 +232,7 @@ async fn it_was_shared_though_nobody_says_with_whom() {
     })
     .await;
     let made = own(&host, "").write(&wish(0)).await.unwrap();
-    assert_eq!((made.sharing, made.taken_out.count), (None, 1));
+    assert_eq!((made.sharing, made.waits, made.taken_out.count), (None, false, 1));
 }
 
 #[tokio::test]
@@ -249,19 +249,25 @@ async fn its_computer_is_asked_who_can_read_it_and_told_who_shall() {
 
 #[tokio::test]
 async fn its_computer_ends_it_or_says_that_it_will() {
-    let stopped = |reply: fn() -> Reply| async move {
+    let stopped_as = |there: &'static str, reply: fn() -> Reply| async move {
         let host = Org::start(move |_, _| reply()).await;
-        let ended = own(&host, "art_podcast").stop().await;
+        let ended = own(&host, there).stop().await;
         assert_eq!(lines(&host), ["POST /artifacts/round/org-sync"]);
         assert_eq!(sent(&host), json!({"org_id": "org_alpha", "stop": true}));
         ended
     };
-    assert_eq!(stopped(|| Reply::json(json!({"ok": true, "artifact_id": "round", "org_sync": null, "sent": true}))).await, Ok(true));
+    let stopped = |reply: fn() -> Reply| stopped_as("art_podcast", reply);
+    let done = || Reply::json(json!({"ok": true, "artifact_id": "round", "org_sync": null, "sent": true}));
+    assert_eq!(stopped(done).await, Ok(Ended::Now));
     // It is still shared, until the organization can be reached.
     let waits = || Reply::json(json!({"ok": true, "org_sync": {"org_id": "org_alpha", "org_artifact_id": "art_podcast", "state": "stopping"}, "sent": false}));
-    assert_eq!(stopped(waits).await, Ok(false));
+    assert_eq!(stopped(waits).await, Ok(Ended::Later));
     // Somebody did it meanwhile.
-    assert_eq!(stopped(|| refused(409, "not_shared")).await, Ok(true));
+    assert_eq!(stopped(|| refused(409, "not_shared")).await, Ok(Ended::Now));
+    // The organization does not have it yet, and nobody has read it.
+    let unsent = || Reply::json(json!({"ok": true, "org_sync": {"org_id": "org_alpha", "org_artifact_id": "", "state": "stopping"}, "sent": false}));
+    assert_eq!(stopped_as("", done).await, Ok(Ended::Unsent));
+    assert_eq!(stopped_as("", unsent).await, Ok(Ended::Unsent));
     // Another device opened it again. It was not ended.
     assert!(matches!(stopped(|| refused(409, "shared_again")).await, Err(SharingProblem::Said(why)) if !why.contains("pod-admin")));
 }

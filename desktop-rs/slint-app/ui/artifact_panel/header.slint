@@ -11,6 +11,8 @@ import { OrgBridge } from "../org/models.slint";
 import { OrgTag } from "../org/switcher.slint";
 import { NewVersion } from "../artifacts/bodies.slint";
 import { EditedBy } from "history.slint";
+import { ShareBridge } from "../people/models.slint";
+import { SharedMark, SharedWords } from "../people/shared_mark.slint";
 
 // Wrap, search and copy move together. The title and the two menu
 // actions remain on the first line even in a narrow code preview.
@@ -166,6 +168,22 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             // Not beside "New version", which is about the same.
             if !root.compact-actions && !ArtifactPanelBridge.newer && ArtifactPanelBridge.version-edited != "": EditedBy {
                 limit: root.width * 0.3;
+            }
+            if !root.compact-actions && ArtifactPanelBridge.shared-words != "": SharedWords {
+                limit: root.width * 0.3;
+                words-id: "artifact-panel-shared-words";
+                text: ArtifactPanelBridge.shared-words;
+                text-size: ChromeText.note;
+                leads: ArtifactPanelBridge.shared != "";
+                family: Palette.chrome-family;
+                opened => { ShareBridge.open(""); }
+            }
+            if ArtifactPanelBridge.shared != "": SharedMark {
+                width: ChromeText.headline;
+                size: ChromeText.control;
+                mark-id: "artifact-panel-shared";
+                label: ArtifactPanelBridge.shared;
+                opened => { ShareBridge.open(""); }
             }
             // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
             if !root.compact-actions && ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
@@ -347,6 +365,17 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     clicked => {
                         root.export-menu-open = false;
                         ArtifactPanelBridge.toggle-history();
+                    }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.share-label != "";
+                    icon: @image-url("../icons/people.svg");
+                    label: ArtifactPanelBridge.share-label;
+                    key-id: "artifact-panel-share";
+                    clicked => {
+                        root.close-menus();
+                        ShareBridge.open("");
                     }
                 }
                 PanelMenuRow {

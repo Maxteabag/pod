@@ -95,6 +95,7 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     app.refresh_teammates(window, changes);
     person::refresh(app, window);
     crate::account_view::refresh(app, window, changes);
+    crate::share_view::people_changed(app, window, changes);
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
     things::follow(app, window, changes);

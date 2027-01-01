@@ -584,3 +584,17 @@ AccountBridge sign_in void string
 AccountBridge ask_leave void string
 AccountBridge leave void string
 AccountBridge join void -
+ShareBridge open void string
+ShareBridge close void -
+ShareBridge choose_place void int
+ShareBridge look_for void string
+ShareBridge look_further void -
+ShareBridge move void int
+ShareBridge add void int
+ShareBridge choose_role void int,int
+ShareBridge choose_audience void int
+ShareBridge choose_audience_role void int
+ShareBridge again_please void -
+ShareBridge apply void -
+ShareBridge stop_sharing void -
+ShareBridge answer void bool

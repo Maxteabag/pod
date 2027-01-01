@@ -7,9 +7,14 @@ use clarp_core::i18n::{self, format};
 use clarp_core::org_client::{ArtifactRole, Audience, OrgMember, Sharing};
 use clarp_core::own_sharing::{OwnShare, ShareState, TakenOut};
 use clarp_core::tr;
+use clarp_core::versions::Author;
 
+use crate::org_governance::readable_slug;
+
+mod page;
 mod sheet;
-pub use sheet::{Reach, Reader, Sheet, audience_label};
+pub use page::{Note, Offer, Page, Person, Seen, told};
+pub use sheet::{Next, Reach, Reader, Sheet, audience_label, whoever_looks};
 
 // i18n-screen: sharing an artifact
 
@@ -17,7 +22,8 @@ pub use sheet::{Reach, Reader, Sheet, audience_label};
 /// read has none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Mark {
-    /// Who can read it, for whoever looks closer.
+    /// Who can read it, for whoever looks closer. Empty once nobody can: then
+    /// there are only the words.
     pub label: String,
     /// What the person has to know. Mostly there is nothing.
     pub words: String,
@@ -25,31 +31,35 @@ pub struct Mark {
 
 /// The sign on what an organization has. `owner`: the name of whoever it
 /// belongs to, where that is somebody else.
-pub fn mark(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Option<Mark> {
-    Some(Mark { label: label(organization, me, sharing, owner)?, words: String::new() })
+pub fn mark(organization: &str, sharing: &Sharing, owner: &str) -> Option<Mark> {
+    Some(Mark { label: label(organization, sharing, owner)?, words: String::new() })
 }
 
 /// The sign on what one's own computer has. `sharing`: who can read it, once
 /// that is known. `other`: who changed it at the same time as the person.
-pub fn own_mark(organization: &str, me: &UserId, share: &OwnShare, sharing: Option<&Sharing>, other: &str) -> Option<Mark> {
+pub fn own_mark(organization: &str, share: &OwnShare, sharing: Option<&Sharing>, owner: &str, other: Option<&Author>) -> Option<Mark> {
+    if share.state == ShareState::Stopping && share.artifact_id.is_empty() {
+        // It was never there, and will not be.
+        return None;
+    }
     let words = match share.state {
         // A change that is on its way is nobody's concern.
         ShareState::Live | ShareState::Sending { failed: false } => String::new(),
         // i18n: sign on a shared artifact: others can't see it, or its last change, because the organization was not reached
         ShareState::Sending { failed: true } => tr!("Not sent yet"),
-        // i18n: sign on a shared artifact: you and another person changed the same words; you have to choose
-        ShareState::Conflict { .. } if other.is_empty() => tr!("Changed by somebody else too"),
-        // i18n: sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
-        ShareState::Conflict { .. } => tr!("Changed by {} too", other),
+        ShareState::Conflict { .. } => changed_too(other),
         // i18n: sign on an artifact that was to be shared no more while the organization could not be reached
         ShareState::Stopping => tr!("Still shared, will stop when connected"),
         // i18n: a chat with a teammate, in place of something they shared with you and then took back
         ShareState::Revoked => tr!("No longer shared with you"),
     };
+    if share.state == ShareState::Revoked {
+        return Some(Mark { label: String::new(), words });
+    }
     // Nobody can read there what the organization does not have yet.
-    let there = !share.artifact_id.is_empty() && share.state != ShareState::Revoked;
+    let there = !share.artifact_id.is_empty();
     let label = match sharing.filter(|_| there) {
-        Some(sharing) => label(organization, me, sharing, other),
+        Some(sharing) => label(organization, sharing, owner),
         None => there.then(|| somewhere(organization)),
     };
     match label {
@@ -58,12 +68,29 @@ pub fn own_mark(organization: &str, me: &UserId, share: &OwnShare, sharing: Opti
     }
 }
 
-fn label(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Option<String> {
+fn changed_too(other: Option<&Author>) -> String {
+    match other {
+        // i18n: sign on a shared artifact: you and {} (a person or an agent) changed the same words; you have to choose
+        Some(Author::Member(name) | Author::Agent { name, .. }) if !name.is_empty() => tr!("Changed by {} too", name),
+        // i18n: sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
+        Some(Author::Me) => tr!("Changed elsewhere too"),
+        // i18n: sign on a shared artifact: you and another person changed the same words; you have to choose
+        _ => tr!("Changed by somebody else too"),
+    }
+}
+
+fn label(organization: &str, sharing: &Sharing, owner: &str) -> Option<String> {
     // Whoever is in a chat sees who reads what stands in it.
     if sharing.audience == Audience::Room {
         return None;
     }
-    if sharing.owner.as_ref() != Some(me) {
+    // An older organization only says for whom it is, and can name nobody.
+    let mine = sharing.my_role.is_none_or(|role| role == ArtifactRole::Owner);
+    let nobody = sharing.audience == Audience::Named && sharing.readers.is_empty();
+    if organization.is_empty() && !(nobody && mine) {
+        return Some(somewhere(organization));
+    }
+    if !mine {
         // i18n: sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
         return Some(if owner.is_empty() { somewhere(organization) } else { tr!("Shared by {0} in {1}", owner, organization) });
     }
@@ -72,10 +99,11 @@ fn label(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Opt
         // i18n: sign on an artifact you shared; {} is the organization's name
         (Audience::Everyone, _) => tr!("Shared with everyone in {}", organization),
         // i18n: sign on an artifact you shared; {0} is a person or a group, {1} the organization's name
-        (Audience::Group(group), []) => tr!("Shared with {0} in {1}", group, organization),
+        (Audience::Group(group), []) => tr!("Shared with {0} in {1}", readable_slug(group), organization),
         // i18n: sign on an artifact you shared; {0} is a group, {n} how many people were added besides, {1} the organization's name
-        (Audience::Group(group), more) => tr!("Shared with {0} and {n} more person in {1}" | "Shared with {0} and {n} more people in {1}" % more.len(), group, organization),
+        (Audience::Group(group), more) => tr!("Shared with {0} and {n} more person in {1}" | "Shared with {0} and {n} more people in {1}" % more.len(), readable_slug(group), organization),
         (_, []) => return None,
+        // i18n: sign on an artifact you shared; {0} is a person or a group, {1} the organization's name
         (_, [only]) if !only.name.is_empty() => tr!("Shared with {0} in {1}", only.name, organization),
         // i18n: sign on an artifact you shared; {n} is how many people were added, {} the organization's name
         (_, all) => tr!("Shared with {n} person in {}" | "Shared with {n} people in {}" % all.len(), organization),
@@ -83,8 +111,53 @@ fn label(organization: &str, me: &UserId, sharing: &Sharing, owner: &str) -> Opt
 }
 
 fn somewhere(organization: &str) -> String {
+    if organization.is_empty() {
+        // i18n: sign on an artifact that your computer shares in an organization which this app isn't signed in to
+        return tr!("Shared in an organization");
+    }
     // i18n: sign on a shared artifact while it is not known with whom; {} is the organization's name
     tr!("Shared in {}", organization)
+}
+
+/// What say the person has in who reads an artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Say {
+    /// Nobody else could read it, or those of the chat do that it belongs to.
+    Nothing,
+    /// Somebody else decides, and the person can see what.
+    Look,
+    Decide,
+}
+
+impl Say {
+    /// Of what an organization has, as far as it is known who reads it.
+    pub fn of(sharing: Option<&Sharing>) -> Self {
+        match sharing {
+            Some(sharing) if sharing.audience != Audience::Room => if sharing.can_manage { Self::Decide } else { Self::Look },
+            _ => Self::Nothing,
+        }
+    }
+
+    /// Of what one's own computer could share, or does. `somewhere`: the
+    /// person is signed in to an organization.
+    pub fn of_own(share: Option<&OwnShare>, somewhere: bool) -> Self {
+        match share {
+            Some(share) if share.role != ArtifactRole::Owner => Self::Look,
+            None if !somewhere => Self::Nothing,
+            _ => Self::Decide,
+        }
+    }
+
+    /// What leads there, in a menu.
+    pub fn label(self) -> String {
+        match self {
+            Self::Nothing => String::new(),
+            // i18n: menu of an artifact that somebody else shares: opens the list of people who can read it
+            Self::Look => tr!("Who can read this"),
+            // i18n: menu of an artifact: opens the sheet where you say who can read it (verb)
+            Self::Decide => tr!("Share…"),
+        }
+    }
 }
 
 /// What somebody may do with an artifact.

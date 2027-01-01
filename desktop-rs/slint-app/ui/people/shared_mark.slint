@@ -1,0 +1,71 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette } from "../theme.slint";
+import { TooltipArea } from "../tooltip.slint";
+
+// Others can read it too. There is no more to see of it than this: whoever
+// wants to know more looks closer, or opens the sheet.
+export component SharedMark inherits Rectangle {
+    in property <string> mark-id;
+    in property <string> label;
+    in property <length> size;
+    callback opened();
+    accessible-role: button;
+    accessible-id: root.mark-id;
+    accessible-label: root.label;
+    accessible-action-default => { root.opened(); }
+    Image {
+        source: @image-url("../icons/people.svg");
+        width: root.size;
+        height: root.size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: touch.has-hover ? Palette.text : Palette.muted;
+        accessible-role: none;
+    }
+    // It reaches into the space around it, which belongs to nobody.
+    touch := TooltipArea {
+        x: -Space.tight;
+        width: parent.width + 2 * Space.tight;
+        height: parent.height;
+        tip: root.label;
+        mouse-cursor: pointer;
+        clicked => { root.opened(); }
+    }
+}
+
+// What the person has to know about that, or to do. It takes the room there is,
+// and no more than `limit` where that is given. Whoever hears the screen uses
+// the sign beside it.
+export component SharedWords inherits Rectangle {
+    in property <string> words-id;
+    in property <string> text;
+    in property <length> text-size;
+    in property <string> family: Palette.body-family;
+    in property <length> limit;
+    // There is a sheet to open, as from the sign.
+    in property <bool> leads;
+    callback opened();
+    min-width: root.limit > 0px ? Math.min(root.limit, words.preferred-width) : 0px;
+    max-width: root.limit > 0px ? self.min-width : Grid.unbounded;
+    horizontal-stretch: root.limit > 0px ? 0 : 1;
+    words := Text {
+        accessible-role: AccessibleRole.text;
+        accessible-id: root.words-id;
+        accessible-label: root.text;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: touch.has-hover ? Palette.text : Palette.warning;
+        font-family: root.family;
+        font-size: root.text-size;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        x: 0px;
+        width: Math.min(parent.width, words.preferred-width);
+        enabled: root.leads;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { root.opened(); }
+    }
+}

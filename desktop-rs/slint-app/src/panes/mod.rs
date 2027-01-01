@@ -107,6 +107,8 @@ fn row_signature(
         out.push('#');
         out.push_str(lit_key);
     }
+    // So can a word about who else reads what came with it.
+    artifacts.iter().for_each(|artifact| out.push_str(crate::share_view::footprint(artifact)));
     out.push('|');
     for (idx, a) in artifacts.iter().enumerate() {
         if idx > 0 {

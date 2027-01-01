@@ -330,7 +330,7 @@ pub fn close_switcher(app: &App, window: &AppWindow, restore: Option<bool>) {
 
 /// Gives the keyboard to the page showing in place of the chats (Updates,
 /// Settings); false while the chats show.
-pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
+pub fn surface_takes_keyboard(window: &AppWindow) -> bool {
     match window.get_surface().as_str() {
         "goals" | "janitors" | "explorer" | "terminal" | "processes" => return true,
         "updates" => window.invoke_focus_updates(),
@@ -581,6 +581,11 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
     }
     if closed == "report" {
         app.engine.borrow_mut().set_artifact_in_view(None);
+    }
+    // It was opened over something, which is there again.
+    if closed == crate::share_view::OVERLAY && crate::share_view::give_back(app, window) {
+        show_hints(app, window);
+        return;
     }
     // A viewer opened from an agent's publications goes back to them.
     if crate::publications_view::give_back(app, window, &closed) {

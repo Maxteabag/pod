@@ -1,0 +1,394 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChatLook, ChromeText } from "../theme.slint";
+import { Modal } from "../dialogs.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { Busy, FollowSelect } from "../agent_controls.slint";
+import { Field } from "../fields.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { Divider } from "../kit/cards.slint";
+import { FocusBody, FocusPlace, KeyButton } from "../kit/focus.slint";
+import { ShareBridge, SharePerson, ShareOffer } from "models.slint";
+
+export { ShareBridge, SharePerson, ShareOffer }
+
+// i18n-screen: sharing an artifact
+
+component Line inherits Text {
+    min-width: 0px;
+    horizontal-stretch: 1;
+    color: Palette.muted;
+    font-size: ChromeText.detail;
+    wrap: word-wrap;
+}
+
+component Heading inherits Text {
+    font-family: Palette.chrome-family;
+    color: Palette.muted;
+    font-size: ChromeText.note;
+    font-weight: 600;
+}
+
+// What is shown is what was decided, also where a choice came to nothing or
+// the place now belongs to somebody else.
+component Choice inherits FollowSelect {
+    callback chosen(int);
+    enabled: !ShareBridge.busy;
+    selected => {
+        let wanted = self.current-index;
+        self.current-index = self.index;
+        root.chosen(wanted);
+    }
+    changed has-focus => { if (self.has-focus) { FocusPlace.at(self.absolute-position.y, self.height); } }
+}
+
+// Somebody who can read it, and what they can do with it.
+component PersonRow inherits HorizontalLayout {
+    in property <SharePerson> person;
+    in property <int> at;
+    min-height: Grid.u20;
+    spacing: Space.medium;
+    cross-axis-alignment: center;
+    AgentAvatar {
+        size: Grid.u15;
+        portrait: root.person.portrait;
+        name: root.person.name;
+        initial: root.person.initial;
+        accessible-role: none;
+    }
+    Text {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.person.name;
+        color: Palette.text;
+        font-size: ChromeText.hint;
+        overflow: elide;
+        accessible-role: text;
+        accessible-id: "share-person:" + root.at;
+        accessible-label: root.person.name + ", " + root.person.said;
+    }
+    if root.person.choices.length == 0: Text {
+        text: root.person.said;
+        color: Palette.muted;
+        font-size: ChromeText.hint;
+        accessible-role: none;
+    }
+    if root.person.choices.length > 0: Choice {
+        width: Grid.u75;
+        // i18n: sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
+        accessible-label: @tr("What {} can do", root.person.name);
+        accessible-id: "share-role:" + root.at;
+        model: root.person.choices;
+        index: root.person.choice;
+        // To take somebody out is chosen from the open menu, not passed by.
+        arrows-end: root.person.choices.length - 2;
+        chosen(choice) => { ShareBridge.choose-role(root.at, choice); }
+    }
+}
+
+// Somebody who could be added. The field above keeps the keyboard.
+component OfferRow inherits Rectangle {
+    in property <ShareOffer> offer;
+    in property <bool> marked;
+    callback picked();
+    height: Grid.u20;
+    border-radius: Look.r-option;
+    background: root.marked ? Palette.accent.with-alpha(0.14) : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: list-item;
+    accessible-id: "share-offer:" + root.offer.name;
+    accessible-label: root.offer.name;
+    accessible-description: root.offer.note;
+    accessible-item-selected: root.marked;
+    accessible-action-default => { root.picked(); }
+    changed marked => { if (root.marked) { FocusPlace.at(root.absolute-position.y, root.height); } }
+    HorizontalLayout {
+        padding-right: Space.normal;
+        spacing: Space.medium;
+        cross-axis-alignment: center;
+        AgentAvatar {
+            size: Grid.u15;
+            portrait: root.offer.portrait;
+            name: root.offer.name;
+            initial: root.offer.initial;
+            accessible-role: none;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.offer.name;
+            color: Palette.text;
+            font-size: ChromeText.hint;
+            overflow: elide;
+        }
+        Text { text: root.offer.note; color: Palette.muted; font-size: ChromeText.note; }
+        Image {
+            source: @image-url("../icons/plus.svg");
+            width: Grid.u6;
+            height: Grid.u6;
+            colorize: root.marked || touch.has-hover ? Palette.accent : Palette.muted;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        enabled: !ShareBridge.busy;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+// Where an artifact's owner decides who can read it. The card keeps its
+// height, so the field stays where it is while somebody types.
+export component ShareSheet inherits Modal {
+    card-id: "share-sheet";
+    card-width: Grid.u260;
+    card-height: Grid.u280;
+    dismissed => { ShareBridge.close(); }
+    FocusScope {
+        focus-on-click: false;
+        init => { self.focus(); }
+        capture-key-pressed(event) => {
+            if (event.text == Key.Return && event.modifiers.control) {
+                if (!event.repeat) { ShareBridge.apply(); }
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                padding-top: Space.medium;
+                padding-bottom: Space.medium;
+                padding-left: Space.section;
+                padding-right: Space.gutter;
+                spacing: Space.medium;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: Space.pin;
+                    Text {
+                        min-width: 0px;
+                        font-family: Palette.chrome-family;
+                        text: ShareBridge.title;
+                        color: Palette.text;
+                        font-size: ChromeText.heading;
+                        font-weight: 600;
+                        overflow: elide;
+                        accessible-id: "share-title";
+                    }
+                    if ShareBridge.organization != "": Text {
+                        min-width: 0px;
+                        text: ShareBridge.organization;
+                        color: Palette.muted;
+                        font-size: ChromeText.note;
+                        overflow: elide;
+                        accessible-id: "share-organization";
+                    }
+                }
+                IconButton {
+                    icon: @image-url("../icons/close.svg");
+                    // i18n: sharing an artifact, tooltip of the icon button at the top right that closes the sheet (verb)
+                    tip: @tr("Close");
+                    align-tip-end: true;
+                    shortcut-action: "escape";
+                    clicked => { ShareBridge.close(); }
+                }
+            }
+            Divider { }
+            if ShareBridge.places.length > 0 || ShareBridge.can-add: VerticalLayout {
+                padding-top: Space.medium;
+                padding-left: Space.section;
+                padding-right: Space.section;
+                spacing: Space.normal;
+                if ShareBridge.places.length > 0: Choice {
+                    // i18n: sharing an artifact, accessibility label of the menu for the organization it is shared in (noun)
+                    accessible-label: @tr("Organization");
+                    accessible-id: "share-place";
+                    model: ShareBridge.places;
+                    index: ShareBridge.place;
+                    chosen(choice) => { ShareBridge.choose-place(choice); }
+                }
+                if ShareBridge.can-add: FocusScope {
+                    focus-on-click: false;
+                    focus-on-tab-navigation: false;
+                    capture-key-pressed(event) => {
+                        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                            ShareBridge.move(event.text == Key.DownArrow ? 1 : -1);
+                            return accept;
+                        }
+                        if (event.text == Key.Return && !event.modifiers.control) {
+                            if (!event.repeat) { ShareBridge.add(ShareBridge.marked); }
+                            return accept;
+                        }
+                        reject
+                    }
+                    HorizontalLayout {
+                        finder := Field {
+                            input-id: "share-find";
+                            search-icon: true;
+                            clearable: true;
+                            enabled: !ShareBridge.busy;
+                            // i18n: sharing an artifact, the field where you look for somebody to share it with (verb phrase)
+                            placeholder-text: @tr("Add people");
+                            // i18n: sharing an artifact, accessibility label of the field where you look for somebody to share it with (verb phrase)
+                            accessible-label: @tr("Add people");
+                            init => { self.focus(); }
+                            edited(text) => { ShareBridge.look-for(text); }
+                            // Whoever was added was found, and somebody else is looked for next.
+                            property <string> typed: ShareBridge.typed;
+                            changed typed => { if (self.text != self.typed) { self.text = self.typed; } }
+                        }
+                    }
+                }
+            }
+            FocusBody {
+                side: Space.section;
+                gap: Space.medium;
+                if ShareBridge.note != "": HorizontalLayout {
+                    spacing: Space.medium;
+                    cross-axis-alignment: center;
+                    Line {
+                        text: ShareBridge.note;
+                        color: ShareBridge.trouble ? Palette.warning : Palette.muted;
+                        accessible-id: "share-note";
+                    }
+                    if ShareBridge.again: KeyButton {
+                        button-id: "share-again";
+                        // i18n: sharing an artifact, button that asks once more who can read it (verb phrase)
+                        text: @tr("Try again");
+                        clicked => { ShareBridge.again-please(); }
+                    }
+                }
+                if ShareBridge.people.length > 0: VerticalLayout {
+                    for person[index] in ShareBridge.people: PersonRow { person: person; at: index; }
+                }
+                if ShareBridge.offered.length > 0: VerticalLayout {
+                    // i18n: sharing an artifact, above some people that could be added, before anything was typed (noun)
+                    if ShareBridge.typed == "": Heading { text: @tr("Suggestions"); }
+                    for offer[index] in ShareBridge.offered: OfferRow {
+                        offer: offer;
+                        marked: index == ShareBridge.marked;
+                        picked => { ShareBridge.add(index); }
+                    }
+                }
+                if ShareBridge.found-note != "": Line { text: ShareBridge.found-note; accessible-id: "share-found-note"; }
+                if ShareBridge.more: HorizontalLayout {
+                    alignment: start;
+                    KeyButton {
+                        button-id: "share-more";
+                        // i18n: sharing an artifact, button under the people that were found; there are more of them (verb phrase)
+                        text: @tr("Show more people");
+                        clicked => { ShareBridge.look-further(); }
+                    }
+                }
+            }
+            if ShareBridge.audiences.length > 0: VerticalLayout {
+                Divider { }
+                VerticalLayout {
+                    padding-top: Space.medium;
+                    padding-left: Space.section;
+                    padding-right: Space.section;
+                    spacing: Space.small;
+                    // i18n: sharing an artifact, above who can read it without being added one by one (noun phrase)
+                    Heading { text: @tr("General access"); }
+                    HorizontalLayout {
+                        min-height: Grid.u16;
+                        spacing: Space.normal;
+                        cross-axis-alignment: center;
+                        if ShareBridge.audiences.length == 1: Text {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: ShareBridge.audiences[0];
+                            color: Palette.text;
+                            font-size: ChromeText.hint;
+                            overflow: elide;
+                            accessible-role: text;
+                            accessible-id: "share-audience";
+                        }
+                        if ShareBridge.audiences.length > 1: Choice {
+                            // i18n: sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
+                            accessible-label: @tr("General access");
+                            accessible-id: "share-audience";
+                            model: ShareBridge.audiences;
+                            index: ShareBridge.audience;
+                            chosen(choice) => { ShareBridge.choose-audience(choice); }
+                        }
+                        if ShareBridge.audience-roles.length == 1: Text {
+                            text: ShareBridge.audience-roles[0];
+                            color: Palette.muted;
+                            font-size: ChromeText.hint;
+                            accessible-role: text;
+                            accessible-id: "share-audience-role";
+                        }
+                        if ShareBridge.audience-roles.length > 1: Choice {
+                            width: Grid.u75;
+                            horizontal-stretch: 0;
+                            // i18n: sharing an artifact, accessibility label of the menu for what everybody that it is open to can do
+                            accessible-label: @tr("What they can do");
+                            accessible-id: "share-audience-role";
+                            model: ShareBridge.audience-roles;
+                            index: ShareBridge.audience-role;
+                            chosen(choice) => { ShareBridge.choose-audience-role(choice); }
+                        }
+                    }
+                    if ShareBridge.widening != "": Line {
+                        text: ShareBridge.widening;
+                        color: Palette.text;
+                        accessible-id: "share-widening";
+                    }
+                    if ShareBridge.earlier != "": Line { text: ShareBridge.earlier; }
+                    if ShareBridge.left-out != "": Line { text: ShareBridge.left-out; accessible-id: "share-left-out"; }
+                }
+            }
+            if ShareBridge.question != "": VerticalLayout {
+                padding: Space.section;
+                padding-top: Space.medium;
+                spacing: Space.medium;
+                Line { text: ShareBridge.question; color: Palette.text; accessible-id: "share-question"; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Space.normal;
+                    KeyButton {
+                        button-id: "share-keep";
+                        // i18n: sharing an artifact, button that answers the question whether to stop with no (verb)
+                        text: @tr("Cancel");
+                        init => { self.focus(); }
+                        clicked => { ShareBridge.answer(false); }
+                    }
+                    KeyButton {
+                        button-id: "share-stop-yes";
+                        text: ShareBridge.stop;
+                        danger: true;
+                        clicked => { ShareBridge.answer(true); }
+                    }
+                }
+            }
+            if ShareBridge.question == "": HorizontalLayout {
+                padding: Space.section;
+                padding-top: Space.medium;
+                spacing: Space.normal;
+                cross-axis-alignment: center;
+                if ShareBridge.stop != "": KeyButton {
+                    button-id: "share-stop";
+                    text: ShareBridge.stop;
+                    plain: true;
+                    enabled: !ShareBridge.busy;
+                    clicked => { ShareBridge.stop-sharing(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if ShareBridge.busy: Busy { reduced-motion: ChatLook.reduced-motion; }
+                if ShareBridge.done != "": KeyButton {
+                    button-id: "share-cancel";
+                    // i18n: sharing an artifact, button that closes the sheet and forgets what was chosen (verb)
+                    text: @tr("Cancel");
+                    clicked => { ShareBridge.close(); }
+                }
+                if ShareBridge.done != "": KeyButton {
+                    button-id: "share-done";
+                    text: ShareBridge.done;
+                    primary: true;
+                    enabled: ShareBridge.ready;
+                    clicked => { ShareBridge.apply(); }
+                }
+            }
+        }
+    }
+}

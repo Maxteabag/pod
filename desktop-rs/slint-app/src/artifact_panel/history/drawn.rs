@@ -13,7 +13,7 @@ use slint::{ComponentHandle, SharedString};
 use super::compare::loading;
 use super::{Of, Place, SLOW, differences, viewer, with};
 use crate::people_view::{names, picture_of, things};
-use crate::{App, AppWindow, ArtifactPanelBridge, PanelVersionItem, avatar_view, view};
+use crate::{App, AppWindow, ArtifactPanelBridge, PanelVersionItem, avatar_view, share_view, view};
 
 /// How large the picture of whoever made a version is in the list.
 const PICTURE: f32 = 28.0;
@@ -167,6 +167,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     bridge.set_can_save_edit(bridge.get_can_save_artifact() || (offered && may_change && is_text && viewer::shows_its_text()));
     differences::show(app, window);
     things::say_newer(app, window);
+    share_view::on_panel(app, window);
 }
 
 fn number(number: u64) -> i32 {

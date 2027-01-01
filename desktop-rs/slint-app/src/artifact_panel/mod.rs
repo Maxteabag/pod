@@ -759,7 +759,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let shared = shelf::listed(app, &session).or_else(|| names_shared(&current).then(Vec::new));
     let current = things::card_of(&current).unwrap_or(current);
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
-    let (fp, pairing, projected) = {
+    let (fp, pairing, projected, mut marks) = {
         let engine = app.engine.borrow();
         let pairing = engine.media_pairing_for(&session);
         // Filter the merged list once, even on a miss in a sparse session. Questions, decisions and Stories have their own places.
@@ -768,25 +768,31 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
             None => session_artifacts(engine.update_artifacts(), &session)
                 .filter(|a| clarp_core::artifact_summary::is_library_artifact(a["type"].as_str().unwrap_or_default())).collect(),
         };
-        let fp = list_fingerprint(&session, &current, artifacts.iter().copied());
+        let marks = crate::share_view::Signs::new(app).of_all(artifacts.iter().copied());
+        let fp = format!("{}{marks:?}", list_fingerprint(&session, &current, artifacts.iter().copied()));
         if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
             && LIST_PAIRING.with_borrow(|listed| *listed == pairing)
             && bridge.get_items().row_count() == cached_len
         {
             return;
         }
-        (fp, pairing, clarp_presenter::artifact_panel::project_panel_artifacts(artifacts, &current))
+        (fp, pairing, clarp_presenter::artifact_panel::project_panel_artifacts(artifacts, &current), marks)
     };
     let items: Vec<PanelArtifactItem> = projected
         .items
         .into_iter()
-        .map(|item| PanelArtifactItem {
-            id: item.id.into(),
-            kind: item.kind.into(),
-            title: item.title.into(),
-            summary: item.summary.into(),
-            stamp: item.stamp.into(),
-            active: item.active,
+        .map(|item| {
+            let mark = marks.remove(&item.id).unwrap_or_default();
+            PanelArtifactItem {
+                id: item.id.into(),
+                kind: item.kind.into(),
+                title: item.title.into(),
+                summary: item.summary.into(),
+                stamp: item.stamp.into(),
+                active: item.active,
+                shared: mark.label.into(),
+                shared_words: mark.words.into(),
+            }
         })
         .collect();
     let total = items.len() as i32;

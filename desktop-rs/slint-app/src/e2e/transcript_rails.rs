@@ -15,6 +15,8 @@ fn sample(app: &crate::App) -> Vec<MessageRow> {
         choices: &Default::default(),
         drafts: &Default::default(),
         seen_pending: &Default::default(),
+        signs: &crate::share_view::Signs::new(app),
+        apart: false,
     };
     let overrides = crate::commands::overrides_of(&engine);
     let report = |title: &str, summary: &str| {

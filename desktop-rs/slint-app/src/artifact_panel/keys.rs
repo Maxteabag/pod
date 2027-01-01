@@ -63,6 +63,9 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     if history::key(app, window, action, chord) {
         return true;
     }
+    if action == Some("share-artifact") {
+        return crate::share_view::open_on_panel(app, window);
+    }
     if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
         return true;
     }

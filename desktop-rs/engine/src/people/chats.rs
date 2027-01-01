@@ -188,7 +188,7 @@ impl Organization {
         self.profile.as_ref().map_or("", |profile| &profile.member.name)
     }
 
-    fn name_of(&self, user: &UserId) -> &str {
+    pub(super) fn name_of(&self, user: &UserId) -> &str {
         let listed = self.chats.get(user).map(|known| known.chat.peer.name.as_str());
         listed.filter(|name| !name.is_empty()).or_else(|| self.members.get(user).map(|member| member.name.as_str())).unwrap_or("")
     }

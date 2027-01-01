@@ -454,6 +454,7 @@ pub(super) fn hint_clicked(app: &App, window: &AppWindow, id: &str, action: &str
         "stop" => {
             stop(app);
         }
+        "share" => crate::with_window(|app, window| crate::share_view::open(app, window, id)),
         _ => match action.strip_prefix("answer:").and_then(|i| i.parse::<i32>().ok()) {
             Some(index) => {
                 choose(app, id, index);

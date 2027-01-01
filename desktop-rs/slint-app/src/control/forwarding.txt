@@ -35,6 +35,7 @@ CheckMark.toggled bool void window.pointer
 CheckPill.toggled - void window.pointer
 Chip.clicked - void window.pointer
 ChipAction.clicked - void window.pointer
+Choice.chosen int void window.pointer
 CompactWork.clicked - void window.pointer
 Composer.attach - void ui.appwindow.attach
 Composer.cancel_recording - void ui.appwindow.cancel_recording
@@ -132,6 +133,7 @@ NavItem.chosen - void window.pointer
 NavRail.item_clicked string,string void ui.appwindow.run_command
 NavRail.open_connection - void ui.launchhub.open_connection
 NewVersion.show - void window.pointer
+OfferRow.picked - void ui.share.add
 OpacityTrack.adjusted int void window.pointer
 OptionRow.clicked - void window.pointer
 Oracle.close - void sheet.dismiss
@@ -228,6 +230,8 @@ Settings.reset string,bool void ui.appwindow.setting_reset
 Settings.scope_chosen string void ui.appwindow.settings_scope_chosen
 Settings.searched string void ui.appwindow.settings_searched
 SharedCard.reached length,length void window.pointer
+SharedMark.opened - void ui.share.open
+SharedWords.opened - void ui.share.open
 SideNav.chosen string void window.pointer
 Sidebar.archive_more - void ui.appwindow.archive_more
 Sidebar.archive_toggled bool void ui.appwindow.archive_toggled

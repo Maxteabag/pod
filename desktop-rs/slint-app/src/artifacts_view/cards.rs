@@ -5,12 +5,14 @@ use clarp_core::chat_key::names_shared;
 use clarp_core::tr;
 use clarp_engine::Engine;
 use clarp_presenter::artifacts::{self as presenter, CardHintInput, clock_now, is_report};
+use clarp_presenter::sharing::Say;
 use serde_json::Value;
 use slint::Model;
 
 use super::actions::Question;
 use super::browser::opens_in_browser;
 use super::{ARMED_DELETE, html_preview, posters, sync_clock};
+use crate::share_view::Signs;
 use crate::{App, ArtifactItem, ArtifactOption, CardHint, org_view};
 
 /// Maps pure [`presenter::ArtifactCardVm`] into a Slint [`ArtifactItem`].
@@ -125,6 +127,10 @@ pub struct CardState<'a> {
     pub drafts: &'a std::collections::HashMap<String, String>,
     pub editing: &'a str,
     pub seen_pending: &'a std::collections::HashSet<String>,
+    /// Who else can read them.
+    pub signs: &'a Signs<'a>,
+    /// Each of them can have the keyboard, and not only the one at `cursor`.
+    pub apart: bool,
 }
 
 fn media_fields(item: &mut ArtifactItem) {
@@ -240,12 +246,15 @@ fn follow_player(model: &slint::VecModel<ArtifactItem>, overrides: &crate::keyma
 }
 
 /// Makes the cards of artifacts in which nobody chooses or writes anything.
-pub(crate) fn plain_cards<'a>(engine: &'a Engine, cursor: &'a str) -> impl Fn(&[Value]) -> Vec<ArtifactItem> + 'a {
+/// `cursor`: where the keyboard is among them. Without it each can have it.
+pub(crate) fn plain_cards<'a>(app: &'a App, engine: &'a Engine, cursor: Option<&'a str>) -> impl Fn(&[Value]) -> Vec<ArtifactItem> + 'a {
     use std::collections::{HashMap, HashSet};
     let overrides = crate::commands::overrides_of(engine);
+    let signs = Signs::new(app);
     move |things| {
         let state = CardState {
-            cursor, choices: &HashMap::new(), drafts: &HashMap::new(), editing: "", seen_pending: &HashSet::new(),
+            cursor: cursor.unwrap_or_default(), choices: &HashMap::new(), drafts: &HashMap::new(), editing: "", seen_pending: &HashSet::new(),
+            signs: &signs, apart: cursor.is_none(),
         };
         things.iter().map(|thing| card_with_overrides(thing, engine, &state, &overrides)).collect()
     }
@@ -316,6 +325,15 @@ pub fn card_with_overrides(
             item.action = Default::default();
         }
     }
+    // What asks its owner something is for nobody else.
+    if !matches!(item.kind.as_str(), "decision" | "question") {
+        let mark = state.signs.of(artifact);
+        item.shared_room = state.signs.room || mark.is_some();
+        let mark = mark.unwrap_or_default();
+        (item.shared, item.shared_words) = (mark.label.into(), mark.words.into());
+        // That is a longer search, and only its key hint says it.
+        item.can_share = (item.selected || state.apart) && state.signs.say(&item.id) == Say::Decide;
+    }
     item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, overrides)));
     if item.kind == "render_spec" && !item.spec_state.is_empty() {
         let form = engine.render_spec(&item.id);
@@ -337,6 +355,7 @@ pub(super) fn card_key(action: &str, overrides: &crate::keymap::Overrides) -> St
         "artifact-forward" => "Right",
         "artifact-stop" => "S",
         "newer-version" => "U",
+        "share-artifact" => "Shift+S",
         _ => "",
     };
     crate::keymap::shown_or("pane", action, overrides, default)
@@ -383,6 +402,15 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
             // i18n: key hint on the card of a recording that plays while a newer version of it came: goes on in the new version (verb phrase)
             label: tr!("Show new version").into(),
             action: "newer".into(),
+            chosen: false,
+        });
+    }
+    if item.can_share {
+        hints.push(CardHint {
+            key: card_key("share-artifact", overrides).into(),
+            // i18n: key hint on a selected card: opens the sheet where you say who can read it (verb)
+            label: tr!("button" => "Share").into(),
+            action: "share".into(),
             chosen: false,
         });
     }

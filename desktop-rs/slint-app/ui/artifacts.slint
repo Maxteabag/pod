@@ -14,6 +14,8 @@ import {
     HintRow, CountdownBody, HandoffBody, DecisionBody, VideoBody, MediaBody, ProgressBody,
 } from "artifacts/bodies.slint";
 import { FormConfirmDialog, FormBody } from "artifacts/forms.slint";
+import { ShareBridge } from "people/models.slint";
+import { SharedMark, SharedWords } from "people/shared_mark.slint";
 
 export {
     ArtifactOption, CardHint, FormChartMark, FormChartTick, FormChartDot, FormChartKey,
@@ -206,6 +208,19 @@ export component ArtifactCard inherits Rectangle {
                     clicked => { ArtifactBridge.discard(root.artifact.id); }
                 }
             }
+            if root.artifact.shared-room && (root.measuring || root.artifact.shared == ""): Rectangle {
+                width: Grid.u8 * ChatText.scale;
+                height: Grid.u11 * ChatText.scale;
+            }
+            if !root.measuring && root.artifact.shared != "": SharedMark {
+                y: Grid.pixel;
+                width: Grid.u8 * ChatText.scale;
+                height: Grid.u11 * ChatText.scale;
+                size: Grid.optical13 * ChatText.scale;
+                mark-id: "card-shared:" + root.artifact.id;
+                label: root.artifact.shared;
+                opened => { ShareBridge.open(root.artifact.id); }
+            }
         }
         if root.artifact.native-metrics.length > 0: MetricGrid {
             tiles: root.artifact.native-metrics;
@@ -364,11 +379,18 @@ export component ArtifactCard inherits Rectangle {
         // Decisions have their own choices and delivery status. Other
         // cards show their keys here. Reserve the row only on
         // interactive forms whose submission status arrives in place.
-        if !root.decision && (root.footer-hints || root.artifact.status-text != "" || root.interactive): HorizontalLayout {
+        if !root.decision && (root.footer-hints || root.artifact.status-text != "" || root.artifact.shared-words != "" || root.interactive): HorizontalLayout {
             min-height: Grid.u9 * ChatText.scale;
             spacing: Space.room;
             if root.footer-hints: HintRow { artifact: root.artifact; pane-id: root.pane-id; measuring: root.measuring; live: root.reached; }
-            Text {
+            if root.artifact.status-text == "" && root.artifact.shared-words != "": SharedWords {
+                words-id: root.measuring ? "" : "card-shared-words:" + root.artifact.id;
+                text: root.artifact.shared-words;
+                text-size: ChatText.detail;
+                leads: root.artifact.shared != "";
+                opened => { ShareBridge.open(root.artifact.id); }
+            }
+            if root.artifact.status-text != "" || root.artifact.shared-words == "": Text {
                 text: root.artifact.status-text;
                 color: root.artifact.status-tone == "danger" ? Palette.danger : root.artifact.status-tone == "success" ? Palette.success : Palette.muted;
                 font-size: ChatText.detail;

@@ -29,6 +29,8 @@ export component SelectBox inherits Rectangle {
     // The mark of the current choice, such as a provider's logo.
     in property <image> icon;
     in-out property <int> current-index: 0;
+    // The Down key stops here. What lies beyond is chosen from the open menu.
+    in property <int> arrows-end: root.model.length - 1;
     in property <bool> enabled: true;
     // Launch hands keys back to the selector. Other dialogs, including
     // Profile, keep their own keyboard cursor after a pointer-opened menu.
@@ -85,7 +87,7 @@ export component SelectBox inherits Rectangle {
                 return accept;
             }
             if (event.text == Key.DownArrow) {
-                let next = Math.min(root.current-index + 1, root.model.length - 1);
+                let next = Math.max(root.current-index, Math.min(root.current-index + 1, root.arrows-end));
                 if (next != root.current-index) {
                     root.current-index = next;
                     root.selected(root.model[next]);

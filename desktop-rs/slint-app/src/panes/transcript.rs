@@ -551,7 +551,8 @@ impl App {
             }
         }
         let seen_pending = self.artifact_seen_pending.borrow().clone();
-        let state = crate::artifacts_view::CardState { cursor: &cursor, choices: &choices, drafts: &drafts, editing: &editing, seen_pending: &seen_pending };
+        let signs = crate::share_view::Signs::new(self);
+        let state = crate::artifacts_view::CardState { cursor: &cursor, choices: &choices, drafts: &drafts, editing: &editing, seen_pending: &seen_pending, signs: &signs, apart: false };
         let overrides = crate::commands::overrides_of(&self.engine.borrow());
         let reformat = pane.presented_with.is_none();
         pane.presented_with = Some(self.presentation_key(&pane.session));

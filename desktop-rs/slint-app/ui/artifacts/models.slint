@@ -225,6 +225,14 @@ export struct ArtifactItem {
     // there than the one that plays.
     kept: bool,
     newer: bool,
+    // Who else can read it, for the sign beside its title, and what the person
+    // has to know about that. The sign has its room wherever there is somebody
+    // to share with, so that nothing moves when there is one.
+    shared: string,
+    shared-words: string,
+    shared-room: bool,
+    // The person says who reads it.
+    can-share: bool,
     // video: its poster once fetched (has-poster), else a placeholder.
     poster: image,
     has-poster: bool,

@@ -11,6 +11,9 @@ export struct PanelArtifactItem {
     summary: string,
     stamp: string,
     active: bool,
+    // Who else can read it, and what the person has to know about that.
+    shared: string,
+    shared-words: string,
 }
 
 // One rasterized page of a PDF artifact shown inline inside the side panel.
@@ -173,6 +176,11 @@ export global ArtifactPanelBridge {
     in-out property <float> plain-scroll-delta;
     in-out property <int> plain-scroll-request;
 
+    // Who else can read it, what the person has to know about that, and what
+    // they can do about it.
+    in property <string> shared;
+    in property <string> shared-words;
+    in property <string> share-label;
     // What the artifact was before, wherever it is kept.
     in property <bool> has-history;
     in property <bool> history-open;

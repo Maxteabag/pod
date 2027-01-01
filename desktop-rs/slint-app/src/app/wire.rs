@@ -794,6 +794,7 @@ fn wire_feature_views(state: &Rc<App>, window: &AppWindow) {
     profile_view::wire(window);
     people_view::person::wire(window);
     crate::account_view::wire(window);
+    crate::share_view::wire(window);
     publications_view::wire(window);
     intentions_view::wire(window);
     crate::hubs::wire(window);

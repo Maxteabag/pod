@@ -88,6 +88,7 @@ mod recordings;
 mod uploads;
 mod org_view;
 mod people_view;
+mod share_view;
 mod processes_view;
 mod updates_view;
 // ---- launch dialogs

@@ -463,7 +463,7 @@ impl People {
         }
         self.read_all_opened(at);
         self.read_all_named(at);
-        self.read_next_circle(at);
+        self.circles_again(at);
         self.try_pictures_again(at);
     }
 

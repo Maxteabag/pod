@@ -2,9 +2,10 @@
 //! and who changed it at the same time. Its card says both, and the computer
 //! that keeps it knows neither.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{OrgFailure, OrgKey, Sharing};
 use clarp_core::versions::Version;
 use clarp_net::sharing::{OrganizationSharing, SharingSource};
@@ -32,6 +33,8 @@ pub(super) struct Circles {
     asking: bool,
     members: Option<usize>,
     counting: bool,
+    /// Whose name was asked for since the last connection.
+    named: HashSet<UserId>,
 }
 
 #[derive(Default)]
@@ -129,6 +132,28 @@ impl People {
         if !org.closed.contains(&id) {
             org.circles.want(id, want);
         }
+    }
+
+    /// What somebody in the organization is called, as far as it was heard.
+    pub fn member_name(&self, org: &OrgKey, user: &UserId) -> Option<&str> {
+        Some(self.orgs[self.at(org)?].name_of(user)).filter(|name| !name.is_empty())
+    }
+
+    /// The card of an artifact says whose it is. They are looked up once, and
+    /// not while the organization is away.
+    pub fn look_at_member(&mut self, org: &OrgKey, user: &UserId) {
+        let Some(at) = self.at(org) else { return };
+        let org = &mut self.orgs[at];
+        let known = *user == org.me || org.members.contains_key(user) || !org.name_of(user).is_empty();
+        if !known && org.link == Link::Connected && org.circles.named.insert(user.clone()) {
+            self.read_member(at, user);
+        }
+    }
+
+    /// The organization is there again.
+    pub(super) fn circles_again(&mut self, at: usize) {
+        self.orgs[at].circles.named.clear();
+        self.read_next_circle(at);
     }
 
     /// One after the other, and none while the organization is away: the next

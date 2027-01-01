@@ -14,6 +14,7 @@ import { RenameAgentDialog, AssignAgentDialog, QueueDialog } from "agent_dialogs
 import { AgentProfile } from "profile.slint";
 import { PersonProfile } from "people/profile.slint";
 import { AccountDialog } from "people/account.slint";
+import { ShareSheet } from "people/share.slint";
 import { PublicationsPanel } from "publications.slint";
 import { VoiceDialog } from "voice.slint";
 import { OrchestratorDialog } from "orchestrator.slint";
@@ -298,6 +299,10 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
     }
     if root.overlay == "account": AccountDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "share": ShareSheet {
         width: parent.width;
         height: parent.height;
     }

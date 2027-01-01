@@ -7,6 +7,9 @@ use slint::ComponentHandle;
 use super::switcher_ops::surface_takes_keyboard;
 use crate::{App, AppWindow};
 
+/// Where the text of what is on the side panel stands, as it was written.
+pub(super) const PANEL_TEXT: &str = "block-view-code";
+
 /// The text field that has the keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum TextFocus {
@@ -45,6 +48,23 @@ pub(super) fn writing_in_card(app: &App, window: &AppWindow) -> bool {
         && text_focus(window) == TextFocus::Writing
 }
 
+/// The text of an artifact is being written in on the side panel.
+pub(super) fn writing_on_the_panel(window: &AppWindow) -> bool {
+    window.global::<crate::ArtifactPanelBridge>().get_editing() && is_on(window, PANEL_TEXT)
+}
+
+/// Whether the control with this ID has the keyboard.
+pub(super) fn is_on(window: &AppWindow, id: &str) -> bool {
+    use i_slint_core::accessibility::AccessibleStringProperty;
+    let item = WindowInner::from_pub(window.window())
+        .focus_item
+        .borrow()
+        .upgrade();
+    item.and_then(|item| item.accessible_string_property(AccessibleStringProperty::Id))
+        .as_deref()
+        == Some(id)
+}
+
 /// What the keyboard is on among the chats.
 #[derive(Clone, Copy, Debug, Default)]
 struct ChatsKeyboard {
@@ -59,6 +79,31 @@ struct ChatsKeyboard {
 }
 
 impl ChatsKeyboard {
+    fn now(app: &App, window: &AppWindow) -> Self {
+        let chats = window.get_surface() == "chats";
+        Self {
+            search: window.get_search_focused(),
+            find: chats && crate::find_view::focused(window),
+            composer: app.active_report().composer_focused,
+            text: if chats {
+                text_focus(window)
+            } else {
+                TextFocus::None
+            },
+            sidebar: window.get_sidebar_focused(),
+        }
+    }
+
+    /// The same with an artifact on the side panel. What is written there is
+    /// text too, and no letter of it means anything to the chat. `chat`:
+    /// whether the chat's keys work where no text is written.
+    fn beside_a_panel(self, chat: bool) -> &'static str {
+        match self.state() {
+            "pane" if !chat => "modal",
+            state => state,
+        }
+    }
+
     const fn state(self) -> &'static str {
         if self.search {
             "search"
@@ -66,7 +111,8 @@ impl ChatsKeyboard {
             // The find bar's field: its own keys, then the composer's.
             "find"
         } else if self.composer || (matches!(self.text, TextFocus::Writing) && !self.sidebar) {
-            // A card's answer field types like the composer.
+            // A card's answer field types like the composer, and so does the
+            // text of an artifact.
             "composer"
         } else if self.sidebar {
             "sidebar"
@@ -127,14 +173,8 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
             && crate::artifact_panel::is_open(window)
             && !crate::artifact_panel::is_fullscreen(window);
         if docked_panel {
-            if window.get_search_focused() {
-                return "search";
-            }
-            if app.active_report().composer_focused || writing_in_card(app, window) {
+            if writing_in_card(app, window) {
                 return "composer";
-            }
-            if window.get_sidebar_focused() {
-                return "sidebar";
             }
             // When the artifact view is mounted as a first-class workspace pane,
             // it participates in normal pane navigation & movement shortcuts.
@@ -143,11 +183,9 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
             let in_chat = !window.get_artifact_panel_focused()
                 && (app.active_report().transcript_focused
                     || text_focus(window) == TextFocus::Reading);
-            if window.get_surface() == "chats"
-                && (in_chat || app.engine.borrow().panes().find_artifact_pane().is_some())
-            {
-                return "pane";
-            }
+            let chat = window.get_surface() == "chats"
+                && (in_chat || app.engine.borrow().panes().find_artifact_pane().is_some());
+            return ChatsKeyboard::now(app, window).beside_a_panel(chat);
         }
         return "modal";
     }
@@ -164,19 +202,7 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
         "settings" => return "settings",
         _ => {}
     }
-    let chats = window.get_surface() == "chats";
-    ChatsKeyboard {
-        search: window.get_search_focused(),
-        find: chats && crate::find_view::focused(window),
-        composer: app.active_report().composer_focused,
-        text: if chats {
-            text_focus(window)
-        } else {
-            TextFocus::None
-        },
-        sidebar: window.get_sidebar_focused(),
-    }
-    .state()
+    ChatsKeyboard::now(app, window).state()
 }
 
 /// The region that has the keyboard now, or the one that last had it (a
@@ -252,7 +278,7 @@ pub fn regain_keyboard(app: &App, window: &AppWindow) {
     if blocking_overlay {
         // What the keyboard was on goes with what it was for: an organization
         // that was left, a device that was let in.
-        if matches!(overlay.as_str(), crate::account_view::OVERLAY | crate::people_view::person::OVERLAY)
+        if matches!(overlay.as_str(), crate::account_view::OVERLAY | crate::people_view::person::OVERLAY | crate::share_view::OVERLAY)
             && !has_live_visible_focus(window)
         {
             window.invoke_focus_dialog();
@@ -342,6 +368,38 @@ mod tests {
         };
         assert_eq!(explorer.state(), "sidebar");
         assert_eq!(insert(explorer), Some("focus-composer"));
+    }
+
+    /// An artifact on the side panel takes no key from the chat beside it,
+    /// and the chat takes no letter from what is written there.
+    #[test]
+    fn a_text_on_the_side_panel_is_written_in_like_any_other() {
+        let chat = ChatsKeyboard::default();
+        assert_eq!(chat.beside_a_panel(true), "pane");
+        assert_eq!(chat.beside_a_panel(false), "modal", "the chat's keys rest");
+        let writing = ChatsKeyboard {
+            text: TextFocus::Writing,
+            ..chat
+        };
+        let finding = ChatsKeyboard {
+            find: true,
+            ..writing
+        };
+        for chat in [true, false] {
+            assert_eq!(writing.beside_a_panel(chat), "composer");
+            assert_eq!(finding.beside_a_panel(chat), "find");
+        }
+        let facts = Facts {
+            agent: true,
+            artifacts: true,
+            artifact: true,
+            attention: true,
+            ..Facts::default()
+        };
+        for letter in ["I", "J", "K", "O", "B", "S", "U", "N", "E", "H", "F", "V", "W", "C", "?", "1", "Space", "Return", "Tab", "Delete", "Left", "Ctrl+W"] {
+            let action = action_for(writing.beside_a_panel(true), letter, &Overrides::new(), facts);
+            assert_eq!(action, None, "{letter} is written");
+        }
     }
 
     #[test]

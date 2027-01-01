@@ -12,11 +12,11 @@ pub fn run(app: &std::rc::Rc<App>, window: &AppWindow, action: &str) -> bool {
 pub use keyboard::{context, keyboard_region, regain_keyboard};
 pub use switcher_ops::{
     close_overlay, close_switcher, keymap_import, open_overlay, open_picker,
-    open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, switcher_adjusted,
+    open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, surface_takes_keyboard, switcher_adjusted,
     switcher_chosen, switcher_moved, switcher_tab, toggle_explanations,
 };
 
-use keyboard::{has_live_visible_focus, remember_region, writing_in_card};
+use keyboard::{PANEL_TEXT, has_live_visible_focus, is_on, remember_region, writing_in_card, writing_on_the_panel};
 
 use clarp_core::tr;
 use slint::{ComponentHandle, Model};
@@ -208,7 +208,8 @@ pub fn show_hints(app: &App, window: &AppWindow) {
         }
     }
     // From the composer, the way onto the chat's cards.
-    if state == "composer" && crate::artifacts_view::has_cards(app) && !writing_in_card(app, window) {
+    let writes_elsewhere = writing_in_card(app, window) || writing_on_the_panel(window);
+    if state == "composer" && crate::artifacts_view::has_cards(app) && !writes_elsewhere {
         let keys = format!("{} {}", shown("escape", "Esc"), keymap::shown_or("pane", "artifact-previous", &overrides, "K"));
         // i18n: shortcut bar in the composer, the keys that move the keyboard onto the chat's cards (noun: the artifact cards)
         hints.push(Hint { keys: keys.trim().into(), label: tr!("Cards").into() });
@@ -412,14 +413,9 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         && !app.switcher.borrow().open && state != "hints"
         && matches!(app.overlay.borrow().as_str(), "" | "report" | crate::block_view::OVERLAY)
         && has_live_visible_focus(&window)
+        && is_on(&window, PANEL_TEXT)
     {
-        use i_slint_core::accessibility::AccessibleStringProperty;
-        let inner = i_slint_core::window::WindowInner::from_pub(window.window());
-        let id = inner.focus_item.borrow().upgrade()
-            .and_then(|item| item.accessible_string_property(AccessibleStringProperty::Id));
-        if id.as_deref() == Some("block-view-code") {
-            return crate::artifact_panel::key(&app, &window, &chord);
-        }
+        return crate::artifact_panel::key(&app, &window, &chord);
     }
     if state == "find" && crate::find_view::key(&app, &window, &chord) {
         show_hints(&app, &window);

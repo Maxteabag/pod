@@ -344,6 +344,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // Something shared stays the version it was while it is read or played.
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes on in the newest version of what is being read or played (verb phrase)
             b("newer-version", &["U"], tr!("Show new version"), false, Artifact, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
+            b("share-artifact", &["Shift+S"], tr!("Share artifact"), false, Artifact, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the left
             b("move-left", &["Alt+Left", "Ctrl+Alt+Left"], tr!("Left pane"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane on the right
@@ -558,6 +560,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("viewer-previous", &["Left"], tr!("Previous artifact"), false, Always, true),
             b("viewer-next", &["Right"], tr!("Next artifact"), false, Always, true),
             b("newer-version", &["U"], tr!("Show new version"), false, Always, true),
+            // i18n: Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
+            b("share-artifact", &["Shift+S"], tr!("Share artifact"), false, Always, true),
             // i18n: Keys (artifact side panel): opens the list of what the artifact was before (noun)
             b("viewer-history", &["H"], tr!("Version history"), false, Always, true),
             // i18n: Keys (artifact side panel): makes the earlier version that is read the one that counts again (verb)

@@ -109,6 +109,8 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
             b.action("artifact-stop", &tr!("Stop a clip"));
             // i18n: Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `newer-version`
             b.action("newer-version", &tr!("Show new version"));
+            // i18n: Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
+            b.action("share-artifact", &tr!("Share artifact"));
             // i18n: Keys help (?), on a card in the chat: what a key does, beside the key "Esc"
             b.fixed("Esc", &tr!("Leave the cards"));
             // i18n: Keys help (?), on a card in the chat: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")

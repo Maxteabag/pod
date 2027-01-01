@@ -1,0 +1,527 @@
+//! The artifact whose sheet is open, and what the person does there.
+
+use std::cmp::Reverse;
+use std::time::{Duration, Instant};
+
+use clarp_core::chat_key::{ChatKey, UserId};
+use clarp_core::org_client::{OrgKey, OrgMember, SharingChange};
+use clarp_core::own_sharing::{OwnShare, TakenOut};
+use clarp_engine::history::HistoryProblem;
+use clarp_engine::people::{Link, People};
+use clarp_engine::sharing::{Outcome, Place, Readers, SharingProblem};
+use clarp_presenter::history::{self, Kept};
+use clarp_presenter::sharing::{Next, Note, Page, Seen, Sheet, left_out, told, whoever_looks};
+
+use crate::App;
+use crate::people_view::names;
+
+/// Before this nobody is told that they wait.
+const SLOW: Duration = Duration::from_millis(400);
+
+/// The artifact, wherever it is kept.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum What {
+    /// One of the person's computers has it, under this ID.
+    Own(String),
+    /// Only an organization has it.
+    Shared(OrgKey, String),
+}
+
+impl What {
+    /// None for what nobody else could ever read.
+    pub(super) fn of(app: &App, name: &str) -> Option<Self> {
+        let engine = app.engine.borrow();
+        if let Some((org, id)) = names::named(name) {
+            // The computer that shares it knows how it stands.
+            if let Some(own) = engine.own_artifact_at(&org, &id) {
+                return Some(Self::Own(own));
+            }
+            return app.people.borrow().place(&org).map(|_| Self::Shared(org, id));
+        }
+        let id = names::own(name).unwrap_or_else(|| name.to_owned());
+        engine.own_artifact(&id).is_some().then_some(Self::Own(id))
+    }
+}
+
+/// Whether there is still something to decide about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stands {
+    There,
+    /// The person may not read it any more, or it is gone.
+    Closed,
+    /// The person isn't signed in there any more.
+    Left,
+}
+
+/// What is put on the screen.
+pub(super) struct Drawing {
+    pub org: Option<OrgKey>,
+    /// The person, as others call them.
+    pub me: Option<(UserId, String)>,
+    pub typed: String,
+    pub marked: Option<usize>,
+    pub page: Page,
+}
+
+pub(super) struct Open {
+    what: What,
+    pub title: String,
+    readers: Readers,
+    /// What the person chose, once it is known how it is.
+    sheet: Option<Sheet>,
+    /// Where that is.
+    place: Option<Place>,
+    /// Where the person was signed in when it was asked last.
+    mine: Vec<Place>,
+    /// What its own computer said last of where it is shared.
+    share: Option<OwnShare>,
+    pub typed: String,
+    marked: Option<usize>,
+    told: Option<Note>,
+    /// The person was asked whether nobody else is to read it.
+    pub asks: bool,
+    taken_out: Option<TakenOut>,
+    /// How many there are in the organization was asked.
+    counted: bool,
+    /// Since when the person waits.
+    since: Instant,
+    /// Who stood where when it was drawn last.
+    people: Vec<Option<UserId>>,
+    offered: Vec<UserId>,
+}
+
+impl Open {
+    pub(super) fn new(app: &App, what: What, wake: fn()) -> Self {
+        let title = match &what {
+            What::Own(id) => app.engine.borrow().artifact_row(id).map(|row| row["title"].as_str().unwrap_or_default().to_owned()),
+            What::Shared(org, id) => app.people.borrow().known_artifact(org, id).map(|artifact| artifact.title.clone()),
+        };
+        Self {
+            what,
+            title: title.unwrap_or_default(),
+            readers: Readers::new(crate::platform::runtime::handle(), wake),
+            sheet: None,
+            place: None,
+            mine: Vec::new(),
+            share: None,
+            typed: String::new(),
+            marked: None,
+            told: None,
+            asks: false,
+            taken_out: None,
+            counted: false,
+            since: Instant::now(),
+            people: Vec::new(),
+            offered: Vec::new(),
+        }
+    }
+
+    /// Asks who can read it, wherever that is decided.
+    pub(super) fn asks_who(&mut self, app: &App) {
+        let people = app.people.borrow();
+        self.mine = people.places();
+        match &self.what {
+            What::Own(id) => {
+                let Some(artifact) = app.engine.borrow().own_artifact(id) else { return };
+                self.hears_of(artifact.share.clone());
+                self.readers.open_own(artifact, self.mine.clone());
+            }
+            // Before an organization has said what it can do there is nobody
+            // to ask.
+            What::Shared(org, id) => {
+                let Some((place, source)) = people.place(org).zip(people.sharing_source(org, id)) else { return };
+                self.readers.open(place, source);
+            }
+        }
+        self.waits();
+    }
+
+    fn hears_of(&mut self, share: Option<OwnShare>) {
+        self.taken_out = share.as_ref().map(|share| share.taken_out.clone());
+        self.share = share;
+    }
+
+    /// The person waits from now on. They are told so when it takes long.
+    fn waits(&mut self) {
+        self.since = Instant::now();
+        slint::Timer::single_shot(SLOW + Duration::from_millis(20), || crate::with_window(|app, window| super::fill(app, window)));
+    }
+
+    pub(super) fn asks_again(&mut self, app: &App) {
+        self.told = None;
+        if self.readers.sheet().is_none() {
+            return self.asks_who(app);
+        }
+        self.readers.again();
+        self.waits();
+    }
+
+    // ---- what arrives
+
+    pub(super) fn is_busy(&self) -> bool {
+        self.readers.sheet().is_some_and(|known| known.busy)
+    }
+
+    /// Takes in what arrived. True once nothing is being done any more.
+    pub(super) fn is_done(&mut self) -> bool {
+        self.readers.pump();
+        !self.is_busy()
+    }
+
+    /// Takes in what arrived: what became of what the person did.
+    pub(super) fn hears(&mut self) -> Option<Outcome> {
+        self.readers.pump();
+        self.readers.take_outcome()
+    }
+
+    /// How it is becomes the ground under what the person chose.
+    pub(super) fn takes_in(&mut self) {
+        let Some(known) = self.readers.sheet().filter(|known| !known.reading) else { return };
+        match &known.problem {
+            None => {}
+            Some(SharingProblem::Closed) => return self.sheet = None,
+            // What was known before is as good as ever.
+            Some(_) => return,
+        }
+        let (place, now) = (known.place.clone(), known.now.clone());
+        let me = place.as_ref().map(|place| &place.me).or_else(|| now.as_ref().and_then(whoever_looks)).cloned();
+        if place != self.place {
+            // There are other people there.
+            (self.sheet, self.told, self.counted) = (None, None, false);
+            self.place = place;
+        }
+        let Some(me) = me else { return self.sheet = None };
+        match &mut self.sheet {
+            Some(sheet) if sheet.now() == now.as_ref() => {}
+            Some(sheet) => sheet.outrun(now),
+            None => self.sheet = Some(Sheet::new(&me, now)),
+        }
+    }
+
+    /// What the person is told of it, and whether the sheet stays open.
+    pub(super) fn becomes(&mut self, app: &App, outcome: &Outcome) -> (Note, bool) {
+        let organization = self.organization(&app.people.borrow());
+        let Some(sheet) = &mut self.sheet else { return (Note::default(), true) };
+        let note = told(outcome, &organization);
+        if note.trouble {
+            self.told = Some(note.clone());
+            return (note, true);
+        }
+        sheet.settled(self.readers.sheet().and_then(|known| known.now.clone()));
+        let taken = match outcome {
+            Outcome::Shared(shared) => Some(&shared.taken_out).filter(|taken| !taken.is_nothing()),
+            _ => None,
+        };
+        // What others do not see is told before it closes.
+        let Some(taken) = taken else { return (note, false) };
+        self.taken_out = Some(taken.clone());
+        self.told = Some(note.clone());
+        (note, left_out(taken).is_some())
+    }
+
+    /// Something around it changed. It is asked again where somebody else may
+    /// have changed who can read it. `connected`: an organization may be there
+    /// again.
+    pub(super) fn keeps_up(&mut self, app: &App, connected: bool) {
+        if self.is_busy() {
+            return;
+        }
+        let known = self.readers.sheet();
+        let Some(known) = known.filter(|known| !known.reading) else {
+            if known.is_none() {
+                self.asks_who(app);
+            }
+            return;
+        };
+        let now = known.now.as_ref().map_or(("", 0), |now| (now.artifact_id.as_str(), now.revision));
+        let away = connected && known.problem == Some(SharingProblem::Unreachable);
+        let (anew, newer) = match &self.what {
+            What::Own(id) => {
+                // Without a connection to its computer nothing is known anew.
+                let Some(share) = app.engine.borrow().own_artifact(id).map(|artifact| artifact.share) else { return };
+                let (there, revision) = share.as_ref().map_or(("", 0), |share| (share.artifact_id.as_str(), share.sharing_revision));
+                let before = self.share.as_ref().map(|share| (&share.org_id, &share.artifact_id));
+                let moved = share.as_ref().map(|share| (&share.org_id, &share.artifact_id)) != before && (there != now.0 || there.is_empty());
+                let anew = moved || app.people.borrow().places() != self.mine;
+                let newer = revision > now.1;
+                self.hears_of(share);
+                (anew, newer)
+            }
+            What::Shared(org, id) => {
+                let revision = app.people.borrow().known_artifact(org, id).map_or(0, |artifact| artifact.sharing_revision);
+                (false, revision > now.1)
+            }
+        };
+        if anew {
+            self.asks_who(app);
+        } else if newer || away {
+            self.readers.again();
+        }
+    }
+
+    pub(super) fn stands(&self, app: &App) -> Stands {
+        if self.readers.sheet().is_some_and(|known| known.problem == Some(SharingProblem::Closed)) {
+            return Stands::Closed;
+        }
+        let What::Shared(org, id) = &self.what else { return Stands::There };
+        let people = app.people.borrow();
+        match people.place(org) {
+            None => Stands::Left,
+            Some(_) if people.artifact_closed(org, id) => Stands::Closed,
+            Some(_) => Stands::There,
+        }
+    }
+
+    pub(super) fn why_closed(&self) -> String {
+        let kept = match self.what {
+            What::Own(_) => Kept::Own,
+            What::Shared(..) => Kept::Shared,
+        };
+        history::why(&HistoryProblem::Closed, kept)
+    }
+
+    // ---- what the person does
+
+    /// Nothing is chosen while something is being done.
+    fn free(&mut self) -> Option<&mut Sheet> {
+        if self.is_busy() {
+            return None;
+        }
+        self.told = None;
+        self.sheet.as_mut()
+    }
+
+    pub(super) fn goes_to(&mut self, at: Option<usize>) {
+        let org = at.and_then(|at| self.readers.sheet()?.places.get(at)).map(|place| place.org.clone());
+        if let Some(org) = org {
+            self.readers.choose(&org);
+        }
+    }
+
+    pub(super) fn types(&mut self, text: &str) {
+        self.typed = text.to_owned();
+        self.marked = (!text.trim().is_empty()).then_some(0);
+        self.told = None;
+    }
+
+    fn marked(&self) -> Option<usize> {
+        let last = self.offered.len().checked_sub(1)?;
+        self.marked.map(|at| at.min(last))
+    }
+
+    /// Goes through those who could be added.
+    pub(super) fn moves(&mut self, by: i32) {
+        let Some(last) = self.offered.len().checked_sub(1) else { return };
+        self.marked = match self.marked() {
+            None if by > 0 => Some(0),
+            // Return adds nobody until somebody was looked for.
+            Some(0) if by < 0 && self.typed.trim().is_empty() => None,
+            at => at.map(|at| at.saturating_add_signed(by as isize).min(last)),
+        };
+    }
+
+    /// Somebody else is looked for next.
+    pub(super) fn adds(&mut self, app: &App, at: Option<usize>) {
+        let Some(user) = at.and_then(|at| self.offered.get(at)).cloned() else { return };
+        let Some(org) = self.org().cloned() else { return };
+        let (found, _) = around(&app.people.borrow(), &org);
+        let Some(member) = found.into_iter().find(|member| member.user == user) else { return };
+        if let Some(sheet) = self.free() {
+            sheet.add(&member);
+            self.types("");
+        }
+    }
+
+    pub(super) fn chooses_for(&mut self, person: Option<usize>, choice: Option<usize>) {
+        let Some(user) = person.and_then(|at| self.people.get(at)).cloned().flatten() else { return };
+        if let (Some(sheet), Some(choice)) = (self.free(), choice) {
+            sheet.choose_for(&user, choice);
+        }
+    }
+
+    pub(super) fn opens_to(&mut self, app: &App, at: Option<usize>) {
+        let groups = self.groups(&app.people.borrow());
+        if let (Some(sheet), Some(at)) = (self.free(), at) {
+            sheet.choose_audience(&groups, at);
+        }
+    }
+
+    pub(super) fn lets_them(&mut self, at: Option<usize>) {
+        if let (Some(sheet), Some(at)) = (self.free(), at) {
+            sheet.choose_audience_role(at);
+        }
+    }
+
+    /// True when something was taken back. Otherwise there is only the sheet
+    /// itself left.
+    pub(super) fn steps_back(&mut self) -> bool {
+        if std::mem::take(&mut self.asks) {
+            return true;
+        }
+        let typed = !self.typed.is_empty();
+        if typed {
+            self.types("");
+        }
+        typed
+    }
+
+    /// Nothing else is begun while something is being done.
+    pub(super) fn done(&self) -> Option<Next> {
+        self.sheet.as_ref().filter(|_| !self.is_busy())?.done()
+    }
+
+    pub(super) fn stop(&self) -> Option<Next> {
+        self.sheet.as_ref().filter(|_| !self.is_busy())?.stop(self.readers.sheet()?.waits)
+    }
+
+    /// To the question whether nobody else is to read it any more.
+    pub(super) fn answers(&mut self, yes: bool) -> Option<Next> {
+        let asked = self.asks;
+        self.asks &= yes;
+        (asked && yes).then_some(Next::Stop)
+    }
+
+    pub(super) fn writes(&mut self, change: SharingChange) {
+        self.told = None;
+        self.readers.write(change);
+    }
+
+    pub(super) fn stops(&mut self) {
+        (self.asks, self.told) = (false, None);
+        self.readers.stop();
+    }
+
+    // ---- what is shown
+
+    /// Where it is shared, or will be.
+    pub(super) fn org(&self) -> Option<&OrgKey> {
+        match &self.what {
+            What::Shared(org, _) => Some(org),
+            What::Own(_) => self.readers.sheet()?.place.as_ref().map(|place| &place.org),
+        }
+    }
+
+    fn organization(&self, people: &People) -> String {
+        self.org().and_then(|org| people.organization(org)).map(|org| org.name.clone()).unwrap_or_default()
+    }
+
+    fn groups(&self, people: &People) -> Vec<String> {
+        let profile = self.org().and_then(|org| people.organization(org)?.profile.as_ref());
+        profile.map(|profile| profile.member.groups.clone()).unwrap_or_default()
+    }
+
+    /// The organization that is to be asked how many it has, if it is, and
+    /// for the name of whoever the artifact belongs to.
+    pub(super) fn wonders(&mut self) -> Option<(OrgKey, bool, Option<UserId>)> {
+        let org = self.org()?.clone();
+        let sheet = self.sheet.as_ref()?;
+        let counts = !self.counted && sheet.widening("", None).is_some();
+        self.counted |= counts;
+        let owner = sheet.now().and_then(|now| now.owner.clone()).filter(|owner| owner != sheet.me());
+        Some((org, counts, owner))
+    }
+
+    fn trouble(&self, people: &People) -> Option<SharingProblem> {
+        if let Some(known) = self.readers.sheet() {
+            return known.problem.clone();
+        }
+        let org = people.organization(self.org()?)?;
+        match org.link {
+            Link::Connecting => None,
+            Link::Connected | Link::Outdated if !org.abilities.artifact_refs => Some(SharingProblem::Outdated),
+            _ => Some(SharingProblem::Unreachable),
+        }
+    }
+
+    pub(super) fn draws(&mut self, app: &App) -> Drawing {
+        let people = app.people.borrow();
+        let known = self.readers.sheet();
+        let org = self.org().cloned();
+        let organization = self.organization(&people);
+        let (found, talks) = org.as_ref().map(|org| around(&people, org)).unwrap_or_default();
+        let places = known.map(|known| &known.places[..]).unwrap_or_default();
+        let named: Vec<(String, &OrgKey)> = places.iter().filter_map(|place| Some((people.organization(&place.org)?.name.clone(), &place.org))).collect();
+        let owner = self.sheet.as_ref().and_then(|sheet| sheet.now()?.owner.as_ref());
+        let trouble = self.trouble(&people);
+        let looked = people.found();
+        let page = Seen {
+            title: &self.title,
+            organization: &organization,
+            places: &labels(&named),
+            place: org.as_ref().and_then(|org| places.iter().position(|place| place.org == *org)).unwrap_or_default(),
+            one_of_several: people.places().len() > 1,
+            owner: owner.zip(org.as_ref()).and_then(|(owner, org)| people.member_name(org, owner)).unwrap_or_default(),
+            groups: &self.groups(&people),
+            members: org.as_ref().and_then(|org| people.members_counted(org)),
+            reading: known.map_or(trouble.is_none(), |known| known.reading),
+            waited: self.since.elapsed() >= SLOW,
+            problem: trouble.as_ref(),
+            busy: self.is_busy(),
+            sheet: self.sheet.as_ref(),
+            looks_only: match &self.what {
+                What::Own(_) => self.share.as_ref().is_some_and(|share| share.role != clarp_core::org_client::ArtifactRole::Owner),
+                What::Shared(org, id) => people.known_artifact(org, id).is_some_and(|artifact| !artifact.can_manage),
+            },
+            typed: &self.typed,
+            found: &found,
+            talks: &talks,
+            looking: looked.loading,
+            more: looked.more && !looked.loading,
+            look_problem: looked.problem.as_deref().unwrap_or_default(),
+            waits: known.is_some_and(|known| known.waits),
+            told: self.told.as_ref(),
+            asks: self.asks,
+            taken_out: self.taken_out.as_ref(),
+        }
+        .page();
+        let me = self.sheet.as_ref().map(|sheet| {
+            let profile = org.as_ref().and_then(|org| people.organization(org)?.profile.as_ref());
+            (sheet.me().clone(), profile.map(|profile| profile.member.name.clone()).unwrap_or_default())
+        });
+        self.people = page.people.iter().map(|person| person.user.clone()).collect();
+        self.offered = page.offered.iter().map(|offer| offer.user.clone()).collect();
+        Drawing { org, me, typed: self.typed.clone(), marked: self.marked(), page }
+    }
+}
+
+/// Everybody known in `org` who could be added, and those the person talks to,
+/// the latest first. They are known before anybody was looked up.
+fn around(people: &People, org: &OrgKey) -> (Vec<OrgMember>, Vec<UserId>) {
+    let user = |chat: &ChatKey| match chat {
+        ChatKey::Teammate { org: of, user } if of == org => Some(user.clone()),
+        _ => None,
+    };
+    let mut chats: Vec<_> = people.chats().into_iter().filter(|row| row.active && user(&row.chat).is_some()).collect();
+    chats.sort_by_key(|row| Reverse(row.at_ms));
+    let met = chats.iter().filter_map(|row| people.person(&row.chat)?.member).filter(|member| member.active && member.person);
+    let mut all: Vec<OrgMember> = met.cloned().collect();
+    for other in people.found().people.iter().filter(|other| user(&other.chat).is_some()) {
+        if !all.iter().any(|known| known.user == other.member.user) {
+            all.push(other.member.clone());
+        }
+    }
+    (all, chats.iter().filter_map(|row| user(&row.chat)).collect())
+}
+
+/// What the organizations are called, with the address of those that share a
+/// name.
+fn labels(places: &[(String, &OrgKey)]) -> Vec<String> {
+    places.iter().map(|(name, org)| {
+        let twice = places.iter().filter(|(other, _)| other == name).count() > 1;
+        let address = org.origin.split("://").last().unwrap_or_default();
+        if twice { format!("{name}, {address}") } else { name.clone() }
+    }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn organizations_of_the_same_name_are_told_apart() {
+        let key = |name: &str| OrgKey::new("org-1", &format!("https://{name}.example.test"));
+        let (alpha, beta, other) = (key("alpha"), key("beta"), key("other"));
+        let places = [("Birds".to_owned(), &alpha), ("Birds".to_owned(), &beta), ("Boats".to_owned(), &other)];
+        assert_eq!(labels(&places), ["Birds, alpha.example.test", "Birds, beta.example.test", "Boats"]);
+    }
+}

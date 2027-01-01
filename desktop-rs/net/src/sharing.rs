@@ -41,11 +41,23 @@ pub enum SharingProblem {
 /// What became of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
-    /// Who can read it now. None where nobody said so: it is still on its way
-    /// to the organization, or that could not be asked.
+    /// Who can read it now. None where nobody could say so.
     pub sharing: Option<Sharing>,
+    /// It is still on its way to the organization, and nobody can read it yet.
+    pub waits: bool,
     /// What others are not shown of it.
     pub taken_out: TakenOut,
+}
+
+/// How it ended that others can read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// Nobody else can read it any more.
+    Now,
+    /// It is still shared, and ends when its organization is reached.
+    Later,
+    /// Nobody could read it yet, and nobody will.
+    Unsent,
 }
 
 /// Where it is decided who can read one artifact.
@@ -56,9 +68,8 @@ pub trait SharingSource: Send + Sync {
     /// Lets exactly these people read it.
     fn write<'a>(&'a self, change: &'a SharingChange) -> Soon<'a, Shared>;
 
-    /// Lets nobody else read it, whoever else changed that meanwhile. False:
-    /// it is still shared, and stops when the organization is reached.
-    fn stop(&self) -> Soon<'_, bool>;
+    /// Lets nobody else read it, whoever else changed that meanwhile.
+    fn stop(&self) -> Soon<'_, Ended>;
 }
 
 /// Why it was not done. Nobody who may not manage it is told that it is over:
@@ -97,10 +108,10 @@ impl SharingSource for OrganizationSharing {
     }
 
     fn write<'a>(&'a self, change: &'a SharingChange) -> Soon<'a, Shared> {
-        Box::pin(async move { Ok(Shared { sharing: Some(self.put(change).await?), taken_out: TakenOut::default() }) })
+        Box::pin(async move { Ok(Shared { sharing: Some(self.put(change).await?), ..Shared::default() }) })
     }
 
-    fn stop(&self) -> Soon<'_, bool> {
+    fn stop(&self) -> Soon<'_, Ended> {
         Box::pin(async move {
             let mut now = Box::new(self.client.artifact_sharing(&self.id).await.map_err(problem)?);
             for _ in 0..TRIES {
@@ -112,7 +123,7 @@ impl SharingSource for OrganizationSharing {
                 };
                 match self.put(&nobody).await {
                     Err(SharingProblem::Outrun(since)) => now = since,
-                    ended => return ended.map(|_| true),
+                    ended => return ended.map(|_| Ended::Now),
                 }
             }
             Err(SharingProblem::Outrun(now))
@@ -178,23 +189,28 @@ impl SharingSource for OwnSharing {
             if let Some(there) = self.there.get() {
                 let answer = self.ask(ShareRequest::change(&self.org, there, change)).await.map_err(own_problem)?;
                 let sharing = answer.get("sharing").and_then(Value::as_object).and_then(parse_sharing);
-                return Ok(Shared { sharing, taken_out: TakenOut::default() });
+                return Ok(Shared { sharing, ..Shared::default() });
             }
             let answer = self.ask(ShareRequest::begin(&self.id, &self.org, change)).await.map_err(own_problem)?;
             let taken_out = TakenOut::read(answer.get("taken_out").unwrap_or(&Value::Null));
             // Without a name there, the organization does not have it yet.
             let named = OwnShare::of(&Value::Object(answer)).map(|share| share.artifact_id).filter(|there| !there.is_empty());
-            let Some(there) = named else { return Ok(Shared { sharing: None, taken_out }) };
+            let Some(there) = named else { return Ok(Shared { taken_out, waits: true, ..Shared::default() }) };
             let sharing = self.now(self.there.get_or_init(|| there)).await.ok();
-            Ok(Shared { sharing, taken_out })
+            Ok(Shared { sharing, taken_out, waits: false })
         })
     }
 
-    fn stop(&self) -> Soon<'_, bool> {
+    fn stop(&self) -> Soon<'_, Ended> {
         Box::pin(async move {
+            // What the organization never had nobody has read.
+            let gone = if self.there.get().is_some() { Ended::Now } else { Ended::Unsent };
             match self.ask(ShareRequest::stop(&self.id, &self.org)).await {
-                Ok(answer) => Ok(OwnShare::of(&Value::Object(answer)).is_none()),
-                Err(failure) if failure.is("not_shared") => Ok(true),
+                Ok(answer) => Ok(match OwnShare::of(&Value::Object(answer)) {
+                    Some(share) if !share.artifact_id.is_empty() => Ended::Later,
+                    _ => gone,
+                }),
+                Err(failure) if failure.is("not_shared") => Ok(gone),
                 Err(failure) => Err(own_problem(failure)),
             }
         })

@@ -54,6 +54,7 @@ impl App {
             crate::uploads::reconcile(self, &window);
             crate::artifacts_view::settle_files(self);
             crate::org_view::cards::refresh(self, &window);
+            crate::share_view::updates_changed(self, &window);
         }
         if route_changed {
             crate::artifacts_view::settle_hydration(self);

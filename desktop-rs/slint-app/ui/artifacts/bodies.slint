@@ -40,7 +40,7 @@ export component HintRow inherits Rectangle {
             emphasised: root.live;
             clicked => {
                 if (!root.measuring) {
-                    if (root.artifact.player-key != "" && hint.action != "discard") {
+                    if (root.artifact.player-key != "" && hint.action != "discard" && hint.action != "share") {
                         ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, hint.action);
                     } else {
                         ArtifactBridge.hint(root.artifact.id, hint.action);

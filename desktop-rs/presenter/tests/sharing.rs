@@ -4,7 +4,9 @@
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactReader, ArtifactRole, Audience, OrgMember, Sharing};
 use clarp_core::own_sharing::{OwnShare, ShareState, TakenOut};
-use clarp_presenter::sharing::{self, Mark, Reach, Sheet};
+use clarp_core::versions::Author;
+use clarp_engine::sharing::{Outcome, Shared, SharingProblem};
+use clarp_presenter::sharing::{self, Mark, Next, Note, Page, Reach, Say, Seen, Sheet};
 
 use ArtifactRole::{Edit, Owner, View};
 
@@ -36,7 +38,7 @@ fn member(name: &str, role: &str) -> OrgMember {
 }
 
 fn label(sharing: &Sharing) -> Option<String> {
-    sharing::mark("org-alpha", &user("alice"), sharing, "bob").map(|mark| mark.label)
+    sharing::mark("org-alpha", sharing, "bob").map(|mark| mark.label)
 }
 
 // ---- the sign
@@ -50,11 +52,11 @@ fn the_sign_says_who_can_read_it() {
     assert_eq!(label(&open_to(Audience::Everyone)).as_deref(), Some("Shared with everyone in org-alpha"));
     assert_eq!(label(&Sharing { audience: Audience::Everyone, ..shared(&[("bob", Edit)]) }).as_deref(), Some("Shared with everyone in org-alpha"));
     let group = Audience::Group("engineering".into());
-    assert_eq!(label(&open_to(group.clone())).as_deref(), Some("Shared with engineering in org-alpha"));
+    assert_eq!(label(&open_to(group.clone())).as_deref(), Some("Shared with Engineering in org-alpha"));
     let more = Sharing { audience: group.clone(), ..shared(&[("bob", View)]) };
-    assert_eq!(label(&more).as_deref(), Some("Shared with engineering and 1 more person in org-alpha"));
+    assert_eq!(label(&more).as_deref(), Some("Shared with Engineering and 1 more person in org-alpha"));
     let more = Sharing { audience: group, ..shared(&[("bob", View), ("dave", View)]) };
-    assert_eq!(label(&more).as_deref(), Some("Shared with engineering and 2 more people in org-alpha"));
+    assert_eq!(label(&more).as_deref(), Some("Shared with Engineering and 2 more people in org-alpha"));
 }
 
 /// Nobody is told who else can read what is somebody else's, so it says whose
@@ -64,36 +66,75 @@ fn what_is_somebody_elses_says_whose_it_is() {
     clarp_core::i18n::set_current("en");
     let bobs = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(View), ..shared(&[]) };
     assert_eq!(label(&bobs).as_deref(), Some("Shared by bob in org-alpha"));
-    let unknown = sharing::mark("org-alpha", &user("alice"), &bobs, "").expect("it is shared");
+    let unknown = sharing::mark("org-alpha", &bobs, "").expect("it is shared");
     assert_eq!(unknown.label, "Shared in org-alpha");
     assert_eq!(label(&open_to(Audience::Room)), None);
-    assert!(sharing::mark("org-alpha", &user("alice"), &bobs, "bob").is_some_and(|mark| mark.words.is_empty()), "a sign alone");
+    // This app is not signed in where it is shared.
+    let elsewhere = |sharing: &Sharing| sharing::mark("", sharing, "").map(|mark| mark.label);
+    assert_eq!(elsewhere(&shared(&[("bob", View)])).as_deref(), Some("Shared in an organization"));
+    assert_eq!(elsewhere(&shared(&[])), None);
+    assert!(sharing::mark("org-alpha", &bobs, "bob").is_some_and(|mark| mark.words.is_empty()), "a sign alone");
+}
+
+/// An organization that cannot name people yet says for whom something is,
+/// and not what the person may do. What is private there is theirs alone.
+#[test]
+fn an_older_organization_says_for_whom_it_is() {
+    clarp_core::i18n::set_current("en");
+    let older = |audience: Audience| sharing::mark("org-alpha", &Sharing { can_manage: false, my_role: None, ..open_to(audience) }, "");
+    assert_eq!(older(Audience::Named), None);
+    assert_eq!(older(Audience::Everyone).map(|mark| mark.label).as_deref(), Some("Shared with everyone in org-alpha"));
+    assert_eq!(older(Audience::Group("design".into())).map(|mark| mark.label).as_deref(), Some("Shared with Design in org-alpha"));
 }
 
 fn own(state: ShareState) -> OwnShare {
     OwnShare { org_id: "org_alpha".into(), artifact_id: "art_1".into(), role: Owner, sharing_revision: 1, state, taken_out: TakenOut::default() }
 }
 
-fn own_mark(share: &OwnShare, other: &str) -> Option<Mark> {
-    sharing::own_mark("org-alpha", &user("alice"), share, Some(&shared(&[("bob", View)])), other)
+fn own_mark(share: &OwnShare, other: Option<&Author>) -> Option<Mark> {
+    sharing::own_mark("org-alpha", share, Some(&shared(&[("bob", View)])), "", other)
 }
 
 #[test]
 fn ones_own_artifact_says_what_the_person_has_to_know() {
     clarp_core::i18n::set_current("en");
     let quiet = Mark { label: "Shared with bob in org-alpha".into(), words: String::new() };
-    assert_eq!(own_mark(&own(ShareState::Live), ""), Some(quiet.clone()));
+    assert_eq!(own_mark(&own(ShareState::Live), None), Some(quiet.clone()));
     // A change on its way is nothing to know about, one that cannot get through is.
-    assert_eq!(own_mark(&own(ShareState::Sending { failed: false }), ""), Some(quiet));
-    let words = |state: ShareState, other: &str| own_mark(&own(state), other).map(|mark| mark.words);
-    assert_eq!(words(ShareState::Sending { failed: true }, "").as_deref(), Some("Not sent yet"));
-    assert_eq!(words(ShareState::Conflict { revision: 4 }, "bob").as_deref(), Some("Changed by bob too"));
-    assert_eq!(words(ShareState::Conflict { revision: 4 }, "").as_deref(), Some("Changed by somebody else too"));
-    assert_eq!(words(ShareState::Stopping, "").as_deref(), Some("Still shared, will stop when connected"));
-    assert_eq!(words(ShareState::Revoked, "").as_deref(), Some("No longer shared with you"));
+    assert_eq!(own_mark(&own(ShareState::Sending { failed: false }), None), Some(quiet));
+    let words = |state: ShareState| own_mark(&own(state), None).expect("there is something to know").words;
+    assert_eq!(words(ShareState::Sending { failed: true }), "Not sent yet");
+    assert_eq!(words(ShareState::Stopping), "Still shared, will stop when connected");
+    // Nobody reads it there, so there is no sign, only what became of it.
+    let over = own_mark(&own(ShareState::Revoked), None);
+    assert_eq!(over, Some(Mark { label: String::new(), words: "No longer shared with you".into() }));
     // As long as nobody said with whom, it is not made up.
-    let unknown = sharing::own_mark("org-alpha", &user("alice"), &own(ShareState::Live), None, "");
+    let unknown = sharing::own_mark("org-alpha", &own(ShareState::Live), None, "", None);
     assert_eq!(unknown.map(|mark| mark.label).as_deref(), Some("Shared in org-alpha"));
+}
+
+/// Only who was really faster is named.
+#[test]
+fn whoever_changed_it_too_is_named() {
+    clarp_core::i18n::set_current("en");
+    let words = |other: Option<Author>| own_mark(&own(ShareState::Conflict { revision: 4 }), other.as_ref()).expect("there is something to know").words;
+    assert_eq!(words(Some(Author::Member("bob".into()))), "Changed by bob too");
+    assert_eq!(words(Some(Author::Agent { name: "agent-bob".into(), owner: Some("bob".into()) })), "Changed by agent-bob too");
+    assert_eq!(words(Some(Author::Me)), "Changed elsewhere too", "from another of the person's devices");
+    for unknown in [None, Some(Author::Unknown), Some(Author::Member(String::new()))] {
+        assert_eq!(words(unknown), "Changed by somebody else too");
+    }
+}
+
+/// One's own computer keeps a copy of what somebody else shares. Whose it is
+/// and who changed it at the same time can be two people.
+#[test]
+fn a_copy_of_somebody_elses_says_whose_it_is_and_who_was_faster() {
+    clarp_core::i18n::set_current("en");
+    let bobs = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(Edit), ..shared(&[("alice", Edit)]) };
+    let copy = OwnShare { role: Edit, ..own(ShareState::Conflict { revision: 4 }) };
+    let mark = sharing::own_mark("org-alpha", &copy, Some(&bobs), "bob", Some(&Author::Member("carol".into()))).expect("it is shared");
+    assert_eq!((mark.label.as_str(), mark.words.as_str()), ("Shared by bob in org-alpha", "Changed by carol too"));
 }
 
 /// Nothing says that it is shared before the organization has it.
@@ -101,10 +142,28 @@ fn ones_own_artifact_says_what_the_person_has_to_know() {
 fn what_is_not_there_yet_is_not_called_shared() {
     clarp_core::i18n::set_current("en");
     let begun = |failed: bool| OwnShare { artifact_id: String::new(), ..own(ShareState::Sending { failed }) };
-    let mark = |share: &OwnShare| sharing::own_mark("org-alpha", &user("alice"), share, None, "");
+    let mark = |share: &OwnShare| sharing::own_mark("org-alpha", share, None, "", None);
     assert_eq!(mark(&begun(false)), None);
     let waits = mark(&begun(true)).expect("it waits");
     assert_eq!((waits.words.as_str(), waits.label.as_str()), ("Not sent yet", "Not sent yet"));
+}
+
+/// What is offered leads somewhere, and says where.
+#[test]
+fn whoever_decides_shares_it_and_everybody_else_can_look() {
+    clarp_core::i18n::set_current("en");
+    let bobs = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(View), ..shared(&[]) };
+    assert_eq!(Say::of(Some(&shared(&[("bob", View)]))), Say::Decide);
+    assert_eq!(Say::of(Some(&shared(&[]))), Say::Decide, "nobody else reads it yet");
+    assert_eq!(Say::of(Some(&bobs)), Say::Look);
+    assert_eq!(Say::of(Some(&open_to(Audience::Room))), Say::Nothing, "its chat says who reads it");
+    assert_eq!(Say::of(None), Say::Nothing);
+
+    let share = own(ShareState::Live);
+    assert_eq!((Say::of_own(None, true), Say::of_own(None, false)), (Say::Decide, Say::Nothing), "only where there is somebody to share it with");
+    assert_eq!(Say::of_own(Some(&share), false), Say::Decide, "its computer can still be told");
+    assert_eq!(Say::of_own(Some(&OwnShare { role: Edit, ..share }), true), Say::Look);
+    assert_eq!([Say::Nothing, Say::Look, Say::Decide].map(Say::label), ["", "Who can read this", "Share…"]);
 }
 
 // ---- the sheet
@@ -171,9 +230,9 @@ fn it_can_be_opened_to_everybody() {
     assert_eq!((change.audience, change.audience_role, change.readers), (Audience::Everyone, Edit, vec![(user("bob"), Edit)]));
     sheet.open_to(Audience::Named);
     assert_eq!(sheet.change(), None, "what everybody could do says nothing where nobody is let in");
-    assert!(!sheet.ends_it(), "bob still reads it");
+    assert_eq!(sheet.done(), Some(Next::Close), "bob still reads it");
     sheet.open_to(Audience::Group("engineering".into()));
-    assert_eq!(sheet.widening("org-alpha", Some(24)).as_deref(), Some("Everyone in engineering can open this and its earlier versions."));
+    assert_eq!(sheet.widening("org-alpha", Some(24)).as_deref(), Some("Everyone in Engineering can open this and its earlier versions."));
     // What everybody could do while nobody was let in is not what the person chose.
     let mut closed = self::sheet(Some(Sharing { audience_role: Edit, ..shared(&[]) }));
     closed.open_to(Audience::Everyone);
@@ -190,10 +249,10 @@ fn it_says_to_whom_it_can_be_opened() {
         let groups: Vec<String> = groups.iter().map(|group| (*group).to_owned()).collect();
         sheet.audiences("org-alpha", &groups).into_iter().map(|(_, label)| label).collect::<Vec<_>>()
     };
-    assert_eq!(labels(&sheet(None), &["design", "engineering"]), ["Only people added", "Everyone in org-alpha", "design", "engineering"]);
+    assert_eq!(labels(&sheet(None), &["design", "engineering"]), ["Only people added", "Everyone in org-alpha", "Design", "Engineering"]);
     // It is open to a group that the person is not in.
     let open = sheet(Some(open_to(Audience::Group("sales".into()))));
-    assert_eq!(labels(&open, &["design"]), ["Only people added", "Everyone in org-alpha", "design", "sales"]);
+    assert_eq!(labels(&open, &["design"]), ["Only people added", "Everyone in org-alpha", "Design", "Sales"]);
 }
 
 /// Somebody else changed it first: that is shown, and what the person chose
@@ -206,12 +265,23 @@ fn what_the_person_chose_outlives_what_somebody_else_did() {
     sheet.remove(&user("dave"));
     // Elsewhere bob was taken out, and erin came in.
     let now = Sharing { revision: 2, audience: Audience::Everyone, ..shared(&[("dave", Edit), ("erin", View)]) };
-    sheet.outrun(now);
+    sheet.outrun(Some(now));
     assert_eq!(people(&sheet), named(&[("carol", View), ("bob", Edit), ("erin", View)]));
     assert_eq!(sheet.audience().0, Audience::Everyone);
     let change = sheet.change().expect("the choices stay");
     assert_eq!(change.expected, 2);
     assert_eq!(change.readers, [(user("carol"), View), (user("bob"), Edit), (user("erin"), View)]);
+}
+
+/// It was ended from somewhere else: what the person chose can still be done.
+#[test]
+fn what_the_person_chose_outlives_that_somebody_ended_it() {
+    let mut sheet = sheet(Some(shared(&[("bob", View)])));
+    sheet.add(&member("carol", "member"));
+    sheet.outrun(None);
+    assert_eq!((people(&sheet), sheet.is_shared()), (named(&[("carol", View)]), false));
+    let change = sheet.change().expect("the choice stays");
+    assert_eq!((change.expected, change.readers), (0, vec![(user("carol"), View)]));
 }
 
 /// After it was done the same people stand where they stood.
@@ -232,13 +302,29 @@ fn nobody_jumps_when_it_is_done() {
 fn the_last_one_out_ends_it() {
     let mut sheet = sheet(Some(shared(&[("bob", View)])));
     sheet.remove(&user("bob"));
-    assert!(sheet.ends_it());
+    assert_eq!(sheet.done(), Some(Next::Ask));
     sheet.add(&member("carol", "member"));
-    assert!(!sheet.ends_it());
+    assert_eq!(sheet.done(), sheet.change().map(Next::Write));
     let mut fresh = self::sheet(None);
     fresh.add(&member("bob", "member"));
     fresh.remove(&user("bob"));
-    assert!(!fresh.ends_it() && fresh.change().is_none(), "nobody could read it before");
+    assert_eq!(fresh.done(), None, "nobody could read it before");
+}
+
+/// Each button leads to what there is to do, and to nothing where there is
+/// nothing.
+#[test]
+fn a_button_leads_to_what_there_is_to_do() {
+    let mut sheet = sheet(None);
+    assert_eq!((sheet.done(), sheet.stop(false)), (None, None), "nobody was chosen");
+    assert_eq!(sheet.stop(true), Some(Next::Stop), "it is on its way, and nobody could read it yet");
+    sheet.add(&member("bob", "member"));
+    assert!(matches!(sheet.done(), Some(Next::Write(change)) if change.readers == [(user("bob"), View)]));
+    sheet.settled(Some(shared(&[("bob", View)])));
+    assert_eq!((sheet.done(), sheet.stop(false)), (Some(Next::Close), Some(Next::Ask)));
+    let theirs = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(View), ..shared(&[("alice", View)]) };
+    let theirs = self::sheet(Some(theirs));
+    assert_eq!((theirs.done(), theirs.stop(false)), (None, None));
 }
 
 /// Whose owner has left: an administrator takes access away, and gives none.
@@ -331,4 +417,304 @@ fn what_was_left_out_is_told_by_what_it_was() {
         Some("3 private details were left out of the shared version: email addresses and keys. Your own copy is unchanged.")
     );
     assert_eq!(told(1, &[]).as_deref(), Some("1 private detail was left out of the shared version. Your own copy is unchanged."));
+}
+
+// ---- the sheet as it is drawn
+
+/// What is known of alice's artifact, in the one organization she is in.
+fn seen<'a>(sheet: Option<&'a Sheet>) -> Seen<'a> {
+    Seen { title: "Field guide", organization: "org-alpha", sheet, ..Seen::default() }
+}
+
+fn drawn(page: &Page) -> Vec<(&str, &str)> {
+    page.people.iter().map(|person| (person.name.as_str(), person.said.as_str())).collect()
+}
+
+fn offered(page: &Page) -> Vec<(&str, &str)> {
+    page.offered.iter().map(|person| (person.name.as_str(), person.note.as_str())).collect()
+}
+
+#[test]
+fn a_sheet_begins_with_its_owner_alone() {
+    clarp_core::i18n::set_current("en");
+    let found = [member("bob", "member"), member("carol", "org_owner"), member("dave", "member")];
+    let talks = [user("carol")];
+    let mut sheet = sheet(None);
+    let look = |sheet: &Sheet| Seen { found: &found, talks: &talks, ..seen(Some(sheet)) }.page();
+    let page = look(&sheet);
+    assert_eq!(page.title, "Share “Field guide”");
+    assert_eq!(page.organization, "", "there is only one it could be");
+    assert_eq!(drawn(&page), [("You", "Owner")]);
+    assert_eq!(offered(&page), [("carol", "Owner"), ("bob", "Member"), ("dave", "Member")]);
+    assert!(page.can_add && page.note.text.is_empty() && page.stop.is_empty());
+    assert_eq!((page.audiences.as_slice(), page.audience), (&["Only people added".to_owned(), "Everyone in org-alpha".to_owned()][..], 0));
+    assert!(page.audience_roles.is_empty(), "nobody is let in who could do anything");
+    assert_eq!(page.earlier, "People can see earlier versions.");
+    assert_eq!((page.done.as_str(), page.ready), ("Share", false), "nobody was chosen");
+
+    sheet.add(&found[0]);
+    let page = look(&sheet);
+    assert_eq!(drawn(&page), [("You", "Owner"), ("bob", "Can view")]);
+    assert_eq!(page.people[1].choices, ["Can view", "Can edit", "Remove"]);
+    assert_eq!((page.people[1].choice, page.people[1].user.as_ref()), (0, Some(&found[0].user)));
+    assert!(page.people[0].choices.is_empty(), "whose it is stays");
+    assert_eq!(offered(&page).len(), 2);
+    assert!(page.ready);
+}
+
+#[test]
+fn a_choice_beside_a_person_does_what_it_says() {
+    let mut sheet = sheet(Some(shared(&[("bob", Edit), ("dave", View)])));
+    sheet.choose_for(&user("bob"), 0);
+    sheet.choose_for(&user("dave"), 2);
+    assert_eq!(people(&sheet), named(&[("bob", View)]));
+    sheet.choose_for(&user("bob"), 1);
+    sheet.choose_for(&user("bob"), 7);
+    assert_eq!(people(&sheet), named(&[("bob", Edit)]), "there is no such choice");
+}
+
+#[test]
+fn what_is_shared_already_is_changed_all_together() {
+    clarp_core::i18n::set_current("en");
+    let mut sheet = sheet(Some(shared(&[("bob", Edit)])));
+    let groups = ["engineering".to_owned()];
+    let page = Seen { groups: &groups, members: Some(24), one_of_several: true, ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.organization, "org-alpha");
+    assert_eq!(page.people[1].choice, 1);
+    assert_eq!((page.done.as_str(), page.ready, page.stop.as_str()), ("Done", true, "Stop sharing"));
+    sheet.open_to(Audience::Everyone);
+    sheet.audience_may(Edit);
+    let page = Seen { groups: &groups, members: Some(24), ..seen(Some(&sheet)) }.page();
+    assert_eq!((page.audiences.len(), page.audience), (3, 1));
+    assert_eq!((page.audience_roles.as_slice(), page.audience_role), (&["Can view".to_owned(), "Can edit".to_owned()][..], 1));
+    assert_eq!(page.widening, "All 24 members of org-alpha can open this and its earlier versions.");
+}
+
+/// While something is typed the list is the answer to it, and nothing else
+/// stands in between.
+#[test]
+fn what_is_typed_is_answered_in_the_same_place() {
+    let both = sheet(Some(shared(&[("bob", View), ("bobby", View)])));
+    assert_eq!(Seen { typed: "bob", ..seen(Some(&both)) }.page().found_note, "Everybody with this name can read this already");
+    clarp_core::i18n::set_current("en");
+    let found: Vec<OrgMember> = (0..9).map(|n| member(&format!("bird-{n}"), "member")).collect();
+    let sheet = sheet(Some(shared(&[("bob", View)])));
+    let look = |typed: &str, looking: bool| {
+        let page = Seen { found: &found, typed, looking, ..seen(Some(&sheet)) }.page();
+        (page.people.len(), page.offered.len(), page.found_note, page.more)
+    };
+    assert_eq!(look("", false), (2, 6, String::new(), false), "only some are suggested");
+    assert_eq!(look("bird", false), (0, 9, String::new(), false));
+    assert_eq!(look("owl", true), (0, 0, "Looking for people…".into(), false));
+    assert_eq!(look("owl", false), (0, 0, "Nobody found".into(), false));
+    assert_eq!(look("Bob", false).2, "bob can read this already");
+    assert_eq!(look("b", false), (0, 9, String::new(), false), "others are found");
+    let more = Seen { found: &found, typed: "bird", more: true, ..seen(Some(&sheet)) }.page();
+    assert!(more.more);
+    let away = Seen { found: &found, typed: "owl", look_problem: "org-alpha couldn’t be reached", ..seen(Some(&sheet)) }.page();
+    assert_eq!(away.found_note, "org-alpha couldn’t be reached");
+}
+
+/// Before it is known who can read it there is nothing to choose, and the
+/// person is told why.
+#[test]
+fn what_is_not_known_yet_offers_nothing() {
+    clarp_core::i18n::set_current("en");
+    let empty = |page: &Page| page.people.is_empty() && page.offered.is_empty() && page.audiences.is_empty() && !page.can_add && page.done.is_empty() && page.stop.is_empty();
+    let quick = Seen { reading: true, ..seen(None) }.page();
+    assert!(empty(&quick) && quick.note == Note::default(), "what takes a moment says nothing");
+    let slow = Seen { reading: true, waited: true, ..seen(None) }.page();
+    assert!(empty(&slow) && slow.note.text == "Loading…" && !slow.note.again);
+
+    let nowhere = Seen { organization: "", ..seen(None) }.page();
+    assert!(empty(&nowhere));
+    assert_eq!(nowhere.note.text, "The computer that keeps this isn’t in an organization you are signed in to.");
+
+    let why = |problem: &SharingProblem| {
+        let page = Seen { problem: Some(problem), ..seen(None) }.page();
+        assert!(empty(&page) && page.note.trouble, "{problem:?}");
+        (page.note.text, page.note.again)
+    };
+    assert_eq!(why(&SharingProblem::Unreachable), ("Your organization couldn’t be reached. Check your connection and try again.".into(), true));
+    assert_eq!(why(&SharingProblem::Away), ("The computer that keeps this didn’t answer.".into(), true));
+    assert_eq!(why(&SharingProblem::Closed), ("This isn’t shared with you any more.".into(), false));
+    assert_eq!(why(&SharingProblem::Outdated), ("Your organization needs an update before you can share this with people you choose.".into(), false));
+    assert_eq!(why(&SharingProblem::Said("No.".into())), ("No.".into(), true));
+}
+
+/// Somebody who may only read it sees whose it is, and no control that does
+/// nothing.
+#[test]
+fn what_is_somebody_elses_is_only_looked_at() {
+    clarp_core::i18n::set_current("en");
+    let now = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(View), audience: Audience::Everyone, ..shared(&[("alice", View)]) };
+    let sheet = sheet(Some(now));
+    let found = [member("carol", "member")];
+    let page = Seen { owner: "bob", found: &found, ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.title, "Who can read “Field guide”", "there is nothing to share");
+    assert_eq!(Seen { looks_only: true, reading: true, ..seen(None) }.page().title, page.title, "from the first moment on");
+    assert_eq!(drawn(&page), [("bob", "Owner"), ("You", "Can view")]);
+    assert!(page.people.iter().all(|person| person.choices.is_empty()));
+    assert_eq!(page.audiences, ["Everyone in org-alpha"]);
+    assert_eq!(page.audience_roles, ["Can view"]);
+    assert_eq!(page.note, Note { text: "Only bob can change who can read this.".into(), ..Note::default() });
+    assert!(!page.can_add && page.offered.is_empty() && page.done.is_empty() && page.stop.is_empty());
+    let unknown = Seen { owner: "", ..seen(Some(&sheet)) }.page();
+    assert_eq!(unknown.note.text, "Only its owner can change who can read this.");
+    assert_eq!(drawn(&unknown)[0], ("Somebody else", "Owner"));
+}
+
+/// What was sent in a chat is the chat's, also for whoever sent it.
+#[test]
+fn what_belongs_to_a_chat_is_only_looked_at() {
+    clarp_core::i18n::set_current("en");
+    let sheet = sheet(Some(open_to(Audience::Room)));
+    let page = seen(Some(&sheet)).page();
+    assert_eq!(page.note.text, "This belongs to a chat. Only the people in it can read it.");
+    assert_eq!((page.audiences, page.audience_roles), (vec!["Only the people in its chat".to_owned()], Vec::new()));
+    assert!(!page.can_add && page.done.is_empty() && page.stop.is_empty());
+}
+
+/// What its organization does not have yet was read by nobody, so taking it
+/// back asks nothing.
+#[test]
+fn what_is_still_on_its_way_can_be_taken_back() {
+    clarp_core::i18n::set_current("en");
+    let sheet = sheet(None);
+    let page = Seen { waits: true, ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.note, Note { text: "This will be shared when org-alpha can be reached.".into(), ..Note::default() });
+    assert_eq!((page.stop.as_str(), page.done.as_str(), page.ready), ("Don’t share", "Share", false));
+    let taken_back = OwnShare { artifact_id: String::new(), ..own(ShareState::Stopping) };
+    assert_eq!(sharing::own_mark("org-alpha", &taken_back, None, "", None), None);
+}
+
+/// Its owner has left, and an administrator sees to who can read it.
+#[test]
+fn an_administrator_is_told_what_they_can_do() {
+    clarp_core::i18n::set_current("en");
+    let now = Sharing { owner: Some(user("bob")), my_role: Some(Edit), ..shared(&[("carol", Edit), ("dave", View)]) };
+    let sheet = sheet(Some(now));
+    let page = Seen { owner: "bob", ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.note.text, "bob has left. You can take access away, but you can’t give it.");
+    assert_eq!(page.people.iter().map(|person| person.choices.len()).collect::<Vec<_>>(), [0, 3, 2]);
+    assert!(!page.can_add && page.stop == "Stop sharing" && page.ready && page.done == "Done");
+    let asked = Seen { owner: "bob", asks: true, ..seen(Some(&sheet)) }.page();
+    assert_eq!(asked.question, "Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back.");
+}
+
+#[test]
+fn nothing_else_can_be_done_while_something_is_done() {
+    clarp_core::i18n::set_current("en");
+    let mut fresh = sheet(None);
+    fresh.add(&member("bob", "member"));
+    let page = Seen { busy: true, ..seen(Some(&fresh)) }.page();
+    assert_eq!((page.done.as_str(), page.ready, page.busy), ("Sharing…", false, true));
+    let shared = sheet(Some(shared(&[("bob", View)])));
+    let page = Seen { busy: true, ..seen(Some(&shared)) }.page();
+    assert_eq!((page.done.as_str(), page.ready), ("Saving…", false));
+}
+
+/// To stop is asked about once, and says what it does and what it can't do.
+#[test]
+fn to_stop_asks_once() {
+    clarp_core::i18n::set_current("en");
+    let shared = sheet(Some(shared(&[("bob", View)])));
+    assert_eq!(seen(Some(&shared)).page().question, "");
+    let page = Seen { asks: true, ..seen(Some(&shared)) }.page();
+    assert_eq!(page.question, "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back.");
+}
+
+/// What went wrong stands beside what the person chose, which is still there.
+#[test]
+fn what_went_wrong_is_told_beside_the_choices() {
+    clarp_core::i18n::set_current("en");
+    let mut sheet = sheet(Some(shared(&[("bob", View)])));
+    sheet.add(&member("carol", "member"));
+    let outrun = sharing::told(&Outcome::Outrun, "org-alpha");
+    assert_eq!(outrun, Note { text: "Who can read this was changed at the same time. What you chose is still here.".into(), trouble: true, again: false });
+    let page = Seen { told: Some(&outrun), ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.note, outrun);
+    assert!(page.ready && page.people.len() == 3);
+}
+
+/// What others do not see is told where it is decided who they are, also when
+/// the sheet is opened again.
+#[test]
+fn the_sheet_tells_what_others_do_not_see() {
+    clarp_core::i18n::set_current("en");
+    let sheet = sheet(Some(shared(&[("bob", View)])));
+    let taken = TakenOut { count: 1, kinds: vec![("email_address".into(), Some(1))] };
+    let page = Seen { taken_out: Some(&taken), ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.left_out, "1 email address was left out of the shared version. Your own copy is unchanged.");
+    assert_eq!(seen(Some(&sheet)).page().left_out, "");
+    // That it was done stands beside it, and is no trouble.
+    let told = Note { text: "Shared with bob in org-alpha".into(), ..Note::default() };
+    assert_eq!(Seen { told: Some(&told), ..seen(Some(&sheet)) }.page().note, told);
+}
+
+/// Nothing is called done before it is.
+#[test]
+fn what_became_of_it_is_told_in_a_few_words() {
+    clarp_core::i18n::set_current("en");
+    let now = shared(&[("bob", View)]);
+    let told = |outcome: &Outcome| {
+        let note = sharing::told(outcome, "org-alpha");
+        assert!(!note.trouble && !note.again, "{outcome:?}");
+        note.text
+    };
+    let waits = Outcome::Shared(Shared { waits: true, ..Shared::default() });
+    assert_eq!(told(&Outcome::Shared(Shared { sharing: Some(now), ..Shared::default() })), "Shared with bob in org-alpha");
+    assert_eq!(told(&waits), "This will be shared when org-alpha can be reached.");
+    assert_eq!(sharing::told(&waits, "").text, "This will be shared when the organization can be reached.");
+    assert_eq!(told(&Outcome::Shared(Shared::default())), "Shared in org-alpha", "nobody said who can read it");
+    assert_eq!(told(&Outcome::Shared(Shared { sharing: Some(shared(&[])), ..Shared::default() })), "Nobody else can read this any more.");
+    assert_eq!(told(&Outcome::Stopped), "Nobody else can read this any more.");
+    assert_eq!(told(&Outcome::WillStop), "Still shared, will stop when connected");
+    assert_eq!(told(&Outcome::Unsent), "This won’t be shared.");
+    let failed = sharing::told(&Outcome::Failed(SharingProblem::Away), "org-alpha");
+    assert_eq!(failed, Note { text: "The computer that keeps this didn’t answer.".into(), trouble: true, again: false });
+}
+
+#[test]
+fn the_person_chooses_the_organization_while_they_can() {
+    clarp_core::i18n::set_current("en");
+    let sheet = sheet(None);
+    let places = ["org-alpha".to_owned(), "org-beta".to_owned()];
+    let page = Seen { places: &places, one_of_several: true, ..seen(Some(&sheet)) }.page();
+    assert_eq!((page.places.as_slice(), page.place), (&places[..], 0));
+    assert_eq!(page.organization, "", "the choice says it");
+    let page = Seen { places: &places, place: 1, organization: "org-beta", one_of_several: true, ..seen(Some(&sheet)) }.page();
+    assert_eq!(page.place, 1);
+    // There is one it can be in, though the person belongs to more of them.
+    let page = Seen { places: &places[..1], one_of_several: true, ..seen(Some(&sheet)) }.page();
+    assert!(page.places.is_empty() && page.organization == "org-alpha");
+}
+
+/// The app is not signed in there, so only the answer says who looks at it.
+#[test]
+fn whoever_looks_at_it_is_found_in_the_answer() {
+    let mine = shared(&[("bob", View), ("carol", View)]);
+    assert_eq!(sharing::whoever_looks(&mine), Some(&user("alice")));
+    let theirs = Sharing { owner: Some(user("bob")), can_manage: false, my_role: Some(View), ..shared(&[("alice", View)]) };
+    assert_eq!(sharing::whoever_looks(&theirs), Some(&user("alice")));
+    let open = Sharing { audience: Audience::Everyone, readers: Vec::new(), ..theirs };
+    assert_eq!(sharing::whoever_looks(&open), None, "nobody says who that is");
+}
+
+/// Its computer shares it with an organization that this app is not signed in
+/// to: what is there can be taken back, and nobody can be found to add.
+#[test]
+fn without_a_sign_in_nobody_can_be_added() {
+    clarp_core::i18n::set_current("en");
+    let sheet = sheet(Some(shared(&[("bob", View)])));
+    let page = Seen { organization: "", ..seen(Some(&sheet)) }.page();
+    assert!(!page.can_add && page.stop == "Stop sharing" && page.people.len() == 2);
+    assert_eq!(page.note, Note { text: "Sign in to this organization to add people.".into(), ..Note::default() });
+    assert_eq!(page.audiences, ["Only people added", "Everyone in the organization"]);
+    let mut open = sheet;
+    open.choose_audience(&[], 1);
+    open.choose_audience_role(1);
+    assert_eq!(open.audience(), (Audience::Everyone, Edit));
+    let page = Seen { organization: "", members: Some(24), ..seen(Some(&open)) }.page();
+    assert_eq!(page.widening, "Everyone in the organization can open this and its earlier versions.");
 }

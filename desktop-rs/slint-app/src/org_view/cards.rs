@@ -143,7 +143,7 @@ pub(crate) fn refresh(app: &App, window: &AppWindow) {
     drawn.extend(said.into_iter().map(|(cards, ids)| (cards, ids.iter().filter_map(|id| came(app, &org, id)).collect())));
     {
         let engine = app.engine.borrow();
-        let make = artifacts_view::plain_cards(&engine, "");
+        let make = artifacts_view::plain_cards(app, &engine, None);
         for (cards, things) in &drawn {
             artifacts_view::update_cards(cards, make(things));
         }
@@ -182,6 +182,10 @@ pub(crate) fn act(app: &App, window: &AppWindow, id: &str, action: &str) -> bool
             artifacts_view::open(app, window, id);
             true
         }
+        "share" => {
+            crate::with_window(|app, window| crate::share_view::open(app, window, id));
+            true
+        }
         _ => artifacts_view::use_player(app, window, &card, action),
     }
 }
@@ -202,6 +206,7 @@ pub(super) fn key(app: &App, window: &AppWindow, id: &str, chord: &str) -> bool 
         Some("artifact-forward") => "seek",
         Some("artifact-stop") => "stop",
         Some("newer-version") => "newer",
+        Some("share-artifact") => "share",
         _ => return false,
     };
     act(app, window, id, action)

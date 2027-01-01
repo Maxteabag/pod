@@ -28,6 +28,11 @@ msgstr "账户"
 msgid "Add files"
 msgstr "添加文件"
 
+#. sharing an artifact, the field where you look for somebody to share it with (verb phrase)
+#. sharing an artifact, accessibility label of the field where you look for somebody to share it with (verb phrase)
+msgid "Add people"
+msgstr "添加人员"
+
 #. colleague's profile, section title: agents that you or the colleague brought into this chat
 msgid "Agents in this chat"
 msgstr "此聊天中的智能体"
@@ -96,6 +101,10 @@ msgstr "其他人也做了更改"
 msgid "Changed by {} too"
 msgstr "{} 也做了更改"
 
+#. sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
+msgid "Changed elsewhere too"
+msgstr "在别处也有更改"
+
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
 msgstr "请选择 JPEG、PNG 或 WebP 图片。"
@@ -112,6 +121,10 @@ msgstr "继续（不含旧消息）"
 msgid "Decline"
 msgstr "拒绝"
 
+#. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
+msgid "Don’t share"
+msgstr "不共享"
+
 #. Keys (artifact side panel): begins to write in the text (verb)
 msgid "Edit text"
 msgstr "编辑文本"
@@ -123,6 +136,18 @@ msgstr "由你编辑"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "由 {} 编辑"
+
+#. sharing an artifact, search for people to add: everybody with such a name was added before
+msgid "Everybody with this name can read this already"
+msgstr "叫这个名字的人都已经可以阅读此内容"
+
+#. sharing an artifact, choice: all members of the organization, whose name this app doesn't know
+msgid "Everyone in the organization"
+msgstr "组织中的所有人"
+
+#. sharing an artifact, before it is opened to an organization whose name this app doesn't know
+msgid "Everyone in the organization can open this and its earlier versions."
+msgstr "组织中的所有人都可以打开此内容及其早期版本。"
 
 #. sharing an artifact, choice; {} is the organization's name
 msgid "Everyone in {}"
@@ -140,6 +165,11 @@ msgstr "8 小时"
 msgid "From version {0} to version {1}"
 msgstr "从版本 {0} 到版本 {1}"
 
+#. sharing an artifact, above who can read it without being added one by one (noun phrase)
+#. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
+msgid "General access"
+msgstr "一般访问权限"
+
 #. sharing an artifact, external guests of the organization were to be allowed to change it
 msgid "Guests can read this, but they can’t change it."
 msgstr "访客可以阅读此内容，但不能更改。"
@@ -156,6 +186,10 @@ msgstr "邀请你的一个智能体"
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "它需要更新后，你才能在那里拥有个人资料。"
+
+#. sharing an artifact, to an administrator, where nobody knows who it belonged to
+msgid "Its owner has left. You can take access away, but you can’t give it."
+msgstr "所有者已离开。你可以收回访问权限，但不能授予。"
 
 #. Account page, instead of a profile while you belong to no organization
 msgid "Join an organization to write to teammates and share with them."
@@ -234,9 +268,22 @@ msgstr "没有匹配的智能体或人员"
 msgid "No longer shared with you"
 msgstr "不再与你共享"
 
+#. sharing an artifact whose owner has left, before an administrator takes the last access away
+msgid ""
+"Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back."
+msgstr "届时任何人都无法打开，包括你自己。他们已保存或读过的内容无法收回。"
+
+#. after you stopped sharing an artifact
+msgid "Nobody else can read this any more."
+msgstr "其他人不能再阅读此内容。"
+
 #. New chat dialog without a connected computer: you are the only one in your organizations
 msgid "Nobody else is in your organizations yet"
 msgstr "你的组织中还没有其他人"
+
+#. sharing an artifact, search for people to add: nobody in the organization has such a name
+msgid "Nobody found"
+msgstr "未找到任何人"
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -308,6 +355,10 @@ msgstr "在 Pod 中，只有你们两人和你们邀请的智能体可以阅读�
 msgid "Only you can see this version"
 msgstr "只有你能看到此版本"
 
+#. sharing an artifact that belongs to somebody else; {} is that person
+msgid "Only {} can change who can read this."
+msgstr "只有 {} 可以更改谁能阅读此内容。"
+
 #. command palette, the line under the command “Profile” of a colleague saying what it does
 msgid "Opens the profile of the person this chat is with."
 msgstr "打开此聊天对象的个人资料。"
@@ -319,6 +370,10 @@ msgstr "组织"
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
 msgstr "粘贴"
+
+#. sharing an artifact, a line that always stands there: whoever can read it can read what it was before too
+msgid "People can see earlier versions."
+msgstr "其他人可以看到早期版本。"
 
 #. a teammate's chat: the name a pasted picture is sent with, without ".png"
 msgid "Picture"
@@ -392,9 +447,23 @@ msgstr "搜索智能体和人员"
 msgid "Send again"
 msgstr "重新发送"
 
+#. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
+#. Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
+msgid "Share artifact"
+msgstr "共享产物"
+
+#. title of the sheet where you share an artifact; {} is the artifact's title
+msgid "Share “{}”"
+msgstr "共享“{}”"
+
 #. sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
 msgid "Shared by {0} in {1}"
 msgstr "由 {0} 在 {1} 中共享"
+
+#. sign on an artifact that your computer shares in an organization which this app isn't signed in to
+msgid "Shared in an organization"
+msgstr "已在某个组织中共享"
 
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
@@ -422,11 +491,20 @@ msgid "Shared with {n} person in {}"
 msgid_plural "Shared with {n} people in {}"
 msgstr[0] "与 {} 中的 {n} 人共享"
 
+#. menu of an artifact: opens the sheet where you say who can read it (verb)
+msgid "Share…"
+msgstr "共享…"
+
+#. sharing an artifact, in place of the button while it is being shared
+msgid "Sharing…"
+msgstr "正在共享…"
+
 #. Keys (artifact side panel): shows what changed between two versions of a text (verb)
 msgid "Show changes"
 msgstr "显示更改"
 
 #. New chat dialog, under the list: shows more colleagues that match (an action)
+#. sharing an artifact, button under the people that were found; there are more of them (verb phrase)
 msgid "Show more people"
 msgstr "显示更多人员"
 
@@ -442,6 +520,10 @@ msgstr "显示新版本"
 msgid "Sign in as yourself to do this."
 msgstr "请以你本人的身份登录后再执行此操作。"
 
+#. sharing an artifact through its computer, while this app isn't signed in to the organization that it is shared in
+msgid "Sign in to this organization to add people."
+msgstr "登录此组织后才能添加人员。"
+
 #. Account page, under the fields of your profile; {} is the organization's name
 msgid "Sign in to {} again to change your profile."
 msgstr "请重新登录 {}，然后更改个人资料。"
@@ -449,6 +531,10 @@ msgstr "请重新登录 {}，然后更改个人资料。"
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "请重新登录 {}，然后发送消息。"
+
+#. sharing an artifact, in place of a person's name that isn't known
+msgid "Somebody else"
+msgstr "其他人"
 
 #. sharing an artifact, a chosen person has left the organization
 msgid "Somebody you chose isn’t in the organization any more."
@@ -461,6 +547,14 @@ msgstr "仍在共享，连接后将停止"
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "在此停止智能体"
+
+#. sharing an artifact, button that takes it back from everybody (verb phrase)
+msgid "Stop sharing"
+msgstr "停止共享"
+
+#. sharing an artifact, above some people that could be added, before anything was typed (noun)
+msgid "Suggestions"
+msgstr "建议"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
 msgid "Take theirs"
@@ -479,9 +573,17 @@ msgstr "团队成员，{}"
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "智能体所在的电脑未连接到此组织。"
 
+#. sharing an artifact: the computer that has it is off or out of reach
+msgid "The computer that keeps this didn’t answer."
+msgstr "保存此内容的电脑没有响应。"
+
 #. sharing one's own artifact, the organization no longer takes the sign-in of the computer that keeps it
 msgid "The computer that keeps this has to join the organization again."
 msgstr "保存此内容的电脑需要重新加入该组织。"
+
+#. sharing an artifact: nobody can be chosen, because the computer that has the artifact works in no organization of yours
+msgid "The computer that keeps this isn’t in an organization you are signed in to."
+msgstr "保存此内容的电脑不在你已登录的任何组织中。"
 
 #. sharing one's own artifact, the computer that keeps it does not belong to the organization
 msgid "The computer that keeps this isn’t in the organization."
@@ -582,6 +684,18 @@ msgstr "此版本已不存在。"
 msgid "This was changed in the meantime."
 msgstr "此内容在此期间已被更改。"
 
+#. after sharing an artifact while its organization is out of reach
+msgid "This will be shared when the organization can be reached."
+msgstr "组织可连接后，此内容将被共享。"
+
+#. after sharing an artifact while its organization is out of reach; {} is the organization's name
+msgid "This will be shared when {} can be reached."
+msgstr "{} 可连接后，此内容将被共享。"
+
+#. after you took an artifact back that was still on its way to the people you shared it with
+msgid "This won’t be shared."
+msgstr "此内容不会被共享。"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "直到我重新开启"
@@ -639,6 +753,18 @@ msgstr "等待批准"
 msgid "What can it read?"
 msgstr "它可以读取什么？"
 
+#. sharing an artifact, accessibility label of the menu for what everybody that it is open to can do
+msgid "What they can do"
+msgstr "他们可以做什么"
+
+#. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
+msgid "What {} can do"
+msgstr "{} 可以做什么"
+
+#. menu of an artifact that somebody else shares: opens the list of people who can read it
+msgid "Who can read this"
+msgstr "谁可以阅读此内容"
+
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "谁可以阅读此聊天？"
@@ -646,6 +772,15 @@ msgstr "谁可以阅读此聊天？"
 #. sharing an artifact, somebody else changed who can read it at the same time
 msgid "Who can read this was changed at the same time."
 msgstr "可阅读此内容的人员刚刚被同时更改。"
+
+#. sharing an artifact: what you chose was not done, and you can look at it again
+msgid ""
+"Who can read this was changed at the same time. What you chose is still here."
+msgstr "可阅读此内容的人同时被更改了。你的选择仍然保留。"
+
+#. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
+msgid "Who can read “{}”"
+msgstr "谁可以阅读“{}”"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -691,6 +826,16 @@ msgstr "你的智能体"
 msgid "Your changes are dropped"
 msgstr "已放弃你的更改"
 
+#. sharing an artifact, before you stop: what happens to your copy and to what others have
+msgid ""
+"Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
+msgstr "你的副本会保留。其他人将立即失去访问权限。他们已保存或读过的内容无法收回。"
+
+#. sharing an artifact in an organization whose software is too old for it
+msgid ""
+"Your organization needs an update before you can share this with people you choose."
+msgstr "你的组织需要先更新，然后你才能与所选的人共享此内容。"
+
 #. after sharing an artifact, behind what was left out of what others see
 msgid "Your own copy is unchanged."
 msgstr "你自己的副本没有变化。"
@@ -707,6 +852,22 @@ msgstr "你在以下组织的个人资料"
 msgctxt "artifact"
 msgid "Owner"
 msgstr "所有者"
+
+#. sharing an artifact, yourself in the list of people who can read it
+msgctxt "artifact"
+msgid "You"
+msgstr "你"
+
+#. sharing an artifact that is shared already, the button that applies what was chosen and closes the sheet
+msgctxt "button"
+msgid "Done"
+msgstr "完成"
+
+#. key hint on a selected card: opens the sheet where you say who can read it (verb)
+#. sharing an artifact, the button that lets the chosen people read it (verb)
+msgctxt "button"
+msgid "Share"
+msgstr "共享"
 
 #. what was left out of a shared version, without a number; part of a list
 msgid "email addresses"
@@ -860,6 +1021,14 @@ msgstr[0] "共享版本中已省略 {n} 条私密信息。"
 msgid "{n} private detail was left out of the shared version: {}."
 msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
+
+#. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
+msgid "{} can read this already"
+msgstr "{} 已经可以阅读此内容"
+
+#. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
+msgid "{} has left. You can take access away, but you can’t give it."
+msgstr "{} 已离开。你可以收回访问权限，但不能授予。"
 
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."

@@ -9,7 +9,7 @@ mod desk;
 mod sheet;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{ArtifactRole, Audience, SharingChange};
+use clarp_core::org_client::{ArtifactRole, Audience, OrgKey, SharingChange};
 use clarp_core::own_sharing::{OwnShare, ShareState};
 use clarp_engine::Engine;
 use clarp_engine::sharing::{Outcome, Place};
@@ -97,6 +97,9 @@ fn ones_own_artifact_is_shared_changed_and_closed_again() {
     d.until("the row says so", |engine| share(engine).is_some_and(|share| share.state == ShareState::Live));
     let row = share(&d.engine).unwrap();
     assert_eq!((row.org_id.as_str(), row.role, row.sharing_revision, row.taken_out.count), ("org_alpha", ArtifactRole::Owner, 1, 2));
+    assert_eq!(d.engine.own_artifact_at(&alpha.org, &row.artifact_id).as_deref(), Some("plan"), "what the organization shows is the same artifact");
+    assert_eq!(d.engine.own_artifact_at(&alpha.org, "art_99"), None);
+    assert_eq!(d.engine.own_artifact_at(&OrgKey::new("org_beta", &org.base), &row.artifact_id), None);
 
     // In the same sheet, and in one that is opened later.
     assert!(matches!(sheet.writes(to(Audience::Everyone, &[("bob", ArtifactRole::Edit)], 1)), Outcome::Shared(_)));
@@ -139,8 +142,22 @@ fn what_an_organization_that_is_away_has_to_do_waits() {
     let mut sheet = opened(&d, std::slice::from_ref(&alpha));
     org.control("/__control/offline", json!({}));
     let Outcome::Shared(shared) = sheet.writes(to(Audience::Named, &[("bob", ArtifactRole::View)], 0)) else { panic!("it waits") };
-    assert_eq!((shared.sharing, sheet.number()), (None, None));
+    assert_eq!((shared.sharing, shared.waits, sheet.number()), (None, true, None));
     d.until("it waits", |engine| share(engine).is_some_and(|share| share.state == ShareState::Sending { failed: true }));
+    // What nobody has read yet can be taken back, and given once more.
+    let mut again = opened(&d, std::slice::from_ref(&alpha));
+    assert!(again.open().waits && again.open().now.is_none());
+    again.readers.stop();
+    assert_eq!(again.told(), Outcome::Unsent);
+    assert!(!again.open().waits);
+    d.until("nothing is shared", |engine| share(engine).is_none_or(|share| share.state == ShareState::Stopping));
+    org.control("/__control/online", json!({}));
+    d.until("and it stays so", |engine| share(engine).is_none());
+    assert!(there(&org).is_empty());
+
+    org.control("/__control/offline", json!({}));
+    let mut sheet = opened(&d, std::slice::from_ref(&alpha));
+    assert!(matches!(sheet.writes(to(Audience::Named, &[("bob", ArtifactRole::View)], 0)), Outcome::Shared(shared) if shared.waits));
     org.control("/__control/online", json!({}));
     d.until("it is there", |engine| share(engine).is_some_and(|share| share.state == ShareState::Live));
     assert_eq!(there(&org)[0].3, ["bob view"]);
@@ -201,6 +218,26 @@ fn it_is_closed_without_being_signed_in_where_it_is_shared() {
     sheet.readers.stop();
     assert_eq!(sheet.told(), Outcome::Stopped);
     assert!(there(&org).is_empty());
+}
+
+/// What nobody can read there any more can be shared once more, by whoever it
+/// belongs to. What somebody else took back is not the person's to hand on.
+#[test]
+fn what_is_over_there_is_begun_anew_by_its_owner_alone() {
+    let org = org("own-sharing-over-org", &[]);
+    let (host, mut d) = computer("own-sharing-over", &[(&org, "org-alpha")]);
+    let mut ended = |role: ArtifactRole| {
+        let word = if role == ArtifactRole::Owner { "owner" } else { "view" };
+        host.control(SHARES, json!({"id": "plan", "link": {"org_id": "org_alpha", "org_artifact_id": "art_99", "role": word, "sharing_revision": 3, "state": "revoked"}}));
+        d.until("it is over", |engine| share(engine).is_some_and(|share| share.state == ShareState::Revoked && share.role == role));
+        d.engine.own_artifact("plan")
+    };
+    assert!(ended(ArtifactRole::View).is_none());
+    assert!(ended(ArtifactRole::Owner).is_some_and(|plan| plan.share.is_none()));
+    let mut sheet = opened(&d, &[place(&org, "org-alpha")]);
+    assert_eq!((sheet.number(), sheet.open().places.len()), (None, 1), "nobody else reads it");
+    assert!(matches!(sheet.writes(to(Audience::Named, &[("bob", ArtifactRole::View)], 0)), Outcome::Shared(_)));
+    assert_eq!(there(&org).len(), 1);
 }
 
 #[test]

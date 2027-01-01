@@ -153,7 +153,7 @@ impl App {
         let cursor = self.artifact_cursor.borrow().clone();
         self.show_card_cursor(&cursor);
         let engine = self.engine.borrow();
-        let make_cards = artifacts_view::plain_cards(&engine, &cursor);
+        let make_cards = artifacts_view::plain_cards(self, &engine, Some(&cursor));
         // A chat opened again: cards that changed while it was away have
         // another height than the one kept with them.
         let returned = pane.shown.is_empty();

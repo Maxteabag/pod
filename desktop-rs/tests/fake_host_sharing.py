@@ -119,6 +119,9 @@ class Shares:
                 self.ask(org_id, "PUT", there + "/sharing", {"scope": "private", "scope_role": "view", "members": [],
                                                              "expected_sharing_revision": now["sharing_revision"]})
                 self.ask(org_id, "DELETE", there)
+            else:
+                # It could have got there without an answer, so that is asked first.
+                self.ask(org_id, "GET", "/v1/artifacts")
             self.forget(artifact_id)
             return False
         if link["state"] != "sending":
@@ -207,6 +210,10 @@ class Shares:
             raise Said(409, "not_shareable", "This kind stays on its computer.")
         self.org(org_id)
         link = self.links.get(artifact_id)
+        if link and link["state"] == "revoked":
+            # Nobody reads it there any more, so it is shared anew.
+            self.forget(artifact_id)
+            link = None
         wish = {name: body[name] for name in ("scope", "scope_role", "members") if body.get(name)}
         if link and (link["org_id"] != org_id or link["org_artifact_id"] and wish):
             raise Said(409, "already_shared", "It is shared already: org artifact sharing.")

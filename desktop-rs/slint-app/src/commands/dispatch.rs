@@ -197,6 +197,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // The value editor puts the old value back.
         "escape" if matches!(app.overlay.borrow().as_str(), crate::look::EDITOR | crate::look::CONFIRM) => crate::look::cancel_editor(app, window),
+        "escape" if crate::share_view::is_open(app) => crate::share_view::escape(app, window),
         "escape" if !app.overlay.borrow().is_empty() => close_overlay(app, window),
         "escape" if crate::artifact_panel::is_open(window) => crate::artifact_panel::close(app, window),
         "escape" if window.get_zen_active() => {
@@ -259,6 +260,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         },
         "open-in-browser" => return crate::artifacts_view::open_in_browser_here(app, window),
         "newer-version" => return crate::people_view::things::show_newer_here(app, window),
+        "share-artifact" => return crate::share_view::open_selected(app, window),
         "artifact-expand" => return crate::artifacts_view::expand_selected(app),
         "artifact-open" => match crate::artifacts_view::selected(app) {
             Some(id) => crate::artifacts_view::activate(app, window, &id),

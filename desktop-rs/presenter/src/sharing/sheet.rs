@@ -6,6 +6,8 @@ use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgMember, Sharing, SharingChange};
 use clarp_core::tr;
 
+use crate::org_governance::readable_slug;
+
 // i18n-screen: sharing an artifact
 
 /// What the person can do on the sheet.
@@ -26,6 +28,17 @@ pub struct Reader {
     /// What they can be given.
     pub roles: Vec<ArtifactRole>,
     pub me: bool,
+}
+
+/// What a button leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// There is nothing left to do.
+    Close,
+    /// Others lose what they have, so the person is asked first.
+    Ask,
+    Write(SharingChange),
+    Stop,
 }
 
 #[derive(Debug, Clone)]
@@ -57,10 +70,10 @@ impl Sheet {
         order.retain(|(user, _)| role_in(now.as_ref(), user).is_some());
     }
 
-    /// Somebody else changed it first. What the person chose goes on top of
-    /// that.
-    pub fn outrun(&mut self, now: Sharing) {
-        self.stand(Some(now));
+    /// Somebody else changed it, or ended it. What the person chose goes on
+    /// top of that.
+    pub fn outrun(&mut self, now: Option<Sharing>) {
+        self.stand(now);
     }
 
     fn stand(&mut self, now: Option<Sharing>) {
@@ -71,6 +84,11 @@ impl Sheet {
             }
         }
         self.now = now;
+    }
+
+    /// Whoever looks at it.
+    pub fn me(&self) -> &UserId {
+        &self.me
     }
 
     pub fn now(&self) -> Option<&Sharing> {
@@ -151,6 +169,17 @@ impl Sheet {
         }
     }
 
+    /// What the choice beside somebody does: first the roles they can have,
+    /// then to take them out.
+    pub fn choose_for(&mut self, user: &UserId, index: usize) {
+        let roles = self.roles(self.role_now(user));
+        match roles.get(index) {
+            Some(role) => self.set_role(user, *role),
+            None if index == roles.len() => self.remove(user),
+            None => {}
+        }
+    }
+
     /// What is as it was before is no choice.
     fn choose(&mut self, user: &UserId, role: Option<ArtifactRole>) {
         self.chosen.retain(|(known, _)| known != user);
@@ -213,6 +242,19 @@ impl Sheet {
         }
     }
 
+    /// Opens it to one of `audiences`, in the order they stand in.
+    pub fn choose_audience(&mut self, groups: &[String], index: usize) {
+        if let Some((audience, _)) = self.audiences("", groups).into_iter().nth(index) {
+            self.open_to(audience);
+        }
+    }
+
+    pub fn choose_audience_role(&mut self, index: usize) {
+        if let Some(role) = self.audience_roles().get(index) {
+            self.audience_may(*role);
+        }
+    }
+
     pub fn audience_may(&mut self, role: ArtifactRole) {
         if self.reach() != Reach::Nothing && self.audience_roles().contains(&role) {
             self.audience_role = Some(role);
@@ -224,8 +266,8 @@ impl Sheet {
     /// organization, once they are counted.
     pub fn widening(&self, organization: &str, members: Option<usize>) -> Option<String> {
         let chosen = self.audience.as_ref().filter(|audience| **audience != Audience::Named)?;
-        Some(match (chosen, members) {
-            (Audience::Group(group), _) => everyone_can(group),
+        Some(match (chosen, members.filter(|_| !organization.is_empty())) {
+            (Audience::Group(group), _) => everyone_can(&readable_slug(group)),
             // i18n: sharing an artifact, before it is opened to a whole organization; {n} is how many members {} (the organization) has
             (_, Some(members)) => tr!("The {n} member of {} can open this and its earlier versions." | "All {n} members of {} can open this and its earlier versions." % members, organization),
             (_, None) => everyone_can(organization),
@@ -245,10 +287,35 @@ impl Sheet {
         differs.then_some(change)
     }
 
-    /// Whether nobody else could read it once this is done, though somebody
-    /// can now.
-    pub fn ends_it(&self) -> bool {
-        self.is_shared() && self.change().is_some_and(|change| is_for_nobody(&change))
+    /// The button that does all that was chosen. To take the last one out is
+    /// to stop sharing it.
+    pub fn done(&self) -> Option<Next> {
+        match self.change() {
+            _ if self.reach() == Reach::Nothing => None,
+            Some(change) if is_for_nobody(&change) => Some(Next::Ask),
+            Some(change) => Some(Next::Write(change)),
+            None => self.is_shared().then_some(Next::Close),
+        }
+    }
+
+    /// The button that takes it back from everybody. `waits`: it is on its
+    /// way to its organization, and nobody could read it yet.
+    pub fn stop(&self, waits: bool) -> Option<Next> {
+        match self.is_shared() {
+            _ if self.reach() == Reach::Nothing => None,
+            true => Some(Next::Ask),
+            false => waits.then_some(Next::Stop),
+        }
+    }
+}
+
+/// Who looks at it, as far as the organization's answer says so: whoever may
+/// not decide is told of nobody but themselves.
+pub fn whoever_looks(now: &Sharing) -> Option<&UserId> {
+    match (now.my_role, &now.readers[..]) {
+        (Some(ArtifactRole::Owner), _) => now.owner.as_ref(),
+        (_, [only]) => Some(&only.user),
+        _ => None,
     }
 }
 
@@ -261,6 +328,10 @@ fn is_for_nobody(change: &SharingChange) -> bool {
 }
 
 fn everyone_can(whose: &str) -> String {
+    if whose.is_empty() {
+        // i18n: sharing an artifact, before it is opened to an organization whose name this app doesn't know
+        return tr!("Everyone in the organization can open this and its earlier versions.");
+    }
     // i18n: sharing an artifact, before it is opened to an organization or a group; {} is its name
     tr!("Everyone in {} can open this and its earlier versions.", whose)
 }
@@ -270,9 +341,11 @@ pub fn audience_label(audience: &Audience, organization: &str) -> String {
     match audience {
         // i18n: sharing an artifact, choice: only the people in the list above can read it
         Audience::Named => tr!("Only people added"),
+        // i18n: sharing an artifact, choice: all members of the organization, whose name this app doesn't know
+        Audience::Everyone if organization.is_empty() => tr!("Everyone in the organization"),
         // i18n: sharing an artifact, choice; {} is the organization's name
         Audience::Everyone => tr!("Everyone in {}", organization),
-        Audience::Group(group) => group.clone(),
+        Audience::Group(group) => readable_slug(group),
         // i18n: sharing an artifact that was sent in a chat of two people: who can read it, which cannot be changed
         Audience::Room => tr!("Only the people in its chat"),
     }

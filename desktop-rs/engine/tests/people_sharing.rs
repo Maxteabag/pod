@@ -10,6 +10,7 @@ mod sheet;
 
 use std::time::Duration;
 
+use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{Audience, OrgKey, SharingChange};
 use clarp_core::versions::Author;
 use clarp_engine::people::{People, PeopleChange};
@@ -119,6 +120,26 @@ fn what_was_just_decided_is_known_at_once() {
     assert_eq!(desk.people.sharing_of(&key, &id).unwrap().audience, Audience::Everyone);
     // The organization tells nobody who could read it before, so it is read again.
     desk.until("the artifact says so too", |people| people.known_artifact(&key, &id).is_some_and(|artifact| artifact.scope == "org"));
+}
+
+/// Somebody whom the person never wrote with shares something with everybody.
+#[test]
+fn whoever_an_artifact_belongs_to_has_a_name() {
+    let org = org("sharing-owner", &[]);
+    let (carol, nobody) = (UserId::new("usr_carol").unwrap(), UserId::new("usr_erin").unwrap());
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.until("it is connected", |people| people.sharing_source(&key, "art_1").is_some());
+    assert_eq!(desk.people.member_name(&key, &carol), None);
+    for _ in 0..3 {
+        desk.people.look_at_member(&key, &carol);
+        desk.people.look_at_member(&key, &nobody);
+        desk.settle(Duration::from_millis(100));
+    }
+    assert_eq!(desk.people.member_name(&key, &carol), Some("carol"));
+    assert_eq!(desk.people.member_name(&key, &nobody), None, "there is no such person");
+    let asked = |user: &str| org.log().iter().filter(|line| line["path"] == format!("/v1/members/{user}")).count();
+    assert_eq!((asked("usr_carol"), asked("usr_erin")), (1, 1));
 }
 
 /// Who made the newest version is told beside one's own, where both changed

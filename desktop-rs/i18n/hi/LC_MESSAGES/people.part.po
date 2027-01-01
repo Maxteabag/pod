@@ -28,6 +28,11 @@ msgstr "खाता"
 msgid "Add files"
 msgstr "फ़ाइलें जोड़ें"
 
+#. sharing an artifact, the field where you look for somebody to share it with (verb phrase)
+#. sharing an artifact, accessibility label of the field where you look for somebody to share it with (verb phrase)
+msgid "Add people"
+msgstr "लोग जोड़ें"
+
 #. colleague's profile, section title: agents that you or the colleague brought into this chat
 msgid "Agents in this chat"
 msgstr "इस चैट के एजेंट"
@@ -98,6 +103,10 @@ msgstr "किसी और ने भी बदला"
 msgid "Changed by {} too"
 msgstr "{} ने भी बदला"
 
+#. sign on a shared artifact: you changed the same words on this computer and on another device; you have to choose
+msgid "Changed elsewhere too"
+msgstr "कहीं और भी बदला गया"
+
 #. Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats
 msgid "Choose a JPEG, PNG or WebP picture."
 msgstr "JPEG, PNG या WebP तस्वीर चुनें।"
@@ -114,6 +123,10 @@ msgstr "पुराने मैसेज के बिना जारी र�
 msgid "Decline"
 msgstr "अस्वीकार करें"
 
+#. sharing an artifact, button that takes it back before its organization was reached and anybody could read it (verb phrase)
+msgid "Don’t share"
+msgstr "शेयर न करें"
+
 #. Keys (artifact side panel): begins to write in the text (verb)
 msgid "Edit text"
 msgstr "टेक्स्ट में बदलाव करें"
@@ -125,6 +138,18 @@ msgstr "आपने बदलाव किया"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "{} ने बदलाव किया"
+
+#. sharing an artifact, search for people to add: everybody with such a name was added before
+msgid "Everybody with this name can read this already"
+msgstr "इस नाम के सभी लोग इसे पहले से पढ़ सकते हैं"
+
+#. sharing an artifact, choice: all members of the organization, whose name this app doesn't know
+msgid "Everyone in the organization"
+msgstr "संगठन में सभी"
+
+#. sharing an artifact, before it is opened to an organization whose name this app doesn't know
+msgid "Everyone in the organization can open this and its earlier versions."
+msgstr "संगठन में सभी इसे और इसके पुराने वर्शन खोल सकते हैं।"
 
 #. sharing an artifact, choice; {} is the organization's name
 msgid "Everyone in {}"
@@ -142,6 +167,11 @@ msgstr "8 घंटे के लिए"
 msgid "From version {0} to version {1}"
 msgstr "वर्शन {0} से वर्शन {1} तक"
 
+#. sharing an artifact, above who can read it without being added one by one (noun phrase)
+#. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
+msgid "General access"
+msgstr "सामान्य ऐक्सेस"
+
 #. sharing an artifact, external guests of the organization were to be allowed to change it
 msgid "Guests can read this, but they can’t change it."
 msgstr "मेहमान इसे पढ़ सकते हैं, लेकिन बदल नहीं सकते।"
@@ -158,6 +188,10 @@ msgstr "अपने किसी एजेंट को आमंत्रि�
 #. Account page, why the profile can't be saved in one organization: it runs a version without profiles (sentence)
 msgid "It needs an update before you can have a profile there."
 msgstr "वहाँ आपकी प्रोफ़ाइल बनने से पहले उसे अपडेट की ज़रूरत है।"
+
+#. sharing an artifact, to an administrator, where nobody knows who it belonged to
+msgid "Its owner has left. You can take access away, but you can’t give it."
+msgstr "इसके मालिक जा चुके हैं। आप ऐक्सेस हटा सकते हैं, लेकिन दे नहीं सकते।"
 
 #. Account page, instead of a profile while you belong to no organization
 msgid "Join an organization to write to teammates and share with them."
@@ -237,9 +271,23 @@ msgstr "कोई एजेंट या व्यक्ति मेल नह�
 msgid "No longer shared with you"
 msgstr "अब आपके साथ शेयर नहीं है"
 
+#. sharing an artifact whose owner has left, before an administrator takes the last access away
+msgid ""
+"Nobody can open it then, and you can’t either. What they already saved or read can’t be taken back."
+msgstr ""
+"फिर इसे कोई नहीं खोल पाएगा, आप भी नहीं। जो वे पहले ही सेव कर चुके या पढ़ चुके हैं, उसे वापस नहीं लिया जा सकता।"
+
+#. after you stopped sharing an artifact
+msgid "Nobody else can read this any more."
+msgstr "अब इसे कोई और नहीं पढ़ सकता।"
+
 #. New chat dialog without a connected computer: you are the only one in your organizations
 msgid "Nobody else is in your organizations yet"
 msgstr "आपके संगठनों में अभी कोई और नहीं है"
+
+#. sharing an artifact, search for people to add: nobody in the organization has such a name
+msgid "Nobody found"
+msgstr "कोई नहीं मिला"
 
 #. Account page, added to the question about leaving an organization when this is your only device that can read your older messages
 msgid ""
@@ -313,6 +361,10 @@ msgstr ""
 msgid "Only you can see this version"
 msgstr "यह वर्शन सिर्फ़ आप देख सकते हैं"
 
+#. sharing an artifact that belongs to somebody else; {} is that person
+msgid "Only {} can change who can read this."
+msgstr "इसे कौन पढ़ सकता है, यह सिर्फ़ {} बदल सकते हैं।"
+
 #. command palette, the line under the command “Profile” of a colleague saying what it does
 msgid "Opens the profile of the person this chat is with."
 msgstr "जिस व्यक्ति से यह चैट है, उसकी प्रोफ़ाइल खोलता है।"
@@ -324,6 +376,10 @@ msgstr "संगठन"
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
 msgstr "पेस्ट करें"
+
+#. sharing an artifact, a line that always stands there: whoever can read it can read what it was before too
+msgid "People can see earlier versions."
+msgstr "दूसरे लोग पुराने वर्शन देख सकते हैं।"
 
 #. a teammate's chat: the name a pasted picture is sent with, without ".png"
 msgid "Picture"
@@ -398,9 +454,23 @@ msgstr "एजेंट और लोग खोजें"
 msgid "Send again"
 msgstr "फिर से भेजें"
 
+#. Keys help (?), on a card in the chat: what a key does (verb phrase), beside the keys of `share-artifact`
+#. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the sheet where you say who can read the card's artifact (verb phrase)
+#. Keys (artifact side panel): opens the sheet where you say who can read the artifact (verb phrase)
+msgid "Share artifact"
+msgstr "आर्टिफ़ैक्ट शेयर करें"
+
+#. title of the sheet where you share an artifact; {} is the artifact's title
+msgid "Share “{}”"
+msgstr "“{}” शेयर करें"
+
 #. sign on an artifact that somebody shared with you; {0} is that person, {1} the organization's name
 msgid "Shared by {0} in {1}"
 msgstr "{1} में {0} ने शेयर किया"
+
+#. sign on an artifact that your computer shares in an organization which this app isn't signed in to
+msgid "Shared in an organization"
+msgstr "एक संगठन में शेयर किया गया"
 
 #. colleague's profile, section title: files, artifacts and call transcripts from the chat with them (participle)
 msgid "Shared in this chat"
@@ -430,11 +500,20 @@ msgid_plural "Shared with {n} people in {}"
 msgstr[0] "{} में {n} व्यक्ति के साथ शेयर किया गया"
 msgstr[1] "{} में {n} लोगों के साथ शेयर किया गया"
 
+#. menu of an artifact: opens the sheet where you say who can read it (verb)
+msgid "Share…"
+msgstr "शेयर करें…"
+
+#. sharing an artifact, in place of the button while it is being shared
+msgid "Sharing…"
+msgstr "शेयर हो रहा है…"
+
 #. Keys (artifact side panel): shows what changed between two versions of a text (verb)
 msgid "Show changes"
 msgstr "बदलाव दिखाएँ"
 
 #. New chat dialog, under the list: shows more colleagues that match (an action)
+#. sharing an artifact, button under the people that were found; there are more of them (verb phrase)
 msgid "Show more people"
 msgstr "और लोग दिखाएँ"
 
@@ -450,6 +529,10 @@ msgstr "नया वर्शन दिखाएँ"
 msgid "Sign in as yourself to do this."
 msgstr "यह करने के लिए अपने नाम से साइन इन करें।"
 
+#. sharing an artifact through its computer, while this app isn't signed in to the organization that it is shared in
+msgid "Sign in to this organization to add people."
+msgstr "लोगों को जोड़ने के लिए इस संगठन में साइन इन करें।"
+
 #. Account page, under the fields of your profile; {} is the organization's name
 msgid "Sign in to {} again to change your profile."
 msgstr "अपनी प्रोफ़ाइल बदलने के लिए {} में फिर से साइन इन करें।"
@@ -457,6 +540,10 @@ msgstr "अपनी प्रोफ़ाइल बदलने के लि�
 #. under a teammate's name; {} is the organization's name
 msgid "Sign in to {} again to send messages."
 msgstr "मैसेज भेजने के लिए {} में फिर से साइन इन करें।"
+
+#. sharing an artifact, in place of a person's name that isn't known
+msgid "Somebody else"
+msgstr "कोई और"
 
 #. sharing an artifact, a chosen person has left the organization
 msgid "Somebody you chose isn’t in the organization any more."
@@ -469,6 +556,14 @@ msgstr "अब भी शेयर है, कनेक्ट होने प�
 #. chat menu and colleague's profile, button: the agents in this chat stop working and stay quiet (verb phrase)
 msgid "Stop agents here"
 msgstr "यहाँ एजेंट रोकें"
+
+#. sharing an artifact, button that takes it back from everybody (verb phrase)
+msgid "Stop sharing"
+msgstr "शेयर करना बंद करें"
+
+#. sharing an artifact, above some people that could be added, before anything was typed (noun)
+msgid "Suggestions"
+msgstr "सुझाव"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
 msgid "Take theirs"
@@ -487,9 +582,18 @@ msgstr "टीम सदस्य, {}"
 msgid "The agent’s computer isn’t connected to this organization."
 msgstr "एजेंट का कंप्यूटर इस संगठन से कनेक्ट नहीं है।"
 
+#. sharing an artifact: the computer that has it is off or out of reach
+msgid "The computer that keeps this didn’t answer."
+msgstr "जिस कंप्यूटर पर यह है, उसने जवाब नहीं दिया।"
+
 #. sharing one's own artifact, the organization no longer takes the sign-in of the computer that keeps it
 msgid "The computer that keeps this has to join the organization again."
 msgstr "जिस कंप्यूटर पर यह रखा है, उसे संगठन में फिर से शामिल होना होगा।"
+
+#. sharing an artifact: nobody can be chosen, because the computer that has the artifact works in no organization of yours
+msgid "The computer that keeps this isn’t in an organization you are signed in to."
+msgstr ""
+"जिस कंप्यूटर पर यह है, वह ऐसे किसी संगठन में नहीं है जिसमें आपने साइन इन किया है।"
 
 #. sharing one's own artifact, the computer that keeps it does not belong to the organization
 msgid "The computer that keeps this isn’t in the organization."
@@ -593,6 +697,18 @@ msgstr "यह वर्शन अब मौजूद नहीं है।"
 msgid "This was changed in the meantime."
 msgstr "इस बीच इसमें बदलाव हो गया।"
 
+#. after sharing an artifact while its organization is out of reach
+msgid "This will be shared when the organization can be reached."
+msgstr "संगठन से संपर्क होते ही इसे शेयर किया जाएगा।"
+
+#. after sharing an artifact while its organization is out of reach; {} is the organization's name
+msgid "This will be shared when {} can be reached."
+msgstr "{} से संपर्क होते ही इसे शेयर किया जाएगा।"
+
+#. after you took an artifact back that was still on its way to the people you shared it with
+msgid "This won’t be shared."
+msgstr "इसे शेयर नहीं किया जाएगा।"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "जब तक मैं चालू न करूँ"
@@ -650,6 +766,18 @@ msgstr "मंज़ूरी का इंतज़ार"
 msgid "What can it read?"
 msgstr "यह क्या पढ़ सकता है?"
 
+#. sharing an artifact, accessibility label of the menu for what everybody that it is open to can do
+msgid "What they can do"
+msgstr "वे क्या कर सकते हैं"
+
+#. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
+msgid "What {} can do"
+msgstr "{} क्या कर सकते हैं"
+
+#. menu of an artifact that somebody else shares: opens the list of people who can read it
+msgid "Who can read this"
+msgstr "इसे कौन पढ़ सकता है"
+
 #. colleague's profile, section title above the explanation of who has access to the messages (question)
 msgid "Who can read this chat?"
 msgstr "यह चैट कौन पढ़ सकता है?"
@@ -657,6 +785,15 @@ msgstr "यह चैट कौन पढ़ सकता है?"
 #. sharing an artifact, somebody else changed who can read it at the same time
 msgid "Who can read this was changed at the same time."
 msgstr "इसे कौन पढ़ सकता है, यह उसी समय बदला गया।"
+
+#. sharing an artifact: what you chose was not done, and you can look at it again
+msgid ""
+"Who can read this was changed at the same time. What you chose is still here."
+msgstr "इसे कौन पढ़ सकता है, यह उसी समय बदला गया। आपने जो चुना, वह अब भी यहाँ है।"
+
+#. title of the sheet about an artifact that somebody else shares with you; {} is the artifact's title
+msgid "Who can read “{}”"
+msgstr "“{}” कौन पढ़ सकता है"
 
 #. a chat with a colleague where nothing was written yet; {} is the colleague's name
 msgid "Write the first message to {}."
@@ -702,6 +839,18 @@ msgstr "आपका एजेंट"
 msgid "Your changes are dropped"
 msgstr "आपके बदलाव हटा दिए गए"
 
+#. sharing an artifact, before you stop: what happens to your copy and to what others have
+msgid ""
+"Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
+msgstr ""
+"आपकी कॉपी आपके पास रहती है। दूसरों का ऐक्सेस अभी हट जाता है। जो वे पहले ही सेव कर चुके या पढ़ चुके हैं, उसे वापस नहीं लिया जा सकता।"
+
+#. sharing an artifact in an organization whose software is too old for it
+msgid ""
+"Your organization needs an update before you can share this with people you choose."
+msgstr ""
+"आपके चुने हुए लोगों के साथ इसे शेयर करने से पहले आपके संगठन को अपडेट की ज़रूरत है।"
+
 #. after sharing an artifact, behind what was left out of what others see
 msgid "Your own copy is unchanged."
 msgstr "आपकी अपनी कॉपी में कोई बदलाव नहीं हुआ है।"
@@ -718,6 +867,22 @@ msgstr "इस संगठन में आपकी प्रोफ़ाइ�
 msgctxt "artifact"
 msgid "Owner"
 msgstr "मालिक"
+
+#. sharing an artifact, yourself in the list of people who can read it
+msgctxt "artifact"
+msgid "You"
+msgstr "आप"
+
+#. sharing an artifact that is shared already, the button that applies what was chosen and closes the sheet
+msgctxt "button"
+msgid "Done"
+msgstr "हो गया"
+
+#. key hint on a selected card: opens the sheet where you say who can read it (verb)
+#. sharing an artifact, the button that lets the chosen people read it (verb)
+msgctxt "button"
+msgid "Share"
+msgstr "शेयर करें"
 
 #. what was left out of a shared version, without a number; part of a list
 msgid "email addresses"
@@ -881,6 +1046,14 @@ msgid "{n} private detail was left out of the shared version: {}."
 msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "{n} निजी जानकारी शेयर किए गए वर्शन में शामिल नहीं की गई: {}।"
 msgstr[1] "{n} निजी जानकारियाँ शेयर किए गए वर्शन में शामिल नहीं की गईं: {}।"
+
+#. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
+msgid "{} can read this already"
+msgstr "{} इसे पहले से पढ़ सकते हैं"
+
+#. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
+msgid "{} has left. You can take access away, but you can’t give it."
+msgstr "{} जा चुके हैं। आप ऐक्सेस हटा सकते हैं, लेकिन दे नहीं सकते।"
 
 #. a line in the chat with a teammate, where they began to write from another device; {} is the person's name
 msgid "{} is using a new device that no earlier device confirmed."

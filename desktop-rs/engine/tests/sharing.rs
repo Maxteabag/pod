@@ -12,7 +12,7 @@ use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactReader, ArtifactRole, Audience, OrgKey, Sharing, SharingChange};
 use clarp_core::own_sharing::TakenOut;
 use clarp_engine::sharing::{Outcome, Place};
-use clarp_net::sharing::{Shared, SharingProblem, SharingSource, Soon};
+use clarp_net::sharing::{Ended, Shared, SharingProblem, SharingSource, Soon};
 use sheet::Desk;
 use tokio::sync::Semaphore;
 
@@ -112,14 +112,14 @@ impl SharingSource for Kept {
             let mut next = read_by(&[], now.as_ref().map_or(0, |now| now.revision) + 1);
             next.readers = change.readers.iter().map(|(user, role)| ArtifactReader { user: user.clone(), name: String::new(), role: *role }).collect();
             *now = Some(next.clone());
-            Ok(Shared { sharing: (!self.away).then_some(next), taken_out: self.taken_out.clone() })
+            Ok(Shared { sharing: (!self.away).then_some(next), waits: self.away, taken_out: self.taken_out.clone() })
         })
     }
 
-    fn stop(&self) -> Soon<'_, bool> {
+    fn stop(&self) -> Soon<'_, Ended> {
         Box::pin(async move {
             self.asks("stop".into()).await?;
-            Ok(!self.away)
+            Ok(if self.away { Ended::Later } else { Ended::Now })
         })
     }
 }
@@ -177,8 +177,8 @@ fn it_waits_for_its_organization() {
     let kept = Arc::new(Kept { away: true, ..Kept::with(None) });
     let mut desk = of(&kept);
     desk.readers.write(only(&["bob"], 0));
-    assert!(matches!(desk.told(), Outcome::Shared(shared) if shared.sharing.is_none()));
-    assert!(desk.open().now.is_none());
+    assert!(matches!(desk.told(), Outcome::Shared(shared) if shared.waits && shared.sharing.is_none()));
+    assert!(desk.open().now.is_none() && desk.open().waits);
     // And nothing says that it ended before it did.
     let kept = Arc::new(Kept { away: true, ..Kept::with(Some(read_by(&["bob"], 1))) });
     let mut desk = of(&kept);

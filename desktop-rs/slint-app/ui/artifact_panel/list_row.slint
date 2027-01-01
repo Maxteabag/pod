@@ -4,6 +4,8 @@ import { Design } from "../design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChatLook, Look, ChromeText } from "../theme.slint";
 import { PanelArtifactItem, ArtifactPanelBridge } from "models.slint";
+import { ShareBridge } from "../people/models.slint";
+import { SharedMark, SharedWords } from "../people/shared_mark.slint";
 
 export component ArtifactListRow inherits VerticalLayout {
     in property <PanelArtifactItem> entry;
@@ -70,11 +72,26 @@ export component ArtifactListRow inherits VerticalLayout {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                 }
-                if root.entry.stamp != "": Text {
+                if root.entry.stamp != "" && root.entry.shared-words == "": Text {
                     text: root.entry.stamp;
                     color: Palette.faint;
                     font-size: ChromeText.micro;
                     vertical-alignment: center;
+                }
+                if root.entry.shared-words != "": SharedWords {
+                    limit: root.width * 0.45;
+                    words-id: "panel-shared-words:" + root.entry.id;
+                    text: root.entry.shared-words;
+                    text-size: ChromeText.micro;
+                    leads: root.entry.shared != "";
+                    opened => { ShareBridge.open(root.entry.id); }
+                }
+                if root.entry.shared != "": SharedMark {
+                    width: ChromeText.label;
+                    size: ChromeText.detail;
+                    mark-id: "panel-shared:" + root.entry.id;
+                    label: root.entry.shared;
+                    opened => { ShareBridge.open(root.entry.id); }
                 }
             }
             if root.entry.summary != "": Text {

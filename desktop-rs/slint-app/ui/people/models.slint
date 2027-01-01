@@ -149,3 +149,72 @@ export global AccountBridge {
     callback leave(string);
     callback join();
 }
+
+// i18n-screen: sharing an artifact
+
+// Somebody who can read the artifact, or will.
+export struct SharePerson {
+    name: string,
+    initial: string,
+    portrait: image,
+    // What they can do with it.
+    said: string,
+    // What can be made of that, and last to take them out. Empty: nothing.
+    choices: [string],
+    choice: int,
+}
+
+// Somebody who could be added.
+export struct ShareOffer {
+    name: string,
+    initial: string,
+    portrait: image,
+    note: string,
+}
+
+// The sheet where an artifact's owner says who can read it. What is empty
+// does not stand there (presenter: sharing/page.rs).
+export global ShareBridge {
+    in property <string> title;
+    in property <string> organization;
+    in property <[string]> places;
+    in property <int> place;
+    in property <string> note;
+    in property <bool> trouble;
+    in property <bool> again;
+    in property <bool> can-add;
+    in property <string> typed;
+    in property <[SharePerson]> people;
+    in property <[ShareOffer]> offered;
+    // Whoever Return adds, or none.
+    in property <int> marked: -1;
+    in property <string> found-note;
+    in property <bool> more;
+    in property <[string]> audiences;
+    in property <int> audience;
+    in property <[string]> audience-roles;
+    in property <int> audience-role;
+    in property <string> widening;
+    in property <string> earlier;
+    in property <string> left-out;
+    in property <string> done;
+    in property <bool> ready;
+    in property <bool> busy;
+    in property <string> stop;
+    in property <string> question;
+    // Of this artifact, or of the one on the side panel where none is named.
+    callback open(string);
+    callback close();
+    callback choose-place(int);
+    callback look-for(string);
+    callback look-further();
+    callback move(int);
+    callback add(int);
+    callback choose-role(int, int);
+    callback choose-audience(int);
+    callback choose-audience-role(int);
+    callback again-please();
+    callback apply();
+    callback stop-sharing();
+    callback answer(bool);
+}

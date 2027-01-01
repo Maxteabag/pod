@@ -7,12 +7,13 @@
 use std::sync::Arc;
 
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{OrgKey, Sharing, SharingChange};
+use clarp_core::org_client::{ArtifactRole, OrgKey, Sharing, SharingChange};
 use clarp_core::own_host::HostMembership;
-use clarp_core::own_sharing::{OwnShare, can_share};
+use clarp_core::own_sharing::{OwnShare, ShareState, can_share};
 use clarp_net::sharing::OwnSharing;
-pub use clarp_net::sharing::{Shared, SharingProblem, SharingSource};
+pub use clarp_net::sharing::{Ended, Shared, SharingProblem, SharingSource};
 use clarp_net::{HostRefusal, OwnHost};
+use serde_json::Value;
 use tokio::runtime::Handle;
 
 use crate::Engine;
@@ -39,9 +40,26 @@ impl Engine {
     pub fn own_artifact(&self, id: &str) -> Option<OwnArtifact> {
         let (row, owner) = self.artifact_with_owner(id)?;
         let share = OwnShare::of(&row);
-        let able = owner.host_mode_info().org_sharing && (share.is_some() || can_share(&row));
-        let host = owner.api.own_host().filter(|_| able)?;
-        Some(OwnArtifact { id: id.to_owned(), host, share })
+        // Nobody reads it there any more, so whoever it belongs to can share
+        // it anew. What somebody else took back is not the person's to hand on.
+        let over = share.as_ref().filter(|share| share.state == ShareState::Revoked).map(|share| share.role);
+        let able = match over {
+            Some(role) => role == ArtifactRole::Owner && can_share(&row),
+            None => share.is_some() || can_share(&row),
+        };
+        let host = owner.api.own_host().filter(|_| able && owner.host_mode_info().org_sharing)?;
+        Some(OwnArtifact { id: id.to_owned(), host, share: share.filter(|_| over.is_none()) })
+    }
+
+    /// The person's own artifact that `org` calls `id`, if one of their
+    /// computers shares it there. That one is asked about it then, so that it
+    /// knows how it stands.
+    pub fn own_artifact_at(&self, org: &OrgKey, id: &str) -> Option<String> {
+        let shared = |row: &&Value| {
+            OwnShare::of(row).is_some_and(|share| share.role == ArtifactRole::Owner && share.org_id == org.org_id && share.artifact_id == id)
+        };
+        let own = self.update_artifacts().iter().find(shared)?["artifact_id"].as_str()?;
+        self.own_artifact(own).map(|artifact| artifact.id)
     }
 }
 
@@ -62,6 +80,8 @@ pub struct Open {
     pub reading: bool,
     /// Who can read it. None, once that was read: nobody else.
     pub now: Option<Sharing>,
+    /// It is on its way to its organization, which does not have it yet.
+    pub waits: bool,
     /// Why that could not be read.
     pub problem: Option<SharingProblem>,
     /// Something is being changed.
@@ -78,6 +98,8 @@ pub enum Outcome {
     Stopped,
     /// It is still shared, and stops when its organization is reached.
     WillStop,
+    /// It was still on its way there, and nobody will read it.
+    Unsent,
     /// Somebody else changed it first, and nothing was done. `now` says how it
     /// is since.
     Outrun,
@@ -113,7 +135,8 @@ impl Readers {
         // Its computer knows the organization by its name alone.
         let org = place.as_ref().map_or_else(|| OrgKey::new(&share.org_id, ""), |place| place.org.clone());
         let source: Arc<dyn SharingSource> = Arc::new(OwnSharing::new(host, &id, &org, &share.artifact_id));
-        self.show(Open { place, source: Some(source), ..Open::default() });
+        let waits = share.artifact_id.is_empty() && matches!(share.state, ShareState::Sending { .. });
+        self.show(Open { place, source: Some(source), waits, ..Open::default() });
         self.read();
     }
 
@@ -216,8 +239,9 @@ impl Readers {
     pub fn stop(&mut self) {
         let Some(source) = self.begin() else { return };
         self.answers.ask(async move { source.stop().await }, |readers, answer| match answer {
-            Ok(true) => readers.done(Outcome::Stopped, Some(None)),
-            Ok(false) => readers.done(Outcome::WillStop, None),
+            Ok(Ended::Now) => readers.done(Outcome::Stopped, Some(None)),
+            Ok(Ended::Unsent) => readers.done(Outcome::Unsent, Some(None)),
+            Ok(Ended::Later) => readers.done(Outcome::WillStop, None),
             Err(why) => readers.failed(why),
         });
     }
@@ -235,14 +259,15 @@ impl Readers {
     fn done(&mut self, outcome: Outcome, now: Option<Option<Sharing>>) {
         let Some(open) = &mut self.open else { return };
         open.busy = false;
-        match outcome {
+        match &outcome {
             // It belongs to that organization now, and to no other.
-            Outcome::Shared(_) => {
+            Outcome::Shared(shared) => {
+                open.waits = shared.waits;
                 open.own = None;
                 open.places.retain(|place| Some(place) == open.place.as_ref());
             }
             // Whoever wants to share it once more opens it once more.
-            Outcome::Stopped => open.source = None,
+            Outcome::Stopped | Outcome::Unsent => (open.source, open.waits) = (None, false),
             _ => {}
         }
         open.outcome = Some(outcome);
