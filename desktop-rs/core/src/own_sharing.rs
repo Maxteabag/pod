@@ -137,6 +137,10 @@ pub struct ShareRequest {
 }
 
 impl ShareRequest {
+    pub(crate) fn new(method: &'static str, path: String, body: Option<Value>) -> Self {
+        Self { method, path, body }
+    }
+
     /// Shares artifact `id`, which nobody else could read so far. What its
     /// agent changes later goes there by itself.
     pub fn begin(id: &str, org: &OrgKey, change: &SharingChange) -> Self {
@@ -148,11 +152,11 @@ impl ShareRequest {
 
     /// Who can read what the organization calls `artifact_id`.
     pub fn read(org: &OrgKey, artifact_id: &str) -> Self {
-        Self { method: "GET", path: sharing_of(org, artifact_id), body: None }
+        Self::new("GET", sharing_of(org, artifact_id), None)
     }
 
     pub fn change(org: &OrgKey, artifact_id: &str, change: &SharingChange) -> Self {
-        Self { method: "PUT", path: sharing_of(org, artifact_id), body: Some(change.body()) }
+        Self::new("PUT", sharing_of(org, artifact_id), Some(change.body()))
     }
 
     /// Nobody else is to read artifact `id` any more.
@@ -166,7 +170,7 @@ impl ShareRequest {
     }
 
     fn post(id: &str, what: &str, body: Value) -> Self {
-        Self { method: "POST", path: format!("/artifacts/{}/{what}", encode_segment(id)), body: Some(body) }
+        Self::new("POST", format!("/artifacts/{}/{what}", encode_segment(id)), Some(body))
     }
 
     pub fn method(&self) -> &'static str {

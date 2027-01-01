@@ -26,7 +26,7 @@ pub(crate) enum ReportSource<'a> {
     Native(&'a str),
     Message(MessageContext),
     /// Something without a row, by its scope: `show_document`.
-    Document(&'a [&'a str]),
+    Document { scope: &'a [&'a str], can_save: bool },
 }
 
 /// Standalone files and blocks carry no chat identity. Their opener is
@@ -329,10 +329,11 @@ pub(crate) fn show_sourced_report(
     } else {
         begin_direct_view(app);
     }
+    let can_save = matches!(source_kind, ReportSource::Message(_) | ReportSource::Document { can_save: true, .. });
     let (artifact_id, message, document) = match source_kind {
         ReportSource::Host(id) | ReportSource::Direct(id) | ReportSource::Native(id) => (id, None, None),
         ReportSource::Message(ctx) => ("", Some(ctx), None),
-        ReportSource::Document(scope) => ("", None, Some(CanvasKey::scoped(scope, None))),
+        ReportSource::Document { scope, .. } => ("", None, Some(CanvasKey::scoped(scope, None))),
     };
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
     CURRENT_IS_HTML.with(|h| h.set(html));
@@ -362,7 +363,6 @@ pub(crate) fn show_sourced_report(
     } else {
         CanvasKey::local()
     };
-    let is_message = message.is_some();
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = message);
     let badge = if !kind.is_empty() {
         kind.to_owned()
@@ -397,7 +397,7 @@ pub(crate) fn show_sourced_report(
     bridge.set_revise_open(false);
     bridge.set_network_access_info(network_access_info.into());
     bridge.set_links(if bound { links } else { 0 });
-    bridge.set_can_save_artifact(is_message);
+    bridge.set_can_save_artifact(can_save);
     bridge.set_saved_artifact(false);
     if bridge.get_blocks() != blocks {
         bridge.set_blocks(blocks);

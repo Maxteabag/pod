@@ -19,7 +19,7 @@ pub struct Account {
 }
 
 /// Why there is no profile to change in an organization.
-fn nothing_to_change(link: Link) -> String {
+pub(super) fn nothing_to_change(link: Link) -> String {
     match link {
         Link::SignedOut => OrgFailure::SignedOut.sentence(),
         Link::Removed => OrgFailure::removed().sentence(),

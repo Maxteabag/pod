@@ -213,3 +213,148 @@ fn audiobook_page_and_tracks_are_scoped_to_the_canvas_visit() {
         assert!(TcpStream::connect(authority).await.is_err());
     });
 }
+
+/// An organization that sends parts of its files to somebody who is signed
+/// in there. Answers with its address, and with what was asked for so far.
+#[cfg(feature = "embedded-webview")]
+async fn organization(files: Vec<(&'static str, &'static str, Vec<u8>)>) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let mut socket = BufReader::new(socket);
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                assert!(socket.read_line(&mut request).await.unwrap() > 0, "{request}");
+            }
+            let request = request.to_ascii_lowercase();
+            assert!(request.contains("authorization: bearer access-alpha-1\r\n"), "{request}");
+            let range = request.lines().find_map(|line| line.strip_prefix("range: ")).unwrap();
+            let id = request.split_whitespace().nth(1).unwrap().strip_prefix("/v1/media/").unwrap();
+            let at = files.iter().position(|(file, ..)| *file == id).unwrap();
+            let (_, mime, bytes) = &files[at];
+            let (start, end) = span(range, bytes.len() as u64).unwrap();
+            seen.lock().unwrap().push(format!("{id} {start}-{end}"));
+            let part = &bytes[start as usize..=end as usize];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\n\
+                 Content-Type: {mime}\r\nETag: \"{at:064x}\"\r\nConnection: close\r\n\r\n",
+                bytes.len(), part.len(),
+            );
+            socket.get_mut().write_all(head.as_bytes()).await.unwrap();
+            socket.get_mut().write_all(part).await.unwrap();
+        }
+    });
+    (address, asked)
+}
+
+#[cfg(feature = "embedded-webview")]
+fn files_of(address: &str) -> clarp_net::KeptFiles {
+    use clarp_core::org_client::OrgAbilities;
+
+    let abilities = OrgAbilities { artifact_refs: true, ..OrgAbilities::default() };
+    clarp_net::KeptFiles::new(clarp_net::org::OrgHttpClient::new(address, "access-alpha-1"), &abilities, || {})
+}
+
+#[cfg(feature = "embedded-webview")]
+#[test]
+fn a_recording_that_an_organization_keeps_has_its_own_chapters_and_its_own_cover() {
+    use clarp_presenter::artifact_panel::MediaKind;
+
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut whole = b"ID3 the whole morning".to_vec();
+        whole.extend((0..CHUNK as usize + 17).map(|at| (at % 251) as u8));
+        let second = b"ID3 only the second chapter".to_vec();
+        let cover = b"\x89PNG\r\n\x1a\n the cover".to_vec();
+        let (address, asked) = organization(vec![
+            ("med_1", "audio/mpeg", whole.clone()), ("med_2", "audio/mpeg", second.clone()), ("med_3", "image/png", cover.clone()),
+        ]).await;
+        let files = files_of(&address);
+        let source = |id: &str| Arc::new(VideoSource::new(files.clone(), format!("/v1/media/{id}"), String::new()));
+        let chapter = |title: &str, source| Chapter { title: title.into(), start_ms: 0, end_ms: None, duration_ms: None, source };
+        let server = Server::start_canvas(&tokio::runtime::Handle::current(), source("med_1"), CanvasPage {
+            kind: MediaKind::Audio,
+            caption: String::new(),
+            error: "Could not play".into(),
+            poster: Some(source("med_3")),
+            audiobook: Some(Audiobook {
+                artifact_id: "shared:1".into(),
+                title: "Morning round".into(),
+                author: String::new(),
+                chapters: vec![chapter("By the lake", None), chapter("On the shore", Some(source("med_2")))],
+                resume: None,
+            }),
+            start: None,
+        }).unwrap();
+        let (authority, player) = server.page.strip_prefix("http://").unwrap().split_once('/').unwrap();
+        let get = |path: &str, more: &str| format!("GET {path} HTTP/1.1\r\nHost: {authority}\r\n{more}\r\n");
+
+        let response = raw_request(authority, &get(&format!("/{player}"), "")).await;
+        let page = std::str::from_utf8(split(&response).1).unwrap();
+        for private in [address.as_str(), "access-alpha-1", "med_1", "med_2", "med_3"] {
+            assert!(!page.contains(private), "the page tells {private}");
+        }
+        assert_eq!(*asked.lock().unwrap(), [""; 0], "nothing is fetched before somebody plays");
+        let media = format!("/{}", player.replacen("player/", "media/", 1));
+        let poster = format!("/{}", player.replacen("player/", "poster/", 1));
+        for listed in ["By the lake", "On the shore", &format!(r#""path":"{media}""#), &format!(r#""path":"{media}/1""#), &format!(r#""poster":"{poster}""#)] {
+            assert!(page.contains(listed), "{listed}");
+        }
+
+        let response = raw_request(authority, &get(&format!("{media}/1"), "")).await;
+        assert_eq!(split(&response).1, second, "the second chapter has a file of its own");
+        let response = raw_request(authority, &get(&poster, "")).await;
+        assert!(split(&response).0.contains("Content-Type: image/png"));
+        assert_eq!(split(&response).1, cover);
+
+        // Somebody goes to a later place. Only what is played there is fetched.
+        let from = whole.len() - 9;
+        let response = raw_request(authority, &get(&media, &format!("Range: bytes={from}-\r\n"))).await;
+        let (head, bytes) = split(&response);
+        assert!(head.starts_with("HTTP/1.1 206") && head.contains("Content-Type: audio/mpeg"), "{head}");
+        assert_eq!(bytes, &whole[from..]);
+        let last = asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last, format!("med_1 {from}-{}", whole.len() - 1));
+
+        files.retire();
+        let before = asked.lock().unwrap().len();
+        for path in [&media, &poster, &format!("{media}/1"), &format!("/{player}")] {
+            let response = raw_request(authority, &get(path, "")).await;
+            assert!(split(&response).0.starts_with("HTTP/1.1 410"), "{path} after access ended");
+        }
+        assert_eq!(asked.lock().unwrap().len(), before);
+    });
+}
+
+/// Somebody else's page can hear of a player's address in many ways. What a
+/// browser says of whoever asks keeps it out.
+#[cfg(feature = "embedded-webview")]
+#[test]
+fn a_page_that_knows_the_address_of_another_player_gets_nothing() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let (address, asked) = organization(vec![("med_1", "video/mp4", b"....ftypisom the film".to_vec())]).await;
+        let film = Arc::new(VideoSource::new(files_of(&address), "/v1/media/med_1".into(), String::new()));
+        let server = Server::start(&tokio::runtime::Handle::current(), film).unwrap();
+        let (authority, player) = server.page.strip_prefix("http://").unwrap().split_once('/').unwrap();
+        let paths = [format!("/{player}"), format!("/{}", player.replacen("player/", "media/", 1))];
+        let get = |path: &str, more: &str| format!("GET {path} HTTP/1.1\r\nHost: {authority}\r\n{more}\r\n");
+        for path in &paths {
+            for asks in [
+                // A frame without an origin, as a shared page stands in.
+                "Origin: null\r\n",
+                "Sec-Fetch-Site: cross-site\r\n",
+                // A page of this app on another port of this computer.
+                "Sec-Fetch-Site: same-site\r\n",
+                "Origin: http://127.0.0.1:1\r\n",
+                "Origin: null\r\nSec-Fetch-Site: same-origin\r\n",
+            ] {
+                assert!(raw_request(authority, &get(path, asks)).await.is_empty(), "{path} {asks}");
+            }
+        }
+        assert_eq!(*asked.lock().unwrap(), [""; 0]);
+        let own = raw_request(authority, &get(&paths[1], "Sec-Fetch-Site: same-origin\r\n")).await;
+        assert!(split(&own).1.ends_with(b"the film"));
+    });
+}

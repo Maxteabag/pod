@@ -7,7 +7,7 @@ use clarp_core::org_client::{OrgArtifactAccess, OrgArtifactDetail, OrgArtifactSu
 use clarp_net::history::{HistorySource, SharedHistory};
 use clarp_net::org_media::OrgMediaError;
 
-use super::{Link, People, PeopleChange, Reading};
+use super::{Link, Organization, People, PeopleChange, Reading};
 
 #[derive(Default)]
 pub struct Opened {
@@ -38,7 +38,8 @@ impl People {
 
     /// Whether this person may not read it any more.
     pub fn artifact_closed(&self, org: &OrgKey, id: &str) -> bool {
-        self.at(org).is_none_or(|at| self.orgs[at].closed.contains(id))
+        let open = |org: &Organization| org.link != Link::Removed && !org.closed.contains(id);
+        !self.at(org).is_some_and(|at| open(&self.orgs[at]))
     }
 
     /// Where an organization keeps what an artifact was. None while nobody is

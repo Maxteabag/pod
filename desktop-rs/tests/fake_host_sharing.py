@@ -328,9 +328,10 @@ class Shares:
         return {"ok": True, "changed": True, "sharing": made}, here
 
     def settings(self, org_id, body=None):
-        """Whether e-mail addresses and phone numbers stay in what is shared."""
+        """Whether e-mail addresses and phone numbers stay in what is shared, and whether the owner's
+        other agents read what everybody there may."""
         self.org(org_id)
-        mine = self.chosen.setdefault(org_id, {"scrub_contact_info": False, "personal_agent_read": False, "policy": {}})
+        mine = self.chosen.setdefault(org_id, {"scrub_contact_info": False, "personal_agent_read": True, "policy": {}})
         policy = {"contact_details": "owner_decides", "personal_agent_read": "never", **mine["policy"]}
         left = {"scrub_contact_info": policy["contact_details"] == "owner_decides", "personal_agent_read": policy["personal_agent_read"] == "owner_decides"}
         for name, on in (body or {}).items():

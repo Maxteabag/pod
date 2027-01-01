@@ -61,10 +61,12 @@ left out of `ui.composer_text`.
   text in its composer, below what is written there. It never sends.
 
 Only the person at this computer writes to a teammate, starts a dictation to
-one, invites an agent or lets it answer again, answers an agent that asks to
-join, allows a new device and leaves an organization. The callbacks behind those
-buttons are in the catalog like all others. A command that reaches one, also by a
-key or a click it sends, fails and says that only the person can do that.
+one, keeps a teammate's message as an artifact, invites an agent or lets it
+answer again, answers an agent that asks to join, allows a new device, leaves an
+organization and decides what their own computer does in one
+(`ui.computers.choose`). The callbacks behind those buttons are in the catalog
+like all others. A command that reaches one, also by a key or a click it sends,
+fails and says that only the person can do that.
 
 ## Versions of an artifact
 
@@ -87,6 +89,34 @@ The history says who made each version. So only the person at this computer
 brings a version back or saves what was written in a text
 (`ui.artifactpanel.answer_version`, `ui.artifactpanel.save_edit` and the keys
 for them).
+
+## Who can read an artifact
+
+The share sheet says who in an organization can read an artifact, whether a
+computer of the member or the organization keeps it. Whoever it belongs to can
+change that there. `ui.dialog` is `share` while the sheet is open. Numbers begin
+at 0.
+
+- `ui.share.open` with an artifact's ID opens the sheet. An empty ID is the
+  artifact on the side panel.
+- `ui.share.follow` with an ID does the same, but where others changed the
+  artifact at the same time it opens both texts on the side panel.
+- `ui.org.open_artifact_sharing` opens the sheet of the artifact that is open on
+  the Organization page.
+- `ui.share.look_for` with a part of a name finds people, and
+  `ui.share.look_further` more of them. `ui.share.add` with the number of one
+  adds them.
+- `ui.share.choose_role` with a person's number in the list and the number of
+  one of their choices says what they may do, or takes them out.
+- `ui.share.choose_audience` and `ui.share.choose_audience_role` with the number
+  of a choice say who can read it without being named, and what they may do.
+- `ui.share.choose_place` with a number chooses the organization, when the
+  member belongs to several and it isn't shared yet.
+- `ui.share.close` closes the sheet and forgets what was chosen.
+
+What is chosen waits in the sheet. Only the person at this computer shares it,
+changes who can read it and stops sharing it (`ui.share.apply`,
+`ui.share.stop_sharing` and its question `ui.share.answer`).
 
 ## Uploads
 

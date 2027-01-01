@@ -37,19 +37,15 @@ msgstr "添加人员"
 msgid "Agents in this chat"
 msgstr "此聊天中的智能体"
 
-#. colleague's profile, option for what an invited agent may read: also everything written before
-msgid "All messages"
-msgstr "所有消息"
-
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
 msgstr "允许"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
-msgid "Allow all messages"
-msgstr "允许读取所有消息"
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+msgid "Allow everything"
+msgstr "允许读取全部内容"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
 msgid "Allow new messages"
 msgstr "允许读取新消息"
 
@@ -65,13 +61,21 @@ msgstr "请在你的另一台设备上允许此电脑，以查看你的私信。
 msgid "Allow this computer on another of your devices."
 msgstr "请在你的另一台设备上允许此电脑。"
 
+#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
+msgid "And what is shared with your groups."
+msgstr "以及与你的群组共享的内容。"
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "此类产物无法共享。"
 
-#. colleague's profile, under one's own agent that wants to come into the chat
-msgid "Asks to join this chat."
-msgstr "请求加入此聊天。"
+#. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
+msgid "Asks to join and read everything in this chat."
+msgstr "请求加入并读取此聊天的全部内容。"
+
+#. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
+msgid "Asks to join and read new messages only."
+msgstr "请求加入，仅读取新消息。"
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -161,6 +165,10 @@ msgstr "{} 中的所有人"
 msgid "Everyone in {} can open this and its earlier versions."
 msgstr "{} 中的所有人都可以打开此内容及其早期版本。"
 
+#. colleague's profile, option for what an invited agent may read: messages, files and call transcripts, also from before
+msgid "Everything in this chat"
+msgstr "此聊天中的所有内容"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "8 小时"
@@ -168,6 +176,10 @@ msgstr "8 小时"
 #. over the differences between two versions of an artifact; both are numbers
 msgid "From version {0} to version {1}"
 msgstr "从版本 {0} 到版本 {1}"
+
+#. Organization, under the switch "Leave out email addresses and phone numbers", which it continues. Others still see them in what was shared earlier
+msgid "From what you share here from now on. What you shared before stays as it is."
+msgstr "适用于你从现在起在此共享的内容。你之前共享的内容保持不变。"
 
 #. sharing an artifact, above who can read it without being added one by one (noun phrase)
 #. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
@@ -211,6 +223,10 @@ msgstr "保留我的"
 msgid "Leave"
 msgstr "退出"
 
+#. Organization, switch: email addresses and phone numbers are removed from what you share from your own computer (verb phrase)
+msgid "Leave out email addresses and phone numbers"
+msgstr "略去电子邮件地址和电话号码"
+
 #. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
 msgid "Leave…"
 msgstr "退出…"
@@ -218,6 +234,10 @@ msgstr "退出…"
 #. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
 msgid "Let agents answer again"
 msgstr "让智能体重新回复"
+
+#. Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
+msgid "Let all my agents read what is shared with everyone"
+msgstr "允许我的所有智能体读取与所有人共享的内容"
 
 #. button when somebody else saved a version first: shows theirs (verb phrase)
 msgid "Look first"
@@ -331,6 +351,14 @@ msgstr "较早版本"
 msgid "On another computer"
 msgstr "在另一台电脑上"
 
+#. Organization, heading over what your own computer does in this organization
+msgid "On your computer"
+msgstr "在你的电脑上"
+
+#. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
+msgid "On {}"
+msgstr "在 {} 上"
+
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
@@ -417,8 +445,8 @@ msgid "Profile"
 msgstr "个人资料"
 
 #. colleague's profile, under an agent in the chat: it sees everything, also from before it came
-msgid "Reads all messages."
-msgstr "读取所有消息。"
+msgid "Reads everything in this chat."
+msgstr "读取此聊天中的所有内容。"
 
 #. colleague's profile, under an agent in the chat: it sees only what was written after it came
 msgid "Reads new messages only."
@@ -451,6 +479,10 @@ msgstr "已保存为版本 {}"
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "已保存到 {}。"
+
+#. fallback title when saving a teammate's message as an artifact
+msgid "Saved message"
+msgstr "已保存的消息"
 
 #. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
 msgid "Saving in {}…"
@@ -785,7 +817,7 @@ msgstr "语音消息"
 msgid "Waiting for a yes"
 msgstr "等待批准"
 
-#. colleague's profile, menu: which messages the invited agent may read (question)
+#. colleague's profile, menu: how much of the chat the invited agent may read (question)
 msgid "What can it read?"
 msgstr "它可以读取什么？"
 
@@ -874,6 +906,10 @@ msgstr "已放弃你的更改"
 msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr "你的副本会保留。其他人将立即失去访问权限。他们已保存或读过的内容无法收回。"
+
+#. a setting of one's own computer that the organization has decided for all its members
+msgid "Your organization decides this for everyone."
+msgstr "此设置由你的组织为所有人决定。"
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -1002,8 +1038,9 @@ msgid "{0} has left {1}."
 msgstr "{0} 已离开 {1}。"
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
-msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
-msgstr "{0} 在 {1} 上运行。它会读取整个聊天，包括 {2} 之前写的内容。"
+msgid ""
+"{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
+msgstr "{0} 在 {1} 上运行。它会读取此聊天中的所有内容：消息、文件和通话转写，包括 {2} 之前写的内容。"
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
@@ -1078,6 +1115,14 @@ msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
 msgid "{} can read this already"
 msgstr "{} 已经可以阅读此内容"
 
+#. Organization, under a setting of your own computer that the organization has decided for all its members; {} is the organization's name
+msgid "{} decides this for everyone."
+msgstr "此设置由 {} 为所有人决定。"
+
+#. Organization, a setting of one of your own computers was not changed; {} is the computer's name
+msgid "{} didn’t answer. Try again in a while."
+msgstr "{} 没有回应。请稍后再试。"
+
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} 已离开。你可以收回访问权限，但不能授予。"
@@ -1087,8 +1132,8 @@ msgid "{} is using a new device that no earlier device confirmed."
 msgstr "{} 正在使用一台未经旧设备确认的新设备。"
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
-msgid "{} joined and reads all messages."
-msgstr "{} 已加入，可读取所有消息。"
+msgid "{} joined and reads everything in this chat."
+msgstr "{} 已加入，可读取此聊天中的所有内容。"
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
 msgid "{} joined and reads new messages only."

@@ -399,11 +399,15 @@ pub(super) fn open_local_copy(app: &App, window: &AppWindow, id: &str) -> bool {
         super::external::unavailable(window);
         return true;
     }
+    let Ok(copies) = crate::artifacts_view::copies::of(id, "") else {
+        super::external::unavailable(window);
+        return true;
+    };
     let id = id.to_owned();
     let window = window.as_weak();
     let generation = GENERATION.get();
     crate::platform::runtime::handle().spawn(async move {
-        let result = source.save().await;
+        let result = source.save(copies.films()).await;
         let _ = window.upgrade_in_event_loop(move |window| {
             let Some(app) = crate::app() else { return };
             if GENERATION.get() != generation || !super::viewer::artifact_current(&app, &id) {

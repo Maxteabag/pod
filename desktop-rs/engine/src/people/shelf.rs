@@ -18,6 +18,9 @@ pub(super) struct Shelf {
     known: HashMap<String, OrgArtifactSummary>,
     /// Those this person cannot read any more.
     gone: HashSet<String>,
+    /// Those of them that were refused in this connection. Nothing was missed
+    /// since, so there is no need to ask again.
+    refused: HashSet<String>,
     asking: Reading,
 }
 
@@ -41,6 +44,19 @@ impl Shelf {
     /// Whether it was not asked for yet.
     fn is_new(&self, id: &str) -> bool {
         !self.known.contains_key(id) && !self.gone.contains(id)
+    }
+
+    fn put(&mut self, artifact: OrgArtifactSummary) {
+        let id = artifact.artifact_id.clone();
+        self.gone.remove(&id);
+        self.refused.remove(&id);
+        self.known.insert(id, artifact);
+    }
+
+    fn refuse(&mut self, id: &str) {
+        self.known.remove(id);
+        self.gone.insert(id.to_owned());
+        self.refused.insert(id.to_owned());
     }
 }
 
@@ -77,9 +93,13 @@ impl People {
         self.find(chat).and_then(|(at, user)| self.orgs[at].talks.get(&user)).is_some_and(|open| open.shelf.asking.is_running())
     }
 
-    /// Reads what the messages of a chat name, if they name anything.
+    /// Reads what the messages of a chat name, if they name anything. All of
+    /// it when something may have been missed.
     pub(super) fn read_named(&mut self, at: usize, user: &UserId, only_new: bool) {
-        let Some(open) = self.orgs[at].talks.get(user) else { return };
+        let Some(open) = self.orgs[at].talks.get_mut(user) else { return };
+        if !only_new {
+            open.shelf.refused.clear();
+        }
         let named = |new: bool| open.talk.artifacts().any(|(_, id)| !new || open.shelf.is_new(id));
         if named(only_new) {
             self.read_shelf(at, user);
@@ -109,8 +129,8 @@ impl People {
     pub(super) fn off_the_shelves(&mut self, at: usize, id: &str) {
         let (mut concerned, mut late) = (Vec::new(), Vec::new());
         for (user, open) in &mut self.orgs[at].talks {
-            if open.shelf.known.remove(id).is_some() {
-                open.shelf.gone.insert(id.to_owned());
+            if open.shelf.known.contains_key(id) {
+                open.shelf.refuse(id);
                 concerned.push(user.clone());
             }
             if open.shelf.asking.drop_answer() {
@@ -127,9 +147,13 @@ impl People {
 
     /// This person may read it once more, or do more with it.
     pub(super) fn on_the_shelves_again(&mut self, at: usize, id: &str) {
-        let talks = self.orgs[at].talks.iter();
-        let concerned = talks.filter(|(_, open)| open.shelf.known.contains_key(id) || open.shelf.gone.contains(id));
-        for user in concerned.map(|(user, _)| user.clone()).collect::<Vec<_>>() {
+        let mut concerned = Vec::new();
+        for (user, open) in &mut self.orgs[at].talks {
+            if open.shelf.refused.remove(id) || open.shelf.known.contains_key(id) || open.shelf.gone.contains(id) {
+                concerned.push(user.clone());
+            }
+        }
+        for user in concerned {
             self.read_shelf(at, &user);
         }
     }
@@ -146,12 +170,14 @@ impl People {
             let Some(open) = open.filter(|open| open.shelf.asking.waits_for(turn)) else { return };
             match answer {
                 Ok(list) => {
+                    let before = std::mem::take(&mut open.shelf.known);
+                    for artifact in list {
+                        open.shelf.put(artifact);
+                    }
                     // The rest came from elsewhere, and is asked for one by one.
-                    open.shelf.gone.clear();
-                    let known = list.into_iter().map(|artifact| (artifact.artifact_id.clone(), artifact)).collect();
-                    let before = std::mem::replace(&mut open.shelf.known, known);
                     let named: Vec<String> = open.talk.artifacts().map(|(_, id)| id.to_owned()).collect();
-                    let elsewhere: Vec<_> = named.into_iter().filter(|id| !open.shelf.known.contains_key(id)).collect();
+                    let asked_for = |id: &String| !open.shelf.known.contains_key(id) && !open.shelf.refused.contains(id);
+                    let elsewhere: Vec<_> = named.into_iter().filter(asked_for).collect();
                     for (id, artifact) in before {
                         if elsewhere.contains(&id) {
                             open.shelf.known.insert(id, artifact);
@@ -177,12 +203,11 @@ impl People {
             let Some(open) = open.filter(|open| open.shelf.asking.waits_for(turn)) else { return };
             match answer {
                 Ok(detail) => {
-                    open.shelf.known.insert(id.clone(), detail.summary);
+                    open.shelf.put(detail.summary);
                     people.orgs[at].closed.remove(&id);
                 }
                 Err(failure) if failure.closes_artifact() => {
-                    open.shelf.known.remove(&id);
-                    open.shelf.gone.insert(id.clone());
+                    open.shelf.refuse(&id);
                     people.orgs[at].closed.insert(id);
                 }
                 // The next connection asks for it.

@@ -13,7 +13,7 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, SharedString};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
-use crate::people_view::{shelf, things};
+use crate::people_view::{self, shelf, things};
 use crate::{
     App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
     PlaybackBridge, TableRow, control::bindings::*,
@@ -58,6 +58,7 @@ pub use citations::{
 pub use external::open_external;
 pub use keys::key;
 pub use pdf::settle_inline_fetches;
+pub(crate) use pdf::forget as forget_file;
 #[allow(unused_imports)]
 pub use zoom::{
     pointer_in_panel, set_zoom, should_handle_zoom, step_zoom, zoom_in, zoom_out, zoom_reset,
@@ -654,6 +655,10 @@ pub fn show_save_toast(window: &AppWindow, text: &str) {
 /// Saves an assistant message from a chat pane as a persistent `document`
 /// artifact via `POST /artifacts`.
 pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str, message_id: &str) {
+    if let Some(chat) = people_view::with(app, pane_id) {
+        let text = crate::select_text::message_text(app, pane_id, message_id).unwrap_or_default();
+        return people_view::saving::save(app, window, &chat, message_id, &text);
+    }
     let session = app.session_of(pane_id);
     if viewer::chat_key(&app.engine.borrow(), &session, message_id).is_none() {
         recipient_unavailable(window);
@@ -691,6 +696,11 @@ fn recipient_unavailable(window: &AppWindow) {
 }
 
 fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
+    if let Some((chat, row)) = things::words_beside(window) {
+        let bridge = window.global::<ArtifactPanelBridge>();
+        let text = if bridge.get_dirty() { bridge.get_edit_text() } else { bridge.get_source_text() };
+        return people_view::saving::save(app, window, &chat, &row, &text);
+    }
     let ctx = CURRENT_MESSAGE.with(|m| m.borrow().clone());
     let Some(ctx) = ctx else { return };
     let current = CURRENT_CANVAS_KEY.with(|k| {

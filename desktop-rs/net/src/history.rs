@@ -15,7 +15,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::org::OrgHttpClient;
-use crate::{HostRefusal, OwnHost, sharing};
+use crate::{HostRefusal, OwnHost};
 
 /// How many versions are read at a time.
 const PAGE: u32 = 50;
@@ -247,8 +247,7 @@ impl HistorySource for OwnHistory {
     fn decide(&self, mine: bool) -> Soon<'_, Decided> {
         Box::pin(async move {
             let org = self.org.as_deref().ok_or(HistoryProblem::Lost)?;
-            let asked = ShareRequest::decide(&self.id, org, mine);
-            let answer = self.host.ask(Method::POST, asked.path(), asked.body()).await.map_err(sharing::refused);
+            let answer = self.host.share(ShareRequest::decide(&self.id, org, mine)).await;
             let state = match answer {
                 Ok(answer) => OwnShare::of(&Value::Object(answer)).map(|share| share.state),
                 // Nobody else reads it any more, so there is only one text.

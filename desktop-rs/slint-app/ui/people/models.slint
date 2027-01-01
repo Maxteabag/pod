@@ -1,6 +1,28 @@
 // A teammate's profile and the member's own account: what is drawn, and what a
 // press asks for. Rust fills both (people_view, account_view).
 
+// What one of the member's own computers does in an organization.
+export struct ComputerChoice {
+    label: string,
+    note: string,
+    on: bool,
+    // The member decides it, and not the organization for everybody.
+    free: bool,
+}
+
+export struct ComputerChoices {
+    heading: string,
+    choices: [ComputerChoice],
+    // Why the last change was not made.
+    problem: string,
+}
+
+// For the organization on screen (org_view/computers).
+export global ComputersBridge {
+    in property <[ComputerChoices]> computers;
+    callback choose(int, int, bool);
+}
+
 // i18n-screen: Colleague's profile
 
 // An agent somebody brought into the chat, or asked to bring.

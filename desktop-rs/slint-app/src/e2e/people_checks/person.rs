@@ -258,7 +258,7 @@ fn invited(out: &str) -> Vec<Stage> {
             check(click("person-invite"), "Invite takes the click");
         }),
         when("the organization seats it, and its computer has it join", |_, _| {
-            let seated = posted("alpha", &at_alpha("agents")).iter().any(|entry| entry["body"]["agent_name"] == "Mike" && entry["body"]["host_id"] == "hst_alice" && entry["body"]["history"] == "new");
+            let seated = posted("alpha", &at_alpha("agents")).iter().any(|entry| entry["body"]["agent_name"] == "Mike" && entry["body"]["host_id"] == "hst_alice" && entry["body"]["history"] == "all");
             seated && posts("/orgs/org_alpha/rooms/room_alice_bob/join").iter().any(|entry| entry["body"]["session"] == "mike")
         }, |_, _| {}),
     ];

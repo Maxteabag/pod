@@ -192,7 +192,7 @@ fn an_agent_is_told_of_where_it_began_to_read() {
         assert_eq!(at(agent("seat_1", SeatHistory::New, THEN, unread)), (place, new.to_owned()), "after {unread}");
     }
     let (place, words) = at(agent("seat_1", SeatHistory::All, THEN + 9 * 60_000 + 1, 0));
-    assert_eq!((place, words.as_str()), (2, "alice’s agent “agent-alice” joined and reads all messages."));
+    assert_eq!((place, words.as_str()), (2, "alice’s agent “agent-alice” joined and reads everything in this chat."));
 }
 
 /// Neither an agent that only asks nor one that was taken out reads here.

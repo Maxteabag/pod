@@ -22,6 +22,8 @@ pub(crate) struct PanelDocument<'a> {
     pub kind: &'a str,
     pub html: bool,
     pub text: &'a str,
+    /// The person can keep it as an artifact of their own.
+    pub can_save: bool,
 }
 
 thread_local! {
@@ -45,7 +47,7 @@ pub(crate) fn show_document(app: &App, window: &AppWindow, document: &PanelDocum
     show_sourced_report(
         app,
         window,
-        ReportSource::Document(document.scope),
+        ReportSource::Document { scope: document.scope, can_save: document.can_save },
         document.title,
         document.summary,
         document.kind,

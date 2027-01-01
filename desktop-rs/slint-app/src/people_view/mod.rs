@@ -11,6 +11,7 @@ mod notify;
 pub(crate) mod person;
 mod pictures;
 pub(crate) mod rows;
+pub(crate) mod saving;
 pub(crate) mod shelf;
 pub(crate) mod things;
 pub(crate) mod voice;
@@ -99,10 +100,12 @@ fn show(app: &Rc<App>, window: &AppWindow, changes: &[PeopleChange]) {
     crate::launch_view::people_changed(app, window, changes);
     crate::find_view::people_changed(app, window, changes);
     things::follow(app, window, changes);
+    saving::people_changed(app, window, changes);
     crate::artifact_panel::history_changed();
     crate::publications_view::people_changed(app, window);
     crate::artifact_panel::sync_chat_artifacts_if_open(app, window);
     org_view::people_changed(app, window, changes);
+    org_view::computers::people_changed(app, window, changes);
     // What the engine was told of it is drawn with the rest.
     let told = app.engine.borrow_mut().pump();
     if !told.is_empty() {

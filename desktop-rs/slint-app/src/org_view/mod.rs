@@ -12,6 +12,7 @@ mod artifacts;
 mod auth;
 pub(crate) mod cards;
 pub(crate) mod commands;
+pub(crate) mod computers;
 mod console;
 mod credentials;
 #[cfg(feature = "e2e")]
@@ -37,7 +38,7 @@ pub(crate) use credentials::finish as finish_saving;
 pub(crate) use live::again as listen_again;
 pub(crate) use members::begin as know_members;
 pub(crate) use switcher::{mark, tag_document};
-pub(crate) use pictures::document_blocks;
+pub(crate) use pictures::{document_blocks, forget_of as forget_pictures_of};
 pub use managed_host::add_managed_host_from_connection;
 
 use crate::control::bindings::*;
@@ -334,6 +335,7 @@ pub fn wire(window: &AppWindow) {
     agents::wire(&bridge);
     artifacts::wire(&bridge);
     governance::wire(&bridge);
+    computers::wire(window);
     policy_editor::wire(&bridge);
     let gov = window.global::<OrgGovBridge>();
     managed_host::wire(&gov);
@@ -393,6 +395,7 @@ fn load_tab(window: &AppWindow, tab: &str) {
         _ => {
             groups::load(window);
             run_check_health(window);
+            crate::with_window(|app, window| computers::load(app, window));
         }
     }
 }
@@ -560,6 +563,7 @@ fn load_page(window: &AppWindow, told: bool) {
     let tab = window.global::<OrgBridge>().get_active_tab();
     let on_connection = is_connection_tab(&tab);
     auth::check(window, told || on_connection);
+    crate::with_window(|app, window| computers::load(app, window));
     // Leaving the page ended the open room's live connection.
     if org.has_session() && !on_connection && (!loaded || tab == "rooms") {
         load_tab(window, &tab);

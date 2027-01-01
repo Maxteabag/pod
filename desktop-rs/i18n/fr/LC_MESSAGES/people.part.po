@@ -37,19 +37,15 @@ msgstr "Ajouter des personnes"
 msgid "Agents in this chat"
 msgstr "Agents dans cette discussion"
 
-#. colleague's profile, option for what an invited agent may read: also everything written before
-msgid "All messages"
-msgstr "Tous les messages"
-
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
 msgstr "Autoriser"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
-msgid "Allow all messages"
-msgstr "Autoriser tous les messages"
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+msgid "Allow everything"
+msgstr "Tout autoriser"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
 msgid "Allow new messages"
 msgstr "Autoriser les nouveaux messages"
 
@@ -66,13 +62,21 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "Autorisez cet ordinateur depuis un autre de vos appareils."
 
+#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
+msgid "And what is shared with your groups."
+msgstr "Et ce qui est partagé avec vos groupes."
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "Les artefacts de ce type ne peuvent pas être partagés."
 
-#. colleague's profile, under one's own agent that wants to come into the chat
-msgid "Asks to join this chat."
-msgstr "Demande à rejoindre cette discussion."
+#. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
+msgid "Asks to join and read everything in this chat."
+msgstr "Demande à rejoindre cette discussion et à tout y lire."
+
+#. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
+msgid "Asks to join and read new messages only."
+msgstr "Demande à rejoindre et à lire seulement les nouveaux messages."
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -164,6 +168,10 @@ msgstr "Tout le monde dans {}"
 msgid "Everyone in {} can open this and its earlier versions."
 msgstr "Tout le monde dans {} peut ouvrir ceci et ses versions précédentes."
 
+#. colleague's profile, option for what an invited agent may read: messages, files and call transcripts, also from before
+msgid "Everything in this chat"
+msgstr "Tout ce qui est dans cette discussion"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "Pendant 8 heures"
@@ -171,6 +179,11 @@ msgstr "Pendant 8 heures"
 #. over the differences between two versions of an artifact; both are numbers
 msgid "From version {0} to version {1}"
 msgstr "De la version {0} à la version {1}"
+
+#. Organization, under the switch "Leave out email addresses and phone numbers", which it continues. Others still see them in what was shared earlier
+msgid "From what you share here from now on. What you shared before stays as it is."
+msgstr ""
+"De ce que vous partagez ici à partir de maintenant. Ce que vous avez partagé auparavant reste tel quel."
 
 #. sharing an artifact, above who can read it without being added one by one (noun phrase)
 #. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
@@ -214,6 +227,10 @@ msgstr "Garder la mienne"
 msgid "Leave"
 msgstr "Quitter"
 
+#. Organization, switch: email addresses and phone numbers are removed from what you share from your own computer (verb phrase)
+msgid "Leave out email addresses and phone numbers"
+msgstr "Omettre les adresses e-mail et les numéros de téléphone"
+
 #. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
 msgid "Leave…"
 msgstr "Quitter…"
@@ -221,6 +238,10 @@ msgstr "Quitter…"
 #. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
 msgid "Let agents answer again"
 msgstr "Laisser les agents répondre à nouveau"
+
+#. Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
+msgid "Let all my agents read what is shared with everyone"
+msgstr "Laisser tous mes agents lire ce qui est partagé avec tout le monde"
 
 #. button when somebody else saved a version first: shows theirs (verb phrase)
 msgid "Look first"
@@ -337,6 +358,14 @@ msgstr "Version précédente"
 msgid "On another computer"
 msgstr "Sur un autre ordinateur"
 
+#. Organization, heading over what your own computer does in this organization
+msgid "On your computer"
+msgstr "Sur votre ordinateur"
+
+#. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
+msgid "On {}"
+msgstr "Sur {}"
+
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
@@ -426,8 +455,8 @@ msgid "Profile"
 msgstr "Profil"
 
 #. colleague's profile, under an agent in the chat: it sees everything, also from before it came
-msgid "Reads all messages."
-msgstr "Lit tous les messages."
+msgid "Reads everything in this chat."
+msgstr "Lit tout ce qui est dans cette discussion."
 
 #. colleague's profile, under an agent in the chat: it sees only what was written after it came
 msgid "Reads new messages only."
@@ -460,6 +489,10 @@ msgstr "Enregistré comme version {}"
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "Enregistré dans {}."
+
+#. fallback title when saving a teammate's message as an artifact
+msgid "Saved message"
+msgstr "Message enregistré"
 
 #. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
 msgid "Saving in {}…"
@@ -803,7 +836,7 @@ msgstr "Message vocal"
 msgid "Waiting for a yes"
 msgstr "En attente d’un oui"
 
-#. colleague's profile, menu: which messages the invited agent may read (question)
+#. colleague's profile, menu: how much of the chat the invited agent may read (question)
 msgid "What can it read?"
 msgstr "Que peut-il lire ?"
 
@@ -894,6 +927,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "Vous gardez votre copie. Les autres perdent l’accès maintenant. Ce qui a déjà été enregistré ou lu ne peut pas être repris."
+
+#. a setting of one's own computer that the organization has decided for all its members
+msgid "Your organization decides this for everyone."
+msgstr "Votre organisation décide de ceci pour tout le monde."
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -1024,9 +1061,10 @@ msgid "{0} has left {1}."
 msgstr "{0} a quitté {1}."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
-msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
+msgid ""
+"{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
 msgstr ""
-"{0} s’exécute sur {1}. Il lit toute cette discussion, y compris ce que {2} a écrit auparavant."
+"{0} s’exécute sur {1}. Il lit tout ce qui est dans cette discussion : messages, fichiers et transcriptions d’appels, y compris ce que {2} a écrit auparavant."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
@@ -1111,6 +1149,14 @@ msgstr[1] "{n} informations privées n’apparaissent pas dans la version partag
 msgid "{} can read this already"
 msgstr "{} peut déjà lire ceci"
 
+#. Organization, under a setting of your own computer that the organization has decided for all its members; {} is the organization's name
+msgid "{} decides this for everyone."
+msgstr "{} décide de ceci pour tout le monde."
+
+#. Organization, a setting of one of your own computers was not changed; {} is the computer's name
+msgid "{} didn’t answer. Try again in a while."
+msgstr "{} n’a pas répondu. Réessayez dans un moment."
+
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr ""
@@ -1121,8 +1167,8 @@ msgid "{} is using a new device that no earlier device confirmed."
 msgstr "{} utilise un nouvel appareil qu’aucun appareil précédent n’a confirmé."
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
-msgid "{} joined and reads all messages."
-msgstr "{} a rejoint la discussion et lit tous les messages."
+msgid "{} joined and reads everything in this chat."
+msgstr "{} a rejoint la discussion et lit tout ce qu’elle contient."
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
 msgid "{} joined and reads new messages only."

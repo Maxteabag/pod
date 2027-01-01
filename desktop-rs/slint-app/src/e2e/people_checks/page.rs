@@ -58,7 +58,7 @@ fn said(words: &str, things: &[&str]) {
 // ---- where the keyboard is
 
 /// Where what has the keyboard is.
-fn focused(window: &AppWindow) -> Rect {
+pub(super) fn focused(window: &AppWindow) -> Rect {
     let item = WindowInner::from_pub(window.window()).focus_item.borrow().upgrade();
     item.map(|item| crate::e2e::row_overlap_checks::rect(&item)).unwrap_or_default()
 }

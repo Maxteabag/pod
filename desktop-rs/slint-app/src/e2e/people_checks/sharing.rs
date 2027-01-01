@@ -32,7 +32,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     steps.extend(made(Side::Agent, mine));
     for part in [
         shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
-        left_out(out), recording(out), theirs(out), on_the_page(out), driven(),
+        left_out(out), recording(out), theirs(out), saving::walk(out), on_the_page(out), driven(), choices::walk(out),
     ] {
         steps.extend(part);
     }
@@ -76,17 +76,17 @@ fn sheet(window: &AppWindow) -> ShareBridge<'_> {
     window.global::<ShareBridge>()
 }
 
-fn is_up(window: &AppWindow) -> bool {
+pub(super) fn is_up(window: &AppWindow) -> bool {
     window.get_overlay() == share_view::OVERLAY
 }
 
 /// It is gone, with everything that stood on it.
-fn is_down(window: &AppWindow) -> bool {
+pub(super) fn is_down(window: &AppWindow) -> bool {
     !is_up(window) && sheet(window).get_title().is_empty()
 }
 
 /// Everybody who can read it, and what they can do.
-fn people(window: &AppWindow) -> Vec<String> {
+pub(super) fn people(window: &AppWindow) -> Vec<String> {
     sheet(window).get_people().iter().map(|person| format!("{}: {}", person.name, person.said)).collect()
 }
 
@@ -98,7 +98,7 @@ fn note(window: &AppWindow) -> (String, bool) {
     (sheet(window).get_note().into(), sheet(window).get_trouble())
 }
 
-fn shift_s() {
+pub(super) fn shift_s() {
     headless::press_with(&[Key::Shift], "S");
 }
 
@@ -153,7 +153,7 @@ fn are_alike(window: &AppWindow, what: &str) {
     check(heights.0 > 0.0 && heights.0 == heights.1, &format!("{what}: {heights:?}"));
 }
 
-fn says(window: &AppWindow, words: &str) {
+pub(super) fn says(window: &AppWindow, words: &str) {
     let said = window.global::<ArtifactPanelBridge>().get_save_toast();
     check(said == words, &format!("the person is told: {said:?}"));
 }
@@ -180,12 +180,12 @@ fn kept_there() -> Vec<Value> {
 }
 
 /// The newest of this name that the organization has.
-fn titled(title: &str) -> Value {
+pub(super) fn titled(title: &str) -> Value {
     kept_there().into_iter().rev().find(|row| row["title"] == title).unwrap_or_default()
 }
 
 /// Who can read it there: everybody at all, and everybody by name.
-fn readers(title: &str) -> Vec<String> {
+pub(super) fn readers(title: &str) -> Vec<String> {
     let row = titled(title);
     let named = row["members"].as_array().into_iter().flatten().map(|one| format!("{} {}", one["user_id"], one["role"]).replace('"', ""));
     let mut all: Vec<_> = named.collect();
@@ -194,7 +194,7 @@ fn readers(title: &str) -> Vec<String> {
     all
 }
 
-fn is_connected(app: &App) -> bool {
+pub(super) fn is_connected(app: &App) -> bool {
     app.people.borrow().organizations().iter().any(|org| org.name == "org-alpha" && org.link == Link::Connected)
 }
 
@@ -435,7 +435,7 @@ fn on_its_way(out: &str) -> Vec<Stage> {
 
 // ---- changed here and there at the same time
 
-fn panel(window: &AppWindow) -> ArtifactPanelBridge<'_> {
+pub(super) fn panel(window: &AppWindow) -> ArtifactPanelBridge<'_> {
     window.global::<ArtifactPanelBridge>()
 }
 
@@ -710,6 +710,7 @@ fn driven() -> Vec<Stage> {
             check(readers(TIDES) == ["private", "usr_bob view"], &format!("and nobody new can read it: {:?}", readers(TIDES)));
             press(Key::Escape);
         }),
-        when("Escape forgets what it chose", |_, window| is_down(window), |_, _| {}),
+        when("Escape answers what it asked with no", |_, window| is_up(window) && sheet(window).get_question().is_empty(), |_, _| press(Key::Escape)),
+        when("the next one forgets what it chose", |_, window| is_down(window), |_, _| {}),
     ]
 }

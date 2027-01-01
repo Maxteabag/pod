@@ -26,6 +26,7 @@ impl App {
         };
         if changes.iter().any(|c| matches!(c, Change::Endpoint | Change::ServerInfo | Change::Connection)) {
             crate::recordings::wake();
+            crate::org_view::computers::load(self, &window);
         }
         if changes.contains(&Change::Processes) {
             crate::hubs::processes_changed(self, &window);

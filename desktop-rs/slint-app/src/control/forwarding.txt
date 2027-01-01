@@ -141,6 +141,7 @@ OrgDisclosure.toggled - void window.pointer
 OrgGroupSelect.picked string void window.pointer
 OrgScopeSelect.picked string void window.pointer
 OrgView.close - void sheet.dismiss
+OwnComputer.reached length,length void window.pointer
 PageHeader.close - void sheet.dismiss
 PageHeader.refresh - void window.pointer
 Pane.activate - void ui.appwindow.pane_activated

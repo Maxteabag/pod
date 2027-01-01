@@ -37,19 +37,15 @@ msgstr "Legg til personer"
 msgid "Agents in this chat"
 msgstr "Agenter i denne chatten"
 
-#. colleague's profile, option for what an invited agent may read: also everything written before
-msgid "All messages"
-msgstr "Alle meldinger"
-
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
 msgstr "Tillat"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
-msgid "Allow all messages"
-msgstr "Tillat alle meldinger"
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+msgid "Allow everything"
+msgstr "Tillat alt"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
 msgid "Allow new messages"
 msgstr "Tillat nye meldinger"
 
@@ -66,13 +62,21 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "Tillat denne datamaskinen på en annen av enhetene dine."
 
+#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
+msgid "And what is shared with your groups."
+msgstr "Og det som er delt med gruppene dine."
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "Artefakter av denne typen kan ikke deles."
 
-#. colleague's profile, under one's own agent that wants to come into the chat
-msgid "Asks to join this chat."
-msgstr "Ber om å bli med i denne chatten."
+#. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
+msgid "Asks to join and read everything in this chat."
+msgstr "Ber om å bli med og lese alt i denne chatten."
+
+#. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
+msgid "Asks to join and read new messages only."
+msgstr "Ber om å bli med og lese bare nye meldinger."
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -163,6 +167,10 @@ msgstr "Alle i {}"
 msgid "Everyone in {} can open this and its earlier versions."
 msgstr "Alle i {} kan åpne dette og de tidligere versjonene."
 
+#. colleague's profile, option for what an invited agent may read: messages, files and call transcripts, also from before
+msgid "Everything in this chat"
+msgstr "Alt i denne chatten"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "I 8 timer"
@@ -170,6 +178,11 @@ msgstr "I 8 timer"
 #. over the differences between two versions of an artifact; both are numbers
 msgid "From version {0} to version {1}"
 msgstr "Fra versjon {0} til versjon {1}"
+
+#. Organization, under the switch "Leave out email addresses and phone numbers", which it continues. Others still see them in what was shared earlier
+msgid "From what you share here from now on. What you shared before stays as it is."
+msgstr ""
+"Fra det du deler her fra nå av. Det du har delt tidligere, forblir som det er."
 
 #. sharing an artifact, above who can read it without being added one by one (noun phrase)
 #. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
@@ -213,6 +226,10 @@ msgstr "Behold min"
 msgid "Leave"
 msgstr "Forlat"
 
+#. Organization, switch: email addresses and phone numbers are removed from what you share from your own computer (verb phrase)
+msgid "Leave out email addresses and phone numbers"
+msgstr "Utelat e-postadresser og telefonnumre"
+
 #. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
 msgid "Leave…"
 msgstr "Forlat…"
@@ -220,6 +237,10 @@ msgstr "Forlat…"
 #. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
 msgid "Let agents answer again"
 msgstr "La agenter svare igjen"
+
+#. Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
+msgid "Let all my agents read what is shared with everyone"
+msgstr "La alle agentene mine lese det som er delt med alle"
 
 #. button when somebody else saved a version first: shows theirs (verb phrase)
 msgid "Look first"
@@ -335,6 +356,14 @@ msgstr "Eldre versjon"
 msgid "On another computer"
 msgstr "På en annen datamaskin"
 
+#. Organization, heading over what your own computer does in this organization
+msgid "On your computer"
+msgstr "På datamaskinen din"
+
+#. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
+msgid "On {}"
+msgstr "På {}"
+
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
@@ -422,8 +451,8 @@ msgid "Profile"
 msgstr "Profil"
 
 #. colleague's profile, under an agent in the chat: it sees everything, also from before it came
-msgid "Reads all messages."
-msgstr "Leser alle meldinger."
+msgid "Reads everything in this chat."
+msgstr "Leser alt i denne chatten."
 
 #. colleague's profile, under an agent in the chat: it sees only what was written after it came
 msgid "Reads new messages only."
@@ -456,6 +485,10 @@ msgstr "Lagret som versjon {}"
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "Lagret i {}."
+
+#. fallback title when saving a teammate's message as an artifact
+msgid "Saved message"
+msgstr "Lagret melding"
 
 #. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
 msgid "Saving in {}…"
@@ -796,7 +829,7 @@ msgstr "Talemelding"
 msgid "Waiting for a yes"
 msgstr "Venter på et ja"
 
-#. colleague's profile, menu: which messages the invited agent may read (question)
+#. colleague's profile, menu: how much of the chat the invited agent may read (question)
 msgid "What can it read?"
 msgstr "Hva kan den lese?"
 
@@ -887,6 +920,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "Du beholder din kopi. Andre mister tilgangen nå. Det de alt har lagret eller lest, kan ikke tas tilbake."
+
+#. a setting of one's own computer that the organization has decided for all its members
+msgid "Your organization decides this for everyone."
+msgstr "Organisasjonen din bestemmer dette for alle."
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -1016,9 +1053,10 @@ msgid "{0} has left {1}."
 msgstr "{0} har forlatt {1}."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
-msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
+msgid ""
+"{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
 msgstr ""
-"{0} kjører på {1}. Den leser hele denne chatten, også det {2} har skrevet tidligere."
+"{0} kjører på {1}. Den leser alt i denne chatten: meldinger, filer og tekst fra samtaler, også det {2} har skrevet tidligere."
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
@@ -1102,6 +1140,14 @@ msgstr[1] "{n} private opplysninger ble utelatt fra den delte versjonen: {}."
 msgid "{} can read this already"
 msgstr "{} kan allerede lese dette"
 
+#. Organization, under a setting of your own computer that the organization has decided for all its members; {} is the organization's name
+msgid "{} decides this for everyone."
+msgstr "{} bestemmer dette for alle."
+
+#. Organization, a setting of one of your own computers was not changed; {} is the computer's name
+msgid "{} didn’t answer. Try again in a while."
+msgstr "{} svarte ikke. Prøv igjen om litt."
+
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} har sluttet. Du kan ta bort tilgang, men ikke gi den."
@@ -1111,8 +1157,8 @@ msgid "{} is using a new device that no earlier device confirmed."
 msgstr "{} bruker en ny enhet som ingen tidligere enhet har bekreftet."
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
-msgid "{} joined and reads all messages."
-msgstr "{} ble med og leser alle meldinger."
+msgid "{} joined and reads everything in this chat."
+msgstr "{} ble med og leser alt i denne chatten."
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
 msgid "{} joined and reads new messages only."

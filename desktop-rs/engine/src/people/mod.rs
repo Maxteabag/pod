@@ -16,6 +16,7 @@
 mod account;
 mod attached;
 mod chats;
+mod choices;
 mod circles;
 mod disk;
 mod files;
@@ -27,6 +28,7 @@ mod opened;
 mod outgoing;
 mod pictures;
 mod reading;
+mod saving;
 mod shelf;
 
 use std::cell::RefCell;
@@ -47,11 +49,13 @@ use tokio::runtime::Handle;
 
 pub use account::Account;
 pub use chats::{Person, PersonRow};
+pub use choices::OwnChoices;
 pub use invite::{OwnAgent, OwnComputer};
 pub use look_up::{Found, FoundPerson, Hit, Hits};
 pub use opened::Opened;
 pub use outgoing::NewFile;
 pub use pictures::Picture;
+pub use saving::SavedWords;
 
 use chats::{Known, Open};
 use disk::Disk;
@@ -118,6 +122,10 @@ pub enum PeopleChange {
     Artifact(OrgKey, String),
     /// Which of the person's own agents can be brought into a chat.
     OwnAgents,
+    /// What the person's own computers do in an organization.
+    OwnChoices(OrgKey),
+    /// Words of a chat that were to be kept.
+    Saved(SavedWords),
     /// Something new was said by somebody else.
     Arrived(News),
 }
@@ -190,6 +198,7 @@ pub struct Organization {
     /// Artifacts this person may not read any more, whatever showed them.
     closed: HashSet<String>,
     own: invite::Own,
+    chosen: choices::Chosen,
     /// Rooms something was said in that the list does not have, by how many
     /// times it had been asked for then.
     unknown_rooms: HashMap<RoomId, u64>,
@@ -481,6 +490,7 @@ impl People {
     /// The organization has taken the person out, so nothing of it stays here.
     fn removed(&mut self, at: usize) {
         if self.orgs[at].link != Link::Removed {
+            self.orgs[at].client = None;
             self.let_go(at);
             self.link(at, Link::Removed);
         }
@@ -658,6 +668,7 @@ impl Organization {
             files: HashMap::new(),
             closed: HashSet::new(),
             own: Default::default(),
+            chosen: Default::default(),
             unknown_rooms: HashMap::new(),
             other_rooms: HashSet::new(),
             outbox: Outbox::default(),

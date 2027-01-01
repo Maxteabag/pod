@@ -251,10 +251,10 @@ export component PersonProfile inherits Modal {
                         }
                         Words { text: agent.note; font-size: ChromeText.note; }
                     }
-                    // i18n: colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+                    // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+                    if agent.asks: KeyButton { button-id: "person-agent-allow-all:" + agent.seat; text: @tr("Allow everything"); clicked => { PersonBridge.allow(agent.seat, true); } }
+                    // i18n: colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
                     if agent.asks: KeyButton { button-id: "person-agent-allow:" + agent.seat; text: @tr("Allow new messages"); clicked => { PersonBridge.allow(agent.seat, false); } }
-                    // i18n: colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
-                    if agent.asks: KeyButton { button-id: "person-agent-allow-all:" + agent.seat; text: @tr("Allow all messages"); clicked => { PersonBridge.allow(agent.seat, true); } }
                     // i18n: colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
                     if agent.asks: KeyButton { button-id: "person-agent-decline:" + agent.seat; text: @tr("Decline"); clicked => { PersonBridge.decline(agent.seat); } }
                     // i18n: colleague's profile, beside an agent in the chat: take it out of the chat (verb)
@@ -286,16 +286,16 @@ export component PersonProfile inherits Modal {
                                 selected => { PersonBridge.pick-agent(self.current-index); }
                             }
                             if PersonBridge.invite-index >= 0: Choice {
-                                // i18n: colleague's profile, menu: which messages the invited agent may read (question)
+                                // i18n: colleague's profile, menu: how much of the chat the invited agent may read (question)
                                 accessible-label: @tr("What can it read?");
                                 accessible-id: "person-invite-history";
                                 model: [
+                                    // i18n: colleague's profile, option for what an invited agent may read: messages, files and call transcripts, also from before
+                                    @tr("Everything in this chat"),
                                     // i18n: colleague's profile, option for what an invited agent may read: only what is written from now on
-                                    @tr("New messages only"),
-                                    // i18n: colleague's profile, option for what an invited agent may read: also everything written before
-                                    @tr("All messages")];
-                                index: PersonBridge.invite-all ? 1 : 0;
-                                selected => { PersonBridge.pick-history(self.current-index == 1); }
+                                    @tr("New messages only")];
+                                index: PersonBridge.invite-all ? 0 : 1;
+                                selected => { PersonBridge.pick-history(self.current-index == 0); }
                             }
                             if PersonBridge.invite-index >= 0: KeyButton {
                                 button-id: "person-invite";

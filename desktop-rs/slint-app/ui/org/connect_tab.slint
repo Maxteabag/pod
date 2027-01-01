@@ -9,6 +9,8 @@ import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { OrgConsole } from "console.slint";
 import { OrgBridge, OrgScimUserItem } from "models.slint";
 import { OrgPickMany } from "picks.slint";
+import { ComputersBridge } from "../people/models.slint";
+import { OwnComputer } from "computers.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure } from "parts.slint";
 
@@ -276,7 +278,7 @@ component WorkSection inherits VerticalLayout {
 export component OrgOverviewTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
-    OrgBody {
+    body := OrgBody {
         if OrgBridge.signed-in: VerticalLayout {
             accessible-role: groupbox;
             accessible-id: "profile-card";
@@ -307,6 +309,11 @@ export component OrgOverviewTab inherits VerticalLayout {
             }
             // i18n: Organization overview, label of the groups the member administers (verb, he or she manages)
             if OrgBridge.user-admin-groups-label != "": OrgFact { label: @tr("Manages"); value: OrgBridge.user-admin-groups-label; }
+        }
+        for computer[at] in OrgBridge.signed-in ? ComputersBridge.computers : []: OwnComputer {
+            computer: computer;
+            at: at;
+            reached(top, span) => { body.reveal(top - body.top, span); }
         }
         if !OrgBridge.signed-in || OrgBridge.join-form || OrgBridge.join-input != "": JoinForm {
             cancellable: OrgBridge.signed-in;

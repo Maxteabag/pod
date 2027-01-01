@@ -4,11 +4,11 @@
 
 use std::cell::RefCell;
 
-use clarp_core::chat_key::ChatKey;
+use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{OrgKey, media_id};
 use clarp_core::tr;
 use clarp_engine::{Change, Hydration, TextOf};
-use clarp_engine::people::PeopleChange;
+use clarp_engine::people::{Link, PeopleChange};
 use slint::{ComponentHandle, SharedString};
 
 use super::{names, rows};
@@ -21,6 +21,21 @@ pub(crate) use names::{name, named, of_card as card_of, own};
 /// of the card and the name of the version.
 type Then = fn(&App, &AppWindow, &str, &str);
 
+/// Where somebody is in the window.
+#[derive(PartialEq)]
+pub(super) struct Place {
+    surface: SharedString,
+    overlay: SharedString,
+    pane: SharedString,
+    chat: Option<ChatKey>,
+}
+
+impl Place {
+    pub(super) fn now(app: &App, window: &AppWindow) -> Self {
+        Self { surface: window.get_surface(), overlay: window.get_overlay(), pane: app.active_id(), chat: app.active_chat() }
+    }
+}
+
 /// What somebody asked to see, and where they were.
 struct Wanted {
     org: OrgKey,
@@ -28,19 +43,7 @@ struct Wanted {
     /// An older version than this is not what they asked for.
     at_least: u64,
     then: Then,
-    surface: SharedString,
-    overlay: SharedString,
-    pane: SharedString,
-    chat: Option<ChatKey>,
-}
-
-impl Wanted {
-    fn on_screen(&self, app: &App, window: &AppWindow) -> bool {
-        window.get_surface() == self.surface
-            && window.get_overlay() == self.overlay
-            && app.active_id() == self.pane
-            && app.active_chat() == self.chat
-    }
+    place: Place,
 }
 
 /// What somebody wrote, on the side panel: its row in their chat.
@@ -67,6 +70,8 @@ thread_local! {
     static HANDED: RefCell<Option<(OrgKey, String)>> = const { RefCell::new(None) };
     /// The page that a card on screen waits for.
     static AWAITED: RefCell<Option<(OrgKey, String)>> = const { RefCell::new(None) };
+    /// The organizations the person was in the last time, and as whom.
+    static MEMBER_OF: RefCell<Vec<(OrgKey, UserId)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Opens the artifact the window calls `name`, once all of it was read. False
@@ -142,9 +147,7 @@ fn want_from(app: &App, window: &AppWindow, name: &str, at_least: u64, then: The
         return true;
     }
     follow_it(app, &org, &id);
-    rows::put(app, &org, &id);
-    let (surface, overlay) = (window.get_surface(), window.get_overlay());
-    WANTED.set(Some(Wanted { org, id, at_least, then, surface, overlay, pane: app.active_id(), chat: app.active_chat() }));
+    WANTED.set(Some(Wanted { org, id, at_least, then, place: Place::now(app, window) }));
     arrived(app, window);
     true
 }
@@ -176,8 +179,15 @@ pub(crate) fn open_message(app: &App, window: &AppWindow, pane: &str, row: &str)
     let words = Words { org: org.clone(), chat: chat.clone(), row: row.to_owned() };
     // The panel asks whose it is while it opens.
     WORDS.set(Some(words.clone()));
-    let document = PanelDocument { scope: &words.scope(), org, title: &title, summary: "", kind: "MESSAGE", html: false, text: &text };
+    let can_save = app.people.borrow().keeps_copies(&chat);
+    let document = PanelDocument { scope: &words.scope(), org, title: &title, summary: "", kind: "MESSAGE", html: false, text: &text, can_save };
     artifact_panel::show_document(app, window, &document);
+}
+
+/// Whose words are on the side panel, and the row they stand in.
+pub(crate) fn words_beside(window: &AppWindow) -> Option<(ChatKey, String)> {
+    let shown = |words: &&Words| artifact_panel::shows_document(window, &words.scope());
+    WORDS.with_borrow(|words| words.as_ref().filter(shown).map(|words| (words.chat.clone(), words.row.clone())))
 }
 
 /// Somebody plays what the window calls `name`: it is read again whenever it
@@ -226,11 +236,15 @@ pub(crate) fn give_up(app: &App) {
 
 /// The organization of what is on the side panel. None for what is one's own.
 pub(crate) fn keeper_of_panel(window: &AppWindow) -> Option<OrgKey> {
-    if let Some((org, _)) = names::named(&artifact_panel::current_id()) {
-        return Some(org);
-    }
-    let shown = |words: &&Words| artifact_panel::shows_document(window, &words.scope());
-    WORDS.with_borrow(|words| words.as_ref().filter(shown).map(|words| words.org.clone()))
+    on_panel(window).map(|(org, _)| org)
+}
+
+/// The same, and what it is there: an artifact's ID, or the message it is.
+pub(crate) fn on_panel(window: &AppWindow) -> Option<(OrgKey, String)> {
+    names::named(&artifact_panel::current_id()).or_else(|| {
+        let shown = |words: &&Words| artifact_panel::shows_document(window, &words.scope());
+        WORDS.with_borrow(|words| words.as_ref().filter(shown).map(|words| (words.org.clone(), format!("message:{}", words.row))))
+    })
 }
 
 /// The side panel was closed.
@@ -262,12 +276,34 @@ pub(super) fn follow(app: &App, window: &AppWindow, changes: &[PeopleChange]) {
     for (org, id) in rows::follow(app, changes) {
         over(app, window, &org, &id);
     }
+    if changes.contains(&PeopleChange::Account) {
+        leave_organizations(app);
+    }
     arrived(app, window);
     if WORDS.with_borrow(|words| words.as_ref().is_some_and(|words| !still_there(app, words))) {
         WORDS.take();
         artifact_panel::close(app, window);
     }
     say_newer(app, window);
+}
+
+/// Where the person does not belong any more, nothing stays of what they
+/// opened in another program or were writing in a shared text.
+fn leave_organizations(app: &App) {
+    let now: Vec<_> = {
+        let people = app.people.borrow();
+        let here = people.organizations().iter().filter(|organization| organization.link != Link::Removed);
+        here.map(|organization| (organization.key.clone(), organization.me().clone())).collect()
+    };
+    let before = MEMBER_OF.replace(now.clone());
+    let left: Vec<_> = before.into_iter().filter(|member| !now.contains(member)).map(|(org, _)| org).collect();
+    if left.is_empty() {
+        return;
+    }
+    for org in &left {
+        app.engine.borrow_mut().forget_texts_of(org);
+    }
+    artifacts_view::copies::keep_only(now.into_iter().map(|(org, _)| org).filter(|org| !left.contains(org)).collect());
 }
 
 fn still_there(app: &App, words: &Words) -> bool {
@@ -315,9 +351,11 @@ pub(crate) fn show_newer_here(app: &App, window: &AppWindow) -> bool {
 
 fn arrived(app: &App, window: &AppWindow) {
     let Some(wanted) = WANTED.take() else { return };
-    if !wanted.on_screen(app, window) {
+    if wanted.place != Place::now(app, window) {
         return let_go(app);
     }
+    // No card had it before, so nobody else puts it in its row.
+    rows::put(app, &wanted.org, &wanted.id);
     let card = name(&wanted.org, &wanted.id);
     let read = app.engine.borrow().artifact_hydration(&card);
     let closed = app.people.borrow().artifact_closed(&wanted.org, &wanted.id);
@@ -368,6 +406,10 @@ fn over(app: &App, window: &AppWindow, org: &OrgKey, id: &str) {
     if read {
         artifact_panel::close(app, window);
     }
+    artifact_panel::forget_file(&(org.clone(), id.to_owned()));
+    artifacts_view::trim_caches();
+    org_view::forget_pictures_of(org);
+    artifacts_view::copies::end(org, id);
     // Whoever signed out or left knows why.
     let member = app.people.borrow().organization(org).is_some();
     if member && (read || played) {

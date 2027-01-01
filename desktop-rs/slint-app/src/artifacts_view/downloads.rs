@@ -1,5 +1,6 @@
 //! Artifact file downloads and external file/directory opening.
 
+use clarp_core::copies::Copies;
 use clarp_core::tr;
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 use serde_json::Value;
@@ -7,13 +8,9 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 use uuid::Uuid;
 
+use super::copies::{self, StagedCopy};
 use super::{pictures::settle_pictures, *};
 use crate::App;
-
-// i18n: artifact card, why a download stopped: the artifact was changed or removed meanwhile
-fn changed() -> String {
-    tr!("The artifact changed while it was downloading. Try again.")
-}
 
 /// Pin the issuing Host and the displayed revision across both network
 /// delivery and disk IO. Unqualified ids may collide across paired Hosts.
@@ -164,13 +161,14 @@ pub(crate) fn settle_files(app: &App) {
                     let ticket = file.ticket;
                     let save = file.save;
                     let owner = file.source.scope.clone().unwrap_or_else(|| ticket.to_string());
+                    let copies = copies::of(&id, &owner);
                     crate::platform::runtime::handle().spawn_blocking(move || {
                         if save {
                             let result = stage_download(&name, &bytes);
                             let _ = slint::invoke_from_event_loop(move || finish_save(&id, ticket, result));
                         } else {
-                            let result = save_copy(&owner, &id, &name, &bytes);
-                            let _ = slint::invoke_from_event_loop(move || finish_open(&id, ticket, result));
+                            let staged = copies.and_then(|copies| stage_copy(&copies, &name, &bytes));
+                            let _ = slint::invoke_from_event_loop(move || finish_open(&id, ticket, || staged?()));
                         }
                     });
                     true
@@ -244,7 +242,9 @@ fn finish_save(id: &str, ticket: Uuid, result: Result<(tempfile::TempPath, PathB
     crate::pump_now(&app);
 }
 
-fn finish_open(id: &str, ticket: Uuid, result: Result<PathBuf, String>) {
+/// `publish` puts the file in its place. That is done only for somebody who
+/// still waits for it.
+fn finish_open(id: &str, ticket: Uuid, publish: impl FnOnce() -> Result<PathBuf, String>) {
     let Some(app) = crate::app() else { return };
     let file = FETCHING.with_borrow_mut(|pending| {
         if pending.get(id).is_some_and(|job| job.ticket == ticket) {
@@ -257,7 +257,7 @@ fn finish_open(id: &str, ticket: Uuid, result: Result<PathBuf, String>) {
     if !file.source.current(&app.engine.borrow(), id) {
         return;
     }
-    let said = match result.and_then(reveal) {
+    let said = match publish().and_then(|path| crate::platform::opener::open_path(&path)) {
         Ok(()) if file.video => {
             // i18n: artifact card status after opening a video in the computer's player
             tr!("Opened in your video player")
@@ -274,29 +274,16 @@ fn finish_open(id: &str, ticket: Uuid, result: Result<PathBuf, String>) {
 }
 
 /// Stage a complete file before publishing the name. Two revisions of the
-/// same artifact cannot replace each other's already-open files.
-fn save_copy(owner: &str, id: &str, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    use std::io::Write;
-    // i18n: artifact card status after "Couldn't open it:": this computer has no cache folder (lowercase)
-    let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
-    let path = clarp_core::links::artifact_copy_path(&root, owner, id, name, bytes)?;
-    let folder = path
-        .parent()
-        .ok_or_else(|| "invalid cache path".to_owned())?;
-    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let mut staging = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
-    staging.write_all(bytes).map_err(|e| e.to_string())?;
-    staging.persist(&path).map_err(|e| e.error.to_string())?;
-    let safe = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
-    // A user can inspect scripts or unknown files without executing them.
-    Ok(if safe { path } else { folder.to_owned() })
-}
-
-fn reveal(target: PathBuf) -> Result<(), String> {
-    crate::platform::opener::open_path(&target)
+/// same artifact cannot replace each other's already-open files. The answer
+/// publishes it, and says what to open.
+fn stage_copy(copies: &Copies, name: &str, bytes: &[u8]) -> Result<impl FnOnce() -> Result<PathBuf, String> + Send + use<>, String> {
+    let copy = StagedCopy::write(copies, name, bytes)?;
+    let safe = copy.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
+    Ok(move || {
+        let path = copy.publish()?;
+        // A user can inspect scripts or unknown files without executing them.
+        Ok(if safe { path } else { path.parent().ok_or("invalid cache path")?.to_owned() })
+    })
 }
 
 fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> Option<tokio::task::AbortHandle> {
@@ -308,22 +295,13 @@ fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> O
     }
     let runtime = crate::platform::runtime::handle();
     let video = VideoSource::new(media, source.url.clone(), source.name.clone());
+    let folder = copies::of(id, "").ok()?.films();
     let id = id.to_owned();
     let weak = crate::window()?.as_weak();
     let task = runtime.spawn(async move {
-        let result = video.save().await;
+        let result = video.save(folder).await;
         let _ = weak.upgrade_in_event_loop(move |_| {
-            let result = result.and_then(|path| {
-                let app = crate::app().ok_or_else(changed)?;
-                let current = FETCHING.with_borrow(|pending| {
-                    pending.get(&id).is_some_and(|job| job.ticket == ticket && job.source.current(&app.engine.borrow(), &id))
-                });
-                if !current {
-                    return Err(changed());
-                }
-                path.keep().map_err(|error| error.to_string())
-            });
-            finish_open(&id, ticket, result);
+            finish_open(&id, ticket, || result?.keep().map_err(|error| error.to_string()));
         });
     });
     Some(task.abort_handle())

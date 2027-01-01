@@ -90,7 +90,7 @@ fn joined(seat: &AgentSeat) -> String {
         // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
         SeatHistory::New => tr!("{} joined and reads new messages only.", name),
         // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
-        SeatHistory::All => tr!("{} joined and reads all messages.", name),
+        SeatHistory::All => tr!("{} joined and reads everything in this chat.", name),
     }
 }
 

@@ -17,9 +17,11 @@
 mod account;
 mod again;
 mod both;
+mod choices;
 mod history;
 mod page;
 mod person;
+mod saving;
 mod sharing;
 mod things;
 mod versions;
@@ -343,25 +345,29 @@ fn short(seen: &Value) -> String {
 
 // ---- what a person does
 
-/// As the window does for every key: one that nobody would get goes to what
-/// had the keyboard, or to the dialog that is open.
 fn press(key: Key) {
-    if let Some(window) = crate::window() {
-        crate::commands::regain_keyboard(&app_now(), &window);
-    }
-    headless::press(key);
+    press_with(&[], key);
 }
 
 fn ctrl(key: impl Into<slint::SharedString>) {
-    headless::press_with(&[Key::Control], key);
+    press_with(&[Key::Control], key);
 }
 
 fn ctrl_shift(key: impl Into<slint::SharedString>) {
-    headless::press_with(&[Key::Control, Key::Shift], key);
+    press_with(&[Key::Control, Key::Shift], key);
 }
 
 fn ctrl_alt(key: impl Into<slint::SharedString>) {
-    headless::press_with(&[Key::Control, Key::Alt], key);
+    press_with(&[Key::Control, Key::Alt], key);
+}
+
+/// As the window does for every key: one that nobody would get goes to what
+/// had the keyboard, or to the page or dialog that is open.
+fn press_with(held: &[Key], key: impl Into<slint::SharedString>) {
+    if let Some(window) = crate::window() {
+        crate::commands::regain_keyboard(&app_now(), &window);
+    }
+    headless::press_with(held, key);
 }
 
 /// Goes to a chat by keyboard: its name is typed into the list of chats, and

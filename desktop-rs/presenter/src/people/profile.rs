@@ -86,12 +86,14 @@ pub fn seats(chat: &DirectChat, me: &UserId, organization: &str) -> Vec<Seat> {
     shown.map(|seat| {
         let asks = seat.state == SeatState::Requested;
         let mut note = match seat.history {
-            // i18n: colleague's profile, under one's own agent that wants to come into the chat
-            _ if asks => tr!("Asks to join this chat."),
+            // i18n: colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
+            SeatHistory::New if asks => tr!("Asks to join and read new messages only."),
+            // i18n: colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
+            SeatHistory::All if asks => tr!("Asks to join and read everything in this chat."),
             // i18n: colleague's profile, under an agent in the chat: it sees only what was written after it came
             SeatHistory::New => tr!("Reads new messages only."),
             // i18n: colleague's profile, under an agent in the chat: it sees everything, also from before it came
-            SeatHistory::All => tr!("Reads all messages."),
+            SeatHistory::All => tr!("Reads everything in this chat."),
         };
         if seat.host_managed {
             note.push(' ');
@@ -148,7 +150,7 @@ pub fn invitation(agent: &str, peer: &str, computer: &str, managed: Option<&str>
         // i18n: colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
         SeatHistory::New => tr!("{0} runs on {1}. It reads what you and {2} write from now on.", agent, computer, peer),
         // i18n: colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
-        SeatHistory::All => tr!("{0} runs on {1}. It reads this whole chat, also what {2} wrote before.", agent, computer, peer),
+        SeatHistory::All => tr!("{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before.", agent, computer, peer),
     };
     match managed {
         // i18n: colleague's profile, before an agent is invited into the chat; {} is the organization's name

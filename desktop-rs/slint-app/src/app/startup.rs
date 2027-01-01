@@ -317,6 +317,8 @@ pub(crate) fn run() {
         platform::runtime::handle().spawn_blocking(move || {
             let own_media = format!("media-{}", std::process::id());
             clarp_core::cache_sweep::sweep(&cache, &own_media, std::time::SystemTime::now());
+            // What became of what they are copies of is not known yet.
+            clarp_core::copies::keep_only(&cache, &[]);
         });
     }
     avatar_view::prewarm_portraits();

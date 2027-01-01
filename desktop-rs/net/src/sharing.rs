@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use clarp_core::json::Object;
 use clarp_core::org_client::{ArtifactRole, Audience, OrgFailure, OrgKey, Sharing, SharingChange, parse_sharing, sharing_after_conflict};
+use clarp_core::own_choices::{Choices, Matter};
 use clarp_core::own_sharing::{OwnShare, ShareRequest, TakenOut};
 use reqwest::Method;
 use serde_json::Value;
@@ -150,8 +151,7 @@ impl OwnSharing {
     }
 
     async fn ask(&self, asked: ShareRequest) -> Result<Object, OrgFailure> {
-        let method = Method::from_bytes(asked.method().as_bytes()).unwrap_or(Method::GET);
-        self.host.ask(method, asked.path(), asked.body()).await.map_err(refused)
+        self.host.share(asked).await
     }
 
     /// Who can read what the organization calls `there`.
@@ -161,12 +161,25 @@ impl OwnSharing {
     }
 }
 
-/// A Host refuses with the codes of an organization, and with some of its own.
-/// Its message is for a terminal, so the code is what is told.
-pub(crate) fn refused(refusal: HostRefusal) -> OrgFailure {
-    match refusal {
-        HostRefusal::Said { status, answer, .. } => OrgFailure::read(status, &Value::Object(answer).to_string()),
-        HostRefusal::Unreachable => OrgFailure::Unreachable,
+impl OwnHost {
+    /// A Host refuses with the codes of an organization, and with some of its
+    /// own. Its message is for a terminal, so the code is what is told.
+    pub(crate) async fn share(&self, asked: ShareRequest) -> Result<Object, OrgFailure> {
+        let method = Method::from_bytes(asked.method().as_bytes()).unwrap_or(Method::GET);
+        self.ask(method, asked.path(), asked.body()).await.map_err(|refusal| match refusal {
+            HostRefusal::Said { status, answer, .. } => OrgFailure::read(status, &Value::Object(answer).to_string()),
+            HostRefusal::Unreachable => OrgFailure::Unreachable,
+        })
+    }
+
+    /// What it does in an organization, and who decides it.
+    pub async fn choices(&self, org: &OrgKey) -> Result<Choices, OrgFailure> {
+        self.share(ShareRequest::choices(org)).await.map(|answer| Choices::read(&answer))
+    }
+
+    /// Has it do something there, or stop it. Answers what it does then.
+    pub async fn choose(&self, org: &OrgKey, matter: Matter, on: bool) -> Result<Choices, OrgFailure> {
+        self.share(ShareRequest::choose(org, matter, on)).await.map(|answer| Choices::read(&answer))
     }
 }
 

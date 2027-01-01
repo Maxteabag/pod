@@ -17,12 +17,15 @@ const NOTES: &str = "Field notes";
 const PAGE: &str = "Season page";
 /// The card of a file has the name of the file.
 const MAP: &str = "nest-map.png";
+const COUNTS: &str = "counted-nests.csv";
+const FILM: &str = "Over the lake";
+const NESTS: &str = "Nests in the reeds";
 const GONE: &str = "No longer shared with you";
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
     let mut steps = vec![everybody(|_, _| {})];
     steps.extend(go("bob", "org-alpha", || person("org-alpha", "bob")));
-    for part in [played(out), chapters(out), read(out), served(), seen(), left()] {
+    for part in [played(out), chapters(out), read(out), served(), seen(), filed(), filmed(), taken_out(), left()] {
         steps.extend(part);
     }
     steps
@@ -35,6 +38,8 @@ thread_local! {
     static TALK: RefCell<(String, Value, Value)> = RefCell::default();
     /// The ID of what is shared at the moment.
     static ID: RefCell<String> = RefCell::default();
+    /// The copies that other programs were given.
+    static COPIES: RefCell<Vec<PathBuf>> = RefCell::default();
 }
 
 fn first(field: &str) -> Value {
@@ -126,6 +131,30 @@ fn says_so(window: &AppWindow) {
     let card = last(window);
     check(card.action.is_empty() && !card.has_poster && card.summary.is_empty(), &format!("nothing is left on its card: {:?} {:?}", card.action, card.summary));
     check(window.get_error() == GONE, &format!("the person is told: {:?}", window.get_error()));
+}
+
+/// Opens what is on the side panel in another program.
+pub(super) fn open_elsewhere() {
+    check(click("artifact-panel-open-external"), "another program can have a copy");
+}
+
+/// The copy it was given since.
+pub(super) fn copy() -> Option<PathBuf> {
+    let path = elsewhere().last()?.strip_prefix("file://").map(PathBuf::from)?;
+    (!COPIES.with_borrow(|copies| copies.contains(&path))).then_some(path)
+}
+
+pub(super) fn given(bytes: &[u8]) {
+    let path = copy().unwrap_or_default();
+    check(std::fs::read(&path).is_ok_and(|kept| kept == bytes), &format!("the copy has all of it: {}", path.display()));
+    COPIES.with_borrow_mut(|copies| copies.push(path));
+}
+
+/// None of `expected` copies is on this computer any more, and no folder that
+/// was made for one.
+pub(super) fn copies_are_gone(expected: usize) -> bool {
+    let gone = |copy: &PathBuf| !copy.exists() && !copy.parent().is_some_and(Path::exists);
+    COPIES.with_borrow(|copies| copies.len() == expected && copies.iter().all(gone))
 }
 
 // ---- a recording
@@ -232,6 +261,10 @@ fn read(out: &str) -> Vec<Stage> {
         }),
         when("U shows it", |_, window| text(window).contains("The herons are back."), |_, window| {
             check(!window.global::<ArtifactPanelBridge>().get_newer(), "it is the newest");
+            open_elsewhere();
+        }),
+        when("another program has the text", |_, _| copy().is_some(), |_, _| {
+            given(b"# Field notes\n\nThe herons are back.");
             org_does("alpha", "delete_artifact", json!({"id": id()}));
         }),
         when("bob deletes it, and the side panel closes", |_, window| !is_open(window) && is_gone(window), |app, window| {
@@ -293,10 +326,88 @@ fn seen() -> Vec<Stage> {
         when("it is seen beside the chat", |_, window| {
             let panel = window.global::<ArtifactPanelBridge>();
             is_open(window) && panel.get_images().iter().any(|picture| picture.loaded)
-        }, |_, _| taken()),
-        when("bob takes it back, and the side panel closes", |_, window| !is_open(window) && is_gone(window), |_, window| {
+        }, |_, _| open_elsewhere()),
+        when("another program has the picture", |_, _| copy().is_some(), |_, _| {
+            given(&std::fs::read(file("img-a")).unwrap_or_default());
+            taken();
+        }),
+        when("bob takes it back, and the side panel closes", |_, window| !is_open(window) && is_gone(window), |app, window| {
             says_so(window);
             check(window.global::<ArtifactPanelBridge>().get_images().row_count() == 0, "the picture does not stay behind");
+            app.focus_transcript();
+        }),
+    ]
+}
+
+/// A file of a kind that is opened elsewhere.
+fn filed() -> Vec<Stage> {
+    vec![
+        when("bob shares a file", |_, _| report().transcript_focused, |_, _| {
+            let counts = kept("counts", "text/csv");
+            sent(json!({"title": "What was counted", "artifact_kind": "file", "content_type": "text/csv", "media_id": id_of(&counts),
+                "payload": {"url": counts, "mime_type": "text/csv", "file_name": COUNTS}}), "The numbers");
+        }),
+        when("K reaches the file", reach(COUNTS), |_, _| headless::type_text("o")),
+        when("it is there beside the chat", |_, window| is_open(window) && drawn("artifact-panel-open-external").is_some(), |_, _| open_elsewhere()),
+        when("another program has the file", |_, _| copy().is_some(), |_, _| {
+            given(&std::fs::read(file("counts")).unwrap_or_default());
+            taken();
+        }),
+        when("bob takes it back, and the side panel closes again", |_, window| !is_open(window) && is_gone(window), |app, window| {
+            says_so(window);
+            app.focus_transcript();
+        }),
+    ]
+}
+
+/// The computer's own player gets a film whole.
+fn filmed() -> Vec<Stage> {
+    vec![
+        when("bob shares a film", |_, _| report().transcript_focused, |_, _| {
+            let film = kept("film", "video/mp4");
+            sent(json!({"title": FILM, "artifact_kind": "video", "content_type": "video/mp4", "media_id": id_of(&film),
+                "payload": {"url": film, "mime_type": "video/mp4", "file_name": "over-the-lake.mp4", "duration_ms": 95000}}), "From the air");
+        }),
+        when("K reaches the film", reach(FILM), |_, _| headless::type_text("o")),
+        when("O gives it to the computer’s player", |_, _| copy().is_some(), |_, _| {
+            given(&std::fs::read(file("film")).unwrap_or_default());
+            taken();
+        }),
+        when("bob takes the film back", |_, window| is_gone(window), |_, window| {
+            check(last(window).action.is_empty(), "there is nothing to be done with its card");
+        }),
+    ]
+}
+
+/// The organization takes the person out while they write in a text there.
+fn taken_out() -> Vec<Stage> {
+    let bob = || person("org-alpha", "bob");
+    let waits = |app: &App| {
+        let text = people_view::things::named(&crate::artifact_panel::current_id()).and_then(|(org, id)| people_view::things::text(app, &org, &id));
+        text.is_some_and(|text| app.engine.borrow().unsaved_text(&text).is_some())
+    };
+    vec![
+        when("bob lets alice write in a text", |_, _| report().transcript_focused, |_, _| {
+            sent(json!({"title": NESTS, "artifact_kind": "document", "content_type": "text/markdown", "content": "# Nests\n\nNine in the reeds."}), "Write what you saw");
+            org_does("alpha", "share_artifact", json!({"id": id(), "scope": "private", "members": [{"user_id": "usr_alice", "role": "edit"}]}));
+        }),
+        when("K reaches that text", reach(NESTS), |_, _| headless::type_text("o")),
+        when("it is there to be read", |_, window| is_open(window) && text(window).contains("Nine in the reeds."), |_, _| open_elsewhere()),
+        when("another program has this text too", |_, _| copy().is_some(), |_, _| {
+            given(b"# Nests\n\nNine in the reeds.");
+            headless::type_text("e");
+        }),
+        when("E writes in it", |_, window| window.global::<ArtifactPanelBridge>().get_editing(), |_, _| headless::type_text("Ten by the pier. ")),
+        when("what alice writes waits on this computer", move |app, _| waits(app), move |_, window| {
+            window.invoke_dismiss_error();
+            org_does("alpha", "dismiss", json!({}));
+        }),
+        when("org-alpha takes alice out, and the side panel closes", move |app, window| {
+            let out = app.people.borrow().organizations().iter().any(|org| org.link == clarp_engine::people::Link::Removed);
+            out && !is_open(window) && drawn(&row_of(&bob())).is_none()
+        }, |_, window| {
+            check(text(window).is_empty(), "none of its words stay behind");
+            check(window.get_error() == GONE, &format!("the person is told: {:?}", window.get_error()));
         }),
     ]
 }
@@ -322,10 +433,12 @@ pub(super) fn look_through(folder: &Path, see: &mut dyn FnMut(&Path, &[u8])) {
 
 /// Neither its words nor a piece of its files are anywhere on this computer.
 fn left() -> Vec<Stage> {
-    vec![when("nothing of it is on this computer any more", |_, _| true, |_, _| {
-        let mut marks: Vec<(String, Vec<u8>)> = ["Two herons and a boat", "The herons are late", "The herons are back", "Herons by the week", FIRST, NOTES, PAGE, "Where they nest", MAP]
-            .iter().map(|words| ((*words).to_owned(), words.as_bytes().to_vec())).collect();
-        for name in ["v1.wav", "v2.wav", "v1-1.wav", "v1-2.wav", "v1-cover.png", "v2-cover.png", "img-a"] {
+    let copies = when("no other program has a copy of it any more", |_, _| copies_are_gone(5), |_, _| {});
+    vec![copies, when("nothing of it is on this computer any more", |_, _| true, |_, _| {
+        let words = ["Two herons and a boat", "The herons are late", "The herons are back", "Herons by the week", FIRST, NOTES, PAGE, "Where they nest", MAP, COUNTS,
+            FILM, NESTS, "Nine in the reeds", "Ten by the pier", "Write what you saw"];
+        let mut marks: Vec<(String, Vec<u8>)> = words.iter().map(|words| ((*words).to_owned(), words.as_bytes().to_vec())).collect();
+        for name in ["v1.wav", "v2.wav", "v1-1.wav", "v1-2.wav", "v1-cover.png", "v2-cover.png", "img-a", "counts", "film"] {
             let bytes = std::fs::read(file(name)).unwrap_or_default();
             check(bytes.len() > 64, &format!("{name} is there to be compared"));
             let middle = bytes.len() / 2;

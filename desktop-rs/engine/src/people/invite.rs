@@ -26,10 +26,15 @@ pub struct OwnComputer {
     pub managed_by: Option<String>,
     /// None for the computer whose chats have plain names here.
     server_id: Option<String>,
-    host: OwnHost,
+    pub(super) host: OwnHost,
 }
 
 impl OwnComputer {
+    /// Tells it from the person's other computers.
+    pub(super) fn id(&self) -> String {
+        self.server_id.clone().unwrap_or_default()
+    }
+
     /// What `agent` of this computer is called here.
     fn here(&self, agent: &Session) -> Session {
         self.server_id.as_ref().map_or_else(|| agent.clone(), |id| Session::new(&all_hosts::qualify(id, agent)))

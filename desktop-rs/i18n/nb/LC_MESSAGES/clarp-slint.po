@@ -7915,9 +7915,6 @@ msgstr "Agentens terminal ble lukket."
 msgid "The answers are too long to send. Shorten the text."
 msgstr "Svarene er for lange til å sendes. Kort ned teksten."
 
-msgid "The artifact changed while it was downloading. Try again."
-msgstr "Artefakten ble endret under nedlastingen. Prøv igjen."
-
 #. voice replies error: another window took over playback; press the control again
 msgid "The audio owner changed; please retry the playback control"
 msgstr "Et annet vindu har tatt over lyden; prøv avspillingskontrollen igjen"

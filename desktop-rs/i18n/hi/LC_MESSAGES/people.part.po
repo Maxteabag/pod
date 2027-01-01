@@ -37,19 +37,15 @@ msgstr "लोग जोड़ें"
 msgid "Agents in this chat"
 msgstr "इस चैट के एजेंट"
 
-#. colleague's profile, option for what an invited agent may read: also everything written before
-msgid "All messages"
-msgstr "सभी मैसेज"
-
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
 msgstr "अनुमति दें"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may also read everything written before (verb phrase)
-msgid "Allow all messages"
-msgstr "सभी मैसेज की अनुमति दें"
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read everything there, also from before (verb phrase)
+msgid "Allow everything"
+msgstr "सब कुछ पढ़ने की अनुमति दें"
 
-#. colleague's profile, beside an agent the colleague wants to bring in: it may read what is written from now on (verb phrase)
+#. colleague's profile, beside one of your own agents that asks to join the chat: it may read what is written from now on (verb phrase)
 msgid "Allow new messages"
 msgstr "नए मैसेज की अनुमति दें"
 
@@ -66,13 +62,21 @@ msgstr ""
 msgid "Allow this computer on another of your devices."
 msgstr "अपने किसी दूसरे डिवाइस पर इस कंप्यूटर को अनुमति दें।"
 
+#. Organization, under the switch "Let all my agents read what is shared with everyone", which it continues
+msgid "And what is shared with your groups."
+msgstr "और वह भी जो आपके समूहों के साथ शेयर किया गया है।"
+
 #. sharing one's own artifact, one that asks a question or works on its own computer alone
 msgid "Artifacts of this kind can’t be shared."
 msgstr "इस तरह के आर्टिफ़ैक्ट शेयर नहीं किए जा सकते।"
 
-#. colleague's profile, under one's own agent that wants to come into the chat
-msgid "Asks to join this chat."
-msgstr "इस चैट में शामिल होने का अनुरोध करता है।"
+#. colleague's profile, under one's own agent that wants to come into the chat and see everything in it, also from before
+msgid "Asks to join and read everything in this chat."
+msgstr "इस चैट में शामिल होकर सब कुछ पढ़ने का अनुरोध करता है।"
+
+#. colleague's profile, under one's own agent that wants to come into the chat and see only what is written after that
+msgid "Asks to join and read new messages only."
+msgstr "शामिल होकर केवल नए मैसेज पढ़ने का अनुरोध करता है।"
 
 #. sharing an artifact, beside a person: they can also change it
 msgid "Can edit"
@@ -163,6 +167,10 @@ msgstr "{} में सभी"
 msgid "Everyone in {} can open this and its earlier versions."
 msgstr "{} में सभी इसे और इसके पुराने वर्शन खोल सकते हैं।"
 
+#. colleague's profile, option for what an invited agent may read: messages, files and call transcripts, also from before
+msgid "Everything in this chat"
+msgstr "इस चैट की हर चीज़"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for eight hours
 msgid "For 8 hours"
 msgstr "8 घंटे के लिए"
@@ -170,6 +178,11 @@ msgstr "8 घंटे के लिए"
 #. over the differences between two versions of an artifact; both are numbers
 msgid "From version {0} to version {1}"
 msgstr "वर्शन {0} से वर्शन {1} तक"
+
+#. Organization, under the switch "Leave out email addresses and phone numbers", which it continues. Others still see them in what was shared earlier
+msgid "From what you share here from now on. What you shared before stays as it is."
+msgstr ""
+"अब से आप यहाँ जो शेयर करेंगे, उसमें से। आपने पहले जो शेयर किया है, वह वैसा ही रहेगा।"
 
 #. sharing an artifact, above who can read it without being added one by one (noun phrase)
 #. sharing an artifact, accessibility label of the menu for who can read it without being added one by one (noun phrase)
@@ -213,6 +226,10 @@ msgstr "मेरा रखें"
 msgid "Leave"
 msgstr "छोड़ें"
 
+#. Organization, switch: email addresses and phone numbers are removed from what you share from your own computer (verb phrase)
+msgid "Leave out email addresses and phone numbers"
+msgstr "ईमेल पते और फ़ोन नंबर हटा दें"
+
 #. Account page, button beside an organization: signs out and takes it off this computer, after a question (verb)
 msgid "Leave…"
 msgstr "छोड़ें…"
@@ -220,6 +237,10 @@ msgstr "छोड़ें…"
 #. chat menu and colleague's profile, button: agents in this chat were stopped and may answer again (verb phrase)
 msgid "Let agents answer again"
 msgstr "एजेंट को फिर से जवाब देने दें"
+
+#. Organization, switch: your own agents, also those that don't work for the organization, may read artifacts shared with all its members (verb phrase)
+msgid "Let all my agents read what is shared with everyone"
+msgstr "मेरे सभी एजेंट को वह पढ़ने दें जो सबके साथ शेयर किया गया है"
 
 #. button when somebody else saved a version first: shows theirs (verb phrase)
 msgid "Look first"
@@ -336,6 +357,14 @@ msgstr "पुराना वर्शन"
 msgid "On another computer"
 msgstr "दूसरे कंप्यूटर पर"
 
+#. Organization, heading over what your own computer does in this organization
+msgid "On your computer"
+msgstr "आपके कंप्यूटर पर"
+
+#. Organization, heading over what one of your own computers does in this organization; {} is the computer's name
+msgid "On {}"
+msgstr "{} पर"
+
 #. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
@@ -424,8 +453,8 @@ msgid "Profile"
 msgstr "प्रोफ़ाइल"
 
 #. colleague's profile, under an agent in the chat: it sees everything, also from before it came
-msgid "Reads all messages."
-msgstr "सभी मैसेज पढ़ता है।"
+msgid "Reads everything in this chat."
+msgstr "इस चैट की हर चीज़ पढ़ता है।"
 
 #. colleague's profile, under an agent in the chat: it sees only what was written after it came
 msgid "Reads new messages only."
@@ -458,6 +487,10 @@ msgstr "वर्शन {} के रूप में सेव किया ग
 #. Account page, "Use this in all my organizations": the result in one of them; {} is its name
 msgid "Saved in {}."
 msgstr "{} में सेव हो गया।"
+
+#. fallback title when saving a teammate's message as an artifact
+msgid "Saved message"
+msgstr "सहेजा गया मैसेज"
 
 #. Account page, "Use this in all my organizations": still being saved in one of them; {} is its name
 msgid "Saving in {}…"
@@ -798,7 +831,7 @@ msgstr "वॉइस मैसेज"
 msgid "Waiting for a yes"
 msgstr "मंज़ूरी का इंतज़ार"
 
-#. colleague's profile, menu: which messages the invited agent may read (question)
+#. colleague's profile, menu: how much of the chat the invited agent may read (question)
 msgid "What can it read?"
 msgstr "यह क्या पढ़ सकता है?"
 
@@ -888,6 +921,10 @@ msgid ""
 "Your copy stays with you. Others lose access now. What they already saved or read can’t be taken back."
 msgstr ""
 "आपकी कॉपी आपके पास रहती है। दूसरों का ऐक्सेस अभी हट जाता है। जो वे पहले ही सेव कर चुके या पढ़ चुके हैं, उसे वापस नहीं लिया जा सकता।"
+
+#. a setting of one's own computer that the organization has decided for all its members
+msgid "Your organization decides this for everyone."
+msgstr "यह आपका संगठन सभी के लिए तय करता है।"
 
 #. sharing an artifact in an organization whose software is too old for it
 msgid ""
@@ -1018,8 +1055,10 @@ msgid "{0} has left {1}."
 msgstr "{0} ने {1} छोड़ दिया है।"
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
-msgid "{0} runs on {1}. It reads this whole chat, also what {2} wrote before."
-msgstr "{0} {1} पर चलता है। यह पूरी चैट पढ़ेगा, {2} ने पहले जो लिखा है वह भी।"
+msgid ""
+"{0} runs on {1}. It reads everything in this chat: messages, files and call transcripts, also what {2} wrote before."
+msgstr ""
+"{0} {1} पर चलता है। यह इस चैट की हर चीज़ पढ़ेगा: मैसेज, फ़ाइलें और कॉल की ट्रांसक्रिप्ट, {2} ने पहले जो लिखा है वह भी।"
 
 #. colleague's profile, before an agent is invited into the chat; {0} is the agent's name, {1} the name of its computer, {2} the colleague's name
 msgid "{0} runs on {1}. It reads what you and {2} write from now on."
@@ -1103,6 +1142,14 @@ msgstr[1] "{n} निजी जानकारियाँ शेयर कि�
 msgid "{} can read this already"
 msgstr "{} इसे पहले से पढ़ सकते हैं"
 
+#. Organization, under a setting of your own computer that the organization has decided for all its members; {} is the organization's name
+msgid "{} decides this for everyone."
+msgstr "यह {} सभी के लिए तय करता है।"
+
+#. Organization, a setting of one of your own computers was not changed; {} is the computer's name
+msgid "{} didn’t answer. Try again in a while."
+msgstr "{} से जवाब नहीं मिला। थोड़ी देर बाद फिर कोशिश करें।"
+
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} जा चुके हैं। आप ऐक्सेस हटा सकते हैं, लेकिन दे नहीं सकते।"
@@ -1113,8 +1160,8 @@ msgstr ""
 "{} की ओर से एक नया डिवाइस इस्तेमाल हो रहा है, जिसकी पुष्टि किसी पुराने डिवाइस ने नहीं की है।"
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
-msgid "{} joined and reads all messages."
-msgstr "{} शामिल हुआ और सभी मैसेज पढ़ता है।"
+msgid "{} joined and reads everything in this chat."
+msgstr "{} शामिल हुआ और इस चैट की हर चीज़ पढ़ता है।"
 
 #. a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
 msgid "{} joined and reads new messages only."

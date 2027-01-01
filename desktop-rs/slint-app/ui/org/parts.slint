@@ -1,10 +1,10 @@
-import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { Chip } from "../kit/chips.slint";
 import { Field } from "../fields.slint";
 import { FollowSelect } from "../agent_controls.slint";
 import { OrgBridge, OrgDirectoryUserItem, FormLabel } from "models.slint";
+import { FollowView } from "things.slint";
 
 // The shared shapes of the Organization pages: one flat page of sections,
 // rows divided by thin lines and labels that stay above their fields.
@@ -40,12 +40,8 @@ export component OrgHead inherits HorizontalLayout {
 }
 
 // The scrolling body of one page.
-export component OrgBody inherits ScrollView {
+export component OrgBody inherits FollowView {
     vertical-stretch: 1;
-    min-width: 0px;
-    min-height: 0px;
-    horizontal-scrollbar-policy: always-off;
-    content-width: self.visible-width;
     content-height: column.preferred-height;
     column := VerticalLayout {
         width: root.visible-width;

@@ -52,6 +52,11 @@ pub(super) fn forget() {
     KNOWN.take();
 }
 
+/// The member may not read all of what this organization keeps any more.
+pub(crate) fn forget_of(org: &OrgKey) {
+    KNOWN.with_borrow_mut(|known| known.retain(|(of, _), _| of != org));
+}
+
 fn picture_block(alt: &str, kept: Kept) -> MessageBlock {
     let known = KNOWN.with_borrow(|known| known.get(&kept).cloned());
     let url = kept.1.as_str().into();

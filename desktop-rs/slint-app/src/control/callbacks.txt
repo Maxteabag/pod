@@ -176,6 +176,7 @@ ChatMenu opened void string
 ChatMenu pick void string,string
 ChatMenu search_in_chat void -
 ChatMenu switch_history void string,string
+ComputersBridge choose void int,int,bool
 ConnectionBridge add_managed_host void string
 ConnectionBridge connect_host void string,string
 ConnectionBridge forget_host void -

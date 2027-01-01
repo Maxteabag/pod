@@ -123,7 +123,7 @@ fn an_agent_in_the_chat_is_somebodys_agent() {
         listed,
         [
             Seat { id: "seat_1".into(), name: "alice’s agent “agent-alice”".into(), note: "Reads new messages only.".into(), asks: false, removable: true },
-            Seat { id: "seat_2".into(), name: "bob’s agent “agent-bob”".into(), note: "Reads all messages.".into(), asks: false, removable: true },
+            Seat { id: "seat_2".into(), name: "bob’s agent “agent-bob”".into(), note: "Reads everything in this chat.".into(), asks: false, removable: true },
         ]
     );
 }
@@ -131,10 +131,12 @@ fn an_agent_in_the_chat_is_somebodys_agent() {
 /// The other person learns nothing of a request, and cannot answer it.
 #[test]
 fn only_ones_own_agent_asks_for_a_yes() {
-    let asking = |owner| seats(&chat(vec![seat("seat_1", owner, SeatHistory::New, SeatState::Requested)]), &user("alice"), "org-alpha");
+    let asking = |owner| seats(&chat(vec![seat("seat_1", owner, SeatHistory::All, SeatState::Requested)]), &user("alice"), "org-alpha");
     let own = asking("alice");
     assert_eq!((own.len(), own[0].asks, own[0].removable), (1, true, false));
-    assert_eq!(own[0].note, "Asks to join this chat.");
+    assert_eq!(own[0].note, "Asks to join and read everything in this chat.");
+    let less = seats(&chat(vec![seat("seat_1", "alice", SeatHistory::New, SeatState::Requested)]), &user("alice"), "org-alpha");
+    assert_eq!(less[0].note, "Asks to join and read new messages only.");
     assert!(asking("bob").is_empty());
 }
 
@@ -209,7 +211,7 @@ fn an_invitation_says_what_the_agent_gets_to_read() {
     let new = invitation("agent-alice", "bob", "workstation", None, SeatHistory::New);
     assert_eq!(new, "agent-alice runs on workstation. It reads what you and bob write from now on.");
     let all = invitation("agent-alice", "bob", "workstation", None, SeatHistory::All);
-    assert_eq!(all, "agent-alice runs on workstation. It reads this whole chat, also what bob wrote before.");
+    assert_eq!(all, "agent-alice runs on workstation. It reads everything in this chat: messages, files and call transcripts, also what bob wrote before.");
     let managed = invitation("agent-alice", "bob", "workstation", Some("org-alpha"), SeatHistory::New);
     assert!(managed.ends_with(" org-alpha runs that computer and can see what it reads."), "{managed}");
 }

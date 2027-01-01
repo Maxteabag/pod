@@ -33,7 +33,8 @@
       "avatar_media_id": null,
       "avatar_url": null,
       "profile_revision": 2,
-      "device_id": "dev_alice_phone"
+      "device_id": "dev_alice_phone",
+      "host_id": null
     }
   }
 }

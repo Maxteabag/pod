@@ -231,6 +231,61 @@ fn what_was_taken_back_stays_closed_wherever_it_was_shown() {
     desk.until("it was deleted", |people| people.artifact_closed(&key, &id));
 }
 
+/// Each new thing in a chat reads the list of what was shared there. What was
+/// refused is not asked for with it, until something may have been missed.
+#[test]
+fn what_was_refused_is_asked_for_once_in_a_connection() {
+    let org = org("artifact-refused", &[]);
+    say(&org, "bob", "Hi");
+    let id = theirs(&org, "marigold");
+    share(&org, &id, None);
+    let post = |artifacts: Value| org.control("/__control/say", json!({"from": "bob", "body": "Have a look", "artifacts": artifacts, "agent": "agent-bob"}));
+    post(json!([id]));
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    let bob = desk.open("bob");
+    desk.until("its card says so", |people| people.artifact_gone(&bob, &id));
+    assert_eq!(reads(&org, &id).len(), 1);
+
+    let new = shared(&org, "larkspur");
+    post(json!([new]));
+    desk.until("the new one is there", |people| people.artifact(&bob, &new).is_some());
+    desk.settle(Duration::from_millis(200));
+    assert!(desk.people.artifact_gone(&bob, &id) && desk.people.artifact_closed(&key, &id));
+    assert_eq!(reads(&org, &id).len(), 1, "nobody said that it may be read now");
+
+    // It is shared while nobody is there to hear of it.
+    org.control("/__control/offline", json!({}));
+    share(&org, &id, Some("view"));
+    desk.settle(Duration::from_millis(300));
+    org.control("/__control/online", json!({}));
+    desk.until("what was missed", |people| people.artifact(&bob, &id).is_some());
+    assert!(!desk.people.artifact_gone(&bob, &id) && !desk.people.artifact_closed(&key, &id));
+
+    share(&org, &id, None);
+    desk.until("it is taken back", |people| people.artifact_gone(&bob, &id));
+    share(&org, &id, Some("view"));
+    desk.until("it is there again", |people| people.artifact(&bob, &id).is_some() && !people.artifact_gone(&bob, &id));
+}
+
+/// Nothing is open to somebody whom the organization has taken out.
+#[test]
+fn everything_closes_for_somebody_who_was_taken_out() {
+    let org = org("artifact-taken-out", &[]);
+    let id = theirs(&org, "marigold");
+    let mut desk = Desk::at(&org);
+    let key = connection(&org, "org-alpha").key();
+    desk.people.open_artifact(&key, &id);
+    desk.until("its text", |people| text(people, &key, &id) == Some("marigold"));
+    assert!(!desk.people.artifact_closed(&key, &id));
+    org.control("/__control/dismiss", json!({}));
+    desk.people.open_artifact(&key, &id);
+    desk.until("it is known", |people| people.organization(&key).unwrap().link == Link::Removed);
+    assert!(desk.people.artifact_closed(&key, &id) && desk.people.artifact_closed(&key, "art_other"));
+    assert!(desk.people.known_artifact(&key, &id).is_none() && desk.people.history_of(&key, &id).is_none());
+    assert!(desk.changes.contains(&PeopleChange::Artifact(key.clone(), id.clone())), "whoever shows it is told");
+}
+
 #[test]
 fn what_was_deleted_is_gone_from_the_chat_it_came_with() {
     let org = org("artifact-deleted", &[]);

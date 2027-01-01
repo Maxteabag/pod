@@ -4,14 +4,19 @@
 //! local cache file with the proper extension and open in the OS default viewer.
 
 use std::cell::RefCell;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use clarp_core::copies::Copies;
+use clarp_core::org_client::OrgKey;
 use clarp_engine::Engine;
 use serde_json::Value;
 use slint::{ComponentHandle, SharedString};
 
+use crate::artifacts_view::StagedCopy;
+use crate::people_view::things;
 use crate::{App, AppWindow, ArtifactPanelBridge};
 
 use super::{
@@ -173,41 +178,6 @@ pub(crate) fn synthetic_panel_id(canvas_key: &str, title: &str) -> String {
     format!("panel-{cleaned}")
 }
 
-/// A cancelled handoff owns only its staging file. In particular it cannot
-/// unlink a previous, successful open of the very same bytes.
-pub(super) struct StagedCopy {
-    temporary: tempfile::TempPath,
-    pub path: PathBuf,
-}
-
-impl StagedCopy {
-    pub(super) fn write(
-        root: &Path,
-        owner: &str,
-        id: &str,
-        name: &str,
-        bytes: &[u8],
-    ) -> Result<Self, String> {
-        let path = clarp_core::links::artifact_copy_path(root, owner, id, name, bytes)?;
-        let folder = path.parent().ok_or("invalid cache path")?;
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-        let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
-        file.write_all(bytes).map_err(|e| e.to_string())?;
-        Ok(Self {
-            temporary: file.into_temp_path(),
-            path,
-        })
-    }
-
-    // Publish only a complete, closed file, in one same-directory rename.
-    pub(super) fn publish(self) -> Result<PathBuf, String> {
-        self.temporary
-            .persist(&self.path)
-            .map_err(|e| e.error.to_string())?;
-        Ok(self.path)
-    }
-}
-
 #[cfg(test)]
 pub(super) fn materialize_external_file(
     cache_root: &Path,
@@ -215,7 +185,7 @@ pub(super) fn materialize_external_file(
     file_name: &str,
     bytes: &[u8],
 ) -> Result<PathBuf, String> {
-    StagedCopy::write(cache_root, "artifacts", artifact_id, file_name, bytes)?.publish()
+    StagedCopy::write(&Copies::of(cache_root, None, "artifacts", artifact_id), file_name, bytes)?.publish()
 }
 
 /// Pure dispatch decision for `open_external`.
@@ -347,6 +317,8 @@ pub(super) struct CopyTicket {
     id: String,
     source: CopySource,
     report_marker: Option<String>,
+    /// The organization that it is from, and what it is there.
+    pub keeper: Option<(OrgKey, String)>,
 }
 
 fn local_current(engine: &Engine, key: &CanvasKey) -> bool {
@@ -378,6 +350,7 @@ impl CopyTicket {
             id,
             source,
             report_marker,
+            keeper: None,
         })
     }
 
@@ -408,13 +381,8 @@ impl CopyTicket {
             None => self.key.scope.clone(),
         };
         let id = synthetic_panel_id(&self.key.scope, &copy.title);
-        StagedCopy::write(
-            root,
-            &owner,
-            &id,
-            &copy.name(self.source),
-            copy.content.as_bytes(),
-        )
+        let copies = Copies::of(root, self.keeper.as_ref(), &owner, &id);
+        StagedCopy::write(&copies, &copy.name(self.source), copy.content.as_bytes())
     }
 
     /// Check authority and hand the finished path to the opener in one UI turn.
@@ -519,7 +487,7 @@ pub fn open_external(app: &App, window: &AppWindow) {
             }
             let ticket = CopyTicket::capture(&app.engine.borrow(), artifact_id, source);
             match ticket {
-                Some(ticket) => open_materialized(window, ticket, copy),
+                Some(ticket) => open_materialized(window, CopyTicket { keeper: things::on_panel(window), ..ticket }, copy),
                 None => unavailable(window),
             }
         }

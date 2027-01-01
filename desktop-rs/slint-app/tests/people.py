@@ -159,6 +159,9 @@ class Scene:
                 tone(folder / f"v{take}-{chapter}.wav", 1, 10 * chapter + take)
                 (folder / f"v{take}-{chapter}.png").write_bytes(png(8, (60, 40 * chapter, 90 * take)))
         (folder / "long.md").write_text("## Long notes\n\nEverything from the boat.\n")
+        (folder / "counts").write_text("day,nests\n" + "".join(f"{day},{day * 7 % 13}\n" for day in range(1, 61)))
+        # More than is read at a time.
+        (folder / "film").write_bytes(b"\x00\x00\x00\x18ftypmp42" + bytes((n * 7 + n // 251) % 256 for n in range(700_000)))
         self.ask_host("files", dict(folder=str(folder)))
         return str(folder)
 
@@ -189,8 +192,8 @@ class Scene:
                 self.check("usr_" not in text and "bob" not in text.replace("room_alice_bob", ""), f"seating names the chat and the agent alone: {entry['body']}")
                 continue
             if re.fullmatch("/artifacts/[^/]+/share-to-org|/orgs/org_alpha/artifacts/[^/]+/sharing", entry["path"]):
-                named = entry["body"].get("members", [])
-                self.check(all(set(member) == {"user_id", "role"} for member in named), f"sharing names people by their IDs alone: {entry['body']}")
+                named = entry.get("body", {}).get("members", [])
+                self.check(all(set(member) == {"user_id", "role"} for member in named), f"sharing names people by their IDs alone: {named}")
                 text = text.replace("usr_", "")
             # The words that were looked for in every chat are asked of the Host too, as ever.
             found = [word for word in PRIVATE if word in text and not (entry["path"] == "/search" and word == "heron")]

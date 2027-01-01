@@ -411,12 +411,13 @@ fn open_system_player() {
     let starting = NOW.with_borrow_mut(|now| {
         let Some(p) = now.as_mut() else { return false };
         let Some(source) = p.video_source.clone() else { return false };
+        let Ok(copies) = crate::artifacts_view::copies::of(&p.session, "") else { return false };
         if p.system_download.is_some() {
             return false;
         }
         let generation = p.generation;
         p.system_download = Some(platform::runtime::handle().spawn(async move {
-            let result = source.save().await;
+            let result = source.save(copies.films()).await;
             let _ = slint::invoke_from_event_loop(move || finish_system_open(generation, result));
         }));
         true

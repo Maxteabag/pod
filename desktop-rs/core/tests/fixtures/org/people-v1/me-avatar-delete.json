@@ -26,7 +26,8 @@
       "avatar_media_id": null,
       "avatar_url": null,
       "profile_revision": 4,
-      "device_id": "dev_alice_new"
+      "device_id": "dev_alice_new",
+      "host_id": null
     }
   }
 }

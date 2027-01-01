@@ -1,6 +1,8 @@
 //! Bounded reads of one revision of a video, shared by the embedded and
 //! system players. Only Rust holds the credentials of whoever keeps it.
 
+use std::path::PathBuf;
+
 use clarp_net::{MediaClient, MediaRange};
 
 pub(super) const CHUNK: u64 = 512 * 1024;
@@ -16,8 +18,8 @@ enum Input {
     Kept { api: MediaClient, generation: u64, path: String },
     #[cfg(feature = "embedded-webview")]
     Local {
-        root: std::path::PathBuf,
-        path: std::path::PathBuf,
+        root: PathBuf,
+        path: PathBuf,
         file: tokio::sync::OnceCell<tokio::sync::Mutex<tokio::fs::File>>,
     },
 }
@@ -164,7 +166,7 @@ impl VideoSource {
     }
 
     #[cfg(feature = "embedded-webview")]
-    pub(crate) fn local(root: std::path::PathBuf, path: std::path::PathBuf, filename: String) -> Self {
+    pub(crate) fn local(root: PathBuf, path: PathBuf, filename: String) -> Self {
         Self {
             input: Input::Local { root, path, file: tokio::sync::OnceCell::new() },
             filename,
@@ -268,7 +270,8 @@ impl VideoSource {
         Ok(part.bytes)
     }
 
-    pub async fn save(&self) -> Result<tempfile::TempPath, String> {
+    /// Writes all of it into `folder`, for another program.
+    pub async fn save(&self, folder: PathBuf) -> Result<tempfile::TempPath, String> {
         use std::io::Write;
 
         let meta = self.metadata().await?;
@@ -281,9 +284,6 @@ impl VideoSource {
         {
             return Err("The computer did not send an openable video file".into());
         }
-        let folder = clarp_core::media::cache_dir()
-            .ok_or("No cache folder")?
-            .join("video");
         let (mut file, path) = tokio::task::spawn_blocking(move || {
             std::fs::create_dir_all(&folder)?;
             tempfile::Builder::new()

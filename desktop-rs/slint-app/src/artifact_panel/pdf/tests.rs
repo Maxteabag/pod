@@ -83,6 +83,7 @@ fn visit(kind: Kind, stage: Stage, bytes: Option<&[u8]>) -> Active {
             revision: revision(&json!({"type":"file","version":1})).map(Clone::clone),
             pairing: engine.transcript_image_pairing("").unwrap(),
             scope: Some("peer".into()),
+            keeper: None,
         }),
         ticket: Arc::new(()),
         stage,

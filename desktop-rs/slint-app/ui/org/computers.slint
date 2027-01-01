@@ -1,0 +1,49 @@
+import { Space } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { KeyToggle } from "../kit/focus.slint";
+import { ComputersBridge, ComputerChoices } from "../people/models.slint";
+import { OrgHead, OrgDivider } from "parts.slint";
+
+// What one of the member's own computers does in this organization. What the
+// organization decides itself is shown, and can't be changed.
+export component OwnComputer inherits VerticalLayout {
+    in property <ComputerChoices> computer;
+    in property <int> at;
+    // The keyboard came to something drawn at this height in the window.
+    callback reached(length, length);
+    accessible-role: groupbox;
+    accessible-id: "org-computer:" + root.at;
+    accessible-label: root.computer.heading;
+    spacing: Space.room;
+    OrgHead { title: root.computer.heading; }
+    OrgDivider { }
+    for choice[row] in root.computer.choices: VerticalLayout {
+        KeyToggle {
+            control-id: "org-choice:" + root.at + ":" + row;
+            label: choice.label;
+            checked: choice.on;
+            enabled: choice.free;
+            toggled(on) => { ComputersBridge.choose(root.at, row, on); }
+            changed has-focus => { if (self.has-focus) { root.reached(self.absolute-position.y, self.height); } }
+        }
+        Text {
+            accessible-role: text;
+            accessible-label: self.text;
+            min-width: 0px;
+            text: choice.note;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            wrap: word-wrap;
+        }
+    }
+    if root.computer.problem != "": Text {
+        accessible-role: text;
+        accessible-id: "org-computer-problem:" + root.at;
+        accessible-label: self.text;
+        min-width: 0px;
+        text: root.computer.problem;
+        color: Palette.danger;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+}

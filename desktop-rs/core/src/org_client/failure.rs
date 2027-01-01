@@ -158,6 +158,8 @@ fn said(code: &str) -> Option<String> {
         "org_sign_in_refused" => tr!("The computer that keeps this has to join the organization again."),
         // i18n: sharing one's own artifact from a device with limited access to the computer that keeps it
         "owner_only" => tr!("Only the owner of this computer can do this."),
+        // i18n: a setting of one's own computer that the organization has decided for all its members
+        "org_policy_forbids" => tr!("Your organization decides this for everyone."),
         "invalid_display_name" => name_rule(),
         "invalid_bio" => bio_rule(),
         // i18n: Account, the chosen file is no picture the organization takes; JPEG, PNG and WebP are file formats

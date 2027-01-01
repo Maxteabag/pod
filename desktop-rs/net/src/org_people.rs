@@ -9,7 +9,7 @@ use clarp_core::json::Object;
 use clarp_core::org_client::{
     self, AgentSeat, ArtifactEdit, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPost, DirectSearch, DirectSetting,
     DirectSettings, EditOutcome, OrgAbilities, OrgApiRequest, OrgArtifactDetail, OrgArtifactSummary, OrgDevice, OrgFailure, OrgMember, OrgMemberPage, OrgProfile,
-    ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
+    OrgPublishArtifact, ProfileChange, RoomId, SeatHistory, Sharing, SharingChange,
 };
 use clarp_core::versions::{Version, VersionPage};
 use futures_util::stream::try_unfold;
@@ -174,6 +174,12 @@ impl OrgHttpClient {
     /// Makes an artifact of an uploaded file. The ID a message names it by.
     pub async fn publish_direct_file(&self, room: &RoomId, title: &str, media_id: &str) -> Answer<String> {
         let made = org_client::parse_artifact_summary(&self.asked(self.api.publish_direct_file(room, title, media_id)).await?);
+        read((!made.artifact_id.is_empty()).then_some(made.artifact_id))
+    }
+
+    /// Keeps what this computer has as an artifact. Its ID there.
+    pub async fn make_artifact(&self, artifact: &OrgPublishArtifact) -> Answer<String> {
+        let made = org_client::parse_artifact_summary(&self.asked(self.api.publish_artifact(artifact)).await?);
         read((!made.artifact_id.is_empty()).then_some(made.artifact_id))
     }
 

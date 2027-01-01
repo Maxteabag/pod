@@ -214,9 +214,10 @@ impl fmt::Debug for AgentSeat {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SeatHistory {
     /// What is written after it came.
-    #[default]
     New,
-    /// Everything, also what the other person wrote before.
+    /// Everything: messages, files and call transcripts, also from before it
+    /// came.
+    #[default]
     All,
 }
 

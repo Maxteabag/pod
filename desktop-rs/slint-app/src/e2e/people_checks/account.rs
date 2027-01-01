@@ -3,11 +3,15 @@
 
 use slint::ComponentHandle;
 
+use super::things::is_open;
+use super::versions::{copies_are_gone, copy, given, open_elsewhere};
 use super::*;
-use crate::AccountBridge;
+use crate::{AccountBridge, people_view};
+
+const GATE: &str = "Meet me at the **north** gate.";
 
 pub(super) fn walk(out: &str) -> Vec<Stage> {
-    [opened(out), written(), everywhere(), picture(out), device(), left(out)].into_iter().flatten().collect()
+    [opened(out), written(), everywhere(), picture(out), device(), beside(), left(out)].into_iter().flatten().collect()
 }
 
 fn organization(window: &AppWindow, name: &str) -> Option<crate::AccountOrganization> {
@@ -131,6 +135,30 @@ fn device() -> Vec<Stage> {
     ]
 }
 
+/// Another program has what bob of org-beta wrote.
+fn beside() -> Vec<Stage> {
+    let said = |window: &AppWindow| saying(window, "Meet me at the").map(|row| row.id.to_string());
+    let mut steps = vec![
+        when("Escape closes the page", |_, window| window.get_overlay() == "account", |_, _| press(Key::Escape)),
+        when("Ctrl+1 goes to the chats", |_, window| window.get_overlay().is_empty(), |_, _| ctrl("1")),
+    ];
+    steps.extend(go("bob", "org-beta", || person("org-beta", "bob")));
+    steps.extend([
+        when("bob of org-beta says where to meet", |_, _| report().composer_focused, |_, _| {
+            org_does("beta", "say", json!({"from": "bob", "body": GATE}));
+        }),
+        when("it is there", move |_, window| said(window).is_some(), move |app, window| {
+            people_view::things::open_message(app, window, &app.active_id(), &said(window).unwrap_or_default());
+        }),
+        when("it is opened beside the chat", |_, window| is_open(window) && drawn("artifact-panel-open-external").is_some(), |_, _| open_elsewhere()),
+        when("another program has it", |_, _| copy().is_some(), |app, window| {
+            given(GATE.as_bytes());
+            crate::account_view::open(app, window);
+        }),
+    ]);
+    steps
+}
+
 /// Leaving asks first, and then nothing of that organization is left here.
 fn left(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
@@ -145,6 +173,7 @@ fn left(out: &str) -> Vec<Stage> {
             click("account-leave-yes");
         }),
         when("nothing of it is left", |_, window| organization(window, "org-beta").is_none() && window.get_chats().iter().filter(|row| row.name == "bob").count() == 1, |_, _| {}),
+        when("nor a copy of what was said there", |_, window| !is_open(window) && copies_are_gone(1), |_, _| {}),
         when("and the sign-in there is over", |_, _| with_method("beta", "DELETE", "/v1/devices/dev_desktop").len() == 1, |_, _| press(Key::Escape)),
         when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
     ]

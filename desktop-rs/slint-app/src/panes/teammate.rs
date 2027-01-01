@@ -154,6 +154,7 @@ impl App {
         self.show_card_cursor(&cursor);
         let engine = self.engine.borrow();
         let make_cards = artifacts_view::plain_cards(self, &engine, Some(&cursor));
+        let keeps_copies = people.keeps_copies(chat);
         // A chat opened again: cards that changed while it was away have
         // another height than the one kept with them.
         let returned = pane.shown.is_empty();
@@ -164,6 +165,7 @@ impl App {
             if !stamps {
                 shown.stamp = SharedString::new();
             }
+            shown.no_saving = !keeps_copies;
             if shown.pending {
                 let since = pane.unsent.get(&id).copied();
                 let first = since.unwrap_or(now);

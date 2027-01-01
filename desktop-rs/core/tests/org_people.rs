@@ -315,6 +315,7 @@ fn agents_in_a_chat_have_an_owner_and_a_start() {
     assert_eq!((*history, *state), (SeatHistory::New, SeatState::Active));
     assert_eq!((*since_ms, *unread), (THEN, 2), "since when it is there, and the last message it does not see");
     assert_eq!((seats[1].history, seats[1].unread), (SeatHistory::All, 0));
+    assert_eq!(SeatHistory::default(), SeatHistory::All, "whoever invites has to choose less");
     assert_eq!(parse_seat(&answer("agent-remove")).unwrap().state, SeatState::Removed);
 }
 

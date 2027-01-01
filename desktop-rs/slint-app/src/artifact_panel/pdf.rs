@@ -3,11 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
+use clarp_core::copies::Copies;
+use clarp_core::org_client::OrgKey;
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 
 use serde_json::Value;
 use slint::ComponentHandle;
 
+use crate::artifacts_view::StagedCopy;
 use crate::{App, AppWindow, ArtifactPanelBridge, MessageImage, PdfPageItem};
 
 use super::*;
@@ -46,6 +49,8 @@ struct Selection {
     revision: [Value; 12],
     scope: Option<String>,
     pairing: MediaPairing,
+    /// The organization that keeps it, and its ID there.
+    keeper: Option<(OrgKey, String)>,
 }
 
 fn revision(row: &Value) -> [&Value; 12] {
@@ -97,6 +102,7 @@ impl Selection {
             revision: revision(row).map(Clone::clone),
             pairing,
             scope: scope.map(str::to_owned),
+            keeper: crate::people_view::things::named(id),
         })
     }
 
@@ -272,6 +278,16 @@ pub(super) fn trim_caches(open: bool) {
             });
         }
     });
+}
+
+/// The person may not read what `keeper` says any more: no copy of it is on
+/// its way to another program, and nothing of it is held here.
+pub(crate) fn forget(keeper: &(OrgKey, String)) {
+    let its = |selection: &Selection| selection.keeper.as_ref() == Some(keeper);
+    OPEN.with_borrow_mut(|open| open.take_if(|open| its(&open.selection)));
+    for cache in [&PDF_CACHE, &IMAGE_CACHE] {
+        cache.with_borrow_mut(|entries| entries.retain(|_, item| !its(&item.selection)));
+    }
 }
 
 pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
@@ -549,14 +565,16 @@ fn approve_open(ticket: &Ticket, current: impl FnOnce(&Selection) -> bool) -> We
 // from replacing another open, including on case-insensitive filesystems.
 // Only the original response buffer is used, never a renderer's mutable path.
 struct PreviewCopy {
-    staged: external::StagedCopy,
+    staged: StagedCopy,
     dir: tempfile::TempDir,
     original: Arc<Vec<u8>>,
 }
 
 fn stage_copy(root: &Path, selection: &Selection, bytes: &Arc<Vec<u8>>) -> Result<PreviewCopy, String> {
     let name = openable_name(&selection.name, bytes).ok_or("unsafe artifact")?;
-    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let owner = selection.scope.as_deref().unwrap_or("unscoped");
+    let copies = Copies::of(root, selection.keeper.as_ref(), owner, &selection.id);
+    std::fs::create_dir_all(copies.folder()).map_err(|e| e.to_string())?;
     let mut builder = tempfile::Builder::new();
     builder.prefix("clarp-open-");
     #[cfg(unix)]
@@ -564,9 +582,8 @@ fn stage_copy(root: &Path, selection: &Selection, bytes: &Arc<Vec<u8>>) -> Resul
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    let dir = builder.tempdir_in(root).map_err(|e| e.to_string())?;
-    let owner = selection.scope.as_deref().unwrap_or("unscoped");
-    let staged = external::StagedCopy::write(dir.path(), owner, &selection.id, &name, bytes)?;
+    let dir = builder.tempdir_in(copies.folder()).map_err(|e| e.to_string())?;
+    let staged = StagedCopy::write(&copies.within(dir.path()), &name, bytes)?;
     Ok(PreviewCopy { staged, dir, original: bytes.clone() })
 }
 

@@ -24,6 +24,8 @@ use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, org_view};
 mod actions;
 mod browser;
 mod cards;
+pub(crate) mod copies;
+pub(crate) use copies::StagedCopy;
 mod downloads;
 mod html_preview;
 mod keeper;
