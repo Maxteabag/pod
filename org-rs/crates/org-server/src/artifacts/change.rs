@@ -84,6 +84,13 @@ impl UpdateRequest {
             && self.version_label.is_none()
     }
 
+    /// The files that it names itself. Its writer answers for these, and for no others.
+    fn names(&self) -> BTreeSet<String> {
+        let file = self.media_id.as_ref().and_then(Option::as_deref);
+        let payload = self.payload.as_ref().and_then(Option::as_ref);
+        files::named_by(file, self.content.as_deref(), payload)
+    }
+
     fn checked(
         self,
         conn: &Connection,
@@ -163,25 +170,6 @@ impl Change {
             next.content_type.clone_from(&file.content_type);
         }
         Ok(next)
-    }
-
-    /// The files that it names itself. Its writer answers for these, and for no others.
-    fn names(&self) -> BTreeSet<String> {
-        files::named(&Version {
-            kind: None,
-            title: String::new(),
-            summary: String::new(),
-            version_label: None,
-            content_type: String::new(),
-            content: self.content.clone().unwrap_or_default(),
-            file: self
-                .file
-                .iter()
-                .flatten()
-                .map(|file| file.id.clone())
-                .next(),
-            payload: self.payload.clone().unwrap_or_default(),
-        })
     }
 }
 
@@ -445,6 +433,8 @@ fn step(
     together: Option<Together>,
 ) -> Result<Step, ApiError> {
     let now = to_change(conn, who, id)?;
+    let mut shown = req.names();
+    files::shown_before(conn, id, who, shown.clone())?;
     let room = now.room(conn)?;
     if req.scope.as_ref().is_some_and(|scope| *scope != now.scope) {
         if room.is_some() {
@@ -511,7 +501,6 @@ fn step(
     let mut room = None;
     // Whoever says again what somebody else has said already makes no version of their own.
     if merged.is_none() || version != now.version {
-        let mut shown = change.names();
         let next = store(conn, who, org_id, now, version, agent, None)?;
         shown.retain(|file| files::named(&next.version).contains(file));
         files::show(conn, &next, who, shown)?;

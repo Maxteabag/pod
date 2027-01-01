@@ -367,6 +367,9 @@ async fn create_artifact(
     let (status, told) = session.write(&state.db, |conn, who| {
         let name = req.client_artifact_id.as_deref();
         if let Some(known) = once::sent_before(conn, &who, name)? {
+            let file = req.media_id.as_deref();
+            let files = files::named_by(file, req.content.as_deref(), req.payload.as_ref());
+            files::shown_before(conn, &known, &who, files)?;
             return Ok((StatusCode::OK, told(conn, &who, &state.org_id, &known)?));
         }
         artifacts::authorize_publish(conn, &who, &req.scope)?;

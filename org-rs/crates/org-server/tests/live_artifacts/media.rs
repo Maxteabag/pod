@@ -341,6 +341,38 @@ async fn a_file_that_is_sent_again_outlives_the_artifact_that_showed_it() {
     assert_eq!(org.fetch(&file, &alice).await.status, 404);
 }
 
+/// Whoever got no answer sends the file and the artifact once more. The artifact shows the file
+/// already, so nothing would come later that shows what was sent again.
+#[tokio::test]
+async fn a_file_that_is_sent_again_for_nothing_new_goes_with_its_artifact() {
+    let disk = Disk::new();
+    let org = disk.open();
+    let alice = org.member("alice");
+    let goes_with = async |artifact: &Value| {
+        let path = path_of(artifact);
+        org.call("DELETE", &path, &alice, Value::Null, 200).await;
+        assert_eq!((disk.files().len(), org.count("media_uploads")), (0, 0));
+    };
+
+    let file = org.uploaded(&alice, "a picture").await;
+    let plan = json!({"title":"Plan","scope":"org","media_id":file,"client_artifact_id":"plan-1"});
+    let made = org.call("POST", ARTIFACTS, &alice, plan.clone(), 201).await;
+    org.uploaded(&alice, "a picture").await;
+    org.call("POST", ARTIFACTS, &alice, plan, 200).await;
+    goes_with(&made).await;
+
+    for (on_conflict, status) in [(json!("merge"), 200), (Value::Null, 409)] {
+        let made = org.publish(&alice, json!({})).await;
+        let file = org.uploaded(&alice, "a picture").await;
+        let change = json!({"media_id":file,"expected_revision":1,"on_conflict":on_conflict});
+        let path = path_of(&made);
+        org.call("PUT", &path, &alice, change.clone(), 200).await;
+        org.uploaded(&alice, "a picture").await;
+        org.call("PUT", &path, &alice, change, status).await;
+        goes_with(&made).await;
+    }
+}
+
 /// To show a file is to open it to the readers of the artifact.
 #[tokio::test]
 async fn a_file_is_shown_only_by_somebody_who_may_read_it() {

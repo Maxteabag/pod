@@ -76,6 +76,9 @@ pub(super) async fn copy(
         };
         let name = req.client_artifact_id.as_deref();
         if let Some(known) = once::sent_before(conn, &reader, name)? {
+            let payload = req.payload.as_ref().and_then(Option::as_ref);
+            let files = files::named_by(None, req.content.as_deref(), payload);
+            files::shown_before(conn, &known, &reader, files)?;
             let copy = told(conn, &sharer()?, org_id, &known)?;
             return Ok(Ok((StatusCode::OK, copy)));
         }
