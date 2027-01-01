@@ -51,7 +51,7 @@ pub(crate) const DELEGATOR_SCHEMA: &str = r#"{"type":"object","additionalPropert
 
 const DELEGATOR_INSTRUCTIONS: &str = "\
 You are Pod's Stateless Frontier Message Delegator.
-A user dictated a hands-free voice message (English, Norwegian, or mixed, possibly with STT misspellings) without locking a target agent.
+A user dictated a hands-free voice message (any language or mix of languages, possibly with transcription errors) without locking a target agent.
 You are given the user's message and the live roster of active Pod agents (with session id, persona name, working directory, and recent conversation previews).
 
 Choose EXACTLY ONE action:
