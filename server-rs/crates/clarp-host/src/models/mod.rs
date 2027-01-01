@@ -100,7 +100,7 @@ pub struct Shelf {
     remote: Arc<RemoteCatalogue>,
     kept: Arc<std::sync::Mutex<Option<Kept>>>,
     reading: tokio::sync::Mutex<()>,
-    checks: std::sync::Mutex<std::collections::BTreeMap<String, (Instant, u64, Offers)>>,
+    checks: std::sync::Mutex<std::collections::BTreeMap<String, (u64, Offers)>>,
     generation: Arc<AtomicU64>,
 }
 

@@ -3844,8 +3844,9 @@ the tool's own is used.
   supplies its installed model menu, aliases, resolved names and effort levels. The first
   available model in the fresh cached catalogue wins, followed by the bundled catalogue.
   Offer order alone does not establish rank. Without a usable ranking the check stays with
-  the chat model. If both the model and the list are missing it tries the first catalogue
-  model on that same tool. A missing list alone never sends the chat to another provider.
+  the chat model. If both the model and the list are missing, that same tool chooses its
+  default model and effort. Held findings reuse the most recent list until the Host
+  invalidates it. A missing list alone never sends the chat to another provider.
   The effort is the highest listed for the selected model while reasoning by itself.
   Codex stops at `max` and skips delegation and long-running modes. Where no level is
   known for that model, the tool chooses. Antigravity can encode the level in its model ID.

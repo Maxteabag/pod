@@ -674,7 +674,9 @@ async fn deliver(
             }
             if let Some(InCall::Live(call_id)) = call.filter(|_| voiced) {
                 let lang = worded.language.as_deref();
-                app.calls.say_live(call_id, &row_id, text, lang).await;
+                app.calls
+                    .say_live(call_id, &row_id, worded.message.trim(), lang)
+                    .await;
             }
             Delivery::Said
         }

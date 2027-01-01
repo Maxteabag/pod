@@ -92,8 +92,8 @@ pub(crate) async fn act_on(
     Ok(Acted { answer, printed })
 }
 
-// A late failure must never replay a tool call. Only the initialization and
-// final error events can belong to an attempt that did no work.
+// A late failure must never replay a tool call. Claude Code emits status reports
+// and a synthetic assistant error even when the requested model never ran.
 pub(super) fn started_work(printed: &str) -> bool {
     printed
         .lines()
@@ -102,8 +102,12 @@ pub(super) fn started_work(printed: &str) -> bool {
             let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
                 return true;
             };
-            !(event["type"] == "system" && event["subtype"] == "init"
-                || event["type"] == "result" && event["is_error"] == true)
+            match event["type"].as_str() {
+                Some("system" | "rate_limit_event") => false,
+                Some("assistant") => event["message"]["model"] != "<synthetic>",
+                Some("result") => event["is_error"] != true,
+                _ => true,
+            }
         })
 }
 
@@ -112,6 +116,13 @@ fn a_model_error_after_tool_use_cannot_replay_that_work() {
     let error = r#"{"type":"result","is_error":true,"result":"unknown model"}"#;
     let init = r#"{"type":"system","subtype":"init"}"#;
     let work = r#"{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}"#;
-    assert!(!started_work(&format!("{init}\n{error}")));
-    assert!(started_work(&format!("{init}\n{work}\n{error}")));
+    let status = r#"{"type":"system","subtype":"status"}"#;
+    let limit = r#"{"type":"rate_limit_event"}"#;
+    let synthetic =
+        r#"{"type":"assistant","error":"model_not_found","message":{"model":"<synthetic>"}}"#;
+    let refused = format!("{init}\n{status}\n{limit}\n{synthetic}\n{error}");
+    assert!(!started_work(&refused));
+    for event in [work, r#"{"type":"user"}"#, "unparseable"] {
+        assert!(started_work(&format!("{init}\n{event}\n{refused}")));
+    }
 }

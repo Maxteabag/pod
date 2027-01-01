@@ -564,7 +564,7 @@ research on the chat agent's provider at its highest individual reasoning effort
 first model in catalogue order that the account offers. If it cannot rank the offers, it
 keeps the agent's model. The switches and Deep janitor defaults stay as set. The same JSON
 works with `PUT /proactive-settings`.
-If there is no list or chat model, it tries that provider's first catalogue model.
+When both the list and the chat model are missing, the chat's own tool uses its defaults.
 If Claude Code rejects the model before starting, it tries the next ranked model once.
 If both fail or the backend cannot run checks, it uses the Deep provider and model.
 The result, log and audit field `fallback` explain any change. Shared Lingering sweeps keep the Deep defaults. Read `pod-admin proactive settings`

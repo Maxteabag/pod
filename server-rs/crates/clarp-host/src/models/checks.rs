@@ -63,8 +63,6 @@ async fn claude(program: &std::path::Path) -> Option<Vec<Value>> {
             "--verbose",
             "--no-session-persistence",
             "--strict-mcp-config",
-            "--setting-sources",
-            "",
             "--disable-slash-commands",
         ])
         .stdin(Stdio::piped())
@@ -138,7 +136,8 @@ fn codex(text: &str, at: &str) -> Vec<Value> {
                     .as_str()
                     .unwrap_or_default()
                     .to_ascii_lowercase();
-                !description.contains("delegat") && !description.contains("long-running task")
+                !description.contains("automatic task delegation")
+                    && !description.contains("long-running tasks")
             })
             .filter_map(|level| level["effort"].as_str().map(str::to_lowercase))
             .collect();

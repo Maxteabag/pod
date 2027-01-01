@@ -31,7 +31,7 @@ if "--version" in sys.argv:
     raise SystemExit(0)
 
 root = pathlib.Path(__file__).resolve().parent
-if "--setting-sources" in sys.argv and "--input-format" in sys.argv and "--disable-slash-commands" in sys.argv:
+if "--print" in sys.argv and "--input-format" in sys.argv and "--disable-slash-commands" in sys.argv:
     request = json.loads(sys.stdin.readline())
     if request.get("request", {}).get("subtype") == "initialize":
         offers = root / "installed-models"
@@ -50,7 +50,12 @@ if "--no-session-persistence" in sys.argv:
     if (root / "refuse-models").exists() and "--model" in sys.argv:
         selected = sys.argv[sys.argv.index("--model") + 1]
         if selected in json.loads((root / "refuse-models").read_text()):
-            print("Unknown model: " + selected, file=sys.stderr)
+            reason = f"There's an issue with the selected model ({selected}). It may not exist or you may not have access to it."
+            print(json.dumps({"type":"system","subtype":"init"}))
+            print(json.dumps({"type":"system","subtype":"status"}))
+            print(json.dumps({"type":"assistant","error":"model_not_found","message":{
+                "model":"<synthetic>", "content":[{"type":"text","text":reason}]}}))
+            print(json.dumps({"type":"result","subtype":"success","is_error":True,"result":reason}))
             raise SystemExit(1)
     if deep:
         found = (root / "deeper").read_text() if (root / "deeper").exists() else ""

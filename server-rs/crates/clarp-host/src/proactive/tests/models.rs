@@ -100,9 +100,9 @@ fn missing_lists_keep_the_tool_even_with_no_explicit_model() {
         ..Settings::default()
     };
     for (tool, current, expected) in [
-        ("claude", "", "fable"),
-        ("agy-acp", "", "gemini-4-neon-xhigh"),
-        ("codex", "", "gpt-6.3-astra"),
+        ("claude", "", ""),
+        ("agy-acp", "", ""),
+        ("codex", "", ""),
         ("claude", "private-model", "private-model"),
     ] {
         let selected = settings
@@ -111,8 +111,6 @@ fn missing_lists_keep_the_tool_even_with_no_explicit_model() {
         assert_eq!(selected.provider, tool);
         assert_eq!(selected.model, expected);
         assert!(selected.selection.fallback.contains("unavailable"));
-        if !current.is_empty() {
-            assert_eq!(selected.effort_asked(), None);
-        }
+        assert_eq!(selected.effort_asked(), None);
     }
 }

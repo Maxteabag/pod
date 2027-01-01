@@ -30,7 +30,7 @@ impl Settings {
             (provider.to_owned(), PROVIDERS.contains(&provider))
         };
         let offers = if on {
-            Some(app.models.offers(&tool, app.clock.now_ms()).await)
+            Some(app.models.offers(app, &tool).await)
         } else {
             None
         };
@@ -119,7 +119,7 @@ impl Settings {
         if self.model.is_empty() {
             self.effort.clear();
         } else {
-            let offers = app.models.offers(&self.provider, app.clock.now_ms()).await;
+            let offers = app.models.offers(app, &self.provider).await;
             (self.model, self.effort) = offers.at_max(&self.provider, &self.model);
         }
     }

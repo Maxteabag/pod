@@ -2,9 +2,8 @@
 //! last. Account offers establish availability. The catalogue supplies rank.
 use clarp_backend::{agy_acp, catalogue};
 use serde_json::Value;
-use std::time::Instant;
 
-use super::{ACP_EFFORTS, KEPT_FOR, LoadedCatalogue, Shelf};
+use super::{ACP_EFFORTS, LoadedCatalogue, Shelf};
 
 #[derive(Clone, Default)]
 pub(crate) struct Offers {
@@ -21,7 +20,11 @@ pub(crate) struct Choice {
 }
 
 impl Shelf {
-    pub(crate) async fn offers(&self, tool: &str, now: i64) -> Offers {
+    pub(crate) async fn offers(&self, app: &crate::edge::App, tool: &str) -> Offers {
+        let Ok(_login) = crate::pool::Service::use_login(app, tool).await else {
+            return self.recent_offers(tool);
+        };
+        let now = app.clock.now_ms();
         let generation = self.generation();
         let store = self.remote.clone();
         let dir = self.data_dir.clone();
@@ -29,13 +32,12 @@ impl Shelf {
         let rows = self.check_list(tool, now).await;
         let remote = remote.await.ok().flatten();
         let offers = Offers::new(tool, rows, remote.as_ref());
-        self.checks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                tool.to_owned(),
-                (Instant::now(), generation, offers.clone()),
-            );
+        if !offers.rows.is_empty() && generation == self.generation() {
+            self.checks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(tool.to_owned(), (generation, offers.clone()));
+        }
         offers
     }
 
@@ -45,10 +47,8 @@ impl Shelf {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(tool)
-            .filter(|(at, generation, _)| {
-                at.elapsed() <= KEPT_FOR && *generation == self.generation()
-            })
-            .map(|(_, _, offers)| offers.clone())
+            .filter(|(generation, _)| *generation == self.generation())
+            .map(|(_, offers)| offers.clone())
             .unwrap_or_else(|| Offers::new(tool, Some(vec![]), None))
     }
 }
@@ -105,8 +105,8 @@ impl Offers {
                 }),
             ),
             None if self.rows.is_empty() => (
-                self.order.first().map_or("", String::as_str),
-                Some("The account's list was unavailable, so I used the first catalogue model."),
+                "",
+                Some("The account's list was unavailable, so I used the tool's default model."),
             ),
             None => (
                 "",
