@@ -440,6 +440,7 @@ impl Hearing {
                 // Without the message's own name: however many there are, they are one entry.
                 let mut entry = Entry::by_hand("too_many", &seat.room_id, left_out);
                 entry.from = clarp_org::who(message);
+                entry.made_at_ms = Some(message.ts_ms);
                 audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
                 return true;
             }

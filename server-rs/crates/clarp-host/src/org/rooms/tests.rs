@@ -7,6 +7,7 @@ mod chats;
 mod limits;
 mod places;
 mod printed;
+mod record;
 mod shield;
 mod two;
 

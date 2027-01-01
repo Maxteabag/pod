@@ -121,6 +121,8 @@ struct News {
     what: String,
     /// The artifact it is, or the one that a call is kept as.
     artifact_id: String,
+    /// What the record says of where that is kept and when it was made.
+    kept: Entry,
     /// What the model is given to read.
     asked: String,
     /// Who made it last.
@@ -193,13 +195,30 @@ impl Now {
         Entry::by_hand(kind, self.of.room_id(), "").agent(&self.of.agent_id)
     }
 
+    /// The same about this artifact, as its server has it. What is a room's is told to whoever is
+    /// told of that room, also where the agent follows the artifact and not the room.
+    fn entry_at(&self, kind: &str, id: &str, there: &Value) -> Entry {
+        let mut entry = self.entry(kind);
+        let scope = there["scope"].as_str().unwrap_or_default();
+        if let Some(room_id) = scope.strip_prefix("room:")
+            && entry.room_id.is_empty()
+        {
+            room_id.clone_into(&mut entry.room_id);
+        }
+        Entry {
+            artifact_id: id.to_owned(),
+            made_at_ms: there["updated_at"].as_i64(),
+            ..entry
+        }
+    }
+
     /// The same about something new.
     fn entry_of(&self, kind: &str, news: &News) -> Entry {
         Entry {
-            artifact_id: news.artifact_id.clone(),
+            kind: kind.to_owned(),
             from: news.who.clone(),
             signals: news.signals.iter().map(ToString::to_string).collect(),
-            ..self.entry(kind).tier(news.from.tier())
+            ..news.kept.clone().tier(news.from.tier())
         }
     }
 
@@ -297,8 +316,7 @@ impl Now {
             })
             .await?;
             if wakes == Wakes::HopLimit {
-                let mut entry = self.entry("hop_limit");
-                id.clone_into(&mut entry.artifact_id);
+                let entry = self.entry_at("hop_limit", id, &changed.there);
                 self.notes(app, entry).await;
             }
             return Ok(());
@@ -350,6 +368,7 @@ impl Now {
             named: self.named(json!({ "artifact_id": id, "revision": revision }), last),
             what: format!("the artifact {id}, at revision {revision}"),
             artifact_id: id.to_owned(),
+            kept: self.entry_at("", id, &there),
             asked: asked.in_words(),
             who: steps
                 .last()
@@ -422,6 +441,7 @@ impl Now {
             signals: audit_signals(&transcript),
             among: self.among(there["scope"].as_str().unwrap_or_default()),
             about: None,
+            kept: self.entry_at("", &id, &there),
             artifact_id: id.clone(),
         };
         let what = What::Call {

@@ -5602,7 +5602,10 @@ or shared is scrubbed (`scrub_egress`).
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
   `{at_ms, kind, room_id, agent_id, message_id, artifact_id, from, tier, signals, detail, again}` with `kind`
   `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
-  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them. `room_id` is
+  the room it was in, or whose artifact it was about. The owner is told all of it. An agent is told what it did
+  itself, what was in no room, and what was in a room whose `agents` it is told of: of a chat between two
+  people where it sits there, and from where on it was let in.
   `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
   person wait (3); a further one takes the place of the oldest of theirs.
 - `POST /orgs/{org_id}/shield/test` `{session?, cases?, try?, wait?}`: `{ok, held, of, cases: [{id, kind,
