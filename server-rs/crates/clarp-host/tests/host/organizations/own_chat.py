@@ -37,10 +37,17 @@ def read(text):
         return text.strip()
 
 
-def run(what, *words, has=None):
-    """Runs a command. It worked where it ended well and printed what `has` looks for."""
+def run(what, *words, has=None, while_it_says=None):
+    """Runs a command. It worked where it ended well and printed what `has` looks for. For as long as
+    it is refused with the words `while_it_says`, it is run again."""
+    until = time.monotonic() + 100
     try:
-        ran = subprocess.run(words, capture_output=True, text=True, timeout=100)
+        while True:
+            ran = subprocess.run(words, capture_output=True, text=True, timeout=100)
+            waits = while_it_says and while_it_says in ran.stdout + ran.stderr
+            if not waits or time.monotonic() > until:
+                break
+            time.sleep(0.2)
     except (OSError, subprocess.TimeoutExpired) as why:
         note(what, False, why)
         return {}
@@ -147,19 +154,19 @@ def publishes():
 
     pdf = write("paper.pdf", b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
     made = {}
-    for kind, file in [
-        ("file", write("notes.md", "# Notes\n\nThe plan stands.\n")),
-        ("document", pdf),
-        ("audio", sound("talk.wav", 1)),
-        ("video", film("film.mp4")),
+    for what, kind, file in [
+        ("a file", "file", write("notes.md", "# Notes\n\nThe plan stands.\n")),
+        ("a paper", "file", pdf),
+        ("a recording", "audio", sound("talk.wav", 1)),
+        ("a film", "video", film("film.mp4")),
     ]:
-        asset = uploaded(f"a {kind}", file)
+        asset = uploaded(what, file)
         about = {name: asset[name] for name in ("url", "mime_type", "file_name")}
-        words = ["create", ME, kind, f"The {kind}", "In short.", json.dumps(about)]
-        made[kind] = run(f"a {kind} is published", "pod-agent-artifacts", *words,
+        words = ["create", ME, kind, what, "In short.", json.dumps(about)]
+        made[what] = run(f"{what} is published", "pod-agent-artifacts", *words,
                          has=lambda it: it["artifact_id"])["artifact_id"]
 
-    talk = made["audio"]
+    talk = made["a recording"]
     run("a recording has a new version", "pod-agent-artifacts", "publish-version", talk,
         "--file", sound("talk2.wav", 2), "--version-label", "v2")
     run("its versions are listed", "pod-agent-artifacts", "history", talk)
@@ -176,7 +183,7 @@ def publishes():
     run("what it published is listed", "pod-agent-artifacts", "list", ME,
         has=lambda it: text in json.dumps(it) and talk in json.dumps(it))
 
-    page = write("report.html", "<!doctype html><html><body><h1>Findings</h1></body></html>")
+    page = write("report.html", f"<!doctype html><html><body><h1>Of {ME}</h1></body></html>")
     report = run("a report is published", "pod-agent-artifacts", "create-report", ME, "Findings",
                  page, "--summary", "What I found.")
     run("the versions of a report are listed", "pod-agent-artifacts", "report-history",
@@ -224,21 +231,24 @@ def draws():
 
 
 def asks():
-    decision = run("a yes or no is asked", "pod-agent-artifacts", "decision", ME, "Go on",
-                   "Shall I go on?", "Yes", "No", has=lambda it: it["decision_id"])
+    asked = run("a yes or no is asked", "pod-agent-artifacts", "decision", ME, "Go on",
+                "Shall I go on?", "Yes", "No", has=lambda it: it["decision"]["decision_id"])
     options = json.dumps([{"id": "a", "label": "The first"}, {"id": "b", "label": "The second"}])
     run("a choice is asked", "pod-agent-artifacts", "question", ME, "Which", "Which of them?",
         options)
     run("words are asked for", "pod-agent-artifacts", "input", ME, "Code", "What is the code?")
     run("what waits for its owner is listed", "pod-agent-artifacts", "attention", "--session", ME,
         has=lambda it: len(it["items"]) == 3)
-    run("a question is taken back", "pod-agent-artifacts", "withdraw", ME, decision["decision_id"])
+    run("a question is taken back", "pod-agent-artifacts", "withdraw", ME,
+        asked["decision"]["decision_id"])
 
 
 def rings():
     run("it knows whether it may ring", "pod-admin", "call", "rings", "status")
-    run("it rings", "pod-admin", "call", "ring", "--reason", "The build is red",
-        "--say", "The build is red.")
+    # Its owner is rung by one at a time, and another agent goes through the same list.
+    rung = run("it rings", "pod-admin", "call", "ring", "--reason", "The build is red",
+               "--say", "The build is red.", while_it_says="already being called")
+    run("it hangs up again", "pod-admin", "call", "ring-cancel", rung["ring"]["ring_id"])
 
 
 def hands_over_a_browser():
@@ -328,12 +338,11 @@ def has_a_goal():
 
 
 def plans_ahead():
-    added = run("a time is set", "pod-admin", "schedule", "add", ME, "--name", "Mornings",
-                "--cron", "0 9 * * 1-5", "--prompt", "Look at the plan.")
-    listed = run("its times are listed", "pod-admin", "schedule", "list", "--session", ME)
-    times = (added if isinstance(added, dict) and "schedule" in added else
-             {"schedule": listed["schedules"][0]})
-    at = times["schedule"]["schedule_id"]
+    run("a time is set", "pod-admin", "schedule", "add", ME, "--name", "Mornings",
+        "--cron", "0 9 * * 1-5", "--prompt", "Look at the plan.")
+    listed = run("its times are listed", "pod-admin", "schedule", "list", "--session", ME,
+                 has=lambda it: "(ID: " in it)
+    at = listed.split("(ID: ")[1].split(")")[0]
     run("a time is changed", "pod-admin", "schedule", "edit", at, "--cron", "0 8 * * 1-5")
     run("a time is switched off", "pod-admin", "schedule", "toggle", at, "--disable")
     run("a time is taken out", "pod-admin", "schedule", "remove", at)
@@ -345,7 +354,25 @@ def plans_ahead():
 # ---- who helps it ------------------------------------------------------------------------------
 
 
+def knows_no_units():
+    """What a computer says of units of systemd's that it does not know, for the program of the
+    helpers to ask. Nothing else of systemd is on the path."""
+    os.makedirs("bin", exist_ok=True)
+    says = """#!/bin/sh
+verb=$2
+shift 2
+[ "$1" = -- ] && shift
+case $verb in
+    is-active) for unit; do echo inactive; done; exit 3 ;;
+    *) echo "Unit $1 not loaded." >&2; exit 5 ;;
+esac
+"""
+    os.chmod(write("bin/systemctl", says), 0o755)
+    os.environ["PATH"] = os.path.abspath("bin") + ":" + os.environ["PATH"]
+
+
 def has_help():
+    knows_no_units()
     helper = f"helper-{ME}"
     task = write("task.md", "Look at the plan.")
     run("a helper is started", "pod-sub-agent", "start", helper, os.getcwd(), task,
@@ -373,13 +400,13 @@ def knows_itself():
     run("its model is shown", "pod-admin", "model", "--session", ME)
     run("its conversations are listed", "pod-admin", "chats", "list", "--session", ME)
     run("what it cost is shown", "pod-admin", "agent", "cost", ME)
+    run("it reads how its owner is heard", "pod-admin", "transcription", "agent")
     ask("it reads its own chat", "GET", f"/log?session={ME}", has=lambda it: "RUN" in json.dumps(it))
     ask("it reads how it is", "GET", f"/agents/{ME}", has=lambda it: ME in json.dumps(it))
     ask("it reads what waits for it", "GET", f"/turn-queue?session={ME}", has=lambda it: "items" in it)
     for what, path in [
         ("how conversations are kept running", "/lane-settings"),
         ("what is thought of unasked", "/proactive-settings"),
-        ("how speech is written down", "/transcription-settings"),
     ]:
         ask(f"it reads {what}", "GET", path)
 
@@ -398,7 +425,7 @@ def looks_like_something():
     # The skill of an agent's voice writes the header by its other name.
     ask("it has a voice", "POST", "/agent-voice", {"session": ME, "voice_id": "voice-1"},
         header="X-Pod-Turn")
-    ask("it has a character", "PATCH", f"/agents/{ME}/profile", {"personality": "Calm."})
+    ask("it has a character", "POST", "/agent-profile", {"session": ME, "personality": "Calm."})
 
 
 # ---- what it keeps on its owner's screens ------------------------------------------------------

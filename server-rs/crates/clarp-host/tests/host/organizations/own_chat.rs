@@ -94,6 +94,13 @@ fn an_agent_has_all_of_its_own_chat_wherever_it_works() {
 
     let both = ["agent-own", "agent-alice"];
     for session in both {
+        // Its tool has a conversation with it from its first turn on, and only then a goal can go
+        // on by itself.
+        let host = alice.host();
+        host.send(session, "Hello.", &format!("first-{session}"));
+        wait_for("its first answer", || host.state(session) == "done");
+    }
+    for session in both {
         alice.goes_through_it(session, &tools);
     }
     let [own, works] = both.map(|session| alice.went_through(session));
