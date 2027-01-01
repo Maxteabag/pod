@@ -14,6 +14,11 @@ use serde_json::{Value, json};
 
 pub(super) const PART: usize = 300;
 
+/// How much is given at once of something this long: a little, and not in thousands of pieces.
+fn piece(bytes: usize) -> usize {
+    PART.max(bytes / 100)
+}
+
 #[derive(Default)]
 pub(super) struct Kept {
     owner: String,
@@ -260,7 +265,7 @@ fn asked(shelf: &mut Shelf, method: &Method, words: &[&str], by: &str, body: &[u
                     _ => link.takers.insert(taker.to_owned(), false),
                 };
             }
-            Ok(json!({ "bytes": link.bytes, "rangeBytes": PART }))
+            Ok(json!({ "bytes": link.bytes, "rangeBytes": piece(link.bytes) }))
         }
         ("POST", ["received"]) => {
             *link.takers.get_mut(by).ok_or(UNKNOWN)? = true;
@@ -323,7 +328,7 @@ fn content(
         .and_then(|range| range.split_once('-'))
         .unwrap();
     let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
-    let to = to.min(all.len() - 1).min(from + PART - 1);
+    let to = to.min(all.len() - 1).min(from + piece(all.len()) - 1);
     let piece = all[from..=to].to_vec();
     let answer = Response::builder()
         .status(StatusCode::PARTIAL_CONTENT)

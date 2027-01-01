@@ -94,29 +94,16 @@ pub(super) fn files(
 fn look(of: &Blob, file: &File) -> Result<InText, Unread> {
     if is_text(&file.content_type.to_ascii_lowercase()) {
         let whole = of.read_at(0, usize::try_from(file.bytes).unwrap_or(usize::MAX))?;
-        match String::from_utf8(whole) {
-            Ok(text) => return Ok(bare::in_text(&text)),
-            // It is written in another way, and a photo in it cannot be taken out there.
-            Err(why) => {
-                let found = bare::in_text(&wide(why.as_bytes()));
-                if found != InText::default() {
-                    return Err(Unread::Unknown);
-                }
-            }
-        }
+        // No text of another writing is taken into a library here. One that is there all the same
+        // is nothing that can be looked through.
+        let text = String::from_utf8(whole).map_err(|_| Unread::Unknown)?;
+        return Ok(bare::in_text(&text));
     }
     let found = bare::look(of, file.bytes, &file.content_type)?;
     Ok(InText {
         parts: found.parts,
         unchecked: Vec::new(),
     })
-}
-
-/// The letters of a text that has two bytes for each of them. All that a photo is written with
-/// has an empty one among them.
-fn wide(text: &[u8]) -> String {
-    let letters = text.iter().filter(|byte| **byte != 0);
-    letters.map(|byte| char::from(*byte)).collect()
 }
 
 fn hash(mut of: impl io::Read) -> io::Result<String> {

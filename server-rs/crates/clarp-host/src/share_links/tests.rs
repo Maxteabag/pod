@@ -1125,12 +1125,7 @@ async fn a_photo_that_cannot_be_looked_through_goes_only_when_the_user_says_so()
     gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
 
     // One that came into it later is not meant by that yes, whether beside it or in its place.
-    let now_says = done(
-        scene
-            .alice
-            .asks(Method::GET, &format!("/artifacts/{id}"), Value::Null)
-            .await,
-    );
+    let now_says = artifact(&scene.alice, &id).await;
     let before = now_says["payload"]["content"].as_str().unwrap();
     let other = base64::engine::general_purpose::STANDARD.encode([7; 200]);
     let other = format!("![](data:image/new;base64,{other})");
@@ -1183,35 +1178,6 @@ async fn an_agent_asks_its_user_whether_an_unchecked_photo_may_go() {
     night.hears("Here is that one link").await;
     let links = can(&scene.alice, &id).await["links"].clone();
     assert_eq!(links.as_array().unwrap().len(), 1);
-}
-
-/// A script or a page in another writing may have a photo in it, which is not taken out there.
-#[tokio::test]
-async fn a_photo_in_a_file_that_is_written_in_another_way_is_told() {
-    use base64::Engine as _;
-    let scene = Scene::new("links-wide").await;
-    let member = scene.alice.app.member(AGENT).unwrap();
-    let written = base64::engine::general_purpose::STANDARD.encode(photo(60, 40, 6));
-    let page = format!("<img src=\"data:image/jpeg;base64,{written}\">");
-    for (text, lost) in [(page.as_str(), 1), ("<p>Hello, data: one</p>", 0)] {
-        let wide = text.encode_utf16().flat_map(u16::to_le_bytes);
-        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain(wide).collect();
-        let app = &scene.alice.app;
-        let stored = crate::media::store_bytes(
-            app,
-            &member,
-            wide.into(),
-            "way.html",
-            "text/html",
-            "",
-            "agent",
-        );
-        let asset = stored.await.ok().unwrap().asset.asset_id;
-        let content = json!({ "content": format!("[Way](/media/{asset})") });
-        let id = publishes(&scene.alice, "document", content).await;
-        let count = can(&scene.alice, &id).await["unchecked"]["count"].clone();
-        assert_eq!(count.as_i64().unwrap_or(0), lost, "{text}");
-    }
 }
 
 /// A plan is drawn from parts here, and is a text that can be read there.

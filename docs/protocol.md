@@ -4621,7 +4621,7 @@ All of these are for the administrator and devices of full scope. A refusal is `
   Only an artifact of the type `file` is sent as the file it is, and `contains_place` says that it tells
   where it was taken. An app says either in one line before it is sent.
 - **What cannot be checked**: a photo or a film of a kind that is not read here, a broken one, one that lies
-  deeper than a drawing in a page, and one in a text that is neither UTF-8 nor ASCII. `unchecked` is
+  deeper than a drawing in a page, and one in a text that is not UTF-8. `unchecked` is
   `{count, as}` where there are any, and else `null`. They would go out as they are. So no link is made: the
   answer is `409 unchecked` until the user was told of it and the request says `share_unchecked` with what
   `as` said. That is a yes to these alone: `as` is another word as soon as one of them is another. An agent
