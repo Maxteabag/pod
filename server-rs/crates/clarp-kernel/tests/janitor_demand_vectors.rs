@@ -343,6 +343,46 @@ fn a_run_of_the_goal_keeper_is_out_for_as_long_as_its_turns_may_take() {
             .is_some()
     );
 
+    restarted.recover_interrupted_demand(T0 + 5);
+    restarted.reconcile_attention(&host, T0 + 5);
+    assert!(restarted.pending_attention(&host, false).is_empty());
+
+    // One real failure before an interrupted check also needs no alert.
+    // Two real failures still raise one.
+    let mut mixed = book.clone();
+    for n in 0..2 {
+        let id = if n == 0 {
+            run.clone()
+        } else {
+            let begun = mixed
+                .begin_run(role, &json!("another"), None, None, &host, T0 + 3)
+                .unwrap()
+                .unwrap();
+            begun["run_id"].as_str().unwrap().to_owned()
+        };
+        assert!(
+            mixed
+                .complete_run(
+                    &id,
+                    "failed",
+                    None,
+                    "check failed",
+                    None,
+                    &host,
+                    T0 + 1 + n * 3
+                )
+                .unwrap()
+        );
+        if n == 0 {
+            mixed
+                .begin_run(role, &json!("interrupted"), None, None, &host, T0 + 2)
+                .unwrap();
+            mixed.recover_interrupted_demand(T0 + 3);
+        }
+        mixed.reconcile_attention(&host, T0 + 3 + n * 3);
+        assert_eq!(mixed.pending_attention(&host, false).len(), n as usize);
+    }
+
     let turn_over = T0 + demand::TURN_WITHIN_MS;
     assert_eq!(book.recover_expired(turn_over), 0);
     assert!(book.is_current(&run, &host, turn_over));

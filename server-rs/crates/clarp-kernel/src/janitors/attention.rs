@@ -101,7 +101,17 @@ pub fn episode<'a>(
         .find(|run| verified(&config.template_id, run));
     let boundary = success.map_or("initial", |run| run.run_id.as_str());
     let reference = format!("{PREFIX}{agent_id}:{}:{boundary}", config.generation);
-    let over: Vec<&Run> = own.into_iter().filter(|run| finished(run)).collect();
+    // A restart says nothing about the job's configuration. Keep the
+    // interrupted receipt in history without raising or clearing an alert.
+    let over: Vec<&Run> = own
+        .into_iter()
+        .filter(|run| finished(run))
+        .filter(|run| {
+            !run.demand_result.as_ref().is_some_and(|result| {
+                run.status == "failed" && result["reason"] == "host_restarted"
+            })
+        })
+        .collect();
     let Some(latest) = over.last().copied().filter(|run| failed(run)) else {
         return (reference, None, 0);
     };
