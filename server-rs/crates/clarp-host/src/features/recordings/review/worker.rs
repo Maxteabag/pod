@@ -99,7 +99,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             }
         }
         save(db, &job)?;
-        changed(app, &job.id);
+        changed(app, &job);
         if notify {
             let event = json!({
                 "type": "recording.review_waiting",
@@ -158,7 +158,7 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         if !request.confirmed && (prefs.handoff == Handoff::AlwaysAsk || request.external) {
             request.status = Delivery::Ask;
             save(db, &job)?;
-            changed(app, &source);
+            changed(app, &job);
             return Ok(false);
         }
         Ok(true)
@@ -201,7 +201,7 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
             request.status = if sent { Delivery::Sent } else { Delivery::Held };
             request.sent_at_ms = sent.then(|| app.clock.now_ms());
             save(db, &job)?;
-            changed(app, &source);
+            changed(app, &job);
         }
         Ok(())
     })

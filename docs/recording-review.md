@@ -11,8 +11,9 @@ and `backend`. A new library starts enabled. For an existing audio library
 `enabled: null` means the app should ask once whether to review future saves.
 Show the returned `upgrade_question` in the app's language. By default it reads
 
-> Review new recordings? Pod uses your speech service and Deep model to save
-> the original and corrected text. Pod sends clear requests to your agents
+> Find requests in new recordings? The recording goes to the speech service
+> you chose, and the text to the model you chose for careful janitors. Both
+> versions are kept on your computer. Pod sends clear requests to your agents
 > automatically. It asks first if a request is unclear or someone else may
 > have spoken. Contacting other people always needs your approval. Existing
 > recordings stay as they are.
@@ -60,7 +61,7 @@ tool is restored. An unavailable tool returns 503 with `tool` and
 ## Playback and review
 
 Fetch `GET /recordings/{id}/review` on open and after
-`recording.review_updated` for that ID. Keep playback available in every state.
+`recording.review_updated` for that ID. Its `status` updates the waiting label in the library. Keep playback available in every state.
 
 - `audio_only` has no job. A new job starts `queued`.
 - `waiting_transcription` keeps the audio. Tell the owner when
