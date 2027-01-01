@@ -112,11 +112,31 @@ pub struct Config {
     pub execution: Map<String, Value>,
     /// What was chosen. What was not is the job's default, and is not kept.
     pub options: Map<String, Value>,
+    /// Which instructions a customized job began with. Unrelated edits must not
+    /// acknowledge a later default on the owner's behalf.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions_base: Option<String>,
     pub last_error: String,
     pub last_run_at: Option<i64>,
     pub last_change_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+fn instruction_version(job: &Value) -> Option<(&str, String)> {
+    use sha2::{Digest, Sha256};
+    if job["versioned_instructions"] != true {
+        return None;
+    }
+    let original = job["options"]
+        .as_array()?
+        .iter()
+        .find(|o| o["key"] == "instructions")?["default"]
+        .as_str()?;
+    Some((
+        original,
+        format!("{:x}", Sha256::digest(original.as_bytes())),
+    ))
 }
 
 /// One trigger of a janitor, as it is kept: also after it was taken away, so that its id is
@@ -522,6 +542,16 @@ impl Book {
         };
         if let Some(given) = asked.get("options") {
             options = option_patch(&template_id, given, Some(&options))?;
+            if given.get("instructions").is_some()
+                && let Some((original, version)) = instruction_version(template(&template_id)?)
+            {
+                if given["instructions"] == original {
+                    options.remove("instructions");
+                    config.instructions_base = None;
+                } else if config.instructions_base.is_none() {
+                    config.instructions_base = Some(version);
+                }
+            }
         }
         let taken = match said(asked, "attachments") {
             Some(given) => Some(self.attachments_of(given, &id, &template_id, world)?),

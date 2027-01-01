@@ -253,7 +253,7 @@ impl Book {
                 })
             })
             .collect();
-        Ok(json!({
+        let mut shown = json!({
             "agent_id": id, "session": agent.session, "name": agent.name,
             "is_janitor": agent.is_janitor, "enabled": config.enabled,
             "revision": config.revision, "builtin_role": role,
@@ -269,7 +269,18 @@ impl Book {
             "last_run_at": config.last_run_at, "last_change_at": config.last_change_at,
             "current_run_id": current, "attachments": attachments,
             "cadence": self.cadence(id, config, &options, world, now_ms),
-        }))
+        });
+        if let Some((_, revision)) = instruction_version(job) {
+            shown["instructions_customized"] = json!(config.options.contains_key("instructions"));
+            shown["new_default_available"] = json!(
+                config
+                    .instructions_base
+                    .as_ref()
+                    .is_some_and(|base| base != &revision)
+            );
+            shown["default_revision"] = json!(revision);
+        }
+        Ok(shown)
     }
 
     /// For each thing a janitor does at intervals: how long it waits between two runs as it

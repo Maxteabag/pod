@@ -47,6 +47,7 @@ async fn ask(
     member: &crate::fleet::Member,
     row: &Request,
     title: &str,
+    recording: &str,
 ) -> Answer<String> {
     if let Some(card) = lookup(member, row) {
         return Ok(card.decision_id);
@@ -57,7 +58,7 @@ async fn ask(
         .map(|m| m.record.persona.clone())
         .unwrap_or_else(|| row.session.clone());
     let mut fields = json!({
-        "title":title, "reference_id":reference(row),
+        "title":title, "reference_id":reference(row),"payload":{"recording_id":recording},
         "question":row.follow_up.as_deref().unwrap_or("Who should handle this request?"),
         "context":row.text, "response_type":"single_choice","allow_custom_text":true,
         "options":[{"id":"send","label":format!("Send to {name}")},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
@@ -111,6 +112,49 @@ async fn answer(
     Ok(())
 }
 
+/// A crash can separate deletion of the source from withdrawal in the contact's journal.
+pub(in crate::features::recordings) async fn withdraw_orphans(app: &App) {
+    let Some(member) = contact(app) else { return };
+    let candidates: Vec<_> = member
+        .agent
+        .view()
+        .books
+        .artifacts
+        .artifacts()
+        .filter(|c| ours(c))
+        .filter_map(|c| {
+            let decision = c.decision.as_ref()?;
+            if decision.status != "pending" {
+                return None;
+            }
+            let recording = c.payload.get("recording_id")?.as_str()?.to_owned();
+            Some((recording, decision.decision_id.clone()))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let absent = store::access(app, move |_, db| {
+        let mut absent = Vec::new();
+        let mut find = db.prepare("SELECT 1 FROM recording_reviews WHERE id=?")?;
+        for (id, key) in candidates {
+            if !find.exists([id])? {
+                absent.push(key);
+            }
+        }
+        Ok(absent)
+    })
+    .await;
+    if let Ok(absent) = absent {
+        let mut body = serde_json::Map::new();
+        body.insert("session".into(), json!(member.record.session));
+        for key in absent {
+            let _ =
+                crate::library::decide(app, &format!("{key}/withdraw"), None, None, &body).await;
+        }
+    }
+}
+
 pub(super) async fn advance(
     app: &App,
     mut job: Review,
@@ -126,7 +170,7 @@ pub(super) async fn advance(
             continue;
         }
         let Some(id) = row.decision_id.as_ref() else {
-            row.decision_id = Some(ask(app, &member, row, title).await?);
+            row.decision_id = Some(ask(app, &member, row, title, &job.id).await?);
             changed_state = true;
             break;
         };
@@ -207,8 +251,8 @@ pub(super) async fn advance(
         job.announced = true;
         changed_state = true;
     }
-    store::access(app,move|app,db|{
-        if load(db,&job.id)?.is_none(){return Ok(())}
+    let orphan=store::access(app,move|app,db|{
+        if load(db,&job.id)?.is_none(){return Ok(true)}
         if changed_state{
             save(db,&job)?;
             // Reconcile once more in case the owner answered while the card was being posted.
@@ -218,7 +262,10 @@ pub(super) async fn advance(
         }else{
             db.execute("UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",params![delay,job.id])?;
         }
-        Ok(())
+        Ok(false)
     }).await?;
+    if orphan {
+        withdraw_orphans(app).await;
+    }
     Ok(Some(0))
 }

@@ -1405,6 +1405,8 @@ fn recording_review_instructions_survive_settings_changes_and_restore_independen
             .clone()
     };
     let ours = change(json!({"instructions":"Keep all repetitions."}));
+    assert_eq!(ours["instructions_customized"], true);
+    assert_eq!(ours["new_default_available"], false);
     assert_eq!(ours["options"]["instructions"], "Keep all repetitions.");
     let set = change(json!({"handoff":"always_ask"}));
     assert_eq!(set["options"]["instructions"], "Keep all repetitions.");
@@ -1414,6 +1416,13 @@ fn recording_review_instructions_survive_settings_changes_and_restore_independen
         old["options"]["instructions"]
     );
     assert_eq!(reset["options"]["handoff"], "always_ask");
+    assert_eq!(reset["instructions_customized"], false);
+    assert!(
+        !reset["configured_option_keys"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("instructions"))
+    );
 }
 
 #[test]
@@ -1505,7 +1514,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         let updated = host.get(&path);
         let decision = &updated["requests"][start]["decision_id"];
         assert!(
-            host.get("/attention")["items"]
+            host.get("/attention?decision_format=2")["items"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1623,17 +1632,17 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
     assert_eq!(question["enabled"], Value::Null);
     assert_eq!(question["handoff"], "send_clear");
     let before = save_for_review(&host, "before", false);
-    assert_eq!(
-        host.ask(
-            "PATCH",
-            SETTINGS,
-            Some(&json!({"enabled":true,"revision":question["revision"]}))
-        )
-        .0,
-        200
-    );
+    let answer = |enable| json!({"enabled":enable,"revision":question["revision"]});
+    assert_eq!(host.ask("PATCH", SETTINGS, Some(&answer(false))).0, 200);
+    assert_eq!(host.ask("PATCH", SETTINGS, Some(&answer(true))).0, 409);
     host.kill();
     let host = place.start_with_token(OWNER);
+    let declined = host.get(SETTINGS);
+    assert_eq!(declined["enabled"], false);
+    host.post(
+        &format!("{JANITOR}/enabled"),
+        json!({"expected_revision":declined["revision"],"enabled":true}),
+    );
     assert_eq!(host.get(SETTINGS)["enabled"], true);
     assert!(host.get(SETTINGS)["upgrade_question"].is_null());
     for path in [before, old] {
