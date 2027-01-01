@@ -12,7 +12,7 @@ use crate::tools::{self, ToolAnswer, ToolCall};
 use super::{ApiError, App, Presented, Principal};
 
 /// The controls of a chat, by their paths: what is asked of an agent a person speaks to.
-const CHAT_CONTROLS: [&str; 24] = [
+const CHAT_CONTROLS: [&str; 25] = [
     "/send",
     "/turn-retry",
     "/stop",
@@ -29,6 +29,7 @@ const CHAT_CONTROLS: [&str; 24] = [
     "/agent-mute",
     "/agent-snooze",
     "/agent-rename",
+    "/agent-profile",
     "/agent-assign",
     "/agent-portraits",
     "/agent-portrait-generation",

@@ -3083,7 +3083,7 @@ retired Python Host each surface came from, kept as a record.
 | Model providers inside a harness (OpenCode, DeepSeek card) | `GET /harness-providers?harness=`, `GET /harness-providers/models?harness=&provider=`, `POST /harness-providers/login` (`key`, or `method` for OpenCode's own device/OAuth flow), `/harness-providers/login-code`, `/harness-providers/logout`; full-device scope; keys go to OpenCode's own `auth.json` and are never returned (see `docs/compatibility.md` row 75) | `harness_providers.py` |
 | Files and media | `POST /upload` (headers `X-Session`, `X-File-Name`, `X-Upload-ID`), `/media`, `/media/<id>/favorite`, `DELETE /media/<id>`, `/media/delete`, `/media/deleted`, `/agent-files`, `/agent-file` | `upload_results.py`, `media_store.py`, `agent_files.py` |
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
-| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
+| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
 | Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
@@ -3419,6 +3419,20 @@ stored values to the map shape and writes only rows that sound the same under ev
   agent was given itself stays, and so does its name. An edit whose `personality` is missing or
   empty never takes an agent's away. An agent's edit leaves out a private agent that it may not
   read.
+
+  Of a built-in contact only the symbol and the picture are kept: a request for another name,
+  voice or personality is `409` and keeps nothing.
+
+### One agent's own profile (feature `agent_profile_edit`, Rust Host contract 350)
+
+`GET /agent-profile?session=` answers `{session, agent_id, name, personality, voice_id,
+avatar_url}`: how that agent speaks, and the picture of its own (`""` where it has none).
+`POST /agent-profile` `{session, personality?, avatar_base64?}` changes that agent and no
+contact, and answers the same. What is left out stays; an empty `personality` is the one of its
+name. The picture becomes the one it wears, and the one it wore stays among its portraits. A
+request that cannot be kept whole is refused and keeps nothing: `400` for a picture that is no
+JPEG, PNG, GIF or WebP or is too large, and for a personality that is too long; `404` for an
+agent this Host does not have.
 
 ### A working voice for every new agent and contact (feature `voice_pool`)
 

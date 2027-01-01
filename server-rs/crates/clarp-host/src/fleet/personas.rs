@@ -153,17 +153,17 @@ impl Fleet {
         let name = personas::named(&said.name).unwrap_or_else(|| said.name.clone());
         let fill = |voice: &str| self.assigned_voice(&file, &owner, &name, voice, fetched, None);
         let voice_id = if let Some(original) = original {
-            self.book
-                .named(&owner, original)
-                .filter(|row| row["builtin"] != true)
-                .map_or_else(String::new, |current| {
-                    clarp_kernel::voice_pool::contact_voice_edit(
-                        current["voice_id"].as_str().unwrap_or(""),
-                        &said.voice_id,
-                        said.base_voice_id.as_deref(),
-                        fill,
-                    )
-                })
+            match self.book.named(&owner, original) {
+                // Its voices are not changed: the rule says whether others were asked for.
+                Some(current) if current["builtin"] == true => said.voice_id.clone(),
+                Some(current) => clarp_kernel::voice_pool::contact_voice_edit(
+                    current["voice_id"].as_str().unwrap_or(""),
+                    &said.voice_id,
+                    said.base_voice_id.as_deref(),
+                    fill,
+                ),
+                None => String::new(),
+            }
         } else {
             fill(&said.voice_id)
         };

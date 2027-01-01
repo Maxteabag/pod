@@ -292,3 +292,81 @@ fn launches_and_assignments_at_once_each_take_a_contact_of_their_own() {
         .collect();
     distinct(&all_at_once(asks), "agent-assign auto");
 }
+
+#[test]
+fn an_agent_nobody_named_is_never_given_a_janitors_name_or_face_and_one_who_types_it_has_it() {
+    let place = Place::new("contacts-janitors");
+    let root = place.root.join("static");
+    let named = clarp_kernel::personas::builtins(&clarp_kernel::personas::Owner::default());
+    let janitors: Vec<String> = named
+        .iter()
+        .filter_map(|persona| persona["name"].as_str())
+        .filter(|name| clarp_kernel::personas::tier(name) == "janitor")
+        .map(str::to_string)
+        .collect();
+    assert!(janitors.len() >= 11, "{janitors:?}");
+    std::fs::create_dir_all(root.join("avatars")).unwrap();
+    let files: Vec<String> = janitors
+        .iter()
+        .filter_map(|name| clarp_kernel::portraits::named_file(name))
+        .chain(["default-janitor.png".to_string()])
+        .collect();
+    for file in &files {
+        std::fs::write(root.join("avatars").join(file), file).unwrap();
+    }
+    let host = place.start_with("", &["--static", root.to_str().unwrap()]);
+    let plain = |said: &Value| {
+        let name = said["name"].as_str().unwrap().to_string();
+        assert!(!janitors.contains(&name), "a janitor's name: {said}");
+        let face = said["agent"]["avatar_url"].as_str().unwrap_or("");
+        assert!(
+            files.iter().all(|file| !face.contains(file.as_str())),
+            "a janitor's face: {said}"
+        );
+        name
+    };
+    // Codex's whole pool is worn, one contact after another, until contacts are minted.
+    let codex = json!({ "backend": "codex", "auto_contact": true });
+    let mut worn: Vec<String> = Vec::new();
+    while !worn.iter().any(|name| name == "Soren") {
+        let (status, made) = host.ask("POST", "/agents", Some(&codex));
+        assert_eq!(status, 200, "{made}");
+        worn.push(plain(&made));
+        assert!(worn.len() < 60, "nothing was minted: {worn:?}");
+    }
+    assert!(worn.iter().any(|name| name == "Gordon"), "{worn:?}");
+    let mint = json!({ "backend": "codex", "mint_contact": true });
+    let (status, minted) = host.ask("POST", "/agents", Some(&mint));
+    assert_eq!(status, 200, "{minted}");
+    plain(&minted);
+
+    // Whoever types such a name has it, with its face.
+    let (status, typed) = host.ask(
+        "POST",
+        "/agents",
+        Some(&json!({ "backend": "codex", "name": "Janitor" })),
+    );
+    assert_eq!(
+        (status, &typed["name"]),
+        (200, &json!("Janitor")),
+        "{typed}"
+    );
+    let face = typed["agent"]["avatar_url"].as_str().unwrap();
+    assert!(face.starts_with("/static/avatars/janitor.png"), "{face}");
+
+    // A running agent is offered none, given none where nobody says a name, and has the one
+    // that is said.
+    let assign = |body: Value| {
+        let (status, said) = host.ask("POST", "/agent-assign", Some(&body));
+        assert_eq!(status, 200, "{said}");
+        said
+    };
+    let session = typed["session"].clone();
+    let offered = assign(json!({ "session": session, "mode": "options" }));
+    for contact in offered["contacts"].as_array().unwrap() {
+        plain(contact);
+    }
+    plain(&assign(json!({ "session": session })));
+    let chosen = assign(json!({ "session": session, "mode": "choose", "name": "rivet" }));
+    assert_eq!(chosen["name"], "Rivet", "{chosen}");
+}

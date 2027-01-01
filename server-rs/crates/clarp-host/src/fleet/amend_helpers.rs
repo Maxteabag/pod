@@ -188,6 +188,18 @@ impl Fleet {
                     record.avatar = worn;
                 }
             }
+            Amend::Profile {
+                personality,
+                pictured,
+            } => {
+                if let Some(personality) = personality {
+                    record.personality = personality;
+                }
+                if let Some((kept, worn)) = pictured {
+                    record.portraits = kept;
+                    record.avatar = Some(worn);
+                }
+            }
             // Chosen above.
             Amend::ContactAuto(_) => {}
             Amend::ConversationId(conversation_id, branch_from) => {
