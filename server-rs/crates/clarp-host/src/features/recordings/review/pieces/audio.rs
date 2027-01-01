@@ -202,13 +202,13 @@ pub(super) fn decode(file: Bytes, mut send: impl FnMut(Audio) -> bool) -> Option
         if channels == 1 && u64::from(spec.rate) == RATE && mono.phase == 0 {
             // No resampling or mixing. Process whole frames directly.
             mono.tail.extend_from_slice(buf.samples());
-            let mut frames = mono.tail.chunks_exact(FRAME);
-            for frame in frames.by_ref() {
-                if !mono.track.push(frame.try_into().ok()?, &mut send) {
+            let (frames, remainder) = mono.tail.as_chunks::<FRAME>();
+            for frame in frames {
+                if !mono.track.push(frame, &mut send) {
                     return None;
                 }
             }
-            let used = mono.tail.len() - frames.remainder().len();
+            let used = mono.tail.len() - remainder.len();
             mono.tail.drain(..used);
             continue;
         }
