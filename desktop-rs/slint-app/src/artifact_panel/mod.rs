@@ -821,7 +821,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
 }
 
 pub(crate) use document::{PanelDocument, document_org, show_document, shows_document};
-pub(crate) use history::{behind, changed as history_changed, looks_back, show_newer};
+pub(crate) use history::{asks_about_others, behind, changed as history_changed, looks_back, show_newer};
 pub(crate) use canvas::text_blocks;
 pub(crate) use viewer::{current_id, kept_scope, open_item};
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};

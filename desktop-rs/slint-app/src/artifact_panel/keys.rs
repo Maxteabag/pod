@@ -56,11 +56,11 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
         toggle_canvas_edit(app, window);
         return true;
     }
-    if action == Some("viewer-save") {
-        save_canvas_edit(app, window);
+    if history::key(app, window, action, chord) {
         return true;
     }
-    if history::key(app, window, action, chord) {
+    if action == Some("viewer-save") {
+        save_canvas_edit(app, window);
         return true;
     }
     if action == Some("share-artifact") {

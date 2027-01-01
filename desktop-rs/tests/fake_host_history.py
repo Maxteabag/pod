@@ -29,6 +29,8 @@ class Histories:
         self.kept = {}
         # The Host has the row of these and not what they held: (id, number).
         self.lost = set()
+        # What others can read of it too; see fake_host_sharing.py.
+        self.shares = None
 
     def keeps(self, artifact):
         return self.on and bool(artifact.get("artifact_id")) and artifact.get("type", "decision") not in WITHOUT
@@ -74,9 +76,9 @@ class Histories:
                 return refusal(404, "revision_not_found", "the artifact has no such revision")
             if (artifact["artifact_id"], number) in self.lost:
                 return refusal(410, "revision_not_kept", "this Host does not have it any more")
-            return 200, {"revision": {**found, "artifact_id": artifact["artifact_id"]}}
+            return 200, {"revision": {**self.shares.listed(artifact, found), "artifact_id": artifact["artifact_id"]}}
         limit, offset = min(int(query.get("limit", "50")), 100), int(query.get("offset", "0"))
-        rows = [{name: value for name, value in row.items() if name != "payload"} for row in reversed(known)]
+        rows = [{name: value for name, value in self.shares.listed(artifact, row).items() if name != "payload"} for row in reversed(known)]
         return 200, {"revisions": rows[offset:offset + limit], "current_revision": known[-1]["revision"], "has_more": len(rows) > offset + limit}
 
     def refused(self, artifact, body):
@@ -99,6 +101,8 @@ class Histories:
             return refusal(404, "revision_not_found", "the artifact has no such revision")
         if (artifact["artifact_id"], number) in self.lost:
             return refusal(410, "revision_not_kept", "this Host does not have it any more")
+        if self.shares.keeps_from_others(artifact, number):
+            return refusal(409, "revision_local_only", f"Revision {number} is only on this computer: end the sharing first.")
         whole = {name: found[name] for name in ("title", "summary", "version_label")}
         return self.write(artifact, {**whole, "payload": copy.deepcopy(found["payload"])}, author, at, restored_from=number)
 

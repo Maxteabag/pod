@@ -204,6 +204,8 @@ export global ShareBridge {
     in property <string> question;
     // Of this artifact, or of the one on the side panel where none is named.
     callback open(string);
+    // The words beside its sign: to what they are about.
+    callback follow(string);
     callback close();
     callback choose-place(int);
     callback look-for(string);

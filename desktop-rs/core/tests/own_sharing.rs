@@ -54,6 +54,19 @@ fn it_says_how_it_stands() {
     assert_eq!(state(json!({"state": "a word from later"})), ShareState::Live);
 }
 
+/// What somebody wrote here while others wrote there began with an older
+/// version of theirs than the one they have now.
+#[test]
+fn it_says_which_version_both_began_with() {
+    let base = |how: Value| OwnShare::of(&shared(how)).expect("it is shared").base;
+    assert_eq!(base(json!({})), 4);
+    let pending = json!({"base_revision": 3, "author": "agent:Rachel", "since": 1_767_225_600_000_i64});
+    assert_eq!(base(json!({"state": "sending", "pending": pending})), 3);
+    let conflict = json!({"org_revision": 6, "places": ["content"]});
+    assert_eq!(base(json!({"state": "conflict", "pending": pending, "conflict": conflict})), 3);
+    assert_eq!(base(json!({"state": "conflict", "conflict": conflict})), 4);
+}
+
 /// While it is being shared it has no name there yet.
 #[test]
 fn what_is_just_being_shared_is_told_too() {
@@ -127,8 +140,10 @@ fn it_is_asked_to_end_it_and_which_text_stands() {
     let asked = ShareRequest::stop("plan", &org);
     assert_eq!((asked.method(), asked.path()), ("POST", "/artifacts/plan/org-sync"));
     assert_eq!(asked.body(), Some(json!({"org_id": "org_alpha", "stop": true})));
-    assert_eq!(ShareRequest::decide("plan", &org, true).body(), Some(json!({"org_id": "org_alpha", "over": true})));
-    assert_eq!(ShareRequest::decide("plan", &org, false).body(), Some(json!({"org_id": "org_alpha", "theirs": true})));
+    let asked = ShareRequest::decide("a/b", "org_alpha", true);
+    assert_eq!((asked.method(), asked.path()), ("POST", "/artifacts/a%2Fb/org-sync"));
+    assert_eq!(asked.body(), Some(json!({"org_id": "org_alpha", "over": true})));
+    assert_eq!(ShareRequest::decide("plan", "org_alpha", false).body(), Some(json!({"org_id": "org_alpha", "theirs": true})));
 }
 
 /// A request names members, so nothing of it is ever written to a log.

@@ -7,7 +7,7 @@ use std::path::Path;
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{ArtifactEdit, OrgFailure};
 use clarp_core::versions::{Author, VersionPage};
-use clarp_net::history::{HistoryProblem, HistorySource, OwnHistory, Restored, Saved, SharedHistory};
+use clarp_net::history::{Decided, HistoryProblem, HistorySource, OwnHistory, Restored, Saved, SharedHistory};
 use clarp_net::org::OrgHttpClient;
 use clarp_net::{ApiClient, OwnHost};
 use common::{Org, Reply, Request, hex};
@@ -231,6 +231,44 @@ async fn a_computer_says_why_not() {
     // An answer that says nothing of a version is none.
     let host = Org::start(|_, _| Reply::json(json!({}))).await;
     assert_eq!(own(&host, "plan").version(2, NAME).await, Err(HistoryProblem::Unreachable));
+}
+
+/// Others changed the same words in what is shared of it. Its computer has
+/// both, and is told which of them stands.
+#[tokio::test]
+async fn a_computer_is_told_whose_version_stands() {
+    let link = |state: &str| json!({"ok": true, "artifact_id": "plan", "sent": state == "live", "org_sync": {"org_id": "org_alpha", "org_artifact_id": "art_1", "state": state}});
+    let after = |status: u16, body: Value| async move {
+        let host = Org::start(move |_, _| refused(status, body.clone())).await;
+        let history = OwnHistory::new(own_host(&host), "plan").shared_with("org_alpha");
+        let told = history.decide(true).await;
+        assert_eq!(lines(&host), ["POST /artifacts/plan/org-sync"]);
+        assert_eq!(sent(&host), json!({"org_id": "org_alpha", "over": true}));
+        told
+    };
+    assert_eq!(after(200, link("live")).await, Ok(Decided { waits: false }));
+    assert_eq!(after(200, link("sending")).await, Ok(Decided { waits: true }));
+    // It is not refused while its organization is away, and it is not done.
+    assert_eq!(after(200, link("conflict")).await, Err(HistoryProblem::Said(OrgFailure::Unreachable.sentence())));
+    // Somebody ended the sharing meanwhile, so there is nothing left to choose.
+    assert_eq!(after(409, json!({"error": "not_shared", "message": "pod-admin org artifact share"})).await, Ok(Decided { waits: false }));
+    assert_eq!(after(503, json!({})).await, Err(HistoryProblem::Unreachable));
+    let HistoryProblem::Said(why) = after(409, json!({"error": "org_sign_in_refused", "message": "Run pod-admin org join."})).await.unwrap_err() else { panic!("it says why") };
+    assert!(!why.contains("pod-admin"), "its words are for a terminal: {why}");
+
+    let host = Org::start(move |_, _| Reply::json(link("live"))).await;
+    let history = OwnHistory::new(own_host(&host), "plan").shared_with("org_alpha");
+    assert_eq!(history.decide(false).await, Ok(Decided { waits: false }));
+    assert_eq!(sent(&host), json!({"org_id": "org_alpha", "theirs": true}));
+}
+
+/// What nobody else has is never shared by bringing it back, and its
+/// computer's words for that are for a terminal.
+#[tokio::test]
+async fn what_only_a_computer_has_is_not_brought_back_over_what_others_read() {
+    let host = Org::start(|_, _| refused(409, json!({"error": "Revision 2 is only on this computer: pod-admin org artifact unshare.", "code": "revision_local_only"}))).await;
+    let HistoryProblem::Said(why) = own(&host, "plan").restore(2, 5).await.unwrap_err() else { panic!("it says why") };
+    assert!(!why.contains("pod-admin") && !why.contains("evision"), "{why}");
 }
 
 /// A device that is paired with another computer meanwhile asks it nothing

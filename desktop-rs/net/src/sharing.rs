@@ -163,7 +163,7 @@ impl OwnSharing {
 
 /// A Host refuses with the codes of an organization, and with some of its own.
 /// Its message is for a terminal, so the code is what is told.
-fn refused(refusal: HostRefusal) -> OrgFailure {
+pub(crate) fn refused(refusal: HostRefusal) -> OrgFailure {
     match refusal {
         HostRefusal::Said { status, answer, .. } => OrgFailure::read(status, &Value::Object(answer).to_string()),
         HostRefusal::Unreachable => OrgFailure::Unreachable,

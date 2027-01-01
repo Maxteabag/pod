@@ -71,14 +71,15 @@ impl Host {
         self.control_json(path, body);
     }
 
-    /// As `control`, with the endpoint's JSON answer.
+    /// As `control`, with the endpoint's JSON answer. It is asked as by a
+    /// device of its owner's, so its ordinary routes answer too.
     pub fn control_json(&self, path: &str, body: serde_json::Value) -> serde_json::Value {
         let address = self.base.trim_start_matches("http://");
         let mut stream = std::net::TcpStream::connect(address).expect("fake host reachable");
         let body = body.to_string();
         write!(
             stream,
-            "POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer probe-token\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
         .unwrap();

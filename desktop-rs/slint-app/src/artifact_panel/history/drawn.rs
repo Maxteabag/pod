@@ -11,6 +11,7 @@ use clarp_presenter::history::{self as words, Choice, Kind, Notice};
 use slint::{ComponentHandle, SharedString};
 
 use super::compare::loading;
+use super::rival::writes;
 use super::{Of, Place, SLOW, differences, viewer, with};
 use crate::people_view::{names, picture_of, things};
 use crate::{App, AppWindow, ArtifactPanelBridge, PanelVersionItem, avatar_view, share_view, view};
@@ -66,7 +67,7 @@ fn key_of(choice: &Choice) -> &'static str {
 impl Place {
     /// `told`: the newest version that anybody told of. `label`: what the
     /// maker of what is on the panel called it.
-    fn view<Tz: TimeZone>(&self, told: u64, label: &str, may_change: bool, now: &DateTime<Tz>) -> View
+    fn view<Tz: TimeZone>(&self, told: u64, label: &str, may_change: bool, writes: bool, now: &DateTime<Tz>) -> View
     where
         Tz::Offset: std::fmt::Display,
     {
@@ -96,8 +97,12 @@ impl Place {
             looking,
             older: older.is_some() || page.more,
             newer: newer.is_some() || (mounted > 0 && mounted < newest),
-            strip: strip(&self.reading, self.waiting(), may_change, now),
-            heads: if self.clash { words::clash::heads(page, self.base.unwrap_or(mounted)) } else { Default::default() },
+            strip: strip(&self.reading, page, self.waiting(), may_change, now),
+            heads: if self.clash {
+                words::clash::heads(page, self.base.unwrap_or(mounted))
+            } else {
+                self.apart(writes).map(|rival| words::clash::others_heads(rival.author())).unwrap_or_default()
+            },
         }
     }
 
@@ -112,20 +117,20 @@ impl Place {
     }
 }
 
-fn strip<Tz: TimeZone>(reading: &Reading, waiting: Option<String>, may_change: bool, now: &DateTime<Tz>) -> Strip
+fn strip<Tz: TimeZone>(reading: &Reading, page: &VersionPage, waiting: Option<String>, may_change: bool, now: &DateTime<Tz>) -> Strip
 where
     Tz::Offset: std::fmt::Display,
 {
     match waiting.filter(|_| reading.notice.is_none()) {
         Some(text) => Strip { text, ..Strip::default() },
-        None => reading.line(may_change, now).map(Strip::from).unwrap_or_default(),
+        None => reading.line(page, may_change, now).map(Strip::from).unwrap_or_default(),
     }
 }
 
 /// Draws all of it. What is on the panel without versions has none of it but
 /// the differences of a draft.
 pub(super) fn show(app: &App, window: &AppWindow) {
-    let bridge = window.global::<ArtifactPanelBridge>();
+    let (bridge, writes) = (window.global::<ArtifactPanelBridge>(), writes(window));
     let here = with(|place| (place.of.clone(), place.name.clone()));
     let (offered, may_change, is_text) = here.as_ref().map(|(of, _)| (of.source(app).is_some(), of.may_change(app), of.is_text(app))).unwrap_or_default();
     let view = here.as_ref().and_then(|(of, name)| {
@@ -134,8 +139,8 @@ pub(super) fn show(app: &App, window: &AppWindow) {
         with(|place| {
             // The row of the artifact itself speaks of its newest version.
             let label = label.filter(|_| names::number(name).is_some() || place.mounted == told);
-            place.asks();
-            place.view(told, label.as_deref().unwrap_or_default(), may_change, &chrono::Local::now())
+            place.asks(writes);
+            place.view(told, label.as_deref().unwrap_or_default(), may_change, writes, &chrono::Local::now())
         })
     });
     let view = view.unwrap_or(View { selected: -1, ..View::default() });
@@ -259,21 +264,24 @@ mod tests {
     fn each_answer_over_a_version_has_a_key_of_its_own() {
         clarp_core::i18n::set_current("en");
         let looking = Reading { looking: Some(Version { number: 3, ..Version::default() }), ..Reading::default() };
-        let over = strip(&looking, None, true, &now());
+        let strip = |reading: &Reading, waiting, may_change| strip(reading, &VersionPage::default(), waiting, may_change, &now());
+        let over = strip(&looking, None, true);
         assert_eq!((over.text.as_str(), over.trouble, over.dismiss), ("Version 3", false, false));
         assert_eq!(keys(&over), [("Restore", "viewer-restore"), ("Current version", "escape")]);
-        assert_eq!(keys(&strip(&looking, None, false, &now())), [("Current version", "escape")]);
+        assert_eq!(keys(&strip(&looking, None, false)), [("Current version", "escape")]);
 
-        let restored = strip(&reading(&Outcome::Restored { number: 3, before: 7 }), None, true, &now());
+        let restored = strip(&reading(&Outcome::Restored { number: 3, before: 7 }), None, true);
         assert_eq!((restored.text.as_str(), restored.dismiss), ("Version 3 restored", true));
         assert_eq!(keys(&restored), [("Undo", "viewer-restore")]);
-        let outrun = strip(&reading(&Outcome::Outrun { number: 3, current: 8 }), None, true, &now());
+        let outrun = strip(&reading(&Outcome::Outrun { number: 3, current: 8 }), None, true);
         assert_eq!(keys(&outrun), [("Look first", "newer-version"), ("Restore anyway", "viewer-restore")]);
-        let clash = strip(&reading(&Outcome::Clash { current: 8, places: Vec::new() }), None, true, &now());
+        let clash = strip(&reading(&Outcome::Clash { current: 8, places: Vec::new() }), None, true);
         assert_eq!((clash.trouble, clash.dismiss), (true, false));
         assert_eq!(keys(&clash), [("Keep mine", "viewer-save"), ("Take theirs", "newer-version")]);
-        let dropped = strip(&Reading { notice: Some(words::clash::dropped()), ..Reading::default() }, None, true, &now());
+        let dropped = strip(&Reading { notice: Some(words::clash::dropped()), ..Reading::default() }, None, true);
         assert_eq!((keys(&dropped), dropped.dismiss), (vec![("Undo", "viewer-restore")], true));
+        let others = strip(&Reading { notice: Some(words::clash::others(None)), ..Reading::default() }, None, true);
+        assert_eq!(keys(&others), keys(&clash));
     }
 
     /// The question comes back after something else was said, and does not
@@ -285,22 +293,22 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let mut place = Place::new(Of::Shared { org, id: "plan".into() }, runtime.handle().clone());
         (place.mounted, place.base) = (7, Some(8));
-        place.asks();
+        place.asks(true);
         assert!(place.reading.notice.is_none());
         place.clash = true;
-        place.asks();
+        place.asks(true);
         let text = |place: &Place| place.reading.notice.as_ref().map(|notice| notice.text.clone()).unwrap_or_default();
         assert_eq!(text(&place), "Version 8 was saved while you were writing.");
         // Somebody saved another one while the person was away.
         (place.mounted, place.base) = (9, None);
-        place.asks();
+        place.asks(true);
         assert_eq!(text(&place), "Version 9 was saved while you were writing.");
         place.failed(HistoryProblem::Unreachable);
         let trouble = text(&place);
-        place.asks();
+        place.asks(true);
         assert_eq!(text(&place), trouble, "why it was not saved is read first");
         place.reading.notice = None;
-        place.asks();
+        place.asks(true);
         assert_eq!(text(&place), "Version 9 was saved while you were writing.");
     }
 
@@ -308,13 +316,14 @@ mod tests {
     fn that_something_takes_long_is_only_said_where_nothing_else_is() {
         clarp_core::i18n::set_current("en");
         let waiting = || Some("Loading…".to_owned());
-        assert_eq!(strip(&Reading::default(), None, true, &now()), Strip::default());
-        let plain = strip(&Reading::default(), waiting(), true, &now());
+        let strip = |reading: &Reading, waiting| strip(reading, &VersionPage::default(), waiting, true, &now());
+        assert_eq!(strip(&Reading::default(), None), Strip::default());
+        let plain = strip(&Reading::default(), waiting());
         assert_eq!((plain.text.as_str(), plain.choices.len(), plain.dismiss), ("Loading…", 0, false));
         // The next one is on its way while this one is looked at.
         let looking = Reading { looking: Some(Version { number: 3, ..Version::default() }), ..Reading::default() };
-        assert_eq!(strip(&looking, waiting(), true, &now()), plain);
+        assert_eq!(strip(&looking, waiting()), plain);
         let restored = reading(&Outcome::Restored { number: 3, before: 7 });
-        assert_eq!(strip(&restored, waiting(), true, &now()).text, "Version 3 restored");
+        assert_eq!(strip(&restored, waiting()).text, "Version 3 restored");
     }
 }

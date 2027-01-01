@@ -88,7 +88,7 @@ fn an_older_organization_says_for_whom_it_is() {
 }
 
 fn own(state: ShareState) -> OwnShare {
-    OwnShare { org_id: "org_alpha".into(), artifact_id: "art_1".into(), role: Owner, sharing_revision: 1, state, taken_out: TakenOut::default() }
+    OwnShare { org_id: "org_alpha".into(), artifact_id: "art_1".into(), role: Owner, sharing_revision: 1, state, base: 1, taken_out: TakenOut::default() }
 }
 
 fn own_mark(share: &OwnShare, other: Option<&Author>) -> Option<Mark> {
@@ -445,7 +445,7 @@ fn a_sheet_begins_with_its_owner_alone() {
     assert_eq!(page.title, "Share “Field guide”");
     assert_eq!(page.organization, "", "there is only one it could be");
     assert_eq!(drawn(&page), [("You", "Owner")]);
-    assert_eq!(offered(&page), [("carol", "Owner"), ("bob", "Member"), ("dave", "Member")]);
+    assert_eq!(offered(&page), [("carol", "Owner of org-alpha"), ("bob", "Member"), ("dave", "Member")]);
     assert!(page.can_add && page.note.text.is_empty() && page.stop.is_empty());
     assert_eq!((page.audiences.as_slice(), page.audience), (&["Only people added".to_owned(), "Everyone in org-alpha".to_owned()][..], 0));
     assert!(page.audience_roles.is_empty(), "nobody is let in who could do anything");
@@ -623,6 +623,25 @@ fn what_is_being_taken_back_is_only_looked_at() {
         let page = Seen { ends: true, problem, ..seen(None) }.page();
         assert_eq!((page.note.text.as_str(), page.stop.as_str()), ("Still shared, will stop when connected", ""));
     }
+}
+
+/// What was chosen on the sheet before comes to nothing, so it only says who
+/// can read it now, and offers nobody else.
+#[test]
+fn what_is_being_taken_back_shows_nothing_that_was_chosen() {
+    clarp_core::i18n::set_current("en");
+    let mut chosen = sheet(Some(Sharing { audience: Audience::Everyone, ..shared(&[("bob", View)]) }));
+    chosen.add(&member("carol", "member"));
+    chosen.set_role(&user("bob"), Edit);
+    chosen.open_to(Audience::Named);
+    let page = Seen { ends: true, groups: &["engineering".to_owned()], ..seen(Some(&chosen)) }.page();
+    assert_eq!(drawn(&page), [("You", "Owner"), ("bob", "Can view")]);
+    assert_eq!((page.audiences.as_slice(), page.audience), (["Everyone in org-alpha".to_owned()].as_slice(), 0));
+    assert_eq!((page.audience_roles.as_slice(), page.audience_role), (["Can view".to_owned()].as_slice(), 0));
+    // Once it goes on being shared, the choices are there again.
+    let page = seen(Some(&chosen)).page();
+    assert_eq!(drawn(&page), [("You", "Owner"), ("carol", "Can view"), ("bob", "Can edit")]);
+    assert_eq!(page.audiences[page.audience], "Only people added");
 }
 
 /// Its owner has left, and an administrator sees to who can read it.

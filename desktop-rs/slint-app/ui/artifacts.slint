@@ -388,7 +388,7 @@ export component ArtifactCard inherits Rectangle {
                 text: root.artifact.shared-words;
                 text-size: ChatText.detail;
                 leads: root.artifact.shared != "";
-                opened => { ShareBridge.open(root.artifact.id); }
+                opened => { ShareBridge.follow(root.artifact.id); }
             }
             if root.artifact.status-text != "" || root.artifact.shared-words == "": Text {
                 text: root.artifact.status-text;

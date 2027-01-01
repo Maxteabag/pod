@@ -9,8 +9,9 @@
 use std::sync::Arc;
 
 use clarp_core::org_client::ArtifactEdit;
+use clarp_core::own_sharing::OwnShare;
 use clarp_core::versions::VersionPage;
-use clarp_net::history::{OwnHistory, Restored, Saved};
+use clarp_net::history::{Decided, OwnHistory, Restored, Saved};
 pub use clarp_net::history::{HistoryProblem, HistorySource};
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -24,7 +25,11 @@ impl Engine {
     pub fn history_of(&self, id: &str) -> Option<Arc<dyn HistorySource>> {
         let (row, owner) = self.artifact_with_owner(id)?;
         row["history_revision"].as_u64()?;
-        Some(Arc::new(OwnHistory::new(owner.api.own_host()?, id)))
+        let history = OwnHistory::new(owner.api.own_host()?, id);
+        Some(Arc::new(match OwnShare::of(&row) {
+            Some(share) => history.shared_with(&share.org_id),
+            None => history,
+        }))
     }
 }
 
@@ -72,6 +77,10 @@ pub enum Outcome {
     /// Somebody made version `current` first, in the same `places`. Nothing
     /// was saved.
     Clash { current: u64, places: Vec<String> },
+    /// One of two texts stands that were written at once: the person's own,
+    /// or the one that others read. `waits`: others read it later. `before`
+    /// counted until then.
+    Decided { mine: bool, waits: bool, before: u64 },
     Failed(HistoryProblem),
 }
 
@@ -247,6 +256,17 @@ impl History {
                 history.made(Outcome::Saved { current, with }, current);
             }
             Err(HistoryProblem::Outrun { current, places }) => history.made(Outcome::Clash { current, places }, current),
+            Err(why) => history.failed(why),
+        });
+    }
+
+    /// Lets one of two texts stand that were written at once: the person's
+    /// own, or the one that others read.
+    pub fn decide(&mut self, mine: bool) {
+        let before = self.current();
+        let Some(source) = self.begin() else { return };
+        self.answers.ask(async move { source.decide(mine).await }, move |history, answer| match answer {
+            Ok(Decided { waits }) => history.made(Outcome::Decided { mine, waits, before }, before),
             Err(why) => history.failed(why),
         });
     }

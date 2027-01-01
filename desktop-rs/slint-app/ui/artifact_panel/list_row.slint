@@ -84,7 +84,7 @@ export component ArtifactListRow inherits VerticalLayout {
                     text: root.entry.shared-words;
                     text-size: ChromeText.micro;
                     leads: root.entry.shared != "";
-                    opened => { ShareBridge.open(root.entry.id); }
+                    opened => { ShareBridge.follow(root.entry.id); }
                 }
                 if root.entry.shared != "": SharedMark {
                     width: ChromeText.label;

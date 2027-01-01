@@ -4,7 +4,7 @@
 use chrono::{DateTime, TimeZone};
 use clarp_core::versions::{Version, VersionPage};
 
-use super::{Choice, Notice, looked};
+use super::{Choice, Notice, is_private, looked};
 
 /// What is on its way to the person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,24 +63,24 @@ impl Reading {
     }
 
     /// The line over what is read.
-    pub fn line<Tz: TimeZone>(&self, may_change: bool, now: &DateTime<Tz>) -> Option<Notice>
+    pub fn line<Tz: TimeZone>(&self, page: &VersionPage, may_change: bool, now: &DateTime<Tz>) -> Option<Notice>
     where
         Tz::Offset: std::fmt::Display,
     {
-        self.notice.clone().or_else(|| Some(looked(self.looking.as_ref()?, may_change, now)))
+        self.notice.clone().or_else(|| Some(looked(page, self.looking.as_ref()?, may_change, now)))
     }
 
     /// The version that one key brings back: the one that the line offers, or
     /// the one on screen, or else the row that the keys are at. `current` is
     /// the one that counts now.
-    pub fn brings_back(&self, may_change: bool, current: u64) -> Option<u64> {
+    pub fn brings_back(&self, page: &VersionPage, may_change: bool, current: u64) -> Option<u64> {
         let offered = self.notice.iter().flat_map(|notice| &notice.choices).find_map(|choice| match choice {
             Choice::Restore(number) | Choice::Undo(number) | Choice::Anyway(number) => Some(*number),
             Choice::Current | Choice::Look | Choice::Mine | Choice::Theirs | Choice::Draft => None,
         });
         let looking = self.looking.as_ref().map(|version| version.number);
         let chosen = self.selected.filter(|_| self.open);
-        offered.or(looking).or(chosen).filter(|number| may_change && *number != current)
+        offered.or(looking).or(chosen).filter(|number| may_change && *number != current && !is_private(page, *number))
     }
 
     /// The row that the keys are at. `shown` is the version that is read.

@@ -150,6 +150,7 @@ impl Seen<'_> {
             ..Page::default()
         };
         match self.sheet {
+            Some(sheet) if self.ends => self.with_choices(&sheet.as_it_is(), page),
             Some(sheet) => self.with_choices(sheet, page),
             None if self.can_end && !self.ends => Page {
                 stop: stop(Next::Ask),
@@ -173,7 +174,10 @@ impl Seen<'_> {
         let asked = can_add && !typed.is_empty();
         let offered = if can_add { self.offered(sheet) } else { Vec::new() };
         let (audience, role) = sheet.audience();
-        let audiences = sheet.audiences(self.organization, self.groups);
+        let mut audiences = sheet.audiences(self.organization, self.groups);
+        if reach == Reach::Nothing {
+            audiences.retain(|(one, _)| *one == audience);
+        }
         let roles = match (&audience, reach) {
             (Audience::Named | Audience::Room, _) => Vec::new(),
             (_, Reach::Nothing) => vec![role],
@@ -225,7 +229,12 @@ impl Seen<'_> {
 
     fn offered(self, sheet: &Sheet) -> Vec<Offer> {
         let some = if self.typed.trim().is_empty() { SUGGESTED } else { usize::MAX };
-        let offer = |member: &OrgMember| Offer { user: member.user.clone(), name: member.name.clone(), note: role_name(&member.role) };
+        let note = |role: &str| match role {
+            // i18n: sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
+            "org_owner" => tr!("Owner of {}", self.organization),
+            role => role_name(role),
+        };
+        let offer = |member: &OrgMember| Offer { user: member.user.clone(), name: member.name.clone(), note: note(&member.role) };
         suggestions(sheet, self.typed, self.found, self.talks).into_iter().take(some).map(offer).collect()
     }
 
@@ -238,6 +247,7 @@ impl Seen<'_> {
             return String::new();
         }
         if self.looking {
+            // i18n: sharing an artifact, while people to share it with are being looked up
             return tr!("Looking for people…");
         }
         let there: Vec<_> = sheet.people().into_iter().filter(|reader| reader.name.to_lowercase().contains(&typed)).collect();
@@ -260,6 +270,7 @@ impl Seen<'_> {
             (_, false, true) => tr!("Sharing…"),
             // i18n: sharing an artifact that is shared already, the button that applies what was chosen and closes the sheet
             (_, true, false) => tr!("button" => "Done"),
+            // i18n: sharing an artifact that is shared already, the same button while what was chosen is sent
             (_, true, true) => tr!("Saving…"),
         }
     }
@@ -280,6 +291,7 @@ impl Seen<'_> {
             return match (self.reading, self.waited) {
                 // What takes a moment says nothing.
                 (true, false) => Note::default(),
+                // i18n: sharing an artifact, while it is asked who can read it
                 (true, true) => plain(tr!("Loading…")),
                 // i18n: sharing an artifact: nobody can be chosen, because the computer that has the artifact works in no organization of yours
                 (false, _) => plain(tr!("The computer that keeps this isn’t in an organization you are signed in to.")),
@@ -312,12 +324,14 @@ fn stop(leads_to: Next) -> String {
 fn whose(sheet: &Sheet, owner: &str) -> String {
     let Some(now) = sheet.now() else { return String::new() };
     if now.audience == Audience::Room {
+        // i18n: who can read an artifact that was sent in a chat of two people
         return tr!("This belongs to a chat. Only the people in it can read it.");
     }
     if now.owner.as_ref() == Some(sheet.me()) {
         return String::new();
     }
     if owner.is_empty() {
+        // i18n: who can read an artifact that belongs to somebody else
         return tr!("Only its owner can change who can read this.");
     }
     // i18n: sharing an artifact that belongs to somebody else; {} is that person
@@ -352,6 +366,7 @@ fn why(problem: &SharingProblem) -> String {
         // i18n: sharing an artifact: the computer that has it is off or out of reach
         SharingProblem::Away => tr!("The computer that keeps this didn’t answer."),
         SharingProblem::Outrun(_) => outrun(),
+        // i18n: a shared artifact, access to it ended or it was deleted
         SharingProblem::Closed => tr!("This isn’t shared with you any more."),
         // i18n: sharing an artifact in an organization whose software is too old for it
         SharingProblem::Outdated => tr!("Your organization needs an update before you can share this with people you choose."),

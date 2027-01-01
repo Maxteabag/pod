@@ -70,6 +70,13 @@ impl Sheet {
         order.retain(|(user, _)| role_in(now.as_ref(), user).is_some());
     }
 
+    /// The same, without what the person chose.
+    pub fn as_it_is(&self) -> Self {
+        let mut sheet = self.clone();
+        sheet.settled(self.now.clone());
+        sheet
+    }
+
     /// Somebody else changed it, or ended it. What the person chose goes on
     /// top of that.
     pub fn outrun(&mut self, now: Option<Sharing>) {

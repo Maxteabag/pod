@@ -93,11 +93,30 @@ fn an_older_version_is_looked_at_and_whoever_may_only_look_brings_none_back() {
     assert!(rows(&page(), 3, false, &now()).iter().all(|row| !row.can_restore));
 }
 
-/// Of what is shared, the versions from before that are nobody else's to see.
+/// Of what is shared, a version that the others never had. To bring it back
+/// would give it to them.
 #[test]
-fn a_version_that_only_its_owner_has_says_so() {
-    let mine = VersionPage { versions: vec![Version { only_here: true, restored_from: Some(1), ..version(2, Author::Me) }], current: 2, more: false };
-    assert_eq!(rows(&mine, 0, true, &now())[0].note, "Restored from version 1\nOnly you can see this version");
+fn a_version_that_only_its_owner_has_says_so_and_stays_theirs() {
+    let only = |number: u64| Version { only_here: true, ..version(number, Author::Me) };
+    let said = |page: &VersionPage| rows(page, 0, true, &now()).into_iter().map(|row| (row.note, row.can_restore)).collect::<Vec<_>>();
+    let note = "Only you can see this version".to_owned();
+    let versions = vec![version(3, Author::Member("bob".into())), Version { restored_from: Some(1), ..only(2) }, only(1)];
+    let shared = VersionPage { versions, current: 3, more: false };
+    assert_eq!(said(&shared), [(String::new(), false), (format!("Restored from version 1\n{note}"), false), (note, false)]);
+    let over = looked(&shared, shared.version(2).unwrap(), true, &now());
+    assert_eq!((over.text.as_str(), over.choices.as_slice()), ("Version 2, You, Dec 22. Only you can see this version.", [Choice::Current].as_slice()));
+    // To take back what was done would give it to them too.
+    let told = |before: u64| notice(&Outcome::Restored { number: 3, before }, &shared, Kept::Own).choices;
+    assert_eq!((told(2), told(3)), (Vec::new(), vec![Choice::Undo(3)]));
+    // The one that counts is on its way to them, or its line asks about it.
+    let sent = VersionPage { versions: vec![only(4), version(3, Author::Member("bob".into()))], current: 4, more: false };
+    assert_eq!(said(&sent), [(String::new(), false), (String::new(), true)]);
+
+    // As long as they have none of it there is nothing to keep from them.
+    let waits = VersionPage { versions: vec![only(2), only(1)], current: 2, more: false };
+    assert_eq!(said(&waits), [(String::new(), false), (String::new(), true)]);
+    let over = looked(&waits, waits.version(1).unwrap(), true, &now());
+    assert_eq!((over.text.as_str(), over.choices.as_slice()), ("Version 1, You, Dec 21", [Choice::Restore(1), Choice::Current].as_slice()));
 }
 
 /// Somebody made a version while the list was read: the newest that is known
@@ -125,12 +144,12 @@ fn the_line_over_an_older_version_says_which_it_is() {
 #[test]
 fn an_older_version_can_be_brought_back_from_the_line_over_it() {
     let page = page();
-    let over = looked(page.version(3).unwrap(), true, &now());
+    let over = looked(&page, page.version(3).unwrap(), true, &now());
     assert_eq!((over.text.as_str(), over.trouble, over.stays), ("v2, version 3, agent-alice, Dec 23", false, true));
     assert_eq!(over.choices, [Choice::Restore(3), Choice::Current]);
     assert_eq!(over.choices.iter().map(Choice::label).collect::<Vec<_>>(), ["Restore", "Current version"]);
     // Whoever may only look is not even told of it.
-    assert_eq!(looked(page.version(3).unwrap(), false, &now()).choices, [Choice::Current]);
+    assert_eq!(looked(&page, page.version(3).unwrap(), false, &now()).choices, [Choice::Current]);
     // What is told once something was done can be put away.
     assert!(!notice(&Outcome::Restored { number: 3, before: 7 }, &page, Kept::Own).stays);
 }

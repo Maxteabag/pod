@@ -9,12 +9,13 @@ use clarp_core::chat_key::UserId;
 use clarp_core::endpoint::percent_encode_segment;
 use clarp_core::json::Object;
 use clarp_core::org_client::{ArtifactEdit, OrgFailure, artifact_row};
+use clarp_core::own_sharing::{OwnShare, ShareRequest, ShareState};
 use clarp_core::versions::{VersionPage, row_of_host};
 use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::org::OrgHttpClient;
-use crate::{HostRefusal, OwnHost};
+use crate::{HostRefusal, OwnHost, sharing};
 
 /// How many versions are read at a time.
 const PAGE: u32 = 50;
@@ -55,6 +56,13 @@ pub struct Saved {
     pub merged_from: Vec<u64>,
 }
 
+/// It was said which of two texts stands that were written at once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decided {
+    /// It stands here, and others read it later.
+    pub waits: bool,
+}
+
 /// Where one artifact is kept, with everything it was.
 pub trait HistorySource: Send + Sync {
     /// The newest versions, or those that are older than the `known` ones.
@@ -70,6 +78,12 @@ pub trait HistorySource: Send + Sync {
 
     /// Makes a new version of what the person wrote.
     fn save<'a>(&'a self, edit: &'a ArtifactEdit) -> Soon<'a, Saved>;
+
+    /// Lets one of two texts stand that were written at once: what one's own
+    /// computer has, or what others read. Only such a computer has both.
+    fn decide(&self, _mine: bool) -> Soon<'_, Decided> {
+        Box::pin(async { Err(HistoryProblem::Lost) })
+    }
 }
 
 /// An artifact that an organization keeps.
@@ -140,16 +154,35 @@ impl HistorySource for SharedHistory {
 /// An artifact that one's own Host keeps.
 pub struct OwnHistory {
     host: OwnHost,
+    id: String,
     path: String,
+    /// The organization whose people read it too.
+    org: Option<String>,
 }
 
 impl OwnHistory {
     pub fn new(host: OwnHost, id: &str) -> Self {
-        Self { host, path: format!("/artifacts/{}", percent_encode_segment(id)) }
+        Self { host, id: id.to_owned(), path: format!("/artifacts/{}", percent_encode_segment(id)), org: None }
+    }
+
+    pub fn shared_with(self, org_id: &str) -> Self {
+        Self { org: Some(org_id.to_owned()), ..self }
     }
 
     async fn ask(&self, method: Method, rest: &str, body: Option<Value>) -> Result<Object, HistoryProblem> {
         self.host.ask(method, &format!("{}{rest}", self.path), body).await.map_err(refused)
+    }
+}
+
+/// Why nobody could say which text stands. What its organization could not be
+/// asked the computer says with a code. Without one it did not answer itself.
+fn undecided(failure: OrgFailure) -> HistoryProblem {
+    match &failure {
+        OrgFailure::Unreachable | OrgFailure::SignedOut => HistoryProblem::Unreachable,
+        OrgFailure::Refused { code, .. } if code.is_empty() => HistoryProblem::Unreachable,
+        failure if failure.closes_artifact() => HistoryProblem::Closed,
+        failure if failure.passes() => HistoryProblem::Said(OrgFailure::Unreachable.sentence()),
+        failure => HistoryProblem::Said(failure.sentence()),
     }
 }
 
@@ -162,6 +195,10 @@ fn refused(refusal: HostRefusal) -> HistoryProblem {
     match (status, answer.get("code").and_then(Value::as_str).unwrap_or_default()) {
         (_, "revision_conflict") => HistoryProblem::Outrun { current: number(&answer, "current_revision"), places: Vec::new() },
         (_, "revision_not_found" | "revision_not_kept") => HistoryProblem::Lost,
+        // The words of an organization, for a code of its own.
+        (_, code @ "revision_local_only") => {
+            HistoryProblem::Said(OrgFailure::Refused { status, code: code.to_owned(), body: String::new() }.sentence())
+        }
         (404, _) => HistoryProblem::Closed,
         _ => HistoryProblem::Said(why),
     }
@@ -204,6 +241,26 @@ impl HistorySource for OwnHistory {
             }
             let answer = self.ask(Method::PATCH, "", Some(change)).await?;
             Ok(Saved { current: number(&answer, "current_revision"), merged_from: Vec::new() })
+        })
+    }
+
+    fn decide(&self, mine: bool) -> Soon<'_, Decided> {
+        Box::pin(async move {
+            let org = self.org.as_deref().ok_or(HistoryProblem::Lost)?;
+            let asked = ShareRequest::decide(&self.id, org, mine);
+            let answer = self.host.ask(Method::POST, asked.path(), asked.body()).await.map_err(sharing::refused);
+            let state = match answer {
+                Ok(answer) => OwnShare::of(&Value::Object(answer)).map(|share| share.state),
+                // Nobody else reads it any more, so there is only one text.
+                Err(failure) if failure.is("not_shared") => None,
+                Err(failure) => return Err(undecided(failure)),
+            };
+            match state {
+                // It is not refused while its organization is away, and nobody
+                // remembers it.
+                Some(ShareState::Conflict { .. }) => Err(HistoryProblem::Said(OrgFailure::Unreachable.sentence())),
+                state => Ok(Decided { waits: matches!(state, Some(ShareState::Sending { .. })) }),
+            }
         })
     }
 }

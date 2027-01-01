@@ -124,6 +124,8 @@ fn said(code: &str) -> Option<String> {
         "stale_revision" | "revision_conflict" => changed_elsewhere(),
         // i18n: a shared artifact's versions, the one that was to be brought back is not kept
         "revision_not_found" | "revision_not_kept" => tr!("This version isn’t kept any more."),
+        // i18n: a version of one's own artifact was to be brought back, which those who read the artifact never had
+        "revision_local_only" => tr!("Only you can see this version. Stop sharing before you restore it."),
         // i18n: a shared artifact, access to it ended or it was deleted
         "artifact_not_found" => tr!("This isn’t shared with you any more."),
         // i18n: sharing an artifact, somebody else changed who can read it at the same time

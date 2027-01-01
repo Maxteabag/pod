@@ -42,7 +42,7 @@ struct Held {
     what: Compared,
     before: SharedString,
     after: SharedString,
-    clash: bool,
+    asks: bool,
 }
 
 thread_local! {
@@ -72,14 +72,13 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     if !bridge.get_open() || !bridge.get_showing_diff() {
         return clear(&bridge);
     }
-    let after = if bridge.get_dirty() { bridge.get_edit_text() } else { bridge.get_source_text() };
     match history::against(app, window) {
         Against::Says(text) => {
             clear(&bridge);
             say(&bridge, &text, "");
         }
-        Against::Text(what, before) => {
-            let held = Held { what, before, after, clash: history::is_clash() };
+        Against::Texts { what, before, after, asks } => {
+            let held = Held { what, before, after, asks };
             if HELD.with_borrow(|last| last.as_ref() == Some(&held)) {
                 return;
             }
@@ -87,7 +86,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
             let (about, stats) = compared(what, added, removed);
             bridge.set_version_diff_lines(if lines.is_empty() { ModelRc::default() } else { ModelRc::new(DiffRows(Arc::new(lines))) });
             // Both stand beside each other while the person has to choose.
-            let sides = if held.clash { sides(&held.after, &held.before) } else { Vec::new() };
+            let sides = if held.asks { sides(&held.after, &held.before) } else { Vec::new() };
             bridge.set_version_sides(if sides.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(sides)) });
             say(&bridge, &about, &stats);
             HELD.set(Some(held));

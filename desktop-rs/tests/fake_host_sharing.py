@@ -113,11 +113,12 @@ class Shares:
     def settled(self, artifact, link):
         artifact_id, org_id = artifact["artifact_id"], link["org_id"]
         there = f"/v1/artifacts/{link['org_artifact_id']}"
+        now = self.histories.of(artifact)[-1]
         if link["state"] == "stopping":
             if link["org_artifact_id"]:
-                now = self.ask(org_id, "GET", there + "/sharing")
+                readers = self.ask(org_id, "GET", there + "/sharing")
                 self.ask(org_id, "PUT", there + "/sharing", {"scope": "private", "scope_role": "view", "members": [],
-                                                             "expected_sharing_revision": now["sharing_revision"]})
+                                                             "expected_sharing_revision": readers["sharing_revision"]})
                 self.ask(org_id, "DELETE", there)
             else:
                 # It could have got there without an answer, so that is asked first.
@@ -126,7 +127,6 @@ class Shares:
             return False
         if link["state"] != "sending":
             return False
-        now = self.histories.of(artifact)[-1]
         by = now["author"].partition(":")[2] or None
         if link["org_artifact_id"]:
             sent = {**self.outgoing(org_id, artifact), "updated_by_agent": by, "expected_revision": link["revision"], "on_conflict": "merge"}
@@ -136,7 +136,7 @@ class Shares:
                 if why.body["error"] != "revision_conflict":
                     raise
                 link.update(state="conflict", conflict={"org_revision": why.body["current_revision"], "places": why.body.get("conflicts", ["content"])})
-                link.pop("pending", None)
+                link.pop("failed", None)
                 return False
         else:
             # Nobody is named: it is for everybody there.
@@ -144,6 +144,12 @@ class Shares:
             made = self.ask(org_id, "POST", "/v1/artifacts", {**self.outgoing(org_id, artifact), **wish, "updated_by_agent": by, "source_agent": by})
             self.wishes.pop(artifact_id, None)
             link.update(org_artifact_id=made["artifact_id"], sharing_revision=made["sharing"]["sharing_revision"])
+        if made.get("merged_from") or made.get("replaced_revision"):
+            # Somebody was faster, and what the two came to is a version of its own here.
+            self.take(artifact, link, made)
+        else:
+            # What others never had of it says so; see `listed`.
+            now.update(org_revision=made["revision"], there=link["org_artifact_id"])
         link.update(state="live", revision=made["revision"], last_pushed_revision=made["revision"], taken_out=self.taken_out)
         for name in ("pending", "failed"):
             link.pop(name, None)
@@ -244,8 +250,14 @@ class Shares:
             link.pop("failed", None)
             return self.tried(artifact, "Still shared. Will stop once the organization's server answers.")
         if body.get("over") or body.get("theirs"):
-            there = f"/v1/artifacts/{link['org_artifact_id']}"
-            theirs = self.ask(link["org_id"], "GET", there)
+            try:
+                theirs = self.ask(link["org_id"], "GET", f"/v1/artifacts/{link['org_artifact_id']}")
+            except Said as why:
+                if why.status != 502:
+                    raise
+                # It is not refused, it stays as it is, and nobody remembers it.
+                link["failed"] = why.body["error"]
+                return self.told(artifact_id, False, "Not decided yet: the organization's server does not answer.")
             self.take(artifact, link, theirs, keep=bool(body.get("over")))
         link["state"] = "sending" if body.get("over") or body.get("push") or link["state"] == "sending" else "live"
         return self.tried(artifact, "Not sent yet: the organization's server does not answer.")
@@ -257,18 +269,41 @@ class Shares:
         who = {name: theirs[name] for name in ("updated_by", "updated_by_name", "updated_by_agent")}
         held = {"content": theirs["content"]} if artifact["type"] in TEXTS else {}
         change = {"title": theirs["title"], "summary": theirs["summary"], "version_label": theirs["version_label"], "payload": held}
-        self.histories.write(artifact, change, "unknown", theirs["updated_at"], more={**who, "org_revision": theirs["revision"], "others": True})
-        link.pop("conflict", None)
+        self.histories.write(artifact, change, "unknown", theirs["updated_at"],
+                             more={**who, "org_revision": theirs["revision"], "there": link["org_artifact_id"], "others": True})
+        for name in ("conflict", "pending", "failed"):
+            link.pop(name, None)
         link["revision"] = theirs["revision"]
         if keep:
             whole = {name: mine[name] for name in ("title", "summary", "version_label", "payload")}
             self.histories.write(artifact, whole, mine["author"], int(time.time() * 1000))
+            link["pending"] = {"base_revision": theirs["revision"], "author": mine["author"], "since": int(time.time() * 1000)}
+
+    def listed(self, artifact, row):
+        """A row of its history. What others never had of a shared one is only here."""
+        link = self.links.get(artifact["artifact_id"]) if self.on else None
+        said = {name: value for name, value in row.items() if name not in ("there", "org_revision")}
+        if link is None:
+            return said
+        return {**said, "org_revision": row["org_revision"]} if self.has(link, row) else {**said, "local_only": True}
+
+    def has(self, link, row):
+        return bool(link["org_artifact_id"]) and row.get("there") == link["org_artifact_id"]
+
+    def keeps_from_others(self, artifact, number):
+        """Whether revision `number` would be given to others by a way round."""
+        link = self.links.get(artifact["artifact_id"]) if self.on else None
+        if link is None or not link["org_artifact_id"] or link["state"] in ("revoked", "stopping"):
+            return False
+        return any(row["revision"] == number and not self.has(link, row) for row in self.histories.of(artifact))
 
     def changed(self, artifact):
         """It has a new version here, which goes there by itself."""
         link = self.links.get(artifact["artifact_id"])
-        if link is None or not link["auto_push"] or link["state"] not in ("live", "sending"):
+        if link is None or not link["auto_push"] or link["state"] not in ("live", "sending", "conflict"):
             return
+        # What was apart may fit together now.
+        link.pop("conflict", None)
         link.update(state="sending", pending={"base_revision": link["revision"], "author": self.histories.of(artifact)[-1]["author"],
                                               "since": int(time.time() * 1000)})
         try:

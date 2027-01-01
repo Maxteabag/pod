@@ -33,6 +33,9 @@ pub struct OwnShare {
     pub role: ArtifactRole,
     pub sharing_revision: u64,
     pub state: ShareState,
+    /// The last version there that both had: what was written here since began
+    /// with it. 0 for none.
+    pub base: u64,
     /// What its computer left out of what others read.
     pub taken_out: TakenOut,
 }
@@ -71,6 +74,7 @@ impl OwnShare {
             role: if link.contains_key("role") { ArtifactRole::read(&string(link, "role")) } else { ArtifactRole::Owner },
             sharing_revision: number(link, "sharing_revision"),
             state: state(link),
+            base: part(link, "pending").map_or_else(|| number(link, "revision"), |pending| number(pending, "base_revision")),
             taken_out: TakenOut::read(&link.get("taken_out").cloned().unwrap_or_default()),
         })
     }
@@ -157,8 +161,8 @@ impl ShareRequest {
     }
 
     /// Two people changed the same words: one's own stand, or the others'.
-    pub fn decide(id: &str, org: &OrgKey, mine: bool) -> Self {
-        Self::post(id, "org-sync", json!({"org_id": org.org_id, if mine { "over" } else { "theirs" }: true}))
+    pub fn decide(id: &str, org_id: &str, mine: bool) -> Self {
+        Self::post(id, "org-sync", json!({"org_id": org_id, if mine { "over" } else { "theirs" }: true}))
     }
 
     fn post(id: &str, what: &str, body: Value) -> Self {

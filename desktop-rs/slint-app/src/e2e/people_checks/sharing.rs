@@ -5,7 +5,7 @@
 use clarp_engine::people::Link;
 use slint::ComponentHandle;
 
-use super::history::{choose, line, lists, publish, versions};
+use super::history::{choose, line, lists, makers, publish, versions};
 use super::page::{choose_row, on_list, tab_to};
 use super::things::{card, drawn_card, file, is_open, made, reach};
 use super::versions::text;
@@ -31,8 +31,8 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(made(Side::Agent, mine));
     for part in [
-        shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), left_out(out),
-        recording(out), theirs(out), on_the_page(out), driven(),
+        shared(out), changed(), outrun(out), for_everybody(out), beside(out), taken_back(out), on_its_way(out), apart(out),
+        left_out(out), recording(out), theirs(out), on_the_page(out), driven(),
     ] {
         steps.extend(part);
     }
@@ -60,12 +60,12 @@ fn mine() -> Vec<Value> {
 fn take(label: &str, chapters: &[&str]) -> Value {
     let rows: Vec<_> = (1..).zip(chapters).map(|(number, title)| json!({
         "title": title, "start_ms": 0, "duration_ms": 1000, "mime_type": "audio/wav",
-        "url": format!("/media/{label}-{number}.wav"), "thumbnail_url": format!("/media/{label}-{number}.png"),
+        "url": format!("/media/{label}-{number}-wav"), "thumbnail_url": format!("/media/{label}-{number}-png"),
     })).collect();
     let size = std::fs::metadata(file(&format!("{label}.wav"))).map(|file| file.len()).unwrap_or_default();
     json!({
-        "type": "audio", "title": TALK, "summary": "Two voices and a boat.", "version_label": label, "url": format!("/media/{label}.wav"),
-        "thumbnail_url": format!("/media/{label}-cover.png"), "mime_type": "audio/wav", "file_name": format!("{label}.wav"),
+        "type": "audio", "title": TALK, "summary": "Two voices and a boat.", "version_label": label, "url": format!("/media/{label}-wav"),
+        "thumbnail_url": format!("/media/{label}-cover-png"), "mime_type": "audio/wav", "file_name": format!("{label}.wav"),
         "duration_ms": 1000 * chapters.len(), "size_bytes": size, "chapters": rows,
     })
 }
@@ -136,7 +136,19 @@ fn height(window: &AppWindow, title: &str) -> f32 {
     card(window, title).and_then(|card| drawn_card(&card)).map_or(0.0, |card| card.size().height)
 }
 
-fn is_as_high(window: &AppWindow, what: &str) {
+thread_local! {
+    /// How high the plan's card was with the keyboard on it, which adds its
+    /// keys, before anybody else could read it.
+    static BEFORE: Cell<f32> = const { Cell::new(0.0) };
+}
+
+fn is_as_before(window: &AppWindow, what: &str) {
+    let heights = (height(window, PLAN), BEFORE.get());
+    check(heights.0 > 0.0 && heights.0 == heights.1, &format!("{what}: {heights:?}"));
+}
+
+/// While the keyboard is on neither.
+fn are_alike(window: &AppWindow, what: &str) {
     let heights = (height(window, PLAN), height(window, TIDES));
     check(heights.0 > 0.0 && heights.0 == heights.1, &format!("{what}: {heights:?}"));
 }
@@ -192,20 +204,23 @@ fn shared(out: &str) -> Vec<Stage> {
     let (found, done) = (out.to_owned(), out.to_owned());
     vec![
         when("Ctrl+H goes to what Rachel made", |_, window| {
-            report().composer_focused && [PLAN, TIDES, TALK].iter().all(|title| card(window, title).is_some())
-        }, |_, _| ctrl("h")),
+            report().composer_focused && card(window, TALK).is_some() && [PLAN, TIDES].iter().all(|title| height(window, title) > 0.0)
+        }, |_, window| {
+            are_alike(window, "both texts have a card of the same height");
+            ctrl("h");
+        }),
         when("K reaches the plan", reach(PLAN), |_, window| {
             let card = card(window, PLAN).unwrap_or_default();
             check(sign(window, PLAN) == quiet("") && drawn("card-shared:thing-0").is_none(), "nobody else reads it, and nothing says so");
             check(card.hints.iter().any(|hint| hint.key == "Shift+S" && hint.label == "Share"), "its keys offer to share it");
-            is_as_high(window, "both texts have a card of the same height");
+            BEFORE.set(height(window, PLAN));
             shift_s();
         }),
         when("Shift+S opens the sheet", |_, window| is_up(window) && offered(window) == ["bob", "carol"], move |_, window| {
             let sheet = sheet(window);
             check(sheet.get_title() == "Share “Count plan”" && people(window) == ["You: Owner"], &format!("it is the person’s own: {:?} {:?}", sheet.get_title(), people(window)));
             check(sheet.get_done() == "Share" && !sheet.get_ready() && sheet.get_stop().is_empty(), "there is nobody to share it with yet");
-            check(sheet.get_organization().is_empty() && sheet.get_places().row_count() == 0, "its computer works for one organization");
+            check(sheet.get_organization() == "org-alpha" && sheet.get_places().row_count() == 0, "its computer works for one of the person’s organizations");
             shot(&found, "sharing-sheet");
             headless::type_text("bo");
         }),
@@ -224,8 +239,12 @@ fn shared(out: &str) -> Vec<Stage> {
             check(wanted, &format!("its computer was asked once: {asked:?}"));
             check(readers(PLAN) == ["private", "usr_bob view"], &format!("the organization has it so: {:?}", readers(PLAN)));
             check(drawn("card-shared:thing-0").is_some() && drawn("card-shared:thing-1").is_none(), "the sign stands on this card alone");
-            is_as_high(window, "and its card is as high as before");
+            is_as_before(window, "and its card is as high as before");
             check(artifacts_view::selected(app).as_deref() == Some(PLAN_ID) && report().transcript_focused, "the keyboard is on the card again");
+            press(Key::Escape);
+        }),
+        when("Escape leaves the card", |app, window| artifacts_view::selected(app).is_none() && height(window, PLAN) < BEFORE.get(), |_, window| {
+            are_alike(window, "with the sign a card is as high as without");
         }),
     ]
 }
@@ -295,7 +314,7 @@ fn for_everybody(out: &str) -> Vec<Stage> {
         }),
         when("everybody there can read it", |_, window| is_down(window) && sign(window, PLAN) == quiet("Shared with everyone in org-alpha"), |_, window| {
             check(readers(PLAN) == ["org", "usr_bob view", "usr_carol view"], &format!("the organization has it so: {:?}", readers(PLAN)));
-            is_as_high(window, "its card is as high as before");
+            is_as_before(window, "its card is as high as before");
         }),
     ]
 }
@@ -366,7 +385,8 @@ fn taken_back(out: &str) -> Vec<Stage> {
         }),
         when("its sheet says the same", |_, window| is_up(window) && note(window) == (AWAY.to_owned(), false), move |_, window| {
             let sheet = sheet(window);
-            check(sheet.get_stop().is_empty() && sheet.get_done().is_empty() && !sheet.get_can_add(), "there is nothing left to choose");
+            let open_to: Vec<_> = sheet.get_audiences().iter().map(|one| one.to_string()).collect();
+            check(sheet.get_stop().is_empty() && sheet.get_done().is_empty() && !sheet.get_can_add() && open_to == ["Everyone in org-alpha"], &format!("there is nothing left to choose: {open_to:?}"));
             check(sheet.get_people().iter().all(|person| person.choices.row_count() == 0) && people(window).len() == 3, &format!("but it says who can read it: {:?}", people(window)));
             shot(&sheet_out, "sharing-stopping-sheet");
             press(Key::Escape);
@@ -376,7 +396,7 @@ fn taken_back(out: &str) -> Vec<Stage> {
         }),
         when("org-alpha is there, and nobody else reads the plan", |app, window| is_connected(app) && sign(window, PLAN) == quiet(""), |_, window| {
             check(titled(PLAN).is_null(), "the organization does not have it any more");
-            is_as_high(window, "its card is as high as the other again");
+            is_as_before(window, "its card is as high as before");
         }),
     ]
 }
@@ -399,7 +419,7 @@ fn on_its_way(out: &str) -> Vec<Stage> {
         }),
         when("it is sent by itself", |app, window| is_connected(app) && sign(window, PLAN) == quiet("Shared with bob in org-alpha"), |_, window| {
             check(titled(PLAN)["revision"] == 2 && titled(PLAN)["content"] == words("Start at dawn."), &format!("the organization has it: {}", titled(PLAN)["content"]));
-            is_as_high(window, "and the card says nothing any more");
+            is_as_before(window, "and the card says nothing any more");
             // bob may edit it, and writes the same line as Rachel.
             org_does("alpha", "share_artifact", json!({"titled": PLAN, "scope": "private", "members": [{"user_id": "usr_bob", "role": "edit"}]}));
             org_does("alpha", "change_artifact", json!({"titled": PLAN, "by": "bob", "content": words("Start at noon.")}));
@@ -411,6 +431,89 @@ fn on_its_way(out: &str) -> Vec<Stage> {
         }),
     ]);
     steps
+}
+
+// ---- changed here and there at the same time
+
+fn panel(window: &AppWindow) -> ArtifactPanelBridge<'_> {
+    window.global::<ArtifactPanelBridge>()
+}
+
+/// What the person is asked about two texts, and what they can answer.
+fn asks() -> [String; 3] {
+    ["bob changed this too. Others read bob’s version.", "Keep mine", "Take theirs"].map(str::to_owned)
+}
+
+/// Both texts are there until the person says which one stands, and neither is
+/// lost by it.
+fn apart(out: &str) -> Vec<Stage> {
+    let (both, listed) = (out.to_owned(), out.to_owned());
+    vec![
+        when("the plan’s card says who changed it too", reach(PLAN), |_, _| check(click("card-shared-words:thing-0"), "the words take the click")),
+        when("they lead to both texts", |_, window| window.get_artifact_panel_focused() && panel(window).get_version_sides().row_count() > 0, move |_, window| {
+            let panel = panel(window);
+            let differ: Vec<_> = panel.get_version_sides().iter().filter(|line| line.apart).map(|line| [line.mine, line.theirs].map(String::from)).collect();
+            check(differ == [["Start at dusk.", "Start at noon."]], &format!("they stand beside each other: {differ:?}"));
+            check(line(window) == asks(), &format!("the person is asked: {:?}", line(window)));
+            check([panel.get_version_mine(), panel.get_version_theirs()] == ["Yours", "bob’s"], "each says whose it is");
+            check(panel.get_version_diff_about() == "Compared with what others read", &format!("and what it is: {:?}", panel.get_version_diff_about()));
+            check(panel.get_shared_words().is_empty(), "nothing is said twice");
+            check(drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some(), "both are drawn");
+            shot(&both, "sharing-apart");
+            headless::type_text("d");
+        }),
+        when("D shows what stands here", |_, window| panel(window).get_tab() == "preview", |_, window| {
+            check(text(window).starts_with("Start at dusk.") && line(window) == asks(), &format!("it is the person’s own, and they are asked: {:?}", text(window)));
+            headless::type_text("u");
+        }),
+        when("U takes what bob wrote", |_, window| line(window)[0] == "This is bob’s version now" && text(window).starts_with("Start at noon."), |_, window| {
+            check(line(window)[1] == "Undo", &format!("they can have their own back: {:?}", line(window)));
+            check(sign(window, PLAN) == quiet("Shared with bob in org-alpha"), &format!("and there is nothing left to know: {:?}", sign(window, PLAN)));
+            headless::type_text("r");
+        }),
+        when("R gives their own text back", |_, window| panel(window).get_dirty(), |_, window| {
+            check(panel(window).get_edit_text() == words("Start at dusk."), &format!("all of it: {:?}", panel(window).get_edit_text()));
+            check(titled(PLAN)["content"] == words("Start at noon."), "nobody else reads it before it is saved");
+            ctrl("s");
+        }),
+        when("Ctrl+S gives it to everybody", |_, window| line(window)[0].starts_with("Saved as version") && titled(PLAN)["content"] == words("Start at dusk."), |_, _| {
+            headless::type_text("h");
+        }),
+        when("H lists all three", |_, window| panel(window).get_history_open() && versions(window).len() > 2, move |_, window| {
+            let notes: Vec<_> = versions(window).iter().take(3).map(|row| row[3].clone()).collect();
+            check(makers(window)[..3] == ["person You", "person bob", "agent Rachel Your agent"], &format!("with who made them: {:?}", makers(window)));
+            check(notes == ["", "", "Only you can see this version"], &format!("and which one others never had: {notes:?}"));
+            shot(&listed, "sharing-only-here");
+            for key in [Key::DownArrow, Key::DownArrow, Key::Return] {
+                press(key);
+            }
+        }),
+        when("that one can be looked at", |_, window| line(window)[0].ends_with(". Only you can see this version."), |_, window| {
+            check(line(window)[1..] == ["Current version", ""], &format!("and not brought back: {:?}", line(window)));
+            headless::type_text("r");
+            press(Key::Escape);
+        }),
+        when("Escape goes back to what counts", |_, window| line(window)[0].is_empty() && panel(window).get_version_number() == 0, |_, _| {
+            check(requests("POST", "/artifacts/thing-0/restore").is_empty(), "R did nothing there");
+            // They write the same line once more, while the person reads.
+            org_does("alpha", "change_artifact", json!({"titled": PLAN, "by": "bob", "content": words("Start at night.")}));
+            publish(Side::Agent, 0, &plan("Start at four."), true);
+        }),
+        when("whoever reads is asked, and goes on reading", |_, window| line(window) == asks() && text(window).starts_with("Start at four."), |_, window| {
+            check(panel(window).get_tab() == "preview", "both texts wait until they turn to them");
+            ctrl("s");
+        }),
+        when("Ctrl+S lets their own stand", |_, window| line(window)[0] == "Others read your version now", |_, window| {
+            check(titled(PLAN)["content"] == words("Start at four."), &format!("the organization has it: {}", titled(PLAN)["content"]));
+            check(makers(window)[..2] == ["agent Rachel Your agent", "person bob"], &format!("and what bob wrote is kept here: {:?}", makers(window)));
+        }),
+        when("Escape closes the panel", |_, window| {
+            if is_open(window) {
+                press(Key::Escape);
+            }
+            !is_open(window) && report().transcript_focused
+        }, |_, _| {}),
+    ]
 }
 
 fn left_out(out: &str) -> Vec<Stage> {
@@ -487,13 +590,19 @@ fn recording(out: &str) -> Vec<Stage> {
             check(sent["artifact_id"] == *third.borrow(), "bob still hears it under the name he knows");
             check(sent["version_label"] == "v1" && chapters_of(&sent) == ["Arrivals", "Nests"] && has_its_files(&sent), &format!("with its own files: {sent}"));
             let row = app.engine.borrow().artifact_row(TALK_ID).map(|row| row.clone().into_owned()).unwrap_or_default();
-            check(row["url"] == "/media/v1.wav" && row["thumbnail_url"] == "/media/v1-cover.png" && row["chapters"].as_array().is_some_and(|all| all.len() == 2), &format!("so has the person: {} {}", row["url"], row["thumbnail_url"]));
+            check(row["url"] == "/media/v1-wav" && row["thumbnail_url"] == "/media/v1-cover-png" && row["chapters"].as_array().is_some_and(|all| all.len() == 2), &format!("so has the person: {} {}", row["url"], row["thumbnail_url"]));
             let played = commanded("audio.play_artifact", json!({"id": TALK_ID, "chapter_index": 1}));
             check(played.is_ok(), &format!("its second chapter is asked for: {played:?}"));
             let _ = window;
         }),
-        when("its second chapter plays from its own file", |_, _| playback::active() && !requests("GET", "/media/v1-2.wav").is_empty(), |_, _| press(Key::Escape)),
-        when("Escape closes the player", |_, window| !is_open(window), |app, _| {
+        when("its second chapter plays from its own file", |_, _| playback::active() && !requests("GET", "/media/v1-2-wav").is_empty(), |_, _| {}),
+        // What was said of the version goes first, then the list of them.
+        when("Escape closes the player", |_, window| {
+            if is_open(window) {
+                press(Key::Escape);
+            }
+            !is_open(window)
+        }, |app, _| {
             if playback::active() {
                 playback::close();
             }

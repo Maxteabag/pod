@@ -6,30 +6,41 @@ use clarp_presenter::history::reading::around;
 use clarp_presenter::history::{self as words, Compared};
 use slint::{ComponentHandle, SharedString};
 
-use super::{Of, ensure, viewer, with};
+use super::{Of, ensure, rival, viewer, with};
 use crate::{App, AppWindow, ArtifactPanelBridge, updates_view};
 
 /// What the text on the panel is held against.
 pub(in crate::artifact_panel) enum Against {
-    Text(Compared, SharedString),
+    /// `before` is that, and `after` what is on the panel. `asks`: the person
+    /// has to choose one of the two.
+    Texts { what: Compared, before: SharedString, after: SharedString, asks: bool },
     /// Why there is nothing to hold it against.
     Says(String),
 }
 
 pub(in crate::artifact_panel) fn against(app: &App, window: &AppWindow) -> Against {
+    if let Some(against) = rival::against(app, window) {
+        return against;
+    }
     let bridge = window.global::<ArtifactPanelBridge>();
     let (dirty, shown) = (bridge.get_dirty(), bridge.get_source_text());
-    let place = with(|place| (place.of.clone(), place.mounted, place.base));
-    let Some((of, mounted, base)) = place else { return Against::Text(Compared::Draft { from: 0 }, shown) };
+    let after = if dirty { bridge.get_edit_text() } else { shown.clone() };
+    let place = with(|place| (place.of.clone(), place.mounted, place.base, place.clash));
+    let (of, mounted, base, asks) = match place {
+        Some((of, mounted, base, clash)) => (of, mounted, base, clash),
+        None => return Against::Texts { what: Compared::Draft { from: 0 }, before: shown, after, asks: false },
+    };
     let (what, number) = match base.filter(|_| dirty) {
-        _ if dirty && base.is_none_or(|base| base == mounted) => return Against::Text(Compared::Draft { from: mounted }, shown),
+        _ if dirty && base.is_none_or(|base| base == mounted) => {
+            return Against::Texts { what: Compared::Draft { from: mounted }, before: shown, after, asks };
+        }
         Some(base) => (Compared::Draft { from: base }, base),
         None => match older_than(app, &of, mounted) {
             Ok(older) => (Compared::Versions { from: older, to: mounted }, older),
             Err(says) => return Against::Says(says),
         },
     };
-    text_of(app, &of, number).map_or_else(Against::Says, |text| Against::Text(what, text))
+    text_of(app, &of, number).map_or_else(Against::Says, |before| Against::Texts { what, before, after, asks })
 }
 
 /// The version before `number`. Err with what there is to say while it is not
@@ -97,6 +108,7 @@ fn origin(app: &App) -> String {
 /// The person turned to the differences. What could not be read for them is
 /// asked for once more.
 pub(in crate::artifact_panel) fn compared_again(app: &App) {
+    rival::again(app);
     let failed = with(|place| {
         let versions = place.history.versions()?;
         let beside = versions.beside.as_ref().filter(|beside| beside.problem.is_some()).map(|beside| beside.number);

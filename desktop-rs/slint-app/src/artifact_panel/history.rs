@@ -25,12 +25,14 @@ use crate::{App, AppWindow, ArtifactPanelBridge, control};
 mod compare;
 mod drawn;
 mod of;
+mod rival;
 mod unsaved;
 
 pub(super) use compare::{Against, against, compared_again};
 pub(super) use unsaved::{reverted, save, written};
 use drawn::show;
 use of::Of;
+use rival::Rival;
 
 /// Before this nobody is told that they wait.
 const SLOW: Duration = Duration::from_millis(400);
@@ -64,6 +66,12 @@ struct Place {
     dropped: Option<Unsaved>,
     /// The text of a version, for the differences.
     beside: Option<(u64, SharedString)>,
+    /// What others read, who changed it at the same time as it was changed
+    /// here.
+    rival: Option<Rival>,
+    /// What it is called where it is shared, and the last version that is the
+    /// same there.
+    sent: Option<(String, u64)>,
     /// Since when the person waits.
     since: Option<Instant>,
     /// Where they were when they asked for something.
@@ -108,6 +116,8 @@ impl Place {
             clash: false,
             dropped: None,
             beside: None,
+            rival: None,
+            sent: None,
             since: None,
             from: Default::default(),
         }
@@ -141,17 +151,6 @@ impl Place {
 
     fn says(&mut self, notice: Notice) {
         self.reading.notice = Some(notice);
-    }
-
-    /// The question of a clash stands until it is answered, also after the
-    /// person was away. Who saved the other text may be known only later.
-    fn asks(&mut self) {
-        let free = self.reading.notice.as_ref().is_none_or(|notice| notice.choices.contains(&Choice::Theirs));
-        if self.clash && free && !self.is_busy() {
-            let clash = Outcome::Clash { current: self.base.unwrap_or(self.mounted), places: Vec::new() };
-            let notice = words::notice(&clash, self.page().unwrap_or(&VersionPage::default()), self.of.kept());
-            self.says(notice);
-        }
     }
 
     fn failed(&mut self, why: HistoryProblem) {
@@ -220,7 +219,8 @@ fn opened_in(app: &App, window: &AppWindow, drawn: Option<u64>) {
     let Some(of) = Of::read(app, &read) else { return closed(app, window) };
     let number = names::number(&read);
     let mounted = number.or(drawn).unwrap_or_else(|| of.newest(app));
-    if with(|place| place.of == of) != Some(true) {
+    let first = with(|place| place.of == of) != Some(true);
+    if first {
         unsaved::leave_behind(PLACE.take());
         let mut place = unsaved::come_back(&of).unwrap_or_else(|| Place::new(of, runtime::handle()));
         if names::own(&read).is_some() {
@@ -237,8 +237,8 @@ fn opened_in(app: &App, window: &AppWindow, drawn: Option<u64>) {
         place.mounted = mounted;
         (place.base, place.clash) = (None, false);
         // What is read next to another version is read in the same way.
-        let first = place.page().is_some_and(|page| !page.more && around(page, mounted).0.is_none());
-        place.stood.take().map(|(tab, expanded)| (if first && tab == "diff" { "preview".into() } else { tab }, expanded))
+        let oldest = place.page().is_some_and(|page| !page.more && around(page, mounted).0.is_none());
+        place.stood.take().map(|(tab, expanded)| (if oldest && tab == "diff" { "preview".into() } else { tab }, expanded))
     });
     let bridge = window.global::<ArtifactPanelBridge>();
     if let Some((tab, expanded)) = stood.flatten() {
@@ -250,6 +250,9 @@ fn opened_in(app: &App, window: &AppWindow, drawn: Option<u64>) {
     unsaved::put_back(app, window);
     rows::drop_unused(app);
     keep_up(app);
+    if first {
+        rival::shows_both(window);
+    }
     show(app, window);
 }
 
@@ -268,6 +271,7 @@ pub(crate) fn changed() {
 
 /// Reads the list once a version is there that is not in it.
 fn keep_up(app: &App) {
+    rival::keep_up(app);
     let Some(of) = with(|place| place.of.clone()) else { return };
     let told = of.newest(app);
     let (read, wanted) = with(|place| {
@@ -299,7 +303,10 @@ fn keep_up(app: &App) {
 /// Takes in what arrived.
 fn settle(app: &App, window: &AppWindow) {
     unsaved::finish(app, window);
-    let taken = with(|place| (place.history.pump(), place.history.take_outcome()));
+    let taken = with(|place| {
+        place.rival.iter_mut().for_each(Rival::pump);
+        (place.history.pump(), place.history.take_outcome())
+    });
     let (changed, outcome) = taken.unwrap_or_default();
     if let Some(outcome) = outcome {
         became(app, window, &outcome);
@@ -380,6 +387,10 @@ fn became(app: &App, window: &AppWindow, outcome: &Outcome) {
             unsaved::remember(app, Some(bridge.get_edit_text()));
             bridge.set_editing(false);
             bridge.set_tab("diff".into());
+        }
+        Outcome::Decided { mine, .. } => {
+            rival::decided(window, *mine, current);
+            go_to(app, window, current);
         }
         Outcome::Outrun { .. } | Outcome::Failed(_) => {}
     }
@@ -637,7 +648,7 @@ fn more(app: &App, _: &AppWindow) {
 fn answer(app: &App, window: &AppWindow, index: i32) {
     let Some(of) = with(|place| place.of.clone()) else { return };
     let may_change = of.may_change(app);
-    let line = with(|place| place.reading.line(may_change, &chrono::Local::now())).flatten();
+    let line = with(|place| place.reading.line(place.page().unwrap_or(&VersionPage::default()), may_change, &chrono::Local::now())).flatten();
     if index == 2 {
         with(|place| place.reading.notice.take_if(|notice| !notice.stays));
         return;
@@ -659,9 +670,13 @@ fn answer(app: &App, window: &AppWindow, index: i32) {
     }
 }
 
-/// Where the line over the artifact offers one of these answers.
-fn offered(wanted: fn(&Choice) -> bool) -> Option<i32> {
-    with(|place| place.reading.notice.as_ref()?.choices.iter().position(wanted)).flatten().map(|at| at as i32)
+/// Gives one of these answers, if the line over the artifact offers it.
+fn answered(app: &App, window: &AppWindow, wanted: fn(&Choice) -> bool) -> bool {
+    let at = with(|place| place.reading.notice.as_ref()?.choices.iter().position(wanted)).flatten();
+    if let Some(at) = at {
+        act(app, window, |app, window| answer(app, window, at as i32));
+    }
+    at.is_some()
 }
 
 /// Makes version `number` the one that counts. Nothing is lost, so nobody is
@@ -702,23 +717,18 @@ pub(super) fn key(app: &App, window: &AppWindow, action: Option<&str>, chord: &s
             return true;
         }
         Some("viewer-restore") => {
-            if let Some(at) = offered(|choice| matches!(choice, Choice::Draft)) {
-                act(app, window, |app, window| answer(app, window, at));
+            if answered(app, window, |choice| matches!(choice, Choice::Draft)) {
                 return true;
             }
             let (may_change, current) = (of.may_change(app), newest(app, &of));
-            let number = with(|place| place.reading.brings_back(may_change, current)).flatten();
+            let number = with(|place| place.reading.brings_back(place.page().unwrap_or(&VersionPage::default()), may_change, current)).flatten();
             if let Some(number) = number {
                 act(app, window, |app, window| restore(app, window, number));
             }
             return number.is_some();
         }
-        Some("newer-version") => {
-            if let Some(at) = offered(|choice| matches!(choice, Choice::Look | Choice::Theirs)) {
-                act(app, window, |app, window| answer(app, window, at));
-                return true;
-            }
-        }
+        Some("newer-version") if answered(app, window, |choice| matches!(choice, Choice::Look | Choice::Theirs)) => return true,
+        Some("viewer-save") => return answered(app, window, |choice| matches!(choice, Choice::Mine)),
         _ => {}
     }
     if !bridge.get_history_open() {
@@ -769,9 +779,14 @@ pub(super) fn begins_to_write(app: &App, window: &AppWindow) {
     show(app, window);
 }
 
-/// Two texts are there, and the person has to choose.
-pub(super) fn is_clash() -> bool {
-    with(|place| place.clash) == Some(true)
+/// They stopped, and can be asked again.
+pub(super) fn stops_writing(app: &App, window: &AppWindow) {
+    show(app, window);
+}
+
+/// The line over the artifact asks about what others read.
+pub(crate) fn asks_about_others(window: &AppWindow) -> bool {
+    with(|place| place.apart(rival::writes(window)).is_some()) == Some(true)
 }
 
 /// The person looks at what was before, or is on their way from it.

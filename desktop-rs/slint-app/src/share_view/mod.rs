@@ -21,7 +21,7 @@ pub(crate) use marks::{Signs, footprint, on_panel};
 use sheet::{Open, Stands, What};
 
 use crate::artifact_panel::{self, show_save_toast};
-use crate::people_view::{self, person};
+use crate::people_view::{self, names, person};
 use crate::{App, AppWindow, ShareBridge, artifacts_view, commands, control, publications_view};
 
 pub(crate) const OVERLAY: &str = "share";
@@ -114,6 +114,20 @@ pub(crate) fn open(app: &Rc<App>, window: &AppWindow, name: &str) {
     fill(app, window);
     commands::open_overlay(app, window, OVERLAY);
     people_view::settle(app, window);
+}
+
+/// The words beside the sign of `name`, or without a name of what is on the
+/// side panel: that others changed it too is decided where both texts are, and
+/// everything else in the sheet.
+fn follow(app: &Rc<App>, window: &AppWindow, name: &str) {
+    let here = if name.is_empty() { marks::on_the_panel(window) } else { Some(name.to_owned()) };
+    let itself = here.map(|here| names::own(&here).unwrap_or(here)).unwrap_or_default();
+    match marks::changed_apart(app, &itself) {
+        // It asks there, unless an earlier version or a draft is in the way.
+        Some(_) if name.is_empty() => artifact_panel::show_newer(app, window),
+        Some(session) => artifact_panel::open_item(app, window, &itself, &session, None),
+        None => open(app, window, name),
+    }
 }
 
 pub(crate) fn close(app: &App, window: &AppWindow) {
@@ -326,6 +340,7 @@ pub(crate) fn wire(window: &AppWindow) {
     }
     let bridge = window.global::<ShareBridge>();
     bridge.bind_open(|name| crate::with_window(|app, window| open(app, window, &name)));
+    bridge.bind_follow(|name| crate::with_window(|app, window| follow(app, window, &name)));
     bridge.bind_close(|| crate::with_window(|app, window| close(app, window)));
     bridge.bind_choose_place(|index| act(|_, open| open.goes_to(at(index))));
     bridge.bind_look_for(|text| {

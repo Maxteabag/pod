@@ -1089,10 +1089,21 @@ def own_file(path):
 # What is shared with an organization (feature org_artifact_refs); see that file.
 shares = Shares(histories, own_file, state_lock, lambda ids: announce(ids))
 shares.named = artifact_named
-# The recordings and pictures in the folder of /__control/files are served as
-# /media/<name>, also in parts.
+histories.shares = shares
+# The recordings and pictures in the folder of /__control/files are served,
+# also in parts: take-1.wav as /media/take-1-wav.
 given_folder = None
-GIVEN_KINDS = {".wav": "audio/wav", ".png": "image/png"}
+GIVEN_KINDS = {"wav": "audio/wav", "png": "image/png"}
+
+
+def given_file(path):
+    name, _, kind = path.removeprefix("/media/").rpartition("-")
+    if not given_folder or not path.startswith("/media/") or "/" in name or kind not in GIVEN_KINDS:
+        return None
+    file = given_folder / f"{name}.{kind}"
+    return (file.read_bytes(), GIVEN_KINDS[kind]) if file.is_file() else None
+
+
 # The Host's v2 example (tests/fixtures/render_spec/deploy-v2.json) with a
 # bar chart in decimals, a pie, numbers in the table and a required note.
 RENDER_SPEC_V2_PAYLOAD = {
@@ -2578,10 +2589,9 @@ class Handler(BaseHTTPRequestHandler):
             events = [{"type": "audio", "clip_id": 50, "session": query.get("session"), "url": "/clips/50/complete.mp3",
                        "complete_url": "/clips/50/complete.mp3", "trace_id": "recovered"}] if query.get("session") == "mike" else []
             return self.reply(200, {"events": events})
-        if url.path.startswith("/media/") and given_folder:
-            given = given_folder / pathlib.PurePath(url.path).name
-            if given.suffix in GIVEN_KINDS and given.is_file():
-                return self.reply_range(given.read_bytes(), GIVEN_KINDS[given.suffix])
+        given = given_file(url.path)
+        if given:
+            return self.reply_range(*given)
         if url.path == "/media/pdf1":
             return self.reply_bytes(200, b"%PDF-1.4 fixture contract", "application/pdf")
         if url.path == "/media/reader.pdf":

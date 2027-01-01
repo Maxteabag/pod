@@ -214,8 +214,18 @@ pub(crate) fn on_panel(app: &App, window: &AppWindow) {
     let mark = app.engine.borrow().artifact_row(now.as_deref().unwrap_or(&name)).and_then(|row| signs.of(&row)).unwrap_or_default();
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_shared(mark.label.into());
-    bridge.set_shared_words(mark.words.into());
+    // The line over the artifact says it while it asks about it.
+    bridge.set_shared_words(if artifact_panel::asks_about_others(window) { String::new() } else { mark.words }.into());
     bridge.set_share_label(signs.say(&name).label().into());
+}
+
+/// The chat of an artifact that others changed at the same time as it was
+/// changed here.
+pub(super) fn changed_apart(app: &App, name: &str) -> Option<String> {
+    let engine = app.engine.borrow();
+    let row = engine.artifact_row(name)?;
+    let apart = matches!(OwnShare::of(&row)?.state, ShareState::Conflict { .. });
+    apart.then(|| row["session"].as_str().unwrap_or_default().to_owned())
 }
 
 /// What is read on the side panel, or what its list is at.

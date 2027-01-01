@@ -11,6 +11,7 @@ use clarp_engine::history::{HistoryProblem, Outcome};
 
 pub mod clash;
 pub mod reading;
+pub mod wording;
 
 // i18n-screen: artifact versions
 
@@ -83,6 +84,13 @@ pub struct Row {
     pub spoken: String,
 }
 
+/// Whether a version stays with the person while others read the artifact: they
+/// never had it, and to bring it back would give it to them. As long as they
+/// have none of it there is nothing to keep from them.
+fn is_private(page: &VersionPage, number: u64) -> bool {
+    page.version(number).is_some_and(|version| version.only_here) && page.versions.iter().any(|version| !version.only_here)
+}
+
 /// The versions that are known, the newest first. `shown` is the one that is
 /// looked at, and 0 for the one that counts now.
 pub fn rows<Tz: TimeZone>(page: &VersionPage, shown: u64, may_change: bool, now: &DateTime<Tz>) -> Vec<Row>
@@ -91,17 +99,22 @@ where
 {
     let current = page.current.max(page.versions.first().map_or(0, |newest| newest.number));
     let shown = if shown == 0 { current } else { shown };
-    page.versions.iter().map(|version| row(version, version.number == current, version.number == shown, may_change, now)).collect()
+    let row = |version: &Version| {
+        let current = version.number == current;
+        let private = !current && is_private(page, version.number);
+        Row { current, shown: version.number == shown, can_restore: may_change && !current && !private, ..said(version, current, private, now) }
+    };
+    page.versions.iter().map(row).collect()
 }
 
-fn row<Tz: TimeZone>(version: &Version, current: bool, shown: bool, may_change: bool, now: &DateTime<Tz>) -> Row
+fn said<Tz: TimeZone>(version: &Version, current: bool, private: bool, now: &DateTime<Tz>) -> Row
 where
     Tz::Offset: std::fmt::Display,
 {
     // i18n: list of an artifact's versions: where one came from; {} is a version's number
     let restored = version.restored_from.map(|number| tr!("Restored from version {}", number));
     // i18n: list of a shared artifact's versions: one that the others were never given
-    let private = version.only_here.then(|| tr!("Only you can see this version"));
+    let private = private.then(|| tr!("Only you can see this version"));
     let note = restored.into_iter().chain(private).collect::<Vec<_>>().join("\n");
     let (name, maker, when) = (name(&version.label, version.number), maker(&version.author), when(version.at_ms, now));
     // i18n: list of an artifact's versions, on the one that counts now (adjective)
@@ -109,7 +122,7 @@ where
     let said = [&name, &maker.name, &maker.whose, &when, &mark, &version.summary].into_iter().map(String::as_str).chain(note.lines());
     let spoken = said.filter(|said| !said.is_empty()).collect::<Vec<_>>().join(", ");
     let summary = version.summary.clone();
-    Row { number: version.number, name, maker, summary, note, when, current, shown, can_restore: may_change && !current, spoken }
+    Row { number: version.number, name, maker, summary, note, when, spoken, ..Row::default() }
 }
 
 /// The clock today, else with its day: one day has many versions.
@@ -229,17 +242,25 @@ pub struct Notice {
 
 /// The line over an earlier version. Whoever may not change the artifact is
 /// offered no way to bring it back.
-pub fn looked<Tz: TimeZone>(version: &Version, may_change: bool, now: &DateTime<Tz>) -> Notice {
-    let restore = may_change.then_some(Choice::Restore(version.number));
-    Notice { text: bar(version, now), trouble: false, choices: restore.into_iter().chain([Choice::Current]).collect(), stays: true }
+pub fn looked<Tz: TimeZone>(page: &VersionPage, version: &Version, may_change: bool, now: &DateTime<Tz>) -> Notice {
+    let (private, mut text) = (is_private(page, version.number), bar(version, now));
+    if private {
+        // i18n: over an earlier version of a shared artifact that the others were never given; {} names the version, as “Version 2, You, May 14”
+        text = tr!("{}. Only you can see this version.", text);
+    }
+    let restore = (may_change && !private).then_some(Choice::Restore(version.number));
+    Notice { text, trouble: false, choices: restore.into_iter().chain([Choice::Current]).collect(), stays: true }
 }
 
 pub fn notice(outcome: &Outcome, page: &VersionPage, kept: Kept) -> Notice {
     let told = |text: String, choices: Vec<Choice>| Notice { text, choices, ..Notice::default() };
     let failed = |text: String| Notice { text, trouble: true, ..Notice::default() };
     match outcome {
-        // i18n: after an earlier version of an artifact was brought back; {} is its number
-        Outcome::Restored { number, before } => told(tr!("Version {} restored", number), if *before > 0 { vec![Choice::Undo(*before)] } else { Vec::new() }),
+        Outcome::Restored { number, before } => {
+            let back = (*before > 0 && !is_private(page, *before)).then_some(Choice::Undo(*before));
+            // i18n: after an earlier version of an artifact was brought back; {} is its number
+            told(tr!("Version {} restored", number), back.into_iter().collect())
+        }
         // i18n: a version was to be brought back that is no different from the newest one
         Outcome::Same { .. } => told(tr!("The newest version says the same already."), Vec::new()),
         Outcome::Outrun { number, current } => told(first(page, *current), vec![Choice::Look, Choice::Anyway(*number)]),
@@ -248,6 +269,11 @@ pub fn notice(outcome: &Outcome, page: &VersionPage, kept: Kept) -> Notice {
         Outcome::Saved { with: Some(with), .. } => told(merged(page, *with), Vec::new()),
         // Both texts are there until the person decides.
         Outcome::Clash { current, .. } => Notice { choices: vec![Choice::Mine, Choice::Theirs], stays: true, ..failed(meanwhile(page, *current)) },
+        // i18n: others and you changed an artifact at the same time, and you let yours stand: they read it now
+        Outcome::Decided { mine: true, waits: false, .. } => told(tr!("Others read your version now"), Vec::new()),
+        // i18n: others and you changed an artifact at the same time, and you let yours stand, which they can't read before they are reached
+        Outcome::Decided { mine: true, waits: true, .. } => told(tr!("Your version stays, but it isn’t sent yet."), Vec::new()),
+        Outcome::Decided { mine: false, .. } => told(clash::taken(page), Vec::new()),
         Outcome::Failed(problem) => failed(why(problem, kept)),
     }
 }
@@ -259,6 +285,8 @@ pub enum Compared {
     /// What the person wrote and did not save yet, and the version they
     /// began with: 0 where there are none.
     Draft { from: u64 },
+    /// What stands here, and what others read of it.
+    Others,
 }
 
 /// What was compared, and how many lines came and went. No numbers where
@@ -276,6 +304,10 @@ pub fn compared(what: Compared, added: usize, removed: usize) -> (String, String
         Compared::Draft { from: 0 } => tr!("Not saved"),
         // i18n: over the differences between a version and what the person wrote since, which is not saved yet; {} is the version's number
         Compared::Draft { from } => tr!("Not saved, compared with version {}", from),
+        // i18n: over the differences between an artifact and what the others have of it, where there are none
+        Compared::Others if same => tr!("Others read the same"),
+        // i18n: over the differences between an artifact and what the others have of it
+        Compared::Others => tr!("Compared with what others read"),
     };
     (text, if same { String::new() } else { format!("+{added} −{removed}") })
 }

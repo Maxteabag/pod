@@ -176,7 +176,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 text-size: ChromeText.note;
                 leads: ArtifactPanelBridge.shared != "";
                 family: Palette.chrome-family;
-                opened => { ShareBridge.open(""); }
+                opened => { ShareBridge.follow(""); }
             }
             if ArtifactPanelBridge.shared != "": SharedMark {
                 width: ChromeText.headline;

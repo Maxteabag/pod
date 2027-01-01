@@ -136,7 +136,8 @@ component OfferRow inherits Rectangle {
 }
 
 // Where an artifact's owner decides who can read it. The card keeps its
-// height, so the field stays where it is while somebody types.
+// height, so the field stays where it is while somebody types, and whatever
+// room is left belongs to the people.
 export component ShareSheet inherits Modal {
     card-id: "share-sheet";
     card-width: Grid.u260;
@@ -154,6 +155,7 @@ export component ShareSheet inherits Modal {
         }
         VerticalLayout {
             HorizontalLayout {
+                vertical-stretch: 0;
                 padding-top: Space.medium;
                 padding-bottom: Space.medium;
                 padding-left: Space.section;
@@ -194,6 +196,7 @@ export component ShareSheet inherits Modal {
             }
             Divider { }
             if ShareBridge.places.length > 0 || ShareBridge.can-add: VerticalLayout {
+                vertical-stretch: 0;
                 padding-top: Space.medium;
                 padding-left: Space.section;
                 padding-right: Space.section;
@@ -281,6 +284,7 @@ export component ShareSheet inherits Modal {
                 }
             }
             if ShareBridge.audiences.length > 0: VerticalLayout {
+                vertical-stretch: 0;
                 Divider { }
                 VerticalLayout {
                     padding-top: Space.medium;
@@ -339,6 +343,7 @@ export component ShareSheet inherits Modal {
                 }
             }
             if ShareBridge.question != "": VerticalLayout {
+                vertical-stretch: 0;
                 padding: Space.section;
                 padding-top: Space.medium;
                 spacing: Space.medium;
@@ -362,6 +367,7 @@ export component ShareSheet inherits Modal {
                 }
             }
             if ShareBridge.question == "": HorizontalLayout {
+                vertical-stretch: 0;
                 padding: Space.section;
                 padding-top: Space.medium;
                 spacing: Space.normal;

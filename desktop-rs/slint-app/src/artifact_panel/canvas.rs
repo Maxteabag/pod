@@ -65,9 +65,9 @@ pub(super) fn toggle_canvas_edit(app: &App, window: &AppWindow) {
     if history::is_busy() {
         return;
     }
-    history::begins_to_write(app, window);
     bridge.set_editing(true);
     bridge.set_tab("source".into());
+    history::begins_to_write(app, window);
     sync_webview(app, window);
 }
 
@@ -79,6 +79,7 @@ pub(super) fn stop_editing(app: &App, window: &AppWindow) {
     if !bridge.get_dirty() {
         crate::updates_view::refresh_mounted_report(app, window);
     }
+    history::stops_writing(app, window);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }

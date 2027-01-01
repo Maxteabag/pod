@@ -115,6 +115,10 @@ msgstr "Velg et JPEG-, PNG- eller WebP-bilde."
 msgid "Choose a picture"
 msgstr "Velg et bilde"
 
+#. over the differences between an artifact and what the others have of it
+msgid "Compared with what others read"
+msgstr "Sammenlignet med det andre leser"
+
 #. Account page, button for somebody without another device: use direct messages from now on, without the older ones (verb phrase)
 msgid "Continue without older messages"
 msgstr "Fortsett uten eldre meldinger"
@@ -222,6 +226,7 @@ msgid "Look first"
 msgstr "Se først"
 
 #. New chat dialog, while colleagues are being looked up
+#. sharing an artifact, while people to share it with are being looked up
 msgid "Looking for people…"
 msgstr "Leter etter personer…"
 
@@ -330,6 +335,7 @@ msgstr "Eldre versjon"
 msgid "On another computer"
 msgstr "På en annen datamaskin"
 
+#. who can read an artifact that belongs to somebody else
 #. sharing an artifact that belongs to somebody else
 msgid "Only its owner can change who can read this."
 msgstr "Bare eieren kan endre hvem som kan lese dette."
@@ -360,6 +366,10 @@ msgstr ""
 msgid "Only you can see this version"
 msgstr "Bare du kan se denne versjonen"
 
+#. a version of one's own artifact was to be brought back, which those who read the artifact never had
+msgid "Only you can see this version. Stop sharing before you restore it."
+msgstr "Bare du kan se denne versjonen. Slutt å dele før du gjenoppretter den."
+
 #. sharing an artifact that belongs to somebody else; {} is that person
 msgid "Only {} can change who can read this."
 msgstr "Bare {} kan endre hvem som kan lese dette."
@@ -371,6 +381,18 @@ msgstr "Åpner profilen til personen du chatter med."
 #. Account page, section title (noun): the organizations you are a member of
 msgid "Organizations"
 msgstr "Organisasjoner"
+
+#. over the differences between an artifact and what the others have of it, where there are none
+msgid "Others read the same"
+msgstr "Andre leser det samme"
+
+#. others and you changed an artifact at the same time, and you let yours stand: they read it now
+msgid "Others read your version now"
+msgstr "Andre leser versjonen din nå"
+
+#. sharing an artifact, beside somebody who could be added and who owns the organization, not the artifact; {} is the organization's name
+msgid "Owner of {}"
+msgstr "Eier av {}"
 
 #. Account page, button that uses the copied picture as your profile picture (verb)
 msgid "Paste"
@@ -441,6 +463,7 @@ msgstr "Lagrer i {}…"
 
 #. Account page, button while your name and words about yourself are being saved
 #. Account page, beside the Save button while name and bio are sent
+#. sharing an artifact that is shared already, the same button while what was chosen is sent
 msgid "Saving…"
 msgstr "Lagrer…"
 
@@ -543,11 +566,15 @@ msgstr "Logg inn i {} på nytt for å sende meldinger."
 msgid "Somebody else"
 msgstr "Noen andre"
 
+#. over an artifact of yours that somebody you share it with changed at the same time as you, and nobody knows who
+msgid "Somebody else changed this too. Others read their version."
+msgstr "Noen andre har også endret dette. Andre leser den versjonen."
+
 #. sharing an artifact, a chosen person has left the organization
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "En av dem du valgte, er ikke lenger med i organisasjonen."
 
-#. sign on an artifact that was to be shared no more while the organization could not be reached
+#. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "Fortsatt delt, stopper ved tilkobling"
 
@@ -611,6 +638,7 @@ msgid_plural "All {n} members of {} can open this and its earlier versions."
 msgstr[0] "{n} medlem av {} kan åpne dette og de tidligere versjonene."
 msgstr[1] "Alle de {n} medlemmene av {} kan åpne dette og de tidligere versjonene."
 
+#. who can read an artifact that was sent in a chat of two people
 #. sharing an artifact that was sent in a chat of two people
 msgid "This belongs to a chat. Only the people in it can read it."
 msgstr "Dette hører til en chat. Bare de som er med i den, kan lese det."
@@ -641,9 +669,17 @@ msgstr "Dette er allerede delt i en annen organisasjon. Slutt å dele det der f�
 msgid "This is still shared: it was shared again from another device just now."
 msgstr "Dette er fortsatt delt: Det ble nettopp delt på nytt fra en annen enhet."
 
+#. others and you changed an artifact at the same time, and you let theirs stand
+msgid "This is the other version now"
+msgstr "Dette er nå den andre versjonen"
+
 #. sharing an artifact that has too much in it
 msgid "This is too large for your organization."
 msgstr "Dette er for stort for organisasjonen din."
+
+#. others and you changed an artifact at the same time, and you let theirs stand; {} is the person or agent who made it
+msgid "This is {}’s version now"
+msgstr "Dette er nå versjonen til {}"
 
 #. artifact card status, after asking to open something in the browser that is no web page
 msgid "This isn’t a page."
@@ -764,6 +800,10 @@ msgstr "Venter på et ja"
 msgid "What can it read?"
 msgstr "Hva kan den lese?"
 
+#. over the text of an artifact as the others have it, beside your own
+msgid "What others read"
+msgstr "Det andre leser"
+
 #. sharing an artifact, accessibility label of the menu for what everybody that it is open to can do
 msgid "What they can do"
 msgstr "Hva de kan gjøre"
@@ -814,6 +854,10 @@ msgstr "Du kan ikke åpne denne chatten lenger."
 msgid "You can’t open this file any more."
 msgstr "Du kan ikke åpne denne filen lenger."
 
+#. over an artifact that you share, and that you changed in two places at the same time
+msgid "You changed this somewhere else too. Others read that version."
+msgstr "Du har også endret dette et annet sted. Andre leser den versjonen."
+
 #. Account and a teammate's chat, the organization has taken you out
 msgid "You don’t belong to this organization any more."
 msgstr "Du er ikke lenger med i denne organisasjonen."
@@ -861,6 +905,10 @@ msgstr "Bildet, navnet og organisasjonene dine"
 #. Account page, menu that picks which organization's copy of your profile is shown (noun phrase)
 msgid "Your profile in"
 msgstr "Profilen din i"
+
+#. others and you changed an artifact at the same time, and you let yours stand, which they can't read before they are reached
+msgid "Your version stays, but it isn’t sent yet."
+msgstr "Versjonen din blir stående, men den er ikke sendt ennå."
 
 #. sharing an artifact, beside the person it belongs to
 msgctxt "artifact"
@@ -950,6 +998,10 @@ msgstr "Du"
 msgctxt "version"
 msgid "Yours"
 msgstr "Din"
+
+#. over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
+msgid "{0} changed this too. Others read {0}’s version."
+msgstr "{0} har også endret dette. Andre leser versjonen til {0}."
 
 #. colleague's profile, after inviting an agent; {0} is the name of the computer it runs on, {1} the agent's name, {2} the computer's own explanation (a sentence)
 msgid "{0} couldn’t bring {1} into the chat: {2}"
@@ -1087,6 +1139,10 @@ msgid "{} was left out of the shared version."
 msgid_plural "{} were left out of the shared version."
 msgstr[0] "{} ble utelatt fra den delte versjonen."
 msgstr[1] "{} ble utelatt fra den delte versjonen."
+
+#. over an earlier version of a shared artifact that the others were never given; {} names the version, as “Version 2, You, May 14”
+msgid "{}. Only you can see this version."
+msgstr "{}. Bare du kan se denne versjonen."
 
 #. over the text that somebody else wrote, beside your own; {} is a person or an agent
 msgid "{}’s"

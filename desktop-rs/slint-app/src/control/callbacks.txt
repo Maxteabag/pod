@@ -586,6 +586,7 @@ AccountBridge ask_leave void string
 AccountBridge leave void string
 AccountBridge join void -
 ShareBridge open void string
+ShareBridge follow void string
 ShareBridge close void -
 ShareBridge choose_place void int
 ShareBridge look_for void string

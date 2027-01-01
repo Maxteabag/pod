@@ -58,13 +58,54 @@ fn pair(rows: &mut Vec<Beside>, mine: &mut Vec<String>, theirs: &mut Vec<String>
 /// What stands over the two texts: the person's own, and that of whoever
 /// saved version `number`.
 pub fn heads(page: &VersionPage, number: u64) -> (String, String) {
-    let theirs = match page.version(number).map(|version| &version.author) {
-        // i18n: over the text that somebody else wrote, beside your own; {} is a person or an agent
-        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{}’s", name),
-        _ => name("", number),
-    };
+    let author = page.version(number).map(|version| &version.author);
+    (yours(), somebodys(author).unwrap_or_else(|| name("", number)))
+}
+
+fn yours() -> String {
     // i18n: over the text that you wrote, beside the one that somebody else wrote at the same time
-    (tr!("version" => "Yours"), theirs)
+    tr!("version" => "Yours")
+}
+
+/// None for the person themselves, and where nobody knows who it was.
+fn somebodys(author: Option<&Author>) -> Option<String> {
+    match author {
+        // i18n: over the text that somebody else wrote, beside your own; {} is a person or an agent
+        Some(Author::Member(name) | Author::Agent { name, .. }) => Some(tr!("{}’s", name)),
+        _ => None,
+    }
+}
+
+/// The person's own artifact and what others read of it were changed at the
+/// same time. Both stay until the person decides. `theirs`: who made what
+/// others read, once that is known.
+pub fn others(theirs: Option<&Author>) -> Notice {
+    let text = match theirs {
+        // i18n: over an artifact of yours that somebody you share it with changed at the same time as you; {0} is that person or agent, twice
+        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("{0} changed this too. Others read {0}’s version.", name),
+        // i18n: over an artifact that you share, and that you changed in two places at the same time
+        Some(Author::Me) => tr!("You changed this somewhere else too. Others read that version."),
+        // i18n: over an artifact of yours that somebody you share it with changed at the same time as you, and nobody knows who
+        _ => tr!("Somebody else changed this too. Others read their version."),
+    };
+    Notice { text, trouble: true, choices: vec![Choice::Mine, Choice::Theirs], stays: true }
+}
+
+/// What stands over the two texts of that. The number that theirs has there
+/// says nothing to anybody here.
+pub fn others_heads(theirs: Option<&Author>) -> (String, String) {
+    // i18n: over the text of an artifact as the others have it, beside your own
+    (yours(), somebodys(theirs).unwrap_or_else(|| tr!("What others read")))
+}
+
+/// The others' stands now, which is the newest version.
+pub(super) fn taken(page: &VersionPage) -> String {
+    match page.versions.first().map(|newest| &newest.author) {
+        // i18n: others and you changed an artifact at the same time, and you let theirs stand; {} is the person or agent who made it
+        Some(Author::Member(name) | Author::Agent { name, .. }) => tr!("This is {}’s version now", name),
+        // i18n: others and you changed an artifact at the same time, and you let theirs stand
+        _ => tr!("This is the other version now"),
+    }
 }
 
 /// The person dropped what they wrote.

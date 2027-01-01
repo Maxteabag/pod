@@ -12,7 +12,7 @@ use clarp_presenter::history as words;
 use clarp_presenter::history::reading::Reading;
 use slint::{ComponentHandle, SharedString};
 
-use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, show, show_save_toast, viewer, with};
+use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, rival, show, show_save_toast, viewer, with};
 use crate::{App, AppWindow, ArtifactPanelBridge, control, updates_view};
 
 thread_local! {
@@ -121,6 +121,7 @@ fn drop_it(app: &App, window: &AppWindow, text: SharedString) {
 /// What the person chose where two texts clash, or after they dropped theirs.
 pub(super) fn choose(app: &App, window: &AppWindow, choice: Choice) {
     match choice {
+        Choice::Mine | Choice::Theirs if with(|place| place.clash) != Some(true) => rival::decide(app, window, choice == Choice::Mine),
         Choice::Mine => keep(app, window),
         Choice::Theirs => {
             let text = canvas::drop_draft(window);
@@ -129,6 +130,9 @@ pub(super) fn choose(app: &App, window: &AppWindow, choice: Choice) {
         Choice::Draft => {
             let Some(unsaved) = with(|place| (place.reading.notice.take(), place.dropped.take()).1).flatten() else { return };
             let text = SharedString::from(unsaved.text.as_str());
+            if text == window.global::<ArtifactPanelBridge>().get_source_text() {
+                return;
+            }
             lay(window, unsaved);
             remember(app, Some(text));
         }
@@ -166,7 +170,7 @@ pub(super) fn finish(app: &App, window: &AppWindow) {
         };
         let notice = words::notice(&outcome, place.page().unwrap_or(&VersionPage::default()), kept);
         settle_text(app, &place.of, &outcome);
-        if matches!(outcome, Outcome::Saved { .. } | Outcome::Restored { .. } | Outcome::Same { .. }) {
+        if matches!(outcome, Outcome::Saved { .. } | Outcome::Restored { .. } | Outcome::Same { .. } | Outcome::Decided { .. }) {
             show_save_toast(window, &notice.text);
         } else {
             let title = place.of.row(app, |row| row["title"].as_str().unwrap_or_default().to_owned()).filter(|title| !title.is_empty());
