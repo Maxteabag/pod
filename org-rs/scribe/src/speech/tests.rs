@@ -83,21 +83,70 @@ fn nobody_speaks_in_silence_nor_in_a_tone_nor_in_noise() {
     }
 }
 
+/// A loud and deep noise, as of wind.
+fn wind(seed: u32, ms: i64) -> Vec<i16> {
+    let mut low = 0.0;
+    let deep = Noise::new(seed, 0.2).map(|one| {
+        low = low * 0.95 + f32::from(one) * 0.15;
+        low as i16
+    });
+    deep.take(samples_in(ms)).collect()
+}
+
 #[test]
-fn a_recording_that_begins_with_noise_does_not_begin_with_a_voice() {
-    for loud in [0.001, 0.015, 0.05] {
-        let voices = (1..=100).map(|seed| cut(0, &noise(seed * 7_919, loud, 2_000)).len());
-        assert_eq!(voices.sum::<usize>(), 0, "{loud}");
+fn noise_that_begins_all_at_once_is_no_voice() {
+    let line = [line("bob-01"), vec![0; samples_in(3_000)]].concat();
+    let mut wrong = Vec::new();
+    for seed in (1..=30).map(|seed| seed * 7_919) {
+        // Where nothing arrives for a while, the library plays silence.
+        let stopped = |stops: &[(i64, i64)]| {
+            let mut heard = wind(seed, 9_000);
+            for (at_ms, ms) in stops {
+                heard[samples_in(*at_ms)..samples_in(at_ms + ms)].fill(0);
+            }
+            heard
+        };
+        let short = [(2_000, 300), (3_100, 300), (4_500, 300), (6_300, 300)];
+        let long = [(1_000, 1_000), (3_000, 1_200)];
+        for (what, heard, lines) in [
+            ("low noise", noise(seed, 0.001, 2_000), 0),
+            ("noise", noise(seed, 0.015, 2_000), 0),
+            ("loud noise", noise(seed, 0.05, 2_000), 0),
+            ("wind that stops for a moment", stopped(&short), 0),
+            ("wind that stops for longer", stopped(&long), 0),
+            (
+                "wind after a line",
+                [&line[..], &wind(seed, 5_000)].concat(),
+                1,
+            ),
+        ] {
+            if cut(0, &heard).len() != lines {
+                wrong.push((what, seed));
+            }
+        }
     }
+    assert_eq!(wrong, []);
 }
 
 #[test]
 fn one_word_is_enough_to_be_heard() {
     let word = &line("bob-01")[samples_in(1_000)..samples_in(1_500)];
-    let heard = [&noise(3, 0.003, 1_000)[..], word, &noise(4, 0.003, 1_000)].concat();
-    let clips = cut(0, &heard);
-    assert_eq!(clips.len(), 1);
-    assert!(clips[0].start_ms <= 1_000 && clips[0].end_ms() >= 1_500);
+    let yes = &line("alice-06")[..samples_in(400)];
+    let room = |seed, ms| noise(seed, 0.003, ms);
+    let silence = || vec![0; samples_in(300)];
+    for word in [word, yes] {
+        for (before, after) in [
+            (room(3, 1_000), room(4, 1_000)),
+            (room(3, 1_000), Vec::new()),
+            (Vec::new(), room(4, 3_000)),
+            ([room(3, 1_000), silence()].concat(), wind(4, 3_000)),
+        ] {
+            let clips = cut(0, &[&before[..], word, &after].concat());
+            assert_eq!(clips.len(), 1);
+            let (start_ms, end_ms) = (length_ms(&before), length_ms(&before) + length_ms(word));
+            assert!(clips[0].start_ms <= start_ms + 50 && clips[0].end_ms() >= end_ms - 50);
+        }
+    }
 }
 
 #[test]

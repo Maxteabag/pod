@@ -2,7 +2,7 @@
 //! given none.
 use crate::server::Window;
 use crate::PER_MS;
-use earshot::{segments, SegmenterOptions};
+use earshot::{segments, Segment, SegmenterOptions, FRAME_SIZE};
 use std::ops::Range;
 
 /// Whoever is silent for this long has said something, and says something else next.
@@ -12,9 +12,12 @@ const MARGIN_MS: i64 = 200;
 /// Sound of which nothing is missing in between, though the clocks were not quite even.
 const EVEN_MS: i64 = 40;
 /// How long a voice is to be there, in steps of 16 milliseconds and with what is added at its ends.
-/// At the beginning of a recording mere noise is taken for a voice for a moment. No word is as
-/// short as that.
+/// No word is shorter than that.
 const SHORTEST: u16 = 20;
+/// For how long one has to hear a room to know it.
+const ROOM_MS: i64 = 2_000;
+/// What is not louder than this is silence, where 32,767 is as loud as it can be.
+const SILENCE: i64 = 32;
 /// How much is looked at at once. Nobody speaks for so long without a pause.
 const LOOK_MS: i64 = 300_000;
 
@@ -106,18 +109,51 @@ impl Cutter {
     }
 }
 
-/// Where there are words, with those joined that no pause separates.
+/// Where there are words, with those joined that no pause separates. Where one of them is a voice
+/// for sure, the others stay with it.
 fn spoken(samples: &[i16]) -> Vec<Range<usize>> {
-    let mut said: Vec<Range<usize>> = Vec::new();
     let options = SegmenterOptions::default().with_min_duration(SHORTEST);
-    for voice in segments(samples, &options) {
-        let voice = voice.as_sample_range();
-        match said.last_mut() {
-            Some(last) if voice.start < last.end + samples_in(PAUSE_MS) => last.end = voice.end,
-            _ => said.push(voice),
+    let voices: Vec<_> = segments(samples, &options).collect();
+    if voices.is_empty() {
+        return Vec::new();
+    }
+    let sure = sure(samples);
+    let is_sure = |voice: &Segment| sure[voice.as_frame_range()].contains(&true);
+    voices
+        .chunk_by(|one, next| next.start_sample() < one.end_sample() + samples_in(PAUSE_MS))
+        .filter(|words| words.iter().any(is_sure))
+        .map(|words| words[0].start_sample()..words[words.len() - 1].end_sample())
+        .collect()
+}
+
+/// Of each step, whether it is in a voice for one who knows the room and hears no silence. Noise
+/// that begins all at once is taken for a voice: at the beginning of a recording, after each moment
+/// in which nothing arrived and the library played silence, and when a microphone is turned on
+/// again. So silence is left out here, and the first sound after a pause is heard twice.
+fn sure(samples: &[i16]) -> Vec<bool> {
+    let (steps, _) = samples.as_chunks::<FRAME_SIZE>();
+    let mut sure = vec![false; steps.len()];
+    let sound: Vec<usize> = (0..steps.len())
+        .filter(|place| !is_silent(&steps[*place]))
+        .collect();
+    let mut next = &sound[..];
+    for part in sound.chunk_by(|one, next| next - one < samples_in(PAUSE_MS) / FRAME_SIZE) {
+        let room = &next[..next.len().min(samples_in(ROOM_MS) / FRAME_SIZE)];
+        next = &next[part.len()..];
+        let heard = room.iter().chain(part).flat_map(|place| steps[*place]);
+        let heard: Vec<i16> = heard.collect();
+        for voice in segments(&heard[..], &SegmenterOptions::default()) {
+            for place in voice.start_frame().max(room.len())..voice.end_frame() {
+                sure[part[place - room.len()]] = true;
+            }
         }
     }
-    said
+    sure
+}
+
+fn is_silent(step: &[i16]) -> bool {
+    let power: i64 = step.iter().map(|one| i64::from(*one).pow(2)).sum();
+    power <= SILENCE.pow(2) * step.len() as i64
 }
 
 /// The part of `samples`, which were heard from `start_ms` on, that falls into this time.
