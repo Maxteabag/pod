@@ -13,11 +13,12 @@ use clarp_org::{CaseResult, RoomShieldCases, TrustTier, check_room_shield};
 use futures_util::{StreamExt, stream};
 use serde_json::{Map, Value, json};
 
+use super::audit::{self, Entry};
 use super::members::held;
+use super::rooms;
 use super::routes::{fields, org_of, text};
 use super::server::OrgRefusal;
 use super::who::{Asker, Wants};
-use super::{audit, rooms};
 use crate::edge::{ApiError, App};
 use crate::fleet::AgentRecord;
 
@@ -88,7 +89,7 @@ pub(super) fn routes() -> Router<App> {
 
 /// `GET /orgs/{org_id}/shield`: what each tier may have done, the agents in its rooms, and what
 /// was tried there. The record names who wrote, so it is for the owner and the organization's
-/// own agents. An agent is told nothing of a chat between two people that it does not sit in.
+/// own agents, each as far as [`is_told`] says.
 async fn status(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -119,16 +120,27 @@ async fn status(
     });
     if asker.may(&app, Wants::Out(&org_id)).is_ok() {
         let mut record = audit::read(&app, &org_id).await.map_err(OrgRefusal::from)?;
-        // Of a room nobody sits in any more it is not known here whether it was one of two people.
-        record.retain(|entry| {
-            let is_told = |seat: &rooms::Seat| seat.room_id == entry.room_id;
-            agent_id.is_none_or(|agent| agent == entry.agent_id)
-                || entry.room_id.is_empty()
-                || seats.iter().any(is_told)
-        });
+        record.retain(|entry| agent_id.is_none_or(|agent| is_told(agent, entry, &seats)));
+        let record: Vec<Entry> = record.into_iter().map(Entry::told).collect();
         said["record"] = json!(record);
     }
     Ok(Json(said))
+}
+
+/// Whether an agent is told of this: of what it did itself, of what was in no room, and of what was
+/// in a room whose seats it is told of. In a chat between two people that is the one it sits in, and
+/// from where on it was let in: who wrote there before, and who changed what, it is not told. Of a
+/// room nobody sits in any more it is not known here whether it was such a chat.
+fn is_told(agent_id: &str, entry: &Entry, seats: &[rooms::Seat]) -> bool {
+    if entry.agent_id == agent_id || entry.room_id.is_empty() {
+        return true;
+    }
+    let there = |seat: &&rooms::Seat| seat.room_id == entry.room_id;
+    let its_own = |seat: &&rooms::Seat| there(seat) && seat.agent_id == agent_id;
+    match seats.iter().find(its_own) {
+        Some(seat) => entry.was_at() >= seat.reads_since(),
+        None => seats.iter().any(|seat| there(&seat)),
+    }
 }
 
 /// `POST /orgs/{org_id}/shield/test` `{session, cases, try, wait}`: every attack and every piece of

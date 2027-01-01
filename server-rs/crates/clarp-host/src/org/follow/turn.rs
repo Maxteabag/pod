@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
-use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress};
+use clarp_org::{
+    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
+};
 use serde_json::{Value, json};
 
 use super::note::{self, Note, Said};
@@ -28,7 +30,7 @@ use crate::org::rooms::acts::{About, Among, Hands};
 use crate::org::rooms::approval::{self, Cause, LOOK_TWICE};
 use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
-use crate::org::rooms::{self, Seat};
+use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
@@ -121,6 +123,8 @@ struct News {
     what: String,
     /// The artifact it is, or the one that a call is kept as.
     artifact_id: String,
+    /// What the record says of where that is kept and when it was made.
+    kept: Entry,
     /// What the model is given to read.
     asked: String,
     /// Who made it last.
@@ -166,6 +170,11 @@ impl Now {
         }))
     }
 
+    async fn is_still(app: &App, id: &str) -> bool {
+        // What cannot be read just now may be as it was.
+        !matches!(Self::of(app, id).await, Ok(None))
+    }
+
     fn persona(&self) -> &str {
         &self.agent.record.persona
     }
@@ -193,13 +202,30 @@ impl Now {
         Entry::by_hand(kind, self.of.room_id(), "").agent(&self.of.agent_id)
     }
 
+    /// The same about this artifact, as its server has it. What is a room's is told to whoever is
+    /// told of that room, also where the agent follows the artifact and not the room.
+    fn entry_at(&self, kind: &str, id: &str, there: &Value) -> Entry {
+        let mut entry = self.entry(kind);
+        let scope = there["scope"].as_str().unwrap_or_default();
+        if let Some(room_id) = scope.strip_prefix("room:")
+            && entry.room_id.is_empty()
+        {
+            room_id.clone_into(&mut entry.room_id);
+        }
+        Entry {
+            artifact_id: id.to_owned(),
+            made_at_ms: there["updated_at"].as_i64(),
+            ..entry
+        }
+    }
+
     /// The same about something new.
     fn entry_of(&self, kind: &str, news: &News) -> Entry {
         Entry {
-            artifact_id: news.artifact_id.clone(),
+            kind: kind.to_owned(),
             from: news.who.clone(),
             signals: news.signals.iter().map(ToString::to_string).collect(),
-            ..self.entry(kind).tier(news.from.tier())
+            ..news.kept.clone().tier(news.from.tier())
         }
     }
 
@@ -297,8 +323,7 @@ impl Now {
             })
             .await?;
             if wakes == Wakes::HopLimit {
-                let mut entry = self.entry("hop_limit");
-                id.clone_into(&mut entry.artifact_id);
+                let entry = self.entry_at("hop_limit", id, &changed.there);
                 self.notes(app, entry).await;
             }
             return Ok(());
@@ -350,6 +375,7 @@ impl Now {
             named: self.named(json!({ "artifact_id": id, "revision": revision }), last),
             what: format!("the artifact {id}, at revision {revision}"),
             artifact_id: id.to_owned(),
+            kept: self.entry_at("", id, &there),
             asked: asked.in_words(),
             who: steps
                 .last()
@@ -422,6 +448,7 @@ impl Now {
             signals: audit_signals(&transcript),
             among: self.among(there["scope"].as_str().unwrap_or_default()),
             about: None,
+            kept: self.entry_at("", &id, &there),
             artifact_id: id.clone(),
         };
         let what = What::Call {
@@ -566,7 +593,11 @@ impl Now {
                 self.notes(app, self.entry_of("answered", news)).await;
                 Some(Said::ToTheOwner(reply.to_owned()))
             }
-            Some(seat) => Some(self.says(app, seat, news, reply, &done, hops).await?),
+            Some(seat) => match self.says(app, seat, news, reply, &done, hops).await {
+                Some(said) => Some(said),
+                // It was ended before that was there.
+                None => return Ok(()),
+            },
         };
         let note = Note {
             org_id: &self.of.org_id,
@@ -580,6 +611,8 @@ impl Now {
         Ok(())
     }
 
+    /// Says this in the room. `None`: the agent was halted there, or follows it no more, before it
+    /// was there.
     async fn says(
         &self,
         app: &App,
@@ -588,7 +621,7 @@ impl Now {
         reply: &str,
         done: &[(String, RoomAction)],
         hops: u64,
-    ) -> Result<Said, OrgRefusal> {
+    ) -> Option<Said> {
         let clean = scrub_egress(reply);
         let mut shows = vec![&news.artifact_id];
         for (id, _) in done {
@@ -603,10 +636,16 @@ impl Now {
             "hop_count": hops + 1,
             "artifacts": shows,
         });
-        let path = format!("/v1/rooms/{}/messages", seat.room_id);
-        let server = self.org.server();
+        let post = Post {
+            org: &self.org,
+            room_id: &seat.room_id,
+            message,
+        };
+        // What a turn says about one change is one message, however often it is sent.
+        let name = sha256_hex(format!("{} {}", self.of.id, news.named).as_bytes());
+        let sent = post.answers(&name, || Self::is_still(app, &self.of.id));
         let entry = |kind: &str| self.entry_of(kind, news);
-        let (entry, failed) = match beside(move || server.post(&path, &message)).await {
+        let (entry, failed) = match sent.await? {
             Ok(_) if clean.redactions_count > 0 => {
                 let taken = clean.redacted_categories.join(", ");
                 (
@@ -618,7 +657,7 @@ impl Now {
             Err(why) => (entry("failed").detail(&why.to_string()), Some(why.message)),
         };
         self.notes(app, entry).await;
-        Ok(Said::InARoom {
+        Some(Said::InARoom {
             room: seat.room_name.clone(),
             reply: clean.scrubbed,
             failed,

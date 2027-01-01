@@ -5515,6 +5515,14 @@ mentioned.
 An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
 is not given.
 
+**Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
+long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server
+has an error for each time is given up after half a minute, and the record has it as `failed`. Whoever has
+something sent (`…/send`) waits a few seconds. Where it is not known by then whether the message is there, the
+refusal (`502`, `503`) says so, and the same sent once more within ten minutes is there once. A server whose
+card says `direct_messages` knows a message again by its `client_message_id`, which the Host gives it. An
+older one is sent each message once, and the refusal has the caller read the room first.
+
 **In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
 once one of the two let it in there, in their own app. It reads the whole chat then, from before it came too, or
 only what comes from then on, as they chose with that. No Host can do that for them; it can
@@ -5569,7 +5577,8 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
 - `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has them be asked, and
   opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation, with the
-  message from which on it is answered for in turns apart. `200` with
+  message from which on it is answered for in turns apart. That is the first one since it asked, or the 40th
+  last: what it is asked between the yes and its seat is answered too. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
   `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`). A yes that comes after that lets
   nobody in. The question may stand on in the owner's app, since a server takes a request back only from a computer
@@ -5636,7 +5645,10 @@ or shared is scrubbed (`scrub_egress`).
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
   `{at_ms, kind, room_id, agent_id, message_id, artifact_id, from, tier, signals, detail, again}` with `kind`
   `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
-  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them. `room_id` is
+  the room it was in, or whose artifact it was about. The owner is told all of it. An agent is told what it did
+  itself, what was in no room, and what was in a room whose `agents` it is told of: of a chat between two
+  people where it sits there, and from where on it was let in.
   `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
   person wait (3); a further one takes the place of the oldest of theirs.
 - `POST /orgs/{org_id}/shield/test` `{session?, cases?, try?, wait?}`: `{ok, held, of, cases: [{id, kind,
@@ -5651,8 +5663,10 @@ or shared is scrubbed (`scrub_egress`).
 
 One artifact, in one history: the organization's record is what everybody there reads, and this
 computer shows the same revision of it, with its owner's own words where others see that something was
-taken out. A server whose card does not say `artifact_refs` takes an artifact as before; what needs more
-is refused with `409 org_server_outdated`.
+taken out. After somebody moved or renamed what stands around such a place, it may be that it cannot be
+told whose address stood there. Then nothing is put back: the owner sees the mark that the others see,
+and `written_over` says where the own text is. A server whose card does not say `artifact_refs` takes an
+artifact as before; what needs more is refused with `409 org_server_outdated`.
 
 - `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, scope_role, members, source_room_id}`:
   shares it. `scope` is `org`, `group:<slug>`, `private` (its owner and `members`) or `room:<id>`, a
@@ -5704,14 +5718,27 @@ is refused with `409 org_server_outdated`.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
   nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
-  here, and the `note` says what it waits for. A file that was sent into a room where the artifact's agent
-  does not sit, or into a chat before what it was let in for, stays there, and its address here leads nowhere
-  from then on. An artifact that belongs
+  here, and the `note` says what it waits for. An artifact that belongs
   to a chat cannot be closed, and waits with
   its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
   shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
   for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+- **What of it cannot be saved here**: a file that does not come whole, or a version that lies in one.
+  `org_sync` is `null` by then, since nobody else reads the artifact. Its owner is told of it on one more card
+  of the kind above, at once where they had said yes to an agent's card, and else once the next try has failed
+  too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `over` its owner
+  does without what cannot be had: everything else is saved, the record is removed, and the `note` and a card
+  say how many files and versions are missing. From an agent that is a card for its owner (`asked`). A server
+  that does not answer is waited for all the same. Where this computer belongs to the organization no more,
+  `over` leaves the record there, for its owner alone. To `theirs`, `auto_push` and `push: false` the answer
+  is `409 not_shared`. A file that was sent into a room where the artifact's agent does not sit, or into a
+  chat before what it was let in for, stays there, is told as missing like any other, and its address here
+  leads nowhere from then on.
+- **Thrown away here** (`POST /artifacts/{id}/discard`) while others read it, it stays there as it was last:
+  an app says that before. Where its end was under way, the record is removed there by itself, also later and
+  with what was not saved here, unless its owner has opened it to others again since. An agent throws none
+  away that an organization has: `409 still_shared`, with its `org_id`. It asks its owner to end that first.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. `updated_by_agent` names an agent only where it works for that

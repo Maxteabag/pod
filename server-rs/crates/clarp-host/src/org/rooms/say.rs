@@ -5,7 +5,7 @@ use std::sync::Arc;
 use clarp_org::scrub_egress;
 use serde_json::{Map, Value, json};
 
-use super::{history, turn, two};
+use super::{Post, history, turn, two};
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::org::artifacts;
@@ -109,9 +109,12 @@ impl Saying {
         if !self.answers.is_empty() {
             message["reply_to"] = json!(self.answers);
         }
-        let (server, path) = (org.server(), format!("/v1/rooms/{room_id}/messages"));
-        let sent = beside(move || server.post(&path, &message)).await;
-        let sent = sent.map_err(|why| match &brought {
+        let post = Post {
+            org,
+            room_id,
+            message,
+        };
+        let sent = post.is_said(app).await.map_err(|why| match &brought {
             Some(id) => without_its_message(why, id),
             None => why,
         })?;

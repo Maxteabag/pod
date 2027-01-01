@@ -61,9 +61,12 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
             format!("change who can read the artifact {artifact_id} of {org_id}"),
             artifacts::shares(app, org_id, artifact_id, sharing).await,
         ),
-        Change::Unshare { artifact_id } => (
+        Change::Unshare {
+            artifact_id,
+            without,
+        } => (
             format!("end the sharing of the artifact {artifact_id}"),
-            artifacts::ended(app, artifact_id).await,
+            artifacts::ended(app, artifact_id, *without).await,
         ),
         Change::Profile {
             org_id,

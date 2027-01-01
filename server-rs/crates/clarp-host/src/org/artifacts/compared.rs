@@ -174,11 +174,14 @@ impl Work {
     }
 
     /// Whether this is the revision the link names, as far as this computer knows what it said.
-    /// After a server was set back, somebody else may have made one with that number.
+    /// After a server was set back, somebody else may have made one with that number: where
+    /// nothing here says what it said, it is known by who made it.
     fn may_be_the_last(&self, now: &Now, there: &There, sent: &Revision) -> bool {
         let known = now.row_of(now.link.revision);
-        let known = known.and_then(|row| self.earlier(now, row.number));
-        known.is_none_or(|(_, was)| self.as_there(now, there, &was, &sent.said).is_some())
+        match known.and_then(|row| self.earlier(now, row.number)) {
+            Some((_, was)) => self.as_there(now, there, &was, &sent.said).is_some(),
+            None => there.is_me(&sent.by.user_id),
+        }
     }
 
     /// What is shown here was made from this revision there, and `same`, if it is there, is what

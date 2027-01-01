@@ -53,8 +53,13 @@ pub enum Change {
         artifact_id: String,
         sharing: Value,
     },
-    /// Have an artifact of this computer be shared no more.
-    Unshare { artifact_id: String },
+    /// Have an artifact of this computer be shared no more. `without`: nobody else can read it any
+    /// more, and its owner does without what others made of it that cannot be had.
+    Unshare {
+        artifact_id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without: bool,
+    },
     /// Have the owner be called this in an organization, say this of themselves and be seen with
     /// this picture there. What is not named stays. `revision` is their profile as the card
     /// showed it.

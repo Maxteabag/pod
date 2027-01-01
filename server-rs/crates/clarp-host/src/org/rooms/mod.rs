@@ -15,6 +15,7 @@ mod files;
 mod history;
 pub(super) mod mind;
 mod places;
+mod post;
 pub(crate) mod rehearsal;
 mod routes;
 mod say;
@@ -31,6 +32,7 @@ use clarp_org::{DEFAULT_MAX_HOPS, RoomMemory, Wake};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub(super) use post::Post;
 pub(crate) use routes::{routes, seated};
 pub(super) use sit::Wish;
 pub(crate) use sit::may_sit;
@@ -263,8 +265,10 @@ async fn keep(app: &App, seat: &Seat) -> Result<(), Unavailable> {
 /// Who is let into this chat between two people is another than before, or, where none is named, of
 /// any: that is looked at anew. Who asked to come in and was let in sits down there.
 pub(super) fn agents_changed(app: &App, org: &Arc<Membership>, room_id: Option<&str>) {
-    if let Some(room_id) = room_id {
-        stream::look_again(app, &org.org_id(), room_id);
+    match room_id {
+        Some(room_id) => stream::look_again(app, &org.org_id(), room_id),
+        // The one a Host was started for may have become known to it since its start.
+        None => follow_rooms(app, Some(org.org_id())),
     }
     sit::let_in_meanwhile(app, org, room_id.map(str::to_owned));
 }
@@ -387,12 +391,21 @@ pub(super) async fn told_to(
 
 /// Follows every room an agent of this computer sits in.
 pub fn start(app: &App) {
+    follow_rooms(app, None);
+}
+
+/// Follows the rooms that an agent of this computer sits in and that nobody hears yet: those of
+/// this organization, or of any.
+fn follow_rooms(app: &App, org_id: Option<String>) {
     let app = app.clone();
     tokio::spawn(async move {
         match seats(&app).await {
-            Ok(seats) => {
+            Ok(mut seats) => {
+                seats.retain(|seat| org_id.as_ref().is_none_or(|of| *of == seat.org_id));
                 for seat in seats {
-                    stream::follow(&app, &seat.org_id, &seat.room_id);
+                    if !stream::is_followed(&app, &seat.org_id, &seat.room_id) {
+                        stream::follow(&app, &seat.org_id, &seat.room_id);
+                    }
                 }
             }
             Err(why) => app.fleet.unread(SEATS, &why.0),
@@ -407,6 +420,7 @@ pub fn start(app: &App) {
 pub(crate) struct Bridge {
     followed: Mutex<HashMap<(String, String), stream::Follower>>,
     turns: Turns,
+    unsure: post::Unsure,
     /// One change of a seat at a time.
     changing: tokio::sync::Mutex<()>,
     /// One change of the shield's record at a time.

@@ -471,9 +471,18 @@ pub(in crate::library) async fn changed_as(
             missing()
         });
     };
-    let done = change_form(app, member, &artifact_id, want)
-        .await?
-        .map_err(conflict)?;
+    // An artifact that an organization has too is not only here.
+    let left_there = match &want {
+        Want::Discard { .. } => {
+            crate::org::artifacts::throws_away(app, writer.side(), &artifact_id).await?
+        }
+        _ => None,
+    };
+    let done = change_form(app, member, &artifact_id, want).await;
+    if let Some(left) = left_there {
+        left.goes_on(app);
+    }
+    let done = done?.map_err(conflict)?;
     if action == "discard" && done.changed {
         // The pictures that were kept for its sake.
         crate::media_manage::let_go_unshown(app).await;

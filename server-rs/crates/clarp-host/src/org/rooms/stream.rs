@@ -28,7 +28,7 @@ pub(in crate::org) const AGAIN_LATEST: Duration = Duration::from_secs(30);
 /// taken to be gone.
 pub(in crate::org) const SILENT_MOST: Duration = Duration::from_secs(90);
 /// How many of the room's last messages an agent is shown with the one it answers.
-const SHOWN: usize = 40;
+pub(super) const SHOWN: usize = 40;
 /// So many messages that are none of a room's are known again.
 const REFUSED_MOST: usize = 1000;
 
@@ -36,6 +36,12 @@ const REFUSED_MOST: usize = 1000;
 pub(super) struct Follower {
     /// Has it looked at anew at once, whether its stream is open or waits to be opened again.
     anew: Arc<Notify>,
+}
+
+/// Whether a room is followed already.
+pub(super) fn is_followed(app: &App, org_id: &str, room_id: &str) -> bool {
+    let at = (org_id.to_string(), room_id.to_string());
+    held(&app.org.rooms().followed).contains_key(&at)
 }
 
 /// Who sits in this room may have changed at its server: it is looked at anew, where it is
@@ -440,6 +446,7 @@ impl Hearing {
                 // Without the message's own name: however many there are, they are one entry.
                 let mut entry = Entry::by_hand("too_many", &seat.room_id, left_out);
                 entry.from = clarp_org::who(message);
+                entry.made_at_ms = Some(message.ts_ms);
                 audit::note(app, &seat.org_id, entry.agent(&seat.agent_id)).await;
                 return true;
             }

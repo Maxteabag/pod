@@ -131,7 +131,8 @@ it, never the user's.
   that lets nobody in.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
-  from your conversation with the user.
+  from your conversation with the user. Where it ends with "not known whether the message is there", do
+  what it says: mostly that is to send the same again, word for word, and then it is there once.
 - `--file` takes a text that goes with the message and belongs to the chat. For a recording, a film or
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
@@ -261,6 +262,12 @@ the same, and the `note` says what is left to do. `stopping` means that it is **
 again meanwhile from another device and stays shared. Tell the user that, and not that it is done.
 What somebody has read or saved before cannot be taken back.
 
+Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
+reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
+`sync --over` has it removed there without that, for good: from you that is a card for the user.
+`still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
+user does that. `unshare` it first.
+
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
 user keeps them in what they share in person. `taken_out` says how many of which kinds (`by_kind`), and
@@ -289,7 +296,8 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 summaries and written texts: one word finds more than several. What is said in a recording or a film, or
 stands in another file, is not looked through: find those by title and summary, or `list` all.
 `list --scope room:ROOM` has what belongs to a chat. `show` names
-the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
+the files it has (`files`), and `download` saves one or all of them. Others wrote what stands in those,
+also once they lie on this computer. A file that was sent into a room
 where you do not sit, or into a chat before the messages you may read there, is `media_not_found` for
 you, whichever artifact shows it.
 

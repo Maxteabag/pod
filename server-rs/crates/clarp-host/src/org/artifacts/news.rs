@@ -276,7 +276,7 @@ impl<'a> News<'a> {
 
     /// Whether the others lack something that is not taken out any more, and are to get it.
     fn lacks(&self) -> bool {
-        let goes_on = self.now.link.auto_push && self.asking != Asking::Leaving;
+        let goes_on = self.now.link.auto_push && !self.asking.ends();
         goes_on && self.at.whole.is_to_be_put_right(&self.at.shared)
     }
 
@@ -316,7 +316,7 @@ impl<'a> News<'a> {
             Asking::Mine => Ok(whole.clone()),
             Asking::Theirs => Ok(self.at.whole.clone()),
             Asking::Itself | Asking::ByHand => Said::merged(base, &whole, &self.at.whole),
-            Asking::Leaving => {
+            Asking::Leaving | Asking::Without => {
                 Ok(Said::merged(base, &whole, &self.at.whole).unwrap_or_else(|_| whole.clone()))
             }
         };

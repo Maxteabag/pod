@@ -500,6 +500,13 @@ impl Orgs {
         }
     }
 
+    /// Whether an agent bound to `of`, or to none, works for another organization than this one.
+    /// What this one is told of is not for it.
+    pub(crate) fn works_elsewhere(&self, of: Option<&str>, org_id: &str) -> bool {
+        let works_for = of.map(str::to_owned).or_else(|| self.0.host.org_id());
+        works_for.is_some_and(|other| other != org_id)
+    }
+
     /// Whether the policy of any of them is known here.
     pub(crate) fn any_verified(&self) -> bool {
         let known = |state: &OrgState| !state.still_verified(None);
