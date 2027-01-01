@@ -578,8 +578,8 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         };
         // The fleet write can survive a crash before the janitors' book commit.
         let existing = directory
-            .by_id(agent_id)
-            .filter(|_| rules::recording_contact(agent_id));
+            .janitor(agent_id)
+            .filter(|m| m.record.agent_id == agent_id && rules::recording_janitor(agent_id));
         let made = match if let Some(existing) = existing {
             Ok(Ok(existing.record.clone()))
         } else {

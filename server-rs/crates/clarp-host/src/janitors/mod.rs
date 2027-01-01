@@ -212,8 +212,7 @@ impl World for Around<'_> {
             backend: record.backend.clone(),
             model,
             effort,
-            is_janitor: record.is_janitor
-                || clarp_kernel::janitors::recording_contact(&record.agent_id),
+            is_janitor: record.is_janitor,
             archived: record.archived_at_ms.is_some(),
             busy: status.live.is_some() || !status.waiting.is_empty(),
             bound: record.kept_apart(),

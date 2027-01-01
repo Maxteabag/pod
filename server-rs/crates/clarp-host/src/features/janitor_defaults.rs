@@ -409,7 +409,7 @@ pub(crate) fn own_choice(
 pub(crate) fn own_choice_of(app: &App, role: &str) -> JanitorDefaults {
     let directory = app.fleet.directory();
     own_id(role)
-        .and_then(|id| directory.anyone(id))
+        .and_then(|id| directory.janitor(id))
         .and_then(|member| {
             own_choice(&directory, &member.record, || {
                 read_fast(&app.config.data_dir)

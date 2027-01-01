@@ -1359,7 +1359,15 @@ fn save_for_review(host: &Host, key: &str, skip: bool) -> String {
 #[test]
 fn recording_review_outage_retry_opt_out_and_deletion() {
     let place = Place::new("review-no-speech");
-    let host = place.start_with_token(OWNER);
+    let (unselected, calls) = scribe_stand_in(r#"{"text":"must not receive this"}"#);
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "local"],
+        &[
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &unselected),
+        ],
+    );
     assert_eq!(host.get("/peers"), json!([]));
     assert_eq!(host.get(SETTINGS)["enabled"], true);
     assert_eq!(host.get(SETTINGS)["handoff"], "send_clear");
@@ -1369,6 +1377,16 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
         host.get(&path)["status"] == "waiting_transcription"
     });
     let waiting = host.get(&path);
+    let janitor = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let log = format!("/log?session={janitor}&limit=100");
+    wait_for("one durable waiting notice", || {
+        host.get(&log)
+            .to_string()
+            .contains("Waiting for transcription")
+    });
     assert!(waiting["retry_at_ms"].as_i64().unwrap() > 0);
     assert_eq!(save_for_review(&host, "new", false), path);
     let skipped = save_for_review(&host, "skip", true);
@@ -1388,6 +1406,7 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
         200
     );
     assert_eq!(host.ask("GET", &path, None).0, 404);
+    assert!(calls.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -1429,7 +1448,29 @@ fn recording_review_instructions_survive_settings_changes_and_restore_independen
 fn recording_review_falls_back_and_hands_off_once_in_both_modes() {
     let place = Place::new("review-delivery");
     let (failed, first) = scribe_stand_in(r#"{"error":"outage"}"#);
-    let (heard, next) = scribe_stand_in(r#"{"text":"count boats"}"#);
+    let (heard, next) = scribe_stand_in(r#"{"text":"wrong cloud"}"#);
+    let worker = place.root.join("local.sh");
+    std::fs::write(
+        &worker,
+        WHISPER_STAND_IN.replace("Open the log of $bytes bytes.", "count boats"),
+    )
+    .unwrap();
+    // The frozen plan is private to the Host. Observe restart and receipt invariants
+    // on this disposable library independently of the text-only app response.
+    let ledger = |path: &str| -> Value {
+        let db = rusqlite::Connection::open_with_flags(
+            place.root.join("data/recordings.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let id = path.split('/').nth(2).unwrap();
+        let body: String = db
+            .query_row("SELECT body FROM recording_reviews WHERE id=?", [id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
     let model = place.root.join("codex");
     program(
         &model,
@@ -1441,7 +1482,7 @@ if "answer" in clip:
     answer={"action":"skip","agent_id":"","question":""}
 else:
     assert clip["raw"]=="count boats"
-    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","clear":True,"owner_certain":True,"external":False}
+    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","excerpt":"count boats","clear":True,"owner_certain":True,"external":False}
     answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
@@ -1450,6 +1491,10 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     let host = place.start_in(
         OWNER,
         &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
             "--transcription-engine",
             "openrouter:microsoft/mai-transcribe-2.5",
         ],
@@ -1464,16 +1509,13 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     assert_eq!(host.get("/peers"), json!([]));
     let agent = host.get(JANITOR)["janitor"].clone();
     let session = agent["session"].as_str().unwrap();
+    assert!(agent["is_janitor"] == true);
     assert!(
-        host.get("/agents/snapshot")["agents"]
+        !host.get("/agents/snapshot")["agents"]
             .as_array()
             .unwrap()
             .iter()
             .any(|a| a["session"] == session && a["is_janitor"] != true)
-    );
-    host.post(
-        "/transcription-providers",
-        json!({"agent_engines":{(session):"elevenlabs:scribe_v3"}}),
     );
     let target = host.new_agent("Harbor");
     host.send(&target, "sleep 30", "busy");
@@ -1496,30 +1538,70 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         assert_eq!(host.get(SETTINGS)["handoff"], *mode);
         let path = save_for_review(&host, mode, false);
         wait_for("plan", || {
-            host.get(&path)["requests"]
+            ledger(&path)["requests"]
                 .as_array()
                 .is_some_and(|rows| rows.len() == 3)
         });
-        let plan = host.get(&path);
+        let plan = ledger(&path);
         assert_eq!(plan["raw"], "count boats");
         assert_eq!(plan["mended"], "Count boats.");
-        assert_eq!(plan["speakers"], "speakers not told apart");
+        let shown = host.get(&path);
+        assert_eq!(shown["raw"], "count boats");
+        assert_eq!(shown["mended"], "Count boats.");
+        for private in [
+            "requests",
+            "janitor_session",
+            "live_session",
+            "speakers",
+            "announced",
+        ] {
+            assert!(shown.get(private).is_none(), "{private}");
+        }
         assert_eq!(plan["requests"][1]["status"], "ask");
         assert_eq!(plan["requests"][2]["status"], "ask");
-        assert_eq!(plan["janitor_session"], session);
+
         let start = if n == 0 { 1 } else { 0 };
         wait_for("named decisions in Updates", || {
-            host.get(&path)["requests"][start]["decision_id"].is_string()
+            ledger(&path)["requests"][start]["decision_id"].is_string()
         });
-        let updated = host.get(&path);
+        let updated = ledger(&path);
         let decision = &updated["requests"][start]["decision_id"];
+        let about = json!({"kind":"recording","id":shown["id"]});
+        let cards = host.get(&format!(
+            "/artifacts?session={session}&type=question&full=1"
+        ));
+        let card = cards["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["decision"]["decision_id"] == *decision)
+            .unwrap_or_else(|| panic!("missing janitor card {decision}: {cards}"));
+        assert_eq!(card["session"], session);
+        assert_eq!(card["payload"]["about"], about);
         assert!(
-            host.get("/attention?decision_format=2")["items"]
+            card["decision"]["context"]
+                .as_str()
+                .unwrap()
+                .contains("count boats")
+        );
+        let source = host.get(path.trim_end_matches("/review"));
+        assert!(
+            card["decision"]["question"]
+                .as_str()
+                .unwrap()
+                .contains(source["title"].as_str().unwrap())
+        );
+        if host.get("/server-info")["contract"]["features"]["janitor_decisions"].is_number() {
+            let inbox = host.get("/attention?decision_format=2");
+            let item = inbox["items"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item["decision_id"] == *decision)
-        );
+                .find(|item| item["decision_id"] == *decision)
+                .unwrap();
+            assert_eq!(item["about"], about);
+            assert_eq!(item["session"], session);
+        }
         let resolve = format!("/decisions/{}/resolve", decision.as_str().unwrap());
         let answer =
             json!({"expected_revision":1,"answer":{"option_id":if n==1{"send"}else{"skip"}}});
@@ -1536,11 +1618,10 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         host.post(&resolve, answer.clone());
         host.post(&resolve, answer);
         wait_for("settled decision", || {
-            host.get(&path)["requests"][start]["status"]
-                == if n == 1 { "sent" } else { "dismissed" }
+            ledger(&path)["requests"][start]["status"] == if n == 1 { "sent" } else { "dismissed" }
         });
         wait_for("mailbox receipt", || {
-            host.get(&path)["requests"][0]["status"] == "sent"
+            ledger(&path)["requests"][0]["status"] == "sent"
         });
         assert_eq!(
             host.get(&format!("/turn-queue?session={target}"))["items"]
@@ -1554,9 +1635,9 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     // actual typed answer to the reader. A withdrawal there forwards nothing.
     let path = save_for_review(&host, "always_ask", false);
     wait_for("third request card", || {
-        host.get(&path)["requests"][2]["decision_id"].is_string()
+        ledger(&path)["requests"][2]["decision_id"].is_string()
     });
-    let ask = host.get(&path)["requests"][2]["decision_id"]
+    let ask = ledger(&path)["requests"][2]["decision_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1565,11 +1646,11 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         json!({"expected_revision":1,"answer":{"option_id":"another"}}),
     );
     wait_for("another agent question", || {
-        host.get(&path)["requests"][2]["decision_id"]
+        ledger(&path)["requests"][2]["decision_id"]
             .as_str()
             .is_some_and(|next| next != ask)
     });
-    let follow = host.get(&path)["requests"][2]["decision_id"]
+    let follow = ledger(&path)["requests"][2]["decision_id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -1578,14 +1659,19 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         json!({"expected_revision":1,"answer":{"text":"Forget this request."}}),
     );
     wait_for("custom reply interpreted", || {
-        host.get(&path)["requests"][2]["status"] == "dismissed"
+        ledger(&path)["requests"][2]["status"] == "dismissed"
     });
     assert_eq!(first.lock().unwrap().len(), 2);
-    assert_eq!(next.lock().unwrap().len(), 2);
+    assert!(next.lock().unwrap().is_empty());
+    wait_for("delivery in the janitor's activity log", || {
+        host.get(&format!("/log?session={session}&limit=100"))
+            .to_string()
+            .contains("Sent to")
+    });
     // Crash window after journal acceptance and before the review receipt.
     // Restore just that unfinished outbox row while the Host is down.
     let path = save_for_review(&host, "always_ask", false);
-    let plan = host.get(&path);
+    let plan = ledger(&path);
     host.kill();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
     assert_eq!(db.execute("UPDATE recording_reviews SET due=0,body=json_set(body,'$.requests[0].status','pending','$.requests[0].sent_at_ms',null) WHERE id=?",[plan["id"].as_str().unwrap()]).unwrap(),1);
@@ -1593,10 +1679,10 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     let host = place.start_with_token(OWNER);
     assert_eq!(host.get(SETTINGS)["handoff"], "always_ask");
     wait_for("recovery of the lost receipt", || {
-        host.get(&path)["requests"][0]["status"] == "sent"
+        ledger(&path)["requests"][0]["status"] == "sent"
     });
     assert_eq!(
-        host.get(&path)["requests"][0]["id"],
+        ledger(&path)["requests"][0]["id"],
         plan["requests"][0]["id"]
     );
     assert_eq!(
@@ -1676,10 +1762,19 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
     );
     assert_eq!(put.status, 200);
     host.post(&format!("{path}/finalize"), json!({"total_chunks":1}));
-    assert_eq!(
-        host.get(&format!("/recordings/{id}/review"))["live_session"],
-        id
-    );
+    let db = rusqlite::Connection::open_with_flags(
+        place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let owner: String = db
+        .query_row(
+            "SELECT json_extract(body,'$.live_session') FROM recording_reviews WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(owner, id);
 }
 
 #[test]

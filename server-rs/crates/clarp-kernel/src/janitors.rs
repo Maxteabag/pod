@@ -166,7 +166,7 @@ pub fn demand_roles() -> impl Iterator<Item = &'static String> {
 /// is made, set, paused, removed and shown, and nothing starts it.
 pub const RECORDING_REVIEW: &str = "recording-review";
 
-pub fn recording_contact(id: &str) -> bool {
+pub fn recording_janitor(id: &str) -> bool {
     own_id(RECORDING_REVIEW) == Some(id)
 }
 
