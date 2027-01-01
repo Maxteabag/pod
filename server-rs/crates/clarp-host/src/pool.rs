@@ -33,6 +33,7 @@ pub struct Service {
     tool: &'static str,
     /// The owner's selector for the tool: a program and its arguments.
     command: Vec<String>,
+    pending_selection: std::sync::atomic::AtomicBool,
     login_lock: Option<std::path::PathBuf>,
     pool: Mutex<Pool>,
     clock: Arc<dyn Clock + Send + Sync>,
@@ -83,6 +84,7 @@ impl Service {
         };
         Arc::new(Self {
             login_lock,
+            pending_selection: std::sync::atomic::AtomicBool::new(false),
             tool,
             command,
             pool: Mutex::new(pool.ending_plans_after(accounts::PLAN_CHECKS_HERE)),
@@ -91,6 +93,22 @@ impl Service {
             selector_most: SELECTOR_MOST,
             limits: OnceLock::new(),
         })
+    }
+
+    // Active turns hold shared locks even before the owner opts in, so the first
+    // switch cannot race one. No selector may run until that choice is durable.
+    pub fn wait_for_selection(&self) {
+        self.pending_selection
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    fn selected(&self) -> bool {
+        !self
+            .pending_selection
+            .load(std::sync::atomic::Ordering::Acquire)
+            || self.fleet.get().is_some_and(|fleet| {
+                fleet.directory().setting(crate::seats::bundled::SELECT) == Some("select")
+            })
     }
 
     /// The tool whose accounts these are.
@@ -179,9 +197,11 @@ impl Service {
     /// The pool as one agent's turn sees it.
     pub fn of(self: &Arc<Self>, agent: &str, launch: Option<(TurnId, u32)>) -> Arc<dyn Pooled> {
         Arc::new(OfAgent {
-            membership: launch.filter(|_| self.tool == "codex").and_then(|attempt| {
-                crate::logins::codex_membership().map(|membership| (attempt, membership))
-            }),
+            membership: launch
+                .filter(|_| self.tool == "codex" && self.selected())
+                .and_then(|attempt| {
+                    crate::logins::codex_membership().map(|membership| (attempt, membership))
+                }),
             service: self.clone(),
             agent: agent.to_string(),
         })
@@ -225,6 +245,9 @@ impl Service {
         plan: bool,
         resets_at_ms: Option<i64>,
     ) -> bool {
+        if !self.selected() {
+            return false;
+        }
         let trace = turn.0.to_string();
         self.told(|pool, now| {
             let (waits, effects) = pool.request(agent, &trace, true, plan, now);
@@ -284,7 +307,7 @@ impl Service {
 
     /// Whether the owner has a selector for this tool: a recovery can be asked of the pool.
     pub fn has_selector(&self) -> bool {
-        !self.command.is_empty()
+        self.selected() && !self.command.is_empty()
     }
 
     /// A recovery the Quota keeper asks for: the first turn the pool knows that is still its
@@ -451,6 +474,9 @@ struct OfAgent {
 }
 
 impl Pooled for OfAgent {
+    fn selects(&self) -> bool {
+        self.service.selected()
+    }
     fn login_changed_since_dispatch(&self, turn: TurnId, attempt: u32) -> bool {
         self.membership.is_some_and(|(launched, before)| {
             launched == (turn, attempt)

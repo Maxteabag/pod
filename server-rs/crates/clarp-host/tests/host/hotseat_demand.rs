@@ -85,3 +85,248 @@ esac
         host.state(&worker) == "done"
     });
 }
+
+#[test]
+fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_opt_in() {
+    let place = Place::new("bundled-hotseat");
+    let tool = seat_tool(&place);
+    seats_said(&place);
+    let config = place.root.join("synthetic codex");
+    let profile = |name: &str| {
+        let path = config.join("profiles").join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("auth.json"), b"synthetic").unwrap();
+    };
+    profile("one");
+    let world = [("CODEX_HOME", config.to_str().unwrap())];
+    let start = |mode| {
+        place.start_in(
+            "owner",
+            &[
+                "--accounts",
+                mode,
+                "--bundled-seats-tool",
+                tool.to_str().unwrap(),
+            ],
+            &world,
+        )
+    };
+    let calls = place.root.join("seat-tool.asked");
+    let enabled = |host: &Host| {
+        host.get("/server-info")["contract"]["features"]["hotseat_desk_actions"] == 86
+    };
+    let offered = |host: &Host| {
+        host.get("/janitors")["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|job| job["id"] == "account-hotseat")
+    };
+    let confirm = json!({"enabled":true});
+    let host = start("none");
+    assert!(host.get("/server-info")["contract"]["features"]["hotseat_desk"].is_null());
+    host.get("/hotseat/desk?refresh=1");
+    assert!(!calls.exists());
+    profile("two");
+    assert!(!enabled(&host) && !offered(&host));
+    assert!(!calls.exists());
+    let desk = host.get("/hotseat/desk?refresh=1");
+    assert_eq!(desk["switching"]["saved"]["codex"], 2);
+    assert_eq!(desk["switching"]["can_enable"], true);
+    assert_eq!(desk["switching"]["janitor_resumes"], false);
+    assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 3);
+    assert_eq!(
+        host.post("/hotseat/switching", confirm.clone())["enabled"],
+        true
+    );
+    assert!(enabled(&host) && offered(&host));
+    drop(host);
+    let host = start("none");
+    assert!(enabled(&host) && offered(&host));
+    std::fs::remove_file(&tool).unwrap();
+    assert!(!enabled(&host) && !offered(&host));
+    assert_eq!(host.get("/hotseat/desk")["switching"]["reason"], "missing");
+    drop(host);
+    seat_tool(&place);
+    let host = start("follow");
+    assert!(!enabled(&host) && !offered(&host));
+    assert_eq!(
+        host.ask("POST", "/hotseat/switching", Some(&confirm)).0,
+        409
+    );
+}
+
+#[test]
+fn bundled_hotseat_does_not_resume_a_previously_enabled_janitor_until_the_owner_chooses() {
+    let place = Place::new("bundled-hotseat-janitor");
+    let tool = place.root.join("synthetic-tool");
+    program(
+        &tool,
+        r#"#!/bin/sh
+echo "$1 ${HOTSEAT_SNAPSHOT_PROVIDERS:-all}" >> "$(dirname "$0")/calls"
+if [ ! -e "$(dirname "$0")/first" ]; then touch "$(dirname "$0")/first"; exit 1; fi
+printf '%s\n' '{"accounts":[]}'
+"#,
+    );
+    let root = place.root.join("synthetic-codex");
+    for p in ["first", "other"] {
+        let dir = root.join("profiles").join(p);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), b"synthetic").unwrap();
+    }
+    let clock = place.root.join("clock");
+    let launch = |flag, interval| {
+        place.start_in(
+            "owner",
+            &[
+                "--accounts",
+                "select",
+                flag,
+                tool.to_str().unwrap(),
+                "--janitors-checked-every-ms",
+                interval,
+            ],
+            &[
+                ("CODEX_HOME", root.to_str().unwrap()),
+                ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
+            ],
+        )
+    };
+    let seed = launch("--seats-tool", "600000");
+    let owner = seed.post("/agents", json!({"name":"Scanner","backend":"codex"}))["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let job = seed.post(
+        "/janitors",
+        json!({"session":owner,"template_id":"account-hotseat"}),
+    );
+    let path = format!("/janitors/{owner}");
+    seed.post(
+        &format!("{path}/enabled"),
+        json!({"enabled":true,"expected_revision":job["janitor"]["revision"]}),
+    );
+    drop(seed);
+    let host = launch("--bundled-seats-tool", "50");
+    std::thread::sleep(Duration::from_millis(350));
+    let job = host.get(&path);
+    assert_eq!(job["janitor"]["health"], "needs_attention");
+    assert!(
+        job["janitor"]["last_error"]
+            .as_str()
+            .unwrap()
+            .contains("Accounts")
+    );
+    assert_eq!(
+        host.get("/hotseat/desk")["switching"]["janitor_resumes"],
+        true
+    );
+    let calls = place.root.join("calls");
+    assert!(!calls.exists());
+    assert_eq!(
+        host.post("/hotseat/switching", json!({"enabled":true}))["enabled"],
+        true
+    );
+    wait_for("the enabled switcher to read Codex", || calls.exists());
+    wait_for("a failed reading", || {
+        host.get("/hotseat/desk")["switching"]["reason"] == "failed"
+    });
+    wait_for("the first attempt to end", || {
+        host.get(&path)["janitor"]["current_run_id"].is_null()
+    });
+    std::fs::write(&clock, "86400000").unwrap();
+    wait_for("a scheduled retry without a manual refresh", || {
+        host.get("/hotseat/desk")["switching"]["enabled"] == true
+    });
+    let asked = std::fs::read_to_string(calls).unwrap();
+    assert!(asked.lines().count() >= 2);
+    assert!(
+        !asked.is_empty() && asked.lines().all(|line| line == "codex codex"),
+        "{asked}"
+    );
+}
+
+#[test]
+fn hotseat_demand_failed_snapshot_does_not_disable_an_owner_tool() {
+    let place = Place::new("owner-hotseat-error");
+    let tool = place.root.join("owner-tool");
+    program(
+        &tool,
+        r#"#!/bin/sh
+case "$1" in
+tui) exit 1 ;;
+codex-account) touch "$(dirname "$0")/confirmed" ;;
+*) echo '{"accounts":[]}' ;;
+esac
+"#,
+    );
+    let host = place.start_with(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--seats-tool",
+            tool.to_str().unwrap(),
+        ],
+    );
+    assert!(host.get("/hotseat/desk?refresh=1")["error"].is_string());
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["hotseat_desk_actions"],
+        86
+    );
+    let answer = host.post(
+        "/hotseat/switch",
+        json!({"provider":"codex","alias":"saved"}),
+    );
+    assert_eq!(answer["switched"], true);
+    assert!(place.root.join("confirmed").is_file());
+}
+
+#[test]
+fn hotseat_demand_one_broken_provider_does_not_disable_the_other() {
+    let place = Place::new("private-hotseat-error");
+    let tool = seat_tool(&place);
+    seats_said(&place);
+    let root = place.root.join("synthetic");
+    for name in ["one", "two"] {
+        let dir = root.join("profiles").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in ["credentials.json", "auth.json"] {
+            std::fs::write(dir.join(file), b"fixture").unwrap();
+        }
+    }
+    std::fs::write(
+        place.root.join("list.said"),
+        r#"{"accounts":[],"codex":null}"#,
+    )
+    .unwrap();
+    let host = place.start_in(
+        "owner",
+        &["--bundled-seats-tool", tool.to_str().unwrap()],
+        &[
+            ("CODEX_HOME", root.to_str().unwrap()),
+            ("CLAUDE_CONFIG_DIR", root.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(
+        host.get("/hotseat/desk?refresh=1")["switching"]["failed_providers"],
+        json!(["codex"])
+    );
+    assert_eq!(
+        host.post("/hotseat/switching", json!({"enabled":true}))["enabled"],
+        true
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/hotseat/switch",
+            Some(&json!({"provider":"codex","alias":"backup"}))
+        )
+        .0,
+        503
+    );
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["hotseat_desk_actions"],
+        86
+    );
+}

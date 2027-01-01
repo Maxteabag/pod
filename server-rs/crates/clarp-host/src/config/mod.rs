@@ -46,6 +46,8 @@ pub struct Config {
     /// program's name or its path. Empty: this Host was told none, reads no seat, and says
     /// that the tool is not installed.
     pub seats_tool: String,
+    pub bundled_seats: bool,
+    pub seats_read_only: bool,
     /// The tree of skills this Host's release ships (`--skills`, written by the install tool:
     /// `<share>/releases/<commit>/skills`, with its `manifest.json`). Absent: this Host keeps
     /// no skills. It keeps them only with `--accounts select`: the tools' skill folders are the
@@ -292,6 +294,9 @@ impl Config {
         let mut modules_preset_flag: Option<String> = None;
         let mut accounts = clarp_kernel::recovery::Accounts::None;
         let mut seats_tool = String::new();
+        let mut bundled_seats = false;
+        let mut seats_read_only = false;
+        let mut owner_tool = false;
         let (mut skills, mut skills_other_releases, mut skills_chosen_before) = (None, None, None);
         let mut logins_checked_every_ms = 5_000;
         let mut network_down_file = None;
@@ -350,7 +355,22 @@ impl Config {
                     accounts = clarp_kernel::recovery::Accounts::by_name(&named)
                         .ok_or(format!("--accounts {named}: none, follow or select"))?;
                 }
-                "--seats-tool" => seats_tool = value("a program")?,
+                "--seats-tool" => {
+                    seats_tool = value("a program")?;
+                    if seats_tool == "off" {
+                        seats_tool.clear();
+                    }
+                    bundled_seats = false;
+                    owner_tool = true;
+                }
+                "--bundled-seats-tool" => {
+                    let private = value("a program")?;
+                    if !owner_tool {
+                        seats_tool = private;
+                        bundled_seats = true;
+                    }
+                }
+                "--seats-read-only" => seats_read_only = true,
                 "--skills" => skills = Some(PathBuf::from(value("a directory")?)),
                 "--skills-other-releases" => {
                     skills_other_releases = Some(PathBuf::from(value("a directory")?));
@@ -640,6 +660,8 @@ impl Config {
                 ),
             },
             seats_tool,
+            bundled_seats,
+            seats_read_only,
             skills,
             skills_other_releases,
             skills_chosen_before,
