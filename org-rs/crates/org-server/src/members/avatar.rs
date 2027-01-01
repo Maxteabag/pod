@@ -15,11 +15,50 @@ use org_core::media::Received;
 use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde_json::json;
-use tokio::sync::Semaphore;
+use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use tokio::sync::oneshot;
 
-/// One picture is taken apart at a time. It may need a quarter of a gigabyte for that moment, and a
-/// small machine has one gigabyte for everything.
-static AT_WORK: Semaphore = Semaphore::const_new(1);
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Takes the pictures apart, one after the other. One may need a quarter of a gigabyte for that
+/// moment, and a small machine has one gigabyte for everything. They all have the same thread, for
+/// what a picture gives back may be kept for the thread that had it.
+static WORKER: Mutex<Option<Sender<Work>>> = Mutex::new(None);
+
+fn worker() -> io::Result<Sender<Work>> {
+    let mut worker = WORKER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(worker) = &*worker {
+        return Ok(worker.clone());
+    }
+    let (sender, work) = channel::<Work>();
+    let all = move || {
+        for one in work {
+            // Whatever is wrong with one picture, the next one has its turn.
+            let _ = catch_unwind(AssertUnwindSafe(one));
+        }
+    };
+    thread::Builder::new().name("pictures".into()).spawn(all)?;
+    Ok(worker.insert(sender).clone())
+}
+
+/// The picture that the others see, made of this file when it is its turn.
+async fn portrait(file: Received) -> Result<Vec<u8>, ApiError> {
+    let (answer, answered) = oneshot::channel();
+    let work = move || {
+        // Nothing is begun for somebody who has gone.
+        if !answer.is_closed() {
+            let file = file.read().map_err(ApiError::from);
+            let _ = answer.send(file.and_then(|file| picture::portrait(&file)));
+        }
+    };
+    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
+    worker()?.send(Box::new(work)).map_err(|err| failed(&err))?;
+    answered.await.map_err(|err| failed(&err))?
+}
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -95,14 +134,7 @@ async fn set(
     // all there.
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&state, &headers, body).await?;
-    let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
-    let turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
-    let work = tokio::task::spawn_blocking(move || {
-        // It goes on to its end even if nobody waits for it any more, and so does its turn.
-        let _turn = turn;
-        picture::portrait(&file.read()?)
-    });
-    let jpeg = work.await.map_err(|err| failed(&err))??;
+    let jpeg = portrait(file).await?;
     let mut upload = state.media.receive()?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;

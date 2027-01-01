@@ -7,7 +7,9 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use people::{Org, Person, AVATAR};
 use serde_json::json;
 use std::io::Cursor;
+use std::thread::sleep;
 use std::time::Duration;
+use tokio::task::spawn_blocking;
 
 #[path = "people/memory.rs"]
 mod memory;
@@ -34,6 +36,14 @@ async fn of_many_large_pictures_one_is_in_the_memory_at_a_time() {
         let ask = org.ask("PUT", AVATAR, who);
         ask.header("content-type", "image/png").send(file.clone())
     };
+
+    // A busy server has many threads, and each of them can keep what it once had.
+    tokio::spawn(async {
+        loop {
+            let short = || sleep(Duration::from_millis(50));
+            join_all((0..64).map(|_| spawn_blocking(short))).await;
+        }
+    });
 
     // Ever so many wait for their turn, each with a file as large as it may be.
     let mut small = Vec::new();
