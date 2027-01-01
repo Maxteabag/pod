@@ -77,7 +77,7 @@ pub(super) async fn refresh_pulse_lab_tier(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    let within = Duration::from_secs(clarp_dashboards::COMMAND_TIMEOUT_SECS);
+    let within = Duration::from_secs(10);
     let status = tokio::time::timeout(within, child.status())
         .await
         .map_err(|_| {

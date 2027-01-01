@@ -514,7 +514,6 @@ pub fn build_snapshot(data_dir: &Path, now_ms: i64, check_systemd: bool) -> Puls
             continue;
         }
         let override_cfg = store.tiers.get(spec.id);
-        let dashboard_dir = data_dir.join("dashboards").join(spec.dashboard_id);
         let telemetry = read_live_telemetry(data_dir, spec.dashboard_id, now_ms);
         if default_model.is_empty()
             && let Some(ref model) = telemetry.model
@@ -522,16 +521,12 @@ pub fn build_snapshot(data_dir: &Path, now_ms: i64, check_systemd: bool) -> Puls
             default_model = model.clone();
         }
 
-        // All tiers default to OFF (`false`) on fresh installs; only adopt an already-active
-        // systemd timer when the dashboard directory itself is installed and no explicit
-        // preference is recorded yet.
-        let enabled = match override_cfg.and_then(|c| c.enabled) {
-            Some(explicit) => explicit,
-            None => {
-                check_systemd
-                    && dashboard_dir.is_dir()
-                    && systemd_timer_is_active(spec.dashboard_id)
-            }
+        // A previous version could save true even when no timer existed.
+        // Only the service manager knows whether periodic refresh is running.
+        let enabled = if check_systemd {
+            systemd_timer_is_active(spec.dashboard_id)
+        } else {
+            override_cfg.and_then(|c| c.enabled).unwrap_or(false)
         };
         let interval_mins = override_cfg
             .and_then(|c| c.interval_mins)
@@ -712,6 +707,9 @@ pub fn apply_patch(
             && control_systemd
         {
             if systemd_user_unit_path(&systemd_timer_unit(spec.dashboard_id)).is_none() {
+                if !enabled {
+                    continue;
+                }
                 return Err(ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Pulse timer is not installed",
