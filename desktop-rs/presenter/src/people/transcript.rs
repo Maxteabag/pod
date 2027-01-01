@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, SecondsFormat};
 use clarp_core::chat_key::UserId;
-use clarp_core::org_client::{AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, SeatHistory};
+use clarp_core::org_client::{AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, SeatHistory, SeatLeft};
 use clarp_core::people::{Talk, agents_name};
 use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
@@ -96,7 +96,20 @@ fn lines(rows: &[Arc<PresentedRow>], beside: &Beside<'_>, chat: &DirectChat) -> 
         let after = at.checked_sub(1).map(|before| &rows[before].message.timestamp);
         let time = after.filter(|after| **after > time).cloned().unwrap_or(time);
         let time = rows.get(at).map(|row| &row.message.timestamp).filter(|next| **next < time).cloned().unwrap_or(time);
-        (at, line(format!("agent-{}", seat.id), joined(seat), time))
+        let mut text = joined(&agents_name(&seat.owner_name, &seat.agent), seat.history);
+        if seat.host_managed {
+            text.push(' ');
+            // i18n: a line in the chat with a teammate, after who brought an agent in; {} is the organization's name. "It": the agent
+            text.push_str(&tr!("{} runs the computer it is on, so its administrators can read what it reads.", beside.organization));
+        }
+        (at, line(format!("agent-{}", seat.id), text, time))
+    });
+    let left = chat.left.iter().flat_map(|left| {
+        let agent = agents_name(if left.owner == *me { beside.my_name } else { name }, &left.agent);
+        // The same line as while it was there.
+        let came = left.joined_ms.map(|ms| (format!("agent-{}", left.id), joined(&agent, left.history), iso(ms)));
+        let went = (format!("agent-left-{}", left.id), gone(&agent), iso(left.left_ms));
+        came.into_iter().chain([went]).map(|(id, text, time)| (since(&time), line(id, text, time))).collect::<Vec<_>>()
     });
     let every = chat.agents_of.iter().map(|every| {
         let (mine, time) = (every.owner == *me, iso(every.since_ms));
@@ -107,7 +120,7 @@ fn lines(rows: &[Arc<PresentedRow>], beside: &Beside<'_>, chat: &DirectChat) -> 
         let id = format!("copy-{}-{}", if mine { "me" } else { "peer" }, copy.ts_ms);
         (since(&time), line(id, given(copy, mine, beside), time))
     });
-    device.into_iter().chain(agents).chain(every).chain(copies).collect()
+    device.into_iter().chain(left).chain(agents).chain(every).chain(copies).collect()
 }
 
 /// Said where somebody began to let all their agents read along. `managed`:
@@ -158,14 +171,31 @@ fn calls(rows: &[Arc<PresentedRow>], beside: &Beside<'_>) -> Vec<(usize, Message
     beside.calls.iter().filter_map(of).collect()
 }
 
-/// Said where an agent began to read.
-fn joined(seat: &AgentSeat) -> String {
-    let name = agents_name(&seat.owner_name, &seat.agent);
-    match seat.history {
+/// Said where an agent began to read. `name` says whose it is.
+fn joined(name: &str, reads: SeatHistory) -> String {
+    match reads {
         // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
         SeatHistory::New => tr!("{} joined and reads new messages only.", name),
         // i18n: a line in the chat with a teammate, where somebody brought an agent in; {} is “alice’s agent “Name””
         SeatHistory::All => tr!("{} joined and reads everything in this chat.", name),
+    }
+}
+
+/// Said where an agent was sent away.
+fn gone(name: &str) -> String {
+    // i18n: a line in the chat with a teammate, where an agent was sent away; {} is “alice’s agent “Name””
+    tr!("{} can no longer read this chat.", name)
+}
+
+/// What stands under the chat while agents in it write their answers. Empty
+/// without one.
+pub fn answering(agents: &[&AgentSeat]) -> String {
+    match agents {
+        [] => String::new(),
+        // i18n: under the last message of a chat with a teammate, while an agent in it writes; {} is “alice’s agent “Name””
+        [agent] => tr!("{} is answering", agents_name(&agent.owner_name, &agent.agent)),
+        // i18n: under the last message of a chat with a teammate, while several agents in it write; {n} is how many
+        several => tr!("{n} agent is answering" | "{n} agents are answering" % several.len()),
     }
 }
 

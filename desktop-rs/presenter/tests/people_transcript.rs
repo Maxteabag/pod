@@ -6,11 +6,11 @@ use std::sync::{Arc, LazyLock};
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{
     AgentSeat, Call, CopiedTo, CopyGiven, DirectChat, DirectFrom, DirectMessage, DirectPage, DirectPeer, DirectSettings, EveryAgent, RoomId, SeatHistory,
-    SeatState, parse_call,
+    SeatLeft, SeatState, parse_call,
 };
 use clarp_core::people::{Outgoing, Talk};
 use clarp_core::presentation::PresentedRow;
-use clarp_presenter::people::{Beside, WRITTEN, call_row, rows};
+use clarp_presenter::people::{Beside, WRITTEN, answering, call_row, rows};
 use serde_json::{Value, json};
 
 const THEN: i64 = 1_767_225_600_000;
@@ -58,6 +58,7 @@ fn chat(new_device_ms: Option<i64>, seats: Vec<AgentSeat>) -> DirectChat {
         stopped: false,
         settings: DirectSettings::default(),
         seats,
+        left: Vec::new(),
         active_call: None,
         last_call: None,
         agents_of: Vec::new(),
@@ -214,6 +215,47 @@ fn only_agents_that_are_in_the_chat_have_a_line() {
     let rows = shown(&talk, Beside { chat: Some(&chat(Some(THEN + 90_000), seats)), ..bob() });
     let names: Vec<_> = rows.iter().map(|row| row.message.id.as_str()).collect();
     assert_eq!(names, ["msg_1", "agent-seat_4", "agent-seat_5", "new-device-2026-01-01T00:01:30.000Z", "msg_2", "agent-seat_3"]);
+}
+
+/// What it read while it was there, both can still see afterwards.
+#[test]
+fn an_agent_that_left_has_a_line_where_it_came_and_one_where_it_went() {
+    let talk = talk([said(1, "bob", "One"), said(2, "alice", "Two"), said(3, "bob", "Three")], false);
+    let left = |id: &str, owner: &str, history, joined_ms, left_ms| {
+        SeatLeft { id: id.into(), owner: user(owner), agent: format!("agent-{owner}"), history, joined_ms, left_ms }
+    };
+    // It sat here twice, and now sits here again.
+    let mut open = chat(None, vec![agent("seat_3", SeatHistory::All, THEN + 200_000, 0)]);
+    open.left = vec![
+        left("seat_1", "alice", SeatHistory::New, Some(THEN + 90_000), THEN + 130_000),
+        left("seat_2", "bob", SeatHistory::All, None, THEN + 150_000),
+    ];
+    let rows = shown(&talk, Beside { chat: Some(&open), ..bob() });
+    assert_eq!(bodies(&rows), [
+        "One", "alice’s agent “agent-alice” joined and reads new messages only.", "Two", "alice’s agent “agent-alice” can no longer read this chat.",
+        "bob’s agent “agent-bob” can no longer read this chat.", "Three", "alice’s agent “agent-alice” joined and reads everything in this chat.",
+    ]);
+    let names: std::collections::HashSet<_> = rows.iter().map(|row| row.message.id.as_str()).collect();
+    assert_eq!(names.len(), rows.len(), "each row has a name of its own");
+    assert!(rows.iter().map(|row| &row.message.timestamp).is_sorted());
+}
+
+/// Whoever runs the computer that an agent is on can read what it reads.
+#[test]
+fn an_agent_on_the_organizations_computer_says_so() {
+    let talk = talk([said(1, "bob", "Hi")], false);
+    let seat = AgentSeat { host_managed: true, ..agent("seat_1", SeatHistory::New, THEN, 1) };
+    let rows = shown(&talk, Beside { chat: Some(&chat(None, vec![seat])), ..bob() });
+    assert_eq!(bodies(&rows), ["Hi", "alice’s agent “agent-alice” joined and reads new messages only. org-alpha runs the computer it is on, so its administrators can read what it reads."]);
+}
+
+#[test]
+fn an_agent_that_writes_is_named() {
+    let one = agent("seat_1", SeatHistory::All, THEN, 0);
+    let other = AgentSeat { owner: user("bob"), owner_name: "bob".into(), agent: "agent-bob".into(), ..one.clone() };
+    assert_eq!(answering(&[]), "");
+    assert_eq!(answering(&[&one]), "alice’s agent “agent-alice” is answering");
+    assert_eq!(answering(&[&one, &other]), "2 agents are answering");
 }
 
 /// Both are told, and it stays where it began.

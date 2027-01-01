@@ -31,6 +31,7 @@ fn again(value: &Value) -> Value {
 fn the_list_and_the_people_are_the_same_after_a_restart() {
     let mut chats = parse_direct_chats(&answer("dms-list-new-device"));
     chats.extend(parse_direct_chats(&answer("dms-list-peer-left")));
+    chats.extend(parse_direct_chats(&answer("dms-list-agent-left")));
     let saved = Saved {
         me: parse_profile(&answer("me")),
         members: [parse_members(&answer("members-page")).members, parse_members(&answer("members-next-page")).members].concat(),

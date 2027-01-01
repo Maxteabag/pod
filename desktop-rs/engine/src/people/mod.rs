@@ -14,6 +14,7 @@
 //! ever looked up by a person's ID alone.
 
 mod account;
+mod at_work;
 mod attached;
 mod calls;
 mod chats;
@@ -218,6 +219,7 @@ pub struct Organization {
     decided: decided::Decided,
     asked: account::Asked,
     agreed: calls::Agreed,
+    answering: Vec<at_work::Answering>,
     /// The call this computer was in when the app was last there, and whether
     /// the person was muted.
     was_in: Option<(CallId, bool)>,
@@ -460,6 +462,7 @@ impl People {
             OrgEventSignal::Unsupported => self.link(at, Link::Outdated),
             OrgEventSignal::Event(OrgEvent::Room(notice)) => self.said_in(at, &notice),
             OrgEventSignal::Event(OrgEvent::Direct(_)) => self.read_list(at),
+            OrgEventSignal::Event(OrgEvent::AtWork(work)) => self.agent_works(at, work),
             OrgEventSignal::Event(OrgEvent::Call(news)) => {
                 self.call_told(at, &news);
                 self.calls_changed_in(at, &news.room);
@@ -735,6 +738,7 @@ impl Organization {
             own: Default::default(),
             chosen: Default::default(),
             agreed: Default::default(),
+            answering: Vec::new(),
             decided: Default::default(),
             asked: Default::default(),
             was_in: None,

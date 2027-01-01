@@ -27,6 +27,7 @@ fn chat(seats: Vec<AgentSeat>) -> DirectChat {
         seats,
         active_call: None,
         last_call: None,
+        left: Vec::new(),
         agents_of: Vec::new(),
         copies: Vec::new(),
         new_device_ms: None,

@@ -28,10 +28,10 @@ DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
                 "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
-                "calls", "call_transcripts", "artifact_copies", "stolen_devices"]
+                "calls", "call_transcripts", "artifact_copies", "stolen_devices", "agent_working"]
 # What came with them, and what an older server lacks.
 RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts",
-          "artifact_copies", "stolen_devices")
+          "artifact_copies", "stolen_devices", "agent_working")
 
 
 def png(size, color):
@@ -73,6 +73,7 @@ class Org(Artifacts, Calls, Own):
         self.rooms, self.seats, self.media, self.artifacts = {}, {}, {}, {}
         self.given = {}
         self.events, self.streams, self.ended = [], 0, 0
+        self.passing = []
         self.faults, self.held, self.late, self.away, self.dismissed = [], set(), set(), False, False
         self.hosts = {"hst_alice": dict(owner=me, managed=False, let_in_by=("dev_phone", "alice phone"))}
         # Who may come in with which code. Each counts once.
@@ -121,6 +122,11 @@ class Org(Artifacts, Calls, Own):
     def tell(self, kind, data, to=None):
         """`to` None: everybody but guests hears it."""
         self.events.append((len(self.events) + 1, kind, dict(org_id=self.org_id, **data), to))
+        self.changed.notify_all()
+
+    def pass_on(self, kind, data, to):
+        """Only who listens now hears it. It has no number, and nobody is told later."""
+        self.passing.append((kind, dict(org_id=self.org_id, **data), to))
         self.changed.notify_all()
 
     def room_of(self, one, other, make=False):
@@ -492,8 +498,14 @@ class Org(Artifacts, Calls, Own):
         if method == "POST" and rest[1:] == ["answer"]:
             row["state"] = "active" if body["answer"] == "yes" else "declined"
             row["history"] = body.get("history", row["history"])
+            if row["state"] == "active":
+                row["joined_at"] = self.now()
         elif method == "DELETE":
+            sat = row["state"] == "active"
             row.update(state="removed", removed_at=self.now(), removed_by=self.uid(me))
+            if sat:
+                room["notices"].append(dict(type="agent_left", user_id=row["owner_user_id"], ts_ms=row["removed_at"], seat_id=row["seat_id"],
+                                            agent_name=row["agent_name"], history=row["history"], joined_at_ms=row["joined_at"]))
         self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["people"])
         return 200, row, {}
 
@@ -505,7 +517,9 @@ class Org(Artifacts, Calls, Own):
             owner_display_name=self.members[owner]["display_name"], host_id=host_id,
             host_managed=self.hosts.get(host_id, {}).get("managed", False), agent_name=agent, history=history,
             from_seq=0 if history == "all" else self.last_seq, state=state, created_at=self.now(),
-            removed_at=None, removed_by=None)
+            joined_at=None, removed_at=None, removed_by=None)
+        if state == "active":
+            row["joined_at"] = row["created_at"]
         self.tell("dm_updated", dict(room_id=room_id, change="agents"), self.rooms[room_id]["people"])
         return row
 
@@ -553,6 +567,14 @@ class Org(Artifacts, Calls, Own):
         elif what == "seat":
             room_id = self.room_of(self.me, ask["with"])
             return self.seat(room_id, ask["owner"], ask["agent"], ask.get("history", "all"), ask.get("state", "active"))
+        elif what == "working":
+            # What the computer of an agent in the chat says while it writes: {"with", "agent", "working", "lasts": in ms}
+            room_id = self.room_of(self.me, ask["with"])
+            seat = next(row for row in self.seat_rows(room_id) if row["agent_name"] == ask["agent"] and row["state"] == "active")
+            now = self.now()
+            self.pass_on("agent_working", dict(room_id=room_id, seat_id=seat["seat_id"], working=ask.get("working", True),
+                                               until_ms=now + ask.get("lasts", 30_000) if ask.get("working", True) else None, ts_ms=now),
+                         self.rooms[room_id]["people"])
         elif what == "new_device":
             room_id = self.room_of(self.me, ask["with"])
             self.rooms[room_id]["notices"].append(dict(type="new_device", user_id=self.uid(ask["with"]), ts_ms=self.now()))
@@ -730,6 +752,7 @@ class Handler(BaseHTTPRequestHandler):
             org.streams += room is None
             turn, ended = org.turn, org.ended
             place = int(self.headers.get("Last-Event-ID") or (0 if room else len(org.events)))
+            passed = len(org.passing)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -745,11 +768,16 @@ class Handler(BaseHTTPRequestHandler):
             while True:
                 with org.changed:
                     over = lambda: org.away or org.dismissed or org.turn != turn or org.ended != ended
-                    org.changed.wait_for(lambda: over() or coming(), timeout=10)
+                    here = lambda: [] if room else org.passing[passed:]
+                    org.changed.wait_for(lambda: over() or coming() or here(), timeout=10)
                     if over():
                         return self.hang_up()
-                    news = coming()
+                    news, now = coming(), here()
                     place = news[-1][0] if news else place
+                    passed += len(now)
+                for kind, data, to in now:
+                    if org.me in to:
+                        self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
                 for number, kind, data, to in news:
                     if to is None or org.me in to:
                         self.wfile.write(f"id: {number}\nevent: {kind}\ndata: {json.dumps(data)}\n\n".encode())

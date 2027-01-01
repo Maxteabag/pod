@@ -189,6 +189,9 @@ export struct PaneView {
     busy: bool,
     // "Working…" under the transcript (Show replies when finished, agent working).
     working: bool,
+    // The same in a chat of two people: which of the agents in it writes an
+    // answer, in words. "" in an agent's own chat.
+    at-work: string,
     // Live status words and the state that selects the icon. Both are empty when idle.
     // The words count the seconds of a running tool, so they are a list of one:
     // changing them there leaves this struct, and all of the pane that reads it, as it is.

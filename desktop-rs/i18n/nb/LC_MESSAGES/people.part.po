@@ -1760,6 +1760,12 @@ msgstr "{0}, versjon {1}"
 msgid "{0}’s agent “{1}”"
 msgstr "{0} sin agent «{1}»"
 
+#. under the last message of a chat with a teammate, while several agents in it write; {n} is how many
+msgid "{n} agent is answering"
+msgid_plural "{n} agents are answering"
+msgstr[0] "{n} agent svarer"
+msgstr[1] "{n} agenter svarer"
+
 #. file card, the size of a very small file; {n} is how many bytes
 msgid "{n} byte"
 msgid_plural "{n} bytes"
@@ -1818,6 +1824,10 @@ msgstr[1] "{n} private opplysninger ble utelatt fra den delte versjonen: {}."
 msgid "{} asked for this call"
 msgstr "{} ba om denne samtalen"
 
+#. a line in the chat with a teammate, where an agent was sent away; {} is “alice’s agent “Name””
+msgid "{} can no longer read this chat."
+msgstr "{} kan ikke lenger lese denne chatten."
+
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} kan allerede lese dette"
@@ -1837,6 +1847,10 @@ msgstr "{} svarte ikke. Prøv igjen om litt."
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} har sluttet. Du kan ta bort tilgang, men ikke gi den."
+
+#. under the last message of a chat with a teammate, while an agent in it writes; {} is “alice’s agent “Name””
+msgid "{} is answering"
+msgstr "{} svarer"
 
 #. call with a colleague: the other person turned their microphone off; {} is their name (a state)
 msgid "{} is muted"
@@ -1873,6 +1887,11 @@ msgstr "{} drifter datamaskinen den kjører på og kan se det den leser."
 #. colleague's profile, before an agent is invited into the chat; {} is the organization's name
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} drifter den datamaskinen og kan se det agenten leser."
+
+#. a line in the chat with a teammate, after who brought an agent in; {} is the organization's name. "It": the agent
+msgid "{} runs the computer it is on, so its administrators can read what it reads."
+msgstr ""
+"{} drifter datamaskinen den kjører på, så administratorene der kan lese det den leser."
 
 #. Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
 msgid "{} runs this computer, so its administrators can read what it reads."

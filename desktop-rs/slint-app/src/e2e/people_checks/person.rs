@@ -180,14 +180,14 @@ fn quieter() -> Vec<Stage> {
 /// An agent sits in the chat: `@` names it, the message says whom it asks,
 /// and it is never taken for a person.
 fn seated(out: &str) -> Vec<Stage> {
-    let out = out.to_owned();
+    let (out, writes) = (out.to_owned(), out.to_owned());
     let names = || view().mentions.iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
     vec![
         when("alice's agent takes a seat", |_, _| report().composer_focused, |_, _| {
             type_text("@");
             check(view().mentions.row_count() == 0, "without an agent in the chat, @ offers nobody");
             press(Key::Backspace);
-            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice"}));
+            org_does("alpha", "seat", json!({"with": "bob", "owner": "alice", "agent": "agent-alice", "history": "new"}));
         }),
         when("the chat says so", |_, window| rows(window).iter().any(|row| words(row).contains("agent-alice") && words(row).contains("joined")), |_, window| {
             let line = rows(window).into_iter().find(|row| words(row).contains("joined")).unwrap_or_default();
@@ -203,12 +203,21 @@ fn seated(out: &str) -> Vec<Stage> {
             press(Key::Return);
         }),
         when("the message names the agent", |_, _| posted("alpha", &at_alpha("messages")).iter().any(|entry| entry["body"]["mentions"] == json!(["@agent-alice"])), |_, _| {
+            check(drawn(&format!("at-work:{}", view().id)).is_none(), "nothing says that it writes before it does");
+            org_does("alpha", "working", json!({"with": "bob", "agent": "agent-alice"}));
+        }),
+        when("while it writes, the chat says so", |_, _| drawn(&format!("at-work:{}", view().id)).is_some(), move |_, _| {
+            check(view().at_work == "alice’s agent “agent-alice” is answering", &format!("and who it is: {:?}", view().at_work));
+            check(view().working && !view().busy && view().queued == 0, "and nothing else that an agent's own chat has");
+            shot(&writes, "people-agent-writes");
             org_does("alpha", "say", json!({"owner": "alice", "with": "bob", "agent": "agent-alice", "body": "Three so far."}));
+            org_does("alpha", "working", json!({"with": "bob", "agent": "agent-alice", "working": false}));
         }),
         when("its answer is an agent's", |_, window| saying(window, "Three so far.").is_some(), move |_, window| {
             let row = saying(window, "Three so far.").unwrap_or_default();
             check(row.author == "assistant" && row.speaker.contains("agent-alice") && row.speaker.contains("alice"), &format!("with its owner's name: {:?}", row.speaker));
         }),
+        when("and then it is done", |_, _| drawn(&format!("at-work:{}", view().id)).is_none() && view().at_work.is_empty() && !view().working, |_, _| {}),
         when("the messages have come to rest", at_rest(), move |_, _| {
             shot(&out, "people-agent-in-chat");
             ctrl("h");
@@ -254,6 +263,10 @@ fn asks(out: &str) -> Vec<Stage> {
             check(click(&id), "Remove takes the click");
         }),
         when("and out again", move |_, window| !agents(window).iter().any(|(_, name, _)| name.contains("agent-alice-2")), |_, _| {}),
+        when("the chat says from when to when it was there", |_, window| rows(window).iter().any(|row| words(row) == "alice’s agent “agent-alice-2” can no longer read this chat."), |_, window| {
+            let lines: Vec<_> = rows(window).iter().map(words).filter(|line| line.contains("agent-alice-2")).collect();
+            check(lines.len() == 2 && lines[0].contains("joined and reads new messages only"), &format!("where it came, too: {lines:?}"));
+        }),
     ];
     steps.extend(escape("the profile of bob", |_| report().composer_focused));
     steps

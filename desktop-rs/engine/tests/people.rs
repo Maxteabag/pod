@@ -7,8 +7,9 @@ mod desk;
 
 use std::time::Duration;
 
-use clarp_core::org_client::{DirectSetting, MUTED_FOR_GOOD, OrgKey, Transcribe};
+use clarp_core::org_client::{AgentWork, DirectSetting, MUTED_FOR_GOOD, OrgEvent, OrgKey, RoomId, Transcribe};
 use clarp_engine::people::{Link, People, PeopleChange};
+use clarp_net::org::OrgEventSignal;
 use desk::{Desk, answered, connection, everything_in, on_server, org, rows, say, words};
 use serde_json::json;
 
@@ -342,6 +343,55 @@ fn an_agent_that_was_invited_never_speaks_as_a_person() {
     desk.until("it is stopped", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| chat.stopped));
     desk.people.stop(&bob, false);
     desk.until("it goes on", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| !chat.stopped));
+}
+
+/// While an agent writes its answer, both see that. That it is over is not
+/// always said: its computer may have gone.
+#[test]
+fn an_agent_is_at_work_until_it_says_otherwise_or_nothing_more() {
+    let org = org("people-at-work", &[]);
+    say(&org, "bob", "Hi");
+    let mut desk = Desk::at(&org);
+    let (bob, carol) = (desk.open("bob"), desk.chat("carol"));
+    for agent in ["agent-alice", "agent-second"] {
+        org.control("/__control/seat", json!({"with": "bob", "owner": "alice", "agent": agent}));
+    }
+    desk.until("both seats", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| chat.seats.len() == 2));
+    let second = desk.people.person(&bob).unwrap().chat.unwrap().seats[1].id.clone();
+    let at_work = |people: &People| people.answering(&bob).iter().map(|seat| seat.agent.clone()).collect::<Vec<_>>();
+    let works = |agent: &str, working: bool| org.control("/__control/working", json!({"with": "bob", "agent": agent, "working": working}));
+    assert!(at_work(&desk.people).is_empty());
+    works("agent-alice", true);
+    desk.until("one is at work", |people| at_work(people) == ["agent-alice"]);
+    assert!(desk.people.answering(&carol).is_empty(), "in this chat alone");
+    works("agent-second", true);
+    desk.until("and the other", |people| at_work(people) == ["agent-alice", "agent-second"]);
+
+    // It says so again while it goes on, and nothing is drawn anew for that.
+    let drawn = PeopleChange::Person(bob.clone());
+    desk.settle(Duration::from_millis(200));
+    desk.changes.clear();
+    works("agent-alice", true);
+    desk.settle(Duration::from_millis(300));
+    assert!(!desk.changes.contains(&drawn), "{:?}", desk.changes);
+    works("agent-alice", false);
+    desk.until("it is done", |people| at_work(people) == ["agent-second"]);
+    assert!(desk.changes.contains(&drawn));
+
+    // Nothing more is heard of the other one.
+    desk.changes.clear();
+    let work = AgentWork { room: RoomId::new("room_alice_bob").unwrap(), seat: second.clone(), lasts: Some(Duration::from_millis(300)) };
+    desk.people.heard(&connection(&org, "org-alpha").key(), OrgEventSignal::Event(OrgEvent::AtWork(work)));
+    assert_eq!(at_work(&desk.people), ["agent-second"]);
+    desk.settle(Duration::from_millis(600));
+    assert!(at_work(&desk.people).is_empty() && desk.changes.contains(&drawn), "{:?}", desk.changes);
+
+    // One that is sent away writes nothing here any more.
+    works("agent-second", true);
+    desk.until("it is at work again", |people| at_work(people) == ["agent-second"]);
+    desk.people.remove_agent(&bob, second);
+    desk.until("it is gone", |people| people.person(&bob).unwrap().chat.is_some_and(|chat| chat.left.len() == 1));
+    assert!(at_work(&desk.people).is_empty());
 }
 
 /// An agent in the chat answers what names it, and nothing else.

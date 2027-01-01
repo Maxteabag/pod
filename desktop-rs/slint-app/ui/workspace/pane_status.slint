@@ -3,7 +3,7 @@ import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, ChatLook, Look } from "../theme.slint";
 import { TipButton } from "../composer.slint";
-import { TypingIndicator } from "../cells.slint";
+import { AtWork, TypingIndicator } from "../cells.slint";
 import { ProfileBridge } from "../profile.slint";
 import { KeyHint } from "../kit/chips.slint";
 import { PaneView } from "models.slint";
@@ -149,7 +149,12 @@ export component PaneStatusStrip inherits VerticalLayout {
             padding-top: Space.normal;
             padding-bottom: Space.normal;
             alignment: start;
-            TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
+            if root.pane.at-work == "": TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
+            if root.pane.at-work != "": AtWork {
+                accessible-id: "at-work:" + root.pane.id;
+                words: root.pane.at-work;
+                reduced-motion: ProfileBridge.reduced-motion;
+            }
         }
     }
 }

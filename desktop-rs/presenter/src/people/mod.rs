@@ -24,4 +24,4 @@ pub use new_chat::listed;
 pub use search::{hit_line, hit_snippet};
 pub use pane::{Standing, Status, status, team_member};
 pub use profile::{Choice, Offer, Seat, device_note, invitation, mute_choices, mute_label, muted_until, offers, readers, seats, stop_label};
-pub use transcript::{Beside, WRITTEN, call_row, rows};
+pub use transcript::{Beside, WRITTEN, answering, call_row, rows};

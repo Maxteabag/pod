@@ -9,7 +9,7 @@ use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::OrgKey;
 use clarp_engine::people::PeopleChange;
 use clarp_presenter::artifact_panel::{Citation, extract_citations};
-use clarp_presenter::people::{Beside, Standing, call_line, call_row, rows as written, status};
+use clarp_presenter::people::{Beside, Standing, answering, call_line, call_row, rows as written, status};
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
 
@@ -69,12 +69,14 @@ impl App {
     pub(crate) fn refresh_teammates(&self, window: &AppWindow, changes: &[PeopleChange]) {
         let resting = self.rests(window);
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
-        let mut changed = Vec::new();
+        let (mut changed, mut moves) = (Vec::new(), false);
         for (index, pane) in panes.iter_mut().enumerate() {
             let Some(chat) = pane.content.chat().filter(|chat| chat.is_teammate()).cloned() else { continue };
             let due = Due::of(&chat, changes);
             if due != Due::default() {
+                let worked = pane.view.working;
                 self.teammate_pane(pane, &chat, due, resting);
+                moves |= pane.view.working != worked;
                 changed.push((index, pane.view.clone()));
             }
         }
@@ -87,6 +89,9 @@ impl App {
             if self.rendered_pane(index, &view.id).is_some_and(|(_, drawn)| drawn != view) {
                 self.publish_pane(index, view);
             }
+        }
+        if moves {
+            crate::motion::sync(self, window);
         }
     }
 
@@ -262,6 +267,8 @@ impl App {
             view.quiet_status = !said.trouble;
             view.can_send = person.writable;
             view.can_call = people.can_call(chat);
+            view.at_work = answering(&people.answering(chat)).into();
+            view.working = !view.at_work.is_empty();
             if let Some(left) = standing.settles_in() {
                 people_view::again_in(left, PeopleChange::Chats);
             }
@@ -396,7 +403,7 @@ mod tests {
         let person = PaneView {
             id: "main".into(), session: "teammate:3".into(), width: 0.5, shown: true, active: true, no_agent: true,
             name: "bob".into(), can_call: true, several_speakers: true, quiet_status: true, availability: "Away".into(),
-            loading_messages: true, messages_failed: true, artifact_count: 4,
+            loading_messages: true, messages_failed: true, artifact_count: 4, working: true, at_work: "An agent is answering".into(),
             ..PaneView::default()
         };
         let wanted = PaneView { id: "main".into(), session: "teammate:3".into(), width: 0.5, shown: true, active: true, ..PaneView::default() };

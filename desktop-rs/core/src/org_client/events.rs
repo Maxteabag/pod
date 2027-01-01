@@ -6,7 +6,7 @@ use crate::sse::SseMessage;
 
 use super::http::encode_segment;
 use super::parse::{number, opt_string, revision};
-use super::{ArtifactRole, CallNews, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange, OwnChange};
+use super::{AgentWork, ArtifactRole, CallNews, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, OrgDirectChange, OrgMemberChange, OwnChange};
 
 #[cfg(test)]
 mod tests;
@@ -23,6 +23,9 @@ pub enum OrgEvent {
     /// Something about a chat of two people, other than a new message: that
     /// is a [`OrgEvent::Room`] like in every other room.
     Direct(OrgDirectChange),
+    /// An agent in such a chat is at work, or done. Nobody who connects later
+    /// is told.
+    AtWork(AgentWork),
     Call(CallNews),
     /// Something about the person themselves, which nobody else is told.
     Own(OwnChange),
@@ -104,6 +107,7 @@ pub fn parse_org_event(message: &SseMessage, org_id: &str) -> Option<OrgEvent> {
         "artifact_deleted" => return opt_string(data, "artifact_id").map(OrgEvent::ArtifactGone),
         "member_updated" => return super::members::member_change(data).map(OrgEvent::Member),
         "dm_updated" => return super::dms::direct_change(data).map(OrgEvent::Direct),
+        "agent_working" => return super::dms::agent_work(data).map(OrgEvent::AtWork),
         "call_updated" => return super::calls::call_news(data).map(OrgEvent::Call),
         "me_updated" => return Some(OrgEvent::Own(super::own_settings::own_change(data))),
         _ => {}

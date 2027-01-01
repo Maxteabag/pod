@@ -135,11 +135,24 @@ export component DisplayCellCard inherits Rectangle {
     }
 }
 
+component WorkingDots inherits HorizontalLayout {
+    in property <bool> reduced-motion;
+    property <float> phase: root.reduced-motion ? 0.0 : Math.mod(Motion.glow / 1200ms, 1.0);
+    spacing: Space.small;
+    for index in 3: Rectangle {
+        width: Grid.u3;
+        height: Grid.u3;
+        y: (parent.height - self.height) / 2;
+        border-radius: Design.fine;
+        // Each dot brightens in turn, 140 ms after the one before.
+        background: Palette.accent.with-alpha(root.reduced-motion ? 0.7 : 0.4 + 0.6 * Math.max(0, 1 - Math.abs(root.phase * 3 - index - 0.5) * 2));
+    }
+}
+
 // TypingIndicator.qml: "Working…" and three dots while the agent works and
 // its reply waits to be shown whole ("Show replies when finished").
 export component TypingIndicator inherits Rectangle {
     in property <bool> reduced-motion;
-    property <float> phase: root.reduced-motion ? 0.0 : Math.mod(Motion.glow / 1200ms, 1.0);
     width: Grid.u66;
     height: Grid.u16;
     border-radius: 0px;
@@ -152,13 +165,21 @@ export component TypingIndicator inherits Rectangle {
         spacing: Space.small;
         // i18n: chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
         Text { text: @tr("Working…"); color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
-        for index in 3: Rectangle {
-            width: Grid.u3;
-            height: Grid.u3;
-            y: (parent.height - self.height) / 2;
-            border-radius: Design.fine;
-            // Each dot brightens in turn, 140 ms after the one before.
-            background: Palette.accent.with-alpha(root.reduced-motion ? 0.7 : 0.4 + 0.6 * Math.max(0, 1 - Math.abs(root.phase * 3 - index - 0.5) * 2));
-        }
+        WorkingDots { reduced-motion: root.reduced-motion; }
+    }
+}
+
+// The same in a chat of two people, for the agents in it. It says which one.
+export component AtWork inherits Rectangle {
+    in property <bool> reduced-motion;
+    in property <string> words;
+    height: Grid.u16;
+    background: transparent;
+    accessible-role: text;
+    accessible-label: root.words;
+    HorizontalLayout {
+        spacing: Space.small;
+        Text { text: root.words; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; }
+        WorkingDots { reduced-motion: root.reduced-motion; }
     }
 }

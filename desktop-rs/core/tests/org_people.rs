@@ -1,6 +1,8 @@
 //! Member profiles, devices and direct messages against the examples the
 //! organization's server checks itself with (`fixtures/org/people-v1`).
 
+use std::time::Duration;
+
 use clarp_core::chat_key::UserId;
 use clarp_core::json::Object;
 use clarp_core::org_client::{
@@ -105,6 +107,7 @@ fn every_request_is_one_the_server_knows() {
     same("me-start-fresh", &api.start_fresh());
     same("me-device-sign-out", &api.sign_out_device("dev_alice_phone", false));
     same("me-device-stolen", &api.sign_out_device("dev_alice_phone", true));
+    same("me-device-sign-out-host", &api.sign_out_device("dev_alice_computer", false));
 
     same("dms-list", &api.direct_chats());
     same("dms-open", &api.open_direct(&bob));
@@ -331,6 +334,28 @@ fn agents_in_a_chat_have_an_owner_and_a_start() {
     assert_eq!((seats[1].history, seats[1].unread), (SeatHistory::All, 0));
     assert_eq!(SeatHistory::default(), SeatHistory::All, "whoever invites has to choose less");
     assert_eq!(parse_seat(&answer("agent-remove")).unwrap().state, SeatState::Removed);
+    // It may have asked long before somebody let it in.
+    let mut seat = answer("agents")["agents"][0].as_object().unwrap().clone();
+    seat.insert("joined_at".into(), json!(THEN + 90_000));
+    assert_eq!(parse_seat(&seat).unwrap().since_ms, THEN + 90_000);
+    seat.insert("joined_at".into(), Value::Null);
+    assert_eq!(parse_seat(&seat).unwrap().since_ms, THEN, "it still asks, or came before that was written down");
+}
+
+/// Both can read later that it was there, and until when.
+#[test]
+fn an_agent_that_left_is_still_told_of() {
+    let chat = parse_direct_chats(&answer("dms-list-agent-left")).remove(0);
+    let [left] = &chat.left[..] else { panic!("{chat:?}") };
+    assert_eq!((left.id.as_str(), &left.owner, left.agent.as_str()), ("seat_all", &user("usr_alice"), "agent-alice-2"));
+    assert_eq!((left.history, left.joined_ms, left.left_ms), (SeatHistory::All, Some(THEN), THEN));
+    assert_eq!(chat.agents().map(|seat| seat.id.as_str()).collect::<Vec<_>>(), ["seat_asked"], "it reads nothing any more");
+    assert!(!format!("{left:?}").contains("agent-alice"), "this ends up in messages: {left:?}");
+
+    let mut odd = answer("dms-open");
+    odd.insert("notices".into(), json!([{"type": "agent_left", "ts_ms": 1}, {"type": "agent_left", "seat_id": "seat_9", "user_id": "usr_bob", "agent_name": "agent-bob", "ts_ms": 2}]));
+    let [left] = &parse_direct_chat(&odd).unwrap().left[..] else { panic!() };
+    assert_eq!((left.id.as_str(), left.joined_ms, left.left_ms), ("seat_9", None, 2), "one that nobody can name is passed over");
 }
 
 /// Less than everything is somebody's choice, and is said where it was made.
@@ -535,12 +560,38 @@ fn members_and_chats_say_what_changed() {
     assert_eq!((notice.room_id.as_str(), notice.notice.as_str(), notice.seq), ("room_alice_bob", "message", 1));
 }
 
+fn told(event: &str, data: Value) -> Option<OrgEvent> {
+    let message = SseMessage { event: event.into(), data: data.as_object().unwrap().clone(), ..SseMessage::default() };
+    parse_org_event(&message, "org_alpha")
+}
+
+/// Its computer says it again and again while it goes on. By which clock, is
+/// for nobody here to know, so what counts is how long that is.
+#[test]
+fn an_agent_at_work_says_so_for_a_while() {
+    let Some(OrgEvent::AtWork(work)) = event("event-agent-working") else { panic!() };
+    assert_eq!((work.room, work.seat.as_str(), work.lasts), (room(), "seat_asked", Some(Duration::from_secs(30))));
+
+    let lasts = |more: Value| {
+        let mut data = json!({"org_id": "org_alpha", "room_id": "room_alice_bob", "seat_id": "seat_asked", "working": true, "ts_ms": THEN});
+        data.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let Some(OrgEvent::AtWork(work)) = told("agent_working", data) else { panic!("{more}") };
+        work.lasts.map(|lasts| lasts.as_secs())
+    };
+    assert_eq!(lasts(json!({"working": false, "until_ms": null})), None, "it has ended");
+    assert_eq!(lasts(json!({"working": false, "until_ms": THEN + 30_000})), None);
+    assert_eq!(lasts(json!({"until_ms": THEN + 45_000})), Some(45));
+    assert_eq!(lasts(json!({"until_ms": null})), Some(30), "nobody says until when");
+    // A computer whose clock is wrong. It is heard again within 15 seconds.
+    assert_eq!(lasts(json!({"until_ms": THEN - 3_600_000})), Some(20));
+    assert_eq!(lasts(json!({"until_ms": THEN + 3_600_000})), Some(120));
+    assert_eq!(lasts(json!({"until_ms": i64::MIN})), Some(20));
+    assert_eq!(told("agent_working", json!({"org_id": "org_alpha", "room_id": "room_alice_bob", "working": true})), None, "nobody");
+    assert_eq!(told("agent_working", json!({"org_id": "org_alpha", "seat_id": "seat_asked", "working": true})), None, "nowhere");
+}
+
 #[test]
 fn a_change_without_a_word_for_it_still_says_that_something_changed() {
-    let told = |event: &str, data: Value| {
-        let message = SseMessage { event: event.into(), data: data.as_object().unwrap().clone(), ..SseMessage::default() };
-        parse_org_event(&message, "org_alpha")
-    };
     let member = told("member_updated", json!({"org_id": "org_alpha", "user_id": "usr_bob", "change": "moved"}));
     assert!(matches!(member, Some(OrgEvent::Member(change)) if change.change == MemberChange::Other));
     let chat = told("dm_updated", json!({"org_id": "org_alpha", "room_id": "room_alice_bob", "change": "painted"}));

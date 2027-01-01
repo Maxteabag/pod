@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
@@ -66,6 +67,8 @@ pub struct DirectChat {
     pub stopped: bool,
     pub settings: DirectSettings,
     pub seats: Vec<AgentSeat>,
+    /// The agents that sat in it before.
+    pub left: Vec<SeatLeft>,
     /// A call that rings or goes on.
     pub active_call: Option<CallNews>,
     /// The latest one that is over, where the organization says it.
@@ -225,6 +228,7 @@ pub struct AgentSeat {
     pub agent: String,
     pub history: SeatHistory,
     pub state: SeatState,
+    /// When it came. Before that, when it asked to.
     pub since_ms: i64,
     /// The last message that it does not see.
     pub unread: i64,
@@ -233,6 +237,26 @@ pub struct AgentSeat {
 impl fmt::Debug for AgentSeat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AgentSeat").field("owner", &self.owner).field("state", &self.state).finish_non_exhaustive()
+    }
+}
+
+/// An agent that sat in a chat of two people and does not any more, whoever
+/// sent it away.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SeatLeft {
+    pub id: String,
+    pub owner: UserId,
+    pub agent: String,
+    pub history: SeatHistory,
+    /// When it came, where the organization says it.
+    pub joined_ms: Option<i64>,
+    pub left_ms: i64,
+}
+
+/// Without its name: this ends up in messages.
+impl fmt::Debug for SeatLeft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SeatLeft").field("owner", &self.owner).field("left_ms", &self.left_ms).finish_non_exhaustive()
     }
 }
 
@@ -248,6 +272,10 @@ pub enum SeatHistory {
 }
 
 impl SeatHistory {
+    fn read(word: &str) -> Self {
+        if word == "new" { Self::New } else { Self::All }
+    }
+
     fn word(self) -> &'static str {
         match self {
             Self::New => "new",
@@ -348,6 +376,33 @@ pub(super) fn direct_change(data: &Object) -> Option<OrgDirectChange> {
     })
 }
 
+/// An agent in a chat of two people begins with an answer, goes on with it,
+/// or is done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentWork {
+    pub room: RoomId,
+    pub seat: String,
+    /// How long it goes on if nothing more is heard. None: it is done.
+    pub lasts: Option<Duration>,
+}
+
+/// Its computer says it every 15 seconds, and each time that it goes on for
+/// 30 more. That computer's clock may be wrong, and the organization only
+/// passes on what it said.
+const WORK_LASTS: i64 = 30_000;
+const WORK_AT_LEAST: i64 = 20_000;
+const WORK_AT_MOST: i64 = 120_000;
+
+pub(super) fn agent_work(data: &Object) -> Option<AgentWork> {
+    let until = data.get("until_ms").and_then(Value::as_i64);
+    let lasts = until.map_or(WORK_LASTS, |until| until.saturating_sub(integer(data, "ts_ms")).clamp(WORK_AT_LEAST, WORK_AT_MOST));
+    Some(AgentWork {
+        room: RoomId::new(&string(data, "room_id"))?,
+        seat: opt_string(data, "seat_id")?,
+        lasts: boolean(data, "working").then(|| Duration::from_millis(lasts.unsigned_abs())),
+    })
+}
+
 // ---- answers
 
 pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
@@ -381,6 +436,7 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
         stopped: boolean(obj, "stopped"),
         settings: settings(&object(obj, "settings")),
         seats: parse_seats(obj),
+        left: of("agent_left").filter_map(|notice| seat_left(notice)).collect(),
         active_call: obj.get("active_call").and_then(Value::as_object).and_then(super::calls::call_news),
         agents_of: string_vec(obj, "agents_of").iter().filter_map(|user| UserId::new(user)).map(every).collect(),
         last_call: obj.get("last_call").and_then(Call::restore),
@@ -416,7 +472,7 @@ pub fn parse_seat(obj: &Object) -> Option<AgentSeat> {
         host_id: string(obj, "host_id"),
         host_managed: boolean(obj, "host_managed"),
         agent: string(obj, "agent_name"),
-        history: if string(obj, "history") == "new" { SeatHistory::New } else { SeatHistory::All },
+        history: SeatHistory::read(&string(obj, "history")),
         state: match string(obj, "state").as_str() {
             "requested" => SeatState::Requested,
             "active" => SeatState::Active,
@@ -424,8 +480,19 @@ pub fn parse_seat(obj: &Object) -> Option<AgentSeat> {
             "removed" => SeatState::Removed,
             _ => SeatState::Unknown,
         },
-        since_ms: integer(obj, "created_at"),
+        since_ms: obj.get("joined_at").and_then(Value::as_i64).unwrap_or_else(|| integer(obj, "created_at")),
         unread: integer(obj, "from_seq"),
+    })
+}
+
+fn seat_left(notice: &Object) -> Option<SeatLeft> {
+    Some(SeatLeft {
+        id: opt_string(notice, "seat_id")?,
+        owner: UserId::new(&string(notice, "user_id"))?,
+        agent: string(notice, "agent_name"),
+        history: SeatHistory::read(&string(notice, "history")),
+        joined_ms: notice.get("joined_at_ms").and_then(Value::as_i64),
+        left_ms: integer(notice, "ts_ms"),
     })
 }
 
@@ -517,13 +584,17 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
     })
 }
 
-/// Who reads along, and what was given away, is said without the
+/// Who reads or read along, and what was given away, is said without the
 /// organization too.
 fn notices_of(chat: &DirectChat) -> Vec<Value> {
+    let left = chat.left.iter().map(|left| json!({
+        "type": "agent_left", "user_id": left.owner.wire(), "seat_id": left.id, "agent_name": left.agent,
+        "history": left.history.word(), "joined_at_ms": left.joined_ms, "ts_ms": left.left_ms,
+    }));
     let every = chat.agents_of.iter().map(|every| json!({
         "type": "agents_read", "user_id": every.owner.wire(), "host_managed": every.managed, "ts_ms": every.since_ms,
     }));
-    every.chain(chat.copies.iter().map(copy_given_to_json)).collect()
+    left.chain(every).chain(chat.copies.iter().map(copy_given_to_json)).collect()
 }
 
 // ---- requests

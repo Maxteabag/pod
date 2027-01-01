@@ -1726,6 +1726,11 @@ msgstr "{0}，版本 {1}"
 msgid "{0}’s agent “{1}”"
 msgstr "{0} 的智能体“{1}”"
 
+#. under the last message of a chat with a teammate, while several agents in it write; {n} is how many
+msgid "{n} agent is answering"
+msgid_plural "{n} agents are answering"
+msgstr[0] "{n} 个智能体正在回复"
+
 #. file card, the size of a very small file; {n} is how many bytes
 msgid "{n} byte"
 msgid_plural "{n} bytes"
@@ -1775,6 +1780,10 @@ msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
 msgid "{} asked for this call"
 msgstr "{} 发起了这次通话"
 
+#. a line in the chat with a teammate, where an agent was sent away; {} is “alice’s agent “Name””
+msgid "{} can no longer read this chat."
+msgstr "{} 已无法再阅读此聊天。"
+
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} 已经可以阅读此内容"
@@ -1794,6 +1803,10 @@ msgstr "{} 没有回应。请稍后再试。"
 #. sharing an artifact, to an administrator; {} is the person it belonged to, who isn't in the organization any more
 msgid "{} has left. You can take access away, but you can’t give it."
 msgstr "{} 已离开。你可以收回访问权限，但不能授予。"
+
+#. under the last message of a chat with a teammate, while an agent in it writes; {} is “alice’s agent “Name””
+msgid "{} is answering"
+msgstr "{} 正在回复"
 
 #. call with a colleague: the other person turned their microphone off; {} is their name (a state)
 msgid "{} is muted"
@@ -1830,6 +1843,10 @@ msgstr "{} 管理运行它的电脑，可以看到它读取的内容。"
 #. colleague's profile, before an agent is invited into the chat; {} is the organization's name
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
+
+#. a line in the chat with a teammate, after who brought an agent in; {} is the organization's name. "It": the agent
+msgid "{} runs the computer it is on, so its administrators can read what it reads."
+msgstr "它所在的电脑由 {} 管理，因此其管理员可以读取它读取的内容。"
 
 #. Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
 msgid "{} runs this computer, so its administrators can read what it reads."
