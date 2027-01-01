@@ -6173,3 +6173,14 @@ and driven strictly by Host server time (`until_ms`).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
 - `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
 - `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.
+
+
+### Switching saved accounts (Host contract 359)
+
+With `hotseat_switching`, `GET /hotseat/desk` includes `switching` when a desk is configured.
+Its fields include `saved` (counts by service), `enabled`, `can_enable`, `failed_providers`,
+`reason` and `janitor_resumes`. Show the latter warning only if true. The owner or a
+full device the owner paired can send `POST /hotseat/switching` with `{"enabled":true}`.
+It returns the saved choice. It does not select a different login. Once enabled, both
+the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
+resume. Earlier apps may need an app update to offer the button.

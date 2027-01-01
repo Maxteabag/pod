@@ -136,7 +136,7 @@ pub struct Desk {
     renews: AtomicBool,
     bundled: bool,
     multi: AtomicBool,
-    failed: AtomicBool,
+    failed: [AtomicBool; 2],
     state: tokio::sync::Mutex<State>,
     switches: [tokio::sync::Mutex<()>; 2],
     /// Wakes the scheduled switcher when seats are read or switched manually.
@@ -152,7 +152,7 @@ impl Desk {
             renews: AtomicBool::new(renews),
             bundled: false,
             multi: AtomicBool::new(false),
-            failed: AtomicBool::new(false),
+            failed: Default::default(),
             state: tokio::sync::Mutex::default(),
             switches: Default::default(),
             wake: tokio::sync::Notify::new(),
@@ -288,16 +288,31 @@ impl Desk {
             self.asking(desk::LIST_ASKED),
             self.asking(desk::WORK_ASKED),
         );
-        let failed = of_desk.is_err()
-            || list.is_err()
-            || (self.bundled
-                && of_desk.as_ref().is_ok_and(|body| {
+        if self.bundled {
+            for provider in bundled::multiple().keys() {
+                let prefix = if *provider == "codex" {
+                    "Codex discovery:"
+                } else {
+                    "Claude discovery:"
+                };
+                let failed = of_desk.as_ref().map_or(true, |body| {
                     !body["accounts"].is_array()
-                        || body["errors"]
-                            .as_array()
-                            .is_some_and(|errors| !errors.is_empty())
-                }));
-        self.failed.store(failed, Ordering::Release);
+                        || body["errors"].as_array().is_some_and(|errors| {
+                            errors
+                                .iter()
+                                .any(|v| v.as_str().is_some_and(|s| s.starts_with(prefix)))
+                        })
+                }) || list.as_ref().map_or(true, |body| {
+                    let result = if *provider == "codex" {
+                        &body["codex"]
+                    } else {
+                        body
+                    };
+                    !result["accounts"].is_array() || result["error"].is_string()
+                });
+                self.record_read(provider, failed);
+            }
+        }
         // Of agents this Host says its own word, as they are at the end of the read.
         let agents = match &of_desk {
             Ok(of_desk) => Some(own_word(app, of_desk, list.as_ref().ok())),
@@ -330,9 +345,7 @@ impl Desk {
         state.under_way = None;
         drop(state);
         let _ = done.send(Some(made));
-        if !failed {
-            self.wake();
-        }
+        self.wake();
         if made {
             // Whether another seat would take a turn of a tool near its limit.
             crate::quota::look_again(app).await;
@@ -450,7 +463,7 @@ pub async fn switch(app: &App, asked: &Value) -> resume::Answer {
         );
     }
     if app.seats.selected() {
-        if !app.seats.supports(&tool) || !app.seats.available() {
+        if !app.seats.supports(&tool) || app.seats.read_failed(&tool) || !app.seats.available() {
             return switching::unavailable(&tool, &alias);
         }
         return switching::manual(app, tool, alias).await;

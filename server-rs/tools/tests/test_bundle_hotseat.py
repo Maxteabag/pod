@@ -29,7 +29,7 @@ def test_verified_pair_in_host_archive(tmp_path, host, arch, goos, goarch):
     version = next(line.split("=")[1] for line in builder.read_text().splitlines() if line.startswith("version="))
     source = tmp_path / f"hotseat_{version}_{goos}_{goarch}.tar.gz"
     with tarfile.open(source, "w:gz") as archive:
-        for name, content in (("hotseat", b"test binary"), ("LICENSE", b"test licence")):
+        for name, content in (("hotseat", b"test binary"), ("LICENSE", b"test licence"), ("THIRD_PARTY_NOTICES", b"notice")):
             item = tarfile.TarInfo(name)
             item.size = len(content)
             archive.addfile(item, io.BytesIO(content))
@@ -61,7 +61,7 @@ cp "$SOURCE/${url##*/}" .
     subprocess.run(["bash", "-ec", script], cwd=tmp_path, env=dict(env, TARGET="", GITHUB_SHA="a"*40), check=True)
     with tarfile.open(tmp_path / f"clarp-host-{arch}-{host}.tar.gz") as archive:
         sums = archive.extractfile("SHA256SUMS").read().decode()
-        for binary in ("pod-hotseat", "hotseat.LICENSE"):
+        for binary in ("pod-hotseat", "hotseat.LICENSE","hotseat.NOTICES"):
             payload = archive.extractfile(binary).read()
             assert f"{hashlib.sha256(payload).hexdigest()}  {binary}" in sums
     source.write_bytes(b"wrong archive")

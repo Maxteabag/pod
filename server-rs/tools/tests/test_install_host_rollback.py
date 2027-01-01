@@ -410,7 +410,7 @@ mkdir "$3"
 def bundled(machine, letter):
     version = machine.build(letter)
     dist = machine.base / f"dist-{letter}"
-    for name, content in (("pod-hotseat", f"#!/bin/sh\necho {letter}\n"), ("hotseat.LICENSE", f"MIT {letter}\n")):
+    for name, content in (("pod-hotseat", f"#!/bin/sh\necho {letter}\n"), ("hotseat.LICENSE", f"MIT {letter}\n"), ("hotseat.NOTICES", f"notice {letter}\n")):
         (dist / name).write_text(content)
         (dist / name).chmod(0o755 if name == "pod-hotseat" else 0o644)
         with (dist / "SHA256SUMS").open("a") as sums:
@@ -489,7 +489,9 @@ def test_private_hotseat_launchd_pair_and_rollback(machine):
         "uname": '#!/bin/sh\nif [ "$1" = -s ]; then echo Darwin; else /usr/bin/uname "$@"; fi\n',
         "launchctl": """#!/bin/sh
 case "$1" in
-    bootstrap) touch "$STANDIN/loaded" ;;
+    bootstrap)
+        if [ -f "$STANDIN/retry" ]; then rm "$STANDIN/retry"; exit 5; fi
+        touch "$STANDIN/loaded" ;;
     bootout) rm -f "$STANDIN/loaded" ;;
     print) test -f "$STANDIN/loaded" || exit 1; printf 'runs = 1\\nstate = running\\n' ;;
 esac
@@ -504,6 +506,7 @@ esac
     machine.backdate(45)
     install_default(machine, "b")
     assert machine.steady() == first
+    (machine.standin / "retry").touch()
     machine.run("--rollback")
     binaries = machine.share / "bin"
     assert "echo a" in (binaries / "pod-hotseat").read_text()

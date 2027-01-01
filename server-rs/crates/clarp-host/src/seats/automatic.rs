@@ -14,7 +14,7 @@ const FAST_TEST_THRESHOLD: Duration = Duration::from_secs(1);
 /// Minimum sleep when a future due timestamp is slightly ahead of `now_ms`.
 const MIN_DUE_SLEEP: Duration = Duration::from_millis(50);
 
-async fn owner(app: &App) -> Option<(String, u64, Value)> {
+pub(super) async fn owner(app: &App) -> Option<(String, u64, Value)> {
     app.janitors
         .read(app, |book, world, _| {
             let id = book.resolve(ROLE, None, world).ok()??;
@@ -142,14 +142,13 @@ pub fn start(app: &App) {
             () = app.seats.wake.notified() => {}
         }
         loop {
-            if !app.seats.selected() || (app.seats.bundled && bundled::reason(&app).is_some()) {
+            if !app.seats.selected() {
                 app.seats.wake.notified().await;
                 continue;
             }
             if let Some((id, generation, options)) = owner(&app).await {
                 for provider in ["claude", "codex"] {
-                    if app.seats.supports(provider) && (!app.seats.bundled || app.seats.available())
-                    {
+                    if app.seats.supports(provider) && (!app.seats.bundled || !turned_off(&app)) {
                         tick(&app, &id, generation, &options, provider).await;
                     }
                 }
@@ -311,13 +310,14 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         .seats
         .command(args, if claude { 60 } else { 150 }, None, false)
         .await;
-    if read.is_err()
-        || app.seats.bundled && read.as_ref().is_ok_and(|body| !body["accounts"].is_array())
-    {
-        app.seats.failed.store(true, Ordering::Release);
-    } else if !app.seats.bundled {
-        app.seats.failed.store(false, Ordering::Release);
-    }
+    // A failure hides the corresponding actions only until the next
+    // successful read. It must not suppress the scheduler's next attempt.
+    app.seats.record_read(
+        tool,
+        !read
+            .as_ref()
+            .is_ok_and(|body| body["accounts"].is_array() && !body["error"].is_string()),
+    );
     if !current(app, &run).await {
         return;
     }

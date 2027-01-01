@@ -8,8 +8,7 @@ use axum::{Extension, Json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-pub(super) const MAC_READ_ONLY: &str =
-    "Account switching is unavailable on this Mac. Claude supports only one Keychain sign-in.";
+pub(super) const MAC_READ_ONLY: &str = "Account switching is unavailable on this Mac.";
 
 pub(crate) const SELECT: &str = "hotseat.switching";
 
@@ -83,11 +82,24 @@ impl Desk {
         !self.bundled || multiple().contains_key(provider)
     }
 
+    pub(super) fn record_read(&self, provider: &str, failed: bool) {
+        if self.bundled {
+            self.failed[usize::from(provider == "codex")].store(failed, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn read_failed(&self, provider: &str) -> bool {
+        self.bundled && self.failed[usize::from(provider == "codex")].load(Ordering::Acquire)
+    }
+
     pub(crate) fn available(&self) -> bool {
         self.told()
             && executable(&self.tool)
             && !self.conflict()
-            && !self.failed.load(Ordering::Acquire)
+            && (!self.bundled
+                || multiple()
+                    .keys()
+                    .any(|provider| !self.read_failed(provider)))
     }
 
     // A personal copy installed since the last Host update may write the same
@@ -101,27 +113,45 @@ impl Desk {
     }
 }
 
-pub(crate) fn reason(app: &App) -> Option<&'static str> {
+fn unavailable(app: &App) -> Option<(&'static str, &'static str)> {
     if cfg!(target_os = "macos") {
-        Some(MAC_READ_ONLY)
+        Some(("mac", MAC_READ_ONLY))
     } else if app.config.accounts == Accounts::Follow || app.config.seats_read_only {
-        Some("Another Host manages sign-ins on this computer.")
+        Some(("follow", "Another Host manages sign-ins on this computer."))
     } else if app.seats.tool.is_empty() || turned_off(app) {
-        Some("Hotseat is not configured on this Host.")
+        Some(("off", "Hotseat is not configured on this Host."))
     } else if !app.seats.told() {
-        Some("Switching needs two saved accounts for the same service.")
+        Some((
+            "one",
+            "Switching needs two saved accounts for the same service.",
+        ))
     } else if app.seats.conflict() {
-        Some("A separate Hotseat is now installed. Update Pod to use that copy.")
+        Some((
+            "conflict",
+            "A separate Hotseat is installed. Run the Pod installer again to use it.",
+        ))
+    } else if !executable(&app.seats.tool) {
+        Some((
+            "missing",
+            "Hotseat is missing or cannot run on this computer.",
+        ))
     } else if !app.seats.available() {
-        Some("Hotseat could not read your accounts. Check the installation and refresh Accounts.")
+        Some(("failed", "Couldn’t read your accounts. Try again."))
     } else if !app.seats.selected() {
-        Some("Turn on switching in Accounts to use the Hotseat switcher.")
+        Some((
+            "disabled",
+            "Turn on switching in Accounts to use the account janitor.",
+        ))
     } else {
         None
     }
 }
 
-pub(crate) fn details(app: &App) -> Value {
+pub(crate) fn reason(app: &App) -> Option<&'static str> {
+    unavailable(app).map(|(_, s)| s)
+}
+
+pub(crate) async fn details(app: &App) -> Value {
     let counts = if app.seats.tool.is_empty() {
         BTreeMap::new()
     } else {
@@ -135,11 +165,21 @@ pub(crate) fn details(app: &App) -> Value {
         && available
         && !app.config.seats_read_only
         && app.config.accounts != Accounts::Follow;
+    let problem = unavailable(app);
+    let can_enable = allowed && !app.seats.selected() && !counts.is_empty();
+    let resumes = can_enable && automatic::owner(app).await.is_some();
+    let failed = counts
+        .keys()
+        .filter(|p| app.seats.read_failed(p))
+        .collect::<Vec<_>>();
     json!({
+        "reason":problem.map(|(code,_)|code),
+        "janitor_resumes":resumes,
+        "failed_providers":failed,
         "saved": counts,
         "enabled": allowed && app.seats.selected(),
-        "can_enable": allowed && !app.seats.selected() && !counts.is_empty(),
-        "message": reason(app),
+        "can_enable": can_enable,
+        "message": problem.map(|(_,s)|s),
     })
 }
 
@@ -164,7 +204,7 @@ pub(crate) async fn enable(
             "Confirm switching in Accounts.",
         ));
     }
-    let now = details(&app);
+    let now = details(&app).await;
     if now["enabled"] == true {
         return Ok(Json(now));
     }
@@ -180,7 +220,7 @@ pub(crate) async fn enable(
     app.seats.renews.store(true, Ordering::Release);
     app.seats.wake();
     crate::janitors::changed(&app);
-    Ok(Json(details(&app)))
+    Ok(Json(details(&app).await))
 }
 
 #[cfg(test)]
