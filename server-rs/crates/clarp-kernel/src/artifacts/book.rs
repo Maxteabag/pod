@@ -94,6 +94,9 @@ impl Artifact {
         if let Some(link) = self.link() {
             item[ORG_SYNC] = link;
         }
+        if let Some(links) = &self.share_links {
+            item[SHARE_LINKS] = json!(links);
+        }
         if let Some(from) = &self.from_outside {
             item[FROM_OUTSIDE] = json!(from);
         }
@@ -387,6 +390,7 @@ impl ArtifactBook {
             taken_back: Vec::new(),
             source_trace_id: new.source_trace_id.clone(),
             org_sync: None,
+            share_links: None,
             from_outside: new.from_outside.clone(),
             there: None,
         })
@@ -509,6 +513,22 @@ impl ArtifactBook {
             ..current.clone()
         };
         Ok((changed, true))
+    }
+
+    /// Writes down which links lead to an artifact. When it last changed stays what it was.
+    pub fn linked_to(
+        &self,
+        artifact_id: &str,
+        links: Option<OpenLinks>,
+    ) -> Result<(Artifact, bool), Refused> {
+        let Some(current) = self.get(artifact_id) else {
+            return refuse("artifact not found");
+        };
+        let changed = Artifact {
+            share_links: links,
+            ..current.clone()
+        };
+        Ok((changed, current.share_links != links))
     }
 
     /// The artifact a plan is shown as, when it has one: also one that was discarded.

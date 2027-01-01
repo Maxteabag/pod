@@ -312,6 +312,43 @@ async fn a_link_can_be_ended_while_the_server_cannot_be_reached() {
     );
 }
 
+/// Whoever looks at a list of artifacts sees which of them have a link, without asking for each.
+#[tokio::test]
+async fn an_artifact_says_which_links_it_has() {
+    let scene = Scene::new("links-marked").await;
+    let (alice, id) = (&scene.alice, &scene.artifact);
+    let before = artifact(alice, id).await;
+    assert!(before.get("share_links").is_none(), "{before}");
+    let says = async || {
+        let list = done(alice.asks(Method::GET, "/artifacts", Value::Null).await);
+        let mut rows = list["artifacts"].as_array().unwrap().iter();
+        let row = rows.find(|row| row["artifact_id"] == *id).unwrap();
+        let row = row.get("share_links").cloned().unwrap_or_default();
+        let one = artifact(alice, id).await;
+        let one = one.get("share_links").cloned().unwrap_or_default();
+        (row == one).then_some(row)
+    };
+    let url = scene.link(Value::Null).await;
+    let ends = scene.links().await["links"][0]["expires_at"].clone();
+    let one = json!({ "open": 1, "ends_at": ends, "received": 0 });
+    until("one link", async || says().await == Some(one.clone())).await;
+    gets(&scene.bob, &url).await;
+    until("the receipt", async || scene.server.count("/received") == 1).await;
+    super::look_at_open(&alice.app).await;
+    let used = json!({ "open": 1, "ends_at": ends, "received": 1 });
+    until("that it was received", async || {
+        says().await == Some(used.clone())
+    })
+    .await;
+    // It is no change of the artifact.
+    assert_eq!(
+        artifact(alice, id).await["updated_at"],
+        before["updated_at"]
+    );
+    scene.ends(&id_of(&url)).await;
+    until("no link", async || says().await == Some(Value::Null)).await;
+}
+
 /// Its links are shown with the artifact alone: nobody could end them after it is gone.
 #[tokio::test]
 async fn the_links_of_what_is_thrown_away_are_ended() {

@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use clarp_kernel::artifacts::OpenLinks;
 use clarp_kernel::gallery::Image;
 use clarp_kernel::media::Asset;
 use clarp_share::{Link, NotALink, Token};
@@ -52,6 +53,8 @@ const FOLDER: &str = "share-links";
 /// How long something that did not work waits at first, and at the longest.
 const SOON: Duration = Duration::from_secs(2);
 const LATEST: Duration = Duration::from_secs(300);
+/// How often the server is asked, without anybody looking, how often the open links were used.
+const LOOKS: Duration = Duration::from_secs(3600);
 
 /// The links of this Host: those it made, and those it opened.
 #[derive(Default)]
@@ -59,6 +62,8 @@ pub struct Desk {
     place: OnceLock<Place>,
     /// What is being worked on, by the id of its row, each with what wakes it where it waits.
     at_work: Mutex<HashMap<String, Arc<Notify>>>,
+    /// Held while it is written down on an artifact which links lead to it: what was true last stands.
+    marking: tokio::sync::Mutex<()>,
     /// Held while a link is opened, so that two apps of one Host open it once.
     opening: tokio::sync::Mutex<()>,
 }
@@ -144,6 +149,83 @@ pub fn start(app: &App, data_dir: &Path) {
         if !matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
             receive(app, &row.receipt_id);
         }
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        loop {
+            look_at_open(&app).await;
+            tokio::time::sleep(LOOKS).await;
+        }
+    });
+}
+
+/// Asks how the links stand that are not over, and has every artifact say what is true of its own.
+async fn look_at_open(app: &App) {
+    let Ok(place) = app.share_links.place() else {
+        return;
+    };
+    let rows = place.all_sent();
+    let mut about: Vec<String> = Vec::new();
+    for row in rows.iter().filter(|row| !row.state.over()) {
+        routes::looked_at(app, vec![row.clone()]).await;
+        about.push(row.artifact_id.clone());
+    }
+    about.sort();
+    about.dedup();
+    for artifact_id in about {
+        mark(app, &artifact_id).await;
+    }
+}
+
+/// The links of this artifact that somebody can open now, or that are about to be.
+fn open_ones(place: &Place, artifact_id: &str, now: i64) -> Option<OpenLinks> {
+    let mut all = OpenLinks {
+        open: 0,
+        ends_at: 0,
+        received: 0,
+    };
+    for row in of_artifact(place, artifact_id) {
+        if matches!(
+            state_word(place, &row, now),
+            "sending" | "open" | "taken" | "ending"
+        ) {
+            all.open += 1;
+            all.ends_at = all.ends_at.max(row.expires_at);
+            all.received += row.received;
+        }
+    }
+    (all.open > 0).then_some(all)
+}
+
+/// Has the artifact itself say which links lead to it, so that every list of it does.
+async fn mark(app: &App, artifact_id: &str) {
+    let Ok(place) = app.share_links.place() else {
+        return;
+    };
+    let _one = app.share_links.marking.lock().await;
+    let links = open_ones(place, artifact_id, app.clock.now_ms());
+    let Some(holder) = library::holder_of(app, artifact_id) else {
+        return;
+    };
+    let kept = holder
+        .agent
+        .view()
+        .books
+        .artifacts
+        .get(artifact_id)
+        .cloned();
+    if kept.is_none_or(|kept| kept.share_links == links) {
+        return;
+    }
+    let want = library::Want::Links {
+        artifact_id: artifact_id.to_owned(),
+        links,
+    };
+    if let Err(why) = holder.agent.artifact(want).await {
+        eprintln!(
+            "share links: an artifact does not say which links it has: {}",
+            why.0
+        );
     }
 }
 
@@ -390,6 +472,8 @@ fn received_changed(app: &App, row: &Received) {
 fn links_changed(app: &App, artifact_id: &str) {
     let event = json!({ "type": "artifact_links_changed", "artifact_id": artifact_id });
     app.hub.publish(event, app.clock.now_ms());
+    let (app, artifact_id) = (app.clone(), artifact_id.to_owned());
+    tokio::spawn(async move { mark(&app, &artifact_id).await });
 }
 
 /// What became of a text that was handed in as a link.

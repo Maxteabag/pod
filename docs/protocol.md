@@ -4497,6 +4497,11 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
   `failed`), `reason`, `created_at`, `expires_at`, `one_person`, `from_name`, `made_by` (an agent's session,
   empty for the user), `taken`, `received` and `bytes`.
+- **An artifact with open links** has `share_links: {open, ends_at, received}` on its row wherever it is
+  listed: how many links somebody may still open, when the last of them ends, and how often what they lead to
+  was received. Without one the field is absent. An app leaves out what is past `ends_at` by itself. The server
+  is asked once an hour how often they were used, and whenever `GET /artifacts/{id}/links` is. It is no change
+  of the artifact: `updated_at` stays.
 - **`POST /received`** `{link}` takes `https://…/s/…#…` or `pod://share/…#…`. It answers
   `{own: true, artifact_id}` for a link this Host made, which takes nothing, or `{own: false, received}`.
   The same link again answers the same receipt.

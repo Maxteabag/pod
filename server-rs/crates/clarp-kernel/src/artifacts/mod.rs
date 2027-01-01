@@ -116,6 +116,8 @@ pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_0
 pub const ORG_SYNC: &str = "org_sync";
 /// What the row of an artifact that came by a link says of that.
 pub const FROM_OUTSIDE: &str = "from_outside";
+/// The field of an artifact that has open links: [`OpenLinks`].
+pub const SHARE_LINKS: &str = "share_links";
 
 /// The fields of a payload that must be text, and are shown on the artifact itself.
 const STRING_FIELDS: [&str; 31] = [
@@ -348,6 +350,20 @@ pub struct Artifact {
     /// Set where it came to this Host by a link: what is in it is somebody else's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_outside: Option<Box<FromOutside>>,
+    /// The links that lead to it and are open, for whoever looks at a list of it: the Host's to
+    /// write. Like a pin it is nothing the artifact says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_links: Option<OpenLinks>,
+}
+
+/// The open links of an artifact together. Nothing in it opens one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenLinks {
+    pub open: u64,
+    /// When the last of them ends, in milliseconds.
+    pub ends_at: i64,
+    /// How often what they lead to was received.
+    pub received: u64,
 }
 
 /// Where an artifact came from that somebody sent to this Host's owner by a link.

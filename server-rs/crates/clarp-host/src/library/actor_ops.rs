@@ -443,6 +443,7 @@ pub fn carry_out(
                 artifact_id,
                 pinned,
             } => changed(book.pin(artifact_id, *pinned, now)),
+            Want::Links { artifact_id, links } => changed(book.linked_to(artifact_id, *links)),
             // Answers that came before under their id are answered as they were: two that
             // were sent at once come here one after the other.
             Want::Submit { artifact_id, sent } => match book.submission(&sent.submission_id) {

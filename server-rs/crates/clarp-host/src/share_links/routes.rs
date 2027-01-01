@@ -132,6 +132,7 @@ pub(crate) async fn artifact_links(
     owners(principal, headers)?;
     let place = app.share_links.place()?;
     let checked = looked_at(app, of_artifact(place, artifact_id)).await;
+    super::mark(app, artifact_id).await;
     let now = app.clock.now_ms();
     let links: Vec<Value> = of_artifact(place, artifact_id)
         .iter()

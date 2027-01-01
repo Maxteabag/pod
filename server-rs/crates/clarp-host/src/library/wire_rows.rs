@@ -120,6 +120,9 @@ impl Serialize for WireArtifactRow<'_> {
         if let Some(link) = self.artifact.link() {
             map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, &link)?;
         }
+        if let Some(links) = &self.artifact.share_links {
+            map.serialize_entry(clarp_kernel::artifacts::SHARE_LINKS, links)?;
+        }
         if let Some(from) = &self.artifact.from_outside {
             map.serialize_entry(clarp_kernel::artifacts::FROM_OUTSIDE, from)?;
         }
