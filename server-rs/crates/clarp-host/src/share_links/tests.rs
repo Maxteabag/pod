@@ -1653,6 +1653,7 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
                 Ok(if asked.get() > room { 1_000 } else { u64::MAX })
             },
             takes: &|_, _| Ok(()),
+            take_back: &|_| Ok(false),
         };
         let mut row = Received {
             receipt_id: name.replace('-', ""),
@@ -1670,6 +1671,7 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
             from_name: String::new(),
             sent_at: 0,
             agreed: false,
+            stored: Vec::new(),
         };
         place.keep_received(&row).unwrap();
         let next = receiver.go_on(&mut row, 1, &|_| {}).unwrap();
@@ -1729,6 +1731,7 @@ fn a_receipt_that_is_stopped_keeps_nothing_wherever_it_is() {
             from_name: String::new(),
             sent_at: 0,
             agreed: false,
+            stored: Vec::new(),
         };
         alone.place.keep_received(&row).unwrap();
         let (told, name) = (std::cell::Cell::new(0), std::cell::RefCell::new(None));
@@ -1743,6 +1746,7 @@ fn a_receipt_that_is_stopped_keeps_nothing_wherever_it_is() {
                 stop();
                 Ok(())
             },
+            take_back: &|_| Ok(false),
         };
         let tell = |_: &Received| {
             told.set(told.get() + 1);
@@ -1765,6 +1769,111 @@ fn a_receipt_that_is_stopped_keeps_nothing_wherever_it_is() {
         }
     }
     panic!("it never came to its end");
+}
+
+/// Everything of it is stored, and the library did not get it: the Host stopped there, or could
+/// not write it down. Then the user does not want it any more.
+#[tokio::test]
+async fn files_that_were_stored_for_nothing_are_taken_back() {
+    let (scene, film) = (
+        Scene::new("links-stored").await,
+        [b"ID3", &[7; 400][..]].concat(),
+    );
+    let (new, known) = (photo(60, 40, 3), photo(50, 30, 6));
+    scene.bob.agent(AGENT, None).await;
+    // One of them is a picture that an agent here has as well.
+    let own = stores(&scene.bob.app, &known).await;
+    scene
+        .bob
+        .app
+        .gallery
+        .ask(|store| {
+            store.recover(true);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let files: [(&str, &[u8]); 3] = [("asset_a", &new), ("asset_b", &known), ("asset_c", &film)];
+    let links = "![](/media/asset_a) ![](/media/asset_b) [](/media/asset_c)";
+    let mut manifest = by_hand("document", json!({ "content": links }), &files);
+    "sound.mp3".clone_into(&mut manifest.files[2].name);
+    "audio/mpeg".clone_into(&mut manifest.files[2].content_type);
+    let place = scene.bob.app.share_links.place().ok().unwrap().clone();
+    // How far the Host had come: into the store, into the gallery too, and into the library.
+    for (step, state) in [(0, "stopped"), (1, "stopped"), (2, "received")] {
+        let url = sealed_as(&scene, manifest.clone(), &files);
+        let link = Link::read(&url, &[&scene.server.origin]).unwrap();
+        let mut row = Received {
+            receipt_id: format!("r{step}"),
+            id: link.id().to_owned(),
+            url,
+            taker: Token::new().unwrap().expose().to_owned(),
+            state: ReceivedState::Taking,
+            why: String::new(),
+            created_at: 0,
+            bytes: 0,
+            here: 0,
+            artifact_id: format!("artifact_{step}"),
+            title: String::new(),
+            kind: String::new(),
+            from_name: String::new(),
+            sent_at: 0,
+            agreed: false,
+            stored: Vec::new(),
+        };
+        place.keep_received(&row).unwrap();
+        let (at, app) = (place.clone(), scene.bob.app.clone());
+        let arrival = tokio::task::spawn_blocking(move || {
+            let relay = Relay::new(row.url.split_once("/s/").unwrap().0);
+            let receiver = Receiver {
+                place: &at,
+                relay: &relay,
+                blobs: &app.blobs,
+                free: &|| Ok(u64::MAX),
+                takes: &|_, _| Ok(()),
+                take_back: &|_| Ok(false),
+            };
+            match receiver.go_on(&mut row, 1, &|_| {}) {
+                Ok(Next::File(arrival)) => *arrival,
+                _ => panic!("all of it is here"),
+            }
+        });
+        let arrival = arrival.await.unwrap();
+        let blobs: Vec<String> = arrival.assets.iter().map(|asset| asset.blob()).collect();
+        let there = || {
+            let all = blobs.iter().map(|name| blobs_named(&scene.bob, name));
+            all.collect::<Vec<_>>()
+        };
+        assert_eq!(there(), [1, 1, 1]);
+        if step == 1 {
+            let holder = scene.bob.app.fleet.ensure_received().await;
+            let holder = holder.ok().unwrap().ok().unwrap();
+            for asset in arrival.assets {
+                super::keep(&scene.bob.app, &holder, asset).await.unwrap();
+            }
+        } else if step == 2 {
+            assert!(super::file(&scene.bob.app, arrival).await.is_ok());
+        }
+        place.to_stop(&format!("r{step}")).unwrap();
+        super::start(&scene.bob.app, scene.bob.data.path());
+        let receipt = json!({ "receipt_id": format!("r{step}") });
+        becomes(&scene.bob, &receipt, state).await;
+        let left = if step == 2 { [1, 1, 1] } else { [0, 1, 0] };
+        until("its files are gone", async || there() == left).await;
+        settled().await;
+        assert_eq!(there(), left);
+        assert!(
+            place
+                .received(&format!("r{step}"))
+                .unwrap()
+                .stored
+                .is_empty()
+        );
+    }
+    assert_eq!(received(&scene.bob).await, ["artifact_2"]);
+    // What the agent had is its own as before.
+    let path = format!("/media/{own}");
+    assert_eq!(scene.bob.asks(Method::GET, &path, Value::Null).await.0, 200);
 }
 
 #[tokio::test]
@@ -2001,6 +2110,7 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         from_name: String::new(),
         sent_at: 0,
         agreed: false,
+        stored: Vec::new(),
     };
     alone.place.keep_received(&row).unwrap();
     let receiver = Receiver {
@@ -2009,6 +2119,7 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         blobs: &alone.blobs,
         free: &|| Ok(u64::MAX),
         takes: &|_, _| Ok(()),
+        take_back: &|_| Ok(false),
     };
     let here = std::cell::RefCell::new(Vec::new());
     let tell = |row: &Received| here.borrow_mut().push(row.here);

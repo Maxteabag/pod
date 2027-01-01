@@ -34,9 +34,10 @@ use clarp_kernel::gallery::Image;
 use clarp_kernel::media::Asset;
 use clarp_share::{Link, NotALink, Token};
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
-use self::kept::{Place, Received, ReceivedState, Sent, SentState};
+use self::kept::{Place, Received, ReceivedState, Sent, SentState, Stored};
 use self::receiving::{Arrival, Next, Receiver};
 use self::relay::Relay;
 use self::sending::{Left, Sender};
@@ -362,6 +363,7 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             blobs: &at.blobs,
             free: &|| place.free(),
             takes: &|new, assets| library::would_take(&at, new, assets),
+            take_back: &|row| Handle::current().block_on(take_back(&at, row)),
         };
         let before = (row.state, row.why.clone());
         let next = receiver.go_on(&mut row, at.clock.now_ms(), &|row| {
@@ -389,13 +391,13 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             blobs: &at.blobs,
             free: &|| place.free(),
             takes: &|_, _| Ok(()),
+            take_back: &|row| Handle::current().block_on(take_back(&at, row)),
         };
         let goes_on = match filed {
             Ok(()) => receiver.filed(&mut row).is_ok(),
             Err(Unfiled::Refused(why)) => {
                 eprintln!("share links: what came is no artifact here: {why}");
-                let _ = receiver.failed(&mut row, receiving::DAMAGED);
-                true
+                receiver.failed(&mut row, receiving::DAMAGED).is_ok()
             }
             Err(Unfiled::Later(why)) => {
                 eprintln!("share links: what came was not filed yet: {why}");
@@ -429,6 +431,33 @@ async fn keep(app: &App, holder: &Member, asset: Asset) -> Result<(), String> {
         .map_err(|why| why.words().to_owned())?;
     let kept = media_manage::journal(app, holder, asset).await;
     kept.map_err(|why| why.0)
+}
+
+/// Takes the files of a receipt out of the store that are there for it alone: none that another
+/// artifact, a gallery or the portrait of an agent has as well. Answers `true`, and leaves them,
+/// where its artifact is in the library.
+async fn take_back(app: &App, row: &Received) -> io::Result<bool> {
+    let directory = app.fleet.directory();
+    let filed = |holder: &Arc<Member>| {
+        let books = &holder.agent.view().books;
+        books.artifacts.any(&row.artifact_id).is_some()
+    };
+    if directory.received().is_some_and(filed) {
+        return Ok(true);
+    }
+    for Stored { asset, is_new } in row.stored.clone() {
+        let mut members = directory.members.iter().chain(&directory.janitors);
+        let is_face = members.any(|member| {
+            let mut faces = member.record.portraits.iter();
+            faces.any(|face| face.sha256 == asset.sha256)
+        });
+        let now = app.clock.now_ms();
+        app.gallery
+            .ask(move |store| store.take_back(&asset, is_new && !is_face, now))
+            .await
+            .map_err(|why| io::Error::other(why.words().to_owned()))?;
+    }
+    Ok(false)
 }
 
 /// Files what came in Received. Done again after a restart in the middle, it is there once.
@@ -565,6 +594,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
                     // One that was thrown away keeps its id, and would not be seen again.
                     artifact_id: new_artifact_id(),
                     agreed: false,
+                    stored: Vec::new(),
                     ..row
                 };
                 place.keep_received(&row).map_err(|why| not_kept(&why))?;
@@ -591,6 +621,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
         from_name: String::new(),
         sent_at: 0,
         agreed: false,
+        stored: Vec::new(),
     };
     // Written down before the server is asked: an answer that is lost is asked for again.
     place.keep_received(&row).map_err(|why| not_kept(&why))?;

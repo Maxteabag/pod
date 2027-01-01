@@ -10,6 +10,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use clarp_kernel::media::Asset;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -179,6 +180,18 @@ pub(super) struct Received {
     /// The user was told how large it is, and wants it.
     #[serde(default)]
     pub agreed: bool,
+    /// The files that were put into the store for it, until it is in the library. Written down
+    /// before the first of them is: they are taken back where it never gets there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stored: Vec<Stored>,
+}
+
+/// A file that is in the store for an artifact which is not in the library yet.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct Stored {
+    pub asset: Asset,
+    /// Its bytes were not here before it came.
+    pub is_new: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

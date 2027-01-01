@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::kept::{
-    DISK_FULL, Free, Place, Received, ReceivedState, Until, WhileRoom, disk, gone, room,
+    DISK_FULL, Free, Place, Received, ReceivedState, Stored, Until, WhileRoom, disk, gone, room,
 };
 use super::making::name;
 use super::relay::{No, Relay, Taken, over};
@@ -60,6 +60,9 @@ pub(super) struct Receiver<'a> {
     pub free: Free<'a>,
     /// Whether the library would take it, asked before anything of it is kept there.
     pub takes: Takes<'a>,
+    /// Takes the files out of the store that are there for this receipt alone. Answers `true`, and
+    /// leaves them, where its artifact is in the library after all.
+    pub take_back: &'a dyn Fn(&Received) -> io::Result<bool>,
 }
 
 /// Why the library would not take this artifact with these files.
@@ -106,6 +109,9 @@ fn asset_id(row: &Received, at: usize) -> String {
 
 impl Receiver<'_> {
     pub(super) fn failed(&self, row: &mut Received, why: &str) -> io::Result<Next> {
+        if self.is_filed(row)? {
+            return Ok(Next::Later);
+        }
         row.state = ReceivedState::Failed;
         why.clone_into(&mut row.why);
         self.place.keep_going(row)?;
@@ -113,11 +119,23 @@ impl Receiver<'_> {
         Ok(Next::Over)
     }
 
+    /// Takes back what is in the store for it. Where its artifact is in the library already, the
+    /// Host stopped before that was written down, and it is written down now.
+    fn is_filed(&self, row: &mut Received) -> io::Result<bool> {
+        if (self.take_back)(row)? {
+            self.filed(row)?;
+            return Ok(true);
+        }
+        row.stored.clear();
+        Ok(false)
+    }
+
     /// Lays down what the user does not want any more, and keeps nothing of it. What is in the
     /// library already stays: it came before they said so.
     fn stopped(&self, row: &mut Received) -> io::Result<Next> {
-        let filed = row.state == ReceivedState::Filed;
-        if !filed && !matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
+        let over = matches!(row.state, ReceivedState::Done | ReceivedState::Failed);
+        let filed = row.state == ReceivedState::Filed || (!over && self.is_filed(row)?);
+        if !filed && !over {
             gone(self.place.part(&row.receipt_id));
             row.here = 0;
             row.state = ReceivedState::Stopped;
@@ -354,6 +372,7 @@ impl Receiver<'_> {
         }
         // One after another: what one receipt takes back is never what another just relied on.
         let _one = self.place.storing();
+        self.to_store(row, &assets)?;
         let mut begun = Vec::new();
         let again = || Ok(Opened::again(&secrets, sealed()?, len, files)?);
         let stored = again().and_then(|mut files| {
@@ -381,6 +400,25 @@ impl Receiver<'_> {
         Ok(Arrival { new, assets })
     }
 
+    /// Writes down which files are about to be in the store for it.
+    fn to_store(&self, row: &mut Received, assets: &[Asset]) -> Result<(), Unfit> {
+        let before = std::mem::take(&mut row.stored);
+        for asset in assets {
+            let here = self.blobs.len(&asset.blob());
+            let here = here.map_err(|why| io::Error::other(why.to_string()))?;
+            // One that it brought itself, before it had to wait, is its own still.
+            let brought = |one: &Stored| one.is_new && one.asset.asset_id == asset.asset_id;
+            row.stored.push(Stored {
+                asset: asset.clone(),
+                is_new: here.is_none() || before.iter().any(brought),
+            });
+        }
+        if !row.stored.is_empty() {
+            self.place.keep_going(row)?;
+        }
+        Ok(())
+    }
+
     /// Keeps these bytes under this name, and writes down in `begun` what was not there before.
     fn store(&self, begun: &mut Vec<String>, name: String, bytes: &[u8]) -> Result<(), Unfit> {
         // The store says in words alone why it did not take it.
@@ -405,6 +443,7 @@ impl Receiver<'_> {
     pub(super) fn filed(&self, row: &mut Received) -> io::Result<()> {
         row.state = ReceivedState::Filed;
         row.why.clear();
+        row.stored.clear();
         self.place.keep_going(row)?;
         gone(self.place.part(&row.receipt_id));
         Ok(())
