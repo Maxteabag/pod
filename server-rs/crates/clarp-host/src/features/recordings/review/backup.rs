@@ -62,10 +62,10 @@ impl Review {
     pub(super) fn needs_recheck(&self) -> bool {
         self.backup
             .as_ref()
-            .is_some_and(|b| b.phase == Phase::Waiting)
+            .is_some_and(|b| matches!(b.phase, Phase::Waiting | Phase::Overdue))
     }
 
-    /// No independent hearing is possible. Leave each deferred request
+    /// No independent hearing is available yet. Leave each deferred request
     /// with its owner, without granting the backup permission to act.
     pub(super) fn cannot_verify(&mut self, phase: Phase, status: &str) {
         if let Some(b) = self.backup.as_mut() {
@@ -179,6 +179,14 @@ pub(super) fn reconcile(
     if !previous.is_empty() {
         return Err("incomplete_comparison");
     }
+    // An owner question and its answer belong to the same frozen handoff,
+    // including when the service recovers before the owner responds.
+    requests.extend(
+        job.requests
+            .iter()
+            .filter(|r| r.status == Delivery::Ask)
+            .cloned(),
+    );
     Ok(())
 }
 

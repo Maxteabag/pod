@@ -198,7 +198,9 @@ pub(crate) fn local_login(id: &str, program: &Path, home: &Path) -> Option<bool>
         });
     if let Some(file) = crate::logins::files(home).get(id) {
         let (present, expires) = crate::logins::credential(id, file);
-        if present && (expires == 0 || expires > now_ms) {
+        if (present && (expires == 0 || expires > now_ms))
+            || (id == "claude" && crate::logins::renewable_claude(file, now_ms))
+        {
             return Some(true);
         }
     }

@@ -331,7 +331,7 @@ fn a_janitors_question_and_install_notice_have_independent_visibility() {
         ("release", "Internal result", "elsewhere"),
         ("document", "Internal document", "report"),
     ] {
-        let body = json!({"session":session,"type":kind,"title":title,"summary":"Example","reference_id":reference,"payload":{"content":"Test"}});
+        let body = json!({"session":session,"type":kind,"title":title,"summary":"Example","reference_id":reference,"payload":{"content":"Test","version":"1.0.0"}});
         let (status, answer) = host.ask("POST", "/artifacts", Some(&body));
         assert_eq!(status, 201, "{answer}");
     }

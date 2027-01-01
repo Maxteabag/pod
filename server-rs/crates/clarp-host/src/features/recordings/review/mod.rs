@@ -59,8 +59,41 @@ struct Settings {
     enabled: bool,
     revision: u64,
     handoff: Handoff,
+    own: janitor_defaults::JanitorDefaults,
     runtime: janitor_defaults::JanitorDefaults,
     prompt: String,
+}
+
+impl Settings {
+    async fn reader(&self, app: &App) -> Result<janitor_defaults::JanitorDefaults, &'static str> {
+        janitor_defaults::for_job(
+            app,
+            janitor_defaults::Job::Reader,
+            janitor_defaults::Tier::Deep,
+            &self.own.backend,
+            &self.own.model,
+            &self.own.effort,
+        )
+        .await
+        .map_err(|_| "no_reader")
+    }
+
+    /// A pinned reader may use a custom account. Only diagnose its local
+    /// login after the read itself failed. Never redirect a pinned job.
+    async fn missing_login(&self, app: &App) -> Option<&'static str> {
+        use crate::logins::sign_in::{Unavailable, ready};
+        let selected = self.reader(app).await;
+        let tool = selected.as_ref().unwrap_or(&self.runtime).backend.as_str();
+        if !matches!(ready(app, tool, false).await, Err(Unavailable::SignedOut)) {
+            return None;
+        }
+        match tool {
+            "claude" => Some("Claude"),
+            "codex" => Some("Codex"),
+            "agy-acp" => Some("Antigravity"),
+            _ => None,
+        }
+    }
 }
 
 fn settings(app: &App) -> Option<Settings> {
@@ -89,6 +122,7 @@ fn settings(app: &App) -> Option<Settings> {
         enabled,
         revision: config.revision,
         runtime,
+        own,
         handoff: serde_json::from_value(options.get("handoff")?.clone()).ok()?,
         prompt: options.get("instructions")?.as_str()?.to_owned(),
     })
@@ -105,7 +139,9 @@ pub(super) fn install(db: &Connection) -> Answer<()> {
             recording_id TEXT NOT NULL,request_id TEXT NOT NULL,agent_id TEXT NOT NULL,
             status TEXT NOT NULL,sent_at_ms INTEGER,PRIMARY KEY(recording_id,request_id));
         UPDATE recording_reviews SET due=0 WHERE json_extract(body,'$.status')='transcription_interrupted'
-          AND json_extract(body,'$.raw') IS NULL;")?;
+          AND json_extract(body,'$.raw') IS NULL;
+        UPDATE recording_reviews SET due=0 WHERE due IS NULL
+          AND json_extract(body,'$.backup.phase')='overdue';")?;
     Ok(())
 }
 
@@ -217,7 +253,16 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
     } else {
         None
     };
-    let due = due.into_iter().chain(job.verification_deadline()).min();
+    let due = due
+        .into_iter()
+        .chain(job.verification_deadline())
+        .chain(
+            job.requests
+                .iter()
+                .filter(|r| r.status == Delivery::Ask)
+                .filter_map(|r| r.deliver_after),
+        )
+        .min();
     db.execute(
         "UPDATE recording_reviews SET due=?,body=? WHERE id=?",
         params![due, serde_json::to_string(job).map_err(disk)?, job.id],
@@ -289,7 +334,7 @@ async fn speech_changed(app: &App) {
         // After a permanent refusal with no transcript, only a settings
         // change can make progress. Never reopen an existing owner decision.
         db.execute(
-            "UPDATE recording_reviews SET due=0 WHERE
+            "UPDATE recording_reviews SET due=0, body=json_set(body,'$.retry_at_ms',NULL) WHERE
             (due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary'))
             OR (json_extract(body,'$.status')=? AND json_extract(body,'$.raw') IS NULL)",
             [UNSUPPORTED],

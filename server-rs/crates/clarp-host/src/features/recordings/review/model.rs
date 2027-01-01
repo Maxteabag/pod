@@ -52,7 +52,7 @@ pub(super) async fn plan(
     settings: &Settings,
     duration_ms: u64,
 ) -> Result<(), &'static str> {
-    let runtime = &settings.runtime;
+    let runtime = settings.reader(app).await?;
     if app.governing(None).unready().is_some() {
         return Err("policy_unavailable");
     }
@@ -255,7 +255,7 @@ pub(super) async fn interpret(
     row: &mut Request,
     answer: &str,
 ) -> Result<(), &'static str> {
-    let runtime = &settings.runtime;
+    let runtime = settings.reader(app).await?;
     if app.governing(None).unready().is_some() || !crate::once::supports_read_only(&runtime.backend)
     {
         return Err("no_reader");

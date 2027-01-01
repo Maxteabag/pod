@@ -321,7 +321,7 @@ pub(super) async fn advance(
                         parts.push(format!("{n} {noun} awaiting verification. I’ll ask you if I can’t verify them within an hour."));
                     }
                 }
-                backup::Phase::Overdue=>parts.push("I couldn’t verify the local transcript within an hour.".into()),
+                backup::Phase::Overdue=>parts.push("I couldn’t verify the local transcript within an hour. I’ll keep checking.".into()),
                 backup::Phase::Interrupted=>parts.push("The second hearing was interrupted. The local text is unverified.".into()),
                 backup::Phase::Unsupported=>parts.push("The chosen service can’t hear this language combination. I couldn’t verify the local backup.".into()),
                 backup::Phase::Missing=>parts.push("The audio is missing. I couldn’t verify the local backup.".into()),
@@ -413,6 +413,7 @@ fn keep_progress(
         let delay = delay
             .into_iter()
             .chain(current.verification_deadline())
+            .chain(current.retry_at_ms)
             .min();
         db.execute(
             "UPDATE recording_reviews SET due=? WHERE id=?",

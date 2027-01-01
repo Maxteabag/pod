@@ -2946,6 +2946,16 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
     for dir in [&claude, &codex] {
         std::fs::create_dir_all(dir).unwrap();
     }
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+if [ "$1 $2" = "auth status" ]; then
+  echo '{"loggedIn":false}'
+fi
+exit 1
+"#,
+    );
     let auth = codex.join("auth.json");
     std::fs::write(&auth, r#"{"tokens":{"access_token":"synthetic-session"}}"#).unwrap();
     let host = place.start_in(
@@ -2954,11 +2964,14 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         &[
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
-            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    assert_eq!(host.get("/janitors/defaults")["deep"]["backend"], "codex");
+    assert_eq!(
+        host.get("/janitors/defaults")["readiness"]["deep_reader"]["selected"]["backend"],
+        "codex"
+    );
     host.ask(
         "PATCH",
         "/janitors/defaults",
@@ -2977,7 +2990,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
             .contains("Settings → Transcription")
     });
     assert_eq!(host.get(&path)["status"], "waiting_transcription");
-    std::fs::remove_file(auth).unwrap();
+    // The selected tool needs its own sign-in, even while Codex is available.
     let (url, _) = scribe_stand_in(r#"{"text":"Test."}"#);
     host.kill();
     let host = place.start_in(
@@ -2986,7 +2999,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         &[
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
-            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
             ("CLARP_SCRIBE_ENDPOINT", &url),
             ("ELEVEN_API_KEY", "fixture"),
@@ -3022,6 +3035,35 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
              "session":target,"text":text,"excerpt":text,"status":"verify","confirmed":false,
              "requires_approval":true,"owner_certain":false}]
     });
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let model = place.root.join("comparison");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+row,=clip["earlier"]["requests"]
+assert row["status"]=="ask"
+answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let (url, calls) = scripted_speech(
+        vec![
+            ("503 Service Unavailable", "{}"),
+            ("200 OK", r#"{"text":"Send the itinerary tomorrow."}"#),
+        ],
+        Duration::ZERO,
+    );
     host.kill();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
     db.execute(
@@ -3030,7 +3072,15 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
     )
     .unwrap();
     drop(db);
-    let host = place.start_with_token(OWNER);
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+        ],
+    );
     let who = host.get(JANITOR)["janitor"]["session"]
         .as_str()
         .unwrap()
@@ -3055,5 +3105,152 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
             .contains("ask separately")
     );
     assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        1,
+        "try before asking after a sleep"
+    );
+    assert!(host.get(&path)["retry_at_ms"].is_number());
+    host.post(&format!("{path}/retry"), json!({}));
+    wait_for("chosen service returns while the question is open", || {
+        host.get(&path)["backup"]["phase"] == "checked"
+    });
+    assert_eq!(host.get(&path)["raw"], "Send the itinerary tomorrow.");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    let card = question["decision_id"].as_str().unwrap();
+    host.post(
+        &format!("/decisions/{card}/resolve"),
+        json!({"expected_revision":1,"answer":{"option_id":"skip"}}),
+    );
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    wait_for("original card still answers the same request", || {
+        db.query_row(
+            "SELECT json_extract(body,'$.requests[0].status') FROM recording_reviews WHERE id=?",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+            == "dismissed"
+    });
     assert!(host.conversation(&target).is_empty());
+}
+
+#[test]
+fn recording_review_always_ask_after_a_refusal_uses_a_fresh_card() {
+    let place = Place::new("review-after-refusal");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "refused", true);
+    let target = host.new_agent("Moss");
+    let id = path.split('/').nth(2).unwrap();
+    let janitor = host.get(JANITOR)["janitor"].clone();
+    host.post(
+        &format!("{JANITOR}/configure"),
+        json!({"expected_revision":janitor["revision"],"options":{"handoff":"always_ask"}}),
+    );
+    let job = json!({
+        "id":id,"status":"ready","attempts":0,"raw":"Check the map","speakers":"","mended":"Check the map",
+        "requests":[{"id":"review-retry","agent_id":agent_id(&host,&target),"conversation_id":"old",
+             "session":target,"text":"Check the map","excerpt":"Check the map","status":"ask","confirmed":false,
+             "requires_approval":false,"round":1,"deliver_after":1,"delivery_issue":"Temporary refusal"}]
+    });
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews VALUES(?,0,?)",
+        rusqlite::params![id, job.to_string()],
+    )
+    .unwrap();
+    let host = place.start_with_token(OWNER);
+    let cards = format!(
+        "/artifacts?session={}&type=question&full=1",
+        janitor["session"].as_str().unwrap()
+    );
+    wait_for("fresh consent after the retry card was withdrawn", || {
+        host.get(&cards)["artifacts"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|a| {
+                    a["decision"]["status"] == "pending"
+                        && a["decision"]["question"]
+                            .as_str()
+                            .is_some_and(|q| q.contains("Who should handle"))
+                })
+            })
+    });
+    let body: String = db
+        .query_row("SELECT body FROM recording_reviews WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let row = &serde_json::from_str::<Value>(&body).unwrap()["requests"][0];
+    assert_eq!(row["round"], 2);
+    assert_eq!(row["status"], "ask");
+    assert!(host.conversation(&target).is_empty());
+}
+
+#[test]
+fn recording_review_renewable_and_keychain_logins_keep_the_deep_choice() {
+    let place = Place::new("review-local-login");
+    let claude = place.root.join("claude-home");
+    let codex = place.root.join("codex-home");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(
+        codex.join("auth.json"),
+        r#"{"tokens":{"access_token":"fixture"}}"#,
+    )
+    .unwrap();
+    let file = claude.join(".credentials.json");
+    std::fs::write(
+        &file,
+        r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"renewable"}}"#,
+    )
+    .unwrap();
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+[ "$1 $2" = "auth status" ] || exit 1
+dir=$(dirname "$0")/claude-home
+if [ -f "$dir/.credentials.json" ]; then
+  echo '{"loggedIn":false}'
+  exit 1
+fi
+echo called >> "$dir/checks"
+echo '{"loggedIn":true}'
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let check = |expected: &str| {
+        let defaults = host.get("/janitors/defaults");
+        assert_eq!(defaults["deep"]["backend"], "claude");
+        for kind in ["deep", "deep_reader", "proactive"] {
+            assert_eq!(
+                defaults["readiness"][kind]["selected"]["backend"], expected,
+                "{kind}: {defaults}"
+            );
+        }
+    };
+    check("claude");
+    // When renewal also expired and the tool confirms sign-out, allow
+    // the ready alternative. The stored preference remains unchanged.
+    std::fs::write(&file,r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"old","refreshTokenExpiresAt":1}}"#).unwrap();
+    check("codex");
+    std::fs::remove_file(file).unwrap();
+    check("claude");
+    check("claude");
+    assert_eq!(
+        std::fs::read_to_string(claude.join("checks")).unwrap(),
+        "called\n"
+    );
 }

@@ -56,20 +56,6 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     if due > now {
         return Ok(Some((due - now) as u64));
     }
-    if job
-        .verification_deadline()
-        .is_some_and(|deadline| deadline <= now)
-    {
-        job.cannot_verify(backup::Phase::Overdue, "verification_overdue");
-        job.retry_at_ms = None;
-        store::access(app, move |app, db| {
-            save(db, &job)?;
-            changed(app, &job);
-            Ok(())
-        })
-        .await?;
-        return Ok(Some(0));
-    }
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
         let state = if job.status == UNSUPPORTED {
@@ -79,7 +65,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         } else if job.raw.is_none() {
             "Waiting for transcription. The recording is saved. I’ll retry automatically."
                 .to_owned()
-        } else if let Some(tool) = janitor_defaults::missing_login(app, &prefs.runtime.backend) {
+        } else if let Some(tool) = prefs.missing_login(app).await {
             format!(
                 "Sign in to {tool} on this computer to review the recording. The text is saved."
             )
@@ -108,10 +94,16 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
     }
-    let rechecking = job.needs_recheck()
-        && job.announced
-        && !job.requests.iter().any(|r| r.status == Delivery::Ask);
-    if job.mended.is_some() && !rechecking {
+    // Sleeping past the deadline isn't a failed hearing. Give the primary
+    // one chance after waking, even when another card is still open.
+    let overdue = job
+        .verification_deadline()
+        .is_some_and(|deadline| deadline <= now);
+    let retry_due = job.retry_at_ms.is_none_or(|at| at <= now);
+    let rechecking =
+        job.needs_recheck() && job.announced && job.mended.is_some() && (retry_due || overdue);
+    let comparing_later = !retry_due && job.requests.iter().any(|r| r.status == Delivery::Ask);
+    if !rechecking && (job.mended.is_some() || comparing_later) {
         let id = job.id.clone();
         let advanced = cards::advance(app, job, &recording.title, &prefs).await;
         if advanced.is_err() {
@@ -141,7 +133,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
             matches!(
                 job.error.as_deref(),
                 Some("no_reader" | "reader_unavailable")
-            ) && janitor_defaults::missing_login(app, &prefs.runtime.backend).is_some()
+            ) && prefs.missing_login(app).await.is_some()
         };
     job.waiting_notice = result.is_err()
         && !rechecking
@@ -165,6 +157,9 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         }
         .into();
         job.retry_at_ms = Some(app.clock.now_ms() + (30_000i64 << job.attempts.min(7)));
+        if rechecking && overdue {
+            job.cannot_verify(backup::Phase::Overdue, "waiting_primary");
+        }
     } else {
         job.attempts = 0;
         job.retry_at_ms =
@@ -280,6 +275,16 @@ impl Request {
     }
 }
 
+fn retry_delay(status: StatusCode, round: u32) -> Option<i64> {
+    match status {
+        StatusCode::BAD_REQUEST
+        | StatusCode::FORBIDDEN
+        | StatusCode::NOT_FOUND
+        | StatusCode::PAYLOAD_TOO_LARGE => None,
+        _ => Some(30_000i64 << round.min(7)),
+    }
+}
+
 // Only this worker sends. The key and recipient have already committed. Replaying a key
 // against that same conversation after losing a receipt is a no-op in the agent journal.
 async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
@@ -299,7 +304,10 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         let Some(mut job) = load(db, &source)? else {
             return Ok(false);
         };
-        let provisional = job.needs_recheck();
+        let provisional = job
+            .backup
+            .as_ref()
+            .is_some_and(|b| b.phase == backup::Phase::Waiting);
         let Some(request) = job
             .requests
             .iter_mut()
@@ -309,6 +317,12 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         };
         if !request.confirmed && (prefs.handoff == Handoff::AlwaysAsk || request.requires_approval)
         {
+            // A retry may have just withdrawn the last round’s card.
+            // Consent needs a new reference, even under the same handoff ID.
+            request.round = request.round.saturating_add(1);
+            request.decision_id = None;
+            request.delivery_issue = None;
+            request.deliver_after = None;
             request.status = if provisional {
                 Delivery::Verify
             } else {
@@ -341,7 +355,12 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
             format!(
                 "Lockdown is blocking delivery to {name}. I’ll send this request automatically when it ends."
             ),
-            Some(block.until_ms.unwrap_or(now + 30_000).max(now + 1000)),
+            Some(
+                block
+                    .until_ms
+                    .unwrap_or_else(|| now + (30_000i64 << row.round.min(7)))
+                    .max(now + 1000),
+            ),
         ))
     } else if !current
         .is_some_and(|m| model::eligible(app, &m.record) && m.agent.view().status.moved.is_none())
@@ -376,11 +395,15 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
                     .status()
                     .canonical_reason()
                     .unwrap_or("temporary refusal");
+                let retry = retry_delay(error.status(), row.round);
+                let next = if retry.is_some() {
+                    "I’ll try again automatically."
+                } else {
+                    "Who should handle this request?"
+                };
                 Some((
-                    format!(
-                        "Delivery to {name} was refused ({reason}). I’ll try again automatically."
-                    ),
-                    Some(app.clock.now_ms() + 30_000),
+                    format!("Delivery to {name} was refused ({reason}). {next}"),
+                    retry.map(|delay| app.clock.now_ms() + delay),
                 ))
             }
         }
@@ -406,4 +429,30 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         Ok(())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_transient_refusals_retry_and_the_wait_grows() {
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ] {
+            assert_eq!(retry_delay(status, 0), None);
+        }
+        assert_eq!(
+            retry_delay(StatusCode::SERVICE_UNAVAILABLE, 0),
+            Some(30_000)
+        );
+        assert_eq!(retry_delay(StatusCode::TOO_MANY_REQUESTS, 1), Some(60_000));
+        assert_eq!(
+            retry_delay(StatusCode::BAD_GATEWAY, u32::MAX),
+            Some(3_840_000)
+        );
+    }
 }

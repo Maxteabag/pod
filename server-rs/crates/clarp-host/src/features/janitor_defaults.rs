@@ -95,58 +95,12 @@ pub(crate) fn read_fast(data_dir: &Path) -> JanitorDefaults {
     }
 }
 
-/// Use only the sign-in evidence already kept on this Host. An unavailable
-/// or stale credential must not outrank a current one on another installed tool.
-/// Never probe, sign in, or switch accounts while resolving the default.
-fn login_available(tool: &str, now: i64) -> bool {
-    let home = crate::config::home();
-    if tool == "agy-acp" {
-        return home
-            .join(".gemini/antigravity-cli/antigravity-oauth-token")
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.len() > 0);
-    }
-    let Some(file) = clarp_backend::by_id(tool).and_then(|driver| driver.login_file(&home)) else {
-        return false;
-    };
-    let (present, expires) = crate::logins::credential(tool, &file);
-    present && (expires == 0 || expires > now)
-}
-
-pub(crate) fn signed_in_default(now: i64) -> Option<&'static str> {
-    proactive::PROVIDERS
-        .into_iter()
-        .find(|tool| there(tool) && login_available(tool, now))
-}
-
-pub(crate) fn missing_login(app: &App, tool: &str) -> Option<&'static str> {
-    if signed_in_default(app.clock.now_ms()).is_some() {
-        return None;
-    }
-    match tool {
-        "claude" => Some("Claude"),
-        "codex" => Some("Codex"),
-        "agy-acp" => Some("Antigravity"),
-        _ => None,
-    }
-}
-
 /// What a tier is set to.
 pub(crate) fn read(app: &App, tier: Tier) -> JanitorDefaults {
     match tier {
         Tier::Fast => read_fast(&app.config.data_dir),
         Tier::Deep => {
-            let directory = app.fleet.directory();
-            let set = proactive::Settings::of(&directory);
-            if proactive::Settings::stored_runtime(&directory) == JanitorDefaults::default()
-                && let Some(tool) = signed_in_default(app.clock.now_ms())
-                && tool != set.provider
-            {
-                return JanitorDefaults {
-                    backend: tool.to_owned(),
-                    ..Default::default()
-                };
-            }
+            let set = proactive::Settings::of(&app.fleet.directory());
             JanitorDefaults {
                 backend: set.provider,
                 model: set.model,
