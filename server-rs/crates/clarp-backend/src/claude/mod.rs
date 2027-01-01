@@ -96,7 +96,7 @@ impl Default for Claude {
 impl Claude {
     fn isolated(&self, reading: &Reading, web: bool) -> Apart {
         let tools_arg = if web {
-            "WebSearch,WebFetch"
+            "WebSearch"
         } else if reading.read_dir.is_some() {
             "Read,Glob,Grep"
         } else {
@@ -428,6 +428,10 @@ impl Backend for Claude {
     /// inspection (`Read,Glob,Grep` in `plan` permission mode); otherwise disables all tools.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
         Some(self.isolated(reading, false))
+    }
+
+    fn host_reads_pages(&self) -> bool {
+        true
     }
 
     fn reads_web(&self, reading: &Reading) -> Option<Apart> {

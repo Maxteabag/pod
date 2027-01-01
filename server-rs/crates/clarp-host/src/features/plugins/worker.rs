@@ -54,9 +54,13 @@ pub(super) struct Memory {
     more: bool,
     #[serde(skip)]
     idle: bool,
+    #[serde(default)]
+    retry_refusals: bool,
 }
 fn eligible(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
-    retained(m, options)
+    proactive::eligible(&m.record)
+        && m.agent.view().status.moved.is_none()
+        && retained(m, options)
         && app
             .lockdown
             .blocked_for_session(app.clock.now_ms(), &m.record.session)
@@ -64,10 +68,8 @@ fn eligible(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
 }
 fn retained(m: &Member, options: &BTreeMap<String, Value>) -> bool {
     let r = &m.record;
-    proactive::eligible(r)
-        && !r.kept_apart()
+    !r.kept_apart()
         && r.speaks_to_cloud()
-        && m.agent.view().status.moved.is_none()
         && !options
             .get("excluded_chats")
             .and_then(Value::as_array)
@@ -120,7 +122,7 @@ impl Memory {
         let directory = app.fleet.directory();
         for m in &directory.members {
             let r = &m.record;
-            if !eligible(app, m, options) {
+            if !retained(m, options) {
                 self.denied.insert(r.agent_id.clone());
                 self.pieces.remove(&r.conversation_id);
             } else if self.denied.remove(&r.agent_id) {
@@ -142,7 +144,7 @@ impl Memory {
         let retained_source = |s: &Source| {
             directory
                 .member_by_id(&s.agent)
-                .is_some_and(|m| retained(m, options))
+                .is_none_or(|m| retained(m, options))
         };
         if self.sources.values().any(|s| !retained_source(s)) {
             if !self.notebook.is_empty() {
@@ -264,12 +266,24 @@ fn allowed(app: &App, s: &Installed) -> bool {
             app.fleet
                 .directory()
                 .member_by_id(&source.agent)
-                .is_some_and(|m| eligible(app, m, &s.options))
+                .is_none_or(|m| {
+                    retained(m, &s.options)
+                        && app
+                            .lockdown
+                            .blocked_for_session(app.clock.now_ms(), &m.record.session)
+                            .is_none()
+                })
         })
 }
 
 async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
     s.memory.narrow(app, &s.options);
+    let lockdown = app.lockdown.clone();
+    let since = s.since;
+    let periods = tokio::task::spawn_blocking(move || lockdown.review_periods(since))
+        .await
+        .map_err(store::disk)?
+        .map_err(store::disk)?;
     let mut messages = Vec::new();
     // Page the untrusted transcript without discarding a long individual message.
     let mut remaining = 64 * 1024usize;
@@ -279,13 +293,12 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
             .memory
             .cursors
             .entry(r.conversation_id.clone())
-            .or_insert_with(|| {
-                if r.created_at_ms < s.since {
-                    m.agent.view().status.head_revision
-                } else {
-                    0
-                }
-            });
+            .or_default();
+        if let Some((conversation, after)) = &r.plugin_read_after
+            && conversation == &r.conversation_id
+        {
+            *cursor = (*cursor).max(*after);
+        }
         let head = m.agent.view().status.head_revision;
         while *cursor < head {
             let page = m
@@ -307,7 +320,10 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 }
                 let previous = *cursor;
                 *cursor = (*cursor).max(row.revision);
-                if row.ts_ms < s.since || row.coordination.is_some() {
+                if row.ts_ms < s.since
+                    || row.coordination.is_some()
+                    || periods.iter().any(|w| w.blocks(&r.session, row.ts_ms))
+                {
                     continue;
                 }
                 let (message, text, role) = match row.entry {
@@ -535,10 +551,11 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
                 .is_some_and(|ms| ms > app.clock.now_ms())
         });
     }
-    if messages.is_empty() && !s.memory.imported {
+    if messages.is_empty() && !s.memory.imported && !s.memory.retry_refusals {
         s.memory.idle = true;
         return Ok(());
     }
+    let retrying = messages.is_empty() && s.memory.retry_refusals;
     let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
     app.routing_of(None)
         .selection(&runtime.backend, &runtime.model)
@@ -578,34 +595,64 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
         "closed":s.memory.closed, "legacy":legacy,"refusals":s.memory.refusals
     });
-    let payload = input.to_string();
-    if payload.len() + s.instructions(b).len() > 512 * 1024 {
-        return Err(bad(
-            "Review input is too large. Export and shorten the notebook.",
-        ));
-    }
-    let reading = clarp_backend::Reading {
+    let web = b.package.access.web;
+    let pages = web && reader.host_reads_pages();
+    let mut input = input;
+    let mut reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),
-        asked: payload,
+        asked: String::new(),
         schema: SCHEMA.into(),
         model: (!runtime.model.is_empty()).then_some(runtime.model),
         effort: (!runtime.effort.is_empty()).then_some(runtime.effort),
         read_dir: None,
     };
-    let answer = reader
-        .ask_plugin(
-            app,
-            &reading,
-            b.package.access.web,
-            Duration::from_secs(300),
-        )
-        .await
-        .map_err(|_| bad("The configured reader could not finish this review"))?;
-    let object = clarp_kernel::router::extract_json(&answer)
-        .map_err(|_| bad("The model returned an unreadable plan"))?;
-    let plan = serde_json::from_value(Value::Object(object))
-        .map_err(|_| bad("The model returned an unreadable plan"))?;
-    apply(app, s, b, plan)
+    if pages {
+        reading.instructions.push_str(include_str!("pages.txt"));
+        reading.schema = format!(
+            r#"{{"oneOf":[{SCHEMA},{{"type":"object","required":["read_page"],"additionalProperties":false,"properties":{{"read_page":{{"type":"string"}}}}}}]}}"#
+        );
+    }
+    let mut seen = BTreeSet::new();
+    loop {
+        reading.asked = input.to_string();
+        if reading.asked.len() + reading.instructions.len() > 512 * 1024 {
+            return Err(bad(
+                "Review input is too large. Export and shorten the notebook.",
+            ));
+        }
+        let answer = reader
+            .ask_plugin(app, &reading, web, Duration::from_secs(300))
+            .await
+            .map_err(|_| bad("The configured reader could not finish this review"))?;
+        let object = clarp_kernel::router::extract_json(&answer)
+            .map_err(|_| bad("The model returned an unreadable plan"))?;
+        if pages
+            && object.len() == 1
+            && let Some(url) = object.get("read_page").and_then(Value::as_str)
+        {
+            let id = b.package.id.clone();
+            let current = access(app, move |_, db| load(db, &id)).await?;
+            if !current.enabled
+                || current.revision != s.revision
+                || !allowed(app, s)
+                || !seen.insert(url.to_owned())
+            {
+                return Err(bad("Page request repeated or access changed"));
+            }
+            let text = web::read(url.to_owned()).await;
+            input["pages"][url] = json!(text);
+            if !allowed(app, s) {
+                return Err(bad("Chat access changed"));
+            }
+            continue;
+        }
+        let plan = serde_json::from_value(Value::Object(object))
+            .map_err(|_| bad("The model returned an unreadable plan"))?;
+        apply(app, s, b, plan)?;
+        s.memory.retry_refusals = !retrying && !s.memory.refusals.is_empty();
+        return Ok(());
+    }
 }
+
 mod dispatch;
 pub(crate) use dispatch::{due, start};

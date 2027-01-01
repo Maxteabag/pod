@@ -34,7 +34,7 @@ pub(crate) async fn listed(app: &App) -> std::result::Result<Vec<Value>, Unavail
             let avatar = app.faces.janitor(clarp_kernel::janitors::portrait("scheduled-prompt"));
             out.push(json!({
                 "agent_id":r.agent_id, "session":s.contact, "name":format!("{} (plugin)",r.persona), "is_janitor":true,
-                "function_id":id, "settings_route":format!("/functions/{id}"),
+                "function_id":id, "held_notebooks":s.memory.held_count(), "settings_route":format!("/functions/{id}"),
                 "template_id":"plugin", "execution":{"executor":"reader"}, "options":{}, "configured_option_keys":[],
                 "avatar_url":avatar, "scope":{},
                 "capabilities":{"can_change_template":false,"can_remove":false,"can_release":false},

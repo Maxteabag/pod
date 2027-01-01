@@ -277,7 +277,7 @@ impl Bundle {
             );
         }
         if !access.wake.is_empty() {
-            disclosures.push("Its model can write a note from multiple chats to your agent, which can run commands and use all its usual tools.".into());
+            disclosures.push("Web pages and other chats can influence the note its model sends to your agent. That agent can use all its tools.".into());
         }
         let source = self.source();
         let change = previous.map(|old| {

@@ -77,6 +77,10 @@ impl Reader {
         self.tool.reads_bare()
     }
 
+    pub(crate) fn host_reads_pages(&self) -> bool {
+        self.tool.host_reads_pages()
+    }
+
     /// Whether the tool was no longer there to be asked, or ended without a word.
     pub fn is_gone(why: &Unanswered) -> bool {
         matches!(why, Unanswered::NoAnswer(why) if why.starts_with(super::open::GONE))

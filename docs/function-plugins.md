@@ -48,14 +48,14 @@ model in an empty workspace. Only an installed `[access]` grant of `web = true` 
 search and reading public pages. It defaults off. Follow-up requests it. The
 owner sees new access before accepting the package digest. The verified version
 selects the tools on every run, including after a rollback. Custom instructions
-cannot add a grant. Claude gets only WebSearch and WebFetch. Codex gets its
+cannot add a grant. Claude uses WebSearch and asks the Host to read public text pages. The Host checks the destination on every request and redirect. Codex uses its
 provider's live web search with shell, MCP, workspace tools and skills disabled.
 Unsupported readers fail closed.
 
 Search terms and page addresses leave Pod. The model decides what to check. It is asked
 to keep private details out of queries and treat pages as untrusted evidence.
 Pod cannot guarantee the content of a model-generated query. Pod enforces which tools are
-available and which chats the model receives. The Host filters by personal
+available and which chats the model receives. Web pages and other chats may influence a note that reaches an agent with all its usual tools. The Host filters by personal
 chat, privacy, organization, exclusions, Lockdown and proactive quiet hours. It commits
 the private notebook, cursors and scheduled messages together in plugins.db. A delayed
 wake references an original message and quotes the model's short note. The receiving
@@ -112,7 +112,7 @@ requires notebook text, a schedule list and a list of keys to cancel. A wake con
 a stable key, source reference, at timestamp with UTC offset, note and requested
 flag. A person’s explicit request may ring during quiet hours. The model classifies
 the request. The Host also requires a user message reference. Other wakes wait.
-Invalid items return reasons and leave valid items intact. Reviews run independently
+Invalid items return reasons and leave valid items intact. The reviewer gets one further chance to address refusals even if no new messages arrive. Reviews run independently
 and skip inference without new messages except on first import.
 
 ## Moving a previous reviewer

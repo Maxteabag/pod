@@ -4,6 +4,7 @@ pub(super) mod options;
 pub(crate) mod package;
 mod store;
 mod transfer;
+mod web;
 pub(crate) mod worker;
 
 use super::package_control;

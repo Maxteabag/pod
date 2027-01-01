@@ -832,3 +832,81 @@ fn temporary_lockdown_waits_and_releases_the_same_pending_wake() {
         1
     );
 }
+
+#[test]
+fn new_session_first_message_is_read_and_private_period_stays_out() {
+    let place = Place::new("plugins-sessions");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+data=json.load(sys.stdin)
+result={"notebook":json.dumps(data["messages"]),"schedule":[],"cancel":[]}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(result)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
+    );
+    let session = host.new_agent("Sky");
+    let say = |text: &str, id: &str| {
+        host.send(&session, text, id);
+        wait_for("reply", || {
+            host.state(&session) == "done" && host.turns(&session).iter().any(|r| r["text"] == text)
+        });
+    };
+    say("old session", "old");
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Check messages."));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","interval_seconds":4,"revision":installed["revision"]})),
+    );
+    assert_eq!(code, 200);
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":edited["revision"]}),
+    );
+    host.post(
+        &format!("/agents/{session}/sessions/new"),
+        json!({"mode":"fresh"}),
+    );
+    say("my first message", "new");
+    let note = || {
+        host.get(&format!("{ROOT}/export"))["notebook"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    wait_for("first message of fresh session", || {
+        note().contains("my first message")
+    });
+    host.post(
+        "/agent-provider",
+        json!({"session":session,"cloud_speech":false}),
+    );
+    say("kept private", "private");
+    host.post(
+        "/agent-provider",
+        json!({"session":session,"cloud_speech":true}),
+    );
+    say("public again", "public");
+    wait_for("readmitted chat", || note().contains("public again"));
+    assert!(!note().contains("kept private"));
+    host.post("/agent-archive", json!({"session":session,"archived":true}));
+    let before = host.get(&format!("{ROOT}/export"))["revision"]
+        .as_u64()
+        .unwrap();
+    wait_for("review after archiving", || {
+        host.get(&format!("{ROOT}/export"))["revision"]
+            .as_u64()
+            .unwrap()
+            > before
+    });
+    assert!(note().contains("public again"));
+}
