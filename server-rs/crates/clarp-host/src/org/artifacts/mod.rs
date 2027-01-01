@@ -31,6 +31,7 @@ mod signed;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 mod theirs;
+mod thrown_away;
 mod unshare;
 
 use std::cell::{Cell, RefCell};
@@ -56,6 +57,7 @@ pub(crate) use serve::SAID_TO_BE;
 use settle::{Asking, Work};
 pub(super) use signed::told_as;
 use theirs::Theirs;
+pub(crate) use thrown_away::throws_away;
 
 use super::Orgs;
 use super::listener::News;
@@ -191,7 +193,7 @@ pub fn start(app: &App) {
     });
 }
 
-/// Every artifact of this computer that is shared, with where.
+/// Every artifact of this computer that is shared, with where. One that was thrown away is none.
 pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
     let mut found = Vec::new();
     for member in &app.fleet.directory().members {
@@ -200,6 +202,7 @@ pub(super) fn links(app: &App) -> Vec<(String, OrgLink)> {
             .books
             .artifacts
             .artifacts()
+            .filter(|artifact| artifact.deleted_at.is_none())
             .filter_map(|artifact| Some((artifact.artifact_id.clone(), link_of(artifact)?)));
         found.extend(links);
     }
@@ -270,7 +273,7 @@ pub(super) async fn caught_up(
     for (id, known) in &kept {
         // What is on no list may be closed to this member by now.
         let missing = !there.contains_key(id) && !known.gone;
-        if missing || known.waits.is_some() {
+        if missing || known.is_waiting() {
             desk.hears(&theirs::local_id(&org_id, id), ANY);
         }
     }

@@ -264,6 +264,8 @@ What somebody has read or saved before cannot be taken back.
 Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
 reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
 `sync --over` has it removed there without that, for good: from you that is a card for the user.
+`still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
+user does that. `unshare` it first.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the

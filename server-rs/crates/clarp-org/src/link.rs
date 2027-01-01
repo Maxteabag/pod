@@ -303,6 +303,15 @@ impl OrgLink {
         }
     }
 
+    /// Whether the organization has a record of it, or may have one.
+    pub fn is_there(&self) -> bool {
+        match &self.state {
+            State::Revoked => false,
+            State::Beginning(begun) => begun.sent.is_some(),
+            _ => true,
+        }
+    }
+
     /// Whether others can still read it there, as far as is known.
     pub fn is_shared(&self) -> bool {
         self.state != State::Revoked && !self.is_closed()

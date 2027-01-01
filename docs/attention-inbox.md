@@ -136,7 +136,9 @@ discard notices carry the same non-authorization semantics.
 Archival is separate from completion or cancellation. Artifact listing keeps
 archived records available for chat/history; attention excludes them by default.
 `POST /artifacts/{id}/discard` takes `expected_updated_at` and soft-deletes a
-non-decision artifact record without touching source files. Questions and
+non-decision artifact record without touching source files. An agent is refused
+with `409 still_shared` while an organization has the artifact too; what becomes
+of it there is in `protocol.md` ("Thrown away here"). Questions and
 approvals use their dedicated dismissal endpoint. These operations are
 revision/timestamp guarded and idempotent for an already matching state.
 
