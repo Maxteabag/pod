@@ -77,8 +77,8 @@ pub enum Deaf {
 /// whether it got any of the recording are independent facts.
 #[derive(Default)]
 pub struct Observation {
-    /// Batch transcription can wait silently for the entire recording to be processed.
-    pub saved_recording: bool,
+    /// Only a saved, complete recording requests anonymous speaker groups.
+    pub request_speakers: bool,
     /// The provider refused this batch for its size or duration.
     pub retry_smaller: bool,
     pub handed: Option<String>,
@@ -105,24 +105,26 @@ impl Observation {
                     .then(|| (start, end, spoken.to_owned()))
             })
             .collect();
+        // Keep the provider's grouping, including non-contiguous returns
+        // to an earlier voice. Never use a provider string as a person's name.
         let mut labels = std::collections::HashMap::new();
         let mut segments = Vec::new();
         for word in words {
-            let Some(spoken) = word[text].as_str() else {
-                return;
-            };
-            if spoken.trim().is_empty() {
+            let Some(spoken) = word[text].as_str().filter(|s| !s.trim().is_empty()) else {
                 continue;
-            }
-            let name = &word[label];
-            if !(name.is_u64() || name.as_str().is_some_and(|s| !s.is_empty())) {
-                return;
-            }
-            let next = labels.len() + 1;
-            let number = *labels.entry(name.to_string()).or_insert(next);
+            };
+            let id = &word[label];
+            let number = if id.is_u64() || id.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                let next = labels.len() + 1;
+                *labels.entry(id.to_string()).or_insert(next)
+            } else {
+                0
+            };
             segments.push((number, spoken.to_owned()));
         }
-        self.speaker_segments = segments;
+        if !labels.is_empty() {
+            self.speaker_segments = segments;
+        }
     }
 
     pub fn sent(&self) -> bool {

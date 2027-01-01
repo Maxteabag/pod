@@ -2493,6 +2493,12 @@ fn recording_review_splits_only_on_size_or_provider_timeout_and_keeps_piece_spea
         assert_eq!(review["speaker_segments"], json!([]));
         let uploads = requests.lock().unwrap();
         assert_eq!(uploads.len(), 3);
+        assert!(uploads[0].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+        assert!(
+            uploads[1..]
+                .iter()
+                .all(|part| !part.contains("name=\"diarize\""))
+        );
         assert!(uploads[0].contains(String::from_utf8_lossy(&wave).as_ref()));
     }
 }
@@ -2575,6 +2581,8 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         json!([[1, "Scout,"], [1, "find"], [0, "a map."]])
     );
     assert_eq!(received.len(), 2);
+    assert!(received[0].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+    assert!(!received[1].contains("name=\"diarize\""));
     assert!(received[0].contains(String::from_utf8_lossy(&wav).as_ref()));
     let payload = |idx: usize| {
         received[idx]
@@ -2634,4 +2642,60 @@ fn recording_review_restart_reuses_a_whole_receipt_and_does_not_repay_an_unconfi
     });
     assert!(host.get(&uncertain)["retry_at_ms"].is_null());
     assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn recording_review_requests_anonymous_labels_only_for_a_whole_saved_upload() {
+    let place = Place::new("review-diarization");
+    let (url, requests) = scribe_stand_in(
+        r#"{"text":"One. Unknown. Two. Back.","words":[{"speaker_id":"speaker_4","text":"One."},{"text":"Unknown."},{"speaker_id":"speaker_7","text":"Two."},{"speaker_id":"speaker_4","text":"Back."}]}"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let session = host.new_agent("Bystander");
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for name in [&session, &worker] {
+        let reply = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Session", name.as_str())],
+            b"voice message",
+        );
+        assert_eq!(reply.status, 200);
+    }
+    let path = save_for_review(&host, "anonymous", false);
+    wait_for("provider labels", || host.get(&path)["raw"].is_string());
+    let review = host.get(&path);
+    assert_eq!(
+        review["speaker_segments"],
+        json!([[1, "One."], [0, "Unknown."], [2, "Two."], [1, "Back."]])
+    );
+    let uploads = requests.lock().unwrap();
+    assert_eq!(uploads.len(), 3);
+    assert!(
+        uploads[..2]
+            .iter()
+            .all(|body| !body.contains("name=\"diarize\""))
+    );
+    assert!(uploads[2].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+    for option in [
+        "infer_speaker_names",
+        "detect_speaker_roles",
+        "use_speaker_library",
+        "num_speakers",
+    ] {
+        assert!(!uploads[2].contains(option));
+    }
 }

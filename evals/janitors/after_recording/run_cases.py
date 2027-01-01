@@ -149,13 +149,17 @@ def main():
     default = next(o["default"] for o in job["options"] if o["key"] == "instructions")
     instructions = args.instructions.read_text() if args.instructions else default
     with tempfile.TemporaryDirectory(dir=args.out.resolve().parent) as root, args.out.open("x") as out:
-        prompt = Path(root) / "prompt.txt"
-        prompt.write_text(instructions + "\n\n" + boundary)
+        plain = Path(root) / "prompt.txt"
+        plain.write_text(instructions + "\n\n" + boundary)
+        labeled = Path(root) / "speakers.txt"
+        hint = source(REVIEW / "model.rs", r'SPEAKERS: &str = "(.*?)";')
+        labeled.write_text(plain.read_text() + "\n" + hint)
 
         def read(line):
             case = json.loads(line)
             given = {"speakers": "speakers not told apart", "speaker_segments": [],
                      "live_session": None, "agents": AGENTS, **case["input"]}
+            prompt = labeled if given["speaker_segments"] else plain
             if args.tool == "codex":
                 result = codex_answer(args, prompt, schema, given)
             elif args.tool == "claude":

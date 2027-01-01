@@ -40,11 +40,17 @@ A second provider's credentials never grant permission to send it the audio.
 
 ## Whole recordings and repairs
 
-Send the original recording once. Scribe can process a saved recording for
-longer than 30 seconds, including before it returns the first byte. There
-is no fixed total deadline for these requests. A failed connection or a
-provider refusal still ends the attempt. Interactive dictation keeps its
-existing deadline.
+Send the original recording once. Scribe can process a recording or voice
+message for longer than 30 seconds, including before it returns the first
+byte. A failed connection or a provider refusal still ends the attempt.
+
+Only the whole saved recording requests Scribe speaker groups. Voice
+messages, individual repairs and separate fallback uploads omit that option.
+Pod requests no names, roles or library matching. The Host preserves the
+provider’s grouping as anonymous numbers in order of first appearance.
+A speaker can receive different numbers across languages and different
+people can share a number. The model considers the conversation and asks
+when the owner’s intent is uncertain, with or without speaker labels.
 
 For personal Scribe recordings with provider times, the Host uses Symphonia
 to measure local speech activity without uploading pieces. The model reads

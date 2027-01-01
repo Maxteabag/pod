@@ -518,10 +518,17 @@ pub(crate) struct JanitorTranscript {
     pub backup_for: Option<String>,
 }
 
+/// A label has meaning only within the recording on which it was assigned.
+#[derive(Clone, Copy)]
+pub(crate) enum RecordingUpload {
+    Whole { allow_split: bool },
+    Part,
+}
+
 #[derive(Clone, Copy)]
 struct Saved {
     primary_only: bool,
-    allow_split: bool,
+    upload: RecordingUpload,
 }
 
 struct SessionResult {
@@ -650,7 +657,7 @@ pub(crate) async fn transcribe_for_janitor(
     audio: axum::body::Bytes,
     kind: &str,
     primary_only: bool,
-    allow_split: bool,
+    upload: RecordingUpload,
 ) -> Result<JanitorTranscript, &'static str> {
     let directory = app.fleet.directory();
     let member = directory
@@ -684,7 +691,7 @@ pub(crate) async fn transcribe_for_janitor(
         None,
         Some(Saved {
             primary_only,
-            allow_split,
+            upload,
         }),
         (&audio, kind),
     )
@@ -737,6 +744,7 @@ async fn hear_chat(
     let mut order = engine_order::ChatOrder::new(order);
     let mut attempted = Vec::new();
     let mut language_refusal = None;
+    let upload = saved.map(|s| s.upload);
     while let Some((model, has_fallback)) = order.attempt() {
         let (result, observed) = chat_attempt(
             app,
@@ -745,10 +753,12 @@ async fn hear_chat(
             language,
             listen_for,
             clip,
-            (has_fallback, janitor || saved.is_some()),
+            (has_fallback, upload),
         )
         .await;
-        if observed.retry_smaller && saved.is_some_and(|s| s.allow_split) {
+        if observed.retry_smaller
+            && matches!(upload, Some(RecordingUpload::Whole { allow_split: true }))
+        {
             // Try smaller pieces on the chosen service before using a backup.
             return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "retry_smaller"));
         }
@@ -845,7 +855,7 @@ async fn chat_attempt(
     language: &str,
     listen_for: &str,
     clip: (&axum::body::Bytes, &str),
-    (more, saved): (bool, bool),
+    (more, upload): (bool, Option<RecordingUpload>),
 ) -> (Result<Heard, AttemptError>, Observation) {
     let started = app
         .capture
@@ -853,7 +863,7 @@ async fn chat_attempt(
         .allows("transcript")
         .then(std::time::Instant::now);
     let mut observed = Observation::default();
-    observed.saved_recording = saved;
+    observed.request_speakers = matches!(upload, Some(RecordingUpload::Whole { .. }));
     let result = ears
         .try_hearing(model, language, listen_for, clip, &mut observed, more)
         .await;
@@ -913,16 +923,8 @@ async fn hear_language_set(
     let rejected = language_set::identity(plan.from, plan.own);
     match language_set::fallback(rejected, selected, plan.attempted, own, &codes) {
         language_set::Fallback::Hosted(target) => {
-            let (result, observed) = chat_attempt(
-                app,
-                ears,
-                target,
-                language,
-                listen_for,
-                clip,
-                (false, false),
-            )
-            .await;
+            let (result, observed) =
+                chat_attempt(app, ears, target, language, listen_for, clip, (false, None)).await;
             let heard = result.map_err(AttemptError::told)?;
             Ok((
                 heard,
@@ -935,16 +937,8 @@ async fn hear_language_set(
         }
         language_set::Fallback::Own(mut reasons) => {
             let target = "server-default";
-            let (result, _) = chat_attempt(
-                app,
-                ears,
-                target,
-                language,
-                listen_for,
-                clip,
-                (false, false),
-            )
-            .await;
+            let (result, _) =
+                chat_attempt(app, ears, target, language, listen_for, clip, (false, None)).await;
             match result.map_err(AttemptError::told) {
                 Ok(heard) => Ok((heard, Some(language_set::receipt(plan.from, target, None)))),
                 Err((status, body))

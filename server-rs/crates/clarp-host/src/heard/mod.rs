@@ -629,7 +629,7 @@ type Told = (StatusCode, Value);
 pub use port::{HeardSettingsPort, settings_routes_for};
 pub use routes::routes;
 pub(crate) use routes::{
-    CLOUD_EARS_OFF, JanitorTranscript, hears_locally_only, split_for_janitor,
+    CLOUD_EARS_OFF, JanitorTranscript, RecordingUpload, hears_locally_only, split_for_janitor,
     transcribe_for_janitor,
 };
 use routes::{long_form_threshold, set_providers};

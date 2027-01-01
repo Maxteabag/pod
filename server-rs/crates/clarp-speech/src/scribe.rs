@@ -144,9 +144,13 @@ impl Listener for Scribe {
         };
         let number = self.forms.fetch_add(1, Ordering::Relaxed);
         let boundary = format!("----clarp{:016x}{number:08x}", clip.audio.len());
+        let mut fields = self.fields(&asked);
+        if observed.request_speakers {
+            fields.push(("diarize", "true".into()));
+        }
         let body = form(
             &boundary,
-            &self.fields(&asked),
+            &fields,
             ("file", file_name(content_type)),
             content_type,
             clip.audio,
@@ -402,6 +406,7 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         assert_eq!(said, Heard::text("Det skal funke.", 1.5));
         let request = received.recv().unwrap();
         assert!(request.contains("name=\"model_id\"\r\n\r\nscribe_v3\r\n"));
+        assert!(!request.contains("name=\"diarize\""));
         assert!(request.contains("name=\"tag_audio_events\"\r\n\r\nfalse\r\n"));
         assert!(request.contains("name=\"keyterms\"\r\n\r\nClarp\r\n"));
         assert!(request.contains("name=\"keyterms\"\r\n\r\nMaximus\r\n"));

@@ -126,7 +126,7 @@ impl Upload {
                     &language,
                     "",
                     (audio, kind),
-                    (false, false),
+                    (false, None),
                 )
                 .await;
                 (result.map_err(AttemptError::told)?, model)

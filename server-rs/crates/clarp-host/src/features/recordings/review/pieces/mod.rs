@@ -1,7 +1,7 @@
 //! A saved recording gets one request plan, regardless of how many audio
 //! uploads it took. A whole reply is authoritative outside verified repairs.
 use super::*;
-use crate::heard::JanitorTranscript;
+use crate::heard::{JanitorTranscript, RecordingUpload};
 use bytes::Bytes;
 
 mod audio;
@@ -266,7 +266,9 @@ async fn original(
         bytes.clone(),
         kind,
         verify,
-        can_split,
+        RecordingUpload::Whole {
+            allow_split: can_split,
+        },
     )
     .await
     {
@@ -318,7 +320,7 @@ async fn request(
             audio.bytes.clone(),
             "audio/wav",
             verify || retry,
-            false,
+            RecordingUpload::Part,
         )
         .await
         {
