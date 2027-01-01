@@ -2262,3 +2262,40 @@ fn no_user_bus_means_no_old_timers_to_warn_about() {
     assert_eq!(shown["prompts"], json!([]));
     assert!(shown["warning"].is_null(), "{shown}");
 }
+
+#[test]
+fn an_already_announced_retry_that_becomes_impossible_gets_a_final_notice() {
+    let place = Place::new("prompt-final-notice");
+    stand_in(&place);
+    let host = start_host(&place, &[]);
+    host.post(
+        "/agents",
+        json!({"name":"Maple","session":"maple","backend":"claude"}),
+    );
+    let sender = ids_of(&host)["maple"].clone();
+    drop(host);
+    // The retry notice was already received before shutdown. Its target
+    // is no longer in the directory when the Host starts up again.
+    let id = "clarp-admin-1234567890abcdef1234567890abcdef";
+    keep_record(
+        &place,
+        "delayed-prompt",
+        id,
+        &json!({
+            "due_ms":1000,"sender":sender,"turn":null,"owner_scheduled":true,
+            "target":"gone","options":{"--from":"maple","--to":"oak","--text":"a reminder"},
+            "retry_reason":"will keep trying","notified":true
+        }),
+    );
+    let host = start_host(&place, &[]);
+    wait_for("the final delivery failure", || {
+        rows_of(&host, "maple").values().any(|row| {
+            row["text"]
+                .as_str()
+                .is_some_and(|s| s.contains("recipient no longer exists") && s.contains("oak"))
+        })
+    });
+    let rows = host.get("/agent-schedules/one-offs?session=maple");
+    assert_eq!(rows["prompts"][0]["status"], "failed");
+    assert_eq!(rows["prompts"][0]["reason"], "recipient no longer exists");
+}

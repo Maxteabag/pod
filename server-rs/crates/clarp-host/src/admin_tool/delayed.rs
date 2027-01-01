@@ -275,6 +275,9 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
         Ok(_) => "the Host refused delivery; check the recipient and permissions",
         Err(why) => why,
     };
+    // A retry notice said the Host would keep trying. The terminal
+    // result needs its own receipt even if that notice already arrived.
+    pending.notified = false;
     pending.retry_reason = None;
     pending.failure = Some(why.to_owned());
     if !pending.keep(app, key).await {
@@ -348,7 +351,11 @@ impl Pending {
                     .unwrap_or_default()
             );
             let tap = clarp_actor::Tap {
-                id: format!("delayed-{key}"),
+                id: if self.failure.is_some() {
+                    format!("delayed-{key}-failed")
+                } else {
+                    format!("delayed-{key}")
+                },
                 by: "scheduled-prompt".into(),
                 text,
                 for_agent: format!(
