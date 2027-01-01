@@ -131,6 +131,7 @@ def test_optional_features_keep_their_introduction_contract():
         346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
         366: {"transcribe_for_janitor"},
         357: {"host_words"},
+        358: {"recording_janitor", "recording_upload_options"},
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
         355: {"built_in_contact_edit"},

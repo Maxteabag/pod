@@ -1695,6 +1695,39 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 }
 
 #[test]
+fn recording_review_restarts_between_the_final_receipt_and_the_activity_note() {
+    let place = Place::new("review-note");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "saved", true);
+    let id = path.split('/').nth(2).unwrap();
+    host.kill();
+    // No remaining question or delivery can wake this review. Simulate a stop
+    // after reading a finished plan, before the activity note was committed.
+    let body = json!({
+        "id":id, "status":"ready", "attempts":0, "raw":"Waves.",
+        "speakers":"speakers not told apart", "mended":"Waves.",
+        "requests":[], "announced":false
+    });
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews(id,due,body) VALUES(?,NULL,?)",
+        [id, &body.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let host = place.start_with_token(OWNER);
+    let worker = host.get(JANITOR)["janitor"].clone();
+    let log = format!(
+        "/log?session={}&limit=100",
+        worker["session"].as_str().unwrap()
+    );
+    wait_for("activity note after restart", || {
+        host.get(&log).to_string().contains("No requests found")
+    });
+    assert_eq!(host.get(&path)["mended"], "Waves.");
+}
+
+#[test]
 fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() {
     let place = Place::new("review-upgrade");
     let old_place = Place::new("old-audio-only");

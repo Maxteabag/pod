@@ -16,9 +16,12 @@ fn ours(card: &Artifact) -> bool {
 pub(super) async fn recover(app: &App) {
     if let Err(why) = store::access(app, |_, db| {
         db.execute(
-            "UPDATE recording_reviews SET due=0 WHERE EXISTS (
-          SELECT 1 FROM json_each(recording_reviews.body,'$.requests') r
-          WHERE json_extract(r.value,'$.status')='ask')",
+            "UPDATE recording_reviews SET due=0
+             WHERE (json_extract(body,'$.mended') IS NOT NULL
+                       AND NOT coalesce(json_extract(body,'$.announced'),0))
+                OR EXISTS (
+                    SELECT 1 FROM json_each(recording_reviews.body,'$.requests') r
+                    WHERE json_extract(r.value,'$.status')='ask')",
             [],
         )?;
         Ok(())
@@ -273,7 +276,7 @@ pub(super) async fn advance(
                 SELECT 1 FROM json_each(body,'$.requests') r WHERE json_extract(r.value,'$.status')='ask')",[&job.id])?;
             changed(app,&job);
         }else{
-            db.execute("UPDATE recording_reviews SET due=? WHERE id=? AND due IS NULL",params![delay,job.id])?;
+            db.execute("UPDATE recording_reviews SET due=? WHERE id=?",params![delay,job.id])?;
         }
         Ok(false)
     }).await?;
