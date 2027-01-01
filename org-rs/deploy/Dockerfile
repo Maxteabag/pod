@@ -2,7 +2,7 @@
 # Build from the repository root, with BuildKit:
 #   docker build -f org-rs/deploy/Dockerfile -t pod-org-host:latest .
 
-FROM rust:1.99.1-bookworm AS builder
+FROM rust:1.101.0-bookworm AS builder
 
 WORKDIR /src/org-rs
 
