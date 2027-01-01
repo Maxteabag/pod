@@ -16,6 +16,7 @@ const PROBES_AT_ONCE: usize = 8;
 
 #[derive(Default, Deserialize)]
 pub(super) struct FinalizeRequest {
+    auto_transcribe: Option<bool>,
     total_chunks: Option<u32>,
     title: Option<String>,
     duration_ms: Option<u64>,
@@ -274,6 +275,7 @@ fn commit(
     plan: &Plan,
     audio: &Stitched,
     mut r: Recording,
+    review_allowed: bool,
 ) -> Answer<Option<(Recording, bool)>> {
     let id = &plan.session.id;
     let current = load_session(db, id)?.ok_or_else(missing_session)?;
@@ -324,6 +326,7 @@ fn commit(
              WHERE id=?",
             params![r.id, now, id],
         )?;
+        review::enqueue(app, &tx, &r, review_allowed)?;
         tx.execute("DELETE FROM unlink_audio WHERE path=?", [path])?;
         tx.commit()?;
         Ok(())
@@ -404,12 +407,22 @@ async fn save(app: &App, id: String, req: FinalizeRequest) -> Answer<Recording> 
             kind: plan.session.kind,
             call: plan.session.call.clone(),
         };
-        let saved = store::access(app, move |app, db| commit(app, db, &plan, &audio, draft));
+        let saved = store::access(app, move |app, db| {
+            commit(
+                app,
+                db,
+                &plan,
+                &audio,
+                draft,
+                req.auto_transcribe != Some(false),
+            )
+        });
         let Some((recording, created)) = saved.await? else {
             continue;
         };
 
         if created && recording.kind == calls::Kind::Recording {
+            review::wake(app);
             crate::janitors::capture_ready(app).await;
         }
         // Only remove the chunks AFTER the recording and its row are in place.

@@ -78,11 +78,37 @@ pub enum Deaf {
 #[derive(Default)]
 pub struct Observation {
     pub handed: Option<String>,
+    /// Anonymous labels returned by the selected adapter. Never a speaker identity.
+    pub speaker_segments: Vec<(usize, String)>,
     // A multi-piece Google request and an adapter's retries share this count.
     sends: AtomicUsize,
 }
 
 impl Observation {
+    pub(crate) fn speakers(&mut self, words: &serde_json::Value, label: &str, text: &str) {
+        let Some(words) = words.as_array() else {
+            return;
+        };
+        let mut labels = std::collections::HashMap::new();
+        let mut segments = Vec::new();
+        for word in words {
+            let Some(spoken) = word[text].as_str() else {
+                return;
+            };
+            if spoken.trim().is_empty() {
+                continue;
+            }
+            let name = &word[label];
+            if !(name.is_u64() || name.as_str().is_some_and(|s| !s.is_empty())) {
+                return;
+            }
+            let next = labels.len() + 1;
+            let number = *labels.entry(name.to_string()).or_insert(next);
+            segments.push((number, spoken.to_owned()));
+        }
+        self.speaker_segments = segments;
+    }
+
     pub fn sent(&self) -> bool {
         self.sends.load(Ordering::Relaxed) != 0
     }

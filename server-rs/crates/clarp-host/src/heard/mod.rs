@@ -628,5 +628,5 @@ type Told = (StatusCode, Value);
 
 pub use port::{HeardSettingsPort, settings_routes_for};
 pub use routes::routes;
-pub(crate) use routes::{CLOUD_EARS_OFF, hears_locally_only};
+pub(crate) use routes::{CLOUD_EARS_OFF, hears_locally_only, recording};
 use routes::{long_form_threshold, set_providers};

@@ -314,6 +314,7 @@ impl Listener for OpenAiCompatibleListener {
                 self.provider_name
             ))
         })?;
+        observed.speakers(&answer["segments"], "speaker", "text");
         parse_response(&self.provider_name, &answer)
     }
 }

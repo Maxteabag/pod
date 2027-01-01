@@ -5,6 +5,8 @@ mod cli;
 mod discard;
 mod finalize;
 mod live_agent;
+pub(super) mod review;
+pub(crate) use review::speech_changed;
 mod sessions;
 mod store;
 
@@ -33,6 +35,7 @@ pub const TOOL: &str = "pod-recordings";
 pub const CAPABILITIES: &[&str] = &[
     "recordings",
     "recordings_audio_only",
+    "recording_janitor",
     "recordings_chunked",
     "recording_session_discard",
     calls::CAPABILITY,
@@ -97,6 +100,10 @@ impl PodHostFeature for Recordings {
             .route("/recordings/{id}/audio", get(audio::play))
             .route("/recordings/{id}/keep", post(calls::keep))
             .merge(live_agent::routes())
+            .merge(review::routes())
+    }
+    fn start_workers(&self, ctx: &super::FeatureContext<'_>) {
+        tokio::spawn(review::worker::run(ctx.app.clone()));
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self.0.clone())
