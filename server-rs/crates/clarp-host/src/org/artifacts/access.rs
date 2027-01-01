@@ -132,6 +132,23 @@ impl Rooms {
         let from = rooms.get(room);
         from.is_some_and(|from| file.sent_ms.is_none_or(|sent| sent >= *from))
     }
+
+    /// Takes out of an artifact that was copied from a chat where in which one it lies there, for
+    /// whoever is not in it. Its server tells this computer as soon as one of the agents here sits
+    /// there, and does not know which of them asks. Whose chat it was, everybody is told.
+    pub(super) fn keep_to(&self, artifact: &mut Value) {
+        let Self::These(rooms) = self else {
+            return;
+        };
+        let Some(Value::Object(from)) = artifact.get_mut("copied_from") else {
+            return;
+        };
+        let room = from.get("room_id").and_then(Value::as_str);
+        if room.is_none_or(|room| !rooms.contains_key(room)) {
+            let places = ["room_id", "artifact_id", "revision"];
+            from.extend(places.map(|name| (name.to_owned(), Value::Null)));
+        }
+    }
 }
 
 /// Whether something under this scope is published, and not a member's own or a chat's.
@@ -193,10 +210,14 @@ impl Reads {
 
     /// The rooms of an organization whose files this one may have.
     pub(super) async fn rooms(&self, app: &App, org_id: &str) -> Result<Rooms, OrgRefusal> {
-        if *self == Self::Everything {
-            return Ok(Rooms::All);
+        Ok(self.with_seats(&self.seats(app, org_id).await?))
+    }
+
+    fn with_seats(&self, seats: &[Seat]) -> Rooms {
+        match self {
+            Self::Everything => Rooms::All,
+            _ => Rooms::of(seats),
         }
-        Ok(Rooms::of(&self.seats(app, org_id).await?))
     }
 
     /// Whether this one may read an artifact there, by the id it has there. The server is asked
@@ -311,8 +332,10 @@ impl Reads {
             ));
         }
         let mut listed = listed(org, asked.to_owned()).await?;
+        let rooms = self.with_seats(&seats);
         if let Some(rows) = listed["artifacts"].as_array_mut() {
             rows.retain(|row| self.shows(row, &seats));
+            rows.iter_mut().for_each(|row| rooms.keep_to(row));
         }
         Ok(listed)
     }

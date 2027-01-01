@@ -5834,9 +5834,12 @@ organization's id, or the one the artifact has on this computer:
   What is a file has no content there: of a recording the title and the summary are looked through, and not
   what is said in it.
   Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a
-  chat (`room:<id>`), whose artifacts are in no other list. An organization's server that gives no list in
-  parts may have a longer one than a Host reads: `502 org_answer_too_long`. Each artifact is then still read,
-  changed and heard of by itself.
+  chat (`room:<id>`), whose artifacts are in no other list. A copy of something from a chat between two
+  people has `copied_from`: who the two are (`user_ids`), who shared the copy (`by_user_id`, `by_agent`),
+  when (`ts_ms`) and whether it was changed first (`changed`). Where the original lies (`room_id`,
+  `artifact_id`, `revision`) is told only to those in that chat: an agent that does not sit there gets
+  `null` for all three. An organization's server that gives no list in parts may have a longer one than a
+  Host reads: `502 org_answer_too_long`. Each artifact is then still read, changed and heard of by itself.
 - `POST /orgs/{org_id}/artifacts` `{title, content, summary, content_type, version_label, scope,
   scope_role, members, source_room_id}`: publishes a text there that is no artifact here, for whom `scope`
   says, as above. An empty `version_label` is none.
