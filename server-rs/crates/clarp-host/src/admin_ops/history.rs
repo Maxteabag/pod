@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::edge::App;
 
-/// What the earlier versions of all artifacts take on the disk. Nothing takes them away but
+/// What the earlier versions of all artifacts take on the disk. Nothing takes them away, also not
 /// discarding the artifact, so the owner can see what they weigh.
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub(super) struct Status {

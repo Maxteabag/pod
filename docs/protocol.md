@@ -4272,9 +4272,11 @@ made it and, with `agent_all_settings`, another agent in its turn. Whoever may r
 what it was.
 
 **Files stay.** A published file is kept for as long as any revision names it, also a picture that was
-[deleted from the gallery](#a-chats-gallery-list-favourite-delete-feature-media_manage). Discarding the
-artifact is what lets them go. There is no limit on the number of revisions; `pod-admin doctor` says what
-they weigh. An agent that moves to another Host brings them along.
+[deleted from the gallery](#a-chats-gallery-list-favourite-delete-feature-media_manage). Nothing takes an
+earlier revision away. There is no limit on how many there are, each keeps its whole payload, also each
+update of a `progress`, and discarding the artifact frees none of them and none of their files, but for
+such a picture. `pod-admin doctor` says what they weigh. An agent that moves to another Host brings them
+along.
 
 **A page that is lost.** Where the Host does not have the page of a report any more, the row says
 `"content_missing": true` beside an empty `content`, and `GET /artifacts/<id>/html` answers `410` with
