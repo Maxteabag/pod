@@ -65,14 +65,23 @@ async fn ask(
         .map(|m| m.record.persona.clone())
         .unwrap_or_else(|| row.session.clone());
     let about = json!({"kind":"recording","id":recording});
-    let question = row.follow_up.as_deref().unwrap_or(default_question);
+    let question = row
+        .follow_up
+        .as_deref()
+        .or(row.delivery_issue.as_deref())
+        .unwrap_or(default_question);
+    let send = if row.deliver_after.is_some() {
+        format!("Try {name} now")
+    } else {
+        format!("Send to {name}")
+    };
     let mut fields = json!({
         "title":title, "reference_id":reference(row),
         "about":about,"payload":{"about":about},
         "question":format!("{title} · {question}"),
         "context":format!("“{}”\n\n{}",row.excerpt,row.text),
         "response_type":"single_choice","allow_custom_text":true,
-        "options":[{"id":"send","label":format!("Send to {name}")},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
+        "options":[{"id":"send","label":send},{"id":"another","label":"Another agent"},{"id":"skip","label":"Don’t send"}]
     });
     if row.follow_up.is_some() {
         fields["response_type"] = json!("text_input");
@@ -111,10 +120,28 @@ async fn answer(
         row.status = Delivery::Dismissed;
         return Ok(());
     }
+    row.deliver_after = None;
+    row.delivery_issue = None;
     match d.answer["option_id"].as_str() {
         Some("send") => {
-            row.status = Delivery::Pending;
-            row.confirmed = true;
+            // Consent is for this agent. A new chat for the same agent
+            // between asking and approval is the intended destination.
+            let directory = app.fleet.directory();
+            if let Some(current) = directory.by_id(&row.agent_id) {
+                row.session.clone_from(&current.record.session);
+                row.conversation_id
+                    .clone_from(&current.record.conversation_id);
+                row.status = Delivery::Pending;
+                row.confirmed = true;
+            } else {
+                row.reopen(
+                    format!(
+                        "{} is unavailable. Which agent should handle this request?",
+                        row.session
+                    ),
+                    None,
+                );
+            }
         }
         Some("skip") => row.status = Delivery::Dismissed,
         Some("another") => follow(row, "Which agent should handle this request?".into()),
@@ -206,6 +233,33 @@ pub(super) async fn advance(
             changed_state = true;
             break;
         };
+        if let Some(due) = row.deliver_after {
+            let withdrawn = card.status == "cancelled" && card.resolved_choice == "withdrawn";
+            if card.status == "pending" || withdrawn {
+                if !withdrawn && due > now {
+                    delay = Some(delay.map_or(due, |other: i64| other.min(due)));
+                    continue;
+                }
+                // Claim the pending card before retrying. If the owner has
+                // already answered, resolve the answer on the next pass.
+                if !withdrawn {
+                    let mut body = serde_json::Map::new();
+                    body.insert("session".into(), json!(member.record.session));
+                    if crate::library::decide(app, &format!("{id}/withdraw"), None, None, &body)
+                        .await
+                        .is_err()
+                    {
+                        delay = Some(now + 1000);
+                        continue;
+                    }
+                }
+                row.deliver_after = None;
+                row.decision_id = None;
+                row.status = Delivery::Pending;
+                changed_state = true;
+                break;
+            }
+        }
         if card.status == "pending" {
             continue;
         }
@@ -231,10 +285,15 @@ pub(super) async fn advance(
             .filter(|r| r.status == Delivery::Sent && r.corrects.is_none())
             .map(|r| r.session.as_str())
             .collect();
+        let retrying = job
+            .requests
+            .iter()
+            .filter(|r| r.status == Delivery::Ask && r.deliver_after.is_some())
+            .count();
         let waiting = job
             .requests
             .iter()
-            .filter(|r| r.status == Delivery::Ask)
+            .filter(|r| r.status == Delivery::Ask && r.deliver_after.is_none())
             .count();
         let held = job
             .requests
@@ -264,6 +323,9 @@ pub(super) async fn advance(
             .filter(|r| r.status == Delivery::Sent && r.corrects.is_some())
         {
             parts.push(format!("Sent a correction to {}", correction.session));
+        }
+        if retrying > 0 {
+            parts.push(format!("{retrying} waiting for delivery"));
         }
         if waiting > 0 {
             parts.push(format!("{waiting} waiting for your answer"))

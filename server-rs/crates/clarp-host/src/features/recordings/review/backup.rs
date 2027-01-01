@@ -179,6 +179,8 @@ mod tests {
             decision_id: None,
             round: 0,
             follow_up: None,
+            delivery_issue: None,
+            deliver_after: None,
             corrects: None,
         };
         let plan = Review {

@@ -207,6 +207,8 @@ pub(super) async fn plan(
             decision_id: None,
             round: 0,
             follow_up: None,
+            delivery_issue: None,
+            deliver_after: None,
             status: if automatic {
                 Delivery::Pending
             } else if provisional {

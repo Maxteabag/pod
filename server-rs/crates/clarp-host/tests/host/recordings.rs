@@ -2827,3 +2827,106 @@ fn recording_review_resumes_the_interrupted_part_or_gap_without_repeating_the_ot
         host.kill();
     }
 }
+
+#[test]
+fn recording_review_approval_targets_new_session_and_retries_after_lockdown() {
+    let place = Place::new("recording-approved-retry");
+    let (url, _) = scribe_stand_in(r#"{"text":"Find the ferry.","words":[]}"#);
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+row=dict(agent_id=clip["agents"][0]["agent_id"],text="Find the ferry.",excerpt=clip["raw"],clear=True,owner_certain=False,requires_approval=False)
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(dict(mended=clip["raw"],requests=[row]))}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let target = host.new_agent("Moss");
+    host.send(&target, "First chat", "original");
+    wait_for("initial conversation saved", || {
+        host.state(&target) == "done"
+    });
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let db = rusqlite::Connection::open_with_flags(
+        place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for key in ["rotated", "blocked"] {
+        let path = save_for_review(&host, key, false);
+        let row = || -> Value {
+            let body: String = db
+                .query_row(
+                    "SELECT body FROM recording_reviews WHERE id=?",
+                    [path.split('/').nth(2).unwrap()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            serde_json::from_str::<Value>(&body).unwrap()["requests"][0].clone()
+        };
+        wait_for("request card", || row()["decision_id"].is_string());
+        let initial = row();
+        let card = initial["decision_id"].as_str().unwrap();
+        let mut dest = initial["conversation_id"].clone();
+        if key == "rotated" {
+            dest = host.post(
+                &format!("/agents/{target}/sessions/new"),
+                json!({"mode":"fresh"}),
+            )["conversation_id"]
+                .clone();
+            assert_ne!(dest, initial["conversation_id"]);
+        } else {
+            host.post(
+                "/lockdown/start",
+                json!({"duration_seconds":5,"label":"temporary"}),
+            );
+        }
+        host.post(
+            &format!("/decisions/{card}/resolve"),
+            json!({"expected_revision":1,"answer":{"option_id":"send"}}),
+        );
+        if key == "blocked" {
+            wait_for("refusal leaves an open retry card", || {
+                row()["decision_id"].as_str().is_some_and(|d| d != card)
+            });
+            let inbox = host.get(&format!("/artifacts?session={worker}&type=question&full=1"));
+            assert!(inbox.to_string().contains("Lockdown"), "{inbox}");
+            assert_eq!(row()["confirmed"], true);
+        }
+        wait_for("approved work admitted", || row()["status"] == "sent");
+        let sent = row();
+        assert_eq!(sent["id"], initial["id"]);
+        assert_eq!(sent["conversation_id"], dest);
+        assert_eq!(sent["confirmed"], true);
+        wait_for("request reaches the intended session exactly once", || {
+            host.conversation(&target)
+                .iter()
+                .filter(|(role, text)| role == "user" && text.contains("Find the ferry."))
+                .count()
+                == if key == "rotated" { 1 } else { 2 }
+        });
+    }
+}

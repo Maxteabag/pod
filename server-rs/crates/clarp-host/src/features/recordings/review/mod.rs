@@ -142,6 +142,10 @@ struct Request {
     round: u32,
     #[serde(default)]
     follow_up: Option<String>,
+    #[serde(default)]
+    delivery_issue: Option<String>,
+    #[serde(default)]
+    deliver_after: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

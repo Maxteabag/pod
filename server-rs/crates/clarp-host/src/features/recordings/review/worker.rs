@@ -87,7 +87,9 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
     }
-    let rechecking = job.needs_recheck() && job.announced;
+    let rechecking = job.needs_recheck()
+        && job.announced
+        && !job.requests.iter().any(|r| r.status == Delivery::Ask);
     if job.mended.is_some() && !rechecking {
         let id = job.id.clone();
         let advanced = cards::advance(app, job, &recording.title, &prefs).await;
@@ -225,9 +227,27 @@ async fn listen(
     Ok(())
 }
 
+impl Request {
+    /// Publish the next ordinary Decision under a new round, keeping the
+    /// original handoff ID. A timed retry does not require fresh approval.
+    pub(super) fn reopen(&mut self, reason: String, when: Option<i64>) {
+        self.round = self.round.saturating_add(1);
+        self.decision_id = None;
+        self.follow_up = None;
+        self.delivery_issue = Some(reason);
+        self.deliver_after = when;
+        self.status = Delivery::Ask;
+        if when.is_none() {
+            self.confirmed = false;
+        }
+    }
+}
+
 // Only this worker sends. The key and recipient have already committed. Replaying a key
 // against that same conversation after losing a receipt is a no-op in the agent journal.
 async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
+    let lock = crate::session_history::agent_lock(&row.agent_id);
+    let _session = lock.lock().await;
     let library = app
         .features
         .service::<store::Library>()
@@ -267,13 +287,33 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
     if !allowed {
         return Ok(());
     }
-    let valid = app.member(&row.session).is_some_and(|m| {
-        m.record.agent_id == row.agent_id
-            && m.record.conversation_id == row.conversation_id
-            && model::eligible(app, &m.record)
-            && m.agent.view().status.moved.is_none()
+    let directory = app.fleet.directory();
+    let target = directory.by_id(&row.agent_id);
+    let current = target.filter(|m| {
+        m.record.conversation_id == row.conversation_id && m.record.session == row.session
     });
-    let sent = if valid {
+    let name = target.map_or_else(|| row.session.clone(), |m| m.record.persona.clone());
+    let now = app.clock.now_ms();
+    let refusal = if current.is_none() {
+        Some((
+            format!("The chat with {name} changed. Should I send this request again?"),
+            None,
+        ))
+    } else if let Some(block) = app.lockdown.blocked_for_session(now, &row.session) {
+        Some((
+            format!(
+                "Lockdown is blocking delivery to {name}. I’ll send this request automatically when it ends."
+            ),
+            Some(block.until_ms.unwrap_or(now + 30_000).max(now + 1000)),
+        ))
+    } else if !current
+        .is_some_and(|m| model::eligible(app, &m.record) && m.agent.view().status.moved.is_none())
+    {
+        Some((
+            format!("{name} is no longer available here. Who should handle this request?"),
+            None,
+        ))
+    } else {
         let introduction = if row.corrects.is_some() {
             "Correction to an earlier transcription. This is information only. Do not start new work."
         } else {
@@ -292,19 +332,37 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
             ),
             ..Default::default()
         };
-        crate::edge::send_from(app, request, &Default::default())
-            .await
-            .is_ok()
-    } else {
-        false
+        match crate::edge::send_from(app, request, &Default::default()).await {
+            Ok(_) => None,
+            Err(error) => {
+                let reason = error
+                    .status()
+                    .canonical_reason()
+                    .unwrap_or("temporary refusal");
+                Some((
+                    format!(
+                        "Delivery to {name} was refused ({reason}). I’ll try again automatically."
+                    ),
+                    Some(app.clock.now_ms() + 30_000),
+                ))
+            }
+        }
     };
     let (source, key) = (id.to_owned(), row.id.clone());
     store::access(app, move |app, db| {
         if let Some(mut job) = load(db, &source)?
             && let Some(request) = job.requests.iter_mut().find(|r| r.id == key)
         {
-            request.status = if sent { Delivery::Sent } else { Delivery::Held };
-            request.sent_at_ms = sent.then(|| app.clock.now_ms());
+            match refusal {
+                None => {
+                    request.status = Delivery::Sent;
+                    request.sent_at_ms = Some(app.clock.now_ms());
+                    request.delivery_issue = None;
+                    request.deliver_after = None;
+                }
+                Some((reason, when)) => request.reopen(reason, when),
+            }
+            job.announced = false;
             save(db, &job)?;
             changed(app, &job);
         }

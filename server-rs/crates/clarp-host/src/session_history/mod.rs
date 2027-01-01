@@ -142,7 +142,7 @@ impl NewSessionMode {
 static AGENT_LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
 static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-fn agent_lock(agent_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(crate) fn agent_lock(agent_id: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut map = AGENT_LOCKS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
