@@ -161,9 +161,9 @@ it, never the user's.
   versions, and what was said in calls. `dm history --before SEQ` goes further back. Where the user let you
   in for new messages only, `history` under `agents_here` is `new` and not `all`: you then read what came
   since, and nothing from before, in any other way either.
-- Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The app offers
-  both and does not show the user which you asked for, so tell them to choose new messages when they say
-  yes. To change it later, leave (`dm remove`) and ask again.
+- Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The user chooses
+  with the yes, and an older app does not show them which you asked for, so tell them to choose new messages
+  only. To change it later, leave (`dm remove`) and ask again.
 - The chat knows you by the name you had when you were let in. Called something else since, you still
   sit there, and you write under that name. `agent_name_taken` says that your name is another agent's in
   that chat: nobody was asked. Agree on another name with the user (`pod-admin agent rename SESSION
