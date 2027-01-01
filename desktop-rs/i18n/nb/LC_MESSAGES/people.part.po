@@ -1677,6 +1677,13 @@ msgctxt "transcription"
 msgid "On"
 msgstr "På"
 
+#. colleague's profile, button that calls them with sound (verb)
+#. the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
+#. the chat with a colleague, button that calls them with sound (verb)
+msgctxt "verb"
+msgid "Call"
+msgstr "Ring"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"

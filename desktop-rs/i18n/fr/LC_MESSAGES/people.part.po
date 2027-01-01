@@ -33,6 +33,11 @@ msgstr "Ajouter des fichiers"
 msgid "Add people"
 msgstr "Ajouter des personnes"
 
+#. Organization directory sync, role choice
+#. Organization, administrator for the entire organization
+msgid "Administrator"
+msgstr "Administrateur"
+
 #. a teammate's chat, an agent was to write there although the agents in it were stopped
 msgid "Agents are stopped in this chat."
 msgstr "Les agents sont arrêtés dans cette discussion."
@@ -156,6 +161,13 @@ msgstr "Vous appelle…"
 msgid "Calling…"
 msgstr "Appel en cours…"
 
+#. Account page, section title (noun): what you chose for calls with colleagues
+#. colleague's profile, row label (noun, plural): audio and video calls with them
+#. Ctrl+K voice call workspace
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the pages with calls, Oracle and meetings
+msgid "Calls"
+msgstr "Appels"
+
 #. Account, Transcription: the organization does not turn calls into text; {} is its name
 msgid "Calls at {} are not transcribed."
 msgstr "Les appels dans {} ne sont pas transcrits."
@@ -252,6 +264,11 @@ msgstr "Copié depuis votre discussion avec {}"
 msgid "Copied from {0}’s chat with {1}"
 msgstr "Copié depuis la discussion de {0} avec {1}"
 
+#. error banner when saving a teammate's message as an artifact failed; {} is the reason
+#. error banner when saving an assistant message as an artifact failed; {} is the reason
+msgid "Could not save artifact: {}"
+msgstr "Impossible d’enregistrer l’artefact : {}"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -303,6 +320,14 @@ msgstr "Modifié par vous"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "Modifié par {}"
+
+#. the bar of a call with a colleague, button that hangs up (verb)
+msgid "End"
+msgstr "Raccrocher"
+
+#. call with a colleague, button that hangs up (verb phrase)
+msgid "End call"
+msgstr "Raccrocher"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
@@ -486,6 +511,10 @@ msgstr "Message non envoyé"
 msgid "Microphone in call"
 msgstr "Micro pendant l’appel"
 
+#. Recordings and calls, error when something else in the app holds the microphone
+msgid "Microphone in use"
+msgstr "Le micro est déjà utilisé"
+
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed call"
 msgstr "Appel manqué"
@@ -530,6 +559,10 @@ msgstr "Aucun agent ni aucune personne ne correspond"
 #. call with a colleague, why it is over: nobody took it (noun)
 msgid "No answer"
 msgstr "Pas de réponse"
+
+#. artifact side panel, empty state when the active chat has no artifacts
+msgid "No artifacts in this chat yet"
+msgstr "Aucun artefact dans cette discussion pour le moment"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
 #. a chat with a teammate, in place of something they shared with you and then took back
@@ -694,6 +727,10 @@ msgid ""
 msgstr ""
 "Dans Pod, seuls vous deux, tous vos agents et ceux que {} autorise pouvez lire ceci."
 
+#. Shared artifacts, visibility limited to the owner
+msgid "Only you"
+msgstr "Vous uniquement"
+
 #. list of a shared artifact's versions: one that the others were never given
 msgid "Only you can see this version"
 msgstr "Vous êtes la seule personne à voir cette version"
@@ -816,6 +853,10 @@ msgstr "Fait tourner vos agents"
 #. Account page, under the name of one of your computers; {} is the device on which you allowed it
 msgid "Runs your agents. Allowed on {}."
 msgstr "Fait tourner vos agents. Autorisé depuis {}."
+
+#. keep unsaved edits until the user chooses Save or Revert
+msgid "Save or revert edits before switching versions."
+msgstr "Enregistrez ou annulez les modifications avant de changer de version."
 
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
@@ -967,6 +1008,12 @@ msgstr "Déconnecter cet appareil ?"
 msgid "Sign it out…"
 msgstr "Le déconnecter…"
 
+#. Organization, question before ending this computer's session, when its name is not known
+msgid ""
+"Sign out of your organization? Shared rooms and rules stop working on this computer."
+msgstr ""
+"Vous déconnecter de votre organisation ? Les salons et règles partagés cesseront de fonctionner sur cet ordinateur."
+
 #. Account page, question before one of your devices or computers is signed out; {} is its name
 msgid "Sign out {}?"
 msgstr "Déconnecter {} ?"
@@ -978,6 +1025,10 @@ msgstr "Déconnecter…"
 #. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
 msgid "Signed in {0} at {1}"
 msgstr "Connecté le {0} à {1}"
+
+#. chat row right-click menu header; {} is the agent's name
+msgid "Snooze {}"
+msgstr "Reporter {}"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1309,6 +1360,12 @@ msgstr "Active votre caméra dans un appel avec une personne, ou la coupe."
 msgid "Turns your microphone off in a call with a person, or on again."
 msgstr "Coupe votre micro dans un appel avec une personne, ou le réactive."
 
+#. call with a colleague, button: your microphone goes on again (verb)
+#. the bar of a call with a colleague, button: your microphone goes on again (verb)
+#. media player, tooltip of the speaker button while muted (verb)
+msgid "Unmute"
+msgstr "Rétablir le son"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "Jusqu’à ce que je réactive"
@@ -1469,6 +1526,11 @@ msgstr "Oui"
 msgid "You answered on another device."
 msgstr "Vous avez répondu sur un autre appareil."
 
+#. Calls page, error: you asked for a call while you are in one
+#. calling a teammate while you are in a call on another device
+msgid "You are already in a call."
+msgstr "Vous êtes déjà en appel."
+
 #. Account page, says how else a profile picture can be given
 msgid "You can also paste a picture or drop one here."
 msgstr "Vous pouvez aussi coller une image ou la déposer ici."
@@ -1542,6 +1604,11 @@ msgstr "Vos appareils"
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
 msgstr "Votre micro n’est pas disponible."
+
+#. Organization, a request did not reach the organization's service
+msgid "Your organization couldn’t be reached. Check your connection and try again."
+msgstr ""
+"Impossible de joindre votre organisation. Vérifiez la connexion et réessayez."
 
 #. a setting of one's own computer that the organization has decided for all its members
 msgid "Your organization decides this for everyone."
@@ -1690,6 +1757,13 @@ msgctxt "transcription"
 msgid "On"
 msgstr "Activée"
 
+#. colleague's profile, button that calls them with sound (verb)
+#. the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
+#. the chat with a colleague, button that calls them with sound (verb)
+msgctxt "verb"
+msgid "Call"
+msgstr "Appeler"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"
@@ -1801,6 +1875,10 @@ msgstr "{0}, collègue, {1}"
 #. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
 msgid "{0}, version {1}"
 msgstr "{0}, version {1}"
+
+#. chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+msgid "{0}: snoozed until {1}"
+msgstr "{0} : reportée jusqu’à {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"

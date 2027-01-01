@@ -81,7 +81,7 @@ export component ChatMenuPopup inherits GlassPopup {
       if ChatMenu.submenu == "" && ChatMenu.calls-shown: ChatMenuItem {
           id: "chat-menu-call";
           // i18n: the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
-          text: @tr("Call");
+          text: @tr("verb" => "Call");
           key: Keys.label("call-person");
           clicked => { ChatMenu.open = ""; StageBridge.stage-action("call", root.pane.session); }
       }

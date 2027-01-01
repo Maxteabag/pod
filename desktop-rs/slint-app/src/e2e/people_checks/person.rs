@@ -64,8 +64,11 @@ fn two_organizations(out: &str) -> Vec<Stage> {
         check(!asked("alpha").iter().any(|entry| entry.to_string().contains("only for beta")), "org-alpha never hears of it");
         org_does("alpha", "say", json!({"from": "bob", "body": "alpha again"}));
     }));
-    steps.push(when("the list counts it for org-alpha alone", |_, window| unread(window, &person("org-alpha", "bob")) == 1, move |_, window| {
+    steps.push(when("the list counts it for org-alpha alone", |_, window| unread(window, &person("org-alpha", "bob")) == 1, move |app, window| {
         check(unread(window, &person("org-beta", "bob")) == 0, "the other bob has nothing new");
+        // With a count, a time and the badge in its row, whose names are longer than bob's.
+        let room = drawn(&format!("sidebar-name:{}", app.name_for(&person("org-alpha", "bob")))).map_or(0.0, |name| name.2);
+        check(room > 70.0, &format!("a name has room enough to be read: {room}"));
         shot(&out, "people-list");
     }));
     steps.extend(go("bob", "org-alpha", || person("org-alpha", "bob")));

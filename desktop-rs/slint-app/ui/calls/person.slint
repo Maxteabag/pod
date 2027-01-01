@@ -1,6 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { AgentAvatar } from "../avatar.slint";
+import { GlassPopup } from "../glass.slint";
 import { KeyButton, KeyToggle } from "../kit/focus.slint";
 import { Keys } from "../tooltip.slint";
 import { StageBridge, StagePerson, RingingCall, Pane, Label } from "stage.slint";
@@ -222,13 +223,21 @@ export component PersonStage inherits Pane {
     }
 }
 
-// The call while the person looks at something else.
-component PersonBar inherits Pane {
-    property <StagePerson> them: StageBridge.people[0];
-    height: column.preferred-height;
-    Rectangle { background: Palette.window.with-alpha(0.86); }
+// It floats over whatever the person is at, and nothing of that reads through.
+component CallCard inherits GlassPopup {
+    border-radius: Grid.u11;
+    drop-shadow-blur: Grid.u9;
+    drop-shadow-offset-y: Grid.u2;
+    drop-shadow-color: Palette.shadow.with-alpha(0.188);
     // What is under it does not get the clicks.
     TouchArea { }
+    @children
+}
+
+// The call while the person looks at something else.
+component PersonBar inherits CallCard {
+    property <StagePerson> them: StageBridge.people[0];
+    height: column.preferred-height;
     column := VerticalLayout {
         padding: Grid.optical7;
         spacing: Grid.u3;
@@ -289,11 +298,9 @@ component PersonBar inherits Pane {
 
 // Somebody calls. It takes nothing from the person: the keyboard stays where
 // they are typing.
-component RingCard inherits Pane {
+component RingCard inherits CallCard {
     in property <RingingCall> ring;
     height: column.preferred-height;
-    Rectangle { background: Palette.window.with-alpha(0.86); }
-    TouchArea { }
     column := VerticalLayout {
         padding: Space.medium;
         spacing: Space.room;

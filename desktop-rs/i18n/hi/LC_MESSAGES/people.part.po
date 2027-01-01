@@ -33,6 +33,11 @@ msgstr "फ़ाइलें जोड़ें"
 msgid "Add people"
 msgstr "लोग जोड़ें"
 
+#. Organization directory sync, role choice
+#. Organization, administrator for the entire organization
+msgid "Administrator"
+msgstr "एडमिनिस्ट्रेटर"
+
 #. a teammate's chat, an agent was to write there although the agents in it were stopped
 msgid "Agents are stopped in this chat."
 msgstr "इस चैट में एजेंट रोक दिए गए हैं।"
@@ -154,6 +159,13 @@ msgstr "आपको कॉल कर रहे हैं…"
 msgid "Calling…"
 msgstr "कॉल किया जा रहा है…"
 
+#. Account page, section title (noun): what you chose for calls with colleagues
+#. colleague's profile, row label (noun, plural): audio and video calls with them
+#. Ctrl+K voice call workspace
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the pages with calls, Oracle and meetings
+msgid "Calls"
+msgstr "कॉल"
+
 #. Account, Transcription: the organization does not turn calls into text; {} is its name
 msgid "Calls at {} are not transcribed."
 msgstr "{} में कॉल लिखे नहीं जाते।"
@@ -250,6 +262,11 @@ msgstr "{} के साथ आपकी चैट से कॉपी किय
 msgid "Copied from {0}’s chat with {1}"
 msgstr "{1} के साथ {0} की चैट से कॉपी किया गया"
 
+#. error banner when saving a teammate's message as an artifact failed; {} is the reason
+#. error banner when saving an assistant message as an artifact failed; {} is the reason
+msgid "Could not save artifact: {}"
+msgstr "आर्टिफ़ैक्ट सेव नहीं हो सका: {}"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -301,6 +318,14 @@ msgstr "आपने बदलाव किया"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "{} ने बदलाव किया"
+
+#. the bar of a call with a colleague, button that hangs up (verb)
+msgid "End"
+msgstr "कॉल काटें"
+
+#. call with a colleague, button that hangs up (verb phrase)
+msgid "End call"
+msgstr "कॉल काटें"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
@@ -483,6 +508,10 @@ msgstr "मैसेज नहीं भेजा गया"
 msgid "Microphone in call"
 msgstr "कॉल में माइक्रोफ़ोन"
 
+#. Recordings and calls, error when something else in the app holds the microphone
+msgid "Microphone in use"
+msgstr "माइक्रोफ़ोन इस्तेमाल में है"
+
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed call"
 msgstr "छूटा हुआ कॉल"
@@ -527,6 +556,10 @@ msgstr "कोई एजेंट या व्यक्ति मेल नह�
 #. call with a colleague, why it is over: nobody took it (noun)
 msgid "No answer"
 msgstr "कोई उत्तर नहीं"
+
+#. artifact side panel, empty state when the active chat has no artifacts
+msgid "No artifacts in this chat yet"
+msgstr "इस चैट में अभी कोई आर्टिफ़ैक्ट नहीं है"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
 #. a chat with a teammate, in place of something they shared with you and then took back
@@ -691,6 +724,10 @@ msgid ""
 msgstr ""
 "Pod में इसे सिर्फ़ आप दोनों, आपके सभी एजेंट और वे एजेंट पढ़ सकते हैं जिन्हें {} अनुमति देते हैं।"
 
+#. Shared artifacts, visibility limited to the owner
+msgid "Only you"
+msgstr "सिर्फ़ आप"
+
 #. list of a shared artifact's versions: one that the others were never given
 msgid "Only you can see this version"
 msgstr "यह वर्शन सिर्फ़ आप देख सकते हैं"
@@ -811,6 +848,10 @@ msgstr "आपके एजेंट चलाता है"
 #. Account page, under the name of one of your computers; {} is the device on which you allowed it
 msgid "Runs your agents. Allowed on {}."
 msgstr "आपके एजेंट चलाता है। {} पर अनुमति दी गई।"
+
+#. keep unsaved edits until the user chooses Save or Revert
+msgid "Save or revert edits before switching versions."
+msgstr "वर्शन बदलने से पहले बदलाव सेव करें या हटाएँ।"
 
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
@@ -962,6 +1003,12 @@ msgstr "इसे साइन आउट करें?"
 msgid "Sign it out…"
 msgstr "इसे साइन आउट करें…"
 
+#. Organization, question before ending this computer's session, when its name is not known
+msgid ""
+"Sign out of your organization? Shared rooms and rules stop working on this computer."
+msgstr ""
+"अपने संगठन से साइन आउट करें? शेयर किए गए कमरे और नियम इस कंप्यूटर पर काम करना बंद कर देंगे।"
+
 #. Account page, question before one of your devices or computers is signed out; {} is its name
 msgid "Sign out {}?"
 msgstr "{} को साइन आउट करें?"
@@ -973,6 +1020,10 @@ msgstr "साइन आउट करें…"
 #. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
 msgid "Signed in {0} at {1}"
 msgstr "{0} को {1} पर साइन इन हुआ"
+
+#. chat row right-click menu header; {} is the agent's name
+msgid "Snooze {}"
+msgstr "{} को स्नूज़ करें"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1300,6 +1351,12 @@ msgid "Turns your microphone off in a call with a person, or on again."
 msgstr ""
 "किसी व्यक्ति के साथ कॉल में आपका माइक्रोफ़ोन बंद करता है या फिर चालू करता है।"
 
+#. call with a colleague, button: your microphone goes on again (verb)
+#. the bar of a call with a colleague, button: your microphone goes on again (verb)
+#. media player, tooltip of the speaker button while muted (verb)
+msgid "Unmute"
+msgstr "अनम्यूट करें"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "जब तक मैं चालू न करूँ"
@@ -1459,6 +1516,11 @@ msgstr "हाँ"
 msgid "You answered on another device."
 msgstr "आपने दूसरे डिवाइस पर उत्तर दिया।"
 
+#. Calls page, error: you asked for a call while you are in one
+#. calling a teammate while you are in a call on another device
+msgid "You are already in a call."
+msgstr "आप पहले से एक कॉल में हैं।"
+
 #. Account page, says how else a profile picture can be given
 msgid "You can also paste a picture or drop one here."
 msgstr "आप तस्वीर पेस्ट भी कर सकते हैं या यहाँ छोड़ सकते हैं।"
@@ -1532,6 +1594,10 @@ msgstr "आपके डिवाइस"
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
 msgstr "आपका माइक्रोफ़ोन उपलब्ध नहीं है।"
+
+#. Organization, a request did not reach the organization's service
+msgid "Your organization couldn’t be reached. Check your connection and try again."
+msgstr "आपके संगठन से संपर्क नहीं हो सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।"
 
 #. a setting of one's own computer that the organization has decided for all its members
 msgid "Your organization decides this for everyone."
@@ -1680,6 +1746,13 @@ msgctxt "transcription"
 msgid "On"
 msgstr "चालू"
 
+#. colleague's profile, button that calls them with sound (verb)
+#. the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
+#. the chat with a colleague, button that calls them with sound (verb)
+msgctxt "verb"
+msgid "Call"
+msgstr "कॉल करें"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"
@@ -1786,6 +1859,10 @@ msgstr "{0}, टीम सदस्य, {1}"
 #. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
 msgid "{0}, version {1}"
 msgstr "{0}, वर्शन {1}"
+
+#. chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+msgid "{0}: snoozed until {1}"
+msgstr "{0}: {1} तक स्नूज़ की गई"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"

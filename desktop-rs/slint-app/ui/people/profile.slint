@@ -156,7 +156,7 @@ export component PersonProfile inherits Modal {
                 KeyButton {
                     button-id: "person-call";
                     // i18n: colleague's profile, button that calls them with sound (verb)
-                    text: @tr("Call");
+                    text: @tr("verb" => "Call");
                     clicked => { PersonBridge.call(false); }
                 }
                 KeyButton {

@@ -33,6 +33,11 @@ msgstr "添加文件"
 msgid "Add people"
 msgstr "添加人员"
 
+#. Organization directory sync, role choice
+#. Organization, administrator for the entire organization
+msgid "Administrator"
+msgstr "管理员"
+
 #. a teammate's chat, an agent was to write there although the agents in it were stopped
 msgid "Agents are stopped in this chat."
 msgstr "此聊天中的智能体已停止。"
@@ -150,6 +155,13 @@ msgstr "正在呼叫你…"
 msgid "Calling…"
 msgstr "正在呼叫…"
 
+#. Account page, section title (noun): what you chose for calls with colleagues
+#. colleague's profile, row label (noun, plural): audio and video calls with them
+#. Ctrl+K voice call workspace
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the pages with calls, Oracle and meetings
+msgid "Calls"
+msgstr "通话"
+
 #. Account, Transcription: the organization does not turn calls into text; {} is its name
 msgid "Calls at {} are not transcribed."
 msgstr "{} 的通话不会被转写。"
@@ -245,6 +257,11 @@ msgstr "复制自你与 {} 的聊天"
 msgid "Copied from {0}’s chat with {1}"
 msgstr "复制自 {0} 与 {1} 的聊天"
 
+#. error banner when saving a teammate's message as an artifact failed; {} is the reason
+#. error banner when saving an assistant message as an artifact failed; {} is the reason
+msgid "Could not save artifact: {}"
+msgstr "无法保存产物：{}"
+
 #. a colleague calls, button: you do not take it (verb)
 #. colleague's profile, beside an agent the colleague wants to bring in: say no (verb)
 #. a notification while a colleague calls, button: you do not take it (verb)
@@ -295,6 +312,14 @@ msgstr "由你编辑"
 #. beside a shared artifact's title; {} is the person or agent that changed it last
 msgid "Edited by {}"
 msgstr "由 {} 编辑"
+
+#. the bar of a call with a colleague, button that hangs up (verb)
+msgid "End"
+msgstr "挂断"
+
+#. call with a colleague, button that hangs up (verb phrase)
+msgid "End call"
+msgstr "挂断"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Declines the call that rings, or hangs up the one you are in.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. A colleague's call is ended, or not taken while it rings (verb phrase)
@@ -474,6 +499,10 @@ msgstr "消息未发送"
 msgid "Microphone in call"
 msgstr "通话中的麦克风"
 
+#. Recordings and calls, error when something else in the app holds the microphone
+msgid "Microphone in use"
+msgstr "麦克风正在使用中"
+
 #. a call in the chat with a colleague, and the title of a notification: you did not take it (noun)
 msgid "Missed call"
 msgstr "未接来电"
@@ -517,6 +546,10 @@ msgstr "没有匹配的智能体或人员"
 #. call with a colleague, why it is over: nobody took it (noun)
 msgid "No answer"
 msgstr "无人接听"
+
+#. artifact side panel, empty state when the active chat has no artifacts
+msgid "No artifacts in this chat yet"
+msgstr "此聊天中暂无产物"
 
 #. card in a chat between people, in place of an artifact that the person may not see any more
 #. a chat with a teammate, in place of something they shared with you and then took back
@@ -676,6 +709,10 @@ msgid ""
 "Only the two of you, all your agents and those {} allows can read this in Pod."
 msgstr "在 Pod 中，只有你们两人、你的所有智能体以及 {} 允许的智能体可以阅读这些内容。"
 
+#. Shared artifacts, visibility limited to the owner
+msgid "Only you"
+msgstr "仅限你自己"
+
 #. list of a shared artifact's versions: one that the others were never given
 msgid "Only you can see this version"
 msgstr "只有你能看到此版本"
@@ -795,6 +832,10 @@ msgstr "运行你的智能体"
 #. Account page, under the name of one of your computers; {} is the device on which you allowed it
 msgid "Runs your agents. Allowed on {}."
 msgstr "运行你的智能体。在 {} 上允许。"
+
+#. keep unsaved edits until the user chooses Save or Revert
+msgid "Save or revert edits before switching versions."
+msgstr "切换版本前请先保存或还原修改。"
 
 #. Keys (artifact side panel): keeps what was written as a new version (verb)
 msgid "Save version"
@@ -944,6 +985,11 @@ msgstr "要让它退出登录吗？"
 msgid "Sign it out…"
 msgstr "让它退出登录…"
 
+#. Organization, question before ending this computer's session, when its name is not known
+msgid ""
+"Sign out of your organization? Shared rooms and rules stop working on this computer."
+msgstr "要退出你的组织吗？共享房间和规则将在此电脑上停止工作。"
+
 #. Account page, question before one of your devices or computers is signed out; {} is its name
 msgid "Sign out {}?"
 msgstr "要让 {} 退出登录吗？"
@@ -955,6 +1001,10 @@ msgstr "退出登录…"
 #. Account page, under the name of one of your devices; {0} is a date, {1} a clock time
 msgid "Signed in {0} at {1}"
 msgstr "{0} {1} 登录"
+
+#. chat row right-click menu header; {} is the agent's name
+msgid "Snooze {}"
+msgstr "稍后提醒 {}"
 
 #. sharing an artifact, in place of a person's name that isn't known
 msgid "Somebody else"
@@ -1271,6 +1321,12 @@ msgstr "在与某人的通话中打开或再次关闭你的摄像头。"
 msgid "Turns your microphone off in a call with a person, or on again."
 msgstr "在与某人的通话中关闭或重新打开你的麦克风。"
 
+#. call with a colleague, button: your microphone goes on again (verb)
+#. the bar of a call with a colleague, button: your microphone goes on again (verb)
+#. media player, tooltip of the speaker button while muted (verb)
+msgid "Unmute"
+msgstr "取消静音"
+
 #. chat menu and colleague's profile, Mute choice: their messages stay quiet for good
 msgid "Until I turn it on"
 msgstr "直到我重新开启"
@@ -1430,6 +1486,11 @@ msgstr "是"
 msgid "You answered on another device."
 msgstr "你已在另一台设备上接听。"
 
+#. Calls page, error: you asked for a call while you are in one
+#. calling a teammate while you are in a call on another device
+msgid "You are already in a call."
+msgstr "你已在通话中。"
+
 #. Account page, says how else a profile picture can be given
 msgid "You can also paste a picture or drop one here."
 msgstr "你也可以粘贴图片，或将图片拖放到这里。"
@@ -1502,6 +1563,10 @@ msgstr "你的设备"
 #. call with a colleague: this computer has no microphone that works, so nobody can hear you
 msgid "Your microphone is not available."
 msgstr "你的麦克风不可用。"
+
+#. Organization, a request did not reach the organization's service
+msgid "Your organization couldn’t be reached. Check your connection and try again."
+msgstr "无法连接到你的组织。请检查网络连接后重试。"
 
 #. a setting of one's own computer that the organization has decided for all its members
 msgid "Your organization decides this for everyone."
@@ -1645,6 +1710,13 @@ msgctxt "transcription"
 msgid "On"
 msgstr "开启"
 
+#. colleague's profile, button that calls them with sound (verb)
+#. the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
+#. the chat with a colleague, button that calls them with sound (verb)
+msgctxt "verb"
+msgid "Call"
+msgstr "呼叫"
+
 #. list of an artifact's versions, on the one that counts now (adjective)
 msgctxt "version"
 msgid "Current"
@@ -1747,6 +1819,10 @@ msgstr "{0}，同事，{1}"
 #. an artifact's version; {0} is what its maker called it (as “v2”), {1} its number
 msgid "{0}, version {1}"
 msgstr "{0}，版本 {1}"
+
+#. chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
+msgid "{0}: snoozed until {1}"
+msgstr "{0}：免打扰至 {1}"
 
 #. a teammate's chat, who wrote a message: {0} is a person's name, {1} the name of their agent
 msgid "{0}’s agent “{1}”"

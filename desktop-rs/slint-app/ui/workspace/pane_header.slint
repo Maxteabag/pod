@@ -270,11 +270,11 @@ export component PaneHeader inherits Rectangle {
       compact: true;
       icon: @image-url("../icons/phone.svg");
       // i18n: the chat with a colleague, button that calls them with sound (verb)
-      caption: @tr("Call");
+      caption: @tr("verb" => "Call");
       shortcut-action: root.pane.active ? "call-person" : "";
       accessible-id: "pane-call:" + root.pane.id;
       // i18n: the chat with a colleague, button that calls them with sound (verb)
-      accessible-label: @tr("Call");
+      accessible-label: @tr("verb" => "Call");
       activated => { StageBridge.stage-action("call", root.pane.session); }
     }
     if root.show-calls: HeaderAction {
