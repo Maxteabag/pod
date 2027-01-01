@@ -689,3 +689,44 @@ fn a_helper_made_as_the_host_died_gets_its_task_when_its_fork_is_asked_for_again
         helpers_told(&host, "Nia", "the task") == [("nia".to_string(), 1)]
     });
 }
+
+#[test]
+fn a_fork_asked_for_again_finds_its_helper_wherever_that_works_by_now() {
+    let place = Place::new("fork-moved-on");
+    let repo = place.root.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q", "-b", "main"]);
+    git_in(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let mut host = place.start();
+    let boss = forking_agent(&host);
+    let worktree = format!("{}:helper/one", repo.display());
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": [
+            "agent", "fork", "Nia", "--from", boss, "--worktree", worktree, "--task", "the task",
+        ],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-fork-moved-on",
+    });
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    let said: Value = serde_json::from_str(first["stdout"].as_str().unwrap()).unwrap();
+    let tree = PathBuf::from(said["children"][0]["cwd"].as_str().unwrap());
+    // The helper is at work on a branch of its own choice, and then done with its worktree.
+    for gone in [false, true] {
+        host.kill();
+        if gone {
+            let tree = tree.to_str().unwrap();
+            git_in(&repo, &["worktree", "remove", "--force", tree]);
+        } else {
+            git_in(&tree, &["switch", "-q", "-c", "helper/two"]);
+        }
+        host = place.start();
+        let again = host.post("/tools/run", call.clone());
+        assert_eq!(again, first, "its worktree is gone: {gone}");
+        let told = helpers_told(&host, "Nia", "the task");
+        assert_eq!(told, [("nia".to_string(), 1)]);
+        assert_eq!(tree.exists(), !gone);
+    }
+}

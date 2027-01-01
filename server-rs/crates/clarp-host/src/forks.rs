@@ -235,16 +235,14 @@ impl Names {
     }
 }
 
-/// Makes one child: its worktree, the helper, and its task sent from its parent. Of these,
-/// what this very call made before is not made again. Answers its row.
-async fn child_of(
+/// Makes the helper of a child, under the id it is to have where one is given, and its worktree
+/// before it. Answers its session and where it works.
+async fn helper_of(
     app: &App,
     parent: &Member,
     child: &Child,
-    seed: &str,
-    names: Names,
-) -> Result<Value, Refused> {
-    parent.agent.accepting_work().map_err(removing)?;
+    agent_id: Option<String>,
+) -> Result<(String, String), Refused> {
     let record = &parent.record;
     let cwd = if child.repo.is_empty() {
         let asked = if child.cwd.is_empty() {
@@ -260,11 +258,7 @@ async fn child_of(
         let why = format!("No such directory: {cwd}");
         return Err(Refused::new(400, "cwd_missing", why));
     }
-    let backend = if child.backend.is_empty() {
-        &record.backend
-    } else {
-        &child.backend
-    };
+    let backend = backend_of(parent, child);
     // A helper is a working identity, not a contact: it has no voice.
     let mut asked = Map::new();
     for (key, value) in [
@@ -297,7 +291,7 @@ async fn child_of(
         asked.insert("cloud_speech".into(), json!(cloud_speech));
     }
     let making = edge::Making {
-        agent_id: names.helper,
+        agent_id,
         ..edge::Making::default()
     };
     let made = match edge::make_agent_as(app, &asked, &making).await {
@@ -314,6 +308,41 @@ async fn child_of(
         }
     };
     let helper = made["session"].as_str().unwrap_or_default().to_string();
+    Ok((helper, cwd))
+}
+
+fn backend_of<'a>(parent: &'a Member, child: &'a Child) -> &'a str {
+    if child.backend.is_empty() {
+        &parent.record.backend
+    } else {
+        &child.backend
+    }
+}
+
+/// Makes one child: its worktree, the helper, and its task sent from its parent. Of these,
+/// what this very call made before is not made again. Answers its row.
+async fn child_of(
+    app: &App,
+    parent: &Member,
+    child: &Child,
+    seed: &str,
+    names: Names,
+) -> Result<Value, Refused> {
+    parent.agent.accepting_work().map_err(removing)?;
+    let record = &parent.record;
+    // A helper this call made before may be at work since, on another branch or with its
+    // worktree gone: nothing is asked of where it works.
+    let before = names.helper.as_deref().and_then(|id| {
+        let directory = app.fleet.directory();
+        let member = directory.named(id)?;
+        (member.record.agent_id == id)
+            .then(|| (member.record.session.clone(), member.record.cwd.clone()))
+    });
+    let (helper, cwd) = match before {
+        Some(before) => before,
+        None => helper_of(app, parent, child, names.helper).await?,
+    };
+    let backend = backend_of(parent, child);
     let mut row = json!({
         "name": child.name, "session": helper, "cwd": cwd, "backend": backend,
         "fork": "seed", "delivered": false,
