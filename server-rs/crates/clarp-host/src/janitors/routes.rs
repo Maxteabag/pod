@@ -22,6 +22,9 @@ use crate::edge::App;
 /// model catalogues so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
     fn now_ms(&self) -> i64;
+    fn switcher_unavailable(&self) -> Option<&'static str> {
+        None
+    }
     fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>>;
     fn get_janitor(
         &self,
@@ -144,7 +147,7 @@ async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
         Ok(janitors) => Json(json!({
             "janitors": janitors,
-            "templates": rules::templates(),
+            "templates": rules::templates().iter().filter(|job| job["id"] != rules::SEATS_JOB || port.switcher_unavailable().is_none()).collect::<Vec<_>>(),
             "triggers": rules::triggers(),
             "runtime_available": true,
             "providers": [],

@@ -35,6 +35,8 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::process::Stdio;
 pub(crate) mod automatic;
+pub(crate) mod bundled;
+use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) mod repair;
 mod reset;
 mod switching;
@@ -131,7 +133,10 @@ pub struct Desk {
     /// The owner's tool: a program's name or its path. Empty: this Host was told none.
     tool: String,
     /// Whether the tool may renew a login as it reads: on a Host that keeps the logins.
-    renews: bool,
+    renews: AtomicBool,
+    bundled: bool,
+    multi: AtomicBool,
+    failed: AtomicBool,
     state: tokio::sync::Mutex<State>,
     switches: [tokio::sync::Mutex<()>; 2],
     /// Wakes the scheduled switcher when seats are read or switched manually.
@@ -144,7 +149,10 @@ impl Desk {
     pub fn new(tool: &str, renews: bool) -> Self {
         Self {
             tool: tool.to_string(),
-            renews,
+            renews: AtomicBool::new(renews),
+            bundled: false,
+            multi: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
             state: tokio::sync::Mutex::default(),
             switches: Default::default(),
             wake: tokio::sync::Notify::new(),
@@ -159,7 +167,7 @@ impl Desk {
 
     /// Whether this Host was told its owner's tool: one that was not has no desk to show.
     pub fn told(&self) -> bool {
-        !self.tool.is_empty()
+        !self.tool.is_empty() && (!self.bundled || self.multi.load(Ordering::Acquire))
     }
 
     /// One asking of the tool: run without a shell, in a group of its own, given nothing,
@@ -189,7 +197,14 @@ impl Desk {
             // The child retains the machine-wide lock even if its Host exits during the switch.
             tool.stdin(lock.try_clone().map_err(|_| Failed::DidNotRun)?);
         }
-        if !self.renews {
+        if self.bundled {
+            let providers = bundled::multiple().into_keys().collect::<Vec<_>>();
+            if providers.is_empty() {
+                return Err(Failed::DidNotRun);
+            }
+            tool.env("HOTSEAT_SNAPSHOT_PROVIDERS", providers.join(","));
+        }
+        if !self.selected() {
             tool.env(RENEW_NOTHING.0, RENEW_NOTHING.1);
         }
         // A tool whose file is still open for writing cannot be started (`ETXTBSY`): it is
@@ -239,6 +254,10 @@ impl Desk {
     /// A live read of the tool, for whoever asked: the one under way is waited for, none is
     /// begun before one is allowed, and otherwise the tool is asked now.
     async fn read(&self, app: &App, force: bool) -> Outcome {
+        self.discover();
+        if self.bundled && !self.told() {
+            return Outcome::Held;
+        }
         let (began_ms, done) = loop {
             let began_ms = app.clock.now_ms();
             let mut state = self.state.lock().await;
@@ -269,6 +288,8 @@ impl Desk {
             self.asking(desk::LIST_ASKED),
             self.asking(desk::WORK_ASKED),
         );
+        self.failed
+            .store(of_desk.is_err() || list.is_err(), Ordering::Release);
         // Of agents this Host says its own word, as they are at the end of the read.
         let agents = match &of_desk {
             Ok(of_desk) => Some(own_word(app, of_desk, list.as_ref().ok())),
@@ -412,7 +433,10 @@ pub async fn switch(app: &App, asked: &Value) -> resume::Answer {
         Ok(wanted) => wanted,
         Err(refusal) => return refusal,
     };
-    if app.config.accounts == Accounts::Select {
+    if app.seats.selected() {
+        if !app.seats.supports(&tool) || !app.seats.available() {
+            return switching::unavailable(&tool, &alias);
+        }
         return switching::manual(app, tool, alias).await;
     }
     let body = serde_json::json!({
@@ -514,7 +538,7 @@ pub(crate) async fn resume_as(app: &App, asked: &Value, by: &str) -> resume::Ans
     if waits {
         // Its turn waits for an account: it is tried now on the account that is there.
         // Where this Host puts the logins in place itself, its selector takes the turn up.
-        if app.config.accounts == Accounts::Select {
+        if app.seats.selected() || app.config.accounts == Accounts::Select {
             let name = agent.name;
             let why = format!("{name} waits for an account. It continues when one is free.");
             let body =
@@ -568,7 +592,8 @@ pub(crate) fn providers(app: &App) -> Vec<String> {
     clarp_kernel::seats::READ_PROVIDERS
         .into_iter()
         .filter(|tool| {
-            clarp_backend::program(tool).is_some_and(|path| crate::logins::installed(&path))
+            app.seats.supports(tool)
+                && clarp_backend::program(tool).is_some_and(|path| crate::logins::installed(&path))
         })
         .map(str::to_owned)
         .collect()
@@ -602,11 +627,17 @@ pub async fn judged(app: &App) -> serde_json::Value {
 /// Reads the seats again now, whenever the last reading was, beside whoever asked: a seat
 /// whose reset has passed is seen with room only in a reading made after it.
 pub async fn read_now(app: &App) {
+    if app.seats.bundled {
+        return;
+    }
     app.seats.read(app, true).await;
 }
 
 /// Reads the seats again now, as [`read_now`], beside whoever asked.
 pub fn read_again(app: &App) {
+    if app.seats.bundled {
+        return;
+    }
     let reader = app.clone();
     tokio::spawn(async move {
         reader.seats.read(&reader, true).await;

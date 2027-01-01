@@ -85,3 +85,77 @@ esac
         host.state(&worker) == "done"
     });
 }
+
+#[test]
+fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_opt_in() {
+    let place = Place::new("bundled-hotseat");
+    let tool = seat_tool(&place);
+    seats_said(&place);
+    let config = place.root.join("synthetic codex");
+    let profile = |name: &str| {
+        let path = config.join("profiles").join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("auth.json"), b"synthetic").unwrap();
+    };
+    profile("one");
+    let world = [("CODEX_HOME", config.to_str().unwrap())];
+    let start = |mode| {
+        place.start_in(
+            "owner",
+            &[
+                "--accounts",
+                mode,
+                "--bundled-seats-tool",
+                tool.to_str().unwrap(),
+            ],
+            &world,
+        )
+    };
+    let calls = place.root.join("seat-tool.asked");
+    let enabled = |host: &Host| {
+        host.get("/server-info")["contract"]["features"]["hotseat_desk_actions"] == 86
+    };
+    let offered = |host: &Host| {
+        host.get("/janitors")["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|job| job["id"] == "account-hotseat")
+    };
+    let confirm = json!({"enabled":true});
+    let host = start("none");
+    assert!(host.get("/server-info")["contract"]["features"]["hotseat_desk"].is_null());
+    host.get("/hotseat/desk?refresh=1");
+    assert!(!calls.exists());
+    profile("two");
+    assert!(!enabled(&host) && !offered(&host));
+    assert!(!calls.exists());
+    let desk = host.get("/hotseat/desk?refresh=1");
+    assert_eq!(desk["switching"]["saved"]["codex"], 2);
+    assert_eq!(desk["switching"]["can_enable"], true);
+    assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 3);
+    assert_eq!(
+        host.post("/hotseat/switching", confirm.clone())["enabled"],
+        true
+    );
+    assert!(enabled(&host) && offered(&host));
+    drop(host);
+    let host = start("none");
+    assert!(enabled(&host) && offered(&host));
+    std::fs::remove_file(&tool).unwrap();
+    assert!(!enabled(&host) && !offered(&host));
+    assert!(
+        host.get("/hotseat/desk")["switching"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("could not read")
+    );
+    drop(host);
+    seat_tool(&place);
+    let host = start("follow");
+    assert!(!enabled(&host) && !offered(&host));
+    assert_eq!(
+        host.ask("POST", "/hotseat/switching", Some(&confirm)).0,
+        409
+    );
+}

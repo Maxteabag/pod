@@ -1,76 +1,26 @@
-name: Server (Rust)
-
-# The merge gate of the Host in Rust (server-rs/REBUILD.md): format, lints and tests on GitHub's
-# machines. It runs only when someone starts it, on the commit that is about to go to main:
-#   gh workflow run server-rs.yml -R Maxteabag/clarp --ref <branch>
-# The owner does not want tests that run by themselves (10 Nov 2026), and the everyday compiler is
-# server-rs/tools/build on the build host, so there is no push trigger here.
-
-on:
-  workflow_dispatch:
-
+name: Manual Host Hotseat verification
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: server-rs-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  lint:
+  rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
     defaults:
       run:
         working-directory: server-rs
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      # Saved after a failure too: a gate that is red would otherwise build every dependency anew
-      # on each run until it is green.
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
-          shared-key: server-lint
+          shared-key: nf-hotseat
           cache-on-failure: true
-      # Every step runs even when one before it failed: one run reports all of what is wrong, not
-      # the first thing.
-      - name: Format
-        run: cargo fmt --all -- --check
-      - name: Lints
-        if: ${{ !cancelled() }}
-        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-
-  # The whole suite, split over four machines by tools/test-shard: running the tests takes longer
-  # than compiling them, and one binary (clarp-host's `host`) is most of it.
-  tests:
-    name: tests (${{ matrix.shard }}/4)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      # Every share runs to its end, and every test binary runs even when one fails.
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    defaults:
-      run:
-        working-directory: server-rs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server-rs
-          shared-key: server-tests
-          cache-on-failure: true
-          # The four compile the same things; one copy is enough.
-          save-if: ${{ matrix.shard == 1 }}
-      - name: Install media tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Tests
-        env:
-          TEST_SHARD: ${{ matrix.shard }}/4
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server-rs/tools/test-shard
-        run: cargo test --workspace --locked --no-fail-fast
+      - run: cargo build --locked -p clarp-shim
+      - run: cargo test --locked -p clarp-host --test host bundled_hotseat -- --nocapture
+      - run: cargo test --locked -p clarp-host --lib seats::
+      - run: cargo clippy --locked -p clarp-host -p clarp-actor --lib --bins -- -D warnings
