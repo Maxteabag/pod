@@ -149,7 +149,9 @@ enabling. This is GET /plugins/{id}/export. It contains notebook Markdown,
 session cursors, a separate conversation cursor map, still-waiting original timers,
 plugin-owned wakes and withheld notes. Keep it private. Export never arms a timer.
 
-The first prompt and subsequent reviews receive original timers until due.
+Leave the plugin on until the first review completes. Switching it off earlier
+preserves the notebook but closes the import window, skipping unprocessed history
+on the next activation. The first prompt and subsequent reviews receive original timers until due.
 The Host reserves original keys and rejects a new key targeting the same chat
 in the same scheduled minute. It cannot prove that a differently timed reminder
 with different wording means the same thing. The original scheduler remains the

@@ -205,14 +205,6 @@ impl<'a> Reader<'a> {
     }
 
     fn chat_row(&mut self, row: &mut Versioned, which: Which) -> Result<(), ActorError> {
-        if which == Which::Review
-            && let Entry::Reply(reply) = &row.entry
-        {
-            row.prompt = self
-                .anchors(reply.turn)?
-                .prompt
-                .map(|(seq, at)| (seq * REVISION_STEP, at));
-        }
         if matches!(which, Which::Chat { .. })
             && let Entry::Imported(imported) = &row.entry
         {
@@ -405,10 +397,34 @@ impl<'a> Reader<'a> {
             turn_number: item.turn.or(entry.turn()),
             ..Versioned::of(entry, item.seq * REVISION_STEP, item.ts_ms)
         };
-        if which == Which::Review
-            && let Entry::Message(message) = &row.entry
-        {
-            row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)));
+        if which == Which::Review {
+            match &row.entry {
+                Entry::Message(message) => {
+                    row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
+                }
+                Entry::Reply(reply) => {
+                    let anchors = self.anchors(reply.turn)?;
+                    row.prompt = anchors.prompt.map(|(seq, at)| (seq * REVISION_STEP, at));
+                    row.joined_prompts = anchors
+                        .joined_prompts
+                        .iter()
+                        .filter(|(seq, _)| *seq <= item.seq)
+                        .map(|(seq, at)| (seq * REVISION_STEP, *at))
+                        .collect();
+                    // A front desk or native goal can speak without a prompt.
+                    // Do not grant this fallback to a replaced or missing turn.
+                    if row.prompt.is_none()
+                        && (reply.turn == 0
+                            || self
+                                .log
+                                .find(&format!("native-goal-{}", reply.turn))?
+                                .is_some_and(|item| item.kind == kind::NATIVE_GOAL_ATTEMPT))
+                    {
+                        row.prompt = Some((row.revision, item.ts_ms));
+                    }
+                }
+                _ => {}
+            }
         }
         let mut newest = item.seq;
         row.coordination = self.hidden(item, &row.entry)?;

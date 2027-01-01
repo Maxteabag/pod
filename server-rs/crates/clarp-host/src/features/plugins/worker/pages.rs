@@ -181,7 +181,7 @@ pub(super) async fn complete(
                 research.finish(&mut input, &mut reading);
                 continue;
             }
-            if !research.asking && !mixed {
+            if !research.asking {
                 // A non-conforming reader continued to request pages under the
                 // plan-only schema. Preserve existing notes and all pending wakes.
                 let previous = std::mem::take(&mut s.memory.notebook);
@@ -196,25 +196,24 @@ pub(super) async fn complete(
                     },
                 )?;
                 s.memory.refusals.push(json!({"reason":"The reader kept asking for pages instead of a plan. Previous notes and reminders were kept."}));
+                s.memory.no_plan = true;
                 s.memory.retry_refusals = false;
                 return Ok(());
             }
-            if research.asking {
-                let id = b.package.id.clone();
-                let current = access(app, move |_, db| load(db, &id)).await?;
-                if !current.enabled || current.revision != s.revision || !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                if let Some(url) = page.as_str() {
-                    research.add(&mut input, &mut reading, url).await;
-                } else {
-                    research.finish(&mut input, &mut reading);
-                }
-                if !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                continue;
+            let id = b.package.id.clone();
+            let current = access(app, move |_, db| load(db, &id)).await?;
+            if !current.enabled || current.revision != s.revision || !allowed(app, s) {
+                return Err(bad("Chat access changed"));
             }
+            if let Some(url) = page.as_str() {
+                research.add(&mut input, &mut reading, url).await;
+            } else {
+                research.finish(&mut input, &mut reading);
+            }
+            if !allowed(app, s) {
+                return Err(bad("Chat access changed"));
+            }
+            continue;
         }
         let mut plan: Plan = match serde_json::from_value(Value::Object(object)) {
             Ok(plan) => plan,

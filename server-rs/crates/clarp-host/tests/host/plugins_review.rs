@@ -173,3 +173,45 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         }
     }
 }
+
+#[test]
+fn a_second_mixed_request_preserves_the_notebook_and_is_reported() {
+    let place = Place::new("plugin-no-plan");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+data=json.load(sys.stdin)
+plan={"notebook":"","schedule":[{"key":"invalid"}],"cancel":[],"read_page":"http://127.0.0.1/fixture"}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
+    );
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Review the notebook."));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","revision":installed["revision"]})),
+    );
+    assert_eq!(code, 200);
+    let imported=host.post(&format!("{ROOT}/import"),json!({"revision":edited["revision"],"state":{"since_ms":1,"cursors":{},"timers":{}},"notebook":"Remember the concert","paused":true,"allowed_only":true}));
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":imported["revision"]}),
+    );
+    let result =
+        || host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"].clone();
+    wait_for("reported review", || result().is_string());
+    assert_eq!(
+        host.get(&format!("{ROOT}/export"))["notebook"],
+        "Remember the concert"
+    );
+    assert!(result().as_str().unwrap().contains("no plan"));
+}

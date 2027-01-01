@@ -80,8 +80,15 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
         let status = match result {
             Ok(()) if allowed(app, &s) => {
                 let idle = s.memory.idle;
+                let no_plan = s.memory.no_plan;
                 stored.memory = s.memory;
-                if idle { "idle" } else { "reviewed" }
+                if no_plan {
+                    "Reader returned no plan. Notes and reminders were kept."
+                } else if idle {
+                    "idle"
+                } else {
+                    "reviewed"
+                }
             }
             Ok(()) => "Access changed while reading. Notes were not saved.",
             Err(ref e) => e.message(),
