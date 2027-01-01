@@ -271,7 +271,8 @@ pub(crate) fn name(
 /// Notes down that this member sent the file.
 fn note_sender(conn: &Connection, id: &str, user_id: &str) -> Result<(), ApiError> {
     conn.execute(
-        "INSERT OR IGNORE INTO media_uploads (media_id, user_id) VALUES (?1, ?2)",
+        "INSERT INTO media_uploads (media_id, user_id, shown) VALUES (?1, ?2, 0)
+         ON CONFLICT DO UPDATE SET shown = 0",
         [id, user_id],
     )?;
     Ok(())

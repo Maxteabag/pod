@@ -129,6 +129,14 @@ pub(super) fn show(
         };
         conn.prepare_cached(sql)?
             .execute([&file.id, &artifact.id])?;
+        // It may be from another one of those who write here.
+        conn.prepare_cached(
+            "UPDATE media_uploads SET shown = 1
+             WHERE media_id = ?1 AND user_id IN (SELECT ?2
+                 UNION SELECT owner_user_id FROM artifacts WHERE id = ?3
+                 UNION SELECT updated_by FROM artifact_revisions WHERE artifact_id = ?3)",
+        )?
+        .execute([&file.id, &writer.user_id, &artifact.id])?;
     }
     Ok(())
 }

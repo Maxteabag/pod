@@ -319,6 +319,28 @@ async fn a_file_follows_the_artifacts_that_show_it() {
     }
 }
 
+/// Somebody sends a file, deletes the artifact that showed it before, and then publishes the new
+/// one. What they deleted takes along what was sent for it, and nothing that was sent since.
+#[tokio::test]
+async fn a_file_that_is_sent_again_outlives_the_artifact_that_showed_it() {
+    let org = Org::memory();
+    let alice = org.member("alice");
+    let file = org.uploaded(&alice, "a picture").await;
+    let with_file = || json!({"title":"Plan","media_id":file,"scope":"org"});
+    let old = org.call("POST", ARTIFACTS, &alice, with_file(), 201).await;
+    assert_eq!(org.uploaded(&alice, "a picture").await, file);
+    let delete = async |artifact: &Value| {
+        org.call("DELETE", &path_of(artifact), &alice, Value::Null, 200)
+            .await
+    };
+    delete(&old).await;
+    assert_eq!(org.fetch(&file, &alice).await.status, 200);
+
+    let new = org.call("POST", ARTIFACTS, &alice, with_file(), 201).await;
+    delete(&new).await;
+    assert_eq!(org.fetch(&file, &alice).await.status, 404);
+}
+
 /// To show a file is to open it to the readers of the artifact.
 #[tokio::test]
 async fn a_file_is_shown_only_by_somebody_who_may_read_it() {
