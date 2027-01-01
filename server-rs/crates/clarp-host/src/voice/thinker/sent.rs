@@ -51,7 +51,7 @@ pub(crate) fn checked(app: &App, made: &Made, request: &SendRequest) -> Result<(
         return refused("this call_thinking session is of another agent");
     }
     let call_id = request.call_id.as_deref().map(str::trim);
-    if call_id.is_some_and(|id| !id.is_empty() && id != call.whose.call_id) {
+    if call_id.is_some_and(|id| !id.is_empty() && Some(id) != call.whose.call_id.as_deref()) {
         return refused("this call_thinking session is of another call");
     }
     if !call.knows(&named.nonce) {
@@ -79,12 +79,29 @@ pub(crate) fn taken(
     };
     // The words are over whoever they went to.
     let found = call.sent(nonce, id);
-    let found = found.filter(|_| call.thinker.is_for(app, record));
+    let voice = call.whose.call_id.is_none();
+    if voice {
+        app.mouth
+            .thinkers
+            .end(&call.id, "the voice message was sent");
+    }
+    let found = found.filter(|value| {
+        call.thinker.is_for(app, record)
+            && call.whose.scope().mode_of(app, &call.agent_id)
+                != clarp_kernel::call_thinking::Mode::Off
+            && (!voice
+                || value["words"].as_str().is_some_and(|heard| {
+                    !heard.is_empty() && super::calls::continues(heard, text.trim())
+                }))
+    });
     let tool = clarp_backend::by_id(&record.backend);
     let most = tool.and_then(|tool| tool.message_most());
     let room = most.map(|most| most.saturating_sub(text.len()));
     let told = found.and_then(|found| Some((written(&found, room)?, found["revision"].as_u64())));
     let (told, brief_revision) = told.unzip();
+    if voice {
+        return (told.into_iter().collect(), None);
+    }
     let sent = CallThinkingSent {
         session_id: call.id.clone(),
         nonce: call.nonce(),

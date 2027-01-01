@@ -101,6 +101,16 @@ async fn step(
     let raw = match ready {
         Err(why) => Err(why),
         Ok((mut view, mut mind)) => {
+            if utterance.is_closed() {
+                return false;
+            }
+            // A CLI which remembers prior requests must forget superseded words too.
+            if utterance
+                .fresh_reader
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
+                mind.rest();
+            }
             // Words may have come while the model was not free.
             if let Some(revision) = utterance.show(&mut view) {
                 (round.revision, round.began, round.asked) = (revision, Instant::now(), 1);

@@ -436,7 +436,10 @@ fn it_is_off_until_the_owner_switches_it_on_and_an_agent_can_have_its_own() {
     let at = in_a_call("thinks-when-told", None);
     let settings = "/call-thinking/settings";
     let set = |asked: Value| at.host.ask("POST", settings, Some(&asked));
-    assert_eq!(at.host.get(settings), json!({"mode": "off", "agents": {}}));
+    assert_eq!(
+        at.host.get(settings),
+        json!({"mode": "off", "agents": {}, "voice_message":{"mode":"off","agents":{}}, "recordings":true})
+    );
     let opened = at.open();
     assert_eq!(opened["session_id"], Value::Null);
     assert_eq!(
@@ -471,7 +474,10 @@ fn it_is_off_until_the_owner_switches_it_on_and_an_agent_can_have_its_own() {
     // For one agent alone. Answering in its place is not there yet: it is as `notes`.
     let (_, kept) = set(json!({"mode": "direct", "session": at.session}));
     let own = json!({ at.session.as_str(): "direct" });
-    assert_eq!(kept, json!({"mode": "off", "agents": own}));
+    assert_eq!(
+        kept,
+        json!({"mode": "off", "agents": own, "voice_message":{"mode":"off","agents":{}}, "recordings":true})
+    );
     assert_eq!(at.open()["mode"], "notes");
     let less = json!({"session": at.session, "call_id": at.call_id, "mode": "off"});
     let (_, opened) = at.ask("POST", "/call-thinking/sessions", less);
@@ -487,7 +493,10 @@ fn it_is_off_until_the_owner_switches_it_on_and_an_agent_can_have_its_own() {
     assert_eq!(set(json!({"mode": "notes"})).0, 200);
     assert_eq!(at.open()["session_id"], Value::Null, "its own goes first");
     let (_, kept) = set(json!({"mode": null, "session": at.session}));
-    assert_eq!(kept, json!({"mode": "notes", "agents": {}}));
+    assert_eq!(
+        kept,
+        json!({"mode": "notes", "agents": {}, "voice_message":{"mode":"off","agents":{}}, "recordings":true})
+    );
     at.opened();
 }
 
@@ -557,5 +566,108 @@ fn where_no_model_may_think_along_the_call_goes_on_without() {
         assert_eq!(opened["session_id"], Value::Null, "{managed:?}: {opened}");
         let why = opened["unavailable_reason"].as_str().unwrap();
         assert!(why.contains("organization"), "{why}");
+    }
+}
+
+#[test]
+fn voice_messages_are_independent_one_shot_and_only_use_matching_words() {
+    let at = in_a_call("voice-message", Some("direct"));
+    let settings = "/call-thinking/settings";
+    let open = || {
+        at.ask(
+            "POST",
+            "/call-thinking/sessions",
+            json!({
+                "scope":"voice_message", "session":at.session
+            }),
+        )
+    };
+    let (status, off) = open();
+    assert_eq!(status, 200, "{off}");
+    assert_eq!(off["helper_available"], false);
+    let change = |mode: Value| {
+        at.host.post(
+            settings,
+            json!({
+                "scope":"voice_message", "session":at.session, "scoped_mode":mode
+            }),
+        )
+    };
+    let now = change(json!("notes"));
+    assert_eq!(now["mode"], "direct");
+    assert_eq!(now["voice_message"]["mode"], "off");
+    assert_eq!(now["voice_message"]["agents"][&at.session], "notes");
+    let (call, _, _) = at.opened();
+    let (other, _) = pair(&at.host, "Tablet", "full");
+    // A paired device that has never joined the call can dictate a message.
+    let (status, independent) = at.host.ask_as(
+        &other,
+        "POST",
+        "/call-thinking/sessions",
+        Some(&json!({"scope":"voice_message", "session":at.session})),
+    );
+    assert_eq!(status, 200, "{independent}");
+    let id = independent["session_id"].as_str().unwrap();
+    let path = format!("/call-thinking/sessions/{id}");
+    assert_eq!(
+        at.ask("GET", &format!("{path}/timeline"), Value::Null).0,
+        404
+    );
+    assert_eq!(at.host.ask_as(&other, "DELETE", &path, None).0, 200);
+    for (id, text, expected) in [
+        ("unchanged", "Is the lamp on the pier broken?", true),
+        ("corrected", "Is the bridge on the pier broken?", false),
+        ("revised", "Is the bridge on the pier broken?", false),
+        ("cancelled", "Is the lamp on the pier broken?", false),
+    ] {
+        let (status, ticket) = open();
+        assert_eq!(status, 200, "{ticket}");
+        let name = ticket["session_id"].as_str().unwrap();
+        let nonce = ticket["nonce"].as_str().unwrap();
+        let path = format!("/call-thinking/sessions/{name}");
+        assert_eq!(at.say(&path, nonce, 1, "Is the lamp on the pier").0, 200);
+        at.has_read(&path);
+        if id == "revised" {
+            assert_eq!(at.say(&path, nonce, 2, "Is the bridge on the pier").0, 200);
+            let timeline = at.timeline(&path);
+            assert!(
+                timeline["utterances"][0]["receipts"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        if id == "cancelled" {
+            assert_eq!(at.ask("DELETE", &path, Value::Null).0, 200);
+        }
+        let mut request = at.message(text, id, (name, nonce));
+        request.as_object_mut().unwrap().remove("call_id");
+        let (status, sent) = at.ask("POST", "/send", request);
+        assert_eq!(status, 200, "{sent}");
+        at.answered(id);
+        assert_eq!(at.handed().contains(FOLLOWED), expected);
+        assert_eq!(
+            at.ask("GET", &format!("{path}/timeline"), Value::Null).0,
+            404
+        );
+    }
+    change(Value::Null);
+    assert_eq!(open().1["helper_available"], false);
+    at.timeline(&call);
+}
+
+#[test]
+fn recording_switch_writes_both_janitors_without_touching_calls() {
+    let at = in_a_call("recording-switch", Some("direct"));
+    for enabled in [false, true] {
+        let changed = at.host.post(
+            "/call-thinking/settings",
+            json!({
+                "scope":"recordings", "scoped_mode":if enabled { "notes" } else { "off" }
+            }),
+        );
+        assert_eq!(changed["mode"], "direct");
+        assert_eq!(changed["recordings"], enabled);
+        assert_eq!(changed["voice_message"]["mode"], "off");
     }
 }

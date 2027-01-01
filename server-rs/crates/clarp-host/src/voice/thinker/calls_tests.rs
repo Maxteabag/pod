@@ -11,7 +11,7 @@ const IDLE: Duration = Duration::from_secs(600);
 fn whose(call_id: &str) -> Whose {
     Whose {
         owner: "a-phone".into(),
-        call_id: call_id.into(),
+        call_id: Some(call_id.into()),
     }
 }
 
@@ -121,7 +121,11 @@ async fn the_next_call_of_the_same_app_takes_the_place_of_the_one_before() {
     let stage = Stage::new("next", Limits::default()).await;
     let calls = &stage.app.mouth.thinkers;
     let record = &stage.member().record;
-    let model = || async { Thinker::open(&stage.app, record).await.unwrap() };
+    let model = || async {
+        Thinker::open(&stage.app, record, settings::Scope::Call)
+            .await
+            .unwrap()
+    };
     let call = async |owner: &str, call_id: &str| {
         let whose = Whose {
             owner: owner.into(),

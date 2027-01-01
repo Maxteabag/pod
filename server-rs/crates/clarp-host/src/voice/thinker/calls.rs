@@ -35,7 +35,17 @@ pub(crate) struct Calls(Mutex<HashMap<String, Arc<Call>>>);
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Whose {
     pub owner: String,
-    pub call_id: String,
+    pub call_id: Option<String>,
+}
+
+impl Whose {
+    pub fn scope(&self) -> super::settings::Scope {
+        if self.call_id.is_some() {
+            super::settings::Scope::Call
+        } else {
+            super::settings::Scope::VoiceMessage
+        }
+    }
 }
 
 pub(super) struct Call {
@@ -81,6 +91,17 @@ fn said(thinker: &Thinker) -> Said {
         utterance: thinker.utterance(),
         sent_as: None,
     }
+}
+
+/// A preview can end inside a word. Extending that word can change a
+/// number or a name, so only reuse a complete prefix.
+pub(super) fn continues(before: &str, now: &str) -> bool {
+    before.is_empty()
+        || now.strip_prefix(before).is_some_and(|more| {
+            more.is_empty()
+                || more.starts_with(char::is_whitespace)
+                || more.chars().all(|c| c.is_ascii_punctuation())
+        })
 }
 
 impl Call {
@@ -137,9 +158,24 @@ impl Call {
     ) -> Heard {
         let mut spoken = lock(&self.spoken);
         spoken.touched = Instant::now();
-        let Some(last) = spoken.said.last() else {
+        let Some(last) = spoken.said.last_mut() else {
             return Heard::Unknown;
         };
+        if last.nonce == nonce && self.whose.call_id.is_none() {
+            // Dictation sends the entire preview. A replacement gets fresh receipts.
+            // An answer already in flight can only reach the retired utterance.
+            let replaced = {
+                let heard = lock(&last.utterance.heard);
+                revision > heard.stream.revision
+                    && !continues(heard.stream.unsettled.trim(), unsettled.trim())
+            };
+            if replaced {
+                last.utterance = self.thinker.utterance();
+                last.utterance
+                    .fresh_reader
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
+        }
         if last.nonce != nonce {
             return match spoken.said.iter().any(|said| said.nonce == nonce) {
                 true => Heard::Over(last.nonce.clone()),
@@ -237,7 +273,10 @@ impl Calls {
         let there = lock(&self.0)
             .values()
             .find(|call| {
-                call.whose == whose && call.agent_id == record.agent_id && call.mode == mode
+                whose.call_id.is_some()
+                    && call.whose == whose
+                    && call.agent_id == record.agent_id
+                    && call.mode == mode
             })
             .cloned();
         if let Some(call) = there
@@ -246,7 +285,7 @@ impl Calls {
             call.anew();
             return Ok(call);
         }
-        let thinker = Thinker::open(app, record).await?;
+        let thinker = Thinker::open(app, record, whose.scope()).await?;
         let call = Call::new(whose, record, mode, thinker);
         self.begin(app, call.clone(), IDLE);
         Ok(call)
@@ -255,16 +294,23 @@ impl Calls {
     /// Takes the place of the calls that the same app was in with the same agent.
     pub(super) fn begin(&self, app: &App, call: Arc<Call>, idle: Duration) {
         self.end_where(REPLACED, |other| {
-            other.whose.owner == call.whose.owner && other.agent_id == call.agent_id
+            other.whose.call_id.is_some()
+                && call.whose.call_id.is_some()
+                && other.whose.owner == call.whose.owner
+                && other.agent_id == call.agent_id
         });
         lock(&self.0).insert(call.id.clone(), call.clone());
-        let (host, thinker) = (app.clone(), call.thinker.clone());
-        tokio::spawn(async move {
-            // It is asked again with the first words.
-            if let Err(why) = thinker.begin(&host).await {
-                eprintln!("clarp-host: a model that thinks along was not ready: {why}");
-            }
-        });
+        // A one-shot dictation starts on the first preview. In particular a
+        // cancelled capture with no words never opens a model conversation.
+        if call.whose.call_id.is_some() {
+            let (host, thinker) = (app.clone(), call.thinker.clone());
+            tokio::spawn(async move {
+                // It is asked again with the first words.
+                if let Err(why) = thinker.begin(&host).await {
+                    eprintln!("clarp-host: a model that thinks along was not ready: {why}");
+                }
+            });
+        }
         tokio::spawn(watch_over(app.clone(), call, idle));
     }
 
@@ -313,7 +359,9 @@ async fn watch_over(app: App, call: Arc<Call>, idle: Duration) {
         }
         if call.left(idle).is_zero() {
             app.mouth.thinkers.end(&call.id, FELL_SILENT);
-        } else if !app.calls.is_up(&app, &call.whose.call_id).await {
+        } else if let Some(id) = &call.whose.call_id
+            && !app.calls.is_up(&app, id).await
+        {
             app.mouth.thinkers.end(&call.id, IS_OVER);
         } else if let Err(why) = call.thinker.fits(&app) {
             app.mouth.thinkers.end(&call.id, &why);

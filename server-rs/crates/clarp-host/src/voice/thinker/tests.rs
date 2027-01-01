@@ -18,7 +18,7 @@ fn agent(backend: &str) -> AgentRecord {
     }
 }
 
-fn live_agent(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
+fn fast_model(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
     let runtime = ArbiterRuntime {
         backend: backend.into(),
         model: Some("owners-model".into()),
@@ -28,25 +28,27 @@ fn live_agent(backend: &str) -> impl FnOnce() -> Option<ArbiterRuntime> {
 }
 
 fn nobody() -> Option<ArbiterRuntime> {
-    panic!("the owner's Live Agent was asked for")
+    panic!("the Fast default was asked for")
 }
 
 #[test]
-fn an_agents_own_model_thinks_along_where_it_can_be_held_to_reading() {
+fn only_a_read_only_model_can_think_along() {
     for own in ["claude", "agy-acp", "codex"] {
-        let helper = choose(&agent(own), nobody).unwrap();
+        let mut private = agent(own);
+        private.cloud_speech = Some(false);
+        let helper = choose(&private, nobody).unwrap();
         assert_eq!(helper.backend, own);
         assert_eq!(helper.model.as_deref(), Some("own-model"));
         assert_eq!(helper.effort.as_deref(), Some("low"));
         assert_eq!(helper.binding, None);
     }
     for own in ["grok", "opencode", "deepseek", "muse"] {
-        let helper = choose(&agent(own), live_agent("claude")).unwrap();
+        let helper = choose(&agent(own), fast_model("claude")).unwrap();
         assert_eq!(helper.backend, "claude", "{own}");
         assert_eq!(helper.model.as_deref(), Some("owners-model"));
-        // The Live Agent is held to the same: one that can act stands in for nobody.
+        // The Fast default is held to the same: one that can act stands in for nobody.
         for other in ["grok", "opencode", "deepseek", "muse", "nothing"] {
-            assert!(choose(&agent(own), live_agent(other)).is_err(), "{other}");
+            assert!(choose(&agent(own), fast_model(other)).is_err(), "{other}");
         }
         assert!(choose(&agent(own), || None).is_err(), "{own}");
     }
@@ -603,7 +605,7 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output
         Arc::new(clarp_backend::codex::Codex::bound(program, own))
     };
     let stage = Stage::with("bound", Limits::default(), made, CODEX, tool).await;
-    let opened = Thinker::open(&stage.app, &stage.member().record).await;
+    let opened = Thinker::open(&stage.app, &stage.member().record, settings::Scope::Call).await;
     assert!(opened.unwrap().helper().binding.is_some());
 
     stage.thinker.begin(&stage.app).await.unwrap();
@@ -718,4 +720,11 @@ async fn it_recalls_its_own_conversation_and_sees_the_host() {
     assert_eq!(schedules.len(), 1, "{status}");
     assert_eq!(schedules[0]["name"], "shown-schedule");
     assert!(!status.to_string().contains("lighthouse is Ben's"));
+}
+
+#[test]
+fn fast_codex_takes_precedence_over_an_unbound_agents_own_model() {
+    let chosen = choose(&agent("claude"), fast_model("codex")).unwrap();
+    assert_eq!(chosen.backend, "codex");
+    assert_eq!(chosen.model.as_deref(), Some("owners-model"));
 }

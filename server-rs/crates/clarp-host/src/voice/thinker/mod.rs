@@ -1,4 +1,4 @@
-//! A model that thinks along in a call, while the user is still speaking to an agent.
+//! One read-only helper for calls and dictated messages.
 //!
 //! It is shown the words as they come and asks the Host to look things up ([`tools`]); what it
 //! made of them is a brief ([`crate::live_agent::brief`]) for the agent that answers. It only
@@ -67,6 +67,7 @@ pub(crate) struct Thinker {
     limits: Limits,
     /// How many utterances there were.
     spoken: AtomicU64,
+    agent_model: (String, String),
     newest: Mutex<Option<Arc<Utterance>>>,
     ended: AtomicBool,
     /// How often there was something new for the user to see.
@@ -75,12 +76,21 @@ pub(crate) struct Thinker {
 
 impl Thinker {
     /// The helper for this agent, or why it has none.
-    pub async fn open(app: &App, record: &AgentRecord) -> Result<Arc<Self>, String> {
+    pub async fn open(
+        app: &App,
+        record: &AgentRecord,
+        scope: settings::Scope,
+    ) -> Result<Arc<Self>, String> {
         let helper = helper::of(app, record)?;
         let reader = Reader::of(&helper.backend, helper.binding.clone())
             .await
             .map_err(|why| why.words())?;
-        Ok(Self::with(record, helper, reader, Limits::default()))
+        let mut limits = Limits::default();
+        if scope == settings::Scope::VoiceMessage {
+            // There is no next turn to keep warm after a send or cancellation.
+            limits.lingers = Duration::ZERO;
+        }
+        Ok(Self::with(record, helper, reader, limits))
     }
 
     fn with(record: &AgentRecord, helper: Helper, reader: Reader, limits: Limits) -> Arc<Self> {
@@ -93,6 +103,7 @@ impl Thinker {
             helper,
             limits,
             spoken: AtomicU64::new(0),
+            agent_model: (record.model.clone(), record.effort.clone()),
             newest: Mutex::default(),
             ended: AtomicBool::new(false),
             changes: watch::Sender::new(0),
@@ -121,6 +132,7 @@ impl Thinker {
             && record.conversation_id == self.conversation_id
             && record.cwd == self.cwd
             && provider(record) == self.provider
+            && record.org_id.is_none()
             && helper::permitted(app).is_ok()
     }
 
@@ -147,6 +159,7 @@ impl Thinker {
             heard: Mutex::default(),
             closed: watch::Sender::new(false),
             claimed: OnceLock::new(),
+            fresh_reader: AtomicBool::new(false),
         });
         if let Some(before) = lock(&self.newest).replace(next.clone()) {
             before.close();
@@ -217,7 +230,11 @@ impl Thinker {
                     && record.cwd == self.cwd
             })
             .ok_or("the agent is not what it was when the call began")?;
-        if helper::of(app, &member.record).as_ref() != Ok(&self.helper) {
+        if provider(&member.record) != self.provider
+            || self.agent_model.0 != member.record.model
+            || self.agent_model.1 != member.record.effort
+            || helper::of(app, &member.record).as_ref() != Ok(&self.helper)
+        {
             return Err("the agent's model is not what it was when the call began".to_owned());
         }
         Ok(member.clone())
@@ -305,6 +322,7 @@ pub(crate) struct Utterance {
     /// The words were sent, or others began.
     closed: watch::Sender<bool>,
     claimed: OnceLock<Option<Value>>,
+    fresh_reader: AtomicBool,
 }
 
 impl Utterance {
@@ -374,7 +392,9 @@ impl Utterance {
     async fn sent(&self, since: Duration) {
         // The sender is this utterance's own.
         let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
-        tokio::time::sleep(since).await;
+        if !since.is_zero() {
+            tokio::time::sleep(since).await;
+        }
     }
 
     /// What to ask about now: `Some(Some(_))` for newer words, `Some(None)` for the same ones

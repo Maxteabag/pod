@@ -3228,6 +3228,30 @@ decides what to take up again.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
 
+### Live thinking in voice messages (`voice_message_thinking`, Host contract 350)
+
+Calls and dictated chat messages share the read-only helper described below. It uses the
+Host Fast backend, model and effort, including Codex. Agents restricted to their own
+provider keep their own reader. The organization, gateway and device rules still apply.
+
+`GET /call-thinking/settings` and the settings event retain the call fields. They add
+`voice_message` with its own `mode` (initially `off`) and `agents`, and `recordings`
+(the Live Agent enabled flag, null if unavailable). To change just dictation, POST
+`{"scope":"voice_message","scoped_mode":"notes"}` or use `"off"`. Include `session` to
+override, or set `scoped_mode` to null with a session to follow the default. For
+`scope:"recordings"` the same switch changes both recording janitors together, preserving
+their other settings. The listener alone can still be turned off in module settings.
+A phone also keeps its Recorder switch. Merely opening Settings changes nothing.
+The scoped field keeps older Hosts from interpreting a write as a call setting.
+
+For a dictated message the owner's app opens `POST /call-thinking/sessions` with
+`{"session":"theo","scope":"voice_message"}` and no call ID. Each capture gets its own
+ticket and sends its complete preview in `unsettled` with an increasing revision.
+Replacement text starts a fresh set of findings. Send the ticket once in `call_thinking`
+with `POST /send`. It expires there, with no next nonce. Only findings for a prefix
+of the sent message can accompany it. The answering agent judges any further change
+of mind. DELETE the session on cancellation. The same idle expiry applies.
+
 ### A model that thinks along in a call: `/call-thinking` (feature `call_live_thinking`, Rust Host contract 339)
 
 While the user is still speaking to an agent in a call, another model can follow the words and look
