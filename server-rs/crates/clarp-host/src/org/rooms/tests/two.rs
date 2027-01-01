@@ -235,41 +235,53 @@ async fn each_agent_sees_a_chat_from_where_it_was_let_in() {
     assert_eq!(scene.here("").await.unwrap().len(), 2, "her owner is");
 }
 
-/// What an agent has looked up in a turn is no older than what it reads there otherwise, be it
-/// something that one of the two sent or what they said in a call. Another one of this computer's
-/// may have been let in for all of it.
+/// What an agent has looked up in a turn is what it reads there otherwise: something that one of the
+/// two sent, what that was before, and what they said in a call. Who was let in for the whole chat
+/// finds it from before it came, too. Who was let in for what comes does not, though another one of
+/// this computer's has it open.
 #[tokio::test]
-async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
+async fn in_its_turns_too_an_agent_finds_what_it_was_let_in_for() {
     let scene = between_two("two-looks-up").await;
     let org = &scene.org;
     let kept = format!("room:{CHAT}");
-    let before = org.publish("usr-bob", &kept, "The plan", "canary-before");
+    let before = org.publish("usr-bob", &kept, "The plan", "canary-before, first");
+    org.revise("usr-bob", &before, "canary-before, second");
     let two = ["usr-alice", "usr-bob"];
     let (_, call) = org.transcribed(CHAT, &two, "canary-said of the plan", "ready");
     let long = org.brings_to("usr-bob", "text/markdown", b"canary-in-a-file", CHAT);
     org.lets_in_from(CHAT, "usr-alice", HERS, &org.host_of("usr-alice"), "all");
     done(scene.sits_between(HERS).await);
     scene.is_let_in(LATE).await;
-    let after = org.publish("usr-bob", &kept, "The plan", "canary-after");
-    // This one came since, and what it says lies in a file that is older.
-    let whole = json!({
-        "title": "The whole plan", "content": "", "media_id": long,
-        "content_type": "text/markdown", "scope": kept,
-    });
-    let whole = org.publishes("usr-bob", whole)["id"].clone();
-    let whole = whole.as_str().unwrap().to_owned();
+    let after = org.publish("usr-bob", &kept, "The plan", "canary-after, first");
+    org.revise("usr-bob", &after, "canary-after, second");
+    // What these say lies in a file that is older than they are.
+    let in_a_file = || {
+        let whole = json!({
+            "title": "The whole plan", "content": "", "media_id": long,
+            "content_type": "text/markdown", "scope": kept,
+        });
+        let whole = org.publishes("usr-bob", whole)["id"].clone();
+        whole.as_str().unwrap().to_owned()
+    };
+    let whole = in_a_file();
 
     let looks_it_up = || {
-        let ids = [&before, &call, &after, &whole].map(Clone::clone);
+        let reads = [
+            (&before, ""),
+            (&before, "1"),
+            (&call, ""),
+            (&after, "The plan"),
+            (&after, "1"),
+            (&whole, ""),
+        ];
+        let reads = reads.map(|(id, title)| wants("read_org_artifact", id, title, "").actions);
+        let reads = reads.concat();
         scene.answers(move |_, nth| match nth {
             0 => wants("search_org_artifacts", "plan", "", ""),
-            1 => {
-                let read = |id: &String| wants("read_org_artifact", id, "", "").actions;
-                RoomAnswer {
-                    reply: String::new(),
-                    actions: ids.iter().flat_map(read).collect(),
-                }
-            }
+            1 => RoomAnswer {
+                reply: String::new(),
+                actions: reads.clone(),
+            },
             _ => says("I read it."),
         });
     };
@@ -277,9 +289,11 @@ async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
         let read = scene.read();
         let (listed, told) = (&read[1].asked, &read[2].asked);
         for (id, words, is_for_it) in [
-            (&before, "canary-before", all),
+            (&before, "canary-before, second", all),
+            (&before, "canary-before, first", all),
             (&call, "canary-said", all),
-            (&after, "canary-after", true),
+            (&after, "canary-after, second", true),
+            (&after, "canary-after, first", true),
         ] {
             let listed_it = listed.contains(id.as_str());
             assert_eq!(listed_it, is_for_it, "{name}, {words}: {listed}");
@@ -287,6 +301,14 @@ async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
         }
         assert!(listed.contains(&whole), "{name}: {listed}");
         assert_eq!(told.contains("canary-in-a-file"), all, "{name}: {told}");
+        // It is told which one it reads, and that there are others.
+        for which in [
+            "]\nRevision 2, as it is now. What it was before is read with the number",
+            "]\nRevision 1, as it was. It is at revision 2 now.\n> ",
+        ] {
+            let times = if all { 2 } else { 1 };
+            assert_eq!(told.matches(which).count(), times, "{name}: {told}");
+        }
     };
     for (name, all) in [(HERS, true), (LATE, false)] {
         looks_it_up();
@@ -295,14 +317,22 @@ async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
         found(name, all);
     }
 
-    // Nor does it in a turn about something of the chat that it follows by itself.
-    let follows = json!({ "artifact_id": after, "session": LATE, "brief": "Watch the plan." });
-    let path = "/orgs/org-alpha/subscriptions";
-    done(scene.host.asks(Method::POST, path, follows).await);
-    looks_it_up();
-    org.revise("usr-bob", &after, "canary-after, and more");
-    until("it to look", async || scene.read().len() == 3).await;
-    found(LATE, false);
+    // The same holds in a turn about something of the chat that it follows by itself, and for
+    // what that turn begins with.
+    for (name, all) in [(HERS, true), (LATE, false)] {
+        let followed = in_a_file();
+        let follows = json!({ "artifact_id": followed, "session": name, "brief": "Watch it." });
+        let path = "/orgs/org-alpha/subscriptions";
+        done(scene.host.asks(Method::POST, path, follows).await);
+        looks_it_up();
+        let moved = json!({ "title": "The whole plan, moved" });
+        org.changes("usr-bob", &followed, moved);
+        until("it to look", async || scene.read().len() == 3).await;
+        let asked = scene.read()[0].asked.clone();
+        assert!(asked.contains(&followed), "{name}: {asked}");
+        assert_eq!(asked.contains("canary-in-a-file"), all, "{name}: {asked}");
+        found(name, all);
+    }
 }
 
 #[tokio::test]

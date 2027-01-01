@@ -9,6 +9,7 @@ use clarp_org::{RoomAction, Scrub, TakenOut, quoted};
 use serde_json::{Value, json};
 
 use super::{Seat, files, seat_in};
+use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::org::artifacts;
 use crate::org::members::Membership;
@@ -19,8 +20,8 @@ use crate::org::server::OrgRefusal;
 const RESULT_CHARS: usize = 40_000;
 /// How much it is given of what the turn is about.
 const ABOUT_CHARS: usize = 160_000;
-/// How many artifacts a search tells of.
-const FOUND_MOST: usize = 20;
+/// How many artifacts a search tells of. What it leaves out it counts.
+const FOUND_MOST: usize = 100;
 
 /// Among whom a turn speaks. What it reads is what all of them may read, and what it publishes is
 /// for them. This Host's sign-in reads more, the owner's private drafts among it, and none of that
@@ -59,6 +60,23 @@ impl Among {
     /// Whether what is kept under this scope is open to them all.
     pub(in crate::org) fn reads(&self, scope: &str) -> bool {
         scope == "org" || self.scopes.iter().any(|open| open == scope)
+    }
+
+    /// The rooms whose files are told of among them: those whose own artifacts they read, each as
+    /// far as this agent reads it.
+    pub(in crate::org) async fn rooms(
+        &self,
+        app: &App,
+        org_id: &str,
+        agent_id: &str,
+    ) -> Result<artifacts::Rooms, Unavailable> {
+        let mut seats = Vec::new();
+        for scope in &self.scopes {
+            if let Some(room_id) = scope.strip_prefix("room:") {
+                seats.extend(seat_in(app, org_id, room_id, agent_id).await?);
+            }
+        }
+        Ok(artifacts::Rooms::of(&seats))
     }
 }
 
@@ -104,9 +122,10 @@ impl Hands<'_> {
                 "search_org_artifacts".to_string(),
                 self.search(&words).await,
             ),
-            RoomAction::ReadArtifact { id } => {
-                (format!("read_org_artifact {id}"), self.read(&id).await)
-            }
+            RoomAction::ReadArtifact { id, revision } => (
+                format!("read_org_artifact {id}"),
+                self.read(&id, revision).await,
+            ),
             RoomAction::Publish { title, content } => (
                 "publish_org_artifact".to_string(),
                 self.publish(&title, &content).await,
@@ -161,17 +180,6 @@ impl Hands<'_> {
         open.map_err(|why| why.message)
     }
 
-    /// The room whose files are told of here, as far as the agent reads it.
-    async fn rooms(&self) -> Result<artifacts::Rooms, String> {
-        let org_id = self.member.org_id();
-        let seat = match &self.among.room_id {
-            Some(room_id) => seat_in(self.app, &org_id, room_id, self.agent_id).await,
-            None => Ok(None),
-        };
-        seat.map(|seat| artifacts::Rooms::of(&seat))
-            .map_err(|why| why.0)
-    }
-
     async fn asked<T: Send + 'static>(
         &self,
         ask: impl FnOnce(&crate::org::server::Server) -> Result<T, OrgRefusal> + Send + 'static,
@@ -183,33 +191,38 @@ impl Hands<'_> {
     }
 
     async fn search(&self, words: &str) -> Result<String, String> {
-        let words: String = url::form_urlencoded::byte_serialize(words.as_bytes()).collect();
-        // What belongs to a chat is on no other list than its own.
-        let chats = self
+        let plain = |text: &str| -> String {
+            url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+        };
+        let words = plain(words);
+        // What belongs to a room is on no other list than its own. It comes before what there is
+        // for everybody, of which there may be more than is told of.
+        let rooms = self
             .among
             .scopes
             .iter()
             .filter(|scope| scope.starts_with("room:"));
-        let mut lists = vec![format!("q={words}")];
-        for chat in chats {
-            let chat: String = url::form_urlencoded::byte_serialize(chat.as_bytes()).collect();
-            lists.push(format!("q={words}&scope={chat}"));
-        }
+        let rooms: Vec<String> = rooms
+            .map(|scope| format!("q={words}&scope={}", plain(scope)))
+            .collect();
         let found = self.asked(move |server| {
             let mut found = Vec::new();
-            for (at, asked) in lists.iter().enumerate() {
+            for asked in &rooms {
                 match server.artifacts(asked) {
-                    Ok(mut said) => {
-                        found.extend(said["artifacts"].as_array_mut().map(std::mem::take))
-                    }
-                    // A server from before chats had artifacts of their own does not know of them.
-                    Err(why) if at > 0 && !why.passing() => {}
+                    Ok(said) => found.push(said),
+                    // A server from before rooms had artifacts of their own does not know of them.
+                    Err(why) if !why.passing() => {}
                     Err(why) => return Err(why),
                 }
             }
-            Ok(found.concat())
+            found.push(server.artifacts(&format!("q={words}"))?);
+            let rows = |said: &mut Value| said["artifacts"].as_array_mut().map(std::mem::take);
+            Ok(found.iter_mut().filter_map(rows).flatten().collect())
         });
-        let found = self.open_here(found.await?).await?;
+        let found: Vec<Value> = self.open_here(found.await?).await?;
+        if found.is_empty() {
+            return Ok("Nothing was found.".to_string());
+        }
         let lines: Vec<String> = found
             .iter()
             .take(FOUND_MOST)
@@ -218,24 +231,47 @@ impl Hands<'_> {
                 format!("{}: {} ({})", text("id"), text("title"), text("summary"))
             })
             .collect();
-        if lines.is_empty() {
-            return Ok("Nothing was found.".to_string());
-        }
-        Ok(given(&lines.join("\n")))
+        let told = given(&lines.join("\n"));
+        Ok(match found.len() - lines.len() {
+            0 => told,
+            more => format!("{told}\n({more} more were found. Other words may find fewer.)"),
+        })
     }
 
-    async fn read(&self, id: &str) -> Result<String, String> {
+    /// What stands in an artifact, or stood in it at this revision. Whether it is open here is the
+    /// artifact's to say: who reads that reads what it was before.
+    async fn read(&self, id: &str, revision: Option<u64>) -> Result<String, String> {
         let path = format!("/v1/artifacts/{id}");
         let none = || format!("There is no artifact {id} that this room may read.");
-        let found = self.asked(move |server| server.get(&path)).await;
-        let artifact = found.map_err(|_| none())?;
+        let now = path.clone();
+        let found = self.asked(move |server| server.get(&now)).await;
+        let mut artifact = found.map_err(|_| none())?;
         let is_shown = self.about.as_ref().is_some_and(|about| about.id == id);
         if !is_shown && self.open_here(vec![artifact.clone()]).await?.is_empty() {
             return Err(none());
         }
-        let rooms = self.rooms().await?;
+        let latest = artifact["revision"].as_u64().unwrap_or(1);
+        let which = match revision.filter(|revision| *revision != latest) {
+            Some(revision) => {
+                let then = format!("{path}/revisions/{revision}");
+                let found = self.asked(move |server| server.get(&then)).await;
+                artifact = found.map_err(|_| {
+                    format!("its revision {revision} cannot be read. It is at revision {latest}.")
+                })?;
+                format!("Revision {revision}, as it was. It is at revision {latest} now.\n")
+            }
+            None if latest > 1 => format!(
+                "Revision {latest}, as it is now. What it was before is read with the number of a \
+                 revision in `title`.\n"
+            ),
+            None => String::new(),
+        };
+        let org_id = self.member.org_id();
+        let rooms = self.among.rooms(self.app, &org_id, self.agent_id).await;
+        let rooms = rooms.map_err(|why| why.0)?;
         let words = artifacts::in_words(self.app, &self.member, rooms, id, &artifact).await;
-        words.map(|words| given(&words)).map_err(|why| why.message)
+        let words = words.map_err(|why| why.message)?;
+        Ok(format!("{which}{}", given(&words)))
     }
 
     async fn publish(&mut self, title: &str, content: &str) -> Result<String, String> {

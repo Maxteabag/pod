@@ -386,6 +386,19 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
         " `actions` is what you ask the Host for before you say anything; leave it empty when you \
          need nothing. The Host does these for you:",
     );
+    // What belongs to a room is found by those who are in it.
+    let there = match &part.at {
+        At::Room(_) | At::Change { room: Some(_), .. } => {
+            ", and what was put into this room: files, artifacts, and what was said in calls"
+        }
+        At::Change { room: None, .. } => "",
+    };
+    let artifacts = format!(
+        "- `do` \"search_org_artifacts\", `target` words, or nothing for all of it: what the \
+         organization has published{there}.\n\
+         - `do` \"read_org_artifact\", `target` an artifact's id: what stands in it. With the \
+         number of a revision in `title` it is what stood in it then."
+    );
     let mut any = false;
     let offered = [
         (
@@ -393,12 +406,7 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
             "- `do` \"list_room_files\": which files are shared with this room.\n\
              - `do` \"read_room_file\", `target` a file's name: what stands in it.",
         ),
-        (
-            Capability::OrgArtifacts,
-            "- `do` \"search_org_artifacts\", `target` words: what the organization has \
-             published.\n\
-             - `do` \"read_org_artifact\", `target` an artifact's id: what stands in it.",
-        ),
+        (Capability::OrgArtifacts, artifacts.as_str()),
         (
             Capability::PublishOrgArtifact,
             "- `do` \"publish_org_artifact\", `title` and `content` (Markdown): publishes a new \

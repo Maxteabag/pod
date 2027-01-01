@@ -23,6 +23,17 @@ impl Scene {
         done(self.host.asks(Method::POST, &path, terms).await);
     }
 
+    /// Alice lets an agent of hers into a chat between two, with "all" of it or with what is "new"
+    /// from then on.
+    pub(super) async fn is_let_in(&self, chat: &str, session: &str, history: &'static str) {
+        let host = self.org.host_of("usr-alice");
+        self.org
+            .lets_in_from(chat, "usr-alice", session, &host, history);
+        let path = format!("/orgs/org-alpha/rooms/{chat}/join");
+        let seat = json!({ "session": session });
+        done(self.host.asks(Method::POST, &path, seat).await);
+    }
+
     /// How often the server was asked for anything of this.
     fn looked_at(&self, name: &str) -> usize {
         let received = self.org.received();
@@ -47,8 +58,8 @@ impl Scene {
     }
 }
 
-/// What belongs to a chat is for those who sit in it, from the moment they sat down. It is not
-/// asked for before that is known.
+/// What belongs to a room is for those who sit in it, and was there before they came or not. It is
+/// not asked for before that is known.
 #[tokio::test]
 async fn an_agent_reads_nothing_of_a_room_it_does_not_sit_in() {
     let scene = Scene::new("reading-rooms").await;
@@ -123,18 +134,17 @@ async fn an_agent_reads_nothing_of_a_room_it_does_not_sit_in() {
         404
     );
 
-    // It sits down: what comes from here on is for it, and what was there before is not.
+    // It sits down: what comes from here on is for it, and what was there before.
     scene.sits(HERS).await;
     let (after, new) = publishes("After");
-    for path in ways(&after, &new) {
+    for path in [ways(&after, &new), ways(&before, &file)].concat() {
         let (status, said) = scene
             .host
             .agent_asks(HERS, Method::GET, &path, Value::Null)
             .await;
         assert_eq!(status, 200, "{path}: {said}");
     }
-    closed(&before, &file).await;
-    assert_eq!(scene.finds(HERS, &room).await, ["After"]);
+    assert_eq!(scene.finds(HERS, &room).await, ["After", "Before"]);
     // The owner reads what they can read there.
     for path in ways(&before, &file) {
         assert_eq!(
@@ -424,15 +434,9 @@ async fn an_agent_gets_no_file_of_a_chat_from_before_it_was_let_in() {
     let org = &scene.org;
     org.chat(CHAT, ["usr-alice", "usr-bob"]);
     scene.host.agent(LATE, Some("org-alpha")).await;
-    let sits_down = async |name: &str, history: &'static str| {
-        org.lets_in_from(CHAT, "usr-alice", name, &org.host_of("usr-alice"), history);
-        let join = format!("/orgs/org-alpha/rooms/{CHAT}/join");
-        let seat = json!({ "session": name });
-        done(scene.host.asks(Method::POST, &join, seat).await);
-    };
-    sits_down(HERS, "all").await;
+    scene.is_let_in(CHAT, HERS, "all").await;
     let older = org.brings_to("usr-bob", "image/png", &png(b"older"), CHAT);
-    sits_down(LATE, "new").await;
+    scene.is_let_in(CHAT, LATE, "new").await;
     let newer = org.brings_to("usr-bob", "image/png", &png(b"newer"), CHAT);
 
     // It names both in something of its own there: an id may be known from anywhere.

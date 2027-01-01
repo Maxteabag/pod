@@ -4,9 +4,9 @@
 //! an agent may. So the Host decides, and it does so before it asks the organization's server for
 //! anything of the artifact. The owner reads what they can read there. An agent that works for
 //! the organization reads the same, but for what belongs to a chat: that is for those who sit in
-//! it, from the moment they sat down. An agent of the owner's own reads nothing there, unless both
-//! the organization and the owner let it, and then what is published for everybody there or for a
-//! group.
+//! it, all of it or what came since they were let in, as it was chosen for them. An agent of the
+//! owner's own reads nothing there, unless both the organization and the owner let it, and then
+//! what is published for everybody there or for a group.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -38,7 +38,7 @@ impl Place {
         Some(Self {
             scope: artifact["scope"].as_str()?.to_owned(),
             from_room: artifact["source_room_id"].as_str().map(str::to_owned),
-            // One that does not say when it was made was made before anybody sat down.
+            // One that does not say when it was made was made before anybody was let in.
             created_at: artifact["created_at"].as_i64().unwrap_or(0),
         })
     }
@@ -99,7 +99,7 @@ impl Shelf {
 pub(in crate::org) enum Reads {
     /// All that this computer's sign-in can: the owner.
     Everything,
-    /// That, and of a chat what was put into it since this agent sits there.
+    /// That, and of a chat what this agent was let in for.
     Inside { agent_id: String },
     /// What is published for everybody there, or for a group.
     Published,
@@ -119,7 +119,7 @@ pub(in crate::org) enum Rooms {
 impl Rooms {
     /// Those of an agent with these seats.
     pub(in crate::org) fn of<'a>(seats: impl IntoIterator<Item = &'a Seat>) -> Self {
-        let from = |seat: &Seat| (seat.room_id.clone(), seat.has_files_since());
+        let from = |seat: &Seat| (seat.room_id.clone(), seat.reads_since());
         Self::These(seats.into_iter().map(from).collect())
     }
 
@@ -318,8 +318,8 @@ impl Reads {
     }
 }
 
-/// Whether what is kept here is no chat's, or came to one that an agent with these seats sits in,
-/// and after it did.
+/// Whether what is kept here is no chat's, or is one's that an agent with these seats sits in, and
+/// among what it was let in for.
 fn sits_there(place: &Place, seats: &[Seat]) -> bool {
     let Some(room) = place.room() else {
         return true;
@@ -335,10 +335,13 @@ mod tests {
 
     use super::*;
 
-    fn seat(room: &str, seated_at_ms: i64) -> Seat {
+    /// Its place in a room where nobody had to let it in, or in a chat that it reads since then.
+    fn seat(room: &str, let_in_since_ms: Option<i64>) -> Seat {
+        let let_in = let_in_since_ms
+            .map(|since_ms| json!({ "seat_id": "seat-1", "after_seq": 0, "since_ms": since_ms }));
         serde_json::from_value(json!({
             "org_id": "org-alpha", "room_id": room, "room_name": room,
-            "agent_id": "id-agent-alice", "seated_at_ms": seated_at_ms,
+            "agent_id": "id-agent-alice", "seated_at_ms": 500, "let_in": let_in,
         }))
         .unwrap()
     }
@@ -351,12 +354,7 @@ mod tests {
             room: room.map(str::to_owned),
             sent_ms,
         };
-        let let_in = json!({ "seat_id": "seat-1", "after_seq": 0, "since_ms": 100 });
-        let chat = Seat {
-            let_in: Some(serde_json::from_value(let_in).unwrap()),
-            ..seat("r1", 500)
-        };
-        let sits = Rooms::of(&[chat, seat("r3", 500)]);
+        let sits = Rooms::of(&[seat("r1", Some(100)), seat("r3", None)]);
         for (file, is_theirs) in [
             (file(Some("r1"), Some(100)), true),
             (file(Some("r1"), Some(99)), false),
@@ -379,7 +377,7 @@ mod tests {
         let inside = Reads::Inside {
             agent_id: "id-agent-alice".into(),
         };
-        let seats = [seat("r1", 100)];
+        let seats = [seat("r1", Some(100)), seat("r3", None), seat("r4", Some(0))];
         let row =
             |scope: &str, created_at: i64| json!({ "scope": scope, "created_at": created_at });
         for (row, agent, published) in [
@@ -387,9 +385,12 @@ mod tests {
             (row("group:ops", 1), true, true),
             (row("private", 1), true, false),
             (row("room:r1", 100), true, false),
-            // It came before the agent did.
+            // It came before the agent was let in, which reads what comes from then on.
             (row("room:r1", 99), false, false),
             (row("room:r2", 100), false, false),
+            // Where it was let in for all of a chat, and where nobody had to let it in.
+            (row("room:r4", 1), true, false),
+            (row("room:r3", 1), true, false),
             // Whatever does not say where it is kept is for nobody but the owner.
             (json!({ "created_at": 100 }), false, false),
             (json!({ "scope": "room:r1" }), false, false),

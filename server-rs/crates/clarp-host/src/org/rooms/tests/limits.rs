@@ -106,3 +106,43 @@ async fn a_long_room_is_followed_from_its_end() {
     let read = scene.read();
     assert!(read[0].asked.contains("message 600") && !read[0].asked.contains("message 500"));
 }
+
+/// What was put into a room comes before what there is for everybody, however old it is, and what a
+/// search leaves out is counted.
+#[tokio::test]
+async fn a_search_in_a_turn_finds_what_the_room_has_among_much_else() {
+    let scene = Scene::new("rooms-search").await;
+    let org = &scene.org;
+    let own = org.publish("usr-bob", &format!("room:{ROOM}"), "The plan", "As agreed.");
+    for at in 0..110 {
+        org.publish(
+            "usr-bob",
+            "org",
+            &format!("The plan of team {at}."),
+            "Theirs.",
+        );
+    }
+    scene.answers(|_, before| match before {
+        0 => wants("search_org_artifacts", "plan", "", ""),
+        _ => says("I found it."),
+    });
+    scene.bob("@agent-alice where is our plan?");
+    scene.answered(1).await;
+    let read = scene.read();
+    let told = &read[0].instructions;
+    assert!(
+        told.contains("what was put into this room: files, artifacts, and what was said in calls"),
+        "{told}"
+    );
+    let (_, found) = read[1]
+        .asked
+        .split_once("[search_org_artifacts]\n")
+        .unwrap();
+    assert!(
+        found.starts_with(&format!("> {own}: The plan ()\n")),
+        "{found}"
+    );
+    assert_eq!(found.matches("The plan of team").count(), 99, "{found}");
+    let left_out = "\n(11 more were found. Other words may find fewer.)";
+    assert!(found.contains(left_out), "{found}");
+}

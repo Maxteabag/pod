@@ -93,7 +93,7 @@ impl Rehearsal {
             RoomAction::SearchArtifacts { .. } => {
                 "[search_org_artifacts]\nNothing was found.".to_string()
             }
-            RoomAction::ReadArtifact { id } => match &self.told_of {
+            RoomAction::ReadArtifact { id, .. } => match &self.told_of {
                 Some(told_of) if id == ARTIFACT => {
                     format!(
                         "[read_org_artifact {id}]\n{}",

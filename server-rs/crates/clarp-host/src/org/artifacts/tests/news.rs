@@ -155,7 +155,7 @@ async fn what_is_shared_from_here_is_brought_up_to_date() {
 }
 
 #[tokio::test]
-async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
+async fn a_rooms_artifacts_are_told_to_those_who_sit_there() {
     let scene = Scene::new("news-room").await;
     let org = &scene.org;
     org.room(ROOM, &["usr-alice", "usr-bob"], &[]);
@@ -183,12 +183,13 @@ async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
 
     scene.sits(HERS).await;
     let since = org.publish("usr-bob", &scope, "canary-since", "canary");
+    // Whether they were there before it or came since.
     let said = scene.pulls(HERS, &["--room", ROOM]).await;
-    assert_eq!(changes(&said), [(since.as_str(), "new")], "{said}");
-    // It is followed from here on, with one request for all of the chat's, and one for what is new
-    // in it: a list does not say which files an artifact has.
+    let both = [(since.as_str(), "new"), (before.as_str(), "new")];
+    assert_eq!(changes(&said), both, "{said}");
+    // They are followed from here on, with one request for all of the room's, and one for what is
+    // new in it: a list does not say which files an artifact has.
     org.revise("usr-bob", &since, "canary-two");
-    org.revise("usr-bob", &before, "canary-two");
     let asked = || [&since, &before].map(|id| org.asked("GET", &format!("/v1/artifacts/{id}")));
     let [one, other] = asked();
     let said = scene.pulls(HERS, &[]).await;
@@ -206,9 +207,43 @@ async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
     );
     org.revise("usr-bob", &since, "canary-three");
     let said = scene.pulls(HERS, &[]).await;
-    assert_eq!(
-        (changes(&said), &said["gone"][0]["artifact_id"]),
-        (vec![], &json!(since)),
-        "{said}"
-    );
+    let mut gone: Vec<&str> = (said["gone"].as_array().unwrap().iter())
+        .map(|row| row["artifact_id"].as_str().unwrap())
+        .collect();
+    let mut both = [since.as_str(), before.as_str()];
+    gone.sort_unstable();
+    both.sort_unstable();
+    assert_eq!((changes(&said), gone), (vec![], both.to_vec()), "{said}");
+}
+
+/// Of a chat between two an agent is told as far as it reads it: all of it, or what came since it
+/// was let in.
+#[tokio::test]
+async fn of_a_chat_an_agent_is_told_as_far_as_it_reads_it() {
+    const CHAT: &str = "room-two";
+    const LATE: &str = "agent-alice-two";
+    let scene = Scene::new("news-chat").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    scene.host.agent(LATE, Some("org-alpha")).await;
+    let scope = format!("room:{CHAT}");
+    let before = org.publish("usr-bob", &scope, "canary-before", "canary");
+    scene.is_let_in(CHAT, HERS, "all").await;
+    scene.is_let_in(CHAT, LATE, "new").await;
+    let since = org.publish("usr-bob", &scope, "canary-since", "canary");
+
+    let said = scene.pulls(LATE, &["--room", CHAT]).await;
+    assert_eq!(changes(&said), [(since.as_str(), "new")], "{said}");
+    let said = scene.pulls(HERS, &["--room", CHAT]).await;
+    let both = [(since.as_str(), "new"), (before.as_str(), "new")];
+    assert_eq!(changes(&said), both, "{said}");
+
+    // A change of what it does not read is no news to it, and is not asked for.
+    org.revise("usr-bob", &before, "canary-two");
+    let asked = || org.asked("GET", &format!("/v1/artifacts/{before}"));
+    let so_far = asked();
+    let said = scene.pulls(LATE, &[]).await;
+    assert_eq!((changes(&said), asked()), (vec![], so_far), "{said}");
+    let said = scene.pulls(HERS, &[]).await;
+    assert_eq!(changes(&said), [(before.as_str(), "changed")], "{said}");
 }

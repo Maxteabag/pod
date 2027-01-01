@@ -80,6 +80,7 @@ pub(crate) struct Seat {
     /// What whoever seated it wants it to know and to do there.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub brief: String,
+    /// When it sat down. Nothing here goes by it. An older Host does not read a seat without it.
     pub seated_at_ms: i64,
     /// What let it into a chat between two people, where its server says who is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,16 +126,9 @@ impl Seat {
         self.let_in.as_ref().map(|let_in| let_in.history)
     }
 
-    /// From when on its agent reads what is put into the room.
+    /// From when on its agent reads what is put into the room: files, artifacts and calls. Where
+    /// nobody had to let it in, that is all of it, as it is with what is said there.
     pub(super) fn reads_since(&self) -> i64 {
-        self.let_in
-            .as_ref()
-            .map_or(self.seated_at_ms, |let_in| let_in.since_ms)
-    }
-
-    /// From when on its agent has the files that are sent there. Where nobody had to let it in, it
-    /// reads what was said before it came, and has what went with that.
-    pub(super) fn has_files_since(&self) -> i64 {
         self.let_in.as_ref().map_or(0, |let_in| let_in.since_ms)
     }
 

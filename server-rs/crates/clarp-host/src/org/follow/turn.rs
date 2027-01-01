@@ -201,11 +201,6 @@ impl Now {
         audit::note(app, &self.of.org_id, entry).await;
     }
 
-    /// What was sent into this room may be told of in this turn, as far as the agent reads it.
-    fn rooms(&self) -> Rooms {
-        Rooms::of(&self.seat)
-    }
-
     /// Among whom a turn about something under this scope is. In a room that is whoever is there.
     fn among(&self, scope: &str) -> Among {
         if let Some(seat) = &self.seat {
@@ -218,6 +213,13 @@ impl Now {
             scopes: shared.then(|| scope.to_owned()).into_iter().collect(),
             publishes: if shared { scope } else { "private" }.to_owned(),
         }
+    }
+
+    /// The rooms whose files are told of in a turn about this artifact.
+    async fn rooms(&self, app: &App, there: &Value) -> Result<Rooms, OrgRefusal> {
+        let among = self.among(there["scope"].as_str().unwrap_or_default());
+        let rooms = among.rooms(app, &self.of.org_id, &self.of.agent_id);
+        Ok(rooms.await?)
     }
 
     /// What the owner and the record are told of something new.
@@ -270,8 +272,8 @@ impl Now {
             change(app, &of.id, |of| of.memory.is_past(id, revision)).await?;
             return Ok(());
         }
-        let changed = artifacts::since(app, &self.org, self.rooms(), (id, there), span.seen);
-        let changed = changed.await?;
+        let rooms = self.rooms(app, &there).await?;
+        let changed = artifacts::since(app, &self.org, rooms, (id, there), span.seen).await?;
         let made = changed
             .made
             .iter()
@@ -394,7 +396,8 @@ impl Now {
             made_by(&text(speaker, "display_name"), None, from)
         };
         let names: Vec<String> = speakers.iter().map(named).collect();
-        let transcript = artifacts::in_words(app, &self.org, self.rooms(), &id, &there).await?;
+        let rooms = self.rooms(app, &there).await?;
+        let transcript = artifacts::in_words(app, &self.org, rooms, &id, &there).await?;
         let asked = Call {
             id: call_id,
             artifact_id: &id,

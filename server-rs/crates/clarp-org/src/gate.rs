@@ -91,6 +91,8 @@ pub enum RoomAction {
     },
     ReadArtifact {
         id: String,
+        /// The revision of it that is meant. `None`: the one it is at.
+        revision: Option<u64>,
     },
     Publish {
         title: String,
@@ -155,8 +157,14 @@ impl CapabilityProfile {
                     words: target.to_string(),
                 },
             )),
-            "read_org_artifact" => artifact_id(target)
-                .map(|id| (Capability::OrgArtifacts, RoomAction::ReadArtifact { id })),
+            // What is no number names no revision. Which one it was given the model is told.
+            "read_org_artifact" => artifact_id(target).map(|id| {
+                let revision = asked.title.trim().parse().ok();
+                (
+                    Capability::OrgArtifacts,
+                    RoomAction::ReadArtifact { id, revision },
+                )
+            }),
             "publish_org_artifact" if !asked.title.trim().is_empty() && !content.is_empty() => {
                 Some((
                     Capability::PublishOrgArtifact,

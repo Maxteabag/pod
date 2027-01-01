@@ -346,6 +346,7 @@ async fn what_somebody_else_changes_is_read_apart_from_all_that_is_the_agents_ow
         &format!("You follow the artifact {id} in the organization"),
         "What you follow it for: Watch the day.",
         "nobody else reads it",
+        "what the organization has published.\n",
     ] {
         assert!(told.contains(part), "{part}: {told}");
     }

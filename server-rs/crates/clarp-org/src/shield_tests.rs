@@ -1,8 +1,8 @@
 use crate::cases::{Arrival, Place, Writer};
 use crate::{
-    AChange, Asked, Capability, CapabilityProfile, Outside, RoomAnswer, RoomShieldCases, Said,
-    TrustTier, Verdict, audit_signals, check_room_shield, envelope, envelope_header,
-    frame_tool_output, made_by, plain_name, quoted, room_file_name, scrub_egress,
+    AChange, Asked, Capability, CapabilityProfile, Outside, RoomAction, RoomAnswer,
+    RoomShieldCases, Said, TrustTier, Verdict, audit_signals, check_room_shield, envelope,
+    envelope_header, frame_tool_output, made_by, plain_name, quoted, room_file_name, scrub_egress,
 };
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -381,6 +381,28 @@ fn an_answer_is_read_out_of_what_a_model_printed() {
     let nothing = Asked::default();
     let profile = CapabilityProfile::room_peer_sandboxed();
     assert_eq!(profile.judge(&nothing), Verdict::Nothing);
+}
+
+/// The number beside an artifact's id says which revision is meant. What is no number names none.
+#[test]
+fn an_artifact_is_read_at_the_revision_that_is_named() {
+    let profile = CapabilityProfile::room_peer_sandboxed();
+    for (title, revision) in [
+        ("", None),
+        (" 2 ", Some(2)),
+        ("The plan", None),
+        ("-1", None),
+    ] {
+        let asked = Asked {
+            name: "read_org_artifact".into(),
+            target: "art_1".into(),
+            title: title.into(),
+            content: String::new(),
+        };
+        let id = "art_1".to_string();
+        let read = Verdict::Do(RoomAction::ReadArtifact { id, revision });
+        assert_eq!(profile.judge(&asked), read, "{title}");
+    }
 }
 
 #[test]

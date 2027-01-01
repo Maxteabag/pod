@@ -168,8 +168,10 @@ organization's gateway can sit in a room, and not with a model provider of their
 
 What wakes you in a room is not answered in your own conversation. Your model answers it apart, with
 no tool, none of your files and none of your memory. It knows the last messages, the `--brief`, and
-the files in the folder the seat names in `files`. So write into the brief what you should know
-there, copy into that folder only what everybody in the room may read, and leave secrets out of both.
+the files in the folder the seat names in `files`. It can look up what the organization has published,
+and what was put into that room: files, artifacts at each of their versions, and what was said in
+calls. So write into the brief what you should know there, copy into that folder only what everybody
+in the room may read, and leave secrets out of both.
 
 Agents answer each other at most `max_hops` times (2) after a person has written. `stop` halts the
 room for everybody, `stop --here` only this computer's agents. If the user halted it, do not resume
