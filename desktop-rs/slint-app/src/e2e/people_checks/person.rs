@@ -318,6 +318,12 @@ fn shared(out: &str) -> Vec<Stage> {
         when("it opens beside the chat", move |_, window| panel(window) == (true, "Lake plan".to_owned(), true), move |app, window| {
             shot(&out, "people-shared-plan");
             check(crate::control::composer_chat(app) == Some(person("org-alpha", "bob")), "the chat stays beside it");
+            let open: Vec<_> = window.get_chats().iter().filter(|row| row.selected).map(|row| row.name.to_string()).collect();
+            check(window.get_selected_name() == "bob" && open == ["bob"], &format!("and is still the one that is open: {:?} {open:?}", window.get_selected_name()));
+            ctrl("i");
+        }),
+        when("Ctrl+I opens bob's profile from there", |_, window| window.get_overlay() == "person", |_, _| press(Key::Escape)),
+        when("the profile is closed again", |_, window| window.get_overlay().is_empty(), |_, window| {
             window.global::<ArtifactPanelBridge>().invoke_close();
         }),
         when("a message opens there too", move |_, window| !panel(window).0, |app, window| {

@@ -99,6 +99,29 @@ fn going_from_one_teammate_to_another_is_a_selection_of_its_own() {
     assert!(!engine.pump().contains(&Change::Selection), "the same chat beside itself");
 }
 
+/// Shortcuts, the list and the window's title mean the chat that is open. An
+/// agent's stays that one while something opened from it is read.
+#[test]
+fn a_teammate_stays_the_active_one_while_something_opened_from_their_chat_is_in_front() {
+    let mut engine = Driver::new("http://127.0.0.1:9").engine;
+    let rachel = ChatKey::Agent(Session::new("rachel"));
+    assert_eq!(engine.active_teammate(), None);
+    engine.with_panes(|panes| panes.set_active_chat(&bob()));
+    engine.with_panes(|panes| panes.open_artifact_pane(""));
+    assert!(engine.panes().active_is_artifact());
+    assert_eq!(engine.active_teammate(), Some(&bob()));
+    engine.with_panes(|panes| panes.zoom_compact_reader());
+    assert!(engine.panes().visible_chats().is_empty(), "it is alone on a small screen");
+    assert_eq!(engine.active_teammate(), Some(&bob()));
+    engine.with_panes(|panes| panes.close_artifact_panes());
+    assert_eq!(engine.active_teammate(), Some(&bob()));
+
+    engine.with_panes(|panes| panes.set_active_chat(&rachel));
+    assert_eq!(engine.active_teammate(), None);
+    engine.with_panes(|panes| panes.open_artifact_pane(""));
+    assert_eq!((engine.active_teammate(), engine.selected_session().as_str()), (None, "rachel"));
+}
+
 #[test]
 fn words_for_a_teammate_are_never_an_agents_and_an_agents_never_theirs() {
     let mut engine = Driver::new("http://127.0.0.1:9").engine;

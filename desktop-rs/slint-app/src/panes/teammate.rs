@@ -50,11 +50,10 @@ impl App {
         self.handles.borrow_mut().text(chat)
     }
 
-    /// What the window calls the chat of the active pane.
+    /// What the window calls the chat that is active.
     pub(crate) fn selected_text(&self) -> String {
         let engine = self.engine.borrow();
-        let teammate = engine.panes().active_chat().filter(|chat| chat.is_teammate()).cloned();
-        teammate.map_or_else(|| engine.selected_session().to_string(), |chat| self.name_for(&chat))
+        engine.active_teammate().map_or_else(|| engine.selected_session().to_string(), |chat| self.name_for(chat))
     }
 
     /// Whether the active pane shows the chat with this teammate.

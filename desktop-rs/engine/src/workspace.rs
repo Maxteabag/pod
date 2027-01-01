@@ -29,7 +29,7 @@ pub(crate) struct Panes {
     /// the final one.
     writer: Option<std::thread::JoinHandle<()>>,
     writing: bool,
-    /// The teammate whose chat is active.
+    /// The teammate whose chat was active last, unless an agent's was since.
     teammate: Option<ChatKey>,
 }
 
@@ -68,6 +68,13 @@ impl Engine {
         self.apply_pane_signals(earlier.into_iter().chain(signals));
         self.start_pane_write();
         result
+    }
+
+    /// The teammate whose chat is active. As with an agent's, it stays so
+    /// while something that was opened from it is in front.
+    pub fn active_teammate(&self) -> Option<&ChatKey> {
+        let tree = &self.panes.tree;
+        if tree.active_is_artifact() { self.panes.teammate.as_ref() } else { tree.active_chat().filter(|chat| chat.is_teammate()) }
     }
 
     /// Someone chose what the active pane shows, so no roster fills it: they

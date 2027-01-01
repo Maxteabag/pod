@@ -4,6 +4,8 @@
 use slint::ComponentHandle;
 
 use super::account::heard_goodbye;
+use super::calls_real::after;
+use super::things::{card, is_beside, is_open, reach};
 use super::*;
 use crate::{HostDownBridge, LaunchHub};
 
@@ -43,8 +45,9 @@ pub(super) fn away(out: &str) -> Vec<Stage> {
 /// Teammates come from their organization: no Host is needed for them. What
 /// is said goes as a recording, since no computer is there to write it down.
 pub(super) fn alone(out: &str) -> Vec<Stage> {
-    let out = out.to_owned();
+    let (out, shared) = (out.to_owned(), out.to_owned());
     let bob = || row_of(&person("org-alpha", "bob"));
+    let covered = |window: &AppWindow| window.global::<HostDownBridge>().get_full_page();
     let begun = Rc::new(Cell::new(None));
     let started = begun.clone();
     let names = |window: &AppWindow| window.global::<LaunchHub>().get_rows().iter().map(|row| row.name.to_string()).collect::<Vec<_>>();
@@ -61,7 +64,7 @@ pub(super) fn alone(out: &str) -> Vec<Stage> {
             press(Key::Return);
         }),
         when("a message goes", |_, _| posted("alpha", MESSAGES).iter().any(|entry| entry["body"]["body"] == "no computer here"), move |_, window| {
-            check(!window.global::<HostDownBridge>().get_full_page(), "the page about computers does not lie over the chat");
+            check(!covered(window), "the page about computers does not lie over the chat");
             check(saying(window, "no computer here").is_some_and(|row| in_view(&row.id)), "the message is on screen");
             shot(&out, "people-without-a-host");
             ctrl_shift(" ");
@@ -73,6 +76,19 @@ pub(super) fn alone(out: &str) -> Vec<Stage> {
             check(!names(window).iter().any(|name| name == "Mike" || name == "Rachel"), &format!("no agent of a computer that is not there: {:?}", names(window)));
             press(Key::Escape);
         }),
-        when("it closes", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+        when("it closes", |_, window| window.get_overlay().is_empty(), |_, _| {
+            let made = org_does("alpha", "artifact", json!({"title": "Tide plan", "content": "# Tide plan\n\nSouth first.", "content_type": "text/markdown", "scope": "room:room_alice_bob", "source_room_id": "room_alice_bob"}));
+            org_does("alpha", "say", json!({"from": "bob", "body": "and the tides", "artifacts": [made["id"]]}));
+        }),
+        when("what bob shares has a card", |_, window| card(window, "Tide plan").is_some(), |app, _| app.focus_transcript()),
+        when("K reaches it", reach("Tide plan"), |_, _| type_text("o")),
+        when("it opens", |_, window| is_beside(window), |_, _| {}),
+        // That page is thought of once in a second.
+        when("and stays", after(Duration::from_millis(1_500)), move |_, window| {
+            check(!covered(window), "the page about computers does not lie over it");
+            shot(&shared, "people-shared-without-a-host");
+            press(Key::Escape);
+        }),
+        when("it closes again", |_, window| !is_open(window), move |_, window| check(!covered(window), "nor over the chat after that")),
     ]
 }

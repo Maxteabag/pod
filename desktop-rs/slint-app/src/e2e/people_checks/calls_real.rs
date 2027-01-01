@@ -52,7 +52,8 @@ fn is_done(later: &Later) -> Option<Value> {
     done.ok()
 }
 
-fn after(wait: Duration) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
+/// True once it was asked for this long.
+pub(super) fn after(wait: Duration) -> impl FnMut(&Rc<App>, &AppWindow) -> bool {
     let mut since = None;
     move |_, _| since.get_or_insert_with(Instant::now).elapsed() >= wait
 }

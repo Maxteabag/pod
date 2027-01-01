@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use clarp_core::chat_key::{ChatKey, Session};
 use clarp_core::i18n::{self, format};
-use clarp_engine::Change;
+use clarp_core::panes::Content;
 use clarp_engine::host_down::{HostDownStatus, HostDownView};
+use clarp_engine::{Change, Engine};
 use slint::ComponentHandle;
 
-use crate::{App, AppWindow, HostDownBridge, HostDownPanel, HostDownRow};
+use crate::{App, AppWindow, ArtifactPanelBridge, HostDownBridge, HostDownPanel, HostDownRow};
 
 thread_local! {
     /// The Host the full page shows ("" for the primary's).
@@ -141,10 +142,19 @@ fn platform() -> &'static str {
 
 /// After a pump: the rows, the page, the banner, and whether the tick runs.
 pub fn apply(app: &App, window: &AppWindow, changes: &[Change]) {
-    if !changes.iter().any(|c| matches!(c, Change::HostDown | Change::Connection | Change::Roster | Change::ServerInfo | Change::Hosts | Change::Selection)) {
+    if !changes.iter().any(|c| matches!(c, Change::HostDown | Change::Connection | Change::Roster | Change::ServerInfo | Change::Hosts | Change::Selection | Change::Panes)) {
         return;
     }
     sync_bridge(app, window);
+}
+
+/// Whether something of a person is on screen: a chat with a teammate, what
+/// was opened from one, or what an organization keeps. None needs a computer.
+fn shows_people(engine: &Engine, window: &AppWindow) -> bool {
+    let panes = engine.panes();
+    panes.visible_chats().into_iter().any(ChatKey::is_teammate)
+        || (panes.shows(&Content::Artifact)
+            && (engine.active_teammate().is_some() || window.global::<ArtifactPanelBridge>().get_from_organization()))
 }
 
 /// Syncs `HostDownBridge` from engine state, only mutating Slint models/structs
@@ -170,9 +180,9 @@ fn sync_bridge(app: &App, window: &AppWindow) {
     let shown = down.iter().find(|v| v.url == wanted).or_else(|| down.iter().find(|v| v.url == engine.base_url()));
     // Nothing to read without the primary and nothing cached: its page
     // takes the chat area (the connection page is for a desktop with no Host).
-    // A chat with a teammate needs no computer, so that stays in front.
+    // What people wrote and shared stays in front of it.
     let primary = down.iter().find(|v| v.url == engine.base_url() && !v.back_online);
-    let full_page = primary.is_some() && engine.roster().agents().is_empty() && app.active_teammate().is_none();
+    let full_page = primary.is_some() && engine.roster().agents().is_empty() && !shows_people(&engine, window);
     bridge.set_full_page(full_page);
     let page_visible = full_page || app.overlay.borrow().as_str() == "host-down";
     match shown {

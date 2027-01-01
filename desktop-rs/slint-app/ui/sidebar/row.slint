@@ -636,10 +636,9 @@ export component Row inherits Rectangle {
                         // Here only the preview gives way to it, and never the name.
                         if root.chat.team: Rectangle {
                             width: team-badge.width;
-                            min-height: preview-line.preferred-height;
+                            // A little higher than the preview, whose line it makes no taller.
+                            min-height: root.show-preview ? 0px : team-badge.height;
                             horizontal-stretch: 0;
-                            preview-line := Text { visible: false; font-size: ChromeText.detail; text: root.chat.name; }
-                            // A little higher than the line, which it makes no taller.
                             team-badge := Badge {
                                 width: Math.min(team-line.preferred-width + Grid.u6, root.column-room / 2);
                                 height: team-text.preferred-height + Grid.u2;

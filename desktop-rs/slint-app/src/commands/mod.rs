@@ -125,7 +125,7 @@ fn toggle_zen_reading(app: &App, window: &AppWindow, origin: ReadingFocus) -> bo
 fn facts(app: &App, window: &AppWindow) -> Facts {
     let engine = app.engine.borrow();
     let selected = engine.selected_session();
-    let teammate = engine.panes().active_chat().filter(|chat| chat.is_teammate());
+    let teammate = engine.active_teammate();
     Facts {
         attention: !crate::triage::attention_queue(&engine).is_empty() || crate::people_view::list::next_unread(app).is_some(),
         agent: !selected.is_empty() && !selected.starts_with("pair:"),

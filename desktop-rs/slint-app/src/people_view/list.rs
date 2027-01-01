@@ -51,7 +51,7 @@ impl Teammates {
             let seq = people.person(&row.chat).and_then(|person| person.chat?.last.as_ref().map(|last| last.seq)).unwrap_or(0);
             Listed { pinned: kept.pinned(&row.chat), put_off: kept.put_off_until(&row.chat, seq, now), row }
         });
-        let open = app.engine.borrow().panes().active_chat().filter(|chat| chat.is_teammate()).cloned();
+        let open = app.active_teammate();
         Self { rows: rows.collect(), several: people.organizations().len() > 1, open }
     }
 

@@ -28,7 +28,9 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
             in_stack(line)
                 && kind(line) == "HorizontalLayout"
                 && visible_when(line).as_deref()
-                    == Some("root.show-preview||root.chat.muted||root.chat.queued>0")
+                    == Some(
+                        "root.show-preview||root.chat.muted||root.chat.queued>0||root.chat.team",
+                    )
         });
     if previews.len() != 2
         || !separate
@@ -47,7 +49,7 @@ pub(super) fn check(row: &Node, report: &mut impl FnMut(&str)) {
     }
     if binding(row, "has-captions").as_deref()
         != Some(
-            r#"root.show-preview||root.chat.muted||root.chat.queued>0||root.chat.moved!=""||root.chat.activity!=""||root.separate-stamp"#,
+            r#"root.show-preview||root.chat.muted||root.chat.queued>0||root.chat.moved!=""||root.chat.activity!=""||root.separate-stamp||root.chat.team"#,
         )
     {
         report("C: center a lone name and keep all sidebar indicators visible");

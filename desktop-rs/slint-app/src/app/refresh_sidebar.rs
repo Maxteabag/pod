@@ -90,8 +90,7 @@ impl App {
 
     /// The window's title is the name of the open chat.
     pub(super) fn show_selected_name(&self, engine: &Engine, window: &AppWindow) {
-        let teammate = engine.panes().active_chat().filter(|chat| chat.is_teammate());
-        let name = match teammate {
+        let name = match engine.active_teammate() {
             Some(chat) => self.people.borrow().person(chat).map(|person| person.name.to_owned()).unwrap_or_default(),
             None if engine.selected_session().is_empty() => String::new(),
             None => engine.chat_name(engine.selected_session()),

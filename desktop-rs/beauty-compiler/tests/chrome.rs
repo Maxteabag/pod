@@ -618,8 +618,12 @@ fn activity_fallback_appears_once_without_suppressing_idle_warnings() {
         ("root.captions-below ? word-wrap : no-wrap", "no-wrap"),
         ("root.chat.activity == root.chat.preview", "true"),
         (
+            "if root.show-preview || root.chat.muted || root.chat.queued > 0 || root.chat.team:",
+            "if root.show-preview || root.chat.muted || root.chat.team:",
+        ),
+        (
+            "if root.show-preview || root.chat.muted || root.chat.queued > 0 || root.chat.team:",
             "if root.show-preview || root.chat.muted || root.chat.queued > 0:",
-            "if root.show-preview || root.chat.muted:",
         ),
         (
             r#"root.chat.preview != "" && !root.status-preview"#,
@@ -643,6 +647,7 @@ fn caption_space_requires_content_and_keeps_every_status_visible() {
         r#"root.chat.moved != """#,
         r#"root.chat.activity != """#,
         "root.separate-stamp",
+        "root.chat.team",
     ] {
         let broken = declaration.replace(condition, "false");
         rejects_change("center a lone name", row, declaration, &broken);

@@ -16,6 +16,7 @@ use crate::{ArtifactPanelBridge, OrgBridge, PersonBridge, StageBridge};
 
 const SAID: &str = "Shall we ship on Friday?";
 const TRANSCRIPT: &str = "Call between alice and bob";
+const PLAN: &str = "Friday plan";
 
 fn bridge(window: &AppWindow) -> StageBridge<'_> {
     window.global::<StageBridge>()
@@ -104,7 +105,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
     })];
     steps.extend(agents(out, 1));
     steps.extend(go("bob", "org-alpha", || Side::Person.chat()));
-    for part in [makes(out), agrees(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out), is_asked(out)] {
+    for part in [makes(out), agrees(out), elsewhere(out), shows(out), ends(out), takes(out), instead(), misses(out), reads(out), is_asked(out), beside()] {
         steps.extend(part);
     }
     steps.extend(go("Rachel", "", || Side::Agent.chat()));
@@ -602,6 +603,27 @@ fn is_asked(out: &str) -> Vec<Stage> {
     ]);
     steps.extend(choose("what holds for all calls holds with bob again", 0, "default"));
     steps
+}
+
+/// What bob shared is read, and the keys that call mean bob.
+fn beside() -> Vec<Stage> {
+    vec![
+        when("bob shares a plan", |_, _| report().composer_focused, |_, _| {
+            let made = org_does("alpha", "artifact", json!({"title": PLAN, "content": "# Friday\n\nShip it.", "content_type": "text/markdown", "scope": "room:room_alice_bob", "source_room_id": "room_alice_bob"}));
+            org_does("alpha", "say", json!({"from": "bob", "body": "before we talk", "artifacts": [made["id"]]}));
+        }),
+        when("it has a card", |_, window| card(window, PLAN).is_some(), |app, _| app.focus_transcript()),
+        when("K reaches it", reach(PLAN), |_, _| type_text("o")),
+        when("it is read beside the chat", |_, window| is_beside(window), |_, _| ctrl_alt("c")),
+        when("bob is called from there", |_, window| is_on_stage(window) && bridge(window).get_status() == "Ringing…", |_, window| {
+            check(is_open(window), "the plan stays beside the call");
+            ctrl_alt("k");
+        }),
+        when("the plan is there again", |_, window| window.get_surface() == "chats" && bridge(window).get_mode().is_empty() && is_open(window), |app, window| {
+            crate::artifact_panel::close(app, window);
+        }),
+        when("and closed", |_, window| !is_open(window), |app, _| app.focus_composer()),
+    ]
 }
 
 /// What the desktop was asked to show while bob rings.
