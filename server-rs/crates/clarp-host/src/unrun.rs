@@ -12,7 +12,7 @@ use clarp_kernel::turn::{Admission, Origin};
 
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
-use crate::{ids, peer_waits};
+use crate::{bound_privacy, ids, peer_waits, wire};
 
 /// Starts telling the senders. Each is told by itself: one that does not take its word now
 /// holds up no other.
@@ -61,10 +61,16 @@ async fn tell(app: &App, recipient: &AgentRecord, unrun: &Unrun) {
         persona: &recipient.persona,
         session: &recipient.session,
     };
+    // A recipient that may not read the sender was given that a message came. That is no word of
+    // the sender's own, which knows the message by when it was sent and what that was answered.
+    let withheld = bound_privacy::withheld_message(&sender.record, recipient);
+    let text = Some(unrun.text.as_str()).filter(|text| withheld.as_deref() != Some(*text));
+    let sent_at = wire::iso(unrun.sent_at_ms);
+    let sent = (sent_at.as_str(), unrun.trace_id.as_deref());
     let message = Message {
         // Told again it is the same message.
         id: format!("unrun-{}", unrun.message_id),
-        text: requests::unrun_text(&who, &unrun.text, why),
+        text: requests::unrun_text(&who, sent, text, why),
         // The Host's own word, which has no sender: where it cannot run either, nobody is told.
         origin: Origin::Trigger {
             name: "automation".to_string(),
