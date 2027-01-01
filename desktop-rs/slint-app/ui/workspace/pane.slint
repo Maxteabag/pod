@@ -1,6 +1,7 @@
 import { Glass, GlassPopup } from "../glass.slint";
 import { ScrollView } from "std-widgets.slint";
 import { VoiceBridge } from "../voice.slint";
+import { AttentionCard } from "../updates.slint";
 import { EmptyChat } from "empty_chat.slint";
 import { LiquidBackdrop, LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -558,7 +559,7 @@ export component Pane inherits Rectangle {
             journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
           }
           // Friendly empty-chat / empty-pane welcome view.
-          if !root.zen-reading && root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: EmptyChat {
+          if !root.zen-reading && root.pane.messages.length == 0 && !root.pane.janitor && !root.pane.down-shown && !root.instant-here: EmptyChat {
             y: root.header-height;
             width: parent.width;
             height: parent.height - root.header-height;
@@ -677,10 +678,23 @@ export component Pane inherits Rectangle {
             act(kind, target) => { AgentDialogs.waiting-act(root.pane.session, kind, target); }
             manage => { AgentDialogs.queue-open(root.pane.session); }
         }
+        if root.pane.janitor && root.pane.questions.length > 0 && !root.instant-here: ScrollView {
+            height: Math.min(root.height * 0.6, cards.preferred-height);
+            cards := VerticalLayout {
+                min-width: 0px;
+                width: Math.max(0px, root.width - 2 * Space.normal);
+                padding: Space.normal;
+                spacing: Space.normal;
+                for question in root.pane.questions: AttentionCard {
+                    item: question;
+                    first: true;
+                }
+            }
+        }
         // A pair room stays read-only. New chat owns a separate draft
         // while its canvas covers the room in the active pane.
         composer-box := Rectangle {
-          property <bool> available: !root.zen-reading && (root.instant-here || (root.pane.session != "" && !root.pane.pair));
+          property <bool> available: !root.zen-reading && (root.instant-here || (root.pane.session != "" && !root.pane.pair && !root.pane.janitor));
           property <bool> auto-hidden: Look.auto-hide-composer && self.available && !root.instant-here
               && !composer.editor-focused && composer.draft == "" && root.pane.attachments.length == 0
               && !root.pane.recording && root.pane.transcribing == 0 && !composer.popup-active

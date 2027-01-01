@@ -1,4 +1,4 @@
-# Installed functions · contract 378
+# Installed functions · contract 382
 
 The owner can preview a local folder or zipped .podplugin with
 `pod-admin plugin preview PATH`. `pack FOLDER OUT.podplugin` makes the file.
@@ -23,7 +23,17 @@ dashboard commands. It can read files and use your accounts. Confirm with
 install request. Updates and rollbacks require the same confirmation.
 The file upload and ZIP forms reject script packages.
 
-The janitor prepares a briefing in its private notebook. A generator receives
+Pulse reads the last 72 hours on each refresh, including the period before
+activation. Only eligible personal conversations contribute chat data. It includes
+recent Git commit subjects from their local work folders. Choose Claude, Codex or
+Gemini using the Host’s Antigravity ACP subscription reader. Antigravity may use
+its built-in search. No paid API key is needed. This option is only for the
+owner’s local dashboard. Follow-up keeps its existing access controls.
+
+The 24 and 72 hour views share one briefing with Needs you, Moving, Shipped
+and Personal sections. Use the time buttons without another model call.
+The 15 minute schedule and manual refresh run even when no new message has
+arrived. The janitor prepares a briefing in its private notebook. A generator receives
 input.json with the notebook, reference-to-session map, previous state, page
 token and optional action and payload. It writes JSON with spec and state. The
 Host checks the native layout and keeps the result with the review. A failed
@@ -32,8 +42,13 @@ the saved result. Refresh requests a review. Hide reruns the generator with
 the page token and the chosen item. The next briefing receives the hidden
 references. The first valid page takes over the pulse-briefing ID. If an old
 Pulse timer was active, Pod retires it after recording the candidate and
-restores it on removal. Until removal use Functions for the schedule. The
-previous dashboard files stay in place.
+checks that it runs again on removal. The removal result warns if it cannot
+confirm the timer is active. After takeover a pause or restricted access shows
+a placeholder. The old dashboard files stay in place until removal exposes
+them again. Change the model and schedule in Functions or Pulse settings.
+
+Before downgrading to a Host without this support, remove the dashboard plugin
+and confirm the previous timer runs. A downgrade alone leaves its timer off.
 
 Use `install DIGEST REVISION` to accept the preview. Installation starts off.
 Use `list`, `show ID`, `source DIGEST`, `enable ID REVISION` or
@@ -89,8 +104,11 @@ prefixes. Pod extracts HTML text and marks a shortened page. Reading stops at th
 raw memory budget or network timeout. The Host fits the result to the remaining
 review input. Page requests share the review's time and input budgets. A repeat
 uses the same result and asks for the final plan. If the reader still only asks
-for pages, Pod records a refusal and advances the cursor while keeping notes
-and wakes. Reminders list the sites of pages Pod supplied in that review.
+for pages, Pod asks once more with just the chats and no search. If the
+reader still supplies no usable plan the next interval retries those messages.
+A second invalid plan leaves the previous notes and reminders in place and
+records which review was skipped. Newer messages stay queued. A connection
+or login failure never advances the cursors. Reminders list the sites Pod read.
 
 Installation leaves the janitor off. Each enable starts at the current chat
 positions, so messages sent while off and their late replies stay out. An explicit
@@ -169,11 +187,16 @@ Only move an authorized installation. Pause and drain the old reviewer and keep
 the original notebook and state intact. Install off. Check the text for excluded
 material. Earlier Hosts did not record past private intervals. Only import
 cursors for history whose access you can confirm. Otherwise start from the new
-installation boundary and leave those older messages out. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
+activation boundary and leave those older messages out. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
 committed since_ms and cursors. Inspect the private `export ID` response before
 enabling. This is GET /plugins/{id}/export. It contains notebook Markdown,
 session cursors, a separate conversation cursor map, still-waiting original timers,
 plugin-owned wakes and withheld notes. Keep it private. Export never arms a timer.
+
+**Keep the plugin on until the first review succeeds.** Confirm a reviewed
+entry in the run history and check the exported positions before switching it
+off. Stopping earlier preserves the notebook but permanently skips the
+unprocessed backlog. A second import into that installation is refused.
 
 The first prompt and subsequent reviews receive original timers until due.
 The Host reserves original keys and rejects a new key targeting the same chat

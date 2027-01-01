@@ -174,7 +174,7 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     assert!(woken.contains(FOUND), "{woken}");
     let alone = format!("the user has not seen this:)\n{ALONE}\n");
     assert!(woken.contains(&alone), "{woken}");
-    assert!(woken.contains("wants you to act on now"), "{woken}");
+    assert!(woken.contains("Do not act on it"), "{woken}");
     wait_for("the end of that turn", || {
         let rows = host.turns(&session);
         rows.iter().filter(|row| row["text"] == "One file.").count() == 2
@@ -187,6 +187,10 @@ fn an_urgent_finding_wakes_the_agent_once_and_is_not_told_again() {
     assert!(!json!(rows).to_string().contains("/srv/"), "{rows:#?}");
     assert_eq!(woke["text"], "Acting on an afterthought", "{woke}");
     assert_eq!(woke["automated"], true, "{woke}");
+    // The woken turn may finish before the check that sent it writes its audit entry.
+    wait_for("the check's audit entry", || {
+        !kept(&host, "spoke").is_empty()
+    });
     let spoke = kept(&host, "spoke");
     assert_eq!(spoke.len(), 1, "{spoke:?}");
     let note = spoke[0]["private_note"].as_str().unwrap();

@@ -119,8 +119,16 @@ impl Upload {
                 (said, organization::ENGINE.to_owned())
             }
             Self::Local { model, language } => {
-                let (result, _) =
-                    chat_attempt(app, &app.ears, &model, &language, "", (audio, kind), false).await;
+                let (result, _) = chat_attempt(
+                    app,
+                    &app.ears,
+                    &model,
+                    &language,
+                    "",
+                    (audio, kind),
+                    (false, None),
+                )
+                .await;
                 (result.map_err(AttemptError::told)?, model)
             }
         };

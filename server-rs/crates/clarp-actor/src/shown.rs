@@ -78,8 +78,18 @@ impl Actor {
             .collect()
     }
 
-    /// How many tool calls the conversation kept of a turn that ended: what its end says.
-    pub(super) fn kept_tools(&self, turn: TurnId) -> Option<u64> {
+    /// Only earlier attempts' reads are in the prompt at this point. The
+    /// current attempt's spool must reveal its own reads in order.
+    pub(super) fn carried_user(&self, origin: &Origin) -> bool {
+        clarp_kernel::turn::left_out_of_chats(origin.name())
+            && self.recorder.agent().carried_joins().iter().any(|&seq| {
+                self.message_at(seq)
+                    .is_ok_and(|message| message.origin.is_user_send())
+            })
+    }
+
+    /// The number of calls and the revision that closed the turn in the conversation.
+    fn kept_end(&self, turn: TurnId) -> Option<(u64, u64)> {
         let stored = self
             .recorder
             .log()
@@ -87,7 +97,7 @@ impl Actor {
             .ok()
             .flatten()?;
         match Entry::from_item(&stored).ok().flatten()? {
-            Entry::TurnEnd(end) => Some(u64::from(end.tool_count)),
+            Entry::TurnEnd(end) => Some((u64::from(end.tool_count), stored.seq * REVISION_STEP)),
             _ => None,
         }
     }
@@ -108,7 +118,13 @@ impl Actor {
                     kind => kind,
                 };
                 let model = self.turn_model().unwrap_or_default();
+                let private = clarp_kernel::turn::left_out_of_chats(settled.origin.name());
                 let told = failures::told(kind, reason, &model, failures::Known::default());
+                let told = if private {
+                    told.without_provider()
+                } else {
+                    told
+                };
                 let mut error = serde_json::json!({
                     "reason": kind,
                     "message": clarp_kernel::python::first(&told.message, 300),
@@ -118,7 +134,7 @@ impl Actor {
                 // fields above stay for the apps that read only them.
                 // Only the user's own message can be sent again (`POST /turn-retry`).
                 let message_id = self
-                    .message_at(settled.message_seq)
+                    .failure_cause(settled)
                     .ok()
                     .filter(|message| message.origin == Origin::User && message.sender.is_none())
                     .map(|message| message.id)
@@ -127,7 +143,7 @@ impl Actor {
                     &mut error,
                     &clarp_kernel::turn_error::Failure {
                         kind,
-                        said: reason,
+                        said: if private { &told.message } else { reason },
                         backend: self.backend.id(),
                         model: &model,
                         message_id: &message_id,
@@ -178,7 +194,7 @@ impl Actor {
         if shown != held.map(|(turn, _)| turn) {
             if let Some(turn) = shown {
                 let (status, error) = self.ended_as(turn);
-                let kept = self.kept_tools(turn);
+                let kept = self.kept_end(turn);
                 let events = self
                     .shown
                     .end_turn_kept(status, error.as_ref(), kept, now_ms);
@@ -196,15 +212,18 @@ impl Actor {
                     .audience_of(turn)
                     .unwrap_or(clarp_kernel::coordination::USER);
                 let started_at_ms = self.shown_start(started_at_ms, &live.message_id);
-                let events = self.shown.begin_turn(
+                let events = self.shown.begin_turn_from(
                     &self.profile.session,
                     &conversation,
                     &name,
                     Some(started_at_ms),
-                    audience,
+                    (audience, live.origin.name()),
                     now_ms,
                 );
                 self.shown_events.extend(events);
+                if self.carried_user(&live.origin) {
+                    self.shown.owe_an_answer();
+                }
                 // What the turn read before it was shown: read with its own message at its
                 // start, or steered in already.
                 let read = self.read_rows(turn, &live.origin);
@@ -533,6 +552,16 @@ impl Actor {
                 == clarp_kernel::turn::AFTERTHOUGHT_WAKE =>
             {
                 "a check's wake".to_owned()
+            }
+            None if clarp_kernel::turn::message_automation_kind(cut.name(), &message.id)
+                == clarp_kernel::turn::ORG_NOTE =>
+            {
+                "Pod's note about an organization".to_owned()
+            }
+            None if clarp_kernel::turn::message_automation_kind(cut.name(), &message.id)
+                == clarp_kernel::turn::COMMAND_WAKE =>
+            {
+                "a background command's wake".to_owned()
             }
             None => format!("the {} message", cut.name()),
         };

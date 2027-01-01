@@ -269,6 +269,9 @@ pub struct Versioned {
     /// of when the reply finished or this row was edited.
     #[serde(skip)]
     pub prompt: Option<(u64, i64)>,
+    /// Prompts read into the turn before this reply, with original send times.
+    #[serde(skip)]
+    pub joined_prompts: Vec<(u64, i64)>,
     pub revision: u64,
     pub ts_ms: i64,
     /// Still being written: it will change again, and what stores it will have the same id.
@@ -338,6 +341,7 @@ impl Versioned {
     pub fn of(entry: Entry, revision: u64, ts_ms: i64) -> Self {
         Self {
             prompt: None,
+            joined_prompts: Vec::new(),
             turn_number: entry.turn(),
             entry,
             revision,
@@ -410,6 +414,14 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+    /// The recovery copy includes the text that must not yet be published.
+    /// The snapshot, deltas and previews all apply this same visibility rule.
+    fn published(&self) -> bool {
+        self.origin.name() != "heartbeat"
+            && !clarp_kernel::heartbeat::could_be_acknowledgement(&self.text)
+            && self.text != clarp_kernel::heartbeat::NOTHING_TO_DO
+    }
+
     fn versioned(&self) -> Versioned {
         let reply = Entry::Reply(Reply {
             id: self.id.clone(),

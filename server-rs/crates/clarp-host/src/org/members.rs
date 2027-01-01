@@ -479,6 +479,13 @@ impl Orgs {
         })
     }
 
+    /// What an organization is called, for the owner of this computer to read: its id says nothing
+    /// to them.
+    pub(crate) fn called(&self, org_id: &str) -> Option<String> {
+        let name = self.reach(org_id).map(|member| member.joined().org_name);
+        name.filter(|name| !name.trim().is_empty())
+    }
+
     /// Every organization this computer belongs to, the one the Host was started for first.
     pub(crate) fn all(&self) -> Vec<Arc<Membership>> {
         let own = self.0.host.org_id().and_then(|org_id| self.reach(&org_id));
@@ -498,6 +505,13 @@ impl Orgs {
             Some(of) => of == org_id,
             None => self.0.host.org_id().as_deref() == Some(org_id),
         }
+    }
+
+    /// Whether an agent bound to `of`, or to none, works for another organization than this one.
+    /// What this one is told of is not for it.
+    pub(crate) fn works_elsewhere(&self, of: Option<&str>, org_id: &str) -> bool {
+        let works_for = of.map(str::to_owned).or_else(|| self.0.host.org_id());
+        works_for.is_some_and(|other| other != org_id)
     }
 
     /// Whether the policy of any of them is known here.

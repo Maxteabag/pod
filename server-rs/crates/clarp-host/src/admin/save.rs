@@ -47,7 +47,10 @@ struct Fetched {
 pub(super) fn save(host: &Called<'_>, asked: &Save) -> ToolOutcome {
     let (exit, stdout, stderr) = match saved(host, asked) {
         Ok(files) => {
-            let said = json!({ "ok": true, "files": files });
+            let mut said = json!({ "ok": true, "files": files });
+            if !asked.note.is_empty() {
+                said["note"] = json!(asked.note);
+            }
             let said = serde_json::to_string_pretty(&said).unwrap_or_default();
             (0, format!("{said}\n"), String::new())
         }

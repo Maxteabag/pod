@@ -20,6 +20,7 @@
 use clarp_backend::{Interpreter, Signal};
 use clarp_kernel::agent::Agent;
 use clarp_kernel::conversation::Entry;
+use clarp_kernel::provider_tasks::Attempt;
 use clarp_kernel::steering::Stage;
 use clarp_kernel::turn::{Origin, RunOutcome, Turn, TurnId};
 use clarp_spool::{Entry as Line, ShimEvent, SpoolReader};
@@ -123,6 +124,14 @@ impl Actor {
             self.start(turn, message_seq, attempt, out, now_ms)?;
         }
         Ok(())
+    }
+
+    /// The attempt whose process is still lingering after its turn ended, if any.
+    pub(super) fn lingering_attempt(&self) -> Option<Attempt> {
+        self.lingering.as_ref().map(|lingering| Attempt {
+            turn: lingering.turn.0,
+            attempt: lingering.attempt,
+        })
     }
 
     /// Which turn's process is still lingering after the turn ended, if any.

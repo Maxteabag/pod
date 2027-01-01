@@ -4,11 +4,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use org_core::acts::{self, ByAgent};
 use org_core::artifacts::sharing;
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
 use org_core::paging::Page;
+use org_core::people::agent_name;
 use org_core::rooms::{self, room_access, Kind, RoomAccess, Since};
+use org_core::settings::WRITE;
 use org_core::{artifacts, canonical_json_bytes, now_ms, push, record_audit};
 use org_core::{ApiError, AppState, OrgSigningKey, Principal, RoomSseEvent};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -21,8 +24,9 @@ const KEY_CHARS: usize = 64;
 /// How much of a message is shown where there is no room for all of it, in characters.
 const PREVIEW_CHARS: usize = 140;
 /// The messages that somebody (?4) did not write themselves. Those of an agent of their own are
-/// among them, for it wrote them while its owner was elsewhere.
-pub(crate) const OF_OTHERS: &str = "NOT (from_user_id = ?4 AND from_agent IS NULL)";
+/// among them, also those in their name, for it wrote them while its owner was elsewhere.
+pub(crate) const OF_OTHERS: &str =
+    "NOT (from_user_id = ?4 AND from_agent IS NULL AND written_by_agent IS NULL)";
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -35,6 +39,9 @@ struct PostMessageRequest {
     body: String,
     #[serde(default)]
     from_agent: Option<String>,
+    /// The agent that writes this in the name of its owner.
+    #[serde(default)]
+    written_by_agent: Option<String>,
     #[serde(default)]
     mentions: Vec<String>,
     #[serde(default)]
@@ -56,6 +63,10 @@ pub struct RoomMessage {
     pub from_user_id: String,
     pub from_display_name: String,
     pub from_agent: Option<String>,
+    /// The agent that wrote it in the name of its owner, whose message it is. Any other message
+    /// reads as it did before there was this, for a signature is over all that is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by_agent: Option<String>,
     pub trust_tier: String,
     pub body: String,
     pub mentions: Vec<String>,
@@ -68,7 +79,8 @@ pub struct RoomMessage {
 
 /// The columns of a [`RoomMessage`].
 const COLUMNS: &str = "id, seq, room_id, from_user_id, from_display_name, from_agent, trust_tier,
-    body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature";
+    body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature,
+    written_by_agent";
 
 impl RoomMessage {
     fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
@@ -88,6 +100,7 @@ impl RoomMessage {
             artifacts: list(row.get(11)?),
             ts_ms: row.get(12)?,
             org_signature: row.get(13)?,
+            written_by_agent: row.get(14)?,
         })
     }
 
@@ -123,7 +136,7 @@ impl RoomMessage {
 
     /// The organization vouches for who said this, and that nobody changed it.
     fn sign(&mut self, key: &OrgSigningKey) {
-        let signable = json!({
+        let mut signable = json!({
             "id": self.id,
             "seq": self.seq,
             "room_id": self.room_id,
@@ -138,6 +151,9 @@ impl RoomMessage {
             "artifacts": self.artifacts,
             "ts_ms": self.ts_ms,
         });
+        if let Some(agent) = &self.written_by_agent {
+            signable["written_by_agent"] = json!(agent);
+        }
         self.org_signature = key.sign_b64(&canonical_json_bytes(&signable));
     }
 }
@@ -290,6 +306,33 @@ impl PostMessageRequest {
         Ok(())
     }
 
+    /// Whoever speaks: the sender, or the owner of the agent that writes in their name. That one
+    /// needs no place in the room, but its owner has to leave it to their agents.
+    fn speaker(&self, conn: &Connection, mut who: Principal) -> Result<Principal, ApiError> {
+        let Some(agent) = &self.written_by_agent else {
+            return Ok(who);
+        };
+        let name = agent_name(agent)?;
+        if self.from_agent.is_some() {
+            return Err(ApiError::bad_request(
+                "agent_not_allowed",
+                "a message is from an agent, or one wrote it in the name of its owner",
+            ));
+        }
+        let host_id = who.host_id.clone();
+        who.by = Some(ByAgent {
+            name,
+            was_asked: who.by.as_ref().is_some_and(|by| by.was_asked),
+            host_id,
+        });
+        if let Some(owner) = acts::owner(conn, &who, &WRITE)? {
+            return Ok(owner);
+        }
+        let who = Session::require_person(who)?;
+        acts::allow(conn, &who, &WRITE)?;
+        Ok(who)
+    }
+
     /// The message that this one was already, if the sender did not hear that it arrived.
     fn sent_before(
         &self,
@@ -331,7 +374,8 @@ impl PostMessageRequest {
             }
         }
         // Between two people it is the agents that are stopped, and not the people.
-        if room.stopped && (room.kind == Kind::Group || who.host_id.is_some()) {
+        let by_agent = who.host_id.is_some() || self.written_by_agent.is_some();
+        if room.stopped && (room.kind == Kind::Group || by_agent) {
             return Err(ApiError::conflict(
                 "room_stopped",
                 "room is halted; resume before posting messages",
@@ -357,6 +401,7 @@ async fn post_message(
     Json(req): Json<PostMessageRequest>,
 ) -> Result<(StatusCode, Json<RoomMessage>), ApiError> {
     let (message, is_new) = session.write(&state.db, |conn, who| {
+        let who = req.speaker(conn, who)?;
         let room = room_access(conn, &who, &room_id)?;
         req.check()?;
         if room.kind == Kind::Dm {
@@ -398,7 +443,8 @@ fn post_new(
     } else {
         who.trust_tier()
     };
-    let by_person = who.is_person();
+    let by_agent = req.from_agent.is_some() || req.written_by_agent.is_some();
+    let by_person = who.is_person() && !by_agent;
     let mut message = RoomMessage {
         id: format!("msg_{}", uuid::Uuid::new_v4().simple()),
         seq: 0,
@@ -406,6 +452,7 @@ fn post_new(
         from_user_id: who.user_id,
         from_display_name: who.display_name,
         from_agent: req.from_agent,
+        written_by_agent: req.written_by_agent,
         trust_tier: trust_tier.to_string(),
         body: req.body,
         mentions: req.mentions,
@@ -418,8 +465,9 @@ fn post_new(
     conn.execute(
         "INSERT INTO room_messages (
             id, room_id, from_user_id, from_display_name, from_agent, trust_tier,
-            body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '')",
+            body, mentions_json, reply_to, hop_count, artifacts_json, ts_ms, org_signature,
+            written_by_agent
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '', ?13)",
         params![
             message.id,
             message.room_id,
@@ -432,7 +480,8 @@ fn post_new(
             message.reply_to,
             message.hop_count,
             serde_json::to_string(&message.artifacts)?,
-            message.ts_ms
+            message.ts_ms,
+            message.written_by_agent
         ],
     )?;
     message.seq = conn.last_insert_rowid();
@@ -470,7 +519,7 @@ fn post_new(
             message.seq,
             message.ts_ms,
             &message.from_user_id,
-            message.from_agent.is_some(),
+            by_agent,
         )?;
     }
     if room.kind == Kind::Dm && by_person {

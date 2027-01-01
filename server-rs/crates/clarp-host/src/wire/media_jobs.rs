@@ -81,7 +81,7 @@ fn owned_job(
         "heartbeat_age_ms": job.heartbeat_at_ms.map(|at| (now_ms - at).max(0)),
         "worker_freshness": freshness,
         "is_terminal": !active,
-        "can_cancel": active && !job.provider_owned(),
+        "can_cancel": active && (!job.provider_owned() || job.metadata["found"] == true),
         "elapsed_ms": (job.terminal_at_ms.unwrap_or(now_ms) - job.started_at_ms).max(0),
         "outcome_state": outcome,
     })

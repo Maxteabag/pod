@@ -33,6 +33,13 @@ the chat. Its Artifacts Library, an agent's Artifacts gallery and the chat's
 artifact panel leave them out, open or answered, so point the user to Updates
 or the chat, never to Artifacts.
 
+With `janitor_decisions` (Host 367), a janitor’s pending request appears without a
+notification in Updates and its own conversation. For a recording, include its
+name and excerpt in the question or context and add
+`"about":{"kind":"recording","id":"rec_…"}` to the request. The ID belongs to
+the same Host. If the Host lacks `janitor_decisions`, `about` is ignored and
+the card stays in the janitor’s conversation.
+
 ## Inspect the user's existing attention
 
 ```bash

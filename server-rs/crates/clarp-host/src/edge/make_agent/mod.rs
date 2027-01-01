@@ -80,7 +80,7 @@ pub(super) async fn started_again(
         };
         if crate::bound_privacy::must_ask(&crate::bound_privacy::Reader::Unknown, before, &to) {
             let why = "An agent bound to a model provider of its own keeps its binding when \
-                anyone but its owner starts it again. Ask him with pod-admin agent provider.";
+                anyone but its owner starts it again. Ask the owner with pod-admin agent provider.";
             return Err((
                 StatusCode::CONFLICT,
                 json!({ "error": "own_provider", "message": why }),
@@ -549,6 +549,7 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
                     at: &crate::availability::At::of(app),
                     mcp_strict: app.config.mcp_strict,
                     codex_window: wire::codex_configured_context_window(),
+                    schedules: &app.schedules.told(),
                 },
             )
         })

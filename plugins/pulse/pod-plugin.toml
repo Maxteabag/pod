@@ -27,4 +27,6 @@ id = "pulse-briefing"
 kind = "native"
 generator = "page.sh"
 refresh = "on_publish"
-actions = ["hide"]
+actions = ["hide", "window"]
+history_hours = 72
+git_commits = true

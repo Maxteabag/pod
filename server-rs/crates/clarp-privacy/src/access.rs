@@ -204,6 +204,25 @@ pub fn other_org_words(persona: &str) -> String {
     )
 }
 
+/// The words of that refusal for [`Reader::Unknown`]: the request may well be the agent's own, and
+/// only does not show it.
+pub fn turn_not_shown_words(persona: &str) -> String {
+    format!(
+        "{persona} works for an organization, and this does not show whose turn it comes from. \
+         Where it is {persona}'s own, show that with the header X-Clarp-Turn: its value is in \
+         CLARP_PROVIDER_TURN, or in the file that CLARP_PROVIDER_TURN_FILE names. Pod's own \
+         commands show it by themselves when they run in a turn."
+    )
+}
+
+/// The words that refuse `reader` what is across the line.
+pub fn across_words(reader: &Reader, persona: &str) -> String {
+    match reader {
+        Reader::Unknown => turn_not_shown_words(persona),
+        _ => other_org_words(persona),
+    }
+}
+
 /// Message replacement when a sender's message reaches a recipient that may not read it.
 /// Returns `None` when the recipient is permitted to read the sender.
 pub fn withheld_message(sender: &AgentPrivacy<'_>, recipient: &AgentPrivacy<'_>) -> Option<String> {

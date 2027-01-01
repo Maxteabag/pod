@@ -124,6 +124,7 @@ use cache::{
 };
 use decision_routes::change_form;
 use inbox::{InboxCursorError, select_inbox_page};
+use makers::read_by;
 use pages::{
     all_shown, hydrate_plan_row, hydrate_plans_for_selected, load_pages_for_selected,
     omit_plan_history, representation, spec_of,
@@ -207,6 +208,12 @@ pub(crate) async fn publish_story(
     Ok(())
 }
 
+fn is_plugin_notice(member: &Member, artifact: &Artifact) -> bool {
+    member.record.session.starts_with("plugin-")
+        && artifact.kind == "release"
+        && artifact.reference_id.starts_with("plugin-install:")
+}
+
 /// The agents with what they publish, read once for one request.
 struct Fleet(Vec<(Arc<Member>, Arc<View>)>);
 
@@ -221,9 +228,25 @@ impl Fleet {
         )
     }
 
+    /// Only decision reads may consider the janitors alongside the regular roster.
+    fn for_decisions(directory: &Directory) -> Self {
+        Self(
+            directory
+                .members
+                .iter()
+                .chain(&directory.janitors)
+                .map(|member| (member.clone(), member.agent.view()))
+                .collect(),
+        )
+    }
+
     /// Collects both the full `Weak<Books>` slice for cache validation and only the members that
     /// actually hold artifacts in one pass over `directory`.
     fn with_books(directory: &Directory) -> (Self, Vec<Weak<Books>>) {
+        Self::watched(directory, false)
+    }
+
+    fn watched(directory: &Directory, inbox: bool) -> (Self, Vec<Weak<Books>>) {
         let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len());
         let mut non_empty = Vec::new();
         for member in &directory.members {
@@ -236,6 +259,15 @@ impl Fleet {
         for member in &directory.janitors {
             let view = member.agent.view();
             books.push(Arc::downgrade(&view.books));
+            if inbox
+                && view
+                    .books
+                    .artifacts
+                    .artifacts()
+                    .any(|a| a.decision.is_some() || is_plugin_notice(member, a))
+            {
+                non_empty.push((member.clone(), view));
+            }
         }
         (Self(non_empty), books)
     }
@@ -480,13 +512,19 @@ pub(crate) async fn plugin_notice(
     Ok(())
 }
 
-/// What waits for the user, as `GET /attention` answers it.
-pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) -> Value {
-    let fleet = Fleet::of(app);
+/// What waits for the user, as `GET /attention` answers it. `side`: for whom it is read.
+pub(crate) fn inbox(
+    app: &App,
+    side: Side,
+    include_questions: bool,
+    include_archived: bool,
+) -> Value {
+    let fleet = Fleet::for_decisions(&app.fleet.directory());
     let now = app.clock.now_ms();
     let shelves = fleet.shelves();
-    let items = decisions::attention(&shelves, include_questions, include_archived, now);
-    let snoozed_items = decisions::snoozed(&shelves, include_questions, include_archived, now);
+    let (questions, archived) = (include_questions, include_archived);
+    let items = decisions::attention(&shelves, side, questions, archived, now);
+    let snoozed_items = decisions::snoozed(&shelves, side, questions, archived, now);
     json!({
         "items": items,
         "count": items.len(),
@@ -496,21 +534,21 @@ pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) 
     })
 }
 
-/// What the apps' badge counts, as the agent each thing is of: every request that waits for
+/// What the Live Activity counts, as the agent each thing is of: every request that waits for
 /// the user, each janitor that failed again and again, and everything an agent made that
 /// blocks on the user and is not put away.
 pub(crate) fn badge(app: &App) -> Vec<String> {
     let fleet = Fleet::of(app);
     let (shelves, now) = (fleet.shelves(), app.clock.now_ms());
     let agent_of = |row: &Value| row["agent_id"].as_str().unwrap_or("").to_string();
-    let waiting = decisions::attention(&shelves, true, false, now);
+    let waiting = decisions::attention(&shelves, Side::Owner, true, false, now);
     let mut items: Vec<String> = waiting.iter().map(agent_of).collect();
     items.extend(app.janitors.pending(app, false).iter().map(agent_of));
     items.extend(updates::blocking_agents(&shelves, now));
     items
 }
 
-/// One artifact by its id, as it says itself: what others in an organization made of it is the
+/// One artifact by its id, as agents read it: what others in an organization made of it is the
 /// owner's to read, and whoever asks here may be an agent.
 pub(crate) fn find(app: &App, artifact_id: &str) -> Option<Value> {
     detail::Source::find(app, artifact_id, Side::Agent)
@@ -556,10 +594,11 @@ pub(crate) fn decisions_of(app: &App, session: &str) -> Vec<Value> {
         ..Listing::default()
     };
     let fleet = Fleet::scoped(app, session, "");
-    artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
+    let (shelves, now) = (fleet.shelves(), app.clock.now_ms());
+    artifacts::list(&shelves, Side::Owner, &listing, now)
 }
 
-/// The artifacts of one session, as `GET /artifacts?session=` answers them.
+/// The artifacts of one session, as `GET /artifacts?session=` answers an agent.
 pub(crate) async fn of_session(app: &App, session: &str) -> Value {
     let listing = Listing {
         session: session.trim().to_string(),
@@ -568,7 +607,7 @@ pub(crate) async fn of_session(app: &App, session: &str) -> Value {
     };
     let mut rows = {
         let fleet = Fleet::scoped(app, &listing.session, &listing.agent_id);
-        artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
+        artifacts::list(&fleet.shelves(), Side::Agent, &listing, app.clock.now_ms())
     };
     for row in &mut rows {
         hydrate_plan_row(app, row).await;
@@ -586,7 +625,7 @@ pub(crate) async fn of_session_kind(app: &App, session: &str, kind: &str) -> Vec
     };
     let rows = {
         let fleet = Fleet::scoped(app, &listing.session, &listing.agent_id);
-        artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
+        artifacts::list(&fleet.shelves(), Side::Agent, &listing, app.clock.now_ms())
     };
     all_shown(app, rows, "", render_spec::Access::default()).await
 }

@@ -206,9 +206,7 @@ pub(in crate::edge) async fn send_as_with(
     // Nobody writes across the line between organizations but the owner, whatever way the
     // message came here (`bound_privacy`).
     let from = sender.as_ref().map(|sender| sender.agent_id.as_str());
-    if !crate::bound_privacy::may_send(app, made, from, &member.record) {
-        return Err(crate::bound_privacy::other_org(&member.record.persona));
-    }
+    crate::bound_privacy::may_send(app, made, from, &member.record)?;
     // From an agent bound to a model provider of its own, to an agent that may not read it:
     // that a message came, and not what it says (`bound_privacy`).
     let withheld = sender

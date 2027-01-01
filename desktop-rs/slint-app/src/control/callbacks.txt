@@ -523,6 +523,8 @@ Studio apply void -
 Studio cancel void -
 Studio edited void string
 Studio load void -
+UpdatesBridge answer_card void string,string,int,string,string
+UpdatesBridge open_recording void string,string
 UpdatesBridge cancel_delete_artifact void -
 UpdatesBridge cancel_job void string
 UpdatesBridge delete_artifact void string,string

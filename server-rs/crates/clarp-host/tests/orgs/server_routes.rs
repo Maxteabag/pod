@@ -80,10 +80,10 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
             by: by.unwrap_or_default(),
             body: String::from_utf8_lossy(&bytes).into_owned(),
         });
-        state.away
+        gone(&state)
     };
-    if away {
-        return refused(503, "unavailable").into_response();
+    if let Some(gone) = away {
+        return gone;
     }
     let (path, asked) = (
         parts.uri.path().to_owned(),
@@ -104,15 +104,24 @@ async fn kept(In(world): In<Arc<World>>, request: Request, next: Next) -> Respon
         if lost {
             state.lost = None;
             state.held = state.then_held.take();
+            state.away |= std::mem::take(&mut state.then_away);
         }
-        (lost, state.away)
+        (lost, gone(&state))
     };
-    match (lost, away) {
+    match away {
         // Something between the two gave up.
-        (true, _) => StatusCode::BAD_GATEWAY.into_response(),
-        (false, true) => refused(503, "unavailable").into_response(),
-        (false, false) => answer,
+        _ if lost => StatusCode::BAD_GATEWAY.into_response(),
+        Some(gone) => gone,
+        None => answer,
     }
+}
+
+/// What everybody is answered while the server is away: by itself, or by what stands in front.
+fn gone(state: &State) -> Option<Response> {
+    state.away.then(|| match state.fronted {
+        true => StatusCode::BAD_GATEWAY.into_response(),
+        false => refused(503, "unavailable").into_response(),
+    })
 }
 
 /// Who asks, and whether they signed in themselves, and not a Host of theirs.
@@ -285,12 +294,13 @@ async fn device_gone(
     )
 }
 
-/// A Host is told what it is known by here beside whose it is.
+/// A Host is told what it is known by here beside whose it is, and that it may act for them.
 async fn me(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let state = world.state();
     let mut me = state.shown(&state.people[&who.person]);
     me["host_id"] = json!(state.host_ids.get(&who.person).filter(|_| who.host));
+    me["for_owner"] = json!(who.host.then_some(true));
     done(200, me)
 }
 

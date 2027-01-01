@@ -22,6 +22,7 @@ mod people;
 mod policy;
 pub(crate) mod rooms;
 pub(crate) mod routes;
+pub(crate) mod says;
 pub(crate) mod server;
 pub(crate) mod settings;
 mod shield;

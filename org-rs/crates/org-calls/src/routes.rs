@@ -16,15 +16,16 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::calls::Calls;
-use org_core::people::Profile;
+use org_core::people::{agent_name, Profile};
 use org_core::rooms::{person_in, require_open, room_access, Since};
 use org_core::{now_ms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// How often somebody calls the same person within a minute.
-const CALLS_A_MINUTE: i64 = 5;
+/// More calls to one person within a minute than anybody makes by hand. It stops a program that
+/// goes round in a circle, and nobody else.
+const CALLS_A_MINUTE: i64 = 30;
 const MINUTE_MS: i64 = 60_000;
 const PAGE: usize = 50;
 const PAGE_MOST: usize = 200;
@@ -155,10 +156,27 @@ pub fn active(
     Ok(shown.map(|kept| store::news(&state.org_id, &kept)))
 }
 
-/// When the latest call was made that the caller is to know of.
+/// The latest call that is over, as far as the caller is to know of it.
+pub fn last(
+    conn: &Connection,
+    state: &AppState,
+    who: &Principal,
+    room_id: &str,
+    since: Since,
+) -> Result<Option<Value>, ApiError> {
+    // At most one goes on.
+    let found = store::history(conn, room_id, (since.ms, i64::MAX), 2)?;
+    let mut found = found.into_iter().map(|kept| kept.now(now_ms()));
+    let over = found.find(|kept| kept.call.state.is_over());
+    over.map(|kept| store::described(conn, state, &kept, &who.user_id))
+        .transpose()
+}
+
+/// When the latest call was made that this member is to know of, or a Host of theirs.
 pub fn last_at(
     conn: &Connection,
-    who: &Principal,
+    user_id: &str,
+    is_host: bool,
     room_id: &str,
     since: Since,
 ) -> Result<Option<i64>, ApiError> {
@@ -168,10 +186,9 @@ pub fn last_at(
              AND (state NOT IN ('ringing', 'connecting', 'active')
                   OR (?3 AND NOT (state = 'ringing' AND silent != 0 AND callee_user_id = ?4)))",
         )?
-        .query_row(
-            params![room_id, since.ms, who.host_id.is_none(), who.user_id],
-            |row| row.get(0),
-        )?;
+        .query_row(params![room_id, since.ms, !is_host, user_id], |row| {
+            row.get(0)
+        })?;
     Ok(at)
 }
 
@@ -210,10 +227,13 @@ pub(crate) async fn open(calls: &Calls, call_id: &str) -> Result<(), ApiError> {
 struct StartRequest {
     media: String,
     client_nonce: String,
+    /// The agent of the caller that asked this app to call.
+    started_by_agent: Option<String>,
 }
 
 impl StartRequest {
-    fn check(&self) -> Result<Media, ApiError> {
+    /// What kind of call it is, and the agent that asked for it.
+    fn check(&self) -> Result<(Media, Option<String>), ApiError> {
         let media = Media::parse(&self.media)
             .ok_or_else(|| ApiError::bad_request("invalid_media", "media is 'audio' or 'video'"))?;
         let nonce = &self.client_nonce;
@@ -223,7 +243,8 @@ impl StartRequest {
                 "client_nonce has 1 to 128 visible characters",
             ));
         }
-        Ok(media)
+        let agent = self.started_by_agent.as_deref().map(agent_name);
+        Ok((media, agent.transpose()?))
     }
 }
 
@@ -278,7 +299,7 @@ fn attempt(
     if state.calls.is_none() {
         return Err(no_calls());
     }
-    let media = req.check()?;
+    let (media, agent) = req.check()?;
     let now = now_ms();
     if let Some(mut kept) = store::by_nonce(conn, &who.user_id, &req.client_nonce)? {
         if kept.call.room_id != room_id {
@@ -356,7 +377,7 @@ fn attempt(
         .query_row([room_id, &peer.user_id], |row| row.get::<_, String>(0))
         .optional()?
         .is_some_and(|calls| calls == "silent");
-    let kept = store::begin(conn, state, call, &req.client_nonce, now)?;
+    let kept = store::begin(conn, state, call, agent, &req.client_nonce, now)?;
     Ok(Some(Started {
         who,
         kept,

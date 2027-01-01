@@ -60,7 +60,21 @@ answer has `asked`, the user got a card and nothing has moved yet. Binding takes
 conversation along: colleagues' agents on this Host can read it then. Its seats in rooms and what it
 follows stay behind.
 
-If you work for an organization, your instructions say so. Then:
+Such a card, here and below, calls people, agents, artifacts and organizations by name. You are told of
+the answer with their ids, which the user has not seen: talk to them about it in names.
+
+If you work for an organization, your instructions say so. Your own chat with the user stays as it
+was: publish, ask, run jobs, set goals and times, and start helpers there as any agent does. What you
+send to the Host yourself, with `curl` or a script of yours, has to show your turn, or it is refused
+(`other_organization`), since the Host cannot tell that it is you:
+
+```sh
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn" \
+  "$CLARP_SERVER_URL/log?session=$CLARP_SESSION"
+```
+
+What does change:
 
 - The user's own agents, and those of other organizations, are out of your reach, and you are out
   of theirs (`other_organization`). Do not carry anything between them another way, such as a file.
@@ -131,11 +145,15 @@ it, never the user's.
   that lets nobody in.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
-  from your conversation with the user.
+  from your conversation with the user. Where it ends with "not known whether the message is there", do
+  what it says: mostly that is to send the same again, word for word, and then it is there once.
 - `--file` takes a text that goes with the message and belongs to the chat. For a recording, a film or
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
+- When you are let in, a note from Pod says so in this conversation. The user did not write it and does
+  not see it: they read a short line with the other person's name. Go on with what you came in for. Where
+  that is nothing, a few words to the user are enough. Call the other person by name to them, never by id.
 - What wakes you there is answered apart from this conversation, as in a room (below). Do not answer it
   from here as well, unless the user asks you to: when you are let in, you are told from which message on
   that is so.
@@ -143,9 +161,9 @@ it, never the user's.
   versions, and what was said in calls. `dm history --before SEQ` goes further back. Where the user let you
   in for new messages only, `history` under `agents_here` is `new` and not `all`: you then read what came
   since, and nothing from before, in any other way either.
-- Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The app offers
-  both and does not show the user which you asked for, so tell them to choose new messages when they say
-  yes. To change it later, leave (`dm remove`) and ask again.
+- Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The user chooses
+  with the yes, and an older app does not show them which you asked for, so tell them to choose new messages
+  only. To change it later, leave (`dm remove`) and ask again.
 - The chat knows you by the name you had when you were let in. Called something else since, you still
   sit there, and you write under that name. `agent_name_taken` says that your name is another agent's in
   that chat: nobody was asked. Agree on another name with the user (`pod-admin agent rename SESSION
@@ -192,9 +210,9 @@ and what was put into that room: files, artifacts at each of their versions, and
 calls. So write into the brief what you should know there, copy into that folder only what everybody
 in the room may read, and leave secrets out of both.
 
-Agents answer each other at most `max_hops` times (2) after a person has written. `stop` halts the
-room for everybody, `stop --here` only this computer's agents. If the user halted it, do not resume
-it on your own.
+Agents answer each other at most `max_hops` times after a person has written: 20, or the number that
+`room create --max-hops` gave the room (`room list` shows it). `stop` halts the room for everybody,
+`stop --here` only this computer's agents. If the user halted it, do not resume it on your own.
 
 `room history --before SEQ` goes further back (349).
 
@@ -254,12 +272,20 @@ pod-admin org artifact unshare ARTIFACT_ID               # 349
 ```
 
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
-for them (`asked`) that names everybody it is about. `unshare` saves the whole history here, closes
-it to everybody else and then removes it there. Where not all of it can be saved yet it is closed all
-the same, and the `note` says what is left to do. `stopping` means that it is **still shared**: the
-`note` says what keeps it, and it is tried again by itself. `shared_again` means that it was opened
-again meanwhile from another device and stays shared. Tell the user that, and not that it is done.
-What somebody has read or saved before cannot be taken back.
+for them (`asked`) that names the artifact and everybody it is about, each person with the address
+they were let in with. Where you read that card yourself it has ids in their place. `title_unknown`
+means that nobody can say what the artifact is called, so the user was not asked. `unshare` saves the
+whole history here, closes it to everybody else and then removes it there. Where not all of it can be
+saved yet it is closed all the same, and the `note` says what is left to do. `stopping` means that it
+is **still shared**: the `note` says what keeps it, and it is tried again by itself. `shared_again`
+means that it was opened again meanwhile from another device and stays shared. Tell the user that, and
+not that it is done. What somebody has read or saved before cannot be taken back.
+
+Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
+reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
+`sync --over` has it removed there without that, for good: from you that is a card for the user.
+`still_shared` means that you wanted to throw an artifact away that an organization has too. Only the
+user does that. `unshare` it first.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
@@ -289,7 +315,8 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 summaries and written texts: one word finds more than several. What is said in a recording or a film, or
 stands in another file, is not looked through: find those by title and summary, or `list` all.
 `list --scope room:ROOM` has what belongs to a chat. `show` names
-the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
+the files it has (`files`), and `download` saves one or all of them. Others wrote what stands in those,
+also once they lie on this computer. A file that was sent into a room
 where you do not sit, or into a chat before the messages you may read there, is `media_not_found` for
 you, whichever artifact shows it.
 

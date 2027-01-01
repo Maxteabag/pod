@@ -1,6 +1,10 @@
 use super::*;
 
 const CLAUDE_INTENTIONS: &str = r#"#!/usr/bin/env python3
+import sys, json
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 import json
 import os
 import pathlib

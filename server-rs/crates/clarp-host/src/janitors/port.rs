@@ -19,7 +19,21 @@ use crate::edge::App;
 use crate::features::janitor_defaults::{self, JanitorDefaults, Tier};
 use crate::fleet::{Amend, JanitorSeed, Member, NotMade};
 
+fn show(app: &App, mut job: Value) -> Value {
+    if job["template_id"] == rules::SEATS_JOB
+        && let Some(reason) = app.switcher_unavailable()
+    {
+        job["health"] = json!("needs_attention");
+        job["last_error"] = json!(reason);
+    }
+    as_sent(job)
+}
+
 impl JanitorsPort for App {
+    fn switcher_unavailable(&self) -> Option<&'static str> {
+        crate::seats::bundled::reason(self)
+    }
+
     fn now_ms(&self) -> i64 {
         self.clock.now_ms()
     }
@@ -31,7 +45,7 @@ impl JanitorsPort for App {
                 .read(self, |book, world, now_ms| {
                     let shown = book.listed(world).into_iter();
                     let shown = shown.filter_map(|id| book.shown(&id, world, now_ms).ok());
-                    shown.map(as_sent).collect::<Vec<Value>>()
+                    shown.map(|job| show(self, job)).collect::<Vec<Value>>()
                 })
                 .await?;
             rows.extend(crate::features::plugins::contacts::listed(self).await?);
@@ -49,7 +63,7 @@ impl JanitorsPort for App {
                 .read(self, |book, world, now_ms| book.shown(&key, world, now_ms))
                 .await?;
             match shown {
-                Ok(janitor) => Ok(Ok(as_sent(janitor))),
+                Ok(janitor) => Ok(Ok(show(self, janitor))),
                 Err(refused) => {
                     let row = crate::features::plugins::contacts::listed(self)
                         .await?
@@ -407,7 +421,7 @@ impl JanitorsPort for App {
     }
 
     fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>> {
-        Box::pin(async move { Ok(janitor_defaults::told(self)) })
+        Box::pin(async move { Ok(janitor_defaults::with_readiness(self).await) })
     }
 
     fn set_defaults(
@@ -421,7 +435,7 @@ impl JanitorsPort for App {
                     if deep_changed {
                         crate::proactive::runtime_changed(self);
                     }
-                    Ok(Ok(janitor_defaults::told(self)))
+                    Ok(Ok(janitor_defaults::with_readiness(self).await))
                 }
                 Err((status, msg)) => Ok(Err(Refused::new(
                     status.as_u16(),
@@ -434,7 +448,8 @@ impl JanitorsPort for App {
 }
 
 pub(super) fn check_runtime(app: &App, job: &str) -> Result<(), Refused> {
-    let seats = app.config.accounts == clarp_kernel::recovery::Accounts::Select && app.seats.told();
+    let reason = app.switcher_unavailable();
+    let seats = reason.is_none();
     if rules::runs_here(job, seats) {
         Ok(())
     } else {

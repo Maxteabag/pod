@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use jwt::{verify_jwt_with_jwks, JwksDocument};
 use org_core::{
     bump_policy_revision_conn, constant_time_eq, get_meta_conn, load_user_groups, now_ms, people,
-    random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn,
+    random_token_hex, record_audit, resolve_and_pin_outbound_url, set_meta_conn, settings,
     validate_outbound_url, ApiError, AppState, DeviceKind, NewDevice, Principal, Role, UserProfile,
 };
 use rusqlite::{params, OptionalExtension};
@@ -243,6 +243,7 @@ struct OidcCallbackRequest {
     code: String,
     code_verifier: String,
     device_kind: Option<String>,
+    transcription_text_version: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -602,7 +603,9 @@ async fn oidc_callback(
         };
         let display_name = people::rename(conn, &user_id, &display_name)?;
 
-        let private_from_ms = identity::bind(conn, &cfg, &req.state, &user_id, newcomer)?;
+        let by_login = identity::bind(conn, &cfg, &req.state, &user_id, newcomer)?;
+        let by_choice = settings::new_device_reads_from(conn, &user_id)?;
+        let private_from_ms = by_login.into_iter().chain(by_choice).min();
 
         // Synchronize group memberships from IdP group_claim (never for external_guest).
         if final_role == Role::ExternalGuest {
@@ -646,6 +649,8 @@ async fn oidc_callback(
             by_login: true,
         };
         let device = device.sign_in(conn)?;
+        let shown = req.transcription_text_version.as_ref();
+        org_calls::joined(conn, &state, &user_id, kind, shown)?;
         let (groups, admin_groups) = load_user_groups(conn, &user_id)?;
 
         record_audit(

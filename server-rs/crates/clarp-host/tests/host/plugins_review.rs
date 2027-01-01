@@ -110,7 +110,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 
 #[test]
 fn a_repeat_or_a_reader_that_keeps_asking_for_pages_cannot_stall_the_cursor() {
-    for scenario in ["mixed", "repeat", "endless"] {
+    for scenario in ["mixed", "repeat", "page-loop", "endless", "restart"] {
         let place = Place::new("plugin-pages");
         let model = place.root.join("codex");
         let program_text = r#"#!/usr/bin/env python3
@@ -118,16 +118,19 @@ import json,sys
 data=json.load(sys.stdin)
 address="http://127.0.0.1/fixture"
 plan={"notebook":"","schedule":[],"cancel":[],"read_page":address}
-if "CASE"=="mixed" and "pages" in data:
+import pathlib
+if (pathlib.Path(__file__).parent/"ready").exists():
+    plan={"notebook":data["messages"][0]["text"],"schedule":[],"cancel":[],"read_page":None}
+elif "CASE"=="mixed" and "pages" in data:
     plan={"notebook":"The partial plan caused a fetch","schedule":[],"cancel":[]}
 elif data.get("pages_closed"):
     if "CASE"=="mixed":
         assert "pages" not in data
-    else:
+    if "CASE"=="repeat":
         assert data["pages"]=={address:None}
     with open(sys.argv[sys.argv.index("--output-schema")+1]) as f:
         assert "read_page" not in json.load(f)["properties"]
-    if "CASE"!="endless":
+    if "CASE" not in ("endless","restart") and not ("CASE"=="page-loop" and "pages" in data):
         plan={"notebook":"Finished with the repeated page","schedule":[],"cancel":[]}
 if "CASE"=="mixed":
     plan["schedule"]=[{"key":"booking","reference":data["messages"][0]["reference"],"note":"Booking","requested":False,"at":"2040-05-12T12:00:00Z"}]
@@ -153,11 +156,47 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             &format!("{ROOT}/enable"),
             json!({"revision":edited["revision"]}),
         );
+        let original = host.get(&format!("{ROOT}/export"))["state"]["cursors"][&session].clone();
         host.send(&session, "Check the list", "public-demo");
         wait_for("reply", || {
             host.state(&session) == "done" && host.turns(&session).len() >= 2
         });
+        if scenario == "restart" {
+            wait_for("first failure recorded", || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"]
+                    .as_str()
+                    .is_some_and(|v| v.contains("no plan"))
+            });
+            drop(host);
+            let host = place.start_in(
+                OWNER,
+                &[],
+                &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
+            );
+            wait_for("reported as unreviewed after restart", || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"]
+                    .as_str()
+                    .is_some_and(|v| v.contains("not reviewed"))
+            });
+            assert_ne!(
+                host.get(&format!("{ROOT}/export"))["state"]["cursors"][&session],
+                original
+            );
+            continue;
+        }
         let state = || host.get(&format!("{ROOT}/export"));
+        if scenario == "endless" {
+            let outcome = || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"].clone()
+            };
+            wait_for("incomplete review recorded", || outcome().is_string());
+            assert!(outcome().as_str().unwrap().contains("no plan"));
+            assert_eq!(state()["state"]["cursors"][&session], original);
+            std::fs::write(place.root.join("ready"), "").unwrap();
+            wait_for("retry with the same messages", || {
+                state()["notebook"] == "Check the list"
+            });
+        }
         wait_for("cursor saved", || {
             state()["state"]["cursors"][&session]
                 .as_u64()
@@ -166,191 +205,197 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         if scenario == "mixed" {
             assert_eq!(state()["pending_wakes"]["booking"]["note"], "Booking");
         }
-        if scenario == "endless" {
-            assert!(!state()["refusals"].as_array().unwrap().is_empty());
-        } else {
+        if scenario != "endless" {
             assert_eq!(state()["notebook"], "Finished with the repeated page");
         }
     }
 }
 
 #[test]
-fn owner_dashboard_uses_approved_source_and_preserves_the_previous_page_until_valid() {
-    let place = Place::new("pulse-owner");
+fn a_second_mixed_request_preserves_the_notebook_and_is_reported() {
+    let place = Place::new("plugin-no-plan");
     let model = place.root.join("codex");
     program(
         &model,
         r#"#!/usr/bin/env python3
-import json,pathlib,sys
-root=pathlib.Path(__file__).parent
+import json,sys
 data=json.load(sys.stdin)
-with (root/'runs').open("a") as out: out.write("call\n")
-ref=data["messages"][0]["reference"]
-note=json.dumps([{"reference":ref,"title":"Friday rehearsal","detail":"Studio B at four."}])
-plan={"notebook":note,"schedule":[],"cancel":[]}
+plan={"notebook":"","schedule":[{"key":"invalid"}],"cancel":[],"read_page":"http://127.0.0.1/fixture"}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
     );
-    let units = place.root.join(".config/systemd/user");
-    std::fs::create_dir_all(&units).unwrap();
-    std::fs::write(units.join("pulse-briefing-refresh.timer"), "fixture").unwrap();
-    let timer = place.root.join("old-active");
-    std::fs::write(&timer, "yes").unwrap();
-    program(
-        &place.root.join("systemctl"),
-        r#"#!/bin/sh
-test "$4" = pulse-briefing-refresh.timer || exit 2
-case "$2" in
-is-active) test -e "$HOME/old-active";;
-disable) rm "$HOME/old-active";;
-enable) touch "$HOME/old-active";;
-*) exit 3;;
-esac
-"#,
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
     );
-    let path_env = format!("{}:/usr/bin:/bin", place.root.display());
-    let start = || {
-        place.start_in(
-            OWNER,
-            &[],
-            &[
-                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
-                ("HOME", place.root.to_str().unwrap()),
-                ("PATH", &path_env),
-            ],
-        )
-    };
-    let host = start();
-    let path = "/dashboards/pulse-briefing";
-    let prior = json!({"kind":"native","title":"Prior","spec":{"blocks":[{"type":"hero","title":"Previous page"}]}});
-    assert_eq!(host.ask("PUT", path, Some(&prior)).0, 200);
-    let session = host.new_agent("Studio");
-    let source = place.root.join("data/own-plugins/brief");
-    std::fs::create_dir_all(&source).unwrap();
-    let script = include_str!("../../../../../plugins/pulse/page.sh");
-    let manifest = include_str!("../../../../../plugins/pulse/pod-plugin.toml");
-    let instructions = include_str!("../../../../../plugins/pulse/brief.md");
-    let mut uploaded = json!({"files":{}});
-    for (name, text) in [
-        ("pod-plugin.toml", manifest),
-        ("page.sh", script),
-        ("brief.md", instructions),
-    ] {
-        std::fs::write(source.join(name), text).unwrap();
-        uploaded["files"][name] = json!(STANDARD.encode(text));
-    }
-    let own = json!({"own_folder":"brief"});
-    assert_eq!(host.ask("POST", "/plugins/preview", Some(&uploaded)).0, 400);
-    assert_ne!(
-        host.ask_as(
-            &clarp_host::tool_token(OWNER),
-            "POST",
-            "/plugins/preview",
-            Some(&own)
-        )
-        .0,
-        200
-    );
-    assert_ne!(
-        host.ask(
-            "POST",
-            "/plugins/preview",
-            Some(&json!({"own_folder":"../brief"}))
-        )
-        .0,
-        200
-    );
-    std::fs::write(source.join("page.sh"), "echo '{}invalid'").unwrap();
-    let bad = host.post("/plugins/preview", own.clone());
-    let install = |app: &Host, route: &str, p: &Value| {
-        app.post(
-            route,
-            json!({"digest":p["digest"],"revision":p["revision"],"own_dashboard":true}),
-        )
-    };
-    assert_eq!(
-        host.ask(
-            "POST",
-            "/plugins/install",
-            Some(&json!({"digest":bad["digest"],"revision":0}))
-        )
-        .0,
-        400
-    );
-    let made = install(&host, "/plugins/install", &bad);
-    assert_eq!(made["enabled"], false);
-    let root = "/plugins/pod.pulse";
-    let (status, settings) = host.ask(
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Review the notebook."));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
         "PATCH",
-        &format!("{root}/settings"),
-        Some(&json!({"revision":made["revision"],"backend":"codex","interval_seconds":3})),
-    );
-    assert_eq!(status, 200);
-    host.post(
-        &format!("{root}/enable"),
-        json!({"revision":settings["revision"]}),
-    );
-    host.send(&session, "Studio B at four", "studio");
-    let current = || host.get("/functions/pod.pulse");
-    wait_for("invalid page rejected", || {
-        current()["janitors"][0]["run_log"][0]["outcome"]
-            .as_str()
-            .is_some_and(|o| o.contains("dashboard"))
-    });
-    assert_eq!(host.get(path)["title"], "Prior");
-    assert!(timer.exists());
-    std::fs::write(source.join("page.sh"), script).unwrap();
-    let good = host.post("/plugins/preview", own);
-    assert_eq!(good["text"]["page.sh"], script);
-    std::fs::write(source.join("page.sh"), "exit 1").unwrap();
-    install(&host, &format!("{root}/update"), &good);
-    wait_for("good native page", || {
-        host.get(path)["spec"]
-            .to_string()
-            .contains("Studio B at four")
-    });
-    assert!(!timer.exists());
-    let page = host.get(path);
-    assert!(page["spec"].to_string().contains(&session));
-    let runs = || std::fs::read_to_string(place.root.join("runs")).unwrap();
-    let before = runs();
-    drop(host);
-    let host = start();
-    assert_eq!(host.get(path)["spec"], page["spec"]);
-    assert_eq!(runs(), before);
-    assert_eq!(
-        host.get("/dashboards")["dashboards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|d| d["id"] == "pulse-briefing")
-            .count(),
-        1
-    );
-    let hide = &page["spec"]["sections"][0]["blocks"][1]["items"][1]["action"];
-    assert_eq!(hide["id"], "hide");
-    let action = json!({"action":"hide","payload":hide["payload"]});
-    let route = format!("{path}/action");
-    assert_eq!(host.post(&route, action.clone())["ok"], true);
-    assert!(
-        !host.get(path)["spec"]
-            .to_string()
-            .contains("Studio B at four")
-    );
-    assert_eq!(host.ask("POST", &route, Some(&action)).0, 409);
-    let row = host.get("/functions/pod.pulse");
-    host.post(
-        &format!("{root}/disable"),
-        json!({"revision":row["revision"]}),
-    );
-    assert_eq!(host.get(path)["title"], "Prior");
-    let row = host.get("/functions/pod.pulse");
-    let (code, _) = host.ask(
-        "DELETE",
-        &format!("{root}?revision={}&keep_data=false", row["revision"]),
-        None,
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","revision":installed["revision"]})),
     );
     assert_eq!(code, 200);
-    assert!(timer.exists());
+    let imported=host.post(&format!("{ROOT}/import"),json!({"revision":edited["revision"],"state":{"since_ms":1,"cursors":{},"timers":{}},"notebook":"Remember the concert","paused":true,"allowed_only":true}));
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":imported["revision"]}),
+    );
+    let result =
+        || host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"].clone();
+    wait_for("reported review", || result().is_string());
+    assert_eq!(
+        host.get(&format!("{ROOT}/export"))["notebook"],
+        "Remember the concert"
+    );
+    assert!(result().as_str().unwrap().contains("no plan"));
+}
+
+#[test]
+fn a_reply_to_a_message_steered_during_lockdown_stays_private() {
+    let place = Place::new("review-steer");
+    let claude = place.root.join("claude");
+    program(&claude, super::super::queue_steer::CLAUDE);
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+data=json.load(sys.stdin)
+plan={"notebook":json.dumps(data["messages"]),"schedule":[],"cancel":[],"read_page":None}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    let m = host.post("/agents", json!({"name":"Steer","backend":"claude"}));
+    let session = m["session"].as_str().unwrap();
+    host.send(session, "work", "work");
+    wait_for("started", || place.root.join("started").exists());
+    host.send(session, "more", "more");
+    std::fs::write(place.root.join("go"), "").unwrap();
+    wait_for("ready to steer", || {
+        host.get(&format!("/turn-queue?session={session}"))["steerable"] == true
+    });
+    assert_eq!(host.ask("POST", "/turn-queue/more/steer", None).0, 202);
+    wait_for("answer", || {
+        host.state(session) == "done"
+            && host
+                .turns(session)
+                .iter()
+                .any(|r| r["text"] == "answered both")
+    });
+    let rows = host.turns(session);
+    let steer = rows.iter().find(|r| r["text"] == "more").unwrap();
+    let at = steer["sent_at"]
+        .as_str()
+        .unwrap_or_else(|| steer["timestamp"].as_str().unwrap())
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    // Reproduce a completed lock enclosing the extra message only.
+    let db = rusqlite::Connection::open(place.root.join("data/lockdown.sqlite")).unwrap();
+    db.execute("INSERT INTO review_periods VALUES(?,?,'[]')", [at, at + 1])
+        .unwrap();
+    drop(db);
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Review"));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","revision":installed["revision"]})),
+    );
+    assert_eq!(code, 200);
+    let mut history = json!({"since_ms":1,"cursors":{},"timers":{}});
+    history["cursors"][session] = json!(0);
+    let imported=host.post(&format!("{ROOT}/import"),json!({"revision":edited["revision"],"state":history,"notebook":"","paused":true,"allowed_only":true}));
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":imported["revision"]}),
+    );
+    let note = || {
+        host.get(&format!("{ROOT}/export"))["notebook"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    wait_for("initial message included", || note().contains("work"));
+    assert!(!note().contains("answered both"), "{}", note());
+}
+
+#[test]
+fn a_janitors_question_and_install_notice_have_independent_visibility() {
+    let place = Place::new("plugin-inbox-scope");
+    let claude = place.root.join("claude");
+    program(&claude, &format!("#!/bin/sh\n{STAND_IN_ANSWERS}"));
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let (phone, _) = pair(&host, "Owner device", "full");
+    let (limited, _) = pair(&host, "Limited device", "limited");
+    // Seed the ordinary journal before conversion, since the public API
+    // does not let a caller speak on a janitor's behalf.
+    let made = host.post(
+        "/agents",
+        json!({"name":"Plugin Example","backend":"claude"}),
+    );
+    let session = made["session"].as_str().unwrap();
+    assert!(session.starts_with("plugin-"));
+    let question =
+        json!({"session":session,"title":"Use this draft?","question":"Use this draft?"});
+    assert_eq!(host.ask("POST", "/decisions", Some(&question)).0, 201);
+    for (kind, title, reference) in [
+        (
+            "release",
+            "Installed Example",
+            "plugin-install:plugin-example:3",
+        ),
+        ("release", "Internal result", "elsewhere"),
+        ("document", "Internal document", "report"),
+    ] {
+        let body = json!({"session":session,"type":kind,"title":title,"summary":"Example","reference_id":reference,"payload":{"content":"Test","version":"1.0.0"}});
+        let (status, answer) = host.ask("POST", "/artifacts", Some(&body));
+        assert_eq!(status, 201, "{answer}");
+    }
+    let (status, reply) = host.ask("POST", "/janitors", Some(&every_minute(session, 120)));
+    assert_eq!(status, 200, "{reply}");
+    let read = |token: &str| {
+        let (status, page) = host.ask_as(token, "GET", "/attention/inbox", None);
+        assert!(matches!(status, 200 | 401 | 403), "{page}");
+        assert!(!page.to_string().contains("Internal result"));
+        assert!(!page.to_string().contains("Internal document"));
+        page
+    };
+    for token in [phone.as_str(), OWNER] {
+        let page = read(token);
+        let rows = page["artifacts"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .filter(|a| a["title"] == "Installed Example")
+                .count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(
+            rows.iter()
+                .filter(|a| a["title"] == "Use this draft?")
+                .count(),
+            1,
+            "{page}"
+        );
+    }
+    for token in [limited, clarp_host::tool_token(OWNER)] {
+        assert!(!read(&token).to_string().contains("Installed Example"));
+    }
 }

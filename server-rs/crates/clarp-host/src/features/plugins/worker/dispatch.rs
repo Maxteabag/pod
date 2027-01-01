@@ -3,6 +3,7 @@ use super::*;
 pub(crate) fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
+        dashboard::cleanup(&app).await;
         contacts::recover(&app).await;
         let mut running: BTreeMap<String, (u64, tokio::task::JoinHandle<()>)> = BTreeMap::new();
         loop {
@@ -82,12 +83,14 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
                 return Ok(());
             }
             let page = s.page.as_mut().ok_or_else(missing)?;
+            dashboard::claim(app, &page.id)?;
             match crate::pulse_lab::retire_timer(&page.id) {
                 Ok(active) => {
                     page.previous_timer |= active;
                     page.switching = false;
                 }
                 Err(e) => {
+                    dashboard::release(app, &page.id);
                     s.runs
                         .insert(0, json!({"timestamp_ms":now,"outcome":e.message()}));
                     s.runs.truncate(25);
@@ -101,24 +104,24 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
         })
         .await;
     }
-    let mut result = review_once(app, &mut s, &b).await;
-    if s.memory.held_count() > 0
-        && s.memory.notebook.is_empty()
-        && let Some(page) = &mut s.page
-    {
-        page.visible = false;
-        page.state = json!({});
-    }
-    if result.is_ok()
-        && !b.package.dashboards.is_empty()
-        && allowed(app, &s)
-        && (!s.memory.idle || s.page.as_ref().is_some_and(|page| page.digest != s.digest))
-    {
-        match dashboard::render(app, &s, &b, None).await {
-            Ok(page) => s.page = Some(page),
-            Err(error) => result = Err(error),
+    let mut render_failed = false;
+    let result = if b.package.dashboards.is_empty() {
+        review_once(app, &mut s, &b, Vec::new()).await
+    } else {
+        match history::review(app, &mut s, &b).await {
+            Ok(()) if allowed(app, &s) => match dashboard::render(app, &s, &b, None).await {
+                Ok(page) => {
+                    s.page = Some(page);
+                    Ok(())
+                }
+                Err(e) => {
+                    render_failed = true;
+                    Err(e)
+                }
+            },
+            other => other,
         }
-    }
+    };
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {
         let mut stored = load(db, &id)?;
@@ -134,12 +137,40 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
                 {
                     page.previous_timer |= crate::pulse_lab::owns_timer(&page.id);
                     page.switching = page.previous_timer;
+                    if !page.switching {dashboard::claim(app,&page.id)?;}
                 }
                 stored.page = s.page;
+                s.memory.unreviewed=None;
                 stored.memory = s.memory;
                 if idle { "idle" } else { "reviewed" }
             }
             Ok(()) => "Access changed while reading. Notes were not saved.",
+            Err(ref e) if render_failed && allowed(app,&s)=>{
+                // Keep the last published page and its source map together. Feed
+                // the error back once. A bad draft never becomes the next input.
+                if stored.memory.refusals.is_empty(){
+                    stored.memory.refusals.push(json!({"reason":e.message(),"expected":"Return the notebook in the format requested by the dashboard instructions."}));
+                }else{
+                    stored.memory.refusals.clear();
+                }
+                stored.memory.cursors=s.memory.cursors;
+                stored.memory.pieces=s.memory.pieces;
+                e.message()
+            }
+            Err(_) if s.memory.invalid_plan && allowed(app,&s)=>{
+                // Only advance past the first failed batch. Messages arriving
+                // during a retry still get a review of their own.
+                if let Some(first)=stored.memory.unreviewed.take(){
+                    stored.memory.cursors=first.cursors;
+                    stored.memory.pieces=first.pieces;
+                    stored.memory.retry_refusals=false;
+                    stored.memory.imported=false;
+                    "Reader returned no plan twice. These messages were not reviewed. Previous notes and reminders were kept."
+                }else{
+                    stored.memory.unreviewed=Some(Unreviewed{cursors:s.memory.cursors,pieces:s.memory.pieces});
+                    "Reader returned no plan. Messages will be reviewed again."
+                }
+            }
             Err(ref e) => e.message(),
         };
         stored
@@ -166,7 +197,7 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
     Ok(())
 }
 
-/// Called only by 362's dispatcher. Cancellation, replacement and admission
+/// Called only by the Host's delayed prompt dispatcher. Cancellation, replacement and admission
 /// serialize on its gate. A restart retries the same journal message ID.
 pub(crate) async fn due(app: &App) -> Result<Option<i64>> {
     let _guard = app.schedules.plugin_gate.lock().await;

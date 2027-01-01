@@ -127,6 +127,16 @@ impl Worker {
                 }
                 return Ok(None);
             }
+            Ask::EndCommand { id, by, answer } => {
+                let found = self.end_command(&id, by)?;
+                let job = self.actor.as_ref().filter(|_| found);
+                let _ = answer.send(Ok(job.and_then(|actor| actor.jobs().get(&id)).cloned()));
+                return Ok(None);
+            }
+            Ask::EndCommands => {
+                self.end_commands()?;
+                return Ok(None);
+            }
             Ask::HistoricalRead {
                 source,
                 visit,
@@ -178,6 +188,11 @@ impl Worker {
                                 let applied = actor
                                     .apply_provider_visit(visit, now, || revisions.next(now))?;
                                 jobs_changed = applied.changed.jobs;
+                                // The owner whose end was read made way for a terminal that is
+                                // still open: the conversation goes on in it.
+                                if self.terminals > 0 {
+                                    actor.provider_terminal(&session, true, now)?;
+                                }
                                 if more && actor.helper_context().0 {
                                     self.provider_requested = true;
                                 }

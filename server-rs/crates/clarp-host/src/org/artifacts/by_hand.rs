@@ -66,7 +66,8 @@ pub(crate) async fn share(
 /// `POST /artifacts/<id>/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends a
 /// shared artifact now, changes whether it is sent on its own, says whose version stands where
 /// two do not go together, or ends that it is shared. One that is shared with another than
-/// `org_id` is left as it is.
+/// `org_id` is left as it is. Of one that nobody else can read any more the rest is done, and with
+/// `over` its owner does without what of it cannot be had.
 pub(crate) async fn change(
     app: &App,
     asker: &Asker,
@@ -85,7 +86,9 @@ pub(crate) async fn change(
     }
     let one = app.org.desk().one(artifact_id).lock_owned().await;
     let shared = Shared::find(app, artifact_id).ok_or_else(no_such_artifact)?;
-    let link = shared.link().filter(|link| !link.told().is_null());
+    // Once nobody else can read it there is nothing to be sent or chosen.
+    let sends = theirs || auto_push.is_some() || push == Some(false);
+    let link = shared.link().filter(|link| !(link.is_closed() && sends));
     let Some(link) = link else {
         return Err(not_shared());
     };
@@ -98,8 +101,10 @@ pub(crate) async fn change(
         );
         return Err(OrgRefusal::new(409, "not_shared", why));
     }
-    if stop {
-        return unshare::asked(app, asker, &shared, &link, one).await;
+    let in_person = asker.0 == Reader::Owner;
+    let without = over && (link.is_closed() || (link.is_ending() && in_person));
+    if stop || without || link.is_closed() {
+        return unshare::asked(app, asker, &shared, &link, without, one).await;
     }
     shared.may(asker, &link.org_id)?;
     let asking = match (over, theirs) {
@@ -108,7 +113,6 @@ pub(crate) async fn change(
         _ => Asking::ByHand,
     };
     let push = push.unwrap_or(auto_push != Some(false) || asking != Asking::ByHand);
-    let in_person = asker.0 == Reader::Owner;
     let work = shared.work(app);
     let done = work.on_its_own(one, move |work| {
         if let Some(auto_push) = auto_push {
@@ -279,14 +283,15 @@ impl Work {
                        again, in person.";
             return Err(OrgRefusal::new(403, "owner_only", why));
         }
-        // What is over but for the record there is over first.
-        let over = |link: &OrgLink| matches!(link.state, State::Stopping { private: true });
-        if self.now()?.is_some_and(|now| over(&now.link)) {
+        // What is over but for the record there is over first, where there is a way there still.
+        let closed = |now: &Now| now.link.is_closed() && self.knows(now);
+        if self.now()?.is_some_and(|now| closed(&now)) {
             self.settle(Asking::Leaving).map_err(|why| {
                 let message = format!(
                     "That this artifact was shared before is not wholly ended yet. {} Share it \
-                     again once it is.",
-                    why.message
+                     again once it is. {}",
+                    why.message,
+                    unshare::do_without(&self.artifact_id)
                 );
                 OrgRefusal { message, ..why }
             })?;

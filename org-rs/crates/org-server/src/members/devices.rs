@@ -35,7 +35,7 @@ async fn approve(
             "member.device_approve",
             &id,
             "success",
-            &json!({"private_from_ms": device["private_from_ms"]}),
+            &person.noting(json!({"private_from_ms": device["private_from_ms"]})),
         )?;
         Ok(device)
     })?;
@@ -57,7 +57,7 @@ async fn start_fresh(
                 "member.device_start_fresh",
                 person.device_id.as_deref().unwrap_or_default(),
                 "success",
-                &json!({"private_from_ms": device["private_from_ms"]}),
+                &person.noting(json!({"private_from_ms": device["private_from_ms"]})),
             )?;
         }
         Ok(device)

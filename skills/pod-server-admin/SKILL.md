@@ -46,6 +46,10 @@ run next. `pod-admin status` is the same command, `pod-admin version` prints the
 build, and `pod-admin agent list` is `pod-admin sessions`. Never hand-edit a
 release under `~/.local/share/clarp-host/releases`.
 
+When contact pictures are enabled, `pod-admin doctor` warns if the OpenAI key
+is missing. Contract 376 includes `contact_pictures` in the JSON report.
+The check does not generate an image or spend credits.
+
 ## Agent CLIs: found live, missing ones said at once (Rust Host contract 303)
 
 On a Host with feature `tool_missing`, the Host looks for an agent's CLI just
@@ -525,14 +529,16 @@ On a Host with `message_self_edit` in `features` (Rust Host contract 314), Secon
 answer in place when it is certain that the user has not seen it: the first version stays in the
 row's `edit_history`, with the reason, and nobody is notified. An answer that was or may have been
 seen gets a message after it. No app shows the history yet. After every correction one **deep research** pass looks into the same question and
-writes in the chat (`proactive: "deep_research"`) only if the correction missed something. It always runs at `max` effort (the most the tool takes), whatever effort the Deep Janitor Default has.
-The checks run outside your session, so your next turn tells you what they said: a `<clarp-afterthoughts>` block at the head of the prompt has every tap the user got in this chat and every answer of yours that was corrected in place since your last turn, once, oldest first. Each says how it reached them. What they read or heard counts as said by you: stand by it, or say so where it is wrong, and do not repeat it. What was cut off, never played, or "Not said to the user yet" they do not know: work it into your answer where it still matters, in your own words, else leave it. Lines under "For you alone" the check left for your work (a path, a helper to steer), and the user has not seen them. While the user is in a call with you, the check's model chooses how a finding reaches them (Rust Host contract 338, `call_floor_state`): aloud at once, at the next pause, in your next answer, or only in the chat. Several that wait are judged together and may come as one message. It is never played over them, and counts as said once their phone played it to its end. On a Host from contract 327 to 337 one that came in a call was queued as a clip at once and may never have been heard. Where the check's model finds that you have to act on it yourself before the user writes again, the Host starts a turn of yours at once ("Acting on an afterthought" in the chat), never in quiet hours. When the user asks how a tap was found, look for a row with `proactive` in your chat's `GET /log`, and read the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
+writes in the chat (`proactive: "deep_research"`) only if the correction missed something. On a fixed provider it requests `max` effort where available and preserves higher settings.
+The checks run outside your session, so your next turn tells you what they said: a `<clarp-afterthoughts>` block at the head of the prompt has every tap the user got in this chat and every answer of yours that was corrected in place since your last turn, once, oldest first. Each says how it reached them. What they read or heard counts as said by you: stand by it, or say so where it is wrong, and do not repeat it. What was cut off, never played, or "Not said to the user yet" they do not know: work it into your answer where it still matters, in your own words, else leave it. Lines under "For you alone" the check left for your work (a path, a source or a finding), and the user has not seen them. While the user is in a call with you, the check's model chooses how a finding reaches them (Rust Host contract 338, `call_floor_state`): aloud at once, at the next pause, in your next answer, or only in the chat. Several that wait are judged together and may come as one message. It is never played over them, and counts as said once their phone played it to its end. On a Host from contract 327 to 337 one that came in a call was queued as a clip at once and may never have been heard. Checks are instructed to leave `wake_agent` false. If one still wakes you, treat the finding as information only. When the user asks how a tap was found, look for a row with `proactive` in your chat's `GET /log`, and read the notebook: Lingering notes there which memories and which search led to it. Read it only for that;
 it is private to the user, and Lingering writes it.
-Both run with full agent access (files, shell, the user's settings, skills and MCP servers, no
-permission prompts), ephemeral and isolated from every agent's live session, for at most 15 minutes,
-as deep as the model finds worth it; for longer work they may start a detached helper with
-`pod-sub-agent`. They are told not to contact people, spend money or destroy anything without
-approval, and to raise that in the tap; the Host does not enforce it. Both respect quiet
+Second Thought, deep research and Lingering have full tool access. Their prompts tell them
+to gather information and report it to the user. They are told to leave existing files,
+services and settings alone, never to send messages, submit forms or direct another agent
+to act, and to keep notes and downloads in their own temporary folder. A run lasts up to
+15 minutes. For longer research they may start a detached `pod-sub-agent` with the same
+instructions. They are told to verify that it started before announcing it. The Host does
+not enforce these instructions. Both tracks respect quiet
 hours, the only limit the Host sets: there is no cap on taps a day, and the model judges whether a
 finding is worth one. Second Thought checks a turn whatever the hour: what it finds in quiet hours is
 held, and once they end the model judges whether it still matters. So a tap can come in the morning
@@ -556,6 +562,23 @@ agent's choice with `POST /agent-proactive` (`{"session": "...", "second_thought
 were useless or harmful. `daily_budget` in the answer has no effect and is always 50; an app that
 still shows "Taps per day" changes nothing with it. To get fewer taps, he widens the quiet hours or
 turns a track or a chat off. The shapes are in the Host's `docs/protocol.md`, "Proactive thinking".
+
+On a Host with `proactive_agent_model` (contract 371), when the owner asks, use
+`pod-admin proactive settings --set '{"provider":"agent"}'` to run Second Thought and deep
+research on the chat agent's provider at its highest individual reasoning effort (at most
+`max` for Codex). The Host uses the
+first model in catalogue order that the account offers. If it cannot rank the offers, it
+keeps the agent's model. The switches and Deep janitor defaults stay as set. The same JSON
+works with `PUT /proactive-settings`.
+When both the list and the chat model are missing, the chat's own tool uses its defaults.
+If Claude Code rejects the model before starting, it tries the next ranked model once.
+If both fail or the backend cannot run checks, it uses the Deep provider and model.
+The result, log and audit field `fallback` explain any change. Shared Lingering sweeps keep the Deep defaults. Read `pod-admin proactive settings`
+for the mode and the Deep values `fallback_provider`, `model` and `effort`. To return to a fixed
+provider, set `provider` to that tool (`claude`, `codex` or `agy-acp`). Setting `model` or
+`effort` in either mode changes the shared Deep defaults. An empty effort restores the tool's
+choice. The CLI and HTTP API support this mode. With audit enabled, `pod-admin proactive audit`
+shows the resolved provider, model and requested effort per check.
 
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the

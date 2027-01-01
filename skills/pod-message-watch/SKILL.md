@@ -5,6 +5,8 @@ description: Watch for expected WhatsApp or email replies and wake a Pod agent w
 
 # Pod Message Watch
 
+For email, omit `--account` to use the configured Himalaya default, or name a specific account.
+
 This optional integration requires `wacli` for WhatsApp or `himalaya` for
 email. Register one Pod background job per watched target and use
 `pod-self-prompt` for matching deliveries. Outbound replies remain separate

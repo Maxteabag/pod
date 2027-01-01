@@ -5,7 +5,7 @@
     "path": "/v1/me/transcription-consent",
     "body": {
       "answer": "always",
-      "text_version": 0
+      "text_version": 1
     }
   },
   "response": {

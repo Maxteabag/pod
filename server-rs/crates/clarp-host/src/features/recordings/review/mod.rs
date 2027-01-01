@@ -4,12 +4,15 @@
 use super::*;
 use crate::edge::Principal;
 use crate::features::package_control;
+use clarp_kernel::heard::language_set::UNSUPPORTED;
 use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
 
+mod backup;
 pub(super) mod cards;
 mod model;
+mod pieces;
 pub(super) mod worker;
 
 use crate::features::janitor_defaults;
@@ -56,11 +59,47 @@ struct Settings {
     enabled: bool,
     revision: u64,
     handoff: Handoff,
+    own: janitor_defaults::JanitorDefaults,
     runtime: janitor_defaults::JanitorDefaults,
     prompt: String,
 }
 
+impl Settings {
+    async fn reader(&self, app: &App) -> Result<janitor_defaults::JanitorDefaults, &'static str> {
+        janitor_defaults::for_job(
+            app,
+            janitor_defaults::Job::Reader,
+            janitor_defaults::Tier::Deep,
+            &self.own.backend,
+            &self.own.model,
+            &self.own.effort,
+        )
+        .await
+        .map_err(|_| "no_reader")
+    }
+
+    /// A pinned reader may use a custom account. Only diagnose its local
+    /// login after the read itself failed. Never redirect a pinned job.
+    async fn missing_login(&self, app: &App) -> Option<&'static str> {
+        use crate::logins::sign_in::{Unavailable, ready};
+        let selected = self.reader(app).await;
+        let tool = selected.as_ref().unwrap_or(&self.runtime).backend.as_str();
+        if !matches!(ready(app, tool, false).await, Err(Unavailable::SignedOut)) {
+            return None;
+        }
+        match tool {
+            "claude" => Some("Claude"),
+            "codex" => Some("Codex"),
+            "agy-acp" => Some("Antigravity"),
+            _ => None,
+        }
+    }
+}
+
 fn settings(app: &App) -> Option<Settings> {
+    if !app.features.has(Module::Janitors.key()) {
+        return None;
+    }
     let config = app.janitors.builtin_config(NAME)?;
     let member = janitor(app)?;
     let policy = package_control::policy(app, "recordings").ok()?;
@@ -83,6 +122,7 @@ fn settings(app: &App) -> Option<Settings> {
         enabled,
         revision: config.revision,
         runtime,
+        own,
         handoff: serde_json::from_value(options.get("handoff")?.clone()).ok()?,
         prompt: options.get("instructions")?.as_str()?.to_owned(),
     })
@@ -94,13 +134,21 @@ pub(super) fn install(db: &Connection) -> Answer<()> {
         INSERT OR IGNORE INTO recording_review_upgrade VALUES(1,EXISTS(SELECT 1 FROM recordings WHERE kind='recording'));
         CREATE TABLE IF NOT EXISTS recording_reviews (
         id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;")?;
+        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS recording_request_ledger (
+            recording_id TEXT NOT NULL,request_id TEXT NOT NULL,agent_id TEXT NOT NULL,
+            status TEXT NOT NULL,sent_at_ms INTEGER,PRIMARY KEY(recording_id,request_id));
+        UPDATE recording_reviews SET due=0 WHERE json_extract(body,'$.status')='transcription_interrupted'
+          AND json_extract(body,'$.raw') IS NULL;
+        UPDATE recording_reviews SET due=0 WHERE due IS NULL
+          AND json_extract(body,'$.backup.phase')='overdue';")?;
     Ok(())
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Delivery {
+    Verify,
     Ask,
     Pending,
     Sent,
@@ -108,8 +156,10 @@ enum Delivery {
     Held,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Request {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    corrects: Option<String>,
     id: String,
     agent_id: String,
     conversation_id: String,
@@ -119,7 +169,10 @@ struct Request {
     excerpt: String,
     status: Delivery,
     confirmed: bool,
-    external: bool,
+    #[serde(default)]
+    owner_certain: bool,
+    #[serde(alias = "external")]
+    requires_approval: bool,
     sent_at_ms: Option<i64>,
     #[serde(default)]
     decision_id: Option<String>,
@@ -127,21 +180,35 @@ struct Request {
     round: u32,
     #[serde(default)]
     follow_up: Option<String>,
+    #[serde(default)]
+    delivery_issue: Option<String>,
+    #[serde(default)]
+    deliver_after: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct Review {
+    #[serde(default)]
+    source: Option<pieces::Source>,
+    #[serde(default)]
+    pieces: Vec<pieces::Piece>,
+    #[serde(default)]
+    backup: Option<backup::Backup>,
     id: String,
     live_session: Option<String>,
     status: String,
     attempts: u32,
     error: Option<String>,
     retry_at_ms: Option<i64>,
+    #[serde(default)]
+    verification_deadline_ms: Option<i64>,
     engine: Option<String>,
     raw: Option<String>,
     speakers: String,
     #[serde(default)]
     speaker_segments: Vec<(usize, String)>,
+    #[serde(default)]
+    timed_segments: Vec<(f64, f64, String)>,
     mended: Option<String>,
     prompt_revision: Option<String>,
     requests: Vec<Request>,
@@ -154,8 +221,9 @@ struct Review {
 impl Review {
     /// Routing evidence belongs to the janitor's private ledger and conversation.
     fn text_view(&self) -> Value {
-        json!({"id":self.id,"status":self.status,"raw":self.raw,"mended":self.mended,
-               "speaker_segments":self.speaker_segments,"engine":self.engine,
+        let unheard: Vec<_> = self.pieces.iter().filter_map(pieces::Piece::gap).collect();
+        json!({"id":self.id,"status":self.status,"unheard_ms":unheard,"backup":self.backup.as_ref().map(backup::Backup::text_view),"raw":self.raw,"mended":self.mended,
+               "speaker_segments":self.speaker_segments,"timed_segments":self.timed_segments,"engine":self.engine,
                "retry_at_ms":self.retry_at_ms,"attempts":self.attempts})
     }
 }
@@ -178,15 +246,53 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         || (job.mended.is_some() && !job.announced)
     {
         Some(0)
-    } else if job.mended.is_none() {
+    } else if job.status == UNSUPPORTED {
+        None
+    } else if job.mended.is_none() || job.needs_recheck() {
         Some(job.retry_at_ms.unwrap_or(0))
     } else {
         None
     };
+    let due = due
+        .into_iter()
+        .chain(job.verification_deadline())
+        .chain(
+            job.requests
+                .iter()
+                .filter(|r| r.status == Delivery::Ask)
+                .filter_map(|r| r.deliver_after),
+        )
+        .min();
     db.execute(
         "UPDATE recording_reviews SET due=?,body=? WHERE id=?",
         params![due, serde_json::to_string(job).map_err(disk)?, job.id],
     )?;
+    Ok(())
+}
+
+/// Deletion retains delivery evidence without keeping audio, text, titles
+/// or in-progress recognition. The caller commits this with the deletion.
+pub(super) fn erase(db: &Connection, id: &str) -> Answer<()> {
+    if let Some(job) = load(db, id)? {
+        let mut write = db.prepare(
+            "INSERT OR IGNORE INTO recording_request_ledger
+            (recording_id,request_id,agent_id,status,sent_at_ms) VALUES(?,?,?,?,?)",
+        )?;
+        // A second hearing can carry forward a provisional request ID. Keep
+        // its final state, never the earlier placeholder for the same ID.
+        let earlier = job.backup.iter().flat_map(|b| b.requests.iter());
+        for row in job.requests.iter().chain(earlier) {
+            let status = match row.status {
+                Delivery::Sent => "sent",
+                Delivery::Dismissed => "dismissed",
+                Delivery::Verify | Delivery::Pending | Delivery::Held | Delivery::Ask => {
+                    "recording deleted"
+                }
+            };
+            write.execute(params![id, row.id, row.agent_id, status, row.sent_at_ms])?;
+        }
+    }
+    db.execute("DELETE FROM recording_reviews WHERE id=?", [id])?;
     Ok(())
 }
 
@@ -224,10 +330,21 @@ async fn speech_changed(app: &App) {
     if app.features.service::<store::Library>().is_none() {
         return;
     }
-    if let Err(why)=store::access(app,|_,db|{
-        db.execute("UPDATE recording_reviews SET due=0 WHERE due>0 AND json_extract(body,'$.status')='waiting_transcription'",[])?;
+    if let Err(why) = store::access(app, |_, db| {
+        // After a permanent refusal with no transcript, only a settings
+        // change can make progress. Never reopen an existing owner decision.
+        db.execute(
+            "UPDATE recording_reviews SET due=0, body=json_set(body,'$.retry_at_ms',NULL) WHERE
+            (due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary'))
+            OR (json_extract(body,'$.status')=? AND json_extract(body,'$.raw') IS NULL)",
+            [UNSUPPORTED],
+        )?;
         Ok(())
-    }).await{eprintln!("recording review wake failed: {}",why.message())}
+    })
+    .await
+    {
+        eprintln!("recording review wake failed: {}", why.message())
+    }
     wake(app);
 }
 

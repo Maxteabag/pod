@@ -237,6 +237,9 @@ async fn a_picture_that_is_too_large_is_refused_before_it_is_read() {
     for (width, height) in [(5000, 5001), (100_000, 100_000), (u32::MAX >> 1, 2)] {
         let reply = put(&org, &alice, claims_to_be(width, height)).await;
         reply.refused(413, "image_too_large");
+        // So that an app can make it smaller and need not know the limits beforehand.
+        let limits = (&reply.json()["max_bytes"], &reply.json()["max_pixels"]);
+        assert_eq!(limits, (&json!(5 * MIB), &json!(25_000_000)));
     }
     // Within the limit it is read, and found not to be one. Phones take them as large as the
     // second.

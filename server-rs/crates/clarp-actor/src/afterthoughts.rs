@@ -231,7 +231,7 @@ impl Actor {
             }
             batch.commit()?;
         } else {
-            let (written, noted) = self.note_with(&tap.id, &tap.text, with, now_ms)?;
+            let (written, noted) = self.note_with(&tap.id, (&tap.text, None), with, now_ms)?;
             if !written {
                 return Ok((Tapped::Again, noted));
             }

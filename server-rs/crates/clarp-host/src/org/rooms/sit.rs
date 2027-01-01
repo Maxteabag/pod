@@ -92,8 +92,8 @@ pub(crate) fn may_sit(app: &App, record: &AgentRecord, org_id: &str) -> Result<(
 /// A room that an agent is about to sit down in.
 struct Entered {
     room: Value,
-    /// Its last message, where there is one.
-    last: Option<Value>,
+    /// Its last messages, the oldest of them first: as many as a turn is shown.
+    last: Vec<Value>,
     let_in: Option<LetIn>,
 }
 
@@ -124,7 +124,7 @@ async fn entered(
             None => None,
         };
         let room = room.ok_or_else(no_such_room)?;
-        let last = history::last(&server, &room_id, None, 1)?.pop();
+        let last = history::last(&server, &room_id, None, stream::SHOWN)?;
         Ok(Entered { room, last, let_in })
     };
     beside(entered).await
@@ -135,17 +135,39 @@ impl Entered {
         self.room["room_id"].as_str().unwrap_or_default()
     }
 
-    /// The seat an agent gets here. One who sits here already keeps what it remembers, and every
-    /// term that is not named anew.
+    /// The last message that an agent hears nothing of that sits down here now: the last one there
+    /// is. One that `asked` to come in hears what was said since it did, as far as a turn is shown
+    /// it: whoever let it in may have written to it at once, and this computer can hear of the yes
+    /// much later. When that was its server says only of an agent that reads from there on
+    /// ([`Seat::takes`]).
+    fn heard_before(&self, asked: bool) -> u64 {
+        let seq = |message: &Value| message["seq"].as_u64().unwrap_or(0);
+        let asked_at = self.let_in.as_ref().and_then(|place| place.asked_at_ms);
+        let first = asked_at.filter(|_| asked).and_then(|at| {
+            let is_later = |message: &&Value| message["ts_ms"].as_i64() > Some(at);
+            self.last.iter().find(is_later)
+        });
+        match first {
+            Some(first) => seq(first).saturating_sub(1),
+            None => self.last.last().map_or(0, seq),
+        }
+    }
+
+    /// The seat an agent gets here, on these terms and on those it `asked` for. One who sits here
+    /// already keeps what it remembers, and every term that is not named anew.
     fn seat(
         &self,
         joined: &Joined,
         agent: &AgentRecord,
         known: Option<Seat>,
-        terms: Terms,
+        (terms, asked): (Terms, Option<&Wish>),
         now_ms: i64,
     ) -> Seat {
-        let (room, last) = (&self.room, self.last.as_ref());
+        let room = &self.room;
+        let terms = match asked {
+            Some(wish) => terms.over(wish.terms.clone()),
+            None => terms,
+        };
         let mut seat = known.unwrap_or_else(|| {
             let mut seat = Seat {
                 org_id: joined.org_id.clone(),
@@ -162,11 +184,10 @@ impl Entered {
                 let_in: None,
                 memory: clarp_org::RoomMemory::default(),
             };
-            // It hears what is said from here on.
-            seat.memory.after_seq = last.and_then(|last| last["seq"].as_u64()).unwrap_or(0);
+            seat.memory.after_seq = self.heard_before(asked.is_some());
             if room["stopped"] == true {
-                let at = last.and_then(|last| last["ts_ms"].as_i64()).unwrap_or(0);
-                seat.memory.stop(StoppedBy::Room, at);
+                let last = self.last.last().and_then(|last| last["ts_ms"].as_i64());
+                seat.memory.stop(StoppedBy::Room, last.unwrap_or(0));
             }
             seat
         });
@@ -212,18 +233,9 @@ async fn sits_down(
             return Err(two::not_let_in());
         }
     }
-    let before = asked
-        .as_ref()
-        .map(|wish| wish.terms.clone())
-        .unwrap_or_default();
     let known = held_seat(app, &key).await?;
-    let seat = found.seat(
-        &joined,
-        agent,
-        known,
-        terms.over(before),
-        app.clock.now_ms(),
-    );
+    let as_asked = (terms, asked.as_ref());
+    let seat = found.seat(&joined, agent, known, as_asked, app.clock.now_ms());
     if let Some(folder) = files::folder(&app.org, &seat.org_id, &seat.room_id) {
         let made = beside(move || {
             files::make(&folder).map_err(|why| OrgRefusal::new(503, "not_kept", why.to_string()))
@@ -243,7 +255,7 @@ async fn sits_down(
     drop(one);
     stream::follow(app, &seat.org_id, &seat.room_id);
     if let Some(wish) = asked {
-        ask::was_let_in(app, &wish, &seat).await;
+        ask::was_let_in(app, &wish, &seat, found.room["name"].as_str()).await;
     }
     Ok(seat)
 }

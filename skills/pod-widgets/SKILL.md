@@ -25,9 +25,10 @@ preview in the current chat.
 
 ```sh
 pod_widget_url="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
 curl --fail-with-body -sS -X PUT \
   -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
-  -H "X-Clarp-Turn: $CLARP_PROVIDER_TURN" \
+  -H "X-Clarp-Turn: $pod_turn" \
   -H 'Content-Type: application/json' \
   --data-binary @manifest.json "$pod_widget_url/widgets/next-meeting"
 ```
@@ -36,7 +37,9 @@ The response is the rendered detail. The owner or a full-access paired device
 can use `GET /widgets` and `GET /widgets/{id}`, and from contract 319
 (`agent_expanded_capabilities`) a Pod agent too, without the widgets of private
 agents it may not read. A Pod agent can update, delete,
-run actions or publish a preview with its tool credential and turn identity.
+run actions or publish a preview with its tool credential and turn identity
+(`$pod_turn` above: some tools are given it in a file). Without it the Host
+cannot tell that a widget is yours, and refuses where you work for an organization.
 To post an existing widget, send `{"session":"…","caption":"…"}` to
 `POST /widgets/{id}/publish`. To remove it, use `DELETE /widgets/{id}`.
 

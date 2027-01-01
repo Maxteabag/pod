@@ -11,6 +11,10 @@ const PAUSE_MS: i64 = 1_000;
 const MARGIN_MS: i64 = 200;
 /// Sound of which nothing is missing in between, though the clocks were not quite even.
 const EVEN_MS: i64 = 40;
+/// How far the sound may have been ahead of the clock when that was set right. It goes on where it
+/// was all the same, and the words after that have a time which is this much late. What begins
+/// earlier still is another recording of the same time.
+const AHEAD_MS: i64 = 500;
 /// How long a voice is to be there, in steps of 16 milliseconds and with what is added at its ends.
 /// No word is shorter than that.
 const SHORTEST: u16 = 20;
@@ -54,7 +58,7 @@ impl Cutter {
     pub fn add(&mut self, start_ms: i64, samples: &[i16]) -> Vec<Clip> {
         let mut clips = Vec::new();
         let missing_ms = start_ms - self.start_ms - length_ms(&self.samples);
-        if self.samples.is_empty() || !(-EVEN_MS..PAUSE_MS).contains(&missing_ms) {
+        if self.samples.is_empty() || !(-AHEAD_MS..PAUSE_MS).contains(&missing_ms) {
             clips = self.finish();
             self.start_ms = start_ms;
         } else if missing_ms > EVEN_MS {

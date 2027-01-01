@@ -74,11 +74,12 @@ impl Events {
     }
 
     /// The next event, which is this one. What a test does not ask for about the members, who
-    /// come and go in all of them, is passed over.
+    /// come and go in all of them, and about their devices is passed over.
     pub async fn next(&mut self, event: &str) -> Frame {
         loop {
             let frame = self.event().await.expect("the stream ended");
-            if frame.event == "member_updated" && event != "member_updated" {
+            let of_members = ["member_updated", "me_updated"];
+            if frame.event != event && of_members.contains(&&*frame.event) {
                 continue;
             }
             assert_eq!(frame.event, event, "{frame:?}");

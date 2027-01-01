@@ -3,7 +3,7 @@
 
 use std::os::unix::process::ExitStatusExt;
 
-use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt};
+use clarp_shim::claude_lane::{CONTROL_RESPONSE, interrupt, stop_task, take_back};
 use clarp_spool::{Entry, Record, ShimEvent};
 
 use super::*;
@@ -19,7 +19,7 @@ impl Lane {
         if self.turn.as_ref().is_some_and(|turn| turn.claim == claim) {
             return Ok(());
         }
-        if self.turn.is_some() || self.leave_after {
+        if !self.is_free() {
             return Err(io::Error::other("the Claude lane cannot take a turn now"));
         }
         let uuid =
@@ -40,6 +40,7 @@ impl Lane {
         };
         self.own.keep_token(token, "Claude");
         self.claims = self.claims.saturating_add(1);
+        self.behind.turn_runs();
         self.idle.reset();
         self.turn = Some(Turn {
             claim,
@@ -82,7 +83,7 @@ impl Lane {
     }
 
     /// Writes one line to Claude Code's input.
-    fn give(&mut self, line: &str) -> io::Result<()> {
+    pub(super) fn give(&mut self, line: &str) -> io::Result<()> {
         let stdin = self
             .stdin
             .as_mut()
@@ -133,7 +134,15 @@ impl Lane {
             })?;
             Self::hint(turn);
         }
-        if let Err(error) = self.give(&interrupt(&request)) {
+        // What Claude Code has not begun goes first: where it answers the end of a background
+        // command by itself, the interrupt ends that answer, and the stopped message would run.
+        let waiting: Vec<String> = self
+            .turn
+            .iter()
+            .flat_map(|turn| &turn.unsettled)
+            .map(|uuid| format!("{}\n", take_back(&format!("{request}-{uuid}"), uuid)))
+            .collect();
+        if let Err(error) = self.give(&(waiting.concat() + &interrupt(&request))) {
             // Nothing can reach Claude Code: it is ended at once.
             if let Some(turn) = self.turn.as_mut() {
                 turn.stop_by = Some(Instant::now());
@@ -148,12 +157,24 @@ impl Lane {
         let event: Value = serde_json::from_str(line).unwrap_or(Value::Null);
         let kind = event["type"].as_str().unwrap_or_default();
         if kind == CONTROL_RESPONSE {
-            return Ok(false);
+            self.choice_answered(&event["response"]);
+            return self.stop_answered(&event["response"]);
         }
         // A compaction shortened the conversation the process holds: the next turn starts a new
         // one on it.
         if kind == "system" && event["subtype"] == "compact_boundary" {
-            self.leave_after = true;
+            self.renew = true;
+        }
+        self.runs_behind(&event);
+        // A message read together with the Stop is dropped before it begins: its taking back is
+        // answered `cancelled: false`, no result comes, and only this line says what became of
+        // it, before the interrupt is answered (measured with 2.1.321 and 2.1.358).
+        if kind == "command_lifecycle"
+            && event["state"] == "cancelled"
+            && let Some(turn) = self.turn.as_mut().filter(|turn| turn.stop_by.is_some())
+        {
+            turn.unsettled
+                .remove(event["command_uuid"].as_str().unwrap_or_default());
         }
         let top_result = kind == "result"
             && event["parent_tool_use_id"]
@@ -161,11 +182,20 @@ impl Lane {
                 .is_none_or(str::is_empty);
         let Some(turn) = self.turn.as_mut() else {
             // Claude Code answered with no turn of the Host's running: what it holds is no
-            // longer what the Host knows of the conversation, and a new process reads it anew.
-            if top_result {
+            // longer what the Host knows of the conversation, and a new process reads it anew,
+            // once no command runs that would end with this one. Its watchers end here either
+            // way: each line of theirs would be one more request that nobody sees.
+            if let Some(said) = self.behind.request(&event) {
+                eprintln!("clarp-shim: Claude lane of {}: {said}", self.agent);
+            }
+            if !top_result {
+                return Ok(false);
+            }
+            if !self.behind.commands() {
                 eprintln!("clarp-shim: Claude lane: a result came with no turn; leaving");
                 return Ok(true);
             }
+            self.end_watchers();
             return Ok(false);
         };
         turn.writer.append(&Record {
@@ -176,10 +206,13 @@ impl Lane {
         if !top_result {
             return Ok(false);
         }
-        turn.open = false;
         for uuid in event["user_message_uuids"].as_array().into_iter().flatten() {
             if let Some(uuid) = uuid.as_str() {
-                turn.unsettled.remove(uuid);
+                // A result that settles none of them ends an answer Claude Code gave by itself,
+                // and the turn is still to come.
+                if turn.unsettled.remove(uuid) {
+                    turn.open = false;
+                }
             }
         }
         let stopped = turn.stop_by.is_some();
@@ -189,14 +222,66 @@ impl Lane {
         // A turn that ended in an error (a usage limit, a failed request) leaves the process
         // behind it: the next turn starts a new one. An interrupt's own result is not one.
         if event["is_error"] == true && !stopped {
-            self.leave_after = true;
+            self.renew = true;
         }
         if stopped {
             self.end_turn(None, Some(nix::libc::SIGINT))?;
         } else {
             self.end_turn(Some(0), None)?;
         }
-        Ok(self.leave_after)
+        Ok(self.leaves())
+    }
+
+    /// Claude Code answered a part of a Stop. Where it took back every message of the turn, it
+    /// had begun none of them and no result comes: the turn is over. True: the lane leaves.
+    fn stop_answered(&mut self, response: &Value) -> io::Result<bool> {
+        let asked = response["request_id"].as_str().unwrap_or_default();
+        let stop = format!("clarp-stop-{}", self.stops);
+        let Some(turn) = self.turn.as_mut().filter(|turn| turn.stop_by.is_some()) else {
+            return Ok(false);
+        };
+        if asked != stop {
+            if let Some(uuid) = asked.strip_prefix(&format!("{stop}-"))
+                && response["response"]["cancelled"] == true
+            {
+                turn.unsettled.remove(uuid);
+            }
+            return Ok(false);
+        }
+        if !turn.unsettled.is_empty() {
+            return Ok(false);
+        }
+        self.end_turn(None, Some(nix::libc::SIGINT))?;
+        Ok(self.leaves())
+    }
+
+    /// Claude Code says which background tasks run now: all of them, each time one starts or
+    /// ends.
+    fn runs_behind(&mut self, event: &Value) {
+        let before = self.behind.commands();
+        self.behind.line(event);
+        let now = self.behind.commands();
+        if before && !now {
+            self.idle.reset();
+        }
+        if before != now {
+            self.show();
+        }
+    }
+
+    pub(super) fn end_task(&mut self, task: &str) -> io::Result<()> {
+        if !self.behind.runs(task) {
+            return Err(io::Error::other("Claude Code runs no such task"));
+        }
+        self.give(&(stop_task(task) + "\n"))
+    }
+
+    /// Ends what only watches. Claude Code writes the end of each where the agent reads it.
+    pub(super) fn end_watchers(&mut self) {
+        let lines = self.behind.end_watchers();
+        if !lines.is_empty() {
+            let _ = self.give(&lines);
+        }
     }
 
     /// The attempt is over: its spool says so as a turn's own shim says its tool exited, and the

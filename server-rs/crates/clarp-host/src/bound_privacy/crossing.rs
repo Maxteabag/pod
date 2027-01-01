@@ -20,7 +20,7 @@ use serde_json::Value;
 
 use super::owners::{refused, under};
 use super::tools::caller_of;
-use super::{Reader, Withheld, may_prompt, other_org, other_org_words, reader_of, withheld_in};
+use super::{Reader, Withheld, across_words, may_prompt, other_org, reader_of, withheld_in};
 use crate::controller_actions;
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{AgentRecord, Directory};
@@ -222,7 +222,7 @@ pub(super) async fn request(
         None => request,
     };
     match named {
-        Some(persona) => Err(Box::new(other_org(&persona).into_response())),
+        Some(persona) => Err(Box::new(other_org(&reader, &persona).into_response())),
         None => Ok(request),
     }
 }
@@ -296,7 +296,7 @@ pub(crate) async fn media(app: &App, reader: &Reader, ids: &[String]) -> Result<
         let member = directory.anyone(session);
         member.map_or_else(|| session.clone(), |member| member.record.persona.clone())
     });
-    persona.map_or(Ok(()), |persona| Err(other_org(&persona)))
+    persona.map_or(Ok(()), |persona| Err(other_org(reader, &persona)))
 }
 
 /// The words of a command line that may name somebody, each after the option it is given with, or
@@ -348,7 +348,12 @@ fn calling<'a>(argv: &[&'a str]) -> Vec<&'a str> {
 
 /// The refusal of a tool's call that names an agent across the line, whatever it would do to it:
 /// with its words, or with the session it says it is of.
-pub(super) async fn tool(app: &App, call: &ToolCall, withheld: &Withheld) -> Option<ToolAnswer> {
+pub(super) async fn tool(
+    app: &App,
+    call: &ToolCall,
+    reader: &Reader,
+    withheld: &Withheld,
+) -> Option<ToolAnswer> {
     let argv: Vec<&str> = call.argv.iter().map(String::as_str).collect();
     let directory = app.fleet.directory();
     if !drawn(&directory) {
@@ -373,7 +378,7 @@ pub(super) async fn tool(app: &App, call: &ToolCall, withheld: &Withheld) -> Opt
     {
         named = line.agent(&owner);
     }
-    named.map(|persona| refused(call, &other_org_words(&persona)))
+    named.map(|persona| refused(call, &across_words(reader, &persona)))
 }
 
 /// The background job a tool's call is about, which is found by its id whatever session is named
@@ -405,7 +410,7 @@ pub(crate) async fn passed_on(
     let withheld = withheld_in(&directory, &reader)?;
     let line = Line::new(app, &directory, &withheld, false).await;
     let persona = line.said(file, false)?;
-    Some(refused(call, &other_org_words(&persona)))
+    Some(refused(call, &across_words(&reader, &persona)))
 }
 
 /// A call of an organization's agent, which is its own where it does not say whose it is: a tool
@@ -426,7 +431,7 @@ pub(crate) fn in_its_name<'a>(app: &App, call: &'a ToolCall, reader: &Reader) ->
     Cow::Owned(call)
 }
 
-/// Whether a message goes to `to`, whoever made it and whoever it says it is from (an agent's id):
+/// Lets a message go to `to`, whoever made it and whoever it says it is from (an agent's id):
 /// neither may be across the line. A sender that is only named proves nothing, so it never opens
 /// the way for a caller that cannot say who it is.
 pub(crate) fn may_send(
@@ -434,7 +439,7 @@ pub(crate) fn may_send(
     made: &crate::coordination::Made,
     from: Option<&str>,
     to: &AgentRecord,
-) -> bool {
+) -> Result<(), ApiError> {
     let directory = app.fleet.directory();
     let agent = |id: &str| {
         let member = directory.by_id(id);
@@ -447,5 +452,8 @@ pub(crate) fn may_send(
         None => Reader::Owner,
     };
     let from = from.filter(|from| !from.is_empty()).map(agent);
-    may_prompt(&caller, to) && from.is_none_or(|from| may_prompt(&from, to))
+    if may_prompt(&caller, to) && from.is_none_or(|from| may_prompt(&from, to)) {
+        return Ok(());
+    }
+    Err(other_org(&caller, &to.persona))
 }

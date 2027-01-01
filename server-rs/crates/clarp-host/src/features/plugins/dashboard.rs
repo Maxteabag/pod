@@ -45,6 +45,7 @@ pub(super) async fn render(
     let previous = s.page.as_ref();
     let input = json!({
         "notebook":s.memory.notebook,
+        "now_ms":app.clock.now_ms(),"times":s.memory.times,
         "sources":s.memory.links(app),
         "state":previous.map(|p|p.state.clone()).unwrap_or_else(||json!({})),
         "action":action.map(|a|&a.action),
@@ -55,8 +56,16 @@ pub(super) async fn render(
     let cwd = app
         .config
         .data_dir
-        .join(format!(".dashboard-{}", crate::ids::hex(16)));
+        .join("dashboard-work")
+        .join(format!("work-{}", crate::ids::hex(16)));
     let work = tokio::task::spawn_blocking(move || -> std::io::Result<Workspace> {
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(
+                cwd.parent()
+                    .ok_or_else(|| std::io::Error::other("No parent"))?,
+            )?;
         std::fs::DirBuilder::new().mode(0o700).create(&cwd)?;
         let temp = Workspace(cwd);
         std::fs::write(temp.0.join("input.json"), input.to_string())?;
@@ -106,26 +115,104 @@ impl Published {
     }
 }
 
-pub(crate) async fn visible(app: &App) -> Result<Vec<Dashboard>> {
-    if !app.config.data_dir.join("plugins.db").is_file() {
-        return Ok(Vec::new());
-    }
-    access(app, |app, db| {
-        let mut pages = Vec::new();
-        for (_, s) in store::all(db)? {
-            if s.enabled
-                && let Some(p) = &s.page
-                && !p.switching
-                && p.visible
-                && worker::allowed(app, &s)
-                && let Ok(b) = bundle(db, &p.digest)
-            {
-                pages.push(p.native(&b));
+fn markers(app: &App) -> PathBuf {
+    app.config.data_dir.join("dashboard-owners")
+}
+pub(super) fn claim(app: &App, id: &str) -> Result<()> {
+    let folder = markers(app);
+    std::fs::create_dir_all(&folder).map_err(store::disk)?;
+    std::fs::write(folder.join(id), b"").map_err(store::disk)
+}
+pub(super) fn release(app: &App, id: &str) {
+    let _ = std::fs::remove_file(markers(app).join(id));
+}
+pub(super) async fn cleanup(app: &App) {
+    let dir = app.config.data_dir.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        for (folder, prefix) in [(dir.join("dashboard-work"), "work-"), (dir, ".dashboard-")] {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                let name = entry.file_name();
+                if name
+                    .to_str()
+                    .and_then(|n| n.strip_prefix(prefix))
+                    .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
             }
         }
-        Ok(pages)
     })
-    .await
+    .await;
+}
+fn placeholder(id: &str, paused: bool) -> Dashboard {
+    let text = if paused {
+        "Dashboard paused"
+    } else {
+        "Dashboard being updated"
+    };
+    Dashboard {
+        id: id.to_owned(),
+        updated_at: 0,
+        source: Source::JsonFile(PathBuf::new()),
+        manifest: Manifest {
+            maker: Some("owner".into()),
+            kind: Some("native".into()),
+            title: Some(id.into()),
+            spec: Some(json!({"blocks":[{"type":"hero","title":text}]})),
+            ..Manifest::default()
+        },
+    }
+}
+fn readable(app: &App, s: &Installed) -> bool {
+    s.enabled && worker::allowed(app, s) && !app.lockdown.is_active(app.clock.now_ms())
+}
+pub(crate) async fn visible(app: &App) -> Result<Vec<Dashboard>> {
+    // The small ownership index survives an unavailable database. Never
+    // substitute old, unfiltered files under an already claimed identifier.
+    let mut pages = BTreeMap::new();
+    for entry in std::fs::read_dir(markers(app))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if let Ok(id) = entry.file_name().into_string()
+            && clarp_dashboards::valid_id(&id)
+        {
+            pages.insert(id.clone(), placeholder(&id, false));
+        }
+    }
+    if app.config.data_dir.join("plugins.db").is_file()
+        && let Ok(rows) = access(app, |app, db| {
+            let mut out = Vec::new();
+            for (_, s) in store::all(db)? {
+                if let Some(p) = &s.page
+                    && !p.switching
+                {
+                    let page = if p.visible
+                        && readable(app, &s)
+                        && let Ok(b) = bundle(db, &p.digest)
+                    {
+                        p.native(&b)
+                    } else {
+                        let mut page = placeholder(&p.id, !s.enabled);
+                        if let Ok(b) = bundle(db, &p.digest) {
+                            page.manifest.title = Some(b.package.name);
+                        }
+                        page
+                    };
+                    out.push(page);
+                }
+            }
+            Ok(out)
+        })
+        .await
+    {
+        for page in rows {
+            pages.insert(page.id.clone(), page);
+        }
+    }
+    Ok(pages.into_values().collect())
 }
 
 pub(crate) async fn action(
@@ -134,7 +221,7 @@ pub(crate) async fn action(
     out: &LeftOut,
     request: &ActionRequest,
 ) -> Result<Option<Value>> {
-    if !app.config.data_dir.join("plugins.db").is_file() {
+    if !markers(app).join(id).is_file() {
         return Ok(None);
     }
     let wanted = id.to_owned();
@@ -153,11 +240,11 @@ pub(crate) async fn action(
     })
     .await?;
     let Some((key, mut s, b)) = found else {
-        return Ok(None);
+        return Err(conflict());
     };
     if !out.changes_made_by(Some("owner"))
         || !out.reads_made_by(Some("owner"))
-        || !worker::allowed(app, &s)
+        || !readable(app, &s)
     {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -188,7 +275,7 @@ pub(crate) async fn action(
     }
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {
-        if load(db, &key)?.revision != s.revision || !worker::allowed(app, &s) {
+        if load(db, &key)?.revision != s.revision || !readable(app, &s) {
             return Err(conflict());
         }
         save(db, &key, &mut s)
@@ -200,21 +287,104 @@ pub(crate) async fn action(
     ))
 }
 
-pub(crate) async fn managed(app: &App) -> Result<Vec<(String, bool, u64)>> {
-    if !app.config.data_dir.join("plugins.db").is_file() {
+pub(crate) struct Managed {
+    pub id: String,
+    pub enabled: bool,
+    pub interval: u64,
+    pub backend: String,
+    pub model: String,
+    pub last: Option<i64>,
+    pub error: Option<String>,
+}
+
+pub(crate) async fn managed(app: &App) -> Result<Vec<Managed>> {
+    if !markers(app).is_dir() {
         return Ok(Vec::new());
     }
-    access(app, |_, db| {
+    access(app, |app, db| {
         let mut list = Vec::new();
         for (_, s) in store::all(db)? {
             if let Some(page) = &s.page
                 && !page.switching
                 && let Ok(b) = bundle(db, &s.digest)
             {
-                list.push((page.id.clone(), s.enabled, s.interval(&b)));
+                use crate::features::janitor_defaults::{Tier, resolve};
+                let model = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
+                let run = s.runs.first();
+                list.push(Managed {
+                    id: page.id.clone(),
+                    enabled: s.enabled,
+                    interval: s.interval(&b),
+                    backend: model.backend,
+                    model: model.model,
+                    last: run.and_then(|r| r["timestamp_ms"].as_i64()),
+                    error: run
+                        .and_then(|r| r["outcome"].as_str())
+                        .filter(|v| !matches!(*v, "idle" | "reviewed"))
+                        .map(str::to_string),
+                });
             }
         }
         Ok(list)
     })
     .await
+}
+
+/// Called while the same gate as an ordinary plugin edit is held.
+pub(crate) async fn configure(
+    app: &App,
+    id: &str,
+    patch: Option<crate::pulse_lab::PatchTierRequest>,
+) -> Result<()> {
+    let wanted = id.to_owned();
+    access(app, move |app, db| {
+        for (key, mut s) in store::all(db)? {
+            if !s
+                .page
+                .as_ref()
+                .is_some_and(|p| p.id == wanted && !p.switching)
+            {
+                continue;
+            }
+            let b = bundle(db, &s.digest)?;
+            let now = app.clock.now_ms();
+            if let Some(change) = patch {
+                let mut fields = json!({});
+                if let Some(minutes) = change.interval_mins {
+                    fields["interval_seconds"] = json!(u64::from(minutes) * 60);
+                }
+                if let Some(tool) = change.backend {
+                    fields["backend"] = json!(clarp_backend::canonical_id(&tool));
+                }
+                if let Some(model) = change.model {
+                    fields["model"] = json!(model);
+                }
+                options::patch(&mut s, &b, &fields)?;
+                let enabling = change.enabled == Some(true) && !s.enabled;
+                if let Some(enabled) = change.enabled {
+                    s.enabled = enabled;
+                }
+                if s.enabled {
+                    options::check_runtime(app, &s, &b)?;
+                }
+                s.next_ms = if enabling {
+                    now
+                } else {
+                    now.saturating_add(s.interval(&b) as i64 * 1000)
+                };
+            } else if s.enabled {
+                if s.next_ms <= now {
+                    return Ok(());
+                }
+                s.next_ms = now;
+            } else {
+                return Err(bad("This dashboard is paused"));
+            }
+            return save(db, &key, &mut s);
+        }
+        Err(missing())
+    })
+    .await?;
+    notify(app);
+    Ok(())
 }

@@ -147,6 +147,8 @@ impl Worker {
             | Ask::TakeUp { .. }
             | Ask::RefreshTelling
             | Ask::ExpireProviderLinks(_)
+            | Ask::EndCommand { .. }
+            | Ask::EndCommands
             | Ask::HistoricalRead { .. }
             | Ask::HelperRead { .. }
             | Ask::Tail { .. }
@@ -212,7 +214,7 @@ impl Worker {
             // A Claude lane runs on the login it started with: it leaves once idle, and the
             // next turn starts on the new login (review of #774). The actor is told as before.
             Ask::LoginChanged => {
-                self.end_claude_lane();
+                self.claude_login_changed();
                 self.end_acp_lane();
                 ControlFlow::Continue(Ask::LoginChanged)
             }

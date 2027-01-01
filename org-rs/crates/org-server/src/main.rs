@@ -3,7 +3,7 @@ mod cli;
 use axum::serve::ListenerExt;
 use org_core::{ApiError, AppState};
 use org_server::policy::leave_to_members;
-use org_server::try_build_app;
+use org_server::{standing, try_build_app};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -39,6 +39,11 @@ fn personal() -> Result<bool, ApiError> {
 /// somebody reads it, so waiting for every connection to end would be waiting for ever; whoever
 /// asked for the stop kills after ten seconds or more.
 const DRAIN: Duration = Duration::from_secs(5);
+
+/// Whoever takes nothing of what they are sent for so long is not there any more, whatever their
+/// system still answers. Until then the server keeps a part of it for them.
+#[cfg(target_os = "linux")]
+const STANDS_STILL_MS: u32 = 5 * 60 * 1000;
 
 /// Ctrl-C in a terminal, SIGTERM from a service manager or a container runtime. As the first
 /// process of a container this one does not get the usual action of a signal it does not handle.
@@ -211,10 +216,14 @@ async fn main() -> ExitCode {
         if let Err(error) = socket.set_nodelay(true) {
             eprintln!("could not set TCP_NODELAY: {error}");
         }
+        #[cfg(target_os = "linux")]
+        if let Err(error) = rustix::net::sockopt::set_tcp_user_timeout(&socket, STANDS_STILL_MS) {
+            eprintln!("could not set TCP_USER_TIMEOUT: {error}");
+        }
     });
     let stopping = Arc::new(Notify::new());
     let asked = Arc::clone(&stopping);
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let server = standing::serve(listener, app, standing::most(), async move {
         stop_requested().await;
         asked.notify_one();
     });

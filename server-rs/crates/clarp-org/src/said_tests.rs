@@ -988,7 +988,15 @@ fn a_mark_that_stands_for_nothing_here_stays() {
     let now = document("Use theirs.\nEnd\nAsk [REDACTED:EMAIL]\n");
     let came = followed(&own, &there, &now);
     assert_eq!(came.said.text, now.text);
-    assert!(!came.said.is_to_be_put_right(&now));
+    assert!(came.gave_way && !came.said.is_to_be_put_right(&now));
+
+    // Of two in the same words one is gone. The mark that is left may be of either, and its owner
+    // is told that something of theirs is not there.
+    let own = document("Use pkg@1.2.3.\nUse lib@2.3.4.\nEnd\n");
+    let there = own.scrubbed_before();
+    let now = document("Use [REDACTED:EMAIL].\nEnd\n");
+    let came = followed(&own, &there, &now);
+    assert_eq!((&came.said.text, came.gave_way), (&now.text, true));
 }
 
 // ---- back on the computer it was written on ----------------------------------------------------
@@ -1222,7 +1230,7 @@ impl Chance {
 #[test]
 fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
     let mut chance = Chance(0x2545_f491_4f6c_dd1d);
-    let mut kept_all = 0;
+    let (mut kept_all, mut untouched, mut beside_another) = (0, 0, 0);
     for _ in 0..3_000 {
         let lines = chance.lines();
         let titles = chance.lines();
@@ -1280,13 +1288,22 @@ fn what_the_owner_has_scrubbed_is_always_what_the_others_have() {
             // One of nothing but marks says of nobody whose it is.
             let says = |word: &str| !word.contains("[REDACTED:") || word.starts_with("1.0.0");
             if !twice && now_has(there_line) == 1 && there_line.split(' ').any(says) {
-                assert!(
-                    text.split('\n').any(|line| line == own_line),
-                    "{own_line:?} in {text:?}, of {lines:?}, who had {now_lines:?}"
-                );
+                untouched += 1;
+                if text.split('\n').all(|line| line != own_line) {
+                    // Who stands right beside it may be another now: then the owner is told.
+                    beside_another += 1;
+                    assert!(
+                        came.gave_way,
+                        "{own_line:?} in {text:?}, of {lines:?}, who had {now_lines:?}"
+                    );
+                }
             }
         }
         kept_all += usize::from(!came.gave_way);
     }
     assert!(kept_all > 1_000, "{kept_all}");
+    assert!(
+        beside_another * 1_000 < untouched,
+        "{beside_another} of {untouched}"
+    );
 }

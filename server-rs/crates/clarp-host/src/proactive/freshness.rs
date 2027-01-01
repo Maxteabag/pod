@@ -35,7 +35,7 @@ two disagree. What the agent did there counts as done, whether the user asked fo
 - It is moot, already answered, fixed or done, or the user was told it already: stay silent.
 - A part of it was dealt with: say only what is left, and leave out the rest.
 - It stands exactly as you wrote it, and all of it is you talking to the user: give it back word for \
-word, and your `note_for_agent` with it.
+word. Keep only facts in `note_for_agent`, even if the earlier note gave instructions.
 - It still matters, but the conversation is somewhere else now: write it anew so that it fits there.
 That they went on to something else does not make it moot: a mistake or a risk that nobody there has \
 noticed is still worth saying.";

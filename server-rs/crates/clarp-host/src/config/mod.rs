@@ -46,6 +46,8 @@ pub struct Config {
     /// program's name or its path. Empty: this Host was told none, reads no seat, and says
     /// that the tool is not installed.
     pub seats_tool: String,
+    pub bundled_seats: bool,
+    pub seats_read_only: bool,
     /// The tree of skills this Host's release ships (`--skills`, written by the install tool:
     /// `<share>/releases/<commit>/skills`, with its `manifest.json`). Absent: this Host keeps
     /// no skills. It keeps them only with `--accounts select`: the tools' skill folders are the
@@ -291,7 +293,9 @@ impl Config {
         let mut intentions_auto_capture_flag = false;
         let mut modules_preset_flag: Option<String> = None;
         let mut accounts = clarp_kernel::recovery::Accounts::None;
-        let mut seats_tool = String::new();
+        let mut owner_tool = None;
+        let mut private_tool = None;
+        let mut seats_read_only = false;
         let (mut skills, mut skills_other_releases, mut skills_chosen_before) = (None, None, None);
         let mut logins_checked_every_ms = 5_000;
         let mut network_down_file = None;
@@ -350,7 +354,9 @@ impl Config {
                     accounts = clarp_kernel::recovery::Accounts::by_name(&named)
                         .ok_or(format!("--accounts {named}: none, follow or select"))?;
                 }
-                "--seats-tool" => seats_tool = value("a program")?,
+                "--seats-tool" => owner_tool = Some(value("a program")?),
+                "--bundled-seats-tool" => private_tool = Some(value("a program")?),
+                "--seats-read-only" => seats_read_only = true,
                 "--skills" => skills = Some(PathBuf::from(value("a directory")?)),
                 "--skills-other-releases" => {
                     skills_other_releases = Some(PathBuf::from(value("a directory")?));
@@ -584,6 +590,11 @@ impl Config {
             &module_docs,
         )?;
         let gateway = gateway::read_gateway_config(&module_docs)?;
+        let (seats_tool, bundled_seats) = match owner_tool {
+            Some(path) if path == "off" => (String::new(), false),
+            Some(path) => (path, false),
+            None => private_tool.map_or_else(Default::default, |path| (path, true)),
+        };
         Ok(Self {
             run_dir,
             listen: listen
@@ -640,6 +651,8 @@ impl Config {
                 ),
             },
             seats_tool,
+            bundled_seats,
+            seats_read_only,
             skills,
             skills_other_releases,
             skills_chosen_before,

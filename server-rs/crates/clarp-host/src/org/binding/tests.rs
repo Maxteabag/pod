@@ -7,7 +7,7 @@ use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 
 use crate::bound_privacy::CLASSES;
-use crate::org::testing::{Host, OrgServer, PATIENCE, done};
+use crate::org::testing::{Host, OrgServer, PATIENCE, done, until};
 
 const HERS: &str = "agent-alice";
 const HERS_TOO: &str = "agent-alice-two";
@@ -679,6 +679,22 @@ async fn an_agent_is_moved_by_the_owner_or_with_the_owners_yes() {
         .as_str()
         .unwrap()
         .to_string();
+    // The owner reads the organization's name, in either language, and never its id.
+    let card = crate::library::decisions_of(&host.app, HERS).remove(0);
+    let (card, title) = (&card["decision"], &card["title"]);
+    assert_eq!(title, "Take agent-alice out of Organization alpha?");
+    assert_eq!(
+        card["question"],
+        "agent-alice asks to work for you alone from now on. It works for Organization alpha now."
+    );
+    assert_eq!(
+        (&card["said"]["key"], &card["said"]["title"]["nb"]),
+        (
+            &json!("org.ask.take_out"),
+            &json!("Ta agent-alice ut av Organization alpha?")
+        )
+    );
+    assert!(!card.to_string().contains("org-alpha"), "{card}");
     let resolve = format!("/decisions/{decision}/resolve");
     let yes = json!({ "choice": "accepted", "expected_revision": 1 });
     // The yes is the owner's: not hers, and not another agent's in the owner's place.
@@ -692,7 +708,19 @@ async fn an_agent_is_moved_by_the_owner_or_with_the_owners_yes() {
         }
     }
     done(host.asks(Method::POST, &resolve, yes).await);
-    crate::org::testing::until("the move", async || org_of(HERS).is_none()).await;
+    until("the move", async || org_of(HERS).is_none()).await;
+    // The agent hears that it was done, by the id, and has nothing left to do.
+    let hears = async || host.told(HERS).await;
+    until("the answer", async || hears().await.contains(&decision)).await;
+    let told = hears().await;
+    for part in [
+        "agent-alice works for its owner alone from now on. It works for the organization \
+         org-alpha now.",
+        "The Host does it itself: do not do it again.",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
+    assert!(!told.contains("Organization alpha"), "{told}");
 
     // Whoever cannot say who it is moves nobody, and nobody moves to where this computer is not.
     let bind = json!({ "session": OWN, "org_id": "org-alpha" });
@@ -714,6 +742,45 @@ async fn an_agent_is_moved_by_the_owner_or_with_the_owners_yes() {
         );
     }
     assert_eq!(org_of(OWN), None);
+}
+
+/// The card says that the agent is told where it cannot be done. Its owner reads that too.
+#[tokio::test]
+async fn a_move_that_cannot_be_made_after_the_owners_yes_is_told_to_both() {
+    let scene = Scene::new("orgs-move-undone").await;
+    let host = &scene.host;
+    let asked = host
+        .admin(HERS, &["org", "bind", "--org", "org-beta"])
+        .await;
+    let decision = asked.out["asked"]["decision_id"].as_str().unwrap();
+    let card = crate::library::decisions_of(&host.app, HERS).remove(0);
+    assert_eq!(
+        card["title"],
+        "Have agent-alice work for Organization beta?"
+    );
+    // Meanwhile this computer leaves that organization.
+    done(
+        host.asks(Method::DELETE, "/orgs/org-beta", Value::Null)
+            .await,
+    );
+    let yes = json!({ "choice": "accepted", "expected_revision": 1 });
+    let resolve = format!("/decisions/{decision}/resolve");
+    done(host.asks(Method::POST, &resolve, yes).await);
+    let hears = async || host.told(HERS).await;
+    until("the word to the agent", async || {
+        hears().await.contains("org_not_joined")
+    })
+    .await;
+    let told = hears().await;
+    let undone = "to have agent-alice work for org-beta. It was not done (org_not_joined).";
+    assert!(told.contains(undone), "{told}");
+    let lines = host.lines(HERS).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(
+        lines[0].0,
+        "You said yes to having agent-alice work for an organization, but it was not done."
+    );
+    assert_eq!(host.record(HERS).org_id.as_deref(), Some("org-alpha"));
 }
 
 #[tokio::test]

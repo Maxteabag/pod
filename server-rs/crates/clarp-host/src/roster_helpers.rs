@@ -85,6 +85,7 @@ async fn archived(
         at: &at,
         mcp_strict: app.config.mcp_strict,
         codex_window: crate::wire::codex_configured_context_window(),
+        schedules: &app.schedules.told(),
     };
     if edge::is_owner_reader(&principal, &headers) {
         let agents: Vec<crate::wire::WireAgentRow> = order[page.start..page.end]

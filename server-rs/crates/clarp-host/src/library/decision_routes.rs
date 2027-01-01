@@ -18,7 +18,8 @@ pub(super) async fn create_decision(
     Ok((StatusCode::CREATED, Json(json!({ "artifact": artifact }))).into_response())
 }
 
-/// Ask on an agent’s behalf and return the displayed artifact.
+/// Asks the user something for an agent, from what a request says. Answers the artifact
+/// the request is, as it is shown.
 pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Value, ApiError> {
     let session = said(data, "session", "");
     let Some(member) = app.member(session.trim()) else {
@@ -30,69 +31,26 @@ pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Valu
     asked_of(app, &member, data).await
 }
 
-pub(crate) struct DecisionRequest<'a> {
-    pub fields: &'a Map<String, Value>,
-    pub guard: Option<DecisionGuard>,
-    /// Only an internal publisher can reserve delivery for the Host.
-    pub host_managed_answer: bool,
-}
-
-impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
-    fn from(fields: &'a Map<String, Value>) -> Self {
-        Self {
-            fields,
-            guard: None,
-            host_managed_answer: false,
-        }
-    }
-}
-
-/// Asks the user something for this agent or janitor, from what a request says: the
-/// artifact the request is, as it is shown. The Quota keeper asks its owner so.
-pub(crate) async fn asked_of<'a>(
-    app: &App,
-    member: &Member,
-    data: impl Into<DecisionRequest<'a>>,
-) -> Result<Value, ApiError> {
-    let DecisionRequest {
-        fields,
-        guard,
-        host_managed_answer,
-    } = data.into();
-    let mut ask = ask_of(fields);
-    ask.host_managed_answer = host_managed_answer;
-    publish_request(app, member, Want::Request(Box::new(ask), guard)).await
-}
-
-pub(crate) async fn publish_request(
-    app: &App,
-    member: &Member,
-    request: Want,
-) -> Result<Value, ApiError> {
-    let asked = ask_agent(member, request).await?.artifact;
-    if let Some(id) = asked["decision"]["decision_id"].as_str()
-        && asked["decision"]["status"] == "pending"
-        && let Err(why) = app
-            .fleet
-            .decision_step(&member.record.agent_id, id, Step::Asked)
-            .await
-    {
-        app.fleet.unkept(DECISION_OWNER, &why.0);
-    }
-    push_request(app, &asked).await;
-    Ok(asked)
-}
+mod publish;
+pub(crate) use publish::{DecisionRequest, asked_of, publish_request};
 
 /// What a request for a decision asks, from its fields.
 pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
     let given = |key: &str, otherwise: Value| data.get(key).cloned().unwrap_or(otherwise);
+    let mut payload = data.get("payload").cloned();
+    if let Some(about) = data.get("about").filter(|value| value.is_object()) {
+        let fields = payload.get_or_insert_with(|| json!({}));
+        if let Some(fields) = fields.as_object_mut() {
+            fields.insert("about".to_string(), about.clone());
+        }
+    }
     Ask {
         title: said(data, "title", "Decision"),
         question: json!(said(data, "question", "")),
         context: json!(said(data, "context", "")),
         yes_label: json!(said(data, "yes_label", "Yes")),
         no_label: json!(said(data, "no_label", "No")),
-        payload: data.get("payload").cloned(),
+        payload,
         reference_id: said(data, "reference_id", ""),
         expires_at: data.get("expires_at").cloned(),
         response_type: given("response_type", json!("approval")),
@@ -107,6 +65,8 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         input_hint: data.get("input_hint").cloned(),
         from_room: false,
         by_host: false,
+        said: None,
+        for_agent: None,
         host_managed_answer: false,
     }
 }
@@ -693,7 +653,8 @@ async fn finish_action(
         )
         .await;
     }
-    // Preserve a committed answer even when dismissal fails. Replays have no effect.
+    // A dismissal failure cannot suppress the effect of an answer that
+    // already committed. A repeat of that answer will be unchanged.
     indexed?;
     Ok(if withdrawing {
         json!({ "artifact": done.artifact, "changed": done.changed })

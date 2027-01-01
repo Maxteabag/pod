@@ -23,6 +23,14 @@ Both modes can be **static** or **live-generated** on every open/refresh via a H
 
 ---
 
+## Pulse Lab
+
+With `pulse_lab_installed_tiers` (contract 372), `GET /pulse-lab` shows only installed
+Pulse dashboards that have a refresh action or service. An empty list is normal.
+`POST /pulse-lab/{tier}/refresh` waits for the action to confirm dispatch. A timeout
+leaves dispatch uncertain. Check the tier before retrying. An automatic schedule
+needs the matching user timer.
+
 ## Storage, IDs, and Discovery
 
 - **Directory on the Host**: `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/` (the Host's `--data` directory + `/dashboards`).
@@ -37,10 +45,11 @@ Both modes can be **static** or **live-generated** on every open/refresh via a H
 
 ## REST API & Authentication
 
-Pod injects `CLARP_SERVER_URL` (e.g. `http://127.0.0.1:7690`), `CLARP_HOST_ADDR`, and `CLARP_AUTH_TOKEN` into agent turns:
+Pod injects `CLARP_SERVER_URL` (e.g. `http://127.0.0.1:7690`), `CLARP_HOST_ADDR`, and `CLARP_AUTH_TOKEN` into agent turns, and the proof of whose turn it is, which some tools are given in a file. Send both with every request: without the proof the Host cannot tell that a dashboard is yours, and it refuses an agent that works for an organization (`other_organization`).
 
 ```bash
 CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
+POD_TURN="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
 ```
 
 ### Endpoints
@@ -62,7 +71,8 @@ Where `GET /server-info` lists `dashboard_validate_only` under `contract.feature
 ```bash
 curl -fsS "$CLARP_URL/server-info" | jq -e '.contract.features.dashboard_validate_only' >/dev/null &&
 python3 ./generate.py | jq '{kind: "native", spec: .}' |
-  curl -fsS -X PUT -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "Content-Type: application/json" \
+  curl -fsS -X PUT -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $POD_TURN" \
+    -H "Content-Type: application/json" \
     "$CLARP_URL/dashboards/fleet-health?validate_only=1" --data-binary @-
 ```
 
@@ -70,8 +80,8 @@ The answer is `200` with `{"valid": true, "errors": []}`, or `"valid": false` an
 
 ### Bound-privacy note for `GET` reads
 
-- `PUT /dashboards/{id}`, `DELETE /dashboards/{id}`, and `POST /dashboards/{id}/action` work directly with `Authorization: Bearer $CLARP_AUTH_TOKEN`.
-- On a Host with `agent_expanded_capabilities` (contract 319) `GET /dashboards` always answers. A dashboard made by a private agent you may not read, or one whose maker the Host does not know while such an agent exists, is listed as `{"id": "...", "words_withheld": true}` and is `403` (`bound_conversation`) by itself. A dashboard you save is yours and reads in full, so send your turn's `X-Clarp-Turn: $CLARP_PROVIDER_TURN` with the `PUT`.
+- `PUT /dashboards/{id}`, `DELETE /dashboards/{id}`, and `POST /dashboards/{id}/action` work directly with `Authorization: Bearer $CLARP_AUTH_TOKEN` and your turn.
+- On a Host with `agent_expanded_capabilities` (contract 319) `GET /dashboards` always answers. A dashboard made by a private agent you may not read, or one whose maker the Host does not know while such an agent exists, is listed as `{"id": "...", "words_withheld": true}` and is `403` (`bound_conversation`) by itself. A dashboard you save is yours and reads in full, so send your turn (`X-Clarp-Turn: $POD_TURN`) with the `PUT`.
 - On an older Host all three `GET` routes answer `403` while any private agent exists that you may not read. Then read the dashboards you made from `${CLARP_SHARE_DIR:-$HOME/.local/share/clarp-host}/data/dashboards/`, and still publish with `PUT /dashboards/{id}`, which returns the rendered dashboard. Do not read files of a dashboard the Host withholds from you.
 
 ### Manifest Fields (`PUT /dashboards/{id}` & `dashboard.json`)
@@ -206,9 +216,11 @@ Put controls for the page itself (History, Wake author, Clear) in `menu` instead
 
 ```bash
 CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
+POD_TURN="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
 
 curl -fsS -X PUT \
   -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
+  -H "X-Clarp-Turn: $POD_TURN" \
   -H "Content-Type: application/json" \
   "$CLARP_URL/dashboards/fleet-health" \
   -d '{
@@ -286,9 +298,11 @@ External `<a href="https://...">` links open in Safari automatically.
 
 ```bash
 CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
+POD_TURN="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
 
 python3 - <<'PY' | curl -fsS -X PUT \
   -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
+  -H "X-Clarp-Turn: $POD_TURN" \
   -H "Content-Type: application/json" \
   "$CLARP_URL/dashboards/focus-timer" \
   --data-binary @-
@@ -377,7 +391,7 @@ PY
 ## Editing, Testing, and Deleting Dashboards
 
 1. **Inspect before editing**:
-   - Read `GET /dashboards/{id}` with `$CLARP_AUTH_TOKEN` (see the bound-privacy note above for a `403`).
+   - Read `GET /dashboards/{id}` with `$CLARP_AUTH_TOKEN` and your turn (see the bound-privacy note above for a `403`).
    - Preserve the dashboard's `id` and any fields the user did not ask to change (`order`, `icon`, `command`, `action_command`, `refresh_interval_sec`).
 2. **Test live commands before publishing**:
    - Run your generator script directly (e.g. `python3 ./generate.py | jq .`) to verify exit code 0, valid JSON/HTML, fast runtime, and real data.
@@ -386,6 +400,7 @@ PY
      ```bash
      curl -fsS -X POST \
        -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
+       -H "X-Clarp-Turn: $POD_TURN" \
        -H "Content-Type: application/json" \
        "$CLARP_URL/dashboards/fleet-health/action" \
        -d '{"action":"check","payload":{}}'
@@ -393,7 +408,7 @@ PY
 3. **Delete an unused dashboard**:
    ```bash
    curl -fsS -X DELETE \
-     -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
+     -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $POD_TURN" \
      "$CLARP_URL/dashboards/old-board"
    ```
 

@@ -143,8 +143,8 @@ impl State {
             let last = last.map(|message| {
                 json!({
                     "seq": message["seq"], "from_user_id": message["from_user_id"],
-                    "from_agent": message["from_agent"], "preview": message["body"],
-                    "ts_ms": message["ts_ms"],
+                    "from_agent": message["from_agent"], "written_by_agent": null,
+                    "preview": message["body"], "ts_ms": message["ts_ms"],
                 })
             });
             json!({
@@ -153,7 +153,8 @@ impl State {
                 "last_message": last, "last_read_seq": null, "unread": null, "writable": true,
                 "stopped": self.rooms[room_id].stopped, "max_hops": self.rooms[room_id].max_hops,
                 "settings": null, "agents": self.agents(by, room_id).unwrap_or_default(),
-                "active_call": null, "notices": [],
+                "agents_of": [], "active_call": null, "notices": [],
+                "last_call": self.calls_in(by, room_id).unwrap_or_default().first(),
             })
         };
         Ok(mine.map(row).collect())
@@ -304,7 +305,7 @@ impl State {
             "state": if was_answered { "ended" } else { "missed" },
             "end_reason": if was_answered { "hangup" } else { "no_answer" }, "ring": false,
             "caller_user_id": call.people[0], "callee_user_id": call.people[1],
-            "created_at": call.at, "expires_at": call.at + 45_000, "answered_at": when(call.at),
+            "started_by_agent": null, "created_at": call.at, "expires_at": call.at + 45_000, "answered_at": when(call.at),
             "active_at": when(call.at), "ended_at": call.at + 60_000,
             "people": call.people.iter().map(one).collect::<Vec<_>>(),
             "transcription": { "available": true, "reason": null, "locality": "local" },

@@ -34,9 +34,16 @@ pub(crate) struct Wake {
     requested: bool,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
+struct Unreviewed {
+    cursors: BTreeMap<String, u64>,
+    pieces: BTreeMap<String, (u64, usize)>,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
     pub(super) notebook: String,
+    #[serde(default)]
+    pub(super) times: BTreeMap<String, i64>,
     #[serde(default)]
     withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
@@ -58,6 +65,10 @@ pub(super) struct Memory {
     idle: bool,
     #[serde(default)]
     retry_refusals: bool,
+    #[serde(default)]
+    unreviewed: Option<Unreviewed>,
+    #[serde(skip)]
+    invalid_plan: bool,
 }
 fn eligible(app: &App, m: &Member, options: &BTreeMap<String, Value>) -> bool {
     proactive::eligible(&m.record)
@@ -130,6 +141,7 @@ impl Memory {
     }
     pub(super) fn baseline(&mut self, app: &App, options: &BTreeMap<String, Value>, now: i64) {
         self.narrow(app, options);
+        self.unreviewed = None;
         self.pieces.clear();
         self.import_pause = None;
         self.read_after.clear();
@@ -155,6 +167,7 @@ impl Memory {
             self.cursors.insert(conversation.clone(), head);
             self.read_after
                 .insert(conversation.clone(), (head, app.clock.now_ms()));
+            self.unreviewed = None;
         }
     }
 
@@ -309,7 +322,7 @@ pub(super) fn allowed(app: &App, s: &Installed) -> bool {
         })
 }
 
-async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
+async fn collect(app: &App, s: &mut Installed, rolling: bool) -> Result<Vec<Value>> {
     s.memory.narrow(app, &s.options);
     let lockdown = app.lockdown.clone();
     let since = s.since;
@@ -367,16 +380,19 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 let Some((prompt, sent)) = row.prompt else {
                     continue;
                 };
-                if prompt <= floor
-                    || sent < since
-                    || s.memory
-                        .import_pause
-                        .is_some_and(|(start, end)| (start..end).contains(&sent))
+                let hidden = |(position, at): (u64, i64)| {
+                    position <= floor
+                        || at < since
+                        || s.memory
+                            .import_pause
+                            .is_some_and(|(start, end)| (start..end).contains(&at))
+                        || periods.iter().any(|w| w.blocks(&r.session, at))
+                };
+                if hidden((prompt, sent))
+                    || row.joined_prompts.iter().copied().any(hidden)
                     || row.ts_ms < since
                     || row.coordination.is_some()
-                    || periods
-                        .iter()
-                        .any(|w| w.blocks(&r.session, sent) || w.blocks(&r.session, row.ts_ms))
+                    || periods.iter().any(|w| w.blocks(&r.session, row.ts_ms))
                 {
                     continue;
                 }
@@ -405,7 +421,13 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 let part = text
                     .get(offset..end)
                     .ok_or_else(|| bad("The source message changed during review"))?;
-                let reference = crate::ids::hex(12);
+                let reference = if !rolling {
+                    crate::ids::hex(12)
+                } else {
+                    let key = history::reference(&r.conversation_id, &message);
+                    s.memory.times.insert(key.clone(), row.ts_ms);
+                    key
+                };
                 s.memory.sources.insert(
                     reference.clone(),
                     Source {
@@ -595,8 +617,9 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
 
     Ok(())
 }
-async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
-    let messages = collect(app, s).await?;
+async fn review_once(app: &App, s: &mut Installed, b: &Bundle, commits: Vec<Value>) -> Result<()> {
+    let rolling = !b.package.dashboards.is_empty();
+    let messages = collect(app, s, rolling).await?;
     if let Some(legacy) = s.memory.legacy.as_object_mut() {
         legacy.retain(|_, v| {
             v["at"]
@@ -605,7 +628,7 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
                 .is_some_and(|ms| ms > app.clock.now_ms())
         });
     }
-    if messages.is_empty() && !s.memory.imported && !s.memory.retry_refusals {
+    if !rolling && messages.is_empty() && !s.memory.imported && !s.memory.retry_refusals {
         s.memory.idle = true;
         return Ok(());
     }
@@ -618,7 +641,11 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         .map_err(|_| bad("The selected model has no compatible reader"))?;
     let key = b.package.id.clone();
     let current = access(app, move |_, db| load(db, &key)).await?;
-    if !current.enabled || current.revision != s.revision || !reader.is_bare() || !allowed(app, s) {
+    if !current.enabled
+        || current.revision != s.revision
+        || !(reader.is_bare() || rolling && runtime.backend == "agy-acp")
+        || !allowed(app, s)
+    {
         return Err(bad("The reader lacks isolation or chat access changed"));
     }
     let hours = proactive::Settings::of(&app.fleet.directory());
@@ -648,6 +675,10 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
         "closed":s.memory.closed, "legacy":legacy,"refusals":s.memory.refusals
     });
+    if rolling {
+        input["commits"] = json!(commits);
+        input["history_since_ms"] = json!(s.since);
+    }
     if let Some(page) = &s.page {
         input["dashboard_state"] = page.state.clone();
     }
@@ -663,5 +694,6 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
 }
 
 mod dispatch;
+mod history;
 mod pages;
 pub(crate) use dispatch::{due, start};

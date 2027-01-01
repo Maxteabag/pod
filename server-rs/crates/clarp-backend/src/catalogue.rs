@@ -7,6 +7,10 @@
 //! nothing, the models it is known to have are offered, and each row says where it came
 //! from, so that an app can tell what was seen from what is assumed.
 //!
+//! Order matters in catalogue.json. Proactive checks take the first model the installed
+//! tool offers, then the next distinct model on a Claude model rejection. Keep stronger
+//! models first. Thinking levels within an Antigravity family are ranked separately.
+//!
 //! The rules are the Python Host's (`server/lib/provider_capabilities.py`), held by
 //! `tests/fixtures/model-catalogue-vectors.json`. What is declared of a tool (how it is
 //! shown, the models it is known to have, the efforts it takes) is that Host's own table

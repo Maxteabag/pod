@@ -1,6 +1,9 @@
 //! `/background-jobs`: what runs and what ended within a day, one job, and cancelling one.
 
+use clarp_kernel::provider_tasks::EndedBy;
+
 use super::*;
+use crate::agent::View;
 
 /// The routes of this group, merged into the Host's router by `edge::router`.
 pub(super) fn routes() -> Router<App> {
@@ -12,45 +15,77 @@ pub(super) fn routes() -> Router<App> {
         )
 }
 
+/// All the list is made of, as it was at one moment: each agent's view and the jobs of the
+/// computer are published whole, and only once a change is written.
+struct Shown {
+    directory: Arc<Directory>,
+    /// The view of each member of the directory, in its order.
+    views: Vec<Arc<View>>,
+    computer: Arc<Vec<Job>>,
+}
+
+impl Shown {
+    fn now(app: &App) -> Result<Self, ApiError> {
+        let directory = app.fleet.directory();
+        let members = directory.members.iter();
+        Ok(Self {
+            views: members.map(|member| member.agent.view()).collect(),
+            computer: app.fleet.listed_computer_jobs()?,
+            directory,
+        })
+    }
+
+    /// Whether an answer kept earlier was made of just this.
+    fn made(&self, kept: &CachedBackgroundJobs) -> bool {
+        weak_arc_eq(&kept.directory, &self.directory)
+            && weak_arc_eq(&kept.computer, &self.computer)
+            && kept.views.len() == self.views.len()
+            && kept
+                .views
+                .iter()
+                .zip(&self.views)
+                .all(|(kept, view)| weak_arc_eq(kept, view))
+    }
+
+    /// Every job that is worth showing, with the agent it belongs to.
+    fn jobs(&self, now: i64) -> Vec<(Option<Arc<Member>>, Job)> {
+        let mut jobs: Vec<(Option<Arc<Member>>, Job)> = Vec::new();
+        for (member, view) in self.directory.members.iter().zip(&self.views) {
+            for job in &view.jobs {
+                // What a mirror of another tool shows already is not listed again, and never
+                // takes the place of a job that is.
+                if !view.mirrored_provider(&job.id) {
+                    jobs.push((Some(member.clone()), job.clone()));
+                }
+            }
+        }
+        jobs.extend(
+            self.computer
+                .iter()
+                .filter(|job| {
+                    job.status.is_active()
+                        || job.updated_at_ms >= now - crate::agent::JOB_SHOWN_FOR_MS
+                })
+                .map(|job| (None, job.clone())),
+        );
+        // What runs first, then what ended; within each, the last changed first.
+        jobs.sort_by(|(_, one), (_, other)| {
+            (one.status.is_terminal(), other.updated_at_ms, &other.id).cmp(&(
+                other.status.is_terminal(),
+                one.updated_at_ms,
+                &one.id,
+            ))
+        });
+        jobs
+    }
+}
+
 /// Every job the Host knows that is worth showing, with the agent it belongs to.
 pub(crate) async fn shown_jobs(
     app: &App,
     now: i64,
 ) -> Result<Vec<(Option<Arc<Member>>, Job)>, ApiError> {
-    let directory = app.fleet.directory();
-    let mut jobs: Vec<(Option<Arc<Member>>, Job)> = Vec::new();
-    for member in &directory.members {
-        let view = member.agent.view();
-        if view.jobs.is_empty() {
-            continue;
-        }
-        for job in &view.jobs {
-            // What a mirror of another tool shows already is not listed again, and never takes
-            // the place of a job that is.
-            if !view.mirrored_provider(&job.id) {
-                jobs.push((Some(member.clone()), job.clone()));
-            }
-        }
-    }
-    jobs.extend(
-        app.fleet
-            .computer_jobs()
-            .await?
-            .into_iter()
-            .filter(|job| {
-                job.status.is_active() || job.updated_at_ms >= now - crate::agent::JOB_SHOWN_FOR_MS
-            })
-            .map(|job| (None, job)),
-    );
-    // What runs first, then what ended; within each, the last changed first.
-    jobs.sort_by(|(_, one), (_, other)| {
-        (one.status.is_terminal(), other.updated_at_ms, &other.id).cmp(&(
-            other.status.is_terminal(),
-            one.updated_at_ms,
-            &one.id,
-        ))
-    });
-    Ok(jobs)
+    Ok(Shown::now(app)?.jobs(now))
 }
 
 /// How many jobs that ended one answer lists; `ended_next` is where the rest begin.
@@ -112,8 +147,12 @@ async fn background_jobs(
             ..
         }
     );
+    // The phone apps throw away a list whose number is below that of the last event, so an answer
+    // is kept only while the number stands still. That alone is not enough: a change has its
+    // number before it is written, so the answer must also be made of what is shown now (issue
+    // 1063). Read before what is listed.
     let revision = app.revisions.latest();
-    let directory = app.fleet.directory();
+    let shown = Shown::now(&app)?;
     if owner_reader && query.after_revision.is_none() {
         let hit = {
             let entries = app
@@ -126,7 +165,7 @@ async fn background_jobs(
                 .find(|entry| {
                     entry.limited == limited
                         && entry.snapshot_revision == revision
-                        && weak_arc_eq(&entry.directory, &directory)
+                        && shown.made(entry)
                         && now >= entry.cached_at_ms
                         && now - entry.cached_at_ms < entry.ttl_ms
                 })
@@ -145,7 +184,7 @@ async fn background_jobs(
             return Ok(cached_snapshot_response(&etag, exact_digest, body));
         }
     }
-    let jobs = shown_jobs(&app, now).await?;
+    let jobs = shown.jobs(now);
     let (active, ended): (Vec<_>, Vec<_>) =
         jobs.iter().partition(|(_, job)| job.status.is_active());
     let has_active = !active.is_empty();
@@ -170,7 +209,6 @@ async fn background_jobs(
         .map(|(member, job)| project_job(member.as_deref(), &app.server_id, job, now))
         .collect();
     let ended_next = (ended.len() > ENDED_PAGE).then(|| ended_cursor(&ended[ENDED_PAGE - 1].1));
-    let after_revision = app.revisions.latest();
     let delta_key = format!("jobs:{limited}");
     let digests: Vec<(String, [u8; 32])> = listed
         .iter()
@@ -200,7 +238,7 @@ async fn background_jobs(
                     "revision": delta_rev,
                     "delta": true,
                     "full": false,
-                    "snapshot_revision": after_revision,
+                    "snapshot_revision": revision,
                     "observed_at": now,
                 })
             }
@@ -213,7 +251,7 @@ async fn background_jobs(
                 "revision": delta_rev,
                 "delta": false,
                 "full": true,
-                "snapshot_revision": after_revision,
+                "snapshot_revision": revision,
                 "observed_at": now,
             }),
         };
@@ -227,7 +265,7 @@ async fn background_jobs(
         "jobs": listed,
         "ended_next": ended_next,
         "revision": delta_rev,
-        "snapshot_revision": after_revision,
+        "snapshot_revision": revision,
         "observed_at": now,
     });
     if owner_reader && let Ok(serialized) = serde_json::to_vec(&body) {
@@ -246,7 +284,7 @@ async fn background_jobs(
         ));
         let exact_digest = crate::tagged::body_exact_digest(&serialized);
         let bytes = axum::body::Bytes::from(serialized);
-        if ttl_ms > 0 && after_revision == revision {
+        if ttl_ms > 0 {
             let mut entries = app
                 .snapshot_cache
                 .background_jobs
@@ -259,7 +297,9 @@ async fn background_jobs(
             entries.push(CachedBackgroundJobs {
                 limited,
                 snapshot_revision: revision,
-                directory: Arc::downgrade(&directory),
+                directory: Arc::downgrade(&shown.directory),
+                views: shown.views.iter().map(Arc::downgrade).collect(),
+                computer: Arc::downgrade(&shown.computer),
                 etag: Arc::clone(&etag),
                 exact_digest,
                 body: bytes.clone(),
@@ -421,6 +461,21 @@ async fn cancel_background_job(
     if let Some((member, current)) = &owned
         && current.provider_owned()
     {
+        let same_run = expected.is_none_or(|wanted| wanted == current.generation);
+        let by = if is_agent {
+            EndedBy::Agent
+        } else {
+            EndedBy::User
+        };
+        if same_run && let Some(job) = member.agent.end_command(job_id.clone(), by).await? {
+            let receipt = json!({
+                "ok": true,
+                "changed": true,
+                "job": project_job(Some(member), &app.server_id, &job, app.clock.now_ms()),
+                "job_handle": job.handle(),
+            });
+            return Ok(Json(receipt).into_response());
+        }
         let job = wire::job(&member.record, current, app.clock.now_ms());
         let (status, mut receipt) = clarp_kernel::provider_tasks::cancel_refusal(&job);
         if let Some(wanted) = expected.filter(|generation| *generation != current.generation) {
@@ -524,3 +579,8 @@ async fn cancel_background_job(
     receipt["ok"] = json!(true);
     Ok(Json(receipt).into_response())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "jobs_tests.rs"]
+mod tests;

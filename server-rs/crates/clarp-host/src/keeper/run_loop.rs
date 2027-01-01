@@ -1,5 +1,7 @@
 //! Goal keeper update execution: one goal, one run, one pass over the keepers that are on.
 
+mod readiness;
+
 use super::asked::{
     REFS_OF_MESSAGES, TRIGGERS_SHOWN, asked, asked_again, jobs_not_shown, standing,
     steps_not_shown, utc,
@@ -163,7 +165,7 @@ async fn judged(
 ) -> Result<Answered, Ended> {
     let tool = tool_of_its_own(app, &run.model, &run.tool);
     let (model, effort) = (&run.model, &run.effort);
-    let resolved = janitor_defaults::resolve(app, IDENTITY.tier, tool, model, effort);
+    let resolved = readiness::resolve(app, tool, model, effort).await?;
     let mut tokens = Some(0_u64);
     let mut asking = prompt.clone();
     let mut asked_before = false;
@@ -558,10 +560,9 @@ async fn keep_goals(
     let shown = |key: &str| config[key].as_str().unwrap_or_default();
     let tool = tool_of_its_own(app, &effective.model, shown("backend"));
     let (model, effort) = (&effective.model, shown("effort"));
-    if let Err(why) = agent_runner::ensure_agent(app, IDENTITY, tool, model, effort).await {
-        eprintln!("clarp-host: the goal keeper has no agent: {why}");
-        return (false, has_open);
-    }
+    let readiness_error = agent_runner::ensure_agent(app, IDENTITY, tool, model, effort)
+        .await
+        .err();
     let begun = app.janitors.with(app, |book, world, now_ms| {
         // The goals were picked from this generation's scope.
         let configured = book.configs.get(janitor)?;
@@ -601,6 +602,10 @@ async fn keep_goals(
         effort: frozen("effort"),
         policy: policy.clone(),
     };
+    if let Some(why) = readiness_error {
+        readiness::record_failure(app, &run, ready.len(), why).await;
+        return (false, has_open);
+    }
     let updates = ready.iter().map(|plan_id| {
         let full = from_their_start.contains(plan_id);
         update(app, &run, plan_id, (now, full))

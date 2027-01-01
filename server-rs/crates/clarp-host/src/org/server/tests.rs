@@ -2,9 +2,11 @@
 //! written down, where this tree has that, and with the stand-in that the other tests ask.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::TcpListener;
 use std::ops::ControlFlow;
 
 use axum::http::{HeaderName, HeaderValue};
+use serde_json::Map;
 
 use super::*;
 use crate::org::routes::beside;
@@ -34,6 +36,58 @@ fn a_refusal_keeps_its_code_and_everything_that_is_told_with_it() {
         assert_eq!(read.no_access(), shut, "{name}");
         assert!(!read.passing(), "{name}: asking again changes nothing");
     }
+}
+
+/// A server that tells what it can do, and breaks off at every other request.
+fn breaks_off() -> String {
+    let listens = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listens.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut asked in listens.incoming().flatten() {
+            let mut head = [0; 4096];
+            let read = asked.read(&mut head).unwrap_or(0);
+            if head[..read].starts_with(format!("GET {CARD} ").as_bytes()) {
+                let card = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+                let _ = asked.write_all(card.as_bytes());
+            }
+        }
+    });
+    base
+}
+
+/// Everything waits for a server that is away. Where one request gets no answer, nothing waits for
+/// that one.
+#[tokio::test]
+async fn one_request_without_an_answer_is_told_from_a_server_that_is_away() {
+    async fn asks(server: Server) -> OrgRefusal {
+        beside(move || server.get("/v1/me")).await.unwrap_err()
+    }
+    let waits = |why: &OrgRefusal| (why.passing(), why.away(), why.is_silence());
+    let org = OrgServer::start("org-alpha");
+    let server = Server::new(&org.url, "");
+    org.loses("GET /v1/me");
+    let why = asks(server.clone()).await;
+    assert_eq!(waits(&why), (true, false, false), "{why}");
+    org.away(true);
+    let why = asks(server.clone()).await;
+    assert_eq!(waits(&why), (true, true, true), "{why}");
+    org.is_fronted();
+    let why = asks(server).await;
+    assert_eq!(waits(&why), (true, true, true), "{why}");
+
+    let server = Server::new(&breaks_off(), "");
+    let why = asks(server.clone()).await;
+    assert_eq!(waits(&why), (true, false, false), "{why}");
+    let why = beside(move || server.about("med_1")).await.unwrap_err();
+    assert_eq!(
+        (why.code.as_str(), why.is_silence()),
+        ("media_broken", false)
+    );
+    let nobody = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", nobody.local_addr().unwrap());
+    drop(nobody);
+    let why = asks(Server::new(&base, "")).await;
+    assert_eq!(waits(&why), (true, true, true), "{why}");
 }
 
 #[test]

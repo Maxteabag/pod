@@ -164,7 +164,27 @@ async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
     .await
     .map_err(store::disk)??;
     let result = access(&app, move |app, db| {
-        store::preview(db, b, app.clock.now_ms())
+        let replacements = b
+            .package
+            .dashboards
+            .iter()
+            .filter_map(|page| {
+                clarp_dashboards::find_one(&app.config.data_dir.join("dashboards"), &page.id)
+                    .map(|old| clarp_dashboards::payload::summary(&old))
+            })
+            .collect::<Vec<_>>();
+        let mut out = store::preview(db, b, app.clock.now_ms())?;
+        for old in &replacements {
+            if let Some(lines) = out["disclosures"].as_array_mut() {
+                lines.push(json!(format!(
+                    "Replaces {} ({}) after the first valid page.",
+                    old["title"].as_str().unwrap_or_default(),
+                    old["id"].as_str().unwrap_or_default()
+                )));
+            }
+        }
+        out["replaces"] = json!(replacements);
+        Ok(out)
     })
     .await?;
     app.schedules.plugin_wake.notify_one();
@@ -224,15 +244,17 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             let now = app.clock.now_ms();
             if s.memory.imported {
                 s.memory.finish_import(now);
-            } else {
+            } else if b.package.dashboards.is_empty() {
                 s.since = now;
                 s.memory.baseline(app, &s.options, now);
             }
-            s.next_ms = app.clock.now_ms().saturating_add(if s.memory.imported {
-                0
-            } else {
-                s.interval(&b) as i64 * 1000
-            });
+            s.next_ms = app.clock.now_ms().saturating_add(
+                if s.memory.imported || !b.package.dashboards.is_empty() {
+                    0
+                } else {
+                    s.interval(&b) as i64 * 1000
+                },
+            );
         }
         if !enabled && s.enabled {
             // Stopping during the first imported review must not leave a
@@ -311,17 +333,27 @@ struct Removal {
 }
 async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
-    let (result, session) = access(&app, move |_, db| {
+    let (mut result, session, page) = access(&app, move |_, db| {
         let state = load(db, &id)?;
         let value = store::remove(db, &id, q.keep_data, q.revision)?;
-        if let Some(page) = state.page
-            && page.previous_timer
-        {
-            crate::pulse_lab::restore_timer(&page.id);
-        }
-        Ok((value, state.contact))
+        Ok((value, state.contact, state.page))
     })
     .await?;
+    if let Some(page) = page {
+        dashboard::release(&app, &page.id);
+        if page.previous_timer {
+            let restored =
+                tokio::task::spawn_blocking(move || crate::pulse_lab::restore_timer(&page.id))
+                    .await
+                    .unwrap_or(false);
+            result["timer_restored"] = json!(restored);
+            if !restored {
+                result["warning"] = json!(
+                    "The old dashboard is back, but its refresh timer did not start. Check Pulse settings."
+                );
+            }
+        }
+    }
     if let Some(m) = app.anyone(&session)
         && m.record.is_janitor
         && m.record.agent_id == session.trim_start_matches("plugin-")

@@ -1,0 +1,17 @@
+{
+  "as": "bob",
+  "request": {
+    "method": "POST",
+    "path": "/v1/artifacts/art_copy/copies",
+    "body": {
+      "scope": "org"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "not_from_a_chat",
+      "message": "only what is in a direct message is copied; share this one itself"
+    }
+  }
+}

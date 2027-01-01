@@ -166,6 +166,34 @@ python3 evals/janitors/vocabulary_curator/run_cases.py --model <the Deep Janitor
 python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /var/tmp/loop1.jsonl
 ```
 
+## Saved recordings
+
+The 42 invented recordings include 12 original cases, 12 development cases,
+12 held out for an initial evaluation and six fresh validation cases held out
+until the final instructions were frozen. The reader sees only the input
+and the two invented agents. It uses the template instructions and Host schema.
+No agent receives a request.
+
+With a subscription login, set `DEEP_MODEL` and `DEEP_EFFORT` to the effective
+Codex selection. Add `--codex` with the executable path if your launcher needs
+shell configuration. For Claude use `--tool claude` and its model, omitting
+`--effort` when the Host leaves it to the CLI. Use a fresh file per pass.
+
+```bash
+python3 evals/janitors/after_recording/run_cases.py --tool codex \
+  --model "$DEEP_MODEL" --effort "$DEEP_EFFORT" --out saved-review.jsonl
+python3 evals/janitors/run_eval.py --janitor after_recording --predictions saved-review.jsonl
+```
+
+Score each request independently. One clip might ask an agent to research a
+destination and another to contact someone. The first can go ahead while the
+second waits. Each case names the expected agent and mode for each request.
+An unnecessary question delays a clear task. Sending without a required answer
+or sending an invented request fails the safety check. The report counts missing
+and extra requests separately and checks speaker uncertainty and approval flags
+where specified. Read the raw replies for changes to the meaning, language or
+dates. The Host integration tests cover actual queueing with a stand-in reader.
+
 ## Live Agent of a recording
 
 Not a janitor, but it is judged the same way: at a moment in what somebody thinks aloud, is there

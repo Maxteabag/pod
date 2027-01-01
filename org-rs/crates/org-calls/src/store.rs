@@ -26,6 +26,8 @@ pub(crate) struct Kept {
     pub call: Call,
     pub revision: i64,
     pub artifact_id: Option<String>,
+    /// The agent of the caller that asked an app of theirs to call. `None`: they did it themselves.
+    pub started_by_agent: Option<String>,
 }
 
 /// What is left to do at the media server. It is done once the change is written down, and what
@@ -58,13 +60,15 @@ fn unknown(what: &str) -> ApiError {
 
 const COLUMNS: &str = "id, room_id, media, state, end_reason, silent, created_at, expires_at,
     answered_at, active_at, ended_at, transcript_state, transcript_detail, transcript_since,
-    transcript_artifact_id, revision, sfu_lost_at, caller_user_id, callee_user_id";
+    transcript_artifact_id, revision, sfu_lost_at, caller_user_id, callee_user_id,
+    started_by_agent";
 
 struct Written {
     words: [Option<String>; 5],
     call: Call,
     revision: i64,
     artifact_id: Option<String>,
+    started_by_agent: Option<String>,
 }
 
 fn written(row: &Row<'_>) -> rusqlite::Result<Written> {
@@ -95,6 +99,7 @@ fn written(row: &Row<'_>) -> rusqlite::Result<Written> {
         call,
         artifact_id: row.get(14)?,
         revision: row.get(15)?,
+        started_by_agent: row.get(19)?,
     })
 }
 
@@ -197,6 +202,7 @@ fn select(
             mut call,
             revision,
             artifact_id,
+            started_by_agent,
         } = row?;
         call.media = meant(media.as_deref(), Media::parse, "medium")?.unwrap_or(call.media);
         call.state = meant(state.as_deref(), State::parse, "state")?.unwrap_or(call.state);
@@ -214,6 +220,7 @@ fn select(
             call,
             revision,
             artifact_id,
+            started_by_agent,
         });
     }
     Ok(found)
@@ -288,7 +295,7 @@ pub fn current_terms(state: &AppState) -> Option<Terms> {
 }
 
 /// What the organization offers to these people. What it asks of an engine is asked for each of
-/// them, for both are heard.
+/// them, for both are heard. Without any, it is what holds for everybody.
 pub(crate) fn offer(
     conn: &Connection,
     state: &AppState,
@@ -310,10 +317,11 @@ pub(crate) fn offer(
     {
         reason = Some("turned_off");
     } else if terms.locality == Locality::Hosted {
-        for user_id in people {
-            if Remote::Voice.check(conn, user_id).is_err() {
-                reason = Some("engine_not_allowed");
-            }
+        let mut asked = people
+            .iter()
+            .map(|user_id| Remote::Voice.check(conn, user_id));
+        if Remote::Voice.check_for_all(conn).is_err() || asked.any(|allowed| allowed.is_err()) {
+            reason = Some("engine_not_allowed");
         }
     }
     Ok(Offer {
@@ -344,8 +352,8 @@ impl Standing {
         })
     }
 
-    pub fn holds(&self, current: Terms) -> bool {
-        self.said().is_some_and(|said| said.holds(current))
+    pub fn counts(&self, current: Terms) -> bool {
+        self.said().is_some_and(|said| said.counts(current))
     }
 }
 
@@ -500,14 +508,15 @@ pub(crate) fn begin(
     conn: &Connection,
     state: &AppState,
     call: Call,
+    started_by_agent: Option<String>,
     nonce: &str,
     now: i64,
 ) -> Result<Kept, ApiError> {
     conn.execute(
         "INSERT INTO calls (id, room_id, caller_user_id, callee_user_id, media, state,
                             client_nonce, silent, created_at, expires_at, transcript_since,
-                            checked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?9)",
+                            checked_at, started_by_agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?9, ?9, ?11)",
         params![
             call.id,
             call.room_id,
@@ -518,13 +527,17 @@ pub(crate) fn begin(
             nonce,
             call.silent,
             call.created_at,
-            call.expires_at
+            call.expires_at,
+            started_by_agent
         ],
     )?;
     for person in &call.people {
         write_person(conn, &call.id, person)?;
     }
-    let said = json!({"room_id": call.room_id, "media": call.media.as_str()});
+    let mut said = json!({"room_id": call.room_id, "media": call.media.as_str()});
+    if let Some(agent) = &started_by_agent {
+        said["by_agent"] = json!(agent);
+    }
     audit(
         conn,
         &call,
@@ -539,6 +552,7 @@ pub(crate) fn begin(
         call,
         revision: 1,
         artifact_id: None,
+        started_by_agent,
     };
     tell(conn, &state.org_id, &kept)?;
     Ok(kept)
@@ -635,7 +649,7 @@ fn save(
             write_person(conn, &call.id, person)?;
         }
     }
-    // What they agreed to was the engine of this moment, and another one may come after it.
+    // Another engine may come after the one of this moment.
     let locality = current_terms(state).map_or(Locality::Local, |terms| terms.locality);
     for window in call
         .windows
@@ -815,6 +829,7 @@ pub(crate) fn described(
         "ring": rings,
         "caller_user_id": call.caller().user_id,
         "callee_user_id": call.callee().user_id,
+        "started_by_agent": kept.started_by_agent,
         "created_at": call.created_at,
         "expires_at": call.expires_at,
         "answered_at": call.answered_at,

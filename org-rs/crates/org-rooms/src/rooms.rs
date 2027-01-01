@@ -252,7 +252,7 @@ pub fn listed(
     let Some(access) = rooms::entered(conn, who, room_id)? else {
         return Ok(None);
     };
-    if access.kind == Kind::Dm && !dms::is_shown(conn, who, room_id, access.since)? {
+    if access.kind == Kind::Dm && !dms::is_shown(conn, who, room_id, &access)? {
         return Ok(None);
     }
     let summary = serde_json::to_value(load_summary(conn, who, room_id)?)?;
@@ -280,7 +280,7 @@ async fn stop_room(
 ) -> Result<Json<Value>, ApiError> {
     let now = now_ms();
     let (last_seq, stopped_by) = session.write(&state.db, |conn, principal| {
-        room_access(conn, &principal, &room_id)?;
+        room_access(conn, &principal, &room_id)?.require_write()?;
         set_stopped(conn, &state, &principal, &room_id, true, now)?;
         Ok((last_seq(conn, &room_id)?, principal.user_id))
     })?;

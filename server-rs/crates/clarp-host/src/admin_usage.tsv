@@ -77,7 +77,7 @@ agent provider	--session --codex-home --codex-provider --cloud-speech --reader -
 agent transit	--session --backend --model --effort	usage: pod-admin agent transit [-h] --session SESSION --backend BACKEND [--model MODEL] [--effort EFFORT]
 stop	--session --reason --from	usage: pod-admin stop [-h] --session SESSION --reason REASON [--from FROM_SESSION]
 repair	--session --reason --from	usage: pod-admin repair [-h] --session SESSION --reason REASON [--from FROM_SESSION]
-prompt	--to --from --text --delay --origin --server	usage: pod-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] [--origin {automation,watcher}] [--server SERVER]
+prompt	--to --from --text --delay --cancel --origin --server	usage: pod-admin prompt [-h] --to TO [--from FROM_SESSION] --text TEXT [--delay DELAY] [--origin {automation,watcher}] [--server SERVER] | pod-admin prompt --list | pod-admin prompt --cancel ID
 tell-user	--from --text	usage: pod-admin tell-user [-h] --from FROM_SESSION --text TEXT
 request	--to --from --text --goal --deadline	usage: pod-admin request [-h] --to TO --from FROM_SESSION --text TEXT [--goal GOAL] [--deadline DEADLINE]
 reply	--request --from --kind --text	usage: pod-admin reply [-h] --request REQUEST --from FROM_SESSION --kind {result,blocked,progress} --text TEXT
@@ -173,6 +173,7 @@ notifications show		usage: pod-admin notifications show [-h]
 notifications set	--session	usage: pod-admin notifications set [-h] [--session SESSION] event {on,off,default}
 persona list		usage: pod-admin persona list [-h]
 persona edit	--name --voice-id --personality --avatar-symbol	usage: pod-admin persona edit [-h] [--name NAME] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] name
+persona restore		usage: pod-admin persona restore [-h] name
 persona delete		usage: pod-admin persona delete [-h] name
 picture		usage: pod-admin picture [-h] {delete} ...
 picture delete		usage: pod-admin picture delete [-h] asset_id

@@ -1,0 +1,26 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/rooms/room_alice_carol/agents/seat_carol"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "seat_id": "seat_carol",
+      "room_id": "room_alice_carol",
+      "owner_user_id": "usr_alice",
+      "owner_display_name": "alice",
+      "host_id": "hst_alice",
+      "host_managed": false,
+      "agent_name": "agent-alice",
+      "history": "all",
+      "from_seq": 0,
+      "from_ms": 1767225600000,
+      "state": "removed",
+      "created_at": 1767225600000,
+      "removed_at": 1767225600000,
+      "removed_by": "usr_alice"
+    }
+  }
+}

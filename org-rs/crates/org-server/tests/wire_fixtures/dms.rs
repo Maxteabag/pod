@@ -120,6 +120,7 @@ pub async fn nobody_else_does(wire: &mut Wire) {
             "app-update-required",
             "person-required",
             "dms-open-by-host",
+            "agent-take-back",
             "dms-open-by-host-unnamed",
             "rooms-dm-needs-two-people",
             "rooms-dm-group-forbidden",
@@ -130,6 +131,34 @@ pub async fn nobody_else_does(wire: &mut Wire) {
         ],
     )
     .await;
+}
+
+/// alice opens her chats to all of her agents, and thinks better of it.
+pub async fn all_her_agents_read(wire: &mut Wire) {
+    let bob = wire.person("bob").clone();
+    let (room, seat) = (wire.real("room_alice_bob"), wire.real("seat_asked"));
+    let seat = format!("/v1/rooms/{room}/agents/{seat}");
+    wire.org.ask("DELETE", &seat, &bob).send("").await.is(200);
+    all(
+        wire,
+        &[
+            "me-settings-agents",
+            "dms-list-agents-read",
+            "artifact-seat-required",
+            "me-hosts",
+            "me-host-patch",
+            "me-host-not-found",
+        ],
+    )
+    .await;
+    wire.heard("event-me-updated-hosts").await;
+    let alice = wire.person("alice").clone();
+    let old = wire.org.host(&alice).await;
+    wire.name("hst_alice_old", &old.device);
+    wire.exchange("me-host-delete").await;
+    let invited = json!({"agents_read_chats":"invited"});
+    let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
+    ask.json(invited).await.is(200);
 }
 
 /// The Host of alice was signed in on that phone, so its agent goes with it. The next device of
@@ -150,4 +179,67 @@ pub async fn one_of_them_leaves(wire: &mut Wire) {
     wire.exchange("dms-list-peer-left").await;
     wire.exchange("message-peer-inactive").await;
     wire.heard("event-dm-updated-closed").await;
+}
+
+/// alice and bob have a room, and she has a Host that none of them let in yet.
+async fn two_with_a_host(wire: &mut Wire) -> (Person, Person) {
+    let carol = wire.org.found("carol").await;
+    wire.sign_in("carol", &carol);
+    wire.name("usr_carol", &carol.id);
+    for name in ["alice", "bob"] {
+        let person = wire.org.join(&carol, name, json!({})).await;
+        wire.sign_in(name, &person);
+        wire.name(&format!("usr_{name}"), &person.id);
+    }
+    wire.exchange("dms-open").await;
+    let alice = wire.person("alice").clone();
+    let host = wire.org.host(&alice).await;
+    wire.sign_in("alice-host", &host);
+    wire.name("hst_alice", &host.device);
+    (alice, host)
+}
+
+/// bob takes a copy of something along, and an agent of alice does it for her.
+pub async fn something_is_shared_from_it(wire: &mut Wire) {
+    two_with_a_host(wire).await;
+    all(
+        wire,
+        &[
+            "message-post",
+            "media-upload",
+            "artifact-create",
+            "artifact-copy",
+            "artifact-copied",
+            "artifact-copy-not-from-a-chat",
+            "artifact-copy-stale",
+            "agent-invite-for-owner",
+            "artifact-copy-may-not",
+            "artifact-copy-for-owner",
+            "dms-list-shared",
+        ],
+    )
+    .await;
+    wire.heard("event-dm-updated-shared").await;
+}
+
+/// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
+pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
+    let (alice, host) = two_with_a_host(wire).await;
+    all(
+        wire,
+        &[
+            "agent-invite-may-not",
+            "agent-invite-for-owner",
+            "dms-open-for-owner",
+            "message-in-owners-name-may-not",
+            "me-settings-acts",
+            "message-in-owners-name",
+        ],
+    )
+    .await;
+    let path = format!("/v1/me/hosts/{}", host.device);
+    let off = json!({"for_owner":false});
+    let ask = wire.org.ask("PATCH", &path, &alice);
+    ask.json(off).await.is(200);
+    wire.exchange("host-may-not").await;
 }

@@ -93,16 +93,19 @@ fn the_catalogue_matches_the_contract_fixture() {
             "defaults":{"coalesce_seconds":3}
         }),
     );
-    // Recordings contributes its own template and trigger independently of
-    // the three core roles recorded by the legacy Host.
-    let recording: Value =
-        serde_json::from_str(include_str!("fixtures/recording-review-template.json")).unwrap();
-    templates.as_array_mut().unwrap().push(recording);
+    // The saved recording worker was added after the Python Host.
+    let (review, original) = janitors::templates().split_last().unwrap();
+    assert_eq!(json!(original), templates);
+    assert_eq!(review["id"], "recording-review");
+    assert_eq!(review["host_worker"], true);
+    assert_eq!(review["default_tier"], "deep");
+    assert_eq!(review["default_trigger_id"], "recording-saved");
+    assert_eq!(review["supported_trigger_ids"], json!(["recording-saved"]));
+    assert!(janitors::runs_here("recording-review", false));
     triggers.as_array_mut().unwrap().push(json!({
-        "trigger_id":"recording-saved","version":1,"kind":"event",
-        "name":"After a recording is saved","defaults":{}
+        "trigger_id":"recording-saved", "version":1, "kind":"event",
+        "name":"After a recording is saved", "defaults":{}
     }));
-    assert_eq!(json!(janitors::templates()), templates);
     assert_eq!(json!(janitors::triggers()), triggers);
     assert_eq!(json!(janitors::turn_templates()), vectors["turn_templates"]);
     assert_eq!(json!(janitors::roles()), vectors["roles"]);

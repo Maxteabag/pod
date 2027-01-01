@@ -3,6 +3,7 @@
 use super::super::upstream::ReadoutReceipt;
 use super::input::{Disconnected, PendingInput, RetiredInput, connected, connected_by};
 use super::*;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::oracle::conversation::{Fragment, ReadoutWrite};
 use std::collections::BTreeSet;
 use tokio::sync::oneshot;
@@ -624,7 +625,7 @@ impl Session<'_> {
             self.said.phone(webrtc::work(&rows));
         }
         let waits = looks.then(|| {
-            let listed = library::inbox(self.app, true, false);
+            let listed = library::inbox(self.app, Side::Owner, true, false);
             let mut listed = listed["items"].as_array().cloned().unwrap_or_default();
             let directory = self.app.fleet.directory();
             // Dial::router_key is present on every personal call. Skip
@@ -636,7 +637,15 @@ impl Session<'_> {
                         .as_str()
                         .is_some_and(|id| crate::oracle::managed::permits_result(&directory, id))
             };
-            listed.retain(eligible);
+            // Quiet maintenance questions belong in Updates only. Exclude
+            // them before they can take an ordinary decision's place.
+            listed.retain(|row| {
+                row["agent_id"]
+                    .as_str()
+                    .and_then(|id| directory.by_id(id))
+                    .is_some_and(|member| !member.record.is_janitor)
+                    && eligible(row)
+            });
             let decisions = attention::pending_with_authors(&listed, attention::PENDING_MOST);
             // What each agent last finished for its user, as its own thread has it.
             let views = directory.members.iter().map(|member| member.agent.view());

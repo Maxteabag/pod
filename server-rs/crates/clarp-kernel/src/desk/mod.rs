@@ -43,9 +43,10 @@ pub const READ_EVERY_MS: i64 = 60 * 1000;
 /// Nor before this long after any attempt, a failed one included: a read that failed can be
 /// tried again soon, and an app in a loop still cannot hammer a tool that is down.
 pub const RETRY_AFTER_MS: i64 = 10 * 1000;
-/// What the tool is asked, and how many seconds each asking may take.
-pub const DESK_ASKED: (&[&str], u64) = (&["tui", "--snapshot"], 45);
-pub const LIST_ASKED: (&[&str], u64) = (&["list", "--json"], 45);
+/// Hotseat's snapshot has its own six-minute deadline. Leave time for it
+/// to commit a rotated login. The Host extends this for larger inventories.
+pub const DESK_ASKED: (&[&str], u64) = (&["tui", "--snapshot"], 390);
+pub const LIST_ASKED: (&[&str], u64) = (&["list", "--json"], 390);
 pub const WORK_ASKED: (&[&str], u64) = (&["bridge", "work"], 20);
 /// How an asking of the tool failed. An app is told which of these it was (by the Python
 /// Host's codes), and nothing else of a failure is kept: not what the tool printed, and not

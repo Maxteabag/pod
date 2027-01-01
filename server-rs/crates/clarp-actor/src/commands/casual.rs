@@ -143,7 +143,9 @@ impl Actor {
         });
         let left = self.undecided_without(&said.decides);
         let mut batch = self.recorder.batch();
-        batch.item(written(&reply, now_ms)?);
+        let mut row = written(&reply, now_ms)?;
+        front_desk_book::attach_questions(&mut row, &said.decides)?;
+        batch.item(row);
         for line in &lines {
             batch.item(record_item(kind::LINE, line.id.clone(), line, now_ms)?);
         }

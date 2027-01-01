@@ -171,6 +171,20 @@ pub fn only_the_word(text: &str) -> bool {
     text.trim() == OK
 }
 
+/// The provenance of a heartbeat on the live wire, as on its stored rows.
+pub fn mark_live(value: &mut Value) {
+    value["origin"] = json!("heartbeat");
+    value["automated"] = json!(true);
+    value["automation_kind"] = json!("heartbeat");
+}
+
+/// A growing reply is cumulative. Withhold even the first letter until the next
+/// version distinguishes an ordinary sentence from the standalone control word.
+pub fn could_be_acknowledgement(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && OK.starts_with(text)
+}
+
 /// What an answer counts as for its agent's heartbeat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Counted {

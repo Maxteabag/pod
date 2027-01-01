@@ -110,24 +110,15 @@ impl Worker {
                     .map(|_| self.setup.profile.conversation_id.as_str())
             })?
             .to_owned();
-        let attempt = actor.provider_attempt();
-        let newest = actor
-            .provider_session(&session)
-            .and_then(|s| s.newest_owner());
-        if newest.is_some() && newest != attempt {
-            let root = crate::past::projects(&crate::config::home());
-            if crate::helper_source::boundary(&root, &self.setup.record.cwd, &session)
-                .ok()
-                .is_none_or(|identity| {
-                    actor
-                        .provider_boundary(&session, None, identity, now_ms)
-                        .is_err()
-                })
-            {
-                let retry = now + Duration::from_secs(1);
-                self.provider_retry_at = Some(retry);
-                return Some(retry);
-            }
+        if self.setup.provider_owner_ended(actor, &session)
+            && self
+                .setup
+                .end_provider_owner(actor, &session, now_ms)
+                .is_err()
+        {
+            let retry = now + Duration::from_secs(1);
+            self.provider_retry_at = Some(retry);
+            return Some(retry);
         }
         let saved = actor.provider_session(&session);
         let due = if saved.is_some_and(|s| s.final_read.is_some()) || self.provider_requested {
@@ -138,10 +129,7 @@ impl Worker {
         if due > now {
             return Some(due);
         }
-        let mut visit = saved.map_or_else(
-            || clarp_kernel::provider_tasks::Session::default().visit(session.clone()),
-            |s| s.visit(session.clone()),
-        );
+        let mut visit = actor.provider_visit(&session);
         if visit.bound_at == 0 {
             visit.bound_at = match actor.first_provider_binding(&session) {
                 Ok(Some(time)) => time,
@@ -173,6 +161,7 @@ impl Worker {
             helpers,
             parent: helpers && (self.helper_rows.has_imported || missed.is_some()),
             visit,
+            marks: self.setup.process_marks(),
         };
         let generation = self.helper_generation;
         let tx = self.tx.clone();
@@ -201,7 +190,8 @@ impl Worker {
 
     /// A runner hint never interrupts an active read of the same transcript.
     pub(in crate::agent) fn visit_idle_provider(&mut self, native: String) {
-        let Some(actor) = self.actor.as_ref() else {
+        let now = self.now_ms();
+        let Some(actor) = self.actor.as_mut() else {
             return;
         };
         let (live, current) = actor.helper_context();
@@ -211,18 +201,25 @@ impl Worker {
             }
             return;
         }
-        let Some(binding) = actor.provider_session(&native) else {
-            return;
-        };
         if self.historical_reading {
             return;
         }
+        // The agent has gone on to another conversation: nothing else sees this one's end.
+        if self.setup.provider_owner_ended(actor, &native)
+            && self.setup.end_provider_owner(actor, &native, now).is_err()
+        {
+            return;
+        }
+        let Some(binding) = actor.provider_session(&native) else {
+            return;
+        };
         self.historical_reading = true;
         let mut source = self.historical_sources.remove(&native).unwrap_or_default();
         let mut request = crate::helper_source::ProviderRead {
             helpers: false,
             parent: false,
-            visit: binding.visit(native),
+            visit: actor.provider_visit(&native),
+            marks: self.setup.process_marks(),
         };
         let cwd = if binding.cwd.is_empty() {
             self.setup.record.cwd.clone()
@@ -231,7 +228,6 @@ impl Worker {
         };
         let generation = self.helper_generation;
         let tx = self.tx.clone();
-        let now = self.now_ms();
         self.setup.runtime.spawn_blocking(move || {
             let root = crate::past::projects(&crate::config::home());
             let visit = source
@@ -367,48 +363,30 @@ impl Worker {
         if self.setup.record.backend == "claude" {
             // No jobs view escapes this rejoin until every ended attempt's
             // final byte boundary has been consumed and its tasks reconciled.
-            let current = actor.provider_attempt();
             let recovering: Vec<_> = actor
                 .provider_sessions()
-                .filter(|(_, s)| {
-                    s.final_read.is_some()
-                        || s.newest_owner().is_some() && s.newest_owner() != current
+                .filter(|(id, s)| {
+                    s.final_read.is_some() || self.setup.provider_owner_ended(&actor, id)
                 })
                 .map(|(id, _)| id.clone())
                 .collect();
             let root = crate::past::projects(&crate::config::home());
             for session in recovering {
                 let mut source = crate::helper_source::HelperSource::default();
-                if actor
-                    .provider_session(&session)
-                    .and_then(|s| s.newest_owner())
-                    .is_some_and(|t| Some(t) != current)
-                {
-                    let boundary =
-                        crate::helper_source::boundary(&root, &self.setup.record.cwd, &session)
-                            .map_err(|e| e.to_string())?;
-                    actor
-                        .provider_boundary(&session, None, boundary, self.now_ms())
-                        .map_err(|e| e.to_string())?;
+                if self.setup.provider_owner_ended(&actor, &session) {
+                    self.setup
+                        .end_provider_owner(&mut actor, &session, self.now_ms())?;
                 }
-                while let Some(saved) = actor
+                while actor
                     .provider_session(&session)
-                    .filter(|s| s.final_read.is_some())
+                    .is_some_and(|s| s.final_read.is_some())
                 {
                     let now = self.now_ms();
                     let mut read = crate::helper_source::ProviderRead {
                         helpers: false,
                         parent: false,
-                        visit: clarp_kernel::provider_tasks::Visit {
-                            native: session.clone(),
-                            expected: saved.revision,
-                            cursor: saved.cursor.clone(),
-                            bound_at: saved.bound_at,
-                            owner: saved.owner,
-                            final_read: saved.final_read.clone(),
-                            actions: Vec::new(),
-                            eof: false,
-                        },
+                        visit: actor.provider_visit(&session),
+                        marks: self.setup.process_marks(),
                     };
                     source
                         .read_visit(&root, &self.setup.record.cwd, &mut read, now)

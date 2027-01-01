@@ -26,6 +26,7 @@ futures-util.workspace = true
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 base64.workspace = true
 http.workspace = true
+http-body = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 zune-jpeg = "0.5.19"
 regex.workspace = true
@@ -33,14 +34,13 @@ memchr = "2"
 reqwest.workspace = true
 ring.workspace = true
 rusqlite = { workspace = true, features = ["hooks"] }
+rustix = { version = "1", features = ["event", "net", "time"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
+socket2 = { version = "0.6", features = ["all"] }
 tokio.workspace = true
 uuid.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["time"] }
 
 [dev-dependencies]
 tiktoken-rs = "0.7"

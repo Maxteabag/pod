@@ -150,7 +150,7 @@ async fn judged(
             } = &about
             {
                 return if *across_orgs {
-                    super::other_org(persona).into_response()
+                    super::other_org(reader, persona).into_response()
                 } else {
                     refused(persona)
                 };

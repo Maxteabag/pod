@@ -49,6 +49,45 @@ pub(super) struct TurnAnchors {
     /// message read into the turn carries it as `read_into` (issue 845).
     pub(super) turn_id: Option<String>,
     pub(super) prompt: Option<(Seq, i64)>,
+    pub(super) joined_prompts: Vec<(Seq, i64)>,
+}
+
+/// Look up the actual question. A later handover or front-desk answer
+/// cannot make a question from an earlier privacy interval visible.
+pub(super) fn original_question(
+    log: &dyn AgentLog,
+    id: &str,
+    before: Seq,
+) -> Result<Option<(Seq, i64)>, ActorError> {
+    let Some(item) = log
+        .find(id)?
+        .filter(|item| item.seq < before && item.kind == kind::MESSAGE)
+    else {
+        return Ok(None);
+    };
+    let Some(Entry::Message(message)) =
+        Entry::from_item(&item).map_err(|why| corrupt(&item, why))?
+    else {
+        return Ok(None);
+    };
+    Ok(
+        (message.origin.is_users_words() && message.sender.is_none())
+            .then_some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms))),
+    )
+}
+
+fn source_position(
+    log: &dyn AgentLog,
+    item: &Item,
+    message: &clarp_kernel::conversation::Message,
+) -> Result<Option<(Seq, i64)>, ActorError> {
+    if message.origin.is_front_desk() {
+        return match clarp_kernel::front_desk::handed_over(&message.id) {
+            Some(id) => original_question(log, id, item.seq),
+            None => Ok(None),
+        };
+    }
+    Ok(Some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms))))
 }
 
 impl TurnAnchors {
@@ -203,7 +242,16 @@ impl Walk {
             {
                 // A join no longer found is taken as a steer: the turn's work splits there, as
                 // it did before reads were told apart.
-                let at = read_into_turn(log, item)?.map_or(ReadAt::Steer, |(_, at)| at);
+                let join = read_into_turn(log, item)?;
+                if join.is_some_and(|(into, _)| into == turn)
+                    && let Entry::Message(m) = &entry
+                {
+                    // An unresolved join cannot authorize its reply.
+                    self.decided
+                        .joined_prompts
+                        .push(source_position(log, item, m)?.unwrap_or_default());
+                }
+                let at = join.map_or(ReadAt::Steer, |(_, at)| at);
                 self.call = None;
                 self.decided.read_rows.push((entry.id().to_owned(), at));
                 self.decide(log, item.seq, entry.id())?;
@@ -219,7 +267,7 @@ impl Walk {
         if let Entry::Message(message) = &entry
             && self.decided.turn_id.is_none()
         {
-            self.decided.prompt = Some((item.seq, message.sent_at_ms.unwrap_or(item.ts_ms)));
+            self.decided.prompt = source_position(log, item, message)?;
             self.decided.turn_id =
                 Some(crate::shown_name(message.trace_id.as_deref(), &message.id));
         }

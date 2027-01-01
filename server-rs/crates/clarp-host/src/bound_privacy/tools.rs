@@ -33,9 +33,10 @@ pub fn withheld_message(sender: &AgentRecord, recipient: &AgentRecord) -> Option
 pub async fn tool_refused(
     app: &App,
     call: &crate::tools::ToolCall,
+    reader: &Reader,
     withheld: &Withheld,
 ) -> Option<crate::tools::ToolAnswer> {
-    if let Some(refused) = super::crossing::tool(app, call, withheld).await {
+    if let Some(refused) = super::crossing::tool(app, call, reader, withheld).await {
         return Some(refused);
     }
     let verb = call.argv.first().map_or("", String::as_str);

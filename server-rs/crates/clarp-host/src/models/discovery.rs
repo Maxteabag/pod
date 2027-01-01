@@ -339,6 +339,11 @@ fn agy_cache_digest(home: &Path, version_text: &str) -> String {
     }
     h.update(b"\0");
     let root = profile.unwrap_or_else(|| home.join(".gemini"));
+    // The same list also feeds proactive checks. A seat switch in the
+    // native CLI need not update any of the legacy credential files.
+    if let Some(account) = super::check_account::agy(&root) {
+        h.update(account);
+    }
     for rel in [
         "antigravity-cli/oauth_creds.json",
         "antigravity-cli/google_accounts.json",
@@ -372,12 +377,12 @@ fn agy_child_env() -> clarp_backend::agy_acp::ChildEnv {
 }
 
 async fn probe_agy_cli_models(program: &Path, observed_at: &str) -> Vec<Value> {
-    let env = agy_child_env();
     // `agy models` does not accept `--gemini-dir`; when a custom profile is configured, skip
     // directly to the ACP probe which honours `--gemini-dir`.
-    if !env.args.is_empty() {
+    if clarp_backend::agy_acp::profile().is_some() {
         return Vec::new();
     }
+    let env = agy_child_env();
     let mut cmd = crate::child::asynchronous(program);
     cmd.arg("models")
         .stdin(Stdio::null())

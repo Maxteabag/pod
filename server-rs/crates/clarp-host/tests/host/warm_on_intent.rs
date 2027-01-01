@@ -71,7 +71,10 @@ fn a_lane_warmed_while_the_user_writes_takes_the_message_and_no_word_of_the_draf
 
     warms(host, "seat");
     wait_for("the lane to be there", || idle(&lane));
-    stays(host, "seat", "already_warm");
+    // The Host hears of that a moment after the lane answers.
+    wait_for("the Host to know it", || {
+        warm(host, "seat")["reason"] == "already_warm"
+    });
     // The lane answers a moment before its Claude Code has noted its start.
     wait_for("Claude Code to resume the conversation", || {
         claude::noted(place, "launches") == "--session-id turn=absent\n--resume turn=absent\n"
@@ -317,6 +320,14 @@ fn a_warmed_antigravity_lane_has_opened_the_conversation_without_a_prompt() {
     let lane = socket(&host, &place, "keep", "agy");
     leaves(&lane);
     let (started, resumed) = (count("initialize"), count("session/resume"));
+    // What that turn left running, a detached job for one, still shows by this whose it is.
+    let shown = || {
+        let name = lane.file_name().unwrap().to_str().unwrap();
+        let file = lane.with_file_name(name.replace("-agy.sock", "-turn.token"));
+        std::fs::read_to_string(file).unwrap()
+    };
+    let first = shown();
+    assert!(first.starts_with("1."), "{first}");
 
     warms(&host, "keep");
     wait_for("the conversation to be opened", || {
@@ -326,11 +337,14 @@ fn a_warmed_antigravity_lane_has_opened_the_conversation_without_a_prompt() {
         warm(&host, "keep")["reason"] == "already_warm"
     });
     assert_eq!(count("session/prompt"), 2, "nothing was asked");
+    assert_eq!(shown(), first, "no turn came with the start");
 
     host.send("keep", "hello again", "keep-2");
     wait_for("the answer", || {
         count("session/prompt") == 3 && host.state("keep") == "done"
     });
+    let second = shown();
+    assert!(second.starts_with("1.") && second != first, "{second}");
     assert_eq!(
         (count("initialize"), count("session/resume")),
         (started + 1, resumed + 1),

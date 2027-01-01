@@ -1,0 +1,415 @@
+use super::*;
+
+#[test]
+fn owner_dashboard_uses_approved_source_and_preserves_the_previous_page_until_valid() {
+    let place = Place::new("pulse-owner");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,pathlib,sys
+root=pathlib.Path(__file__).parent
+data=json.load(sys.stdin)
+with (root/'runs').open("a") as out: out.write("call\n")
+ref=next(m["reference"] for m in data["messages"] if m["text"]=="Studio B at four")
+assert any(c["subject"]=="Stage lighting" for c in data["commits"])
+note=json.dumps([{"reference":ref,"group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four."},
+                 {"reference":"gone","group":"moving","title":"Older item","detail":"Its chat is gone."}])
+plan={"notebook":note,"schedule":[],"cancel":[]}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let units = place.root.join(".config/systemd/user");
+    std::fs::create_dir_all(&units).unwrap();
+    std::fs::write(units.join("pulse-briefing-refresh.timer"), "fixture").unwrap();
+    let timer = place.root.join("old-active");
+    std::fs::write(&timer, "yes").unwrap();
+    program(
+        &place.root.join("systemctl"),
+        r#"#!/bin/sh
+test "$4" = pulse-briefing-refresh.timer || exit 2
+case "$2" in
+is-active) test -e "$HOME/old-active";;
+disable) rm "$HOME/old-active";;
+enable) touch "$HOME/old-active";;
+*) exit 3;;
+esac
+"#,
+    );
+    let path_env = format!("{}:/usr/bin:/bin", place.root.display());
+    let start = || {
+        place.start_in(
+            OWNER,
+            &[],
+            &[
+                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+                ("HOME", place.root.to_str().unwrap()),
+                ("PATH", &path_env),
+            ],
+        )
+    };
+    let repo = place.root.join("stage");
+    std::fs::create_dir_all(&repo).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec![
+            "-c",
+            "user.email=author@example.invalid",
+            "-c",
+            "user.name=Test",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Stage lighting",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let host = start();
+    let path = "/dashboards/pulse-briefing";
+    let prior = json!({"kind":"native","title":"Prior","spec":{"blocks":[{"type":"hero","title":"Previous page"}]}});
+    assert_eq!(host.ask("PUT", path, Some(&prior)).0, 200);
+    let made = host.post(
+        "/agents",
+        json!({"name":"Studio","backend":"scripted","cwd":repo}),
+    );
+    let session = made["session"].as_str().unwrap().to_owned();
+    let studio_id = made["agent"]["agent_id"].clone();
+    host.send(&session, "Studio B at four", "studio");
+    wait_for("message before activation", || {
+        host.state(&session) == "done" && host.turns(&session).len() >= 2
+    });
+    let source = place.root.join("data/own-plugins/brief");
+    std::fs::create_dir_all(&source).unwrap();
+    let script = include_str!("../../../../../plugins/pulse/page.sh");
+    let manifest = include_str!("../../../../../plugins/pulse/pod-plugin.toml");
+    let instructions = include_str!("../../../../../plugins/pulse/brief.md");
+    let mut uploaded = json!({"files":{}});
+    for (name, text) in [
+        ("pod-plugin.toml", manifest),
+        ("page.sh", script),
+        ("brief.md", instructions),
+    ] {
+        std::fs::write(source.join(name), text).unwrap();
+        uploaded["files"][name] = json!(STANDARD.encode(text));
+    }
+    let own = json!({"own_folder":"brief"});
+    assert_eq!(host.ask("POST", "/plugins/preview", Some(&uploaded)).0, 400);
+    assert_ne!(
+        host.ask_as(
+            &clarp_host::tool_token(OWNER),
+            "POST",
+            "/plugins/preview",
+            Some(&own)
+        )
+        .0,
+        200
+    );
+    assert_ne!(
+        host.ask(
+            "POST",
+            "/plugins/preview",
+            Some(&json!({"own_folder":"../brief"}))
+        )
+        .0,
+        200
+    );
+    std::fs::write(source.join("page.sh"), "echo '{}invalid'").unwrap();
+    let bad = host.post("/plugins/preview", own.clone());
+    let install = |app: &Host, route: &str, p: &Value| {
+        app.post(
+            route,
+            json!({"digest":p["digest"],"revision":p["revision"],"own_dashboard":true}),
+        )
+    };
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/plugins/install",
+            Some(&json!({"digest":bad["digest"],"revision":0}))
+        )
+        .0,
+        400
+    );
+    let made = install(&host, "/plugins/install", &bad);
+    assert_eq!(made["enabled"], false);
+    let root = "/plugins/pod.pulse";
+    let (status, settings) = host.ask(
+        "PATCH",
+        &format!("{root}/settings"),
+        Some(&json!({"revision":made["revision"],"backend":"codex","interval_seconds":3})),
+    );
+    assert_eq!(status, 200);
+    host.post(
+        &format!("{root}/enable"),
+        json!({"revision":settings["revision"]}),
+    );
+
+    let current = || host.get("/functions/pod.pulse");
+    wait_for("invalid page rejected", || {
+        current()["janitors"][0]["run_log"][0]["outcome"]
+            .as_str()
+            .is_some_and(|o| o.contains("dashboard"))
+    });
+    assert_eq!(host.get(path)["title"], "Prior");
+    assert!(timer.exists());
+    std::fs::write(source.join("page.sh"), script).unwrap();
+    let good = host.post("/plugins/preview", own);
+    assert_eq!(good["text"]["page.sh"], script);
+    assert_eq!(good["replaces"][0]["id"], "pulse-briefing");
+    assert!(good["disclosures"].to_string().contains("72 hours"));
+    std::fs::write(source.join("page.sh"), "exit 1").unwrap();
+    install(&host, &format!("{root}/update"), &good);
+    wait_for("good native page", || {
+        host.get(path)["spec"]
+            .to_string()
+            .contains("Studio B at four")
+    });
+    assert!(!timer.exists());
+    wait_for("another briefing with no new messages", || {
+        std::fs::read_to_string(place.root.join("runs"))
+            .unwrap()
+            .lines()
+            .count()
+            >= 4
+    });
+    let tier = || host.get("/pulse-lab")["tiers"][0].clone();
+    assert_eq!(tier()["backend"], "codex");
+    assert!(tier()["last_run_at_ms"].is_number());
+    let (code, _) = host.ask(
+        "PATCH",
+        "/pulse-lab",
+        Some(&json!({"tier":"pulse","interval_mins":15})),
+    );
+    assert_eq!(code, 200);
+    assert_eq!(tier()["interval_mins"], 15);
+    let page = host.get(path);
+    assert!(page["spec"].to_string().contains(&session));
+    assert!(page["spec"].to_string().contains("Older item"));
+    assert!(!page["spec"].to_string().contains("session\":\"gone"));
+    let switch = &page["spec"]["blocks"][0]["items"][1]["action"];
+    assert_eq!(switch["id"], "window");
+    host.post(
+        &format!("{path}/action"),
+        json!({"action":"window","payload":switch["payload"]}),
+    );
+    let page = host.get(path);
+    assert!(
+        page["spec"]["header"]["subtitle"]
+            .as_str()
+            .unwrap()
+            .contains("72 hours")
+    );
+    let runs = || std::fs::read_to_string(place.root.join("runs")).unwrap();
+    let before = runs();
+    drop(host);
+    let host = start();
+    assert_eq!(host.get(path)["spec"], page["spec"]);
+    assert_eq!(runs(), before);
+    assert_eq!(
+        host.get("/dashboards")["dashboards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["id"] == "pulse-briefing")
+            .count(),
+        1
+    );
+    let hide = &page["spec"]["sections"][0]["blocks"][1]["items"][1]["action"];
+    assert_eq!(hide["id"], "hide");
+    let action = json!({"action":"hide","payload":hide["payload"]});
+    let route = format!("{path}/action");
+    assert_eq!(host.post(&route, action.clone())["ok"], true);
+    assert!(
+        !host.get(path)["spec"]
+            .to_string()
+            .contains("Studio B at four")
+    );
+    assert_eq!(host.ask("POST", &route, Some(&action)).0, 409);
+    let row = host.get("/functions/pod.pulse");
+    let (code, _) = host.ask(
+        "PATCH",
+        &format!("{root}/settings"),
+        Some(&json!({"revision":row["revision"],"options":{"excluded_chats":[studio_id]}})),
+    );
+    assert_eq!(code, 200);
+    assert!(!host.get(path).to_string().contains("Prior"));
+    assert!(!host.get(path).to_string().contains("Older item"));
+    let (code, _) = host.ask(
+        "PATCH",
+        "/pulse-lab",
+        Some(&json!({"tier":"pulse","enabled":false})),
+    );
+    assert_eq!(code, 200);
+    assert!(host.get(path)["spec"].to_string().contains("paused"));
+    assert_ne!(host.get(path)["title"], "Prior");
+    let row = host.get("/functions/pod.pulse");
+    let (code, removed) = host.ask(
+        "DELETE",
+        &format!("{root}?revision={}&keep_data=false", row["revision"]),
+        None,
+    );
+    assert_eq!(code, 200);
+    assert!(timer.exists());
+    assert_eq!(removed["timer_restored"], true);
+    assert_eq!(host.get(path)["title"], "Prior");
+}
+
+#[test]
+fn a_damaged_store_does_not_break_independent_dashboards_or_expose_the_shadowed_one() {
+    let place = Place::new("dashboard-shadow");
+    let host = place.start_with_token(OWNER);
+    for id in ["studio", "weekly"] {
+        assert_eq!(host.ask("PUT",&format!("/dashboards/{id}"),Some(&json!({"kind":"native","title":id,"spec":{"blocks":[{"type":"hero","title":"Stale page"}]}}))).0,200);
+    }
+    drop(host);
+    let data = place.root.join("data");
+    let markers = data.join("dashboard-owners");
+    std::fs::create_dir_all(&markers).unwrap();
+    std::fs::write(markers.join("studio"), "").unwrap();
+    std::fs::write(data.join("plugins.db"), "unreadable").unwrap();
+    let abandoned = data.join("dashboard-work").join("work-1234");
+    std::fs::create_dir_all(&abandoned).unwrap();
+    std::fs::write(abandoned.join("input.json"), "fixture").unwrap();
+    let host = place.start_with_token(OWNER);
+    wait_for("interrupted render removed", || !abandoned.exists());
+    assert_eq!(host.get("/dashboards/weekly")["title"], "weekly");
+    assert!(
+        !host
+            .get("/dashboards/studio")
+            .to_string()
+            .contains("Stale page")
+    );
+    assert!(
+        host.get("/dashboards")["dashboards"]
+            .to_string()
+            .contains("weekly")
+    );
+}
+
+#[test]
+fn gemini_subscription_refresh_without_new_messages_and_failed_timer_restoration() {
+    let place = Place::new("owner-gemini");
+    let fake=super::super::agy_acp::FAKE.replace(
+        r#"text(sid, "agent_message_chunk", "Hel")"#,
+        r#"text(sid, "agent_message_chunk", json.dumps({"notebook":"[]","schedule":[],"cancel":[]}))"#)
+        .replace(r#"text(sid, "agent_message_chunk", "lo")"#,"pass");
+    let agy = place.root.join("agy");
+    program(&agy, &fake);
+    let units = place.root.join(".config/systemd/user");
+    std::fs::create_dir_all(&units).unwrap();
+    std::fs::write(units.join("pulse-briefing-refresh.timer"), "fixture").unwrap();
+    std::fs::write(place.root.join("active"), "yes").unwrap();
+    program(
+        &place.root.join("systemctl"),
+        r#"#!/bin/sh
+case "$2" in
+is-active) test -e "$HOME/active";;
+disable) rm "$HOME/active";;
+enable) exit 0;;
+*) exit 3;;
+esac
+"#,
+    );
+    let path_env = format!("{}:/usr/bin:/bin", place.root.display());
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("PATH", &path_env),
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+        ],
+    );
+    let folder = place.root.join("data/own-plugins/brief");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, text) in [
+        (
+            "pod-plugin.toml",
+            include_str!("../../../../../plugins/pulse/pod-plugin.toml"),
+        ),
+        (
+            "brief.md",
+            include_str!("../../../../../plugins/pulse/brief.md"),
+        ),
+        (
+            "page.sh",
+            include_str!("../../../../../plugins/pulse/page.sh"),
+        ),
+    ] {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+    let preview = host.post("/plugins/preview", json!({"own_folder":"brief"}));
+    let installed = host.post(
+        "/plugins/install",
+        json!({"digest":preview["digest"],"revision":preview["revision"],"own_dashboard":true}),
+    );
+    let root = "/plugins/pod.pulse";
+    let (code,edit)=host.ask("PATCH",&format!("{root}/settings"),Some(&json!({"backend":"agy-acp","model":"gemini-4-neon-medium","revision":installed["revision"]})));
+    assert_eq!(code, 200, "{edit}");
+    host.post(
+        &format!("{root}/enable"),
+        json!({"revision":edit["revision"]}),
+    );
+    let ready = || {
+        host.get("/pulse-lab")["tiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["backend"] == "agy-acp" && t["model"] == "gemini-4-neon-medium")
+    };
+    wait_for("Gemini publication", ready);
+    let calls = || super::super::agy_acp::asked(&place, "session/prompt").len();
+    assert_eq!(calls(), 1);
+    assert!(
+        host.get("/dashboards/pulse-briefing")["spec"]
+            .to_string()
+            .contains("All caught up")
+    );
+    assert_eq!(calls(), 1);
+    host.post("/pulse-lab/pulse/refresh", json!({}));
+    wait_for("manual refresh", || {
+        calls() == 2
+            && host.get("/functions/pod.pulse")["janitors"][0]["run_log"]
+                .as_array()
+                .unwrap()
+                .len()
+                >= 2
+    });
+    host.post("/lockdown/start", json!({"duration_seconds":1800}));
+    assert!(
+        !host.get("/dashboards/pulse-briefing")["spec"]
+            .to_string()
+            .contains("All caught up")
+    );
+    drop(host);
+    let clock = place.root.join("clock-offset");
+    std::fs::write(&clock, "3600000").unwrap();
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("PATH", &path_env),
+            ("HOME", place.root.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+            ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
+        ],
+    );
+    let row = host.get("/functions/pod.pulse");
+    let (code, result) = host.ask(
+        "DELETE",
+        &format!("{root}?revision={}&keep_data=false", row["revision"]),
+        None,
+    );
+    assert_eq!(code, 200, "{result}");
+    assert_eq!(result["timer_restored"], false);
+    assert!(result["warning"].as_str().unwrap().contains("timer"));
+}

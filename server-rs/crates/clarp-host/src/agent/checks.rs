@@ -8,24 +8,38 @@ impl Worker {
     /// When the agent's goals are to be looked at next: when the first comes due that was not
     /// due at the last look, and not while a Stop keeps them quiet. A goal that was due then and
     /// woke nobody (its owner works, or has another conversation now) waits for something to
-    /// change, and does not keep the others from their time.
+    /// change, and does not keep the others from their time. An end the agent is owed is due at
+    /// once, so a Host that starts looks at one the Host before it could not tell.
     pub(super) fn goals_due_at(&self) -> Option<i64> {
         let actor = self.actor.as_ref().filter(|a| a.moved().is_none())?;
         let status = actor.status();
         let quiet = quiet_until(status.paused, status.last.as_ref());
+        let ended = actor
+            .owes_an_end()
+            .filter(|_| !status.paused)
+            .map(|_| quiet.unwrap_or(0));
         actor
             .goals()
             .dues()
             .map(|due| quiet.map_or(due, |quiet| due.max(quiet)))
+            .chain(ended)
             .filter(|due| *due > self.goals_looked_at)
             .min()
     }
 
-    /// Looks at the agent's goals: notes what happened around them, and wakes the agent for
-    /// one that is due while it rests.
+    /// Looks at the agent's goals, and then at the commands it is to hear the end of. In this
+    /// order, one turn does for both where a goal waited for the command: the goal's wake, which
+    /// is told of the command as it starts.
     pub(super) fn check_goals(&mut self) -> Result<(), ActorError> {
         let now = self.now_ms();
         self.goals_looked_at = now;
+        self.look_at_goals(now)?;
+        self.wake_for_ends(now)
+    }
+
+    /// Notes what happened around the agent's goals, and wakes the agent for one that is due
+    /// while it rests.
+    fn look_at_goals(&mut self, now: i64) -> Result<(), ActorError> {
         let Some(actor) = self.actor.as_mut() else {
             return Ok(());
         };
@@ -131,6 +145,48 @@ impl Worker {
         for out in outs {
             self.after(out);
         }
+        Ok(())
+    }
+
+    /// Wakes the agent for a background command that ended with no Claude process to tell it,
+    /// where the agent rests: with one short turn for all that ended by then, which is told
+    /// of them as it starts. A turn that runs or waits is not woken beside: the next one to
+    /// start is told. The message is named after the command, so it is sent once.
+    fn wake_for_ends(&mut self, now: i64) -> Result<(), ActorError> {
+        if self.terminals > 0 || self.setup.record.archived_at_ms.is_some() {
+            return Ok(());
+        }
+        let Some(actor) = self.actor.as_mut().filter(|a| a.moved().is_none()) else {
+            return Ok(());
+        };
+        let Some(job) = actor.owes_an_end() else {
+            return Ok(());
+        };
+        let request = format!("{}{job}", clarp_kernel::turn::COMMAND_WAKE_PREFIX);
+        let status = actor.status();
+        if status.live.is_some()
+            || !status.waiting.is_empty()
+            || status.paused
+            || actor.artifacts().has_blocking_decision(now)
+            || quiet_until(false, status.last.as_ref()).is_some_and(|until| until > now)
+        {
+            return Ok(());
+        }
+        let message = Message {
+            id: wake_message_id(&request),
+            text: "A background command of yours has ended, or can no longer be followed. Go on \
+                   with what waited for it. If nothing did, there is nothing to say."
+                .to_owned(),
+            origin: Origin::Trigger {
+                name: "automation".to_string(),
+            },
+            trace_id: Some(request),
+            sender: None,
+            client: None,
+            ..Message::default()
+        };
+        let (_, out) = actor.send(&message, Admission::Later, now)?;
+        self.after(out);
         Ok(())
     }
 

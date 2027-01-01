@@ -15,6 +15,7 @@ mod versions;
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
+use clarp_kernel::artifacts::shared::Side;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -571,8 +572,8 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         },
         ("attention", _) => {
             parse(rest, &["--session"], &["--include-archived"], &[]).map(|parsed| {
-                let mut inbox =
-                    library::inbox(app, true, parsed.flags.contains("--include-archived"));
+                let archived = parsed.flags.contains("--include-archived");
+                let mut inbox = library::inbox(app, Side::Agent, true, archived);
                 if let Some(session) = parsed.option("--session") {
                     let items = inbox["items"].as_array().cloned().unwrap_or_default();
                     let of_session: Vec<Value> = items

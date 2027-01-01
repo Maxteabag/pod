@@ -470,6 +470,72 @@ async fn an_agent_gets_no_file_of_a_chat_from_before_it_was_let_in() {
     );
 }
 
+/// Bob shares a copy of what lies in a chat with everybody. That it is from a chat of the two they
+/// are all told. Which one that is, and what it is there, is for an agent that sits in it: the
+/// server tells this computer as soon as one of them does.
+#[tokio::test]
+async fn where_in_a_chat_a_copy_is_from_is_for_those_who_sit_there() {
+    const CHAT: &str = "room-two";
+    const OTHER: &str = "agent-alice-two";
+    let scene = Scene::new("reading-copied").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    scene.host.agent(OTHER, Some("org-alpha")).await;
+    scene.is_let_in(CHAT, HERS, "all").await;
+    let there = org.publish("usr-bob", &format!("room:{CHAT}"), "Notes", "Words.");
+    let copy = org.copies("usr-bob", &there);
+    let whole = json!({
+        "kind": "dm", "user_ids": ["usr-alice", "usr-bob"], "by_user_id": "usr-bob",
+        "by_agent": null, "ts_ms": org.artifact(&copy).unwrap()["created_at"], "changed": false,
+        "room_id": CHAT, "artifact_id": there, "revision": 1,
+    });
+    let mut without = whole.clone();
+    for place in ["room_id", "artifact_id", "revision"] {
+        without[place] = Value::Null;
+    }
+
+    let list = "/orgs/org-alpha/artifacts";
+    for (by, told) in [(HERS, &whole), (OTHER, &without), ("", &whole)] {
+        let asks = async |method: Method, path: &str, body: Value| {
+            done(match by {
+                "" => scene.host.asks(method, path, body).await,
+                by => scene.host.agent_asks(by, method, path, body).await,
+            })
+        };
+        let listed = asks(Method::GET, list, Value::Null).await;
+        let rows = listed["artifacts"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["id"] == *copy).unwrap();
+        assert_eq!(row["copied_from"], *told, "{by}: the list");
+        let first = format!("{}?revision=1", at(&copy));
+        for path in [at(&copy), first] {
+            let read = asks(Method::GET, &path, Value::Null).await;
+            assert_eq!(read["copied_from"], *told, "{by}: {path}");
+        }
+        // What comes of a change says it too.
+        let now = org.artifact(&copy).unwrap()["revision"].clone();
+        let change = json!({ "content": format!("Words of {by}."), "expected_revision": now });
+        let changed = asks(Method::PUT, &at(&copy), change).await;
+        assert_eq!(changed["artifact"]["copied_from"], *told, "{by}: a change");
+        let back = format!("{}/restore", at(&copy));
+        let back = asks(Method::POST, &back, json!({ "revision": 1 })).await;
+        assert_eq!(back["artifact"]["copied_from"], *told, "{by}: brought back");
+    }
+    // One of her own sits in no chat. It reads what is published, where she has a say in that.
+    let own = |policy: &mut serde_json::Map<String, Value>| {
+        policy.insert("personal_agent_read".to_owned(), json!("owner_decides"));
+    };
+    scene.host.goes_by(org, own).await;
+    for path in [list, &at(&copy)] {
+        let asked = scene.host.agent_asks(OWN, Method::GET, path, Value::Null);
+        let read = done(asked.await);
+        let framed = read["framed"].as_str().unwrap();
+        assert!(framed.contains("copied_from"), "{framed}");
+        for place in [CHAT, &there] {
+            assert!(!framed.contains(place), "{framed}");
+        }
+    }
+}
+
 /// A file may still be on its way when its artifact is closed to this member. It does not stay
 /// then either, and one that a Host was stopped over is gone at the next start.
 #[tokio::test]

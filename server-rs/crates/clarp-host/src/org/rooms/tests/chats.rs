@@ -36,8 +36,7 @@ impl Scene {
 
     /// What was said to this agent in its own conversation.
     pub(super) async fn told(&self, agent: &str) -> String {
-        let log = format!("/log?session={agent}");
-        done(self.host.asks(Method::GET, &log, Value::Null).await)["turns"].to_string()
+        self.host.told(agent).await
     }
 
     /// The agents that sit in this chat, by what this computer keeps.
@@ -109,8 +108,39 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
         scene.told(HERS).await.contains("let you into the chat")
     })
     .await;
-    assert!(scene.told(HERS).await.contains("usr-carol"));
+    let note = scene.told(HERS).await;
+    assert!(
+        note.contains("not from your owner") && note.contains("usr-carol"),
+        "{note}"
+    );
     assert!(!scene.told(LATE).await.contains("let you into"));
+    // Its owner did not write that, and sees none of its ids and commands: a line of their own
+    // says it, with names.
+    let line = "You let agent-alice into the chat with Carol.";
+    let said = json!({
+        "key": "org.let_in",
+        "params": { "agent": HERS, "person": "Carol" },
+        "text": { "en": line, "nb": "Du slapp agent-alice inn i chatten med Carol." },
+    });
+    assert_eq!(
+        scene.host.lines(HERS).await,
+        [(line.to_owned(), said)],
+        "{:?}",
+        scene.host.log(HERS).await
+    );
+    let log = scene.host.log(HERS).await;
+    let note = |row: &&Value| row["automation_kind"] == "organization";
+    let notes: Vec<_> = log.iter().filter(note).collect();
+    assert_eq!(notes.len(), 1, "{log:?}");
+    assert_eq!(
+        (&notes[0]["automated"], &notes[0]["role"]),
+        (&json!(true), &json!("user"))
+    );
+    let shown = json!(log).to_string();
+    assert!(
+        !shown.contains("usr-carol") && !shown.contains("pod-admin"),
+        "{shown}"
+    );
     let told = scene.chats(HERS).await;
     let chat = &told["dms"][0];
     assert_eq!(
@@ -544,12 +574,20 @@ async fn a_text_that_goes_with_a_message_stays_with_the_two() {
     );
     assert!(!org.knows(KEY));
 
-    // Where it got there and the message did not, whoever sent it is told what to name.
-    org.loses(&format!("POST /v1/rooms/{CHAT}/messages"));
+    // Where it got there and nobody knows whether the message did, whoever sent it is told what to
+    // name instead. Sent again that way, both are there once.
+    org.loses_then_is_away(&format!("POST /v1/rooms/{CHAT}/messages"));
     let (status, lost) = scene.writes(HERS, words(json!({}))).await;
     assert!(status >= 500, "{lost}");
     let id = lost["artifact_id"].as_str().unwrap();
     assert_eq!(org.artifact(id).unwrap()["title"], "plan.md");
+    org.away(false);
+    let again = json!({ "user_id": "usr-bob", "text": "The plan.", "artifacts": [id] });
+    let (status, said) = scene.writes(HERS, again).await;
+    assert_eq!(status, 201, "{said}");
+    let there = scene.between(HERS);
+    let with_it = there.iter().filter(|one| one["artifacts"] == json!([id]));
+    assert_eq!((there.len(), with_it.count()), (2, 1), "{there:?}");
 }
 
 /// The last message that an agent is told of is one that it may read.

@@ -8,8 +8,12 @@
 //! 2. Validated cached remote `catalogue.json` (6h background refresh).
 //! 3. Compiled-in bundled `catalogue.json` (`static_fallback`).
 
+mod check_account;
+mod checks;
 pub(crate) mod discovery;
 pub(crate) mod remote_catalogue;
+mod selection;
+pub(crate) use selection::Offers;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -97,6 +101,7 @@ pub struct Shelf {
     remote: Arc<RemoteCatalogue>,
     kept: Arc<std::sync::Mutex<Option<Kept>>>,
     reading: tokio::sync::Mutex<()>,
+    checks: std::sync::Mutex<std::collections::BTreeMap<String, selection::Cached>>,
     generation: Arc<AtomicU64>,
 }
 
@@ -328,6 +333,10 @@ impl Shelf {
     /// Forgets what was found, so that the next who asks has the tools asked again.
     pub fn forget(&self) {
         self.generation.fetch_add(1, Ordering::Release);
+        self.checks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
         *self
             .kept
             .lock()

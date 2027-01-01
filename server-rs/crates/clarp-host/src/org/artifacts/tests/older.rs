@@ -123,6 +123,28 @@ async fn what_an_older_host_shared_goes_on_as_it_is() {
     assert!(!scene.org.knows(KEY) && !scene.org.knows("bob@example.test"));
 }
 
+/// Its server was set back, and bob made the revision that the link names. Nothing here knows what
+/// that one said, so it is known by who made it, and somebody has to choose.
+#[tokio::test]
+async fn a_revision_of_somebody_elses_is_not_taken_for_the_last_one() {
+    let scene = Scene::new("older-set-back").await;
+    let it = scene.shared_before("By Friday.", "Before.").await;
+    let (id, there) = &it;
+    scene.org.revise("usr-bob", there, "By bob, on Monday.");
+    let sent = json!({
+        "last_pushed_revision": 2,
+        "last_pushed_sha256": clarp_org::sha256_hex(b"By Friday."),
+    });
+    scene.finds_it_shared(&it, sent).await;
+    scene.stands(id, "conflict", 2).await;
+    settled().await;
+    assert_eq!(scene.sent(), 0);
+    assert_eq!(scene.text_of(id).await, "By Friday.");
+    let taken = scene.artifact("", &["sync", id, "--theirs"]).await;
+    assert_eq!(taken.exit, 0, "{taken:?}");
+    assert_eq!(scene.text_of(id).await, "By bob, on Monday.");
+}
+
 /// What others made of it since is no question either, where nobody here changed anything.
 #[tokio::test]
 async fn what_others_made_of_one_an_older_host_shared_comes_here() {

@@ -22,6 +22,9 @@ use crate::edge::App;
 /// model catalogues so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
     fn now_ms(&self) -> i64;
+    fn switcher_unavailable(&self) -> Option<&'static str> {
+        None
+    }
     fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>>;
     fn get_janitor(
         &self,
@@ -139,15 +142,42 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
     )
 }
 
+/// Phones match the supported IDs against their model catalogue. Keep the old
+/// spelling for existing records and offer the installed ACP backend as well.
+pub(crate) fn templates(seats_available: bool) -> Vec<Value> {
+    let mut templates = rules::templates().to_vec();
+    for template in &mut templates {
+        // Retain the descriptor for inspecting and editing legacy jobs. A new
+        // identity must not be offered for a job the runner cannot enable.
+        if let Some(id) = template["id"].as_str()
+            && (!rules::runs_here(id, seats_available) || id == clarp_kernel::router::JOB)
+        {
+            template["creatable"] = json!(false);
+        }
+        if let Some(ids) = template["supported_providers"].as_array_mut()
+            && ids.iter().any(|id| id == clarp_backend::LEGACY_AGY)
+            && !ids.iter().any(|id| id == clarp_backend::agy_acp::ID)
+        {
+            ids.push(json!(clarp_backend::agy_acp::ID));
+        }
+        if template["id"] == "message-delegator"
+            && let Some(ids) = template["supported_providers"].as_array_mut()
+        {
+            ids.retain(|id| id.as_str().is_some_and(crate::once::supports_read_only));
+        }
+    }
+    templates
+}
+
 /// `GET /janitors`: the janitors of this Host, and what a Host offers.
 async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
         Ok(janitors) => Json(json!({
             "janitors": janitors,
-            "templates": rules::templates(),
+            "templates": templates(port.switcher_unavailable().is_none()),
             "triggers": rules::triggers(),
             "runtime_available": true,
-            "providers": [],
+            "providers": crate::router::providers(true),
         }))
         .into_response(),
         Err(why) => unavailable(&why),
@@ -404,4 +434,79 @@ pub(crate) fn routes_for<P: JanitorsPort>() -> Router<P> {
 
 pub fn routes() -> Router<App> {
     routes_for::<App>()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod catalog_tests {
+    use super::*;
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+
+    async fn catalog(name: &str) -> Value {
+        let place = crate::unkept::at_the_port::place(name);
+        let response = routes()
+            .with_state(place.app().await)
+            .oneshot(Request::get("/janitors").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn portable_demand_picker_gets_providers_and_installation_state() {
+        let list = catalog("provider-picker").await;
+        let providers = list["providers"].as_array().unwrap();
+        for id in ["claude", "codex", "opencode", "agy-acp"] {
+            let row = providers
+                .iter()
+                .find(|p| p["id"] == id)
+                .unwrap_or_else(|| panic!("missing {id}"));
+            assert!(row["installed"].is_boolean());
+            assert_eq!(row["catalog_backend"], id);
+            assert!(list["templates"].as_array().unwrap().iter().any(|t| {
+                t["id"] == "message-delegator"
+                    && t["supported_providers"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!(id))
+            }));
+        }
+    }
+
+    #[tokio::test]
+    async fn portable_delegation_never_offers_chat_only_tools() {
+        let list = catalog("readers").await;
+        let job = list["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|template| template["id"] == "message-delegator")
+            .unwrap();
+        let supported = job["supported_providers"].as_array().unwrap();
+        assert!(supported.contains(&json!("claude")));
+        for name in ["muse", "grok", "openai"] {
+            assert!(
+                !supported.contains(&json!(name)),
+                "{name} has no read-only delegation path"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn portable_new_jobs_exclude_unrunnable_labels() {
+        let list = catalog("labels-off").await;
+        let offered = |job: &str| {
+            list["templates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == job && t["creatable"] != false)
+        };
+        assert!(!offered("task-labels"));
+        assert!(!offered("message-delegator"));
+        assert!(offered("scheduled-prompt"));
+        assert!(rules::template("task-labels").is_ok());
+    }
 }

@@ -44,14 +44,18 @@ fn is_word(text: &str, most: usize) -> bool {
     (1..=most).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-/// The address at which an app knows this organization. It goes back to that app alone.
+/// The address at which an app knows this organization. It goes back to that app alone. The usual
+/// port may be named or not.
 fn is_origin(text: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(text) else {
         return false;
     };
+    let plain = url.origin().ascii_serialization();
+    let port = url.port_or_known_default().unwrap_or_default();
+    let said = text.trim_end_matches('/').to_ascii_lowercase();
     text.len() <= ORIGIN_CHARS
         && matches!(url.scheme(), "https" | "http")
-        && url.origin().ascii_serialization() == text.trim_end_matches('/').to_ascii_lowercase()
+        && (said == plain || said == format!("{plain}:{port}"))
 }
 
 impl Registration {

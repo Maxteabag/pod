@@ -45,6 +45,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
+    Tool(String),
     Skipped(&'static str),
     Error(&'static str, Option<u64>),
 }
@@ -126,10 +127,11 @@ async fn observe_turn(app: App, member: Arc<Member>, turn: Settled) {
     let result = run(&app, &member, &turn, &settings, &mut usage).await;
     let (outcome, reason) = match result {
         Ok(outcome) => (outcome, None),
-        Err(Failure::Skipped(reason)) => ("skipped", Some(reason)),
+        Err(Failure::Skipped(reason)) => ("skipped", Some(reason.to_owned())),
+        Err(Failure::Tool(reason)) => ("error", Some(reason)),
         Err(Failure::Error(reason, tokens)) => {
             usage.tokens = tokens.or(usage.tokens);
-            ("error", Some(reason))
+            ("error", Some(reason.to_owned()))
         }
     };
     record(
@@ -139,7 +141,7 @@ async fn observe_turn(app: App, member: Arc<Member>, turn: Settled) {
         outcome,
         usage.tokens,
         usage.latency,
-        reason,
+        reason.as_deref(),
     );
 }
 
@@ -266,7 +268,9 @@ async fn ask(app: &App, prompt: String, model: &str, usage: &mut Usage) -> Check
     usage.latency += receipt.latency_ms;
     usage.tokens = receipt.tokens.map(|used| used + before.unwrap_or(0));
     if receipt.outcome != "completed" {
-        return Err(Failure::Error("agent_run_failed", usage.tokens));
+        return Err(Failure::Tool(
+            receipt.reason.unwrap_or_else(|| "agent_run_failed".into()),
+        ));
     }
     let reply = receipt
         .reply_text

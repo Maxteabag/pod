@@ -108,6 +108,25 @@ impl Meant {
         read
     }
 
+    /// What its owner knows it by: what it is called here, or at the organization where it is none
+    /// of this computer's. Refuses where that cannot be had: nobody is asked about one without
+    /// being told which it is.
+    pub(super) async fn title(&self) -> Result<String, OrgRefusal> {
+        let says = |title: &&str| !title.trim().is_empty();
+        let here = self.here.as_ref().map(Shared::title);
+        if let Some(title) = here.filter(|title| says(&title.as_str())) {
+            return Ok(title);
+        }
+        let (server, path) = (self.org.server(), format!("/v1/artifacts/{}", self.id));
+        let there = beside(move || server.get(&path)).await?;
+        let title = there["title"].as_str().filter(says);
+        title.map(str::to_owned).ok_or_else(|| {
+            let why = "What this artifact is called is not known, so its owner cannot be asked \
+                       about it.";
+            OrgRefusal::new(409, "title_unknown", why)
+        })
+    }
+
     /// Something about it is another there than before: what this computer has of it follows.
     pub(super) fn changed(&self, app: &App) {
         let org_id = self.org.org_id();

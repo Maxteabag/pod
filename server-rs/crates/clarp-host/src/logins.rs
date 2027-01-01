@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::FleetHandle;
 
+mod local_status;
 pub(crate) mod opencode;
 pub mod sign_in;
 mod status;
@@ -87,6 +88,25 @@ pub fn credential(tool: &str, file: &Path) -> (bool, i64) {
         }
         _ => (false, 0),
     }
+}
+
+/// An idle Claude CLI can renew the short-lived access token without
+/// requiring the owner to sign in. Do not change the token expiry reported
+/// by credential(), which the quota and account views also use.
+pub(crate) fn renewable_claude(file: &Path, now: i64) -> bool {
+    let Some(login) = std::fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    else {
+        return false;
+    };
+    let oauth = &login["claudeAiOauth"];
+    oauth["refreshToken"]
+        .as_str()
+        .is_some_and(|token| !token.trim().is_empty())
+        && oauth["refreshTokenExpiresAt"]
+            .as_i64()
+            .is_none_or(|expiry| expiry > now)
 }
 
 /// When a token that says so of itself runs out, in milliseconds: the `exp` of a token in

@@ -82,7 +82,7 @@ impl Worker {
             helper_generation: 0,
             helper_owner: None,
             jobs_checked: Instant::now(),
-            goals_looked_at: 0,
+            goals_looked_at: i64::MIN,
             books: Arc::default(),
             speech: Arc::default(),
             playback_to_mirror: None,

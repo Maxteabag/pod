@@ -9,7 +9,7 @@
 //! sent and never answered is known by what it says: it is taken for this computer's own, and not
 //! sent again.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -30,6 +30,7 @@ use super::media::Files;
 use super::news::News;
 use super::outgoing::{self, Outgoing, Way};
 use super::signed::by_agent;
+use super::unshare::Missing;
 use super::{crosses, names, no_such_artifact};
 use crate::edge::App;
 use crate::fleet::Member;
@@ -58,12 +59,25 @@ pub(super) enum Asking {
     /// It is to be shared no more: all of it is kept here, and what is shown here stands where the
     /// two do not go together.
     Leaving,
+    /// The same, and what of it cannot be had is done without.
+    Without,
 }
 
 impl Asking {
     /// Whether somebody has said what is to stand where the two do not go together.
     pub(super) fn has_decided(self) -> bool {
         !matches!(self, Self::Itself | Self::ByHand)
+    }
+
+    /// Whether it is to be shared no more.
+    pub(super) fn ends(self) -> bool {
+        matches!(self, Self::Leaving | Self::Without)
+    }
+
+    /// Whether somebody wants what was changed here to be there, also where that is not sent by
+    /// itself.
+    fn sends(self) -> bool {
+        matches!(self, Self::ByHand | Self::Mine | Self::Theirs)
     }
 }
 
@@ -75,6 +89,8 @@ pub(super) struct Settled {
     pub sent: bool,
     /// Why it came no further now. It goes on by itself.
     pub waits: Option<OrgRefusal>,
+    /// What of it is not here now that it is over there.
+    pub missing: Missing,
 }
 
 impl Settled {
@@ -83,6 +99,7 @@ impl Settled {
             link,
             sent,
             waits: None,
+            missing: Missing::default(),
         }
     }
 }
@@ -107,6 +124,8 @@ pub(super) struct Work {
     /// The revision there that was made from here without being sent, and by whom: its server is
     /// not told the name of every agent.
     pub made: RefCell<Option<(u64, Author)>>,
+    /// What of it is not here where it is over there.
+    pub missing: Cell<Missing>,
 }
 
 /// The artifact and its link as they stand when a step begins.
@@ -316,7 +335,10 @@ impl Work {
         let mut sent = false;
         for _ in 0..ROUNDS {
             let Some(now) = self.now()? else {
-                return Ok(Settled::so_far(None, sent));
+                return Ok(Settled {
+                    missing: self.missing.get(),
+                    ..Settled::so_far(None, sent)
+                });
             };
             if self.takes_over(&now)? {
                 continue;
@@ -324,7 +346,7 @@ impl Work {
             let step = match &now.link.state {
                 State::Revoked => Step::Done,
                 State::Beginning(begun) => self.begin(&now, begun)?,
-                State::Stopping { private } => self.stop(&now, *private)?,
+                State::Stopping { private } => self.stop(&now, *private, asking)?,
                 State::Uncompared { .. } => self.compare(&now, asking)?,
                 State::Live | State::Sending(_) | State::Conflict(..) => {
                     self.further(&now, asking)?
@@ -375,7 +397,7 @@ impl Work {
         let decided = match asking {
             Asking::Mine => matches!(now.link.state, State::Conflict(..)),
             Asking::Theirs => waits.is_some(),
-            Asking::Itself | Asking::ByHand | Asking::Leaving => false,
+            _ => false,
         };
         // An agent goes on from what it wrote itself, whatever others made of that since.
         let from_before = waits.is_some_and(|waits| waits.base_revision != now.link.revision);
@@ -383,7 +405,7 @@ impl Work {
             return self.news(now, &there, &current, asking);
         }
         match now.link.state {
-            State::Sending(_) if now.link.auto_push || asking != Asking::Itself => {
+            State::Sending(_) if now.link.auto_push || asking.sends() => {
                 self.send(now, &there, &current)
             }
             State::Conflict(..) => Err(apart_from(&self.artifact_id, &now.link)),

@@ -9,7 +9,7 @@ use super::*;
 /// on its input, says it read it, and answers both. Anything else is answered at once. While it
 /// waits it has printed a line on its stderr, so its turn is not a quiet one a waiting message takes over in
 /// the tool's own way (`Actor::takeover_quiet`): the message waits until it is steered.
-const CLAUDE: &str = r#"#!/usr/bin/env python3
+pub(super) const CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, pathlib, sys, time
 
 if "--version" in sys.argv:

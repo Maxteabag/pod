@@ -41,7 +41,8 @@ class Host(ThreadingHTTPServer):
             time.sleep(.05)
 
     def result(self, ident, expected="applied"):
-        self.wait(lambda: ident in self.receipts)
+        # The handler can publish the list in setdefault before appending the receipt.
+        self.wait(lambda: self.receipts.get(ident))
         receipt = self.receipts[ident][-1]
         assert receipt["status"] == expected, (ident, receipt.get("error"))
         assert receipt["device_id"] == self.states[0]["device_id"]

@@ -205,14 +205,6 @@ impl<'a> Reader<'a> {
     }
 
     fn chat_row(&mut self, row: &mut Versioned, which: Which) -> Result<(), ActorError> {
-        if which == Which::Review
-            && let Entry::Reply(reply) = &row.entry
-        {
-            row.prompt = self
-                .anchors(reply.turn)?
-                .prompt
-                .map(|(seq, at)| (seq * REVISION_STEP, at));
-        }
         if matches!(which, Which::Chat { .. })
             && let Entry::Imported(imported) = &row.entry
         {
@@ -405,10 +397,14 @@ impl<'a> Reader<'a> {
             turn_number: item.turn.or(entry.turn()),
             ..Versioned::of(entry, item.seq * REVISION_STEP, item.ts_ms)
         };
-        if which == Which::Review
-            && let Entry::Message(message) = &row.entry
-        {
-            row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)));
+        if which == Which::Review {
+            match &row.entry {
+                Entry::Message(message) => {
+                    row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))
+                }
+                Entry::Reply(_) => self.review_answer(&mut row, item)?,
+                _ => {}
+            }
         }
         let mut newest = item.seq;
         row.coordination = self.hidden(item, &row.entry)?;
@@ -676,7 +672,7 @@ pub(crate) fn visible_previews(
     let mut reader = Reader::new(log);
     let mut head = None;
     let mut head_left = limit;
-    for draft in drafts.iter().rev() {
+    for draft in drafts.iter().rev().filter(|draft| draft.published()) {
         let row = draft.versioned();
         if head_left > 0 && candidate(&row.entry) {
             head_left -= 1;
@@ -727,3 +723,6 @@ pub(crate) fn visible_previews(
 pub(crate) fn one(log: &dyn AgentLog, id: &str) -> Result<Option<Versioned>, ActorError> {
     Reader::new(log).stored(id, Which::All)
 }
+
+#[path = "review.rs"]
+mod review;

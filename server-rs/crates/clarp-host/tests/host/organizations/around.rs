@@ -437,3 +437,40 @@ fn a_group_call_tells_no_agent_what_was_said_across_the_line() {
     assert!(asked.contains("[Group call]"), "{asked}");
     assert!(!asked.contains("canary-alpha"), "{asked}");
 }
+
+#[test]
+fn what_an_agent_is_asked_at_set_times_is_not_read_across_the_line() {
+    let (_alpha, _beta, alice) = three_agents("org-crossing-schedules");
+    let host = alice.host();
+    for session in ["agent-own", "agent-alice"] {
+        let night = json!({ "session": session, "name": "Night", "cron_expression": "0 0 1 1 *",
+                            "prompt": format!("{CANARY} of {session}") });
+        let (status, made) = host.ask("POST", "/agent-schedules", Some(&night));
+        assert_eq!(status, 201, "{made}");
+    }
+    let reads = |session: &str, whose: &str| {
+        let row = match whose {
+            "agent-own" => "/agents/agent-own",
+            _ => "/agents/agent-alice",
+        };
+        ["/agent-schedules", "/agents/snapshot", row].map(|path| {
+            let asked: Asked = ("GET", path, &[], Vec::new());
+            let (_, answer) = alice.asks(session, &asked);
+            answer.contains(&format!("{CANARY} of {whose}"))
+        })
+    };
+    assert_eq!(reads("agent-own", "agent-own"), [true; 3]);
+    assert_eq!(reads("agent-alice", "agent-alice"), [true; 3]);
+    for (session, whose) in [
+        ("agent-alice", "agent-own"),
+        ("agent-beta", "agent-own"),
+        ("agent-beta", "agent-alice"),
+        ("agent-own", "agent-alice"),
+    ] {
+        assert_eq!(
+            reads(session, whose),
+            [false; 3],
+            "{session} reads {whose}'s"
+        );
+    }
+}

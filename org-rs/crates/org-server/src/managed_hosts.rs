@@ -422,9 +422,10 @@ fn assignment(
         let minted = format!("pod_ht_{}", random_token_hex(24));
         let hash = sha256_hex(minted.as_bytes());
         conn.execute(
-                "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-                 VALUES (?1, 'host', ?2, NULL, ?3, 0, 0, ?4, ?5)",
-                params![hash, principal.user_id, host.id, now + HOST_TOKEN_TTL_MS, now],
+                "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at,
+                                     approved_by_device_id)
+                 VALUES (?1, 'host', ?2, NULL, ?3, 0, 0, ?4, ?5, ?6)",
+                params![hash, principal.user_id, host.id, now + HOST_TOKEN_TTL_MS, now, principal.device_id],
             )?;
         minted
     };

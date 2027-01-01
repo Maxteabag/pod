@@ -334,6 +334,7 @@ fn idle_in_order(run: &Path, skip: &Path, for_owner: bool) -> Looked {
         if let Some(seen) = seen
             && state.claim.is_none()
             && state.available
+            && state.working != Some(true)
         {
             let his = lane.agent().is_some_and(|agent| owners(run, agent));
             if for_owner || !his {

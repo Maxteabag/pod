@@ -58,6 +58,11 @@ impl Idp {
 
     /// Signs in as the subject `<name>-at-idp`, whose verified address is that of `name`.
     pub async fn sign_in(&self, org: &Org, name: &str, more: Value) -> Reply {
+        self.sign_in_saying(org, name, more, json!({})).await
+    }
+
+    /// The same, where the app also says this.
+    pub async fn sign_in_saying(&self, org: &Org, name: &str, more: Value, said: Value) -> Reply {
         let mut claims = json!({"iss":self.url,"aud":"org-client","sub":format!("{name}-at-idp"),
             "email":format!("{name}@example.test"),"email_verified":true,"name":name,"groups":[],
             "exp":org_core::now_ms()/1000+3600});
@@ -70,8 +75,9 @@ impl Idp {
             .post("/v1/auth/oidc/start", &nobody, start)
             .await
             .is(200);
-        let callback = json!({"state":text(&start["state"]),"code_verifier":"test-verifier",
-            "code":"test","device_kind":"app"});
+        let mut callback = json!({"state":text(&start["state"]),"code":"test",
+            "code_verifier":"test-verifier","device_kind":"app"});
+        super::org::merge(&mut callback, said);
         org.post("/v1/auth/oidc/callback", &nobody, callback).await
     }
 

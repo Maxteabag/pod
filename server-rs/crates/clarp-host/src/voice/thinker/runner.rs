@@ -101,6 +101,9 @@ async fn step(
     let raw = match ready {
         Err(why) => Err(why),
         Ok((mut view, mut mind)) => {
+            if utterance.is_closed() {
+                return false;
+            }
             // Words may have come while the model was not free.
             if let Some(revision) = utterance.show(&mut view) {
                 (round.revision, round.began, round.asked) = (revision, Instant::now(), 1);
@@ -151,6 +154,14 @@ async fn step(
         }
     };
     let did = !look.is_empty() || reading.is_some();
+    if did {
+        // Use the snapshot sent to the model, never the newer words waiting
+        // when its answer arrives. Publish it before any receipt can be claimed.
+        lock(&utterance.heard)
+            .evidence
+            .entry(revision)
+            .or_insert_with(|| super::Heard::joined(words.0.iter(), &words.1));
+    }
     round.problem = reading.and_then(|said| {
         let reading = Reading {
             revision,

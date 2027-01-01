@@ -36,6 +36,9 @@ pub(super) struct Dashboard {
     pub generator: String,
     pub refresh: String,
     pub actions: Vec<String>,
+    pub history_hours: u32,
+    #[serde(default)]
+    pub git_commits: bool,
 }
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -199,6 +202,9 @@ impl Bundle {
             [] => None,
             [page]
                 if clarp_dashboards::valid_id(&page.id)
+                    && page.history_hours > 0
+                    && package.access.wake.is_empty()
+                    && !package.access.web
                     && page.kind == "native"
                     && page.refresh == "on_publish"
                     && page.generator.ends_with(".sh")
@@ -304,16 +310,12 @@ impl Bundle {
             n => format!("{n} seconds"),
         };
         let mut disclosures=vec![
-            if previous.is_none(){ format!("{} · Unverified · Starts off",self.package.version) }
-            else {format!("{} · Unverified",self.package.version)},
-            "Your Claude or Codex reads your messages and the replies, but not private, organization or excluded chats.".to_string(),
+            format!("{} · Unverified",self.package.version),
+            "Claude or Codex reads your messages and the replies, except in private, organization and excluded chats.".to_string(),
             format!("Every {cadence} it looks for new messages and updates its private notes."),
         ];
         if access.web {
-            disclosures.push(
-                "It can search the web and open pages. What they say can influence its notes."
-                    .into(),
-            );
+            disclosures.push("It searches the web and opens public pages.".into());
         }
         if access.web && !access.read.is_empty() {
             disclosures.push(
@@ -328,8 +330,20 @@ impl Bundle {
                 "It can write to one of your agents, and that agent can use all its tools. Other chats can influence what it writes."
             }.into());
         }
-        if !self.package.dashboards.is_empty() {
+        if let Some(page) = self.package.dashboards.first() {
+            disclosures[1] = format!(
+                "Every {cadence} the selected subscription model reviews {} hours of personal chat history, including time before activation. Private, organization and excluded chats stay out.",
+                page.history_hours
+            );
+            disclosures[2]="Claude, Codex or Gemini through Antigravity can prepare the briefing. Antigravity can search the web.".to_owned();
+            if page.git_commits {
+                disclosures
+                    .push("Includes recent Git commit titles in your agents’ work folders.".into());
+            }
             disclosures.insert(0,"Your dashboard code runs with your usual access on this computer. It can read files, use accounts and run commands.".to_owned());
+        }
+        if previous.is_none() {
+            disclosures.push("Stays off until you turn it on.".into());
         }
         let source = self.source();
         let change = previous.map(|old| {

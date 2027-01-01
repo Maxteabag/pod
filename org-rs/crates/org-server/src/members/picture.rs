@@ -41,6 +41,8 @@ pub(super) fn too_large() -> ApiError {
         "image_too_large",
         "a picture has at most 5 MiB and 25 megapixels",
     )
+    .with("max_bytes", MAX_BYTES)
+    .with("max_pixels", MAX_PIXELS)
 }
 
 fn refusal(err: ImageError) -> ApiError {

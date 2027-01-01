@@ -2,11 +2,14 @@ use super::*;
 
 pub(in crate::library) async fn attention(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Params,
+    headers: HeaderMap,
 ) -> Json<Value> {
     let is = |key: &str, value: &str| query.get(key).is_some_and(|given| given == value);
     Json(inbox(
         &app,
+        read_by(&principal, &headers),
         is("decision_format", "2"),
         is("include_archived", "1"),
     ))
@@ -97,31 +100,13 @@ pub(in crate::library) async fn updates_page(
             };
         }
     }
-    let (mut fleet, miss_books) = if let Some((directory, _)) = &cache_state {
-        let (fleet, books) = Fleet::with_books(directory);
+    let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
+        let (fleet, books) = Fleet::watched(directory, true);
         (fleet, Some(books))
     } else {
-        (Fleet::of(&app), None)
+        (Fleet::for_decisions(&app.fleet.directory()), None)
     };
-    // Only include the janitor's precise release rows in Updates. Its
-    // other private artifacts do not become part of the owner's general library.
-    if plugin_notices {
-        for member in &app.fleet.directory().janitors {
-            if member.record.session.starts_with("plugin-")
-                && !fleet
-                    .0
-                    .iter()
-                    .any(|(m, _)| m.record.agent_id == member.record.agent_id)
-            {
-                fleet.0.push((member.clone(), member.agent.view()));
-            }
-        }
-    }
-    let side = if owner_reader {
-        Side::Owner
-    } else {
-        Side::Agent
-    };
+    let side = read_by(&principal, &headers);
     let page =
         select_inbox_page(&fleet, side, plugin_notices, limit, cursor, now_ms).map_err(|err| {
             match err {
@@ -131,7 +116,13 @@ pub(in crate::library) async fn updates_page(
         })?;
     drop(fleet);
     let selected = load_pages_for_selected(&app, page.items, representation, false).await;
-    let ttl = library_ttl_for_selected(&selected, now_ms);
+    let mut ttl = library_ttl_for_selected(&selected, now_ms);
+    // A snoozed question can enter a previously empty page, or shift a later cursor.
+    if let Some(at) = page.next_change {
+        let remaining = at.saturating_sub(now_ms);
+        ttl.body_ms = ttl.body_ms.min(remaining);
+        ttl.etag_ms = ttl.etag_ms.min(remaining);
+    }
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
     let next_cursor = page.next_cursor;

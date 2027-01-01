@@ -8,10 +8,11 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::renewal::{self, Renewal};
 use org_core::{
-    constant_time_eq, devices, get_meta_conn, now_ms, people, random_token_hex, random_user_code,
-    record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role,
-    SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
+    constant_time_eq, devices, get_meta_conn, hosts, now_ms, people, random_token_hex,
+    random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind,
+    NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS,
 };
+use org_rooms::telling_of_agents;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -37,6 +38,7 @@ struct BootstrapRequest {
     device_name: String,
     device_public_key: Option<String>,
     device_kind: Option<String>,
+    transcription_text_version: Option<Value>,
 }
 
 /// The answer to somebody who signed in: who they are, and what their device needs.
@@ -106,6 +108,8 @@ async fn bootstrap(
             by_login: false,
         };
         let device = device.sign_in(conn)?;
+        let shown = req.transcription_text_version.as_ref();
+        org_calls::joined(conn, &state, &user_id, kind, shown)?;
         set_meta_conn(conn, "bootstrapped", "1")?;
         conn.execute(
             "DELETE FROM org_meta WHERE key = 'bootstrap_token_hash'",
@@ -180,19 +184,18 @@ async fn refresh_token(
             }
             Renewal::UsedTwice => {
                 // Nobody can tell which of the two is the member, so the device is signed out.
-                let ended = conn.execute(
-                    "UPDATE tokens SET revoked = 1 WHERE device_id = ?1 AND revoked = 0",
-                    params![device],
-                )?;
+                let out = telling_of_agents(conn, &state.org_id, uid, || {
+                    devices::sign_out(conn, uid, device)
+                })?;
                 // The log is kept for good, and whoever has the token may show it without end.
-                if ended > 0 {
+                if out.was_in {
                     record_audit(
                         conn,
                         Some(uid),
                         "auth.refresh_reuse",
                         device,
                         "denied",
-                        &json!({"reason": "refresh_token_reuse"}),
+                        &json!({"reason": "refresh_token_reuse", "revoked_host_ids": out.hosts}),
                     )?;
                 }
                 // Not an error yet, for with that nothing of this would be kept.
@@ -215,6 +218,8 @@ async fn refresh_token(
     })?;
 
     result.map(Json).ok_or_else(|| {
+        // The member's other devices hear of it now.
+        state.org_events.send_replace(());
         ApiError::unauthorized("refresh_token_reused", "refresh token was already used")
     })
 }
@@ -247,41 +252,21 @@ async fn revoke_device(
             ));
         }
 
-        conn.execute(
-            "UPDATE devices SET revoked = 1 WHERE id = ?1",
-            params![device_id],
-        )?;
-        conn.execute(
-            "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
-            params![device_id],
-        )?;
-        // Whoever held the device could approve a Host with it, and that Host would keep the
-        // member's access for a year.
-        let hosts = conn
-            .prepare(
-                "SELECT host_id FROM tokens WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
-                 AND approved_by_device_id IN (?2, ?3) ORDER BY host_id",
-            )?
-            .query_map(params![owner_user_id, device_id, UNKNOWN_DEVICE], |r| {
-                r.get(0)
-            })?
-            .collect::<Result<Vec<String>, _>>()?;
-        conn.execute(
-            "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
-             AND approved_by_device_id IN (?2, ?3)",
-            params![owner_user_id, device_id, UNKNOWN_DEVICE],
-        )?;
-
+        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
+            devices::sign_out(conn, &owner_user_id, &device_id)
+        })?;
+        let hosts = out.hosts;
         record_audit(
             conn,
             Some(&principal.user_id),
             "auth.device_revoke",
             &device_id,
             "success",
-            &json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts}),
+            &principal.noting(json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts})),
         )?;
         Ok(hosts)
     })?;
+    state.org_events.send_replace(());
 
     Ok(Json(json!({"ok": true, "revoked_host_ids": hosts})))
 }
@@ -391,15 +376,16 @@ async fn device_approve(
         }
         forget_expired_device_codes(conn, now_ms())?;
 
-        let row: Option<(String, String, i64)> = conn
+        let row: Option<(String, String, i64, String)> = conn
             .query_row(
-                "SELECT device_code, status, expires_at FROM device_auth_sessions WHERE user_code = ?1",
+                "SELECT device_code, status, expires_at, host_name FROM device_auth_sessions
+                 WHERE user_code = ?1",
                 params![normalized_code],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| r.try_into(),
             )
             .optional()?;
 
-        let Some((device_code, status, expires_at)) = row else {
+        let Some((device_code, status, expires_at, host_name)) = row else {
             return Err(ApiError::not_found(
                 "user_code_not_found",
                 "device authorization code not found",
@@ -445,6 +431,7 @@ async fn device_approve(
             params![principal.user_id, host_id, host_token, device_code],
         )?;
 
+        hosts::came(conn, &principal.user_id, &host_id, &host_name)?;
         record_audit(
             conn,
             Some(&principal.user_id),

@@ -145,19 +145,26 @@ pub(super) async fn complete(
         } else {
             REVIEW
         };
-        let answer = reader
-            .ask_plugin(
-                app,
-                &reading,
-                web && input.get("pages_closed").is_none(),
-                within,
-            )
-            .await
-            .map_err(|_| bad("The configured reader could not finish this review"))
-            .and_then(|answer| {
-                clarp_kernel::router::extract_json(&answer)
-                    .map_err(|_| bad("The model returned an unreadable plan"))
-            });
+        let answer = if !b.package.dashboards.is_empty() && !reader.is_bare() {
+            // Owner-only dashboards can select the existing Antigravity ACP
+            // subscription reader. Uploaded janitors never enter this path.
+            reader.ask(app, &reading, within).await
+        } else {
+            reader
+                .ask_plugin(
+                    app,
+                    &reading,
+                    web && input.get("pages_closed").is_none(),
+                    within,
+                )
+                .await
+        }
+        .map_err(|_| bad("The configured reader could not finish this review"));
+        let received = answer.is_ok();
+        let answer = answer.and_then(|answer| {
+            clarp_kernel::router::extract_json(&answer)
+                .map_err(|_| bad("The model returned an unreadable plan"))
+        });
         // If the provider cannot accept page content, finish from the original
         // chat input. Never send an overfull page again on the next interval.
         if answer.is_err() && input.get("pages").is_some() {
@@ -166,6 +173,9 @@ pub(super) async fn complete(
                 research.finish(&mut input, &mut reading);
             }
             continue;
+        }
+        if received && answer.is_err() {
+            s.memory.invalid_plan = true;
         }
         let mut object = answer?;
         if pages && let Some(page) = object.remove("read_page").filter(|v| !v.is_null()) {
@@ -181,40 +191,34 @@ pub(super) async fn complete(
                 research.finish(&mut input, &mut reading);
                 continue;
             }
-            if !research.asking && !mixed {
-                // A non-conforming reader continued to request pages under the
-                // plan-only schema. Preserve existing notes and all pending wakes.
-                let previous = std::mem::take(&mut s.memory.notebook);
-                apply(
-                    app,
-                    s,
-                    b,
-                    Plan {
-                        notebook: previous,
-                        schedule: vec![],
-                        cancel: vec![],
-                    },
-                )?;
-                s.memory.refusals.push(json!({"reason":"The reader kept asking for pages instead of a plan. Previous notes and reminders were kept."}));
-                s.memory.retry_refusals = false;
-                return Ok(());
+            if !research.asking {
+                // Drop untrusted evidence before the final, chat-only retry.
+                // Keep the plan-only schema and disable search throughout.
+                if input
+                    .as_object_mut()
+                    .ok_or_else(conflict)?
+                    .remove("pages")
+                    .is_some()
+                {
+                    continue;
+                }
+                s.memory.invalid_plan = true;
+                return Err(bad("Reader returned no plan"));
             }
-            if research.asking {
-                let id = b.package.id.clone();
-                let current = access(app, move |_, db| load(db, &id)).await?;
-                if !current.enabled || current.revision != s.revision || !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                if let Some(url) = page.as_str() {
-                    research.add(&mut input, &mut reading, url).await;
-                } else {
-                    research.finish(&mut input, &mut reading);
-                }
-                if !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                continue;
+            let id = b.package.id.clone();
+            let current = access(app, move |_, db| load(db, &id)).await?;
+            if !current.enabled || current.revision != s.revision || !allowed(app, s) {
+                return Err(bad("Chat access changed"));
             }
+            if let Some(url) = page.as_str() {
+                research.add(&mut input, &mut reading, url).await;
+            } else {
+                research.finish(&mut input, &mut reading);
+            }
+            if !allowed(app, s) {
+                return Err(bad("Chat access changed"));
+            }
+            continue;
         }
         let mut plan: Plan = match serde_json::from_value(Value::Object(object)) {
             Ok(plan) => plan,
@@ -225,7 +229,10 @@ pub(super) async fn complete(
                 }
                 continue;
             }
-            Err(_) => return Err(bad("The model returned an unreadable plan")),
+            Err(_) => {
+                s.memory.invalid_plan = true;
+                return Err(bad("The model returned an unreadable plan"));
+            }
         };
         cite(&mut plan, research.sites);
         apply(app, s, b, plan)?;

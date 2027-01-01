@@ -19,8 +19,11 @@ pub(super) struct Chain {
     run: Option<String>,
 }
 
-fn known_tool(provider: &str) -> bool {
-    TOOLS.iter().any(|(tool, _)| *tool == provider)
+pub(super) fn known_tool(provider: &str) -> bool {
+    let id = clarp_backend::canonical_id(provider);
+    TOOLS
+        .iter()
+        .any(|(tool, _)| clarp_backend::canonical_id(tool) == id)
 }
 
 /// `None` where the delegator has a model of its own, or inherits only tools of this Host
@@ -121,6 +124,9 @@ impl Asking {
             ..rules::Settings::default()
         };
         let runtime = resolve_frontier_runtime(&own, &self.defaults).map_err(refused)?;
+        crate::logins::sign_in::ready(&self.app, &runtime.backend, true)
+            .await
+            .map_err(|why| refused(format!("{} {why}", runtime.backend)))?;
         let reading = build_reading(&self.utterance, &self.requested, &self.roster, &runtime);
         let raw = context::read(
             &self.app,

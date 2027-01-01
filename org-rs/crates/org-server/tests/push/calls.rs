@@ -112,6 +112,8 @@ async fn a_phone_that_cannot_ring_is_told_in_words() {
         let push = &told[0].1;
         assert_eq!(push.push_type, org_core::push::Kind::Alert);
         assert_eq!(push.payload["kind"], "org-call-alert");
+        assert_eq!(push.payload["body_loc_key"], "notify.body.call_ringing");
+        assert_eq!(push.payload["device_id"], scene.bob.device);
         assert_eq!(push.payload["aps"]["interruption-level"], "time-sensitive");
         scene.act(&scene.bob, &call, "decline").await;
         assert_eq!(scene.told().await, [], "{but}");
@@ -190,6 +192,8 @@ async fn whoever_missed_a_call_is_told_of_it() {
         );
         assert_eq!(push.expiration, None);
         assert_eq!(push.payload["kind"], "org-call-missed");
+        assert_eq!(push.payload["body_loc_key"], "notify.body.call_missed");
+        assert_eq!(push.payload["device_id"], scene.bob.device);
         assert_eq!(push.payload.get("expires_at"), None);
         scene
             .org

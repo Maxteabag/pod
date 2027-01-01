@@ -1382,11 +1382,6 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
         .unwrap()
         .to_owned();
     let log = format!("/log?session={janitor}&limit=100");
-    wait_for("one durable waiting notice", || {
-        host.get(&log)
-            .to_string()
-            .contains("Waiting for transcription")
-    });
     assert!(waiting["retry_at_ms"].as_i64().unwrap() > 0);
     assert_eq!(save_for_review(&host, "new", false), path);
     let skipped = save_for_review(&host, "skip", true);
@@ -1400,6 +1395,11 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("second attempt", || {
         host.get(&path)["attempts"].as_i64().unwrap() >= 2
+    });
+    wait_for("one durable waiting notice", || {
+        host.get(&log)
+            .to_string()
+            .contains("Waiting for transcription")
     });
     assert_eq!(
         host.ask("DELETE", path.trim_end_matches("/review"), None).0,
@@ -1445,7 +1445,7 @@ fn recording_review_instructions_survive_settings_changes_and_restore_independen
 }
 
 #[test]
-fn recording_review_falls_back_and_hands_off_once_in_both_modes() {
+fn recording_review_selected_local_hands_off_once_in_both_modes() {
     let place = Place::new("review-delivery");
     let (failed, first) = scribe_stand_in(r#"{"error":"outage"}"#);
     let (heard, next) = scribe_stand_in(r#"{"text":"wrong cloud"}"#);
@@ -1482,8 +1482,8 @@ if "answer" in clip:
     answer={"action":"skip","agent_id":"","question":""}
 else:
     assert clip["raw"]=="count boats"
-    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","excerpt":"count boats","clear":True,"owner_certain":True,"external":False}
-    answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",external=True)]}
+    request={"agent_id":clip["agents"][0]["agent_id"],"text":"Count the boats.","excerpt":"count boats","clear":True,"owner_certain":True,"requires_approval":False}
+    answer={"mended":"Count boats.","requests":[request,dict(request,text="Find the maps.",owner_certain=False),dict(request,text="Contact the marina.",requires_approval=True)]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
 "#,
@@ -1496,7 +1496,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             "--whisper-worker",
             worker.to_str().unwrap(),
             "--transcription-engine",
-            "openrouter:microsoft/mai-transcribe-2.5",
+            "local",
         ],
         &[
             ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
@@ -1661,7 +1661,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     wait_for("custom reply interpreted", || {
         ledger(&path)["requests"][2]["status"] == "dismissed"
     });
-    assert_eq!(first.lock().unwrap().len(), 2);
+    assert!(first.lock().unwrap().is_empty());
     assert!(next.lock().unwrap().is_empty());
     wait_for("delivery in the janitor's activity log", || {
         host.get(&format!("/log?session={session}&limit=100"))
@@ -1811,10 +1811,36 @@ fn recording_review_upgrades_ask_once_never_replay_and_respect_live_ownership() 
 }
 
 #[test]
-fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailable() {
+fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_is_unavailable() {
     let place = Place::new("review-speakers");
+    // A real forty-minute M4A with tones only at either end. The provider is
+    // a stand-in, so this tests transport and evidence retention, not accuracy.
+    let file = place.root.join("long.m4a");
+    let made = clarp_sealed::command("ffmpeg", sealed::sealed(&[], &place.root, &[]))
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            concat!(
+                "sine=frequency=510:sample_rate=16000:duration=1,apad=pad_dur=2398[a];",
+                "sine=frequency=310:sample_rate=16000:duration=1[b];[a][b]concat=n=2:v=0:a=1"
+            ),
+            "-threads",
+            "1",
+            "-c:a",
+            "aac",
+            "-y",
+        ])
+        .arg(&file)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let clip = std::fs::read(file).unwrap();
     let (url, requests) = scribe_stand_in(
-        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello."},{"speaker_id":"speaker_1","text":"Hi."}]}"#,
+        r#"{"text":"Hello. Hi.","words":[{"speaker_id":"speaker_0","text":"Hello.","start":0.25,"end":0.75},{"speaker_id":"speaker_1","text":"Hi.","start":2399.5,"end":2400.0}]}"#,
     );
     let host = place.start_in(
         OWNER,
@@ -1825,16 +1851,39 @@ fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailabl
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    let path = save_for_review(&host, "two", false);
-    wait_for("model unavailable", || {
-        host.get(&path)["status"] == "waiting_model"
-    });
+    let answer = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Client-Id", "two"),
+            ("X-Recording-Duration-Ms", "2400000"),
+        ],
+        &clip,
+    );
+    assert_eq!(answer.status, 201);
+    let row: Value = serde_json::from_slice(&answer.body).unwrap();
+    let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
+    // Debug builds decode forty minutes of AAC locally before the first model run.
+    wait_within(
+        "long recording reached the reader",
+        Duration::from_secs(180),
+        || host.get(&path)["status"] == "waiting_model",
+    );
     let job = host.get(&path);
     assert_eq!(job["raw"], "Hello. Hi.");
     assert_eq!(job["speaker_segments"], json!([[1, "Hello."], [2, "Hi."]]));
+    assert_eq!(
+        job["timed_segments"],
+        json!([[0.25, 0.75, "Hello."], [2399.5, 2400.0, "Hi."]])
+    );
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("retry model", || host.get(&path)["attempts"] == 2);
-    assert_eq!(requests.lock().unwrap().len(), 1);
+    let uploads = requests.lock().unwrap();
+    assert_eq!(uploads.len(), 1);
+    assert!(uploads[0].contains(String::from_utf8_lossy(&clip).as_ref()));
 }
 
 #[test]
@@ -2025,5 +2074,1183 @@ fn recording_review_borrows_the_janitors_speech_policy_without_a_second_cloud_at
             .map(|rows| rows.count())
             .unwrap_or_default(),
         0
+    );
+}
+
+#[test]
+fn recording_review_rechecks_backup_after_restart_and_preserves_unverifiable_requests() {
+    let place = Place::new("review-second-hearing");
+    let (outage, first) = speech_reply_stand_in("503 Unavailable", "{}");
+    let (recovered, second) =
+        scribe_stand_in(r#"{"text":"Count goats. Check the map.","words":[]}"#);
+    let worker = place.root.join("local.sh");
+    std::fs::write(
+        &worker,
+        WHISPER_STAND_IN.replace(
+            "Open the log of $bytes bytes.",
+            "Count boats. Check the map. Delete the map.",
+        ),
+    )
+    .unwrap();
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+target=clip["agents"][0]["agent_id"]
+def row(text, **fields):
+    return dict(agent_id=target, text=text, excerpt=text, clear=True, owner_certain=True, requires_approval=False, **fields)
+if "earlier" in clip:
+    prior=clip["earlier"]
+    assert prior["raw"]=="Count boats. Check the map. Delete the map."
+    assert clip["raw"]=="Count goats. Check the map."
+    sent,held,deleted=prior["requests"]
+    assert [sent["status"],held["status"],deleted["status"]]==["sent","verify","verify"]
+    answer=dict(mended=clip["raw"],requests=[row("Check the map.",previous_id=held["id"])],
+        settled=[dict(id=sent["id"],correction="It was goats, not boats."),dict(id=deleted["id"],correction="")])
+else:
+    assert clip["backup"]["chosen"]=="elevenlabs:scribe_v3"
+    remove=row("Delete the map.",reliable=True)
+    remove["requires_approval"]=True
+    answer=dict(mended=clip["raw"],requests=[row("Count boats.",reliable=True),row("Check the map.",reliable=False),remove])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let start = |endpoint: &str| {
+        place.start_in(
+            OWNER,
+            &[
+                "--whisper-python",
+                "sh",
+                "--whisper-worker",
+                worker.to_str().unwrap(),
+                "--transcription-engine",
+                "elevenlabs:scribe_v3",
+            ],
+            &[
+                ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+                ("ELEVEN_API_KEY", "test"),
+                ("CLARP_SCRIBE_ENDPOINT", endpoint),
+            ],
+        )
+    };
+    let host = start(&outage);
+    let target = host.new_agent("Harbor");
+    host.send(&target, "sleep 60", "busy");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let path = save_for_review(&host, "provisional", false);
+    let missing = save_for_review(&host, "missing", false);
+    let ledger = |path: &str| -> Value {
+        let db = rusqlite::Connection::open_with_flags(
+            place.root.join("data/recordings.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let body: String = db
+            .query_row(
+                "SELECT body FROM recording_reviews WHERE id=?",
+                [path.split('/').nth(2).unwrap()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    for clip in [&path, &missing] {
+        wait_for("provisional receipt and a durable retry", || {
+            ledger(clip)["announced"] == true
+        });
+        let job = ledger(clip);
+        assert_eq!(job["requests"][0]["status"], "sent");
+        for n in [1, 2] {
+            assert_eq!(job["requests"][n]["status"], "verify");
+            assert!(job["requests"][n]["decision_id"].is_null());
+        }
+        let view = host.get(clip);
+        assert_eq!(view["backup"]["phase"], "waiting");
+        assert_eq!(view["backup"]["engine"], view["engine"]);
+        assert!(view["backup"].get("requests").is_none());
+        assert!(view["retry_at_ms"].is_number());
+    }
+    let file = host.get(missing.trim_end_matches("/review"))["file_path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let sent = ledger(&path)["requests"][0]["id"].clone();
+    assert_eq!(first.lock().unwrap().len(), 2);
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let callback = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Transcription-Session", worker.as_str()),
+        ],
+        b"synthetic clip",
+    );
+    assert_eq!(callback.status, 200);
+    let heard: Value = serde_json::from_slice(&callback.body).unwrap();
+    assert_eq!(heard["stt"]["backup_for"], "elevenlabs:scribe_v3");
+    assert_eq!(heard["stt"]["effective_engine"], host.get(&path)["engine"]);
+    // While the service is down a recheck must not call the backup again.
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("failed recheck leaves the same plan deferred", || {
+        ledger(&path)["attempts"] == 1
+    });
+    assert_eq!(ledger(&path)["requests"][1]["status"], "verify");
+    assert_eq!(ledger(&path)["requests"][0]["id"], sent);
+    assert_eq!(first.lock().unwrap().len(), 4);
+    host.kill();
+    std::fs::remove_file(file).unwrap();
+    let host = start(&recovered);
+    for clip in [&path, &missing] {
+        assert_eq!(host.ask("POST", &format!("{clip}/retry"), None).0, 200);
+    }
+    wait_for("backup requests reconciled", || {
+        let checked = ledger(&path);
+        checked["backup"]["phase"] == "checked"
+            && checked["announced"] == true
+            && ledger(&missing)["requests"][2]["decision_id"].is_string()
+    });
+    let checked = ledger(&path);
+    assert_eq!(checked["backup"]["requests"][0]["id"], sent);
+    let deliveries = checked["requests"].as_array().unwrap();
+    assert_eq!(deliveries.len(), 2);
+    assert!(deliveries.iter().all(|r| r["status"] == "sent"));
+    assert!(deliveries.iter().any(|r| r["corrects"] == sent));
+    assert!(deliveries.iter().any(|r| r["text"] == "Check the map."));
+    let view = host.get(&path);
+    assert_eq!(view["raw"], "Count goats. Check the map.");
+    assert_eq!(
+        view["backup"]["raw"],
+        "Count boats. Check the map. Delete the map."
+    );
+    assert_eq!(view["engine"], "elevenlabs:scribe_v3");
+    assert_eq!(host.get(&missing)["backup"]["phase"], "missing");
+    assert_eq!(second.lock().unwrap().len(), 1);
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 409);
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={target}"))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    let removed = ledger(&missing);
+    let id = removed["id"].as_str().unwrap();
+    assert_eq!(
+        host.ask("DELETE", missing.trim_end_matches("/review"), None)
+            .0,
+        200
+    );
+    let db = rusqlite::Connection::open_with_flags(
+        place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let status = |i: usize| {
+        db.query_row(
+            "SELECT status FROM recording_request_ledger WHERE recording_id=? AND request_id=?",
+            rusqlite::params![id, removed["requests"][i]["id"].as_str().unwrap()],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(status(0), "sent");
+    assert_eq!(status(1), "recording deleted");
+    assert_eq!(status(2), "recording deleted");
+    assert!(
+        !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM recording_reviews WHERE id=?)",
+            [id],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={target}"))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+}
+
+#[test]
+fn recording_review_language_refusal_stops_retries_and_releases_questions_to_the_owner() {
+    let place = Place::new("review-language");
+    let worker = place.root.join("whisper.sh");
+    std::fs::write(
+        &worker,
+        WHISPER_STAND_IN.replace("Open the log of $bytes bytes.", "Find a map."),
+    )
+    .unwrap();
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert clip["backup"]["chosen"]=="deepgram:nova-3"
+r=dict(agent_id=clip["agents"][0]["agent_id"],text="Find a map.",excerpt="Find a map.",clear=False,owner_certain=True,requires_approval=False,reliable=False)
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(dict(mended=clip["raw"],requests=[r]))}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let (nova, sent) = scribe_stand_in("{}");
+    let (scribe, other) = scribe_stand_in(r#"{"text":"unexpected"}"#);
+    let host = place.start_in(
+        OWNER,
+        &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+            "--whisper-model",
+            "small",
+        ],
+        &[
+            ("CLARP_NOVA_ENDPOINT", &nova),
+            ("DEEPGRAM_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let _target = host.new_agent("Scout");
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.post(
+        "/transcription-providers",
+        json!({"engine":"elevenlabs:scribe_v3",
+               "agent_languages":{(who.as_str()):"no,en"},
+               "agent_engines":{(who.as_str()):"deepgram:nova-3"}}),
+    );
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    wait_for("local language fallback", || {
+        let reply = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Session", who.as_str())],
+            b"synthetic clip",
+        );
+        if reply.status == 503 {
+            return false;
+        }
+        let result: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(reply.status, 200, "{result}");
+        assert_eq!(result["stt"]["backup_for"], "deepgram:nova-3");
+        assert_eq!(result["engine_fallback"]["reason"], "language_set");
+        assert_eq!(
+            result["engine_fallback"]["to"],
+            result["stt"]["effective_engine"]
+        );
+        true
+    });
+    let path = save_for_review(&host, "language", false);
+    wait_for("local transcript scheduled for verification", || {
+        let review = host.get(&path);
+        review["status"] == "waiting_primary" && review["retry_at_ms"].is_number()
+    });
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("permanent refusal explained", || {
+        host.get(&format!("/log?session={who}&limit=100"))
+            .to_string()
+            .contains("language combination")
+    });
+    let review = host.get(&path);
+    assert_eq!(review["backup"]["phase"], "unsupported");
+    assert_eq!(review["raw"], "Find a map.");
+    assert!(review["retry_at_ms"].is_null());
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 409);
+    let cards = host.get(&format!("/artifacts?session={who}&type=question&full=1"));
+    assert_eq!(cards["artifacts"].as_array().unwrap().len(), 1);
+    assert!(sent.lock().unwrap().is_empty() && other.lock().unwrap().is_empty());
+}
+
+#[test]
+fn recording_review_without_a_compatible_engine_wakes_on_changed_languages() {
+    let place = Place::new("language-wake");
+    let (nova, calls) = scribe_stand_in(
+        r#"{"results":{"channels":[{"alternatives":[{"transcript":"Saved note."}]}]}}"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "deepgram:nova-3"],
+        &[
+            ("CLARP_NOVA_ENDPOINT", &nova),
+            ("DEEPGRAM_API_KEY", "test"),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let set = |language: &str| {
+        host.post(
+            "/transcription-providers",
+            json!({"agent_languages":{(who.as_str()):language}}),
+        )
+    };
+    set("no,en");
+    let response = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[("X-Transcription-Session", who.as_str())],
+        b"made-up speech",
+    );
+    assert_eq!(response.status, 422);
+    let body: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(body["error"], "language_set_unsupported");
+    let path = save_for_review(&host, "not-supported", false);
+    wait_for("owner receives setup notice", || {
+        host.get(&format!("/log?session={who}&limit=100"))
+            .to_string()
+            .contains("language combination")
+    });
+    let pending = host.get(&path);
+    assert_eq!(pending["status"], "language_set_unsupported");
+    assert!(pending["retry_at_ms"].is_null() && calls.lock().unwrap().is_empty());
+    set("en");
+    wait_for("new language setting applied to retained audio", || {
+        host.get(&path)["raw"] == "Saved note."
+    });
+    assert_eq!(calls.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn recording_review_waits_for_a_late_batch_response_without_resending() {
+    let place = Place::new("late-recording");
+    let (url, requests) = scripted_speech(
+        vec![("200 OK", r#"{"text":"Arrived.","words":[]}"#)],
+        Duration::from_millis(310),
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let path = save_for_review(&host, "slow", false);
+    wait_within(
+        "reply after the service accepts the entire clip",
+        Duration::from_secs(60),
+        || host.get(&path)["raw"] == "Arrived.",
+    );
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+fn seam_fixture() -> Vec<u8> {
+    let pcm: Vec<_> = (0..(36 * 16_000))
+        .flat_map(|i| {
+            let amp = if (18 * 16_000..20 * 16_000).contains(&i) {
+                0_i16
+            } else if i % 32 < 16 {
+                2500
+            } else {
+                -2500
+            };
+            amp.to_le_bytes()
+        })
+        .collect();
+    clarp_speech::gemini_transcribe::wav_16k_mono(&pcm)
+}
+
+#[test]
+fn recording_review_splits_only_on_size_or_provider_timeout_and_keeps_piece_speakers_separate() {
+    for rejection in ["413 Payload Too Large", "504 Gateway Timeout"] {
+        let place = Place::new("recording-rejected");
+        let (url, requests) = scripted_speech(
+            vec![
+                (rejection, r#"{"error":"retry smaller"}"#),
+                (
+                    "200 OK",
+                    r#"{"text":"Scout, find","words":[{"speaker_id":"a","text":"Scout,","start":16.5,"end":16.8},{"speaker_id":"a","text":"find","start":17.0,"end":17.3}]}"#,
+                ),
+                (
+                    "200 OK",
+                    r#"{"text":"a map.","words":[{"speaker_id":"a","text":"a","start":2.0,"end":2.1},{"speaker_id":"a","text":"map.","start":2.2,"end":2.5}]}"#,
+                ),
+            ],
+            Duration::ZERO,
+        );
+        let host = place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &url),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        );
+        let wave = seam_fixture();
+        let saved = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/recordings",
+            &[("Content-Type", "audio/wav")],
+            &wave,
+        );
+        let row: Value = serde_json::from_slice(&saved.body).unwrap();
+        let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
+        wait_for("joined pieces after whole-file refusal", || {
+            host.get(&path)["status"] == "waiting_model"
+        });
+        let review = host.get(&path);
+        assert_eq!(review["raw"], "Scout, find\na map.");
+        assert_eq!(review["speaker_segments"], json!([]));
+        let uploads = requests.lock().unwrap();
+        assert_eq!(uploads.len(), 3);
+        assert!(uploads[0].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+        assert!(
+            uploads[1..]
+                .iter()
+                .all(|part| !part.contains("name=\"diarize\""))
+        );
+        assert!(uploads[0].contains(String::from_utf8_lossy(&wave).as_ref()));
+    }
+}
+
+#[test]
+fn recording_review_one_request_spans_a_cut_and_only_the_incomplete_piece_is_repeated() {
+    let place = Place::new("recording-pause");
+    let wav = seam_fixture();
+    let (url, requests) = speech_replies(
+        "200 OK",
+        vec![
+            r#"{"text":"Scout, find a map.","words":[{"speaker_id":"first","text":"Scout,","start":16.5,"end":16.8},{"speaker_id":"first","text":"find","start":17.0,"end":17.3},{"speaker_id":"second","text":"a","start":20.5,"end":20.6},{"speaker_id":"second","text":"map.","start":20.7,"end":21.0}]}"#,
+            r#"{"text":"a map.","words":[{"speaker_id":"first","text":"a","start":2.0,"end":2.1},{"speaker_id":"first","text":"map.","start":2.2,"end":2.5}]}"#,
+        ],
+    );
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert clip["raw"].split()==["Scout,","find","a","map."],clip["raw"]
+assert clip["speaker_segments"][0]==[1,"Scout,"]
+if clip["pieces"][1]["repeated"]:
+    assert clip["speaker_segments"]==[[1,"Scout,"],[1,"find"],[0,"a map."]]
+else:
+    assert clip["speaker_segments"][2]==[2,"a"]
+assert len(clip["pieces"])==2
+assert not clip["pieces"][0]["repeated"]
+row=dict(agent_id=clip["agents"][0]["agent_id"],text="Find a map.",excerpt=clip["raw"],clear=True,owner_certain=True,requires_approval=False)
+answer=dict(mended="Scout, find a map.",requests=[row],unheard=[1])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let target = host.new_agent("Scout");
+    host.send(&target, "sleep 30", "busy");
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let saved = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[("Content-Type", "audio/wav"), ("X-Client-Id", "seam")],
+        &wav,
+    );
+    assert_eq!(saved.status, 201);
+    let row: Value = serde_json::from_slice(&saved.body).unwrap();
+    let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
+    let queue = format!("/turn-queue?session={target}");
+    wait_for("one joined handoff after verification", || {
+        host.get(&queue)["items"]
+            .as_array()
+            .is_some_and(|rows| rows.len() == 1)
+    });
+    let review = host.get(&path);
+    assert_eq!(review["raw"], "Scout, find\na map.");
+    assert_eq!(review["mended"], "Scout, find a map.");
+    assert_eq!(review["unheard_ms"].as_array().unwrap().len(), 1);
+    let received = requests.lock().unwrap();
+    assert_eq!(
+        review["speaker_segments"],
+        json!([[1, "Scout,"], [1, "find"], [0, "a map."]])
+    );
+    assert_eq!(received.len(), 2);
+    assert!(received[0].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+    assert!(!received[1].contains("name=\"diarize\""));
+    assert!(received[0].contains(String::from_utf8_lossy(&wav).as_ref()));
+    let payload = |idx: usize| {
+        received[idx]
+            .split_once("RIFF")
+            .unwrap()
+            .1
+            .split("\r\n------clarp")
+            .next()
+            .unwrap()
+    };
+    assert_ne!(payload(0), payload(1));
+    assert!(payload(1).len() < payload(0).len());
+    assert_eq!(host.get(&queue)["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn recording_review_restart_reuses_a_whole_receipt_and_resends_unconfirmed_audio() {
+    let place = Place::new("review-receipts");
+    let (endpoint, calls) = scribe_stand_in(r#"{"text":"Kept.","words":[]}"#);
+    let start = || {
+        place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &endpoint),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        )
+    };
+    let host = start();
+    let kept = save_for_review(&host, "receipt", false);
+    wait_for("durable transcript before the reader", || {
+        host.get(&kept)["status"] == "waiting_model"
+    });
+    let uncertain = save_for_review(&host, "interrupted", true);
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    let known = kept.split('/').nth(2).unwrap();
+    let unknown = uncertain.split('/').nth(2).unwrap();
+    // Simulate a crash immediately after capturing the response, and a
+    // different one immediately before the response was committed.
+    db.execute(
+        "UPDATE recording_reviews SET due=0,body=json_set(body,'$.raw',null,'$.status','queued',
+        '$.retry_at_ms',null,'$.waiting_notice',json('false')) WHERE id=?",
+        [known],
+    )
+    .unwrap();
+    db.execute("INSERT INTO recording_reviews(id,due,body) SELECT ?,0,json_set(body,'$.id',?,'$.source','started') FROM recording_reviews WHERE id=?",[unknown,unknown,known]).unwrap();
+    drop(db);
+    let host = start();
+    wait_for("receipt recovered without another upload", || {
+        host.get(&kept)["raw"] == "Kept."
+    });
+    wait_for("interrupted recording resubmitted automatically", || {
+        host.get(&uncertain)["raw"] == "Kept."
+    });
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let log = format!("/log?session={worker}&limit=100");
+    wait_for("second upload logged", || {
+        host.get(&log)
+            .to_string()
+            .contains("sent the recording again")
+    });
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    host.kill();
+    let host = start();
+    assert_eq!(host.get(&uncertain)["raw"], "Kept.");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn recording_review_requests_anonymous_labels_only_for_a_whole_saved_upload() {
+    let place = Place::new("review-diarization");
+    let (url, requests) = scribe_stand_in(
+        r#"{"text":"One. Unknown. Two. Back.","words":[{"speaker_id":"speaker_4","text":"One."},{"text":"Unknown."},{"speaker_id":"speaker_7","text":"Two."},{"speaker_id":"speaker_4","text":"Back."}]}"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let session = host.new_agent("Bystander");
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for name in [&session, &worker] {
+        let reply = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Session", name.as_str())],
+            b"voice message",
+        );
+        assert_eq!(reply.status, 200);
+    }
+    let path = save_for_review(&host, "anonymous", false);
+    wait_for("provider labels", || host.get(&path)["raw"].is_string());
+    let review = host.get(&path);
+    assert_eq!(
+        review["speaker_segments"],
+        json!([[1, "One."], [0, "Unknown."], [2, "Two."], [1, "Back."]])
+    );
+    let uploads = requests.lock().unwrap();
+    assert_eq!(uploads.len(), 3);
+    assert!(
+        uploads[..2]
+            .iter()
+            .all(|body| !body.contains("name=\"diarize\""))
+    );
+    assert!(uploads[2].contains("name=\"diarize\"\r\n\r\ntrue\r\n"));
+    for option in [
+        "infer_speaker_names",
+        "detect_speaker_roles",
+        "use_speaker_library",
+        "num_speakers",
+    ] {
+        assert!(!uploads[2].contains(option));
+    }
+}
+
+#[test]
+fn recording_review_resumes_the_interrupted_part_or_gap_without_repeating_the_other_audio() {
+    let place = Place::new("partial-receipts");
+    let (endpoint, uploads) = scripted_speech(
+        vec![
+            ("413 Payload Too Large", "{}"),
+            ("200 OK", r#"{"text":"First."}"#),
+            ("200 OK", r#"{"text":"Second."}"#),
+        ],
+        Duration::ZERO,
+    );
+    let start = || {
+        place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &endpoint),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        )
+    };
+    let host = start();
+    let saved = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[("Content-Type", "audio/wav")],
+        &seam_fixture(),
+    );
+    let row: Value = serde_json::from_slice(&saved.body).unwrap();
+    let id = row["id"].as_str().unwrap();
+    let path = format!("/recordings/{id}/review");
+    wait_for("first two pieces", || {
+        host.get(&path)["status"] == "waiting_model"
+    });
+    assert_eq!(uploads.lock().unwrap().len(), 3);
+    host.kill();
+    for (n, retry) in [false, true].into_iter().enumerate() {
+        let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+        // Crash after submitting the second part, with or without a first
+        // reading that the model asked to repair. The first part has a receipt.
+        db.execute(
+            "UPDATE recording_reviews SET due=0, body=json_set(body,
+            '$.raw',null,'$.status','queued','$.retry_at_ms',null,'$.attempts',0,
+            '$.pieces[1].uploading',json('true'),'$.pieces[1].retry',json(?),
+            '$.pieces[1].raw',?) WHERE id=?",
+            rusqlite::params![
+                if retry { "true" } else { "false" },
+                if retry { "Partial." } else { "" },
+                id
+            ],
+        )
+        .unwrap();
+        drop(db);
+        let host = start();
+        wait_for("only the unacknowledged piece was heard", || {
+            host.get(&path)["raw"] == "First.\nSecond."
+        });
+        assert_eq!(uploads.lock().unwrap().len(), 4 + n);
+        let worker = host.get(JANITOR)["janitor"]["session"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            host.get(&format!("/log?session={worker}&limit=100"))
+                .to_string()
+                .contains("sent part 2 of the recording again")
+        );
+        host.kill();
+    }
+}
+
+#[test]
+fn recording_review_approval_targets_new_session_and_retries_after_lockdown() {
+    let place = Place::new("recording-approved-retry");
+    let (url, _) = scribe_stand_in(r#"{"text":"Find the ferry.","words":[]}"#);
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+row=dict(agent_id=clip["agents"][0]["agent_id"],text="Find the ferry.",excerpt=clip["raw"],clear=True,owner_certain=False,requires_approval=False)
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(dict(mended=clip["raw"],requests=[row]))}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("ELEVEN_API_KEY", "fixture"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let target = host.new_agent("Moss");
+    host.send(&target, "First chat", "original");
+    wait_for("initial conversation saved", || {
+        host.state(&target) == "done"
+    });
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let db = rusqlite::Connection::open_with_flags(
+        place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for key in ["rotated", "blocked"] {
+        let path = save_for_review(&host, key, false);
+        let row = || -> Value {
+            let body: String = db
+                .query_row(
+                    "SELECT body FROM recording_reviews WHERE id=?",
+                    [path.split('/').nth(2).unwrap()],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            serde_json::from_str::<Value>(&body).unwrap()["requests"][0].clone()
+        };
+        wait_for("request card", || row()["decision_id"].is_string());
+        let initial = row();
+        let card = initial["decision_id"].as_str().unwrap();
+        let visible = host.get(&format!("/artifacts?session={worker}&type=question&full=1"));
+        assert!(
+            visible
+                .to_string()
+                .contains("This may not have been said by you."),
+            "{visible}"
+        );
+        let mut dest = initial["conversation_id"].clone();
+        if key == "rotated" {
+            dest = host.post(
+                &format!("/agents/{target}/sessions/new"),
+                json!({"mode":"fresh"}),
+            )["conversation_id"]
+                .clone();
+            assert_ne!(dest, initial["conversation_id"]);
+        } else {
+            host.post(
+                "/lockdown/start",
+                json!({"duration_seconds":5,"label":"temporary"}),
+            );
+        }
+        host.post(
+            &format!("/decisions/{card}/resolve"),
+            json!({"expected_revision":1,"answer":{"option_id":"send"}}),
+        );
+        if key == "blocked" {
+            wait_for("refusal leaves an open retry card", || {
+                row()["decision_id"].as_str().is_some_and(|d| d != card)
+            });
+            let inbox = host.get(&format!("/artifacts?session={worker}&type=question&full=1"));
+            assert!(inbox.to_string().contains("Lockdown"), "{inbox}");
+            assert_eq!(row()["confirmed"], true);
+        }
+        wait_for("approved work admitted", || row()["status"] == "sent");
+        let sent = row();
+        assert_eq!(sent["id"], initial["id"]);
+        assert_eq!(sent["conversation_id"], dest);
+        assert_eq!(sent["confirmed"], true);
+        wait_for("request reaches the intended session exactly once", || {
+            host.conversation(&target)
+                .iter()
+                .filter(|(role, text)| role == "user" && text.contains("Find the ferry."))
+                .count()
+                == if key == "rotated" { 1 } else { 2 }
+        });
+    }
+}
+
+#[test]
+fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
+    let place = Place::new("review-login-choice");
+    let claude = place.root.join("claude");
+    let codex = place.root.join("codex");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+if [ "$1 $2" = "auth status" ]; then
+  echo '{"loggedIn":false}'
+fi
+exit 1
+"#,
+    );
+    let auth = codex.join("auth.json");
+    std::fs::write(&auth, r#"{"tokens":{"access_token":"synthetic-session"}}"#).unwrap();
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    assert_eq!(
+        host.get("/janitors/defaults")["readiness"]["deep_reader"]["selected"]["backend"],
+        "codex"
+    );
+    host.ask(
+        "PATCH",
+        "/janitors/defaults",
+        Some(&json!({"deep":{"backend":"claude","model":"claude-opus-5-6"}})),
+    );
+    assert_eq!(host.get("/janitors/defaults")["deep"]["backend"], "claude");
+    let path = save_for_review(&host, "setup", false);
+    let session = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let log = format!("/log?session={session}&limit=100");
+    wait_for("explain missing speech service", || {
+        host.get(&log)
+            .to_string()
+            .contains("Settings → Transcription")
+    });
+    assert_eq!(host.get(&path)["status"], "waiting_transcription");
+    // The selected tool needs its own sign-in, even while Codex is available.
+    let (url, _) = scribe_stand_in(r#"{"text":"Test."}"#);
+    host.kill();
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+            ("ELEVEN_API_KEY", "fixture"),
+        ],
+    );
+    host.post(&format!("{path}/retry"), json!({}));
+    wait_for("sign-in failure", || {
+        host.get(&log).to_string().contains("Sign in to Claude")
+    });
+}
+
+#[test]
+fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_restart() {
+    let place = Place::new("review-expired");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "unconfirmed", true);
+    let target = host.new_agent("Moss");
+    let agents = host.get("/agents/snapshot");
+    let agent = agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["session"] == target)
+        .unwrap();
+    let id = path.split('/').nth(2).unwrap();
+    let text = "Send the itinerary.";
+    let job = json!({
+        "id":id,"status":"waiting_primary","attempts":4,"raw":text,"speakers":"speakers not told apart",
+        "mended":text,"announced":true,"verification_deadline_ms":1,
+        "backup":{"phase":"waiting","chosen":"elevenlabs:scribe_v3","engine":"local","raw":text,
+            "speaker_segments":[],"mended":text,"requests":[]},
+        "requests":[{"id":"review-synthetic","agent_id":agent["agent_id"],"conversation_id":"old",
+             "session":target,"text":text,"excerpt":text,"status":"verify","confirmed":false,
+             "requires_approval":true,"owner_certain":false}]
+    });
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let model = place.root.join("comparison");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+row,=clip["earlier"]["requests"]
+assert row["status"]=="ask"
+answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let (url, calls) = scripted_speech(
+        vec![
+            ("503 Service Unavailable", "{}"),
+            ("200 OK", r#"{"text":"Send the itinerary tomorrow."}"#),
+        ],
+        Duration::ZERO,
+    );
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews VALUES(?,0,?)",
+        rusqlite::params![id, job.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+        ],
+    );
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cards = format!("/artifacts?session={who}&type=question&full=1");
+    wait_for("question about the overdue hearing", || {
+        host.get(&cards).to_string().contains("couldn’t verify")
+    });
+    let visible = host.get(&cards);
+    let question = &visible["artifacts"][0]["decision"];
+    assert_eq!(question["status"], "pending");
+    assert!(
+        question["context"]
+            .as_str()
+            .unwrap()
+            .contains("This may not have been said by you.")
+    );
+    assert!(
+        question["context"]
+            .as_str()
+            .unwrap()
+            .contains("ask separately")
+    );
+    assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        1,
+        "try before asking after a sleep"
+    );
+    assert!(host.get(&path)["retry_at_ms"].is_number());
+    host.post(&format!("{path}/retry"), json!({}));
+    wait_for("chosen service returns while the question is open", || {
+        host.get(&path)["backup"]["phase"] == "checked"
+    });
+    assert_eq!(host.get(&path)["raw"], "Send the itinerary tomorrow.");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    let card = question["decision_id"].as_str().unwrap();
+    host.post(
+        &format!("/decisions/{card}/resolve"),
+        json!({"expected_revision":1,"answer":{"option_id":"skip"}}),
+    );
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    wait_for("original card still answers the same request", || {
+        db.query_row(
+            "SELECT json_extract(body,'$.requests[0].status') FROM recording_reviews WHERE id=?",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+            == "dismissed"
+    });
+    assert!(host.conversation(&target).is_empty());
+}
+
+#[test]
+fn recording_review_always_ask_after_a_refusal_uses_a_fresh_card() {
+    let place = Place::new("review-after-refusal");
+    let host = place.start_with_token(OWNER);
+    let path = save_for_review(&host, "refused", true);
+    let target = host.new_agent("Moss");
+    let id = path.split('/').nth(2).unwrap();
+    let janitor = host.get(JANITOR)["janitor"].clone();
+    host.post(
+        &format!("{JANITOR}/configure"),
+        json!({"expected_revision":janitor["revision"],"options":{"handoff":"always_ask"}}),
+    );
+    let job = json!({
+        "id":id,"status":"ready","attempts":0,"raw":"Check the map","speakers":"","mended":"Check the map",
+        "requests":[{"id":"review-retry","agent_id":agent_id(&host,&target),"conversation_id":"old",
+             "session":target,"text":"Check the map","excerpt":"Check the map","status":"ask","confirmed":false,
+             "requires_approval":false,"round":1,"deliver_after":1,"delivery_issue":"Temporary refusal"}]
+    });
+    host.kill();
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO recording_reviews VALUES(?,0,?)",
+        rusqlite::params![id, job.to_string()],
+    )
+    .unwrap();
+    let host = place.start_with_token(OWNER);
+    let cards = format!(
+        "/artifacts?session={}&type=question&full=1",
+        janitor["session"].as_str().unwrap()
+    );
+    wait_for("fresh consent after the retry card was withdrawn", || {
+        host.get(&cards)["artifacts"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|a| {
+                    a["decision"]["status"] == "pending"
+                        && a["decision"]["question"]
+                            .as_str()
+                            .is_some_and(|q| q.contains("Who should handle"))
+                })
+            })
+    });
+    let body: String = db
+        .query_row("SELECT body FROM recording_reviews WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let row = &serde_json::from_str::<Value>(&body).unwrap()["requests"][0];
+    assert_eq!(row["round"], 2);
+    assert_eq!(row["status"], "ask");
+    assert!(host.conversation(&target).is_empty());
+}
+
+#[test]
+fn recording_review_renewable_and_keychain_logins_keep_the_deep_choice() {
+    let place = Place::new("review-local-login");
+    let claude = place.root.join("claude-home");
+    let codex = place.root.join("codex-home");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(
+        codex.join("auth.json"),
+        r#"{"tokens":{"access_token":"fixture"}}"#,
+    )
+    .unwrap();
+    let file = claude.join(".credentials.json");
+    std::fs::write(
+        &file,
+        r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"renewable"}}"#,
+    )
+    .unwrap();
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+[ "$1 $2" = "auth status" ] || exit 1
+dir=$(dirname "$0")/claude-home
+if [ -f "$dir/.credentials.json" ]; then
+  echo '{"loggedIn":false}'
+  exit 1
+fi
+echo called >> "$dir/checks"
+echo '{"loggedIn":true}'
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let check = |expected: &str| {
+        let defaults = host.get("/janitors/defaults");
+        assert_eq!(defaults["deep"]["backend"], "claude");
+        for kind in ["deep", "deep_reader", "proactive"] {
+            assert_eq!(
+                defaults["readiness"][kind]["selected"]["backend"], expected,
+                "{kind}: {defaults}"
+            );
+        }
+    };
+    check("claude");
+    // When renewal also expired and the tool confirms sign-out, allow
+    // the ready alternative. The stored preference remains unchanged.
+    std::fs::write(&file,r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"old","refreshTokenExpiresAt":1}}"#).unwrap();
+    check("codex");
+    std::fs::remove_file(file).unwrap();
+    check("claude");
+    check("claude");
+    assert_eq!(
+        std::fs::read_to_string(claude.join("checks")).unwrap(),
+        "called\n"
     );
 }

@@ -23,7 +23,7 @@ message must be reopened before choosing a clear branch point.
 On iOS, the chat menu's **Choose fork point** lists stored messages with the
 newest first. Tap a row to fork there or **Load earlier messages** to page
 back. The original chat also offers the same action on a message's menu.
-The new top-level agent starts idle in the same folder with recent text through
+The new top-level agent starts idle in the same folder with history through
 that message. It has a separate conversation and no claim on the original's
 goals, helpers or pending work. The folder is shared. Changes to files can
 affect both agents. The snapshot's `branch_from` gives the source agent ID,
@@ -45,13 +45,24 @@ chat or any other you may read, also in the middle of your turn:
 pod-admin agent branch                                   # your own chat, up to its last message
 pod-admin agent branch lena-1a3f --name "Lena, plan B"   # another agent's
 pod-admin agent branch lena-1a3f --message MESSAGE_ID    # up to that message
-pod-admin agent branch --full-history                    # Claude Code only: the whole session, tools included
+pod-admin agent branch --full-history                    # require a native branch (Claude Code or Codex on Host 352+)
 ```
 
 The new agent stands beside the others as nobody's helper, idle, in the same folder. Its row and the
-answer say `branched_by`. It reports to nobody, so write to it with `pod-admin prompt`. Without
-`--full-history` it gets the recent text only (200 rows, 60,000 characters). The whole history of a saved
-Claude Code session is also copied with `fork_session_id` in `POST /agents`. A private agent you may not
+answer say `branched_by`. It reports to nobody, so write to it with `pod-admin prompt`.
+
+On Host 352+ (`codex_native_branches`) Branch in the app and
+`pod-admin agent branch` automatically use a saved Codex fork at a uniquely
+matched completed answer. Check `full_history` in the reply. True means
+Codex keeps the context through that turn, including tool history. False
+means a text copy (up to 200 preceding rows, 60,000 characters). User
+messages, unfinished answers and ambiguous cuts use text. With
+`--full-history`, an unavailable native cut is refused. A busy source keeps
+working. Creation sends no prompt and the first message may reread the
+history. If creation is unconfirmed, check the roster before trying again.
+
+Claude Code still needs `--full-history` to copy its entire saved session.
+Other backends and older Codex Hosts use text by default. A private agent you may not
 read cannot be branched (`403 bound_conversation`). On an older Host only the owner or a full device can
 branch.
 

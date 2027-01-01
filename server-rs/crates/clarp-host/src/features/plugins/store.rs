@@ -248,6 +248,16 @@ pub(super) fn switch(
                 return Err(conflict());
             }
             s.enabled = false;
+            if s.revision == 0
+                && let Some(page) = b.package.dashboards.first()
+                && let Some(choice) = crate::pulse_lab::preference(&app.config.data_dir, &page.id)
+            {
+                s.interval = choice.interval_mins.map(|n| u64::from(n) * 60);
+                s.backend =
+                    clarp_backend::canonical_id(choice.backend.as_deref().unwrap_or_default())
+                        .to_owned();
+                s.model = choice.model.unwrap_or_default();
+            }
             if s.contact.is_empty() {
                 s.contact = format!("plugin-{}", crate::ids::hex(8))
             }

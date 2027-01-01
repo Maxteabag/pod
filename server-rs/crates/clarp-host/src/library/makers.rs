@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
+use axum::http::HeaderMap;
 use clarp_kernel::artifacts::shared::Side;
 
 use super::{Fleet, libraries};
 use crate::bound_privacy::{self, Reader};
-use crate::edge::{ApiError, App};
+use crate::edge::{ApiError, App, Principal};
 use crate::fleet::Member;
 
 /// What of an artifact this reader is given: what others in an organization made of it is for its
@@ -15,6 +16,14 @@ pub(crate) fn side_of(reader: &Reader) -> Side {
     match reader {
         Reader::Owner => Side::Owner,
         _ => Side::Agent,
+    }
+}
+
+/// The same for a request: its owner asks in an app of theirs, and everybody else reads as an agent.
+pub(super) fn read_by(principal: &Principal, headers: &HeaderMap) -> Side {
+    match crate::edge::is_owner_reader(principal, headers) {
+        true => Side::Owner,
+        false => Side::Agent,
     }
 }
 

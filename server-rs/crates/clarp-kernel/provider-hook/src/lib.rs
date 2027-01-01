@@ -15,19 +15,39 @@ pub const TURN_CONTEXT: &str = concat!(
 );
 
 /// What a background Bash call is told in a turn of a Claude process Pod keeps between turns
-/// (the owner's `claude_chat_lane`): the process does not exit when the reply ends.
+/// (the owner's `claude_chat_lane`): the process does not exit when the reply ends, and Pod
+/// follows a command that outlives it, where it can look at processes (`/proc`).
+#[cfg(target_os = "linux")]
 pub const LANE_TURN_CONTEXT: &str = concat!(
-    "Pod: this background command belongs to the current turn. Pod keeps this ",
-    "Claude process between turns, so the task may run on after your reply ends, but ",
-    "it stops whenever Pod ends the process (after an idle while, a change of model, ",
-    "login or settings, a compaction, or a restart), and you will not be notified when it ",
-    "finishes. A process you detach with setsid can outlive the process and a Host ",
-    "restart; nothing reports its result to you. When the result must reach you, launch ",
-    "the work only with the pod-background-jobs skill's run_detached_job.sh --goal ",
-    "<your goal> (\"Completion that must wake you\"): it exits 0 only once the ",
-    "job, its worker and your goal's wake are stored, and starts nothing ",
-    "otherwise. Wakes follow the goal: if it or your queue is paused, or wakes ",
-    "are disabled on this Host, tell the user you will not be woken."
+    "Pod: this background command runs on after your reply ends, and you are told when it ",
+    "ends. Claude Code tells you while this process is kept. If the process goes before the ",
+    "command (another login, other MCP servers, a terminal on this conversation, a crash), ",
+    "the command runs on: Pod follows it and wakes you once it has ended, with the last it ",
+    "wrote, but without its exit code. It is ended with you: when you are archived, deleted ",
+    "or moved to another computer. For a command that must outlive that or give its exit ",
+    "code in any case, use the pod-background-jobs skill's run_detached_job.sh --goal ",
+    "<your goal> (\"Completion that must wake you\"). No wake comes while your queue is ",
+    "paused."
+);
+#[cfg(not(target_os = "linux"))]
+pub const LANE_TURN_CONTEXT: &str = concat!(
+    "Pod: this background command runs on after your reply ends, but on this computer it is ",
+    "ended whenever Pod ends the Claude process (another login, other MCP servers, a terminal ",
+    "on this conversation, a move), and a crash of the process leaves it unfollowed. When the ",
+    "result must reach you, launch the work only with the pod-background-jobs skill's ",
+    "run_detached_job.sh --goal <your goal> (\"Completion that must wake you\"): it exits 0 ",
+    "only once the job, its worker and your goal's wake are stored, and starts nothing ",
+    "otherwise. Wakes follow the goal: if it or your queue is paused, or wakes are disabled ",
+    "on this Host, tell the user you will not be woken."
+);
+
+/// What a watcher (Claude Code's `Monitor`) is told before it starts, in either process.
+pub const WATCHER_CONTEXT: &str = concat!(
+    "Pod: you hear this watcher while the current turn runs, and only briefly after your ",
+    "reply. Pod keeps no process for a watcher: it is ended then, and lines it would have ",
+    "read later reach nobody. For a watcher that must go on and wake you, use the ",
+    "pod-background-jobs skill's run_detached_job.sh --goal <your goal> ",
+    "(\"Completion that must wake you\")."
 );
 
 pub fn valid_id(id: &str) -> bool {
@@ -55,6 +75,12 @@ pub fn background_hook_told(agent: &str, told: Option<&str>, payload: &Value) ->
     let input = payload["tool_input"]
         .as_object()
         .or_else(|| payload["tool"]["input"].as_object())?;
+    if tool == Some("Monitor") {
+        return told.map(|_| {
+            json!({"hookSpecificOutput":
+                {"hookEventName": "PreToolUse", "additionalContext": WATCHER_CONTEXT}})
+        });
+    }
     if tool != Some("Bash") || input.get("run_in_background") != Some(&Value::Bool(true)) {
         return None;
     }
