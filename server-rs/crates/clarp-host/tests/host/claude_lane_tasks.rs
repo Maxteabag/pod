@@ -180,7 +180,7 @@ impl World {
 fn claude_code_dies(lane: &std::path::Path) {
     let ids = std::fs::read_to_string(lane.with_extension("lock")).unwrap();
     let group = ids.split_whitespace().nth(1).unwrap();
-    let killed = Command::new("kill")
+    let killed = sealed_command(lane.parent().unwrap(), "kill")
         .args(["-KILL", "--", &format!("-{group}")])
         .status()
         .unwrap();
@@ -290,3 +290,6 @@ fn a_refreshed_token_leaves_a_process_with_a_command_and_another_login_ends_it()
         lane_said(&lane, "inspect").is_none()
     });
 }
+
+#[path = "claude_lane_again.rs"]
+mod claude_lane_again;

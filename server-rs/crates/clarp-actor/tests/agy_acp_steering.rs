@@ -1285,7 +1285,7 @@ fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt
     world.hint(&mut actor);
 
     let follow = world.send_while_running(&mut actor, "2", "steered before five hour limit");
-    let uuid = takeover::prompt_uuid("trace-2").unwrap();
+    let uuid = takeover::steered_uuid(&takeover::prompt_uuid("trace-2").unwrap(), (1, 1));
     world.says(1, &echo(&uuid));
     world.hint(&mut actor);
     assert_eq!(world.joined.len(), 1);

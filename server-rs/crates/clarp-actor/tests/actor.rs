@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use clarp_actor::conversation::{ReadAt, Versioned, Which};
 use clarp_actor::{
-    Action, Actor, ImportedRow, Marks, Noted, Outputs, Profile, ShimOrder, Stepped, TRACE_TAKEN,
-    TraceTaken, TurnFate, TurnPreferences, TurnSettings,
+    Action, Actor, ImportedRow, Marks, Noted, Outputs, Profile, ShimOrder, Steering, Stepped,
+    TRACE_TAKEN, TraceTaken, TurnFate, TurnPreferences, TurnSettings,
 };
 use clarp_backend::Backend;
 use clarp_backend::claude::Claude;
@@ -8667,13 +8667,23 @@ fn a_message_read_into_the_turn_and_not_answered_keeps_it_open() {
     let (sent, out) = actor.send(&more, Admission::Queue, now).unwrap();
     world.carry_out(&mut actor, out);
     let joined = sent.turn.unwrap();
-    let uuid = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
+    let own = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
     let now = world.tick();
-    assert!(
-        actor
-            .steer_active(joined, uuid.clone(), "and the tests", now)
-            .unwrap()
-            .is_some()
+    let given = actor
+        .steer_active(joined, own.clone(), "and the tests", now)
+        .unwrap();
+    let Some(Action::Steer {
+        input: Steering::Stdin(line),
+        ..
+    }) = given
+    else {
+        panic!("the message is given to the running process");
+    };
+    let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let uuid = line["uuid"].as_str().unwrap().to_owned();
+    assert_ne!(
+        uuid, own,
+        "a turn of its own, after a Stop took it back, is not skipped as read before"
     );
     world.says(
         1,
