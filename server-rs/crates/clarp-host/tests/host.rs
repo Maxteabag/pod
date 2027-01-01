@@ -13570,7 +13570,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let offered: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         (code, offered["triggers"].as_array().unwrap().len()),
-        (0, 8)
+        (0, 9)
     );
     // A janitor's own turn says what it left running, with the tool every agent has for it.
     let word = |args: &[&str]| tool(&host, &place.root, None, args);

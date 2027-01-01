@@ -64,6 +64,9 @@ struct Settings {
 }
 
 fn settings(app: &App) -> Option<Settings> {
+    if !app.features.has(Module::Janitors.key()) {
+        return None;
+    }
     let config = app.janitors.builtin_config(NAME)?;
     let member = janitor(app)?;
     let policy = package_control::policy(app, "recordings").ok()?;

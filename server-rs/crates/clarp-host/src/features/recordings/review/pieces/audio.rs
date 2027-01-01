@@ -23,6 +23,7 @@ pub(super) struct Track {
     quiet: Vec<bool>,
     offset: u64,
     left: usize,
+    silent: bool,
 }
 
 impl Track {
@@ -32,10 +33,21 @@ impl Track {
         send: &mut impl FnMut(Audio) -> bool,
     ) -> bool {
         self.samples.extend_from_slice(frame);
+        // Long digital silence needs no signal analysis. Reset once at
+        // the transition so the next voice starts with a clean history.
+        let silent = frame == &[0; FRAME];
         self.quiet
-            .push(frame.iter().all(|n| n.unsigned_abs() <= 463)); // -37 dBFS
-        let signal = frame.map(|n| f32::from(n) / 32768.0);
-        self.activity.push(self.detector.process(&signal).speaking);
+            .push(silent || frame.iter().all(|n| n.unsigned_abs() <= 463)); // -37 dBFS
+        if silent {
+            if !self.silent {
+                self.detector.suppress();
+            }
+            self.activity.push(false);
+        } else {
+            let signal = frame.map(|n| f32::from(n) / 32768.0);
+            self.activity.push(self.detector.process(&signal).speaking);
+        }
+        self.silent = silent;
         if self.activity.len() < self.left + CORE + PAD {
             return true;
         }
@@ -88,8 +100,8 @@ impl Track {
         let at = |i: usize| self.offset + i as u64 * FRAME_MS;
         let mut speech = Vec::new();
         let mut start = None;
-        for i in self.left..cut {
-            if self.activity[i] {
+        for (i, &speaking) in self.activity.iter().enumerate().take(cut).skip(self.left) {
+            if speaking {
                 start.get_or_insert(at(i));
             } else if let Some(begin) = start.take() {
                 speech.push((begin, at(i)));
@@ -187,6 +199,19 @@ pub(super) fn decode(file: Bytes, mut send: impl FnMut(Audio) -> bool) -> Option
         }
         let mut buf = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
         buf.copy_interleaved_ref(decoded);
+        if channels == 1 && u64::from(spec.rate) == RATE && mono.phase == 0 {
+            // No resampling or mixing. Process whole frames directly.
+            mono.tail.extend_from_slice(buf.samples());
+            let mut frames = mono.tail.chunks_exact(FRAME);
+            for frame in frames.by_ref() {
+                if !mono.track.push(frame.try_into().ok()?, &mut send) {
+                    return None;
+                }
+            }
+            let used = mono.tail.len() - frames.remainder().len();
+            mono.tail.drain(..used);
+            continue;
+        }
         for frame in buf.samples().chunks_exact(channels) {
             if !mono.add(frame, u64::from(spec.rate), &mut send) {
                 return None;

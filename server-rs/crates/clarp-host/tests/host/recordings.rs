@@ -1866,9 +1866,12 @@ fn recording_review_preserves_speakers_and_times_across_a_long_pause_when_deep_i
     assert_eq!(answer.status, 201);
     let row: Value = serde_json::from_slice(&answer.body).unwrap();
     let path = format!("/recordings/{}/review", row["id"].as_str().unwrap());
-    wait_for("model unavailable", || {
-        host.get(&path)["status"] == "waiting_model"
-    });
+    // Debug builds decode forty minutes of AAC locally before the first model run.
+    wait_within(
+        "long recording reached the reader",
+        Duration::from_secs(180),
+        || host.get(&path)["status"] == "waiting_model",
+    );
     let job = host.get(&path);
     assert_eq!(job["raw"], "Hello. Hi.");
     assert_eq!(job["speaker_segments"], json!([[1, "Hello."], [2, "Hi."]]));
