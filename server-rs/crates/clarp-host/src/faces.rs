@@ -178,9 +178,16 @@ impl Lookup<'_> {
 }
 
 /// The robot a new agent is given to wear until it has a picture: any one of those shipped for
-/// its tool, as `<folder>/<file>`. `None`: a face is shipped for its name, or no robot for its
-/// tool. The folder is read each time, so robots added to it are found with no change here.
-pub(crate) fn robot_for(root: Option<&FilePath>, persona: &str, backend: &str) -> Option<String> {
+/// its tool that the fewest agents wear now (`worn`: the robot of each), as `<folder>/<file>`, so
+/// that no two look the same while one is free. `None`: a face is shipped for its name, or no
+/// robot for its tool. The folder is read each time, so robots added to it are found with no
+/// change here.
+pub(crate) fn robot_for<'a>(
+    root: Option<&FilePath>,
+    persona: &str,
+    backend: &str,
+    worn: impl Iterator<Item = &'a str>,
+) -> Option<String> {
     let root = root?;
     let named = portraits::named_file(persona);
     if named.is_some_and(|file| root.join(AVATARS).join(file).is_file()) {
@@ -195,6 +202,13 @@ pub(crate) fn robot_for(root: Option<&FilePath>, persona: &str, backend: &str) -
             (portraits::is_robot(&robot) && entry.path().is_file()).then_some(robot)
         })
         .collect();
+    let mut wearers: HashMap<&str, usize> = HashMap::new();
+    for robot in worn {
+        *wearers.entry(robot).or_default() += 1;
+    }
+    let of = |robot: &String| wearers.get(robot.as_str()).copied().unwrap_or(0);
+    let fewest = robots.iter().map(of).min()?;
+    robots.retain(|robot| of(robot) == fewest);
     let any = crate::ids::below(robots.len())?;
     Some(robots.swap_remove(any))
 }
@@ -394,7 +408,9 @@ mod tests {
             put(file);
         }
         std::fs::create_dir_all(root.join("avatars/robots/grok")).unwrap();
-        let drawn = |persona: &str, backend: &str| robot_for(Some(&root), persona, backend);
+        let drawn = |persona: &str, backend: &str| {
+            robot_for(Some(&root), persona, backend, std::iter::empty())
+        };
         let all: std::collections::BTreeSet<String> =
             (0..200).filter_map(|_| drawn("Nobody", "claude")).collect();
         assert_eq!(
@@ -415,7 +431,10 @@ mod tests {
         assert_eq!(drawn("Claire", "claude"), None, "she has a face");
         assert_eq!(drawn("Nobody", "grok"), None, "an empty folder");
         assert_eq!(drawn("Nobody", "scripted"), None, "no folder");
-        assert_eq!(robot_for(None, "Nobody", "claude"), None);
+        assert_eq!(
+            robot_for(None, "Nobody", "claude", std::iter::empty()),
+            None
+        );
 
         let faces = Faces::new(Some(root.clone()));
         let robot = Some("claude/claude-01-2.jpg");

@@ -308,10 +308,18 @@ impl Fleet {
                 .and_then(|persona| persona["id"].as_str())
                 .and_then(|id| self.book.picture_of(&owner, id)),
         };
-        // Neither: a robot of its tool, until it has a picture.
+        // Neither: a robot of its tool that no agent in the list wears, or the fewest, until it
+        // has a picture.
         let robot = (avatar.is_none() && avatar_symbol.is_empty())
             .then_some(self.works.config.static_dir.as_deref())
-            .and_then(|pictures| crate::faces::robot_for(pictures, &persona, &backend));
+            .and_then(|pictures| {
+                let members = self.members.iter().map(|member| &member.record);
+                let worn = members
+                    .filter(|record| record.archived_at_ms.is_none())
+                    .filter(|record| record.avatar.is_none() && record.avatar_symbol.is_empty())
+                    .filter_map(|record| record.robot.as_deref());
+                crate::faces::robot_for(pictures, &persona, &backend, worn)
+            });
         let (conversation_id, branched_by) = match forked {
             Some(forked) => (forked.conversation, forked.by),
             None => (ids::uuid(), branch.and_then(|b| b.by.clone())),

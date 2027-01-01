@@ -132,6 +132,35 @@ fn a_new_agent_wears_a_robot_of_its_tool_and_keeps_it_through_a_restart_and_anot
 }
 
 #[test]
+fn no_two_agents_wear_one_robot_while_another_is_free() {
+    let place = Place::new("robots-apart");
+    let root = shipped(&place);
+    for n in 3..=12 {
+        let file = format!("avatars/robots/claude/claude-01-{n}.jpg");
+        picture(&root, &file, &format!("robot {n} of claude"));
+    }
+    let host = started(&place, &root);
+    let worn = |n: usize| {
+        made(
+            &host,
+            json!({ "name": format!("New {n}"), "backend": "claude" }),
+        )
+    };
+    let first: Vec<(String, String)> = (0..12).map(worn).collect();
+    let apart: std::collections::BTreeSet<&String> = first.iter().map(|(_, face)| face).collect();
+    assert_eq!(apart.len(), 12, "{first:?}");
+    // The robot of an agent that was put away is free again, and is the only one.
+    let (session, robot) = &first[4];
+    host.post(
+        "/agent-archive",
+        json!({ "session": session, "archived": true }),
+    );
+    assert_eq!(&worn(12).1, robot);
+    // With all of them worn, a new agent still has one.
+    assert!(worn(13).1.starts_with("/static/avatars/robots/claude/"));
+}
+
+#[test]
 fn an_agent_that_was_here_before_the_robots_keeps_the_face_it_had() {
     let place = Place::new("robots-before");
     let root = shipped(&place);
