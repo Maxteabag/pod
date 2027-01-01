@@ -75,6 +75,15 @@ jobs:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/server-rs/tools/test-shard
         run: cargo test --workspace --locked --no-fail-fast
 
+      - name: Keep a disposable Host for the isolated schedule exercise
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isolated-host
+          path: server-rs/target/debug/clarp-host
+          if-no-files-found: error
+          retention-days: 1
+
   mac-workers:
     runs-on: macos-15
     steps:
