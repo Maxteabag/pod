@@ -32,7 +32,7 @@ Opening Accounts can read quotas for services with several saved profiles.
 Choose **Turn on switching** to allow account changes on this computer.
 An existing Hotseat switcher can resume then. A Host following another
 Host cannot take over its logins. Signing in to a CLI alone does not save a
-named profile. On Mac, Claude uses one Keychain sign-in and cannot switch.
+named profile. On Mac, switching is unavailable for both providers. Claude uses one Keychain sign-in and Codex lacks a shared activation lock.
 
 ## Work with agents
 

@@ -443,6 +443,12 @@ pub async fn switch(app: &App, asked: &Value) -> resume::Answer {
         Ok(wanted) => wanted,
         Err(refusal) => return refusal,
     };
+    if cfg!(target_os = "macos") {
+        return (
+            409,
+            json!({"ok":false, "error":"hotseat_read_only", "message":bundled::MAC_READ_ONLY}),
+        );
+    }
     if app.seats.selected() {
         if !app.seats.supports(&tool) || !app.seats.available() {
             return switching::unavailable(&tool, &alias);
