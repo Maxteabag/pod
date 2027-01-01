@@ -460,6 +460,16 @@ impl FleetHandle {
         .await
     }
 
+    /// Makes a built-in persona the original again ([`Ask::PersonaRestore`]).
+    pub(crate) async fn persona_restore(
+        &self,
+        name: String,
+        by: crate::bound_privacy::Reader,
+    ) -> Result<Result<serde_json::Value, String>, Unavailable> {
+        self.ask(|answer| Ask::PersonaRestore { name, by, answer })
+            .await
+    }
+
     /// Makes a persona minted as an agent's contact (`contact_minting.mint_contact`): as
     /// [`Self::persona_write`] makes one, without telling the apps the personas changed.
     pub async fn persona_mint(

@@ -215,10 +215,10 @@ pub const PERSONALITY_TOO_LONG: &str =
 pub const NAME_NEEDED_TO_CHANGE: &str = "A Contact name is required (maximum 60 characters).";
 pub const AVATAR_TOO_LARGE: &str = "Avatar is too large.";
 pub const NOT_CHANGEABLE: &str = "Only saved custom Contacts can be edited.";
-/// What a change of a built-in persona is refused with that asks for more than another look.
-pub fn built_in_keeps(name: &str, what: &str) -> String {
-    format!("{name} is built in and keeps its {what}. Nothing was saved.")
-}
+/// What going back to the original is refused with for a persona that is not built in.
+pub const NO_ORIGINAL: &str = "Only built-in Contacts have an original to go back to.";
+/// What a change meant for the original alone is refused with where that is not what is there.
+pub const NOT_THE_ORIGINAL: &str = "This Contact is not the original any more.";
 /// What removing a persona that is built in, or that is not there, is refused with.
 pub const NOT_REMOVABLE: &str = "personality not removable";
 /// Where a persona's own picture is fetched from.
@@ -290,8 +290,9 @@ pub fn cartesia_of(voice_id: &str) -> Option<String> {
     said::resolve_voice(Some(voice_id), "cartesia")
 }
 
-/// How a persona that is built in looks where its owner changed that: its symbol, and what
-/// is in its own picture. Nothing else of such a persona can be changed.
+/// The owner's own version of a persona that is built in: what he changed of it. Each of
+/// `name`, `voice_id` and `personality` is `None` where it is the original's, which stays as it
+/// is beside this, and is there again once this is removed ([`Book::restore`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     /// The built-in persona's id (`builtin-mike`).
@@ -300,6 +301,12 @@ pub struct Look {
     pub avatar_symbol: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personality: Option<String>,
 }
 
 /// What a maker says of a persona. `picture` is the picture it is given now, in base64;
@@ -355,31 +362,21 @@ fn one_name(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// What a change of a built-in persona asks for that is not kept: `None` where it says only
-/// what the persona has. An app sends the whole persona back, so what it leaves empty, and
-/// the name as the request itself calls the persona, ask for nothing.
-fn not_kept(persona: &Value, original: &str, wanted: &Wanted<'_>) -> Option<&'static str> {
-    let held = |key: &str| persona[key].as_str().unwrap_or("");
-    let strip = clarp_speech::listen::strip;
-    let name = strip(wanted.name);
-    if !name.is_empty() && name != held("name") && name != original {
-        return Some("name");
-    }
+/// Whether these voices are another choice than the ones a built-in persona has. An app sends
+/// the whole persona back, so what it leaves out asks for nothing, and a voice an app made up
+/// because it had none (`auto-...`) is no choice.
+pub fn other_voices(held: &str, wanted: &str) -> bool {
     let voices = |stored: &str| said::voice_map(Some(voices::assignment_map(stored).as_ref()));
-    let has = voices(held("voice_id"));
-    // A voice an app made up because it had none (`auto-...`) is no choice.
-    let mut chosen = voices(wanted.voice_id).into_iter();
-    if chosen.any(|voice| !voice.1.starts_with("auto-") && !has.contains(&voice)) {
-        return Some("voice");
-    }
-    let personality = strip(wanted.personality);
-    (!personality.is_empty() && personality != strip(held("personality"))).then_some("personality")
+    let has = voices(held);
+    let mut chosen = voices(wanted).into_iter();
+    chosen.any(|voice| !voice.1.starts_with("auto-") && !has.contains(&voice))
 }
 
 /// The personas of one Host: the ones that are built in, as its owner made them look, and
 /// the ones its owner made.
 ///
-/// A name is one persona's. A persona the owner made under a name his file later gives to a
+/// A name is one persona's. A built-in one that was given another name leaves its own free. A
+/// persona the owner made under a name his file later gives to a
 /// built-in one sleeps behind that one: it is not listed, changed or removed until the file
 /// lets the name go again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -414,13 +411,29 @@ impl Book {
         Some(contact)
     }
 
-    /// A built-in persona as an app is told it, with the look its owner gave it.
+    fn look_of(&self, persona: &Value) -> Option<&Look> {
+        let id = persona["id"].as_str()?;
+        self.looks.iter().find(|look| look.persona_id == id)
+    }
+
+    /// A built-in persona as an app is told it, with what its owner changed of it. Its tier stays
+    /// its own under another name; `original_name` is there where it can go back.
     fn dressed(&self, mut persona: Value) -> Value {
-        let id = persona["id"].as_str().unwrap_or("").to_string();
-        if let Some(look) = self.looks.iter().find(|look| look.persona_id == id) {
+        if let Some(look) = self.look_of(&persona) {
+            let id = look.persona_id.as_str();
+            persona["original_name"] = persona["name"].clone();
+            for (key, own) in [
+                ("name", &look.name),
+                ("voice_id", &look.voice_id),
+                ("personality", &look.personality),
+            ] {
+                if let Some(own) = own {
+                    persona[key] = json!(own);
+                }
+            }
             persona["avatar_symbol"] = json!(look.avatar_symbol);
             if let Some(digest) = &look.avatar {
-                let address = portraits::address(AVATARS, &id, version(digest));
+                let address = portraits::address(AVATARS, id, version(digest));
                 persona["avatar_url"] = json!(address);
             }
         }
@@ -430,8 +443,8 @@ impl Book {
     /// The built-in persona of this name, as an app is told it.
     fn built_in(&self, built_in: &[Value], name: &str) -> Option<Value> {
         let named = |persona: &&Value| {
-            persona["name"]
-                .as_str()
+            let own = self.look_of(persona).and_then(|look| look.name.as_deref());
+            own.or(persona["name"].as_str())
                 .is_some_and(|known| one_name(known, name))
         };
         built_in
@@ -524,9 +537,12 @@ impl Book {
     /// The voices of Cartesia's that personas have: what a new persona is not given first.
     pub fn voices(&self, owner: &Owner<'_>) -> HashSet<String> {
         let built_in = builtins(owner);
-        let stored = built_in
-            .iter()
-            .filter_map(|persona| persona["voice_id"].as_str());
+        let stored = built_in.iter().filter_map(|persona| {
+            let own = self
+                .look_of(persona)
+                .and_then(|look| look.voice_id.as_deref());
+            own.or(persona["voice_id"].as_str())
+        });
         let of_made = self.awake(&built_in).map(|made| made.voice_id.as_str());
         stored.chain(of_made).filter_map(cartesia_of).collect()
     }
@@ -568,9 +584,9 @@ impl Book {
         })
     }
 
-    /// The owner changes a persona, named as it was. Of a built-in one only its look is
-    /// changed, and a change that says more than that is refused whole. `voice` is the one a
-    /// persona without any is given.
+    /// The owner changes a persona, named as it was. Of a built-in one his version is kept and
+    /// the original stays beside it; what he leaves empty of its name, voice and personality
+    /// stays. `voice` is the one a persona without any is given.
     pub fn update(
         &mut self,
         owner: &Owner<'_>,
@@ -581,24 +597,7 @@ impl Book {
         let original = clarp_speech::listen::strip(original);
         let built_in = builtins(owner);
         if let Some(persona) = self.built_in(&built_in, original) {
-            if let Some(what) = not_kept(&persona, original, wanted) {
-                return Err(built_in_keeps(persona["name"].as_str().unwrap_or(""), what));
-            }
-            let id = persona["id"].as_str().unwrap_or("").to_string();
-            let picture = picture(wanted.picture)?;
-            let before = self.looks.iter().find(|look| look.persona_id == id);
-            let kept = before.and_then(|look| look.avatar.clone());
-            let look = Look {
-                avatar_symbol: python::first(wanted.avatar_symbol, SYMBOL_MOST).to_string(),
-                avatar: picture.as_ref().map(|(_, digest)| digest.clone()).or(kept),
-                persona_id: id,
-            };
-            self.looks.retain(|held| held.persona_id != look.persona_id);
-            self.looks.push(look.clone());
-            return Ok(Change {
-                kept: Kept::Look(look),
-                picture: picture.map(|(bytes, _)| bytes),
-            });
+            return self.update_built_in(&built_in, &persona, original, wanted);
         }
         let at = self.made_at(&built_in, original).ok_or(NOT_CHANGEABLE)?;
         let name = named(wanted.name).ok_or(NAME_NEEDED_TO_CHANGE)?;
@@ -627,6 +626,92 @@ impl Book {
             kept: Kept::Made(held.clone()),
             picture: picture.map(|(bytes, _)| bytes),
         })
+    }
+
+    fn update_built_in(
+        &mut self,
+        built_in: &[Value],
+        persona: &Value,
+        original: &str,
+        wanted: &Wanted<'_>,
+    ) -> Result<Change, String> {
+        let strip = clarp_speech::listen::strip;
+        let held = |key: &str| persona[key].as_str().unwrap_or("");
+        let as_built = built_in
+            .iter()
+            .find(|shipped| shipped["id"] == persona["id"]);
+        let as_built =
+            |key: &str| as_built.map_or("", |shipped| shipped[key].as_str().unwrap_or(""));
+        // The name as the request itself calls the persona is no other name.
+        let name = match strip(wanted.name) {
+            said if said.is_empty() || said == original => held("name").to_string(),
+            said => named(said).ok_or(NAME_NEEDED_TO_CHANGE)?,
+        };
+        if !one_name(&name, held("name"))
+            && (self.built_in(built_in, &name).is_some()
+                || self.made.iter().any(|made| one_name(&made.name, &name)))
+        {
+            return Err(taken(&name));
+        }
+        let personality = whole_personality(strip(wanted.personality))?;
+        let personality = match personality {
+            "" => held("personality"),
+            said => said,
+        };
+        let voice_id = match other_voices(held("voice_id"), wanted.voice_id) {
+            true => wanted.voice_id,
+            false => held("voice_id"),
+        };
+        let own = |key: &str, now: &str| (now != as_built(key)).then(|| now.to_string());
+        let picture = picture(wanted.picture)?;
+        let before = self.look_of(persona).and_then(|look| look.avatar.clone());
+        let look = Look {
+            persona_id: held("id").to_string(),
+            avatar_symbol: python::first(wanted.avatar_symbol, SYMBOL_MOST).to_string(),
+            avatar: picture
+                .as_ref()
+                .map(|(_, digest)| digest.clone())
+                .or(before),
+            name: own("name", &name),
+            voice_id: own("voice_id", voice_id),
+            personality: own("personality", personality),
+        };
+        self.looks.retain(|held| held.persona_id != look.persona_id);
+        self.looks.push(look.clone());
+        Ok(Change {
+            kept: Kept::Look(look),
+            picture: picture.map(|(bytes, _)| bytes),
+        })
+    }
+
+    /// A built-in persona that has another name keeps the face that was shipped for its own: a
+    /// picture is found by the name. Nothing where it has one of its own already.
+    pub fn keep_face(&mut self, persona_id: &str, digest: &str) -> Option<Look> {
+        let look = self
+            .looks
+            .iter_mut()
+            .find(|look| look.persona_id == persona_id && look.avatar.is_none())?;
+        look.avatar = Some(digest.to_string());
+        Some(look.clone())
+    }
+
+    /// A built-in persona is the original again: what the owner changed of it is gone. Its id;
+    /// refused for one that is not built in, and where its name is another persona's by now.
+    pub fn restore(&mut self, owner: &Owner<'_>, name: &str) -> Result<String, String> {
+        let built_in = builtins(owner);
+        let name = clarp_speech::listen::strip(name);
+        let persona = self.built_in(&built_in, name).ok_or(NO_ORIGINAL)?;
+        let id = persona["id"].as_str().unwrap_or("").to_string();
+        let original = persona["original_name"].as_str().unwrap_or("");
+        if !original.is_empty() && !one_name(original, persona["name"].as_str().unwrap_or("")) {
+            let others = self.built_in(&built_in, original).is_some()
+                || self.made.iter().any(|made| one_name(&made.name, original));
+            if others {
+                return Err(taken(original));
+            }
+        }
+        self.looks.retain(|look| look.persona_id != id);
+        Ok(id)
     }
 
     /// The owner removes a persona of his own. `None`: there is none of that name, or it

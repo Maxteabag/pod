@@ -18,7 +18,7 @@ mod host;
 mod org;
 
 /// The commands of this file, as they are typed.
-const COMMANDS: [&str; 29] = [
+const COMMANDS: [&str; 30] = [
     "agent branch",
     "agent rename",
     "agent mute",
@@ -42,6 +42,7 @@ const COMMANDS: [&str; 29] = [
     "notifications set",
     "persona list",
     "persona edit",
+    "persona restore",
     "persona delete",
     "picture delete",
     "playback-history",
@@ -567,6 +568,11 @@ fn other(command: &str, rest: &[String]) -> Result<Ask, String> {
                 format!("/schedules/{}", path_segment(&parsed.positional[0])),
                 Value::Object(body),
             ))
+        }
+        "persona restore" => {
+            let parsed = parse(rest, &[], &[], &["name"])?;
+            let body = json!({ "name": parsed.positional[0] });
+            Ok(Ask::post("/personas/restore", body))
         }
         _ => {
             let (at, what) = match command {

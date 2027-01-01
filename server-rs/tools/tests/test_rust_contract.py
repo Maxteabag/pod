@@ -132,6 +132,7 @@ def test_optional_features_keep_their_introduction_contract():
         366: {"transcribe_for_janitor"},
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
+        355: {"built_in_contact_edit"},
         349: {
             "artifact_history",
             "org_artifact_refs",
