@@ -187,6 +187,7 @@ fn an_agent_reads_what_it_is_told_of_a_card_in_the_hosts_words() {
     }
     // What an agent asked itself it reads as it asked it.
     let own = Ask {
+        title: "A question".into(),
         question: json!("May I?"),
         context: json!("It costs nothing."),
         ..Ask::default()

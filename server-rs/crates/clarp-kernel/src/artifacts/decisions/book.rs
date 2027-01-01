@@ -537,42 +537,28 @@ fn closed(artifact: &Artifact, choice: &str, by: &str, now: i64) -> Artifact {
 pub fn attention(
     shelves: &[Shelf<'_>],
     side: Side,
-    include_questions: bool,
-    include_archived: bool,
+    questions: bool,
+    archived: bool,
     now: i64,
 ) -> Vec<Value> {
-    list_attention(
-        shelves,
-        side,
-        include_questions,
-        include_archived,
-        now,
-        false,
-    )
+    list_attention(shelves, side, questions, archived, now, false)
 }
 
 pub fn snoozed(
     shelves: &[Shelf<'_>],
     side: Side,
-    include_questions: bool,
-    include_archived: bool,
+    questions: bool,
+    archived: bool,
     now: i64,
 ) -> Vec<Value> {
-    list_attention(
-        shelves,
-        side,
-        include_questions,
-        include_archived,
-        now,
-        true,
-    )
+    list_attention(shelves, side, questions, archived, now, true)
 }
 
 fn list_attention(
     shelves: &[Shelf<'_>],
     side: Side,
-    include_questions: bool,
-    include_archived: bool,
+    questions: bool,
+    archived: bool,
     now: i64,
     snoozed: bool,
 ) -> Vec<Value> {
@@ -585,8 +571,8 @@ fn list_attention(
             let shown = decision.open(now)
                 && (decision.active_snooze(now).is_some() == snoozed)
                 && artifact.deleted_at.is_none()
-                && (include_questions || decision.response_type == "approval")
-                && (include_archived || artifact.archived_at.is_none());
+                && (questions || decision.response_type == "approval")
+                && (archived || artifact.archived_at.is_none());
             if !shown {
                 continue;
             }
