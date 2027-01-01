@@ -15,6 +15,33 @@ impl Hub {
         if self.startup.is_some() && !matches!(glimpse, Glimpse::Startup(_)) && self.open(turn_id) {
             self.startup = None;
         }
+        // Existing apps draw items independently of the log's automation filter. A
+        // heartbeat publishes lifecycle only until the driver reads a user's
+        // message. Even then its old work, reasoning and tools stay private.
+        if self.turn().is_some_and(|turn| turn.contains_key("origin")) && self.open(turn_id) {
+            let heartbeat = self.heartbeat();
+            match glimpse {
+                Glimpse::Message { id, row, .. } => {
+                    if !self.user_joined
+                        || self.private_items.contains(id)
+                        || row
+                            .as_ref()
+                            .is_some_and(|row| self.private_rows.contains(row))
+                    {
+                        self.private_items.insert(id.clone());
+                        if let Some(row) = row {
+                            self.private_rows.insert(row.clone());
+                        }
+                        if heartbeat {
+                            return Vec::new();
+                        }
+                    }
+                }
+                Glimpse::Done { id } if self.has_item(id) => {}
+                _ if heartbeat => return Vec::new(),
+                _ => {}
+            }
+        }
         match glimpse {
             Glimpse::Startup(stage) => {
                 let mut out = Vec::new();
@@ -139,6 +166,25 @@ impl Hub {
         // As its row will show it: no hidden block, and no half-written tag at its end
         // (issue 824). The item and the row never disagree.
         let shown = clarp_speech::markup::growing_display(text);
+        if self.grows
+            && (shown.trim().is_empty() || crate::heartbeat::could_be_acknowledgement(&shown))
+        {
+            if let Some(row) = row
+                && self.open(turn_id)
+                && !self.has_item(id)
+            {
+                self.prefix_rows
+                    .entry(id.to_owned())
+                    .or_insert_with(|| row.to_owned());
+            }
+            return out;
+        }
+        let held = if !self.prefix_rows.is_empty() && self.open(turn_id) {
+            self.prefix_rows.remove(id)
+        } else {
+            None
+        };
+        let row = row.or(held.as_deref());
         self.grow_text(
             (id, "message"),
             &shown,

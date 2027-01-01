@@ -404,6 +404,11 @@ impl Actor {
                                 // It went because it was told to: nothing to explain.
                                 _ if batch.agent().stopping().is_some() => None,
                                 RunOutcome::Failed { reason } => failure_marker(Failure {
+                                    joined: crate::turn_failures::user_steer(
+                                        batch.agent(),
+                                        batch.log(),
+                                        turn,
+                                    )?,
                                     turn,
                                     message_id: &live.message_id,
                                     origin: &live.origin,
@@ -471,7 +476,7 @@ impl Actor {
                             if !shown.contains(&reply.id) {
                                 shown.push(reply.id.clone());
                             }
-                            show(&mut live.drafts, turn, &live.origin, reply, t);
+                            show(&mut live.drafts, turn, &live.origin, &self.shown, reply, t);
                             continue;
                         }
                         Signal::Glimpse(glimpse) => {
