@@ -12,7 +12,7 @@ use served::SERVED;
 use told::TOLD;
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 372;
+pub const HOST_CONTRACT: u64 = 375;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -42,8 +42,9 @@ const fn joined() -> [Feature; SERVED.len() + TOLD.len()] {
 /// The features this Host has now: all of [`FEATURES`], without what it cannot do as it is
 /// set up.
 pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
+    app.seats.discover();
     let seats = app.seats.told() && !crate::seats::turned_off(app);
-    let actions = app.config.accounts == clarp_kernel::recovery::Accounts::Select && seats;
+    let actions = app.seats.selected() && app.seats.available() && seats;
     let chip = app.chip.pushes();
     let fcm = app.android.configured();
     let skills = crate::managed_skills::keeps(&app.config);

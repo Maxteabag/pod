@@ -18,6 +18,22 @@ If `pod-admin doctor` cannot reach the service, check the installer output, user
 
 On a Host with one user, the apps’ **Sign in** button runs the CLI’s own sign-in (`claude auth login`, `codex login --device-auth` and so on) and shows its link and code. You can also sign in from a terminal as the user that runs the Host.
 
+## Accounts and switching
+
+The Linux and Mac downloads include a private [Hotseat](https://github.com/Maxteabag/hotseat)
+beside the Host, with its licence. It follows Host upgrades and rollbacks.
+The installer keeps an explicit `--seats-tool PATH` or `--seats-tool off`.
+Otherwise it chooses an existing `hotseat` from the owner's PATH before
+the private copy so one tool manages the profiles. If that choice fails,
+Pod reports it in Accounts and keeps the choice.
+
+The private copy stays idle for a service with fewer than two saved profiles.
+Opening Accounts can read quotas for services with several saved profiles.
+Choose **Turn on switching** to allow account changes on this computer.
+An existing Hotseat switcher can resume then. A Host following another
+Host cannot take over its logins. Signing in to a CLI alone does not save a
+named profile. On Mac, switching is unavailable for both providers. Claude uses one Keychain sign-in and Codex lacks a shared activation lock.
+
 ## Work with agents
 
 Choose a backend with `--backend` when creating an agent. Use `claude` for Claude Code, `codex` for Codex, `agy-acp` for Gemini through Antigravity, `grok` for Grok Build or `opencode` for OpenCode. The Host also accepts `deepseek` through OpenCode and `muse` through Muse Code.

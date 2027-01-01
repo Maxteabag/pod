@@ -405,3 +405,110 @@ mkdir "$3"
     assert (machine.standin / "backup-order").read_text().splitlines() == ["b", "c", "b"]
     manifests = sorted((machine.share / "data/backups").glob("pre-upgrade-*/manifest.json"))
     assert [json.loads(path.read_text())["source"] for path in manifests] == ["b", "b"]
+
+
+def bundled(machine, letter):
+    version = machine.build(letter)
+    dist = machine.base / f"dist-{letter}"
+    for name, content in (("pod-hotseat", f"#!/bin/sh\necho {letter}\n"), ("hotseat.LICENSE", f"MIT {letter}\n"), ("hotseat.NOTICES", f"notice {letter}\n")):
+        (dist / name).write_text(content)
+        (dist / name).chmod(0o755 if name == "pod-hotseat" else 0o644)
+        with (dist / "SHA256SUMS").open("a") as sums:
+            sums.write(f"{hashlib.sha256(content.encode()).hexdigest()}  {name}\n")
+    return version
+
+
+def install_default(machine, letter, *extra, check=True):
+    return machine.run("--from", str(machine.base / f"dist-{letter}"), "--skills-from", str(machine.skills),
+                       "--claude", str(machine.standin / "claude"), "--whisper", "off", "--speech-keys", "off",
+                       "--push-keys", "off", "--push-relay", "off", "--listen", machine.listen, "--start",
+                       *extra, check=check)
+
+
+def test_private_hotseat_follows_host_in_both_directions(machine):
+    machine.build("a")
+    version = bundled(machine, "b")
+    bundled(machine, "c")
+    install_default(machine, "a")
+    install_default(machine, "b")
+    private = machine.share / "bin/pod-hotseat"
+    unit = machine.units / "clarp-host.service"
+    assert f'--bundled-seats-tool "{private}"' in unit.read_text()
+    assert not (machine.home / ".local/bin/hotseat").exists()
+    assert not (machine.share / "tools/hotseat").exists()
+    machine.backdate(45)
+    install_default(machine, "c")
+    assert machine.steady() == version
+    assert "echo c" in private.read_text()
+    machine.run("--rollback")
+    assert "echo b" in private.read_text()
+    assert (private.parent / "hotseat.LICENSE").read_text() == "MIT b\n"
+    install_default(machine, "a")
+    assert not private.exists()
+    assert not (private.parent / "hotseat.LICENSE").exists()
+
+
+@pytest.mark.parametrize("choice", ["off", "auto", "explicit"])
+def test_saved_tool_and_path_win_over_private_hotseat(machine, choice):
+    bundled(machine, "a")
+    bundled(machine, "b")
+    own = machine.home / ".local/bin/hotseat"
+    own.parent.mkdir(parents=True)
+    own.write_text("#!/bin/sh\nexit 88\n")
+    own.chmod(0o755)
+    named = machine.standin / "custom"
+    shutil.copy2(own, named)
+    options = {"off": ["--seats-tool", "off"], "auto": [], "explicit": ["--seats-tool", str(named)]}
+    install_default(machine, "a", "--accounts", "select", *options[choice])
+    install_default(machine, "b")
+    unit = (machine.units / "clarp-host.service").read_text()
+    assert "--accounts select" in unit and "--bundled-seats-tool" not in unit
+    if choice == "off":
+        assert "--seats-tool" not in unit
+    else:
+        assert f'--seats-tool "{own if choice == "auto" else named}"' in unit
+    assert own.read_text().endswith("exit 88\n")
+
+
+def test_truncated_or_unlisted_hotseat_cannot_replace_a_running_release(machine):
+    bundled(machine, "a")
+    bundled(machine, "b")
+    install_default(machine, "a")
+    dist = machine.base / "dist-b"
+    (dist / "pod-hotseat").write_text("corrupt")
+    assert install_default(machine, "b", check=False).returncode != 0
+    sums = dist / "SHA256SUMS"
+    sums.write_text("".join(line for line in sums.read_text().splitlines(True) if "hotseat" not in line))
+    assert install_default(machine, "b", check=False).returncode != 0
+    assert "echo a" in (machine.share / "bin/pod-hotseat").read_text()
+
+
+def test_private_hotseat_launchd_pair_and_rollback(machine):
+    # Run the real installer with the platform tools replaced inside the fake home.
+    for name, text in {
+        "uname": '#!/bin/sh\nif [ "$1" = -s ]; then echo Darwin; else /usr/bin/uname "$@"; fi\n',
+        "launchctl": """#!/bin/sh
+case "$1" in
+    bootstrap)
+        if [ -f "$STANDIN/retry" ]; then rm "$STANDIN/retry"; exit 5; fi
+        touch "$STANDIN/loaded" ;;
+    bootout) rm -f "$STANDIN/loaded" ;;
+    print) test -f "$STANDIN/loaded" || exit 1; printf 'runs = 1\\nstate = running\\n' ;;
+esac
+""",
+        "shasum": '#!/bin/sh\nsha256sum --quiet -c "$5"\n',
+    }.items():
+        (machine.standin / name).write_text(text)
+        (machine.standin / name).chmod(0o755)
+    first = bundled(machine, "a")
+    bundled(machine, "b")
+    install_default(machine, "a")
+    machine.backdate(45)
+    install_default(machine, "b")
+    assert machine.steady() == first
+    (machine.standin / "retry").touch()
+    machine.run("--rollback")
+    binaries = machine.share / "bin"
+    assert "echo a" in (binaries / "pod-hotseat").read_text()
+    assert (binaries / "hotseat.LICENSE").read_text() == "MIT a\n"
+    assert "--bundled-seats-tool" in (binaries / "clarp-host-launch").read_text()

@@ -333,7 +333,7 @@ fn manifest(
     });
     if d.module == Module::Janitors {
         manifest["agent_janitor_catalog"] = json!({
-            "templates":crate::janitors::templates(),
+            "templates":crate::janitors::templates(crate::seats::bundled::reason(app).is_none()),
             "triggers":clarp_kernel::janitors::triggers(),
             "settings_route":"/janitors",
         });

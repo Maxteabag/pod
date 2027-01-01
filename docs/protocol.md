@@ -6452,3 +6452,13 @@ decision on an artifact and its attention row carry this optional object.
 Use the recording ID on the card's own Host. Show the question without a link
 for missing recordings, unknown kinds and older Hosts. The name and relevant
 excerpt belong in the question and context so older clients can read them.
+
+### Switching saved accounts (Host contract 375)
+
+With `hotseat_switching`, `GET /hotseat/desk` includes `switching` when a desk is configured.
+Its fields include `saved` (counts by service), `enabled`, `can_enable`, `failed_providers`,
+`reason` and `janitor_resumes`. Show the latter warning only if true. The owner or a
+full device the owner paired can send `POST /hotseat/switching` with `{"enabled":true}`.
+It returns the saved choice. It does not select a different login. Once enabled, both
+the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
+resume. Earlier apps may need an app update to offer the button.

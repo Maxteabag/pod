@@ -62,7 +62,7 @@ launchctl() {
 
 def test_launchd_waits_for_the_credential_drain():
     assert "<key>ExitTimeOut</key>\n    <integer>95</integer>" in SOURCE
-    assert '[ "$tries" -lt 380 ]' in SOURCE
+    assert '[ "$tries" -lt 400 ]' in SOURCE
 
 
 def test_an_unmanaged_listener_is_not_mistaken_for_a_successful_upgrade():

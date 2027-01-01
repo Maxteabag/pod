@@ -47,7 +47,8 @@
 #   --seats-tool   the owner's tool that knows the seats of the machine's accounts (Hotseat), which
 #                  the Host runs when an app asks for a reading of the desk of seats, and at no
 #                  other time. Default: `hotseat` where it is found on the path the agents' tools
-#                  are found on or on the path of whoever runs this; `off`: the Host is told none
+#                  are found on or on the path of whoever runs this, then the private release copy.
+#                  With `off` the Host is told none
 #                  and shows no desk. The Host reads
 #                  with it and moves no seat; unless it keeps the logins itself (--accounts
 #                  select) it tells the tool to renew none as it reads
@@ -222,6 +223,7 @@ cp_reflink() {
 # `steady` the last release that ran steady and how that was judged.
 releases="$share/releases"
 host_unit=clarp-host.service
+[ "$is_macos" = 0 ] || host_unit="$launchd_label.plist"
 # The unit that holds the Host's port while the Host is restarted (issue 935), and the address
 # start_host last started it on with the socket's run (its InvocationID) then: the port in effect.
 # A unit written with --files-only is not in effect until start_host starts the socket on it, and
@@ -236,7 +238,11 @@ kept_value() {
 }
 restart_count() {
     local count
-    count="$(systemctl --user show "$host_unit" -p NRestarts --value 2>/dev/null || true)"
+    if [ "$is_macos" = 1 ]; then
+        count="$(launchctl print "gui/$(id -u)/$launchd_label" 2>/dev/null | awk '$1 == "runs" {print $3; exit}' || true)"
+    else
+        count="$(systemctl --user show "$host_unit" -p NRestarts --value 2>/dev/null || true)"
+    fi
     case "$count" in ''|*[!0-9]*) echo unknown ;; *) echo "$count" ;; esac
 }
 # Says the release named has run as installed now: from now on, with the unit's restart count now.
@@ -282,7 +288,12 @@ judge_current() {
         echo "install-host: $version has run $(((now - since) / 60)) of $steady_minutes minutes: not judged yet"
         return 0
     fi
-    state="$(systemctl --user show "$host_unit" -p ActiveState --value 2>/dev/null || true)"
+    if [ "$is_macos" = 1 ]; then
+        state=inactive
+        if launchctl print "gui/$(id -u)/$launchd_label" 2>/dev/null | grep -Eq '^[[:space:]]*state = running$'; then state=active; fi
+    else
+        state="$(systemctl --user show "$host_unit" -p ActiveState --value 2>/dev/null || true)"
+    fi
     count="$(restart_count)"
     if command -v coredumpctl > /dev/null 2>&1; then
         cores="$(coredumpctl --no-pager --no-legend --quiet list --since "@$since" "COREDUMP_USER_UNIT=$host_unit" 2>/dev/null | grep -c . || true)"
@@ -403,6 +414,40 @@ while time.monotonic() < until:
         probe.close()
 sys.exit(1)
 PY
+}
+restart_launchd() {
+    local tries boot_ok
+    # launchctl bootout is asynchronous on macOS; wait for the prior service to
+    # finish tearing down before calling bootstrap so upgrades do not hit
+    # "Bootstrap failed: 5: Input/output error" or leave the old Host running.
+    launchctl bootout "gui/$uid/$launchd_label" 2>/dev/null || true
+    launchctl bootout "gui/$uid" "$launchd_plist" 2>/dev/null || true
+    tries=0
+    # Allow five seconds beyond launchd’s 95-second exit timeout.
+    while launchctl print "gui/$uid/$launchd_label" >/dev/null 2>&1 && [ "$tries" -lt 400 ]; do
+        sleep 0.25
+        tries=$((tries + 1))
+    done
+    # An unregistered job can still hold the port. Never accept an unrelated
+    # Host's /host/start as evidence that this install started successfully.
+    if ! port_free "$listen"; then
+        echo "install-host: cannot bind $listen after 30 seconds. Check for a Host started outside launchd or another listener on port $port. Once free, retry the install." >&2
+        exit 1
+    fi
+    boot_ok=0
+    tries=0
+    while [ "$tries" -lt 6 ]; do
+        if launchctl bootstrap "gui/$uid" "$launchd_plist" 2>/dev/null; then
+            boot_ok=1
+            break
+        fi
+        sleep 0.5
+        tries=$((tries + 1))
+    done
+    if [ "$boot_ok" != 1 ]; then
+        launchctl bootstrap "gui/$uid" "$launchd_plist"
+    fi
+    launchctl kickstart "gui/$uid/$launchd_label" 2>/dev/null || true
 }
 # Waits until the run of the Host that answers first says its whole start is done (issue 935). A
 # Host answers that it is there before its start is done, so an answer alone is no success: the
@@ -670,6 +715,33 @@ PY
     echo "pre-upgrade backup: $snap_dir"
 }
 # Puts the last release that ran steady back in place, binaries and unit, and starts it.
+# Old and locally built releases lack the pair. Never accept a file the
+# manifest did not cover, or leave a newer private tool on downgrade.
+check_hotseat() {
+    local dir="$1"
+    if [ -e "$dir/pod-hotseat" ] || [ -e "$dir/hotseat.LICENSE" ] || [ -e "$dir/hotseat.NOTICES" ]; then
+        [ -x "$dir/pod-hotseat" ] && [ -s "$dir/hotseat.LICENSE" ] &&
+            [ -s "$dir/hotseat.NOTICES" ] &&
+            grep -Eq '^[[:xdigit:]]{64}  hotseat[.]NOTICES$' "$dir/SHA256SUMS" &&
+            grep -Eq '^[[:xdigit:]]{64}  pod-hotseat$' "$dir/SHA256SUMS" &&
+            grep -Eq '^[[:xdigit:]]{64}  hotseat[.]LICENSE$' "$dir/SHA256SUMS" ||
+            { echo "install-host: incomplete or unverified Hotseat bundle" >&2; exit 1; }
+    fi
+}
+install_hotseat() {
+    local dir="$1"
+    if [ -x "$dir/pod-hotseat" ]; then
+        install -m 755 "$dir/pod-hotseat" "$share/bin/.pod-hotseat.new"
+        install -m 644 "$dir/hotseat.LICENSE" "$share/bin/.hotseat.LICENSE.new"
+        install -m 644 "$dir/hotseat.NOTICES" "$share/bin/.hotseat.NOTICES.new"
+        mv -f "$share/bin/.hotseat.NOTICES.new" "$share/bin/hotseat.NOTICES"
+        mv -f "$share/bin/.hotseat.LICENSE.new" "$share/bin/hotseat.LICENSE"
+        mv -f "$share/bin/.pod-hotseat.new" "$share/bin/pod-hotseat"
+    else
+        rm -f "$share/bin/pod-hotseat" "$share/bin/hotseat.LICENSE" "$share/bin/hotseat.NOTICES"
+    fi
+}
+
 rollback() {
     local steady left kept listen token name
     steady="$(kept_value "$releases/steady" version)"
@@ -688,6 +760,12 @@ rollback() {
         [ -f "$kept/$name" ] || { echo "install-host: --rollback: $kept/$name is missing. Nothing was changed." >&2; exit 1; }
     done
     (cd "$kept/bin" && verify_sums SHA256SUMS) || { echo "install-host: --rollback: the binaries kept in $kept/bin are not the ones that were installed. Nothing was changed." >&2; exit 1; }
+    if [ "$is_macos" = 1 ] && { [ ! -x "$kept/clarp-host-launch" ] || [ ! -s "$kept/listen" ]; }; then
+        echo "install-host: no saved launchd launcher for $steady" >&2
+        exit 1
+    fi
+    check_hotseat "$kept/bin"
+    install_hotseat "$kept/bin"
     # The release left is not judged: whoever rolls back does not trust it.
     for name in clarp-host clarp-shim; do
         install -m 755 "$kept/bin/$name" "$share/bin/.$name.new"
@@ -707,6 +785,19 @@ rollback() {
     fi
     printf '%s\n' "$steady" > "$share/data/DEPLOYED_VERSION"
     rm -f "$releases/current"
+    if [ "$is_macos" = 1 ]; then
+        local uid
+        uid="$(id -u)"
+        install -m 700 "$kept/clarp-host-launch" "$share/bin/.clarp-host-launch.new"
+        mv -f "$share/bin/.clarp-host-launch.new" "$share/bin/clarp-host-launch"
+        listen="$(cat "$kept/listen")"
+        local port="${listen##*:}"
+        restart_launchd
+        token="$(sed -n 's/^CLARP_HOST_TOKEN=//p' "$config/env" 2>/dev/null || true)"
+        host_started "$listen" "$token" > /dev/null || { echo "install-host: rollback failed to start" >&2; exit 1; }
+        write_current "$steady"
+        return
+    fi
     systemctl --user daemon-reload
     systemctl --user reset-failed "$host_unit" 2> /dev/null || true
     start_host "$socket_written"
@@ -929,9 +1020,16 @@ if [ -n "$claude" ]; then
 fi
 # The owner's tool that knows the seats of the machine's accounts, where there is one: on the
 # path the agents' tools are found on, or on the path of whoever installs.
+seats_flag=--seats-tool
 seats_tool="$(chosen_get seats-tool)"; [ -n "$seats_tool" ] || seats_tool="$(PATH="$tools_path:$PATH" command -v hotseat || true)"
-[ "$seats_tool" = off ] && seats_tool=""
-if [ -n "$seats_tool" ] && [ ! -x "$seats_tool" ]; then echo "install-host: --seats-tool $seats_tool: not a program" >&2; exit 2; fi
+if [ "$seats_tool" = off ]; then
+    seats_tool=""
+elif [ -z "$seats_tool" ] && [ -x "$from/pod-hotseat" ]; then
+    seats_flag=--bundled-seats-tool
+    seats_tool="$share/bin/pod-hotseat"
+elif [ -n "$seats_tool" ] && [ ! -x "$seats_tool" ]; then
+    echo "install-host: the selected Hotseat is unavailable. Keeping its path for repair." >&2
+fi
 # What a turn inherits from its Host's unit besides the path, as the Python Host's unit has it:
 # how many files a process may hold open, and how glibc keeps its memory. Without a Python Host,
 # the Python Host's own answers.
@@ -964,6 +1062,9 @@ python_runs() {
     return 1
 }
 ask_usage=""
+if [ "$accounts" != select ] && python_runs && [ -n "$seats_tool" ]; then
+    seats_flag="--seats-read-only $seats_flag"
+fi
 if [ "$accounts" = select ]; then
     if python_runs; then
         echo "install-host: --accounts select: the Python Host of this machine runs." >&2
@@ -972,6 +1073,20 @@ if [ "$accounts" = select ]; then
         exit 2
     fi
     ask_usage=" --ask-usage"
+fi
+# Quote the program for the generated unit or launcher, including spaces in
+# the owner's path. Quotes inside a here-document's ${x:+...} are stripped.
+seats_args=""
+if [ -n "$seats_tool" ]; then
+    if [ "$is_macos" = 1 ]; then
+        printf -v seats_args ' %s %q' "$seats_flag" "$seats_tool"
+    else
+        quoted="${seats_tool//\\/\\\\}"
+        quoted="${quoted//\"/\\\"}"
+        quoted="${quoted//%/%%}"
+        quoted="${quoted//\$/\$\$}"
+        seats_args=" $seats_flag \"$quoted\""
+    fi
 fi
 # Speech in. The Host's own engine is a worker run by a Python that has faster-whisper: the one
 # it ran before, else the Python Host's own interpreter on this machine (this Host's copy of it),
@@ -1185,6 +1300,7 @@ for binary in clarp-host clarp-shim; do
 done
 (cd "$from" && verify_sums SHA256SUMS) || { echo "install-host: the binaries in $from are not the ones that were built" >&2; exit 1; }
 
+check_hotseat "$from"
 mkdir -p "$share/bin" "$share/tools" "$share/data" "$share/cache" "$share/logs" "$config" "$units"
 if [ -d "$pictures/avatars" ]; then
     mkdir -p "$share/static"
@@ -1231,7 +1347,7 @@ mkdir -p "$releases"
 rm -f "$releases/current"
 rm -rf "$releases/$version/.bin.new"
 mkdir -p "$releases/$version/.bin.new"
-for kept_file in clarp-host clarp-shim SHA256SUMS COMMIT; do
+for kept_file in clarp-host clarp-shim pod-hotseat hotseat.LICENSE hotseat.NOTICES SHA256SUMS COMMIT; do
     if [ -f "$from/$kept_file" ]; then cp_reflink -p "$from/$kept_file" "$releases/$version/.bin.new/"; fi
 done
 ln -s clarp-host "$releases/$version/.bin.new/pod-host"
@@ -1239,6 +1355,7 @@ rm -rf "$releases/$version/bin"
 mv "$releases/$version/.bin.new" "$releases/$version/bin"
 # Take a bounded pre-upgrade DB snapshot before activating the new release binaries.
 pre_upgrade_backup
+install_hotseat "$from"
 # Put in place under another name and moved: a Host that is running keeps the file it has open.
 for binary in clarp-host clarp-shim; do
     install -m 755 "$from/$binary" "$share/bin/.$binary.new"
@@ -1751,7 +1868,7 @@ Environment="MALLOC_MMAP_THRESHOLD_=131072"
 # The Hosts this one is paired with are read only from the file --peers names, and the owner's
 # settings only from the folder --config names: a Host started without them has no peers, the
 # default of every setting, and no account reset command (issues 741 and 780).
-ExecStart=$share/bin/clarp-host --data $share/data --listen $listen --launcher systemd --name "$name" --accounts $accounts$ask_usage${seats_tool:+ --seats-tool "$seats_tool"}$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
+ExecStart=$share/bin/clarp-host --data $share/data --listen $listen --launcher systemd --name "$name" --accounts $accounts$ask_usage$seats_args$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
 Restart=on-failure
 RestartSec=2
 
@@ -2078,7 +2195,7 @@ export CLARP_SHARE_DIR="$share"
 export CLARP_CACHE_DIR="$share/cache"
 export CLAUDE_PWA_LOG_DIR="$share/logs"
 export CLAUDE_PWA_DB="$share/data/no-python-state.sqlite"
-exec "$share/bin/clarp-host" --data "$share/data" --listen "$listen" --launcher direct --name "$name" --accounts $accounts$ask_usage${seats_tool:+ --seats-tool "$seats_tool"}$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
+exec "$share/bin/clarp-host" --data "$share/data" --listen "$listen" --launcher direct --name "$name" --accounts $accounts$ask_usage$seats_args$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
 EOF
     chmod 0700 "$share/bin/.clarp-host-launch.new"
     mv -f "$share/bin/.clarp-host-launch.new" "$share/bin/clarp-host-launch"
@@ -2106,6 +2223,9 @@ EOF
 </dict>
 </plist>
 EOF
+    cp -p "$launchd_plist.new" "$releases/$version/$host_unit"
+    cp -p "$share/bin/clarp-host-launch" "$releases/$version/"
+    printf '%s\n' "$listen" > "$releases/$version/listen"
     # Keep the previous launch definition until the replacement answers. This
     # restores service registration only. It does not roll back binaries or data.
     previous_plist=""
@@ -2141,36 +2261,7 @@ EOF
         if [ -n "$previous_plist" ]; then
             trap 'recover_launchd "$?"' EXIT
         fi
-        # launchctl bootout is asynchronous on macOS; wait for the prior service to
-        # finish tearing down before calling bootstrap so upgrades do not hit
-        # "Bootstrap failed: 5: Input/output error" or leave the old Host running.
-        launchctl bootout "gui/$uid/$launchd_label" 2>/dev/null || true
-        launchctl bootout "gui/$uid" "$launchd_plist" 2>/dev/null || true
-        tries=0
-        while launchctl print "gui/$uid/$launchd_label" >/dev/null 2>&1 && [ "$tries" -lt 380 ]; do
-            sleep 0.25
-            tries=$((tries + 1))
-        done
-        # An unregistered job can still hold the port. Never accept an unrelated
-        # Host's /host/start as evidence that this install started successfully.
-        if ! port_free "$listen"; then
-            echo "install-host: cannot bind $listen after 30 seconds. Check for a Host started outside launchd or another listener on port $port. Once free, retry the install." >&2
-            exit 1
-        fi
-        boot_ok=0
-        tries=0
-        while [ "$tries" -lt 6 ]; do
-            if launchctl bootstrap "gui/$uid" "$launchd_plist" 2>/dev/null; then
-                boot_ok=1
-                break
-            fi
-            sleep 0.5
-            tries=$((tries + 1))
-        done
-        if [ "$boot_ok" != 1 ]; then
-            launchctl bootstrap "gui/$uid" "$launchd_plist"
-        fi
-        launchctl kickstart "gui/$uid/$launchd_label" 2>/dev/null || true
+        restart_launchd
         if run="$(host_started "$listen" "$token")"; then
             if [ -n "$previous_plist" ]; then
                 trap - EXIT

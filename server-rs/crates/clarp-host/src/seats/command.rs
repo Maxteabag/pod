@@ -105,7 +105,14 @@ impl Desk {
             };
             tool.stdin(input);
         }
-        if !self.renews {
+        if self.bundled {
+            let providers = bundled::multiple().into_keys().collect::<Vec<_>>();
+            if providers.is_empty() || self.conflict() {
+                return Some(Err(Failed::DidNotRun));
+            }
+            tool.env("HOTSEAT_SNAPSHOT_PROVIDERS", providers.join(","));
+        }
+        if !self.selected() {
             tool.env(RENEW_NOTHING.0, RENEW_NOTHING.1);
         }
         // A tool whose file is still open for writing cannot be started (`ETXTBSY`): it is

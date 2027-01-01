@@ -22,6 +22,9 @@ use crate::edge::App;
 /// model catalogues so routes can be tested in-memory with zero disk I/O.
 pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
     fn now_ms(&self) -> i64;
+    fn switcher_unavailable(&self) -> Option<&'static str> {
+        None
+    }
     fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>>;
     fn get_janitor(
         &self,
@@ -141,13 +144,13 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
 
 /// Phones match the supported IDs against their model catalogue. Keep the old
 /// spelling for existing records and offer the installed ACP backend as well.
-pub(crate) fn templates() -> Vec<Value> {
+pub(crate) fn templates(seats_available: bool) -> Vec<Value> {
     let mut templates = rules::templates().to_vec();
     for template in &mut templates {
         // Retain the descriptor for inspecting and editing legacy jobs. A new
         // identity must not be offered for a job the runner cannot enable.
         if let Some(id) = template["id"].as_str()
-            && (!rules::runs_here(id, true) || id == clarp_kernel::router::JOB)
+            && (!rules::runs_here(id, seats_available) || id == clarp_kernel::router::JOB)
         {
             template["creatable"] = json!(false);
         }
@@ -171,7 +174,7 @@ async fn list<P: JanitorsPort>(State(port): State<P>) -> Response {
     match port.list_janitors().await {
         Ok(janitors) => Json(json!({
             "janitors": janitors,
-            "templates": templates(),
+            "templates": templates(port.switcher_unavailable().is_none()),
             "triggers": rules::triggers(),
             "runtime_available": true,
             "providers": crate::router::providers(true),
