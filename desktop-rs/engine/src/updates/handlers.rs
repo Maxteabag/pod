@@ -105,6 +105,10 @@ impl Engine {
                 self.updates.attention_items.retain(|row| row["decision_id"] != decision
                     || row["artifact_id"] != artifact || row["revision"].as_i64().is_some_and(|r| r > revision));
                 self.updates.data_version += 1;
+                if !self.janitor_decisions && let Some(session) = receipt["session"].as_str()
+                    && self.roster.find(session).is_some_and(|a| a.janitor) {
+                    self.load_publications(session);
+                }
             }
             self.changes.push(Change::Updates);
             self.load_updates();

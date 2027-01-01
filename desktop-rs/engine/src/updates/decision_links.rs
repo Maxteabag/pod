@@ -86,18 +86,67 @@ impl Engine {
         Some((id.to_owned(), title.clone()))
     }
 
-    pub fn janitor_questions(&self, session: &str) -> Vec<&Value> {
-        if !self.roster().find(session).is_some_and(|a| a.janitor) {
+    /// Older Hosts only include a janitor's questions on the scoped artifacts
+    /// page. That page remains a chat source and never adds to Updates.
+    pub fn janitor_questions(&self, session: &str) -> Vec<Value> {
+        if let Some(peer) = self.peer_ref(session) {
+            let Some((owner, local)) = peer else {
+                return Vec::new();
+            };
+            let mut rows = owner.janitor_questions(local);
+            for row in &mut rows {
+                row["session"] = json!(session);
+            }
+            return rows;
+        }
+        if !self.roster.find(session).is_some_and(|agent| agent.janitor) {
             return Vec::new();
         }
-        self.attention_items()
+        let mut rows: Vec<Value> = self
+            .updates
+            .attention_items
             .iter()
             .filter(|row| {
                 row["session"] == session
                     && self.matches_item_owner(session, row)
                     && row["decision_id"].as_str().is_some_and(|id| !id.is_empty())
             })
-            .collect()
+            .cloned()
+            .collect();
+        if !self.janitor_decisions {
+            let now = chrono::Utc::now().timestamp_millis();
+            for artifact in self.janitor_publications(session) {
+                let mut card = artifact["decision"].clone();
+                if artifact["session"] != session
+                    || !self.matches_item_owner(session, artifact)
+                    || card["status"] != "pending"
+                    || !artifact["archived_at"].is_null()
+                    || card["snoozed_until"]
+                        .as_i64()
+                        .is_some_and(|until| until > now)
+                    || card["expires_at"]
+                        .as_i64()
+                        .is_some_and(|until| until <= now)
+                    || rows
+                        .iter()
+                        .any(|existing| existing["decision_id"] == card["decision_id"])
+                {
+                    continue;
+                }
+                for field in [
+                    "agent_id",
+                    "agent_name",
+                    "artifact_id",
+                    "session",
+                    "title",
+                    "summary",
+                ] {
+                    card[field] = artifact[field].clone();
+                }
+                rows.push(card);
+            }
+        }
+        rows
     }
 
     pub fn answer_attention(
@@ -110,12 +159,23 @@ impl Engine {
     ) {
         on_peer!(self.peer_mut(session), |engine, local| engine
             .answer_attention(local, decision, revision, kind, answer));
-        let Some(row) = self.updates.attention_items.iter().find(|row| {
-            row["session"] == session
-                && row["decision_id"] == decision
-                && row["revision"] == revision
-                && self.matches_item_owner(session, row)
-        }) else {
+        let inspection = if self.janitor_decisions {
+            Vec::new()
+        } else {
+            self.janitor_questions(session)
+        };
+        let Some(row) = self
+            .updates
+            .attention_items
+            .iter()
+            .chain(&inspection)
+            .find(|row| {
+                row["session"] == session
+                    && row["decision_id"] == decision
+                    && row["revision"] == revision
+                    && self.matches_item_owner(session, row)
+            })
+        else {
             return;
         };
         let artifact = row["artifact_id"].as_str().unwrap_or_default().to_owned();

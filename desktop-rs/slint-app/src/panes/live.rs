@@ -377,12 +377,12 @@ impl App {
                 view.portrait = self.header_portrait(&session);
                 pane.view = view;
             }
-            if fresh || everything || changes.iter().any(|c| matches!(c, Change::Updates | Change::Roster | Change::Avatars)) {
+            if fresh || everything || changes.iter().any(|c| matches!(c, Change::Updates | Change::Roster | Change::Avatars | Change::Publications)) {
                 let engine = self.engine.borrow();
                 let janitor = engine.roster().find(&session).is_some_and(|row| row.janitor);
                 if janitor || pane.view.janitor {
                     pane.view.janitor = janitor;
-                    let questions = engine.janitor_questions(&session).into_iter()
+                    let questions = engine.janitor_questions(&session).iter()
                         .filter_map(serde_json::Value::as_object)
                         .map(|item| crate::updates_view::attention_view(&engine,
                             clarp_presenter::updates::project_attention(&*engine, item), true, pane.view.portrait.clone()))
