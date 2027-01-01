@@ -125,9 +125,7 @@ fn backend(id: &'static str, home: &Path) -> Backend {
             if !said.as_deref().is_none_or(tool_setup::opencode_supported) {
                 found.state = "unsupported";
                 found.fix = install;
-            } else if id == "deepseek"
-                && crate::logins::opencode::row(home, id, name)["logged_in"] != true
-            {
+            } else if id == "deepseek" && !crate::logins::opencode::deepseek_ready(home) {
                 found.state = "signed_out";
                 found.fix = "Sign in to the DeepSeek provider in OpenCode.".to_owned();
             }

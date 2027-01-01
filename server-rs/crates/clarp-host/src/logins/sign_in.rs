@@ -93,8 +93,7 @@ pub(crate) async fn ready_with(
                     return Err("needs OpenCode 1.x");
                 }
                 // OpenCode has free models. The dedicated DeepSeek profile needs a login.
-                Ok(!deepseek
-                    || super::opencode::row(&home, "deepseek", "DeepSeek")["logged_in"] == true)
+                Ok(!deepseek || super::opencode::deepseek_ready(&home))
             })
             .await
             .map_err(|_| "sign-in could not be checked")??

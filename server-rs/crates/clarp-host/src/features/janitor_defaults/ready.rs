@@ -112,6 +112,33 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn portable_reader_can_use_a_signed_in_dedicated_profile() {
+        let choice = choose(
+            Job::Reader,
+            JanitorDefaults {
+                backend: "deepseek".into(),
+                ..Default::default()
+            },
+            true,
+            async |tool: &str| {
+                if tool == "deepseek" {
+                    Ok(())
+                } else {
+                    Err("no profile")
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(choice.backend, "deepseek");
+        assert!(
+            choose(Job::Proactive, choice, true, async |_: &str| Ok(()))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
     async fn portable_job_selection_preserves_pins_and_checks_both_requirements() {
         let first = JanitorDefaults {
             backend: "claude".into(),
