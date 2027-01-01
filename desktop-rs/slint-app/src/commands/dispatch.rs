@@ -9,7 +9,7 @@ use slint::{ComponentHandle, Model};
 
 use crate::app::events::{pump_pending, show_chat};
 use crate::{App, AppWindow, pump_now};
-use super::switcher_ops::{apply_setting, close_picker};
+use super::switcher_ops::{apply_setting, close_picker, surface_takes_keyboard};
 use super::{
     close_overlay, close_switcher, context, open_overlay, open_switcher, refresh_switcher,
     toggle_explanations,
@@ -294,7 +294,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "toggle-focus" => {
             if window.get_sidebar_focused() {
                 crate::explorer_nav::cancel_preview();
-                app.focus_transcript();
+                // A page with calls stands where the chat was.
+                if !surface_takes_keyboard(window) {
+                    app.focus_transcript();
+                }
             } else {
                 focus_sidebar(app, window);
             }

@@ -34,15 +34,24 @@ enum Portrait {
 
 thread_local! {
     static PORTRAITS: RefCell<LruCache<Key, Portrait>> = RefCell::new(LruCache::new(KEPT));
+    /// The one of each person that was made last, and how round it is. It
+    /// stands there, scaled, while another size or a new picture is made.
+    static LATEST: RefCell<LruCache<(OrgKey, UserId), (u32, slint::Image)>> = RefCell::new(LruCache::new(KEPT));
 }
 
 /// Lets go of them while the window is hidden.
 pub(crate) fn trim_caches() {
     PORTRAITS.with_borrow_mut(LruCache::clear);
+    LATEST.with_borrow_mut(LruCache::clear);
+}
+
+fn meanwhile(org: &OrgKey, user: &UserId, corner: u32) -> slint::Image {
+    let latest = LATEST.with_borrow_mut(|latest| latest.get_cloned(&(org.clone(), user.clone())));
+    latest.filter(|(round, _)| *round == corner).map(|(_, image)| image).unwrap_or_default()
 }
 
 /// The picture of the person `chat` is with, `logical` pixels wide. Empty
-/// without one and until it is made. The window is drawn again then.
+/// without one, and until the first is made. The window is drawn again then.
 pub(crate) fn portrait(app: &App, chat: &ChatKey, logical: f32) -> slint::Image {
     match chat {
         ChatKey::Teammate { org, user } => of(app, org, user, logical),
@@ -56,21 +65,24 @@ pub(crate) fn of(app: &App, org: &OrgKey, user: &UserId, logical: f32) -> slint:
     let key = Key { org: org.clone(), user: user.clone(), version: picture.version, side, corner: media::avatar_corner_ratio(shape).to_bits() };
     match PORTRAITS.with_borrow_mut(|portraits| portraits.get_cloned(&key)) {
         Some(Portrait::Made(image)) => return image,
-        Some(Portrait::Making) => return slint::Image::default(),
+        Some(Portrait::Making) => return meanwhile(org, user, key.corner),
         None => {}
     }
     PORTRAITS.with_borrow_mut(|portraits| portraits.insert(key.clone(), Portrait::Making));
+    let until_then = meanwhile(org, user, key.corner);
     crate::platform::runtime::handle().spawn_blocking(move || {
         let made = shaped(&picture.bytes, side, shape);
         let _ = slint::invoke_from_event_loop(move || {
             let changed = PeopleChange::Picture(key.org.clone(), key.user.clone());
-            PORTRAITS.with_borrow_mut(|portraits| {
-                portraits.insert(key, Portrait::Made(made.map(slint::Image::from_rgba8).unwrap_or_default()));
-            });
+            let image = made.map(slint::Image::from_rgba8);
+            if let Some(image) = image.clone() {
+                LATEST.with_borrow_mut(|latest| latest.insert((key.org.clone(), key.user.clone()), (key.corner, image)));
+            }
+            PORTRAITS.with_borrow_mut(|portraits| portraits.insert(key, Portrait::Made(image.unwrap_or_default())));
             crate::with_window(|app, window| super::show(app, window, &[changed]));
         });
     });
-    slint::Image::default()
+    until_then
 }
 
 fn shaped(bytes: &[u8], side: u32, shape: Avatar) -> Option<Pixels> {

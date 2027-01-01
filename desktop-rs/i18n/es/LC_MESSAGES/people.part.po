@@ -45,6 +45,12 @@ msgstr "Los agentes están detenidos en este chat."
 msgid "Agents in this chat"
 msgstr "Agentes en este chat"
 
+#. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {0} is the person's name, {1} the organization's. "Their" is the person's, "its" the organization's, "it" the chat
+msgid ""
+"All of {0}’s agents can read this chat, also what was said before. {1} runs one of their computers, so its administrators can read it too."
+msgstr ""
+"Todos los agentes de {0} pueden leer este chat, también lo dicho antes. {1} gestiona uno de los ordenadores en los que funcionan, así que sus administradores también pueden leerlo."
+
 #. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
 msgid "All of {}’s agents can read this chat, also what was said before."
 msgstr "Todos los agentes de {} pueden leer este chat, también lo dicho antes."
@@ -52,6 +58,12 @@ msgstr "Todos los agentes de {} pueden leer este chat, también lo dicho antes."
 #. a line in the chat with a teammate: the user lets every agent of theirs read all their chats
 msgid "All your agents can read this chat, also what was said before."
 msgstr "Todos tus agentes pueden leer este chat, también lo dicho antes."
+
+#. a line in the chat with a teammate: the user lets every agent of theirs read all their chats; {} is the organization's name. "Its" is the organization's, "it" the chat
+msgid ""
+"All your agents can read this chat, also what was said before. {} runs one of your computers, so its administrators can read it too."
+msgstr ""
+"Todos tus agentes pueden leer este chat, también lo dicho antes. {} gestiona uno de tus ordenadores, así que sus administradores también pueden leerlo."
 
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
@@ -1377,6 +1389,12 @@ msgid ""
 msgstr ""
 "Tu organización necesita una actualización antes de que puedas compartir esto con las personas que elijas."
 
+#. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write, and the organization runs a computer with an agent that reads along
+msgid ""
+"Your organization stores it. Administrators can see that you talk, and read what agents on the organization’s own computers read here."
+msgstr ""
+"Tu organización lo almacena. Los administradores pueden ver que habláis y leer lo que leen aquí los agentes de los ordenadores de la organización."
+
 #. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
 msgid ""
 "Your organization stores it. Administrators can see that you talk, not what you say."
@@ -1639,6 +1657,10 @@ msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "Se omitió {n} dato privado en la versión compartida: {}."
 msgstr[1] "Se omitieron {n} datos privados en la versión compartida: {}."
 
+#. call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
+msgid "{} asked for this call"
+msgstr "{} pidió esta llamada"
+
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} ya puede leer esto"
@@ -1695,9 +1717,10 @@ msgstr "{} administra su equipo y puede ver lo que lee."
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} administra ese equipo y puede ver lo que lee el agente."
 
-#. Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
-msgid "{} runs this computer, so its agents never do."
-msgstr "{} gestiona este ordenador, así que sus agentes nunca lo hacen."
+#. Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
+msgid "{} runs this computer, so its administrators can read what it reads."
+msgstr ""
+"{} gestiona este ordenador, así que sus administradores pueden leer lo que lee."
 
 #. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
 msgid "{} was left out of the shared version."
@@ -1743,6 +1766,10 @@ msgstr ""
 #. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
 msgid "“{0}” wrote this in {1}’s name"
 msgstr "«{0}» escribió esto en nombre de {1}"
+
+#. call with a colleague: your agent of this name had the app call them
+msgid "“{}” asked for this call"
+msgstr "«{}» pidió esta llamada"
 
 #. a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
 msgid "“{}” wrote this in your name"

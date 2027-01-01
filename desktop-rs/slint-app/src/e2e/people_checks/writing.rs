@@ -169,6 +169,11 @@ fn other(side: Side) -> &'static str {
     if side == Side::Agent { "Rachel" } else { "bob" }
 }
 
+/// Both texts stand there, and the line over them asks.
+fn asks(window: &AppWindow) -> bool {
+    bridge(window).get_version_clash() && !line(window)[0].is_empty() && bridge(window).get_version_sides().row_count() > 0
+}
+
 /// The person is asked which of the two texts stays.
 fn is_asked(side: Side, window: &AppWindow) {
     let who = other(side);
@@ -191,7 +196,7 @@ fn clashes(side: Side, out: &str) -> Vec<Stage> {
             check(!bridge(window).get_newer(), "and the newer one is not offered over it");
             ctrl("s");
         }),
-        when(format!("{side:?}: the person is asked which one stays"), |_, window| bridge(window).get_version_clash() && !line(window)[0].is_empty(), move |_, window| {
+        when(format!("{side:?}: the person is asked which one stays"), |_, window| asks(window) && drawn("reader-clash-theirs").is_some(), move |_, window| {
             is_asked(side, window);
             check(drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some(), "they stand beside each other");
             check(drawn("artifact-panel-save-edit").is_none() && drawn("artifact-panel-revert-edit").is_none(), "there is one place to answer");
@@ -207,7 +212,7 @@ fn clashes(side: Side, out: &str) -> Vec<Stage> {
 
 fn chosen(side: Side) -> Vec<Stage> {
     vec![
-        when(format!("{side:?}: the question is there after the next start"), |_, window| bridge(window).get_version_clash() && !line(window)[0].is_empty(), move |_, window| {
+        when(format!("{side:?}: the question is there after the next start"), |_, window| asks(window), move |_, window| {
             is_asked(side, window);
             type_text("u");
         }),
@@ -216,7 +221,7 @@ fn chosen(side: Side) -> Vec<Stage> {
             check(text(window).contains("Start at dawn.") && !text(window).contains("Two boats."), &format!("it is theirs: {:?}", text(window)));
             type_text("r");
         }),
-        when(format!("{side:?}: R asks once more"), |_, window| bridge(window).get_version_clash() && !line(window)[0].is_empty(), move |_, window| {
+        when(format!("{side:?}: R asks once more"), |_, window| asks(window), move |_, window| {
             is_asked(side, window);
             ctrl("s");
         }),
@@ -254,7 +259,7 @@ fn both_write(side: Side) -> Vec<Stage> {
             check(report().composer_focused, "the keyboard stays where the person writes");
             type_text(" a thought");
         }),
-        when(format!("{side:?}: every word is in the message"), |_, _| view().draft == "half a thought", |app, window| {
+        when(format!("{side:?}: every word is in the message"), |app, _| app.active_draft() == "half a thought", |app, window| {
             let chat = crate::control::composer_chat(app).expect("there is a chat beside the panel");
             app.engine.borrow_mut().set_draft(&chat, "");
             app.replace_draft(&chat, "", None);

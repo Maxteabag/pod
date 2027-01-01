@@ -330,7 +330,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let client = OrgHttpClient::new(target.clone(), "");
         let agreed = b.get_join_agreement().then_some(CALL_TEXT);
         // Nobody agrees in the person's place.
-        if agreed.is_some() && !crate::control::by_a_person() {
+        if agreed.is_some() && !(crate::control::by_a_person() && crate::call_view::can_be_read(&app, &window)) {
             return;
         }
         b.set_error_message(SharedString::new());

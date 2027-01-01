@@ -51,13 +51,13 @@ class Calls:
 
     # ---- the rules of a call
 
-    def new_call(self, room_id, user, device, media, nonce=None, at=None):
+    def new_call(self, room_id, user, device, media, nonce=None, at=None, agent=None):
         room = self.rooms[room_id]
         peer = next(other for other in room["people"] if other != user)
         at = self.now() if at is None else at
         call = dict(
             id=f"call_{self.word}_{len(self.calls) + 1}", room=room_id, media=media, state="ringing", reason=None,
-            people=(user, peer), nonce=nonce, silent=room["settings"][peer]["calls"] == "silent", created=at,
+            people=(user, peer), agent=agent, nonce=nonce, silent=room["settings"][peer]["calls"] == "silent", created=at,
             expires=at + self.ring_ms, answered=None, active=None, ended=None, device={user: device}, joined={}, left={},
             away={}, consent={user: "unasked", peer: "unasked"}, source={}, signs=set(), transcript=("off", None),
             artifact=None, text=None, recorded=False, revision=0, begun=self.ticks(), since=self.ticks(), waits=self.ticks())
@@ -274,7 +274,8 @@ class Calls:
         return dict(
             call_id=call["id"], org_id=self.org_id, room_id=call["room"], media=call["media"], state=call["state"],
             end_reason=call["reason"], ring=call["state"] == "ringing" and user == callee and not call["silent"],
-            caller_user_id=self.uid(caller), callee_user_id=self.uid(callee), created_at=call["created"], expires_at=call["expires"],
+            caller_user_id=self.uid(caller), callee_user_id=self.uid(callee), started_by_agent=call["agent"],
+            created_at=call["created"], expires_at=call["expires"],
             answered_at=call["answered"], active_at=call["active"], ended_at=call["ended"],
             people=[dict(user_id=self.uid(one), display_name=self.members[one]["display_name"], connected=self.is_in(call, one),
                          joined_at=call["joined"].get(one), left_at=call["left"].get(one), consent=call["consent"][one],
@@ -315,8 +316,8 @@ class Calls:
         return dict(provider="livekit", url="wss://calls.example.test", token=f"join-token-{self.word}-{self.ways_in}",
                     expires_at=int(time.time()) * 1000 + MINUTE)
 
-    def start_call(self, room_id, user, device, media, nonce):
-        """(status, call, whether it crossed another one)."""
+    def start_call(self, room_id, user, device, media, nonce, agent=None):
+        """(status, call, whether it crossed another one). `agent`: the caller's agent that asked their app for it."""
         room = self.rooms[room_id]
         for call in self.calls.values():
             if nonce is not None and call["nonce"] == nonce and call["people"][0] == user:
@@ -341,7 +342,7 @@ class Calls:
         lately = sum(call["people"] == (user, peer) and self.ticks() - call["begun"] < MINUTE for call in self.calls.values())
         if lately >= CALLS_A_MINUTE:
             self.refuse(429, "too_many_calls", f"wait a minute before calling {self.members[peer]['display_name']} again")
-        call = self.new_call(room_id, user, device, media, nonce)
+        call = self.new_call(room_id, user, device, media, nonce, agent=agent)
         self.tell_call(call)
         return 201, call, False
 
@@ -364,7 +365,10 @@ class Calls:
         nonce = body.get("client_nonce") or ""
         if not (1 <= len(nonce) <= 128 and all("!" <= sign <= "~" for sign in nonce)):
             self.refuse(400, "invalid_client_nonce", "client_nonce has 1 to 128 visible characters")
-        status, call, crossed = self.start_call(room_id, me, "dev_desktop", body["media"], nonce)
+        agent = body.get("started_by_agent")
+        if agent is not None and (not isinstance(agent, str) or not agent.strip()):
+            self.refuse(400, "invalid_agent_name", "that is no name")
+        status, call, crossed = self.start_call(room_id, me, "dev_desktop", body["media"], nonce, agent)
         own = call["device"].get(me) == "dev_desktop" and call["state"] not in OVER
         return status, dict(call=self.described(call, me), join=self.way_into(call) if own else None, crossed=crossed), {}
 
@@ -456,11 +460,11 @@ class Calls:
         room_id = self.room_of(*pair, make=True)
         device = ask.get("device", f"dev_{user}")
         if does == "start":
-            _, call, _ = self.start_call(room_id, user, device, ask.get("media", "audio"), None)
+            _, call, _ = self.start_call(room_id, user, device, ask.get("media", "audio"), None, ask.get("agent"))
             return dict(call=self.described(call, self.me))
         if does == "past":
             # A call from before, as it is in the chat.
-            call = self.new_call(room_id, user, device, ask.get("media", "audio"), at=ask.get("ts_ms"))
+            call = self.new_call(room_id, user, device, ask.get("media", "audio"), at=ask.get("ts_ms"), agent=ask.get("agent"))
             call.update(state=ask["state"], reason=ask.get("reason"), ended=call["created"] + ask.get("lasted_ms", 0) + 5_000, revision=3)
             if "lasted_ms" in ask:
                 call.update(answered=call["created"] + 4_000, active=call["created"] + 5_000)

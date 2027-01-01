@@ -203,7 +203,7 @@ fn a_computer_that_acts_no_more_does_nothing_here() {
     desk.people.look_at_decided(&key);
     desk.until("all three computers", |people| people.acting_hosts(&key).len() == 3);
     let acts = |people: &People| people.acting_hosts(&key).iter().filter(|host| host.for_owner).map(|host| host.id.clone()).collect::<Vec<_>>();
-    assert_eq!(acts(&desk.people), ["hst_alice", "hst_laptop"], "one that the organization runs never does");
+    assert_eq!(acts(&desk.people), ["hst_alice", "hst_laptop"], "one that the organization runs does not by itself");
 
     let (_laptop, driver) = computer("decided-hosts-laptop", &org, "hst_laptop");
     desk.people.driven_by(driver.engine.driver());
@@ -216,6 +216,38 @@ fn a_computer_that_acts_no_more_does_nothing_here() {
     desk.until("the organization has both", |_| ["hst_alice", "hst_laptop"].iter().all(|host| !org.requests("PATCH", &format!("/v1/me/hosts/{host}")).is_empty()));
     desk.settle(Duration::from_millis(200));
     assert!(acts(&desk.people).is_empty() && !desk.people.lets(&key, Act::Write, &agent(true)));
+}
+
+/// That is for the person to say. Of one that another organization runs they
+/// cannot: this organization does not know it as one of its own.
+#[test]
+fn a_computer_that_the_organization_runs_acts_once_the_person_says_so() {
+    let (org, mut desk, key) = begun("decided-managed", json!({"agents_may": {"write": "always"}}));
+    let shop = |more: Value| {
+        let mut shop = json!({"host_id": "hst_shop", "name": "shop floor"});
+        shop.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        org.control("/__control/host", shop);
+    };
+    shop(json!({"managed": true}));
+    desk.until("both computers", |people| people.acting_hosts(&key).len() == 2);
+    let (_shop, driver) = computer("decided-managed-shop", &org, "hst_shop");
+    let mut managed = driver.engine.driver().unwrap();
+    managed.managed_by = Some("org-alpha".into());
+    desk.people.driven_by(Some(managed));
+    let lets = |people: &People| people.lets(&key, Act::Write, &agent(false));
+    desk.settle(Duration::from_millis(300));
+    assert!(!lets(&desk.people));
+    desk.people.decide(&key, OwnWish::Host("hst_shop".into(), true));
+    desk.until("it acts for them", lets);
+    desk.people.decide(&key, OwnWish::Host("hst_shop".into(), false));
+    assert!(!lets(&desk.people), "at once");
+    desk.until("the organization has it", |_| org.requests("PATCH", "/v1/me/hosts/hst_shop").len() == 2);
+    desk.settle(Duration::from_millis(200));
+
+    shop(json!({"managed": false, "for_owner": true}));
+    desk.until("as the organization has it", |people| people.acting_hosts(&key).iter().all(|host| host.for_owner && !host.managed));
+    desk.settle(Duration::from_millis(200));
+    assert!(!lets(&desk.people));
 }
 
 /// The agent that a request is from, and whether the person asked it to.
@@ -281,10 +313,18 @@ fn an_agent_writes_in_the_persons_name_and_it_says_so() {
     assert_eq!(signature(&posted[0]), ("agent-alice".to_owned(), "owner".to_owned()));
     desk.settle(Duration::from_millis(200));
     assert_eq!(by(&desk).last(), Some(&wanted));
-    let row = desk.people.chats().into_iter().find(|row| row.chat == bob).unwrap();
-    assert!(!row.own && row.agent.as_deref() == Some("alice’s agent “agent-alice”"), "{:?}", row.agent);
+    let row = |desk: &Desk| desk.people.chats().into_iter().find(|row| row.chat == bob).unwrap();
+    assert!(!row(&desk).own && row(&desk).agent.as_deref() == Some("alice’s agent “agent-alice”"), "{:?}", row(&desk).agent);
+    // alice read neither that nor what bob said before it.
+    assert_eq!(row(&desk).unread, 2);
+    assert!(org.requests("PUT", "/v1/rooms/room_alice_bob/read").is_empty(), "and the organization is told nothing else");
 
     assert!(desk.people.send(&bob, "And I am", Vec::new()));
     desk.until("the person's own", |_| on_server(&org, "bob").len() == 3);
+    let said = org.control_json("/__control/state", json!({}))["rooms"]["room_alice_bob"]["messages"].clone();
+    let newest = json!({"seq": said.as_array().unwrap().last().unwrap()["seq"]});
+    // A list that was asked for before has it told once more.
+    desk.until("whoever answers has read it", |_| org.requests("PUT", "/v1/rooms/room_alice_bob/read").iter().any(|read| read["body"] == newest));
+    desk.until("nothing of it is new", |people| people.chats().iter().any(|row| row.chat == bob && row.unread == 0));
     assert!(org.requests("POST", "/v1/rooms/room_alice_bob/messages")[1]["body"].get("written_by_agent").is_none());
 }

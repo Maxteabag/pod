@@ -710,16 +710,18 @@ impl People {
         });
     }
 
-    /// A message of this person's arrived. Who answers has read what is there.
+    /// A message of this person's arrived. Who answers has read what is
+    /// there, and who has an agent write has read neither that nor this.
     pub(super) fn arrived(&mut self, at: usize, user: &UserId, client_id: &str, message: DirectMessage) {
         let org = &mut self.orgs[at];
+        let own = message.written_by.is_none();
         if let Some(known) = org.chats.get_mut(user) {
-            if message.seq > known.last_seq() {
-                known.say(&message);
-            }
-            known.told = known.told.max(message.seq);
-            if message.seq > known.chat.last_read_seq {
-                known.read_to(message.seq);
+            known.hear(std::slice::from_ref(&message), &org.me);
+            if own {
+                known.told = known.told.max(message.seq);
+                if message.seq > known.chat.last_read_seq {
+                    known.read_to(message.seq);
+                }
             }
         }
         org.unsaved.list = true;
@@ -727,7 +729,9 @@ impl People {
             open.talk.sent(client_id, message);
             self.talk_changed(at, user, true);
         }
-        self.mark_read(at, user);
+        if own {
+            self.mark_read(at, user);
+        }
         self.tell(PeopleChange::Chats);
     }
 

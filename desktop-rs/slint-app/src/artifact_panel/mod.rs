@@ -521,7 +521,7 @@ pub(crate) fn refresh_form(app: &App, window: &AppWindow) {
         return;
     }
     let id = CURRENT_ID.with_borrow(Clone::clone);
-    if !viewer::artifact_current(app, &id) {
+    if !viewer::follow_form(app, &bridge, &id) {
         bridge.set_form_item(crate::ArtifactItem::default());
         return;
     }
@@ -745,29 +745,8 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     // What was before is listed as what it is now.
     let read = CURRENT_ID.with_borrow(Clone::clone);
     let earlier = things::own(&read);
-    let current = earlier.clone().unwrap_or(read);
-    let session = match bridge.get_mode().as_str() {
-        "report" | "pdf" | "image" | "form" | "native_ui" if earlier.is_some() => {
-            let engine = app.engine.borrow();
-            engine.artifact_row(&current).and_then(|row| row["session"].as_str().map(str::to_owned)).unwrap_or_default()
-        }
-        "report" | "pdf" | "image" if names_shared(&current) => {
-            let last = LIST_SESSION.with_borrow(Clone::clone);
-            shelf::around(app, &current, &last)
-        }
-        "native_ui" => app.engine.borrow().native_canvas().map(|c| c.session.clone()).unwrap_or_default(),
-        "list" if bridge.get_open() || bridge.get_aux_tab() == "canvas" => LIST_SESSION.with_borrow(Clone::clone),
-        "report" | "pdf" | "image" if !current.is_empty() => {
-            crate::updates_view::current_report_session(&current).or_else(|| {
-                let engine = app.engine.borrow();
-                let row = engine.artifact_row(&current)?;
-                row["session"].as_str().map(str::to_owned)
-            }).unwrap_or_default()
-        }
-        "report" => CURRENT_MESSAGE.with_borrow(|m| m.as_ref().map(|ctx| ctx.session.clone()))
-            .unwrap_or_else(|| app.active_name()),
-        _ => app.active_name(),
-    };
+    let session = viewer::chat_of_panel(app, &bridge, earlier.as_deref(), &read);
+    let current = earlier.unwrap_or(read);
     // A shared artifact that came from no chat is in no list.
     let shared = shelf::listed(app, &session).or_else(|| names_shared(&current).then(Vec::new));
     let current = things::card_of(&current).unwrap_or(current);
@@ -836,7 +815,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
 pub(crate) use document::{PanelDocument, document_org, show_document, shows_document};
 pub(crate) use history::{asks_about_others, behind, changed as history_changed, looks_back, show_newer};
 pub(crate) use canvas::text_blocks;
-pub(crate) use viewer::{current_id, kept_scope, open_item};
+pub(crate) use viewer::{current_id, kept_scope, open_item, take_its_pane};
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};
 pub(crate) use viewer::{
     can_refresh_report, report_is_current, report_owner_current,

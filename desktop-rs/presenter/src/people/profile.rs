@@ -178,7 +178,14 @@ pub fn readers(chat: Option<&DirectChat>, me: &UserId, name: &str) -> String {
         // i18n: colleague's profile, under "Who can read this chat?". The two of you: you and that person, whose name is {}
         (true, true) => tr!("Only the two of you and all your agents and {}’s can read this in Pod.", name),
     };
-    // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
-    let stored = tr!("Your organization stores it. Administrators can see that you talk, not what you say.");
+    // Whoever runs the computer that an agent is on reads what it reads.
+    let overseen = chat.is_some_and(|chat| chat.agents_of.iter().any(|every| every.managed) || chat.agents().any(|seat| seat.host_managed));
+    let stored = if overseen {
+        // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write, and the organization runs a computer with an agent that reads along
+        tr!("Your organization stores it. Administrators can see that you talk, and read what agents on the organization’s own computers read here.")
+    } else {
+        // i18n: colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
+        tr!("Your organization stores it. Administrators can see that you talk, not what you say.")
+    };
     format!("{in_pod} {stored}")
 }

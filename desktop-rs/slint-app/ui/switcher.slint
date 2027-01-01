@@ -221,6 +221,10 @@ export component Switcher inherits Rectangle {
                     root.chosen(root.current);
                     return accept;
                 }
+                // What lies behind cannot be seen, so the keyboard never goes there.
+                if (event.text == Key.Tab || event.text == Key.Backtab) {
+                    return accept;
+                }
                 // A setting steps in place: the switcher stays open on it.
                 if ((event.text == "+" || event.text == "=" || event.text == "-") && root.current >= 0 && root.current < root.rows.length && root.rows[root.current].adjustable) {
                     root.adjusted(root.current, event.text == "-" ? -1 : 1);

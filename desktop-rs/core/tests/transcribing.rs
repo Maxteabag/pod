@@ -429,7 +429,7 @@ impl Chance {
 enum Under {
     Way(Telling),
     /// With how the call was when it was answered, if that arrives.
-    Back(Telling, bool, Call, StandingAnswer),
+    Back(Telling, bool, Box<Call>, StandingAnswer),
     Lost(Telling),
 }
 
@@ -526,7 +526,7 @@ fn anything_may_happen(seed: u64) {
                         let fits = server.hears(0, telling);
                         story.push(format!("arrives: {telling:?} {fits} -> {:?}", server.transcript));
                         // It may have worked, and nobody here hears so.
-                        under.push(if !quiet && chance.below(6) == 0 { Under::Lost(telling) } else { Under::Back(telling, fits, server.call(), server.standing()) });
+                        under.push(if !quiet && chance.below(6) == 0 { Under::Lost(telling) } else { Under::Back(telling, fits, Box::new(server.call()), server.standing()) });
                     }
                     Under::Back(telling, fits, call, standing) => {
                         app.take(&call);

@@ -268,10 +268,10 @@ pub(super) use owner::Owner;
 #[cfg(not(test))]
 use owner::Owner;
 pub(crate) use owner::kept_scope;
-pub(super) use owner::{artifact_key, artifact_recipient, chat_key, message_current};
+pub(super) use owner::{artifact_key, artifact_recipient, chat_key, chat_of_panel, message_current};
 mod navigation;
 pub use navigation::{open_list, toggle};
-pub(crate) use navigation::open_item;
+pub(crate) use navigation::{open_item, take_its_pane};
 pub(super) use navigation::{find_artifact, mark_panel_open, open_list_item, show_list, step_item};
 
 /// Displays a report / document / plan / research / HTML summary in the
@@ -409,8 +409,12 @@ pub(crate) fn show_sourced_report(
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
-    mark_panel_open(app, window);
     // One that changed takes the keyboard from nobody who writes elsewhere.
+    if follows_updates && app.engine.borrow().panes().find_artifact_pane().is_some() {
+        navigation::mark_panel_shown(app, window);
+    } else {
+        mark_panel_open(app, window);
+    }
     if !follows_updates {
         window.invoke_focus_artifact_panel();
     }
@@ -552,6 +556,32 @@ pub(super) fn artifact_current(app: &App, id: &str) -> bool {
             && HOST_REPORT.with_borrow(|report| report.as_ref().is_none_or(|report|
                 report.marker == HostReport::marker(&row)))
     })
+}
+
+/// A form that its agent changed is drawn anew where it stands. That of
+/// another agent or computer never takes its place.
+pub(super) fn follow_form(app: &App, bridge: &ArtifactPanelBridge<'_>, id: &str) -> bool {
+    if artifact_current(app, id) {
+        return true;
+    }
+    if !report_owner_current(app, id) {
+        return false;
+    }
+    let row = {
+        let engine = app.engine.borrow();
+        panel_row(&engine, id)
+            .filter(|row| row["type"] == "render_spec" && crate::artifacts_view::can_use_id(&engine, id, row))
+            .map(std::borrow::Cow::into_owned)
+    };
+    let Some(row) = row else { return false };
+    HOST_REPORT.with_borrow_mut(|report| {
+        if let Some(report) = report {
+            report.marker = HostReport::marker(&row);
+        }
+    });
+    super::pdf::describe(bridge, &row);
+    crate::form_view::want(app, &[row]);
+    artifact_current(app, id)
 }
 
 fn reset_closed_panel(window: &AppWindow) {

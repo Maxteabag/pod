@@ -10,7 +10,7 @@ pub fn run(app: &std::rc::Rc<App>, window: &AppWindow, action: &str) -> bool {
     crate::control::registry::DesktopCommandRegistry::shortcut(app, window, action)
 }
 pub(crate) use dispatch::show_voice_page;
-pub use keyboard::{context, keyboard_region, regain_keyboard};
+pub use keyboard::{context, has_a_dialog, keyboard_region, regain_keyboard};
 pub use switcher_ops::{
     close_overlay, close_switcher, keymap_import, open_overlay, open_picker,
     open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, surface_takes_keyboard, switcher_adjusted,
@@ -437,9 +437,10 @@ fn route_shortcut(app: std::rc::Rc<App>, window: AppWindow, text: &str, effectiv
         return false;
     }
     let state = if state == "find" { "composer" } else { state };
-    // In an invitation the query separator is part of the link. The
-    // organization surface otherwise binds it to keyboard help.
-    if state == "organization" && chord == "?" {
+    // In an invitation the query separator is part of the link, and in the
+    // field for an agent's name it is text. These pages otherwise bind it to
+    // keyboard help.
+    if matches!(state, "organization" | "calls") && chord == "?" {
         let inner = i_slint_core::window::WindowInner::from_pub(window.window());
         if let Some(item) = inner.focus_item.borrow().upgrade()
             && let Some(input) = item.downcast::<i_slint_core::items::TextInput>()

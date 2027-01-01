@@ -23,7 +23,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         crate::with_window(|app, window| {
             let org = STATE.with_borrow(|st| st.orgs.active.key());
             // Nobody agrees in the member's place whom they do not let do it.
-            if !crate::control::may(app, &org, Act::Decide) {
+            if !crate::control::may(app, &org, Act::Decide) || (yes && !crate::call_view::can_be_read(app, window)) {
                 return;
             }
             ANSWERED.set(true);

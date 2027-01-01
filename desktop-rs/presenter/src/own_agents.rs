@@ -42,8 +42,6 @@ pub struct Row {
     pub label: String,
     pub note: String,
     pub value: Value,
-    /// The person decides it.
-    pub free: bool,
 }
 
 /// Over the choices about all of the person's agents.
@@ -84,12 +82,11 @@ pub fn agents(own: &OwnSettings, calls: bool) -> Vec<Row> {
         // i18n: Organization, under the switch "Read all your chats"; "they" are the agents
         note: tr!("They need no invitation then, and the people you write with can see that."),
         value: Value::On(all),
-        free: true,
     });
     let acts = Act::ALL.into_iter().filter(|act| *act != Act::Call || calls).filter_map(|act| {
         let may = own.may(act)?;
         let (label, note) = words(act);
-        Some(Row { about: About::Act(act), label, note, value: Value::OneOf(may), free: true })
+        Some(Row { about: About::Act(act), label, note, value: Value::OneOf(may) })
     });
     readers.into_iter().chain(acts).collect()
 }
@@ -131,18 +128,18 @@ fn words(act: Act) -> (String, String) {
 
 /// Whether the agents on one of the person's computers act for them.
 pub fn host(host: &ActingHost, organization: &str) -> Row {
+    // i18n: Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
+    let mut note = tr!("They may then do what you allow above.");
+    if host.managed {
+        note.push(' ');
+        // i18n: Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
+        note.push_str(&tr!("{} runs this computer, so its administrators can read what it reads.", organization));
+    }
     Row {
         about: About::Host(host.id.clone()),
         // i18n: Organization, switch under the name of one of your computers: whether its agents may do what you allowed your agents (verb phrase)
         label: tr!("Let its agents act for you"),
-        note: if host.managed {
-            // i18n: Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
-            tr!("{} runs this computer, so its agents never do.", organization)
-        } else {
-            // i18n: Organization, under the switch "Let its agents act for you"; "above" are the choices under "What your agents may do"
-            tr!("They may then do what you allow above.")
-        },
-        value: Value::On(host.for_owner && !host.managed),
-        free: !host.managed,
+        note,
+        value: Value::On(host.for_owner),
     }
 }

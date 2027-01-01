@@ -81,7 +81,7 @@ impl Organization {
                 OwnWish::Host(id, acts) if *id == host.id => Some(*acts),
                 _ => None,
             });
-            host.for_owner = wish.unwrap_or(host.for_owner) && !host.managed;
+            host.for_owner = wish.unwrap_or(host.for_owner);
         }
         hosts
     }
@@ -161,11 +161,13 @@ impl People {
         self.learn_driver();
     }
 
-    /// What the organizations call it only matters once one of the person's
-    /// computers does not act for them any more: it may be that one.
+    /// What the organizations call it matters where one of them runs it, and
+    /// once one of the person's own computers does not act for them any more:
+    /// it may be that one.
     fn learn_driver(&self) {
-        let matters = self.orgs.iter().position(|org| org.wanted_hosts().iter().any(|host| !host.for_owner && !host.managed));
-        let Some((at, driver)) = matters.zip(self.driver.as_ref().filter(|driver| driver.memberships.is_none())) else { return };
+        let Some(driver) = self.driver.as_ref().filter(|driver| driver.memberships.is_none()) else { return };
+        let matters = |org: &Organization| driver.computer.managed_by.is_some() || org.wanted_hosts().iter().any(|host| !host.for_owner && !host.managed);
+        let Some(at) = self.orgs.iter().position(matters) else { return };
         let (computer, back) = (driver.computer.clone(), self.back(at));
         self.runtime.spawn(async move {
             if let Ok(said) = computer.host.memberships().await {
@@ -182,21 +184,25 @@ impl People {
     /// holds once the organization has it, and what is closed at once.
     pub fn lets(&self, org: &OrgKey, act: Act, remote: &Remote) -> bool {
         let Some((org, driver)) = self.decides(org).zip(self.driver.as_ref()) else { return false };
-        // A computer that an organization runs does nothing for the person,
-        // and a message that could not say who wrote it is not written.
-        if driver.computer.managed_by.is_some() || act == Act::Write && remote.agent.is_none() {
+        // A message that could not say who wrote it is not written.
+        if act == Act::Write && remote.agent.is_none() {
             return false;
         }
         let Some(kept) = &org.decided.hosts else { return false };
+        let managed = driver.computer.managed_by.is_some();
         let called = driver.memberships.iter().flatten().find(|row| row.org == org.key && row.user.as_ref() == Some(&org.me) && !row.host_id.is_empty());
-        // Once one of the computers acts for the person no more, each has to
-        // show that it is another one.
-        let is_out = |hosts: &[ActingHost]| hosts.iter().any(|host| !host.for_owner && match called {
-            Some(row) => host.id == row.host_id,
-            None => !host.managed,
-        });
+        let acts = |hosts: &[ActingHost]| match called {
+            // One that somebody else runs has to be known here as the
+            // organization's own, and the person has to have said it.
+            Some(row) if managed => hosts.iter().any(|host| host.id == row.host_id && host.managed && host.for_owner),
+            None if managed => false,
+            Some(row) => !hosts.iter().any(|host| host.id == row.host_id && !host.for_owner),
+            // Once one of the computers acts for the person no more, each has
+            // to show that it is another one.
+            None => hosts.iter().all(|host| host.for_owner || host.managed),
+        };
         let allows = |own: Option<OwnSettings>| own.is_some_and(|own| own.allows(act, remote.asked));
-        !is_out(kept) && !is_out(&org.wanted_hosts()) && allows(org.kept()) && allows(org.wanted())
+        acts(kept) && acts(&org.wanted_hosts()) && allows(org.kept()) && allows(org.wanted())
     }
 
     /// Who a chat is with, for who may use this app for the person.

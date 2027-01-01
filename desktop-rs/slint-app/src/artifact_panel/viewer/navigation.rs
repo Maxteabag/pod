@@ -95,10 +95,15 @@ pub(in crate::artifact_panel) fn show_list(app: &App, window: &AppWindow, sessio
     sync_webview(app, window);
 }
 
-/// Marks the artifact panel open and ensures a first-class Artifact pane exists
-/// in the workspace split tree (by default split directly to the right of the
-/// pane from which the artifact was opened).
+/// Marks the artifact panel open, in its own pane, which is the active one from
+/// now on.
 pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) {
+    mark_panel_shown(app, window);
+    take_its_pane(app, window);
+}
+
+/// The panel shows something else. Whoever works beside it stays there.
+pub(in crate::artifact_panel) fn mark_panel_shown(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     if bridge.get_mode() != "native_ui" && app.engine.borrow().native_canvas().is_some() {
         app.engine.borrow_mut().close_native_canvas();
@@ -135,31 +140,38 @@ pub(in crate::artifact_panel) fn mark_panel_open(app: &App, window: &AppWindow) 
     }
     super::super::document::keep_by(keeper);
     history::opened(app, window);
-    if window.get_surface() == "chats" {
-        let (opener, had) = {
-            let engine = app.engine.borrow();
-            let active = engine.panes().active_pane_id().to_owned();
-            let opener = if engine.panes().active_is_artifact() { String::new() } else { active };
-            (opener, engine.panes().find_artifact_pane().is_some())
-        };
-        let canvas = f64::from(window.get_workspace_width());
-        let gap = f64::from(window.global::<crate::Look>().get_pane_gap());
-        app.engine.borrow_mut().with_panes(|p| {
-            let reader = p.open_artifact_pane(&opener);
-            // Only size a new reader. A user-resized split keeps its width.
-            // Below the compact header width, use workspace zoom so the
-            // reader has room without changing the surrounding divider ratios.
-            if !had && canvas > 0. && p.active_is_artifact()
-                && p.pane_layout().iter().any(|r| r.id == reader && (canvas * r.width).round() - gap < 180.)
-            {
-                p.zoom_compact_reader();
-            }
-        });
-        if !had {
-            let changes = app.engine.borrow_mut().pump();
-            if !changes.is_empty() {
-                app.refresh_panes(window, &changes);
-            }
+}
+
+/// The person opened something, so they are in the panel's pane of the
+/// workspace now. Where there is none yet, it is made to the right of the one
+/// they opened it from.
+pub(crate) fn take_its_pane(app: &App, window: &AppWindow) {
+    if window.get_surface() != "chats" {
+        return;
+    }
+    let (opener, had) = {
+        let engine = app.engine.borrow();
+        let active = engine.panes().active_pane_id().to_owned();
+        let opener = if engine.panes().active_is_artifact() { String::new() } else { active };
+        (opener, engine.panes().find_artifact_pane().is_some())
+    };
+    let canvas = f64::from(window.get_workspace_width());
+    let gap = f64::from(window.global::<crate::Look>().get_pane_gap());
+    app.engine.borrow_mut().with_panes(|p| {
+        let reader = p.open_artifact_pane(&opener);
+        // Only size a new reader. A user-resized split keeps its width.
+        // Below the compact header width, use workspace zoom so the
+        // reader has room without changing the surrounding divider ratios.
+        if !had && canvas > 0. && p.active_is_artifact()
+            && p.pane_layout().iter().any(|r| r.id == reader && (canvas * r.width).round() - gap < 180.)
+        {
+            p.zoom_compact_reader();
+        }
+    });
+    if !had {
+        let changes = app.engine.borrow_mut().pump();
+        if !changes.is_empty() {
+            app.refresh_panes(window, &changes);
         }
     }
 }

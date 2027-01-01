@@ -18,11 +18,11 @@ use clarp_core::org_client::Act;
 use clarp_core::people::Question;
 use clarp_core::tr;
 use clarp_engine::people::{CallOver, CallStage, LiveCall, OnTheLine, PeopleChange, Whose};
-use clarp_presenter::people::{Shown, call_note, call_status};
+use clarp_presenter::people::{Shown, asked_for_call, call_note, call_status};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::model_sync::sync_model_rc;
-use crate::{App, AppWindow, StageBridge, StagePerson, control, people_view, view};
+use crate::{App, AppWindow, StageBridge, StagePerson, commands, control, people_view, view};
 
 // i18n-screen: Call with a colleague
 
@@ -30,8 +30,8 @@ use crate::{App, AppWindow, StageBridge, StagePerson, control, people_view, view
 const MODE: &str = "person";
 /// The page with the stage.
 const PAGE: &str = "calls";
-/// How large the portrait is drawn where no pictures come.
-const FACE: f32 = 220.;
+/// How large the portrait is in the bar.
+const BAR_FACE: f32 = 30.;
 /// Louder than this is somebody speaking.
 const SPEAKS: f32 = 0.06;
 /// How long it stands there that somebody hung up.
@@ -139,6 +139,12 @@ pub(crate) fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     true
 }
 
+/// Whoever agrees has the question before them. The keyboard can get to what
+/// lies behind a dialog or the command palette, and nobody means that.
+pub(crate) fn can_be_read(app: &App, window: &AppWindow) -> bool {
+    control::is_remote() || !(window.get_switcher_open() || commands::has_a_dialog(app, window))
+}
+
 fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
     let Some((chat, muted, speaker, camera)) = app.people.borrow().call().map(|call| (call.chat.clone(), call.muted, call.speaker, call.camera)) else { return };
     // Whoever drives this window may close the microphone and the camera, and
@@ -151,6 +157,9 @@ fn change(app: &Rc<App>, window: &AppWindow, action: &str) {
         _ => false,
     };
     if asks && !control::may_in(app, &chat, Act::Decide) {
+        return;
+    }
+    if matches!(action, "always" | "yes") && !can_be_read(app, window) {
         return;
     }
     {
@@ -333,6 +342,11 @@ fn follow(app: &Rc<App>, window: &AppWindow) {
     let person = people.person(&chat);
     let name = person.as_ref().map(|person| person.name.to_owned()).unwrap_or_default();
     let organization = person.as_ref().map(|person| person.organization.name.clone()).unwrap_or_default();
+    let asked = call.asked_by().map(|agent| {
+        // Where both called at once it can be the other one's call.
+        let mine = call.call().zip(person.as_ref()).map_or(call.outgoing, |(kept, person)| kept.caller == *person.organization.me());
+        asked_for_call(agent, &name, mine)
+    });
     drop(person);
     let (status, warns) = call_status(&Shown {
         stage: &stage,
@@ -359,6 +373,7 @@ fn follow(app: &Rc<App>, window: &AppWindow) {
     bridge.set_level(call.levels.1);
     bridge.set_over(over.is_some());
     bridge.set_again(call.outgoing && matches!(over, Some(CallOver::Declined | CallOver::NotAnswered | CallOver::NotConnected | CallOver::Lost | CallOver::Refused(_))));
+    bridge.set_asked(asked.unwrap_or_default().into());
     bridge.set_sign(call.sign());
     bridge.set_note(call.note().map(|note| call_note(note, &name)).unwrap_or_default().into());
     bridge.set_question(match call.question() {
@@ -370,7 +385,8 @@ fn follow(app: &Rc<App>, window: &AppWindow) {
     let (camera, speaks, muted) = (call.them.is_some_and(|them| them.camera), call.levels.1 > SPEAKS, call.them.is_some_and(|them| them.muted));
     let (mine_on, hung_up) = (call.camera, over == Some(CallOver::HungUp));
     drop(people);
-    let portrait = people_view::portrait(app, &chat, FACE);
+    let portrait = people_view::portrait(app, &chat, bridge.get_face());
+    bridge.set_small(people_view::portrait(app, &chat, BAR_FACE));
     let (mine, theirs) = with(|place| (place.pictures[0].clone().filter(|_| mine_on && over.is_none()), place.pictures[1].clone().filter(|_| camera && over.is_none())));
     let them = StagePerson {
         session: app.name_for(&chat).into(),
@@ -406,13 +422,14 @@ fn put_away(app: &Rc<App>, window: &AppWindow, id: u64) {
 
 fn clear(bridge: &StageBridge<'_>) {
     bridge.set_mode("".into());
-    for set in [StageBridge::set_status, StageBridge::set_elapsed, StageBridge::set_note, StageBridge::set_question] {
+    for set in [StageBridge::set_status, StageBridge::set_elapsed, StageBridge::set_asked, StageBridge::set_note, StageBridge::set_question] {
         set(bridge, SharedString::new());
     }
     for set in [StageBridge::set_sign, StageBridge::set_over, StageBridge::set_again, StageBridge::set_warns, StageBridge::set_answer_lost, StageBridge::set_camera] {
         set(bridge, false);
     }
     bridge.set_level(0.);
+    bridge.set_small(slint::Image::default());
     bridge.set_mine(StagePerson::default());
     if bridge.get_people().row_count() > 0 {
         bridge.set_people(ModelRc::new(VecModel::default()));

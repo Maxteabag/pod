@@ -45,6 +45,11 @@ msgstr "此聊天中的智能体已停止。"
 msgid "Agents in this chat"
 msgstr "此聊天中的智能体"
 
+#. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {0} is the person's name, {1} the organization's. "Their" is the person's, "its" the organization's, "it" the chat
+msgid ""
+"All of {0}’s agents can read this chat, also what was said before. {1} runs one of their computers, so its administrators can read it too."
+msgstr "{0} 的所有智能体都可以读取此聊天，包括之前的内容。运行这些智能体的一台电脑由 {1} 管理，因此其管理员也可以读取此聊天。"
+
 #. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
 msgid "All of {}’s agents can read this chat, also what was said before."
 msgstr "{} 的所有智能体都可以读取此聊天，包括之前的内容。"
@@ -52,6 +57,11 @@ msgstr "{} 的所有智能体都可以读取此聊天，包括之前的内容。
 #. a line in the chat with a teammate: the user lets every agent of theirs read all their chats
 msgid "All your agents can read this chat, also what was said before."
 msgstr "你的所有智能体都可以读取此聊天，包括之前的内容。"
+
+#. a line in the chat with a teammate: the user lets every agent of theirs read all their chats; {} is the organization's name. "Its" is the organization's, "it" the chat
+msgid ""
+"All your agents can read this chat, also what was said before. {} runs one of your computers, so its administrators can read it too."
+msgstr "你的所有智能体都可以读取此聊天，包括之前的内容。你的一台电脑由 {} 管理，因此其管理员也可以读取此聊天。"
 
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
@@ -1352,6 +1362,11 @@ msgid ""
 "Your organization needs an update before you can share this with people you choose."
 msgstr "你的组织需要先更新，然后你才能与所选的人共享此内容。"
 
+#. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write, and the organization runs a computer with an agent that reads along
+msgid ""
+"Your organization stores it. Administrators can see that you talk, and read what agents on the organization’s own computers read here."
+msgstr "内容由你的组织存储。管理员能看到你们在交流，也能读取组织自有电脑上的智能体在这里读取的内容。"
+
 #. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
 msgid ""
 "Your organization stores it. Administrators can see that you talk, not what you say."
@@ -1602,6 +1617,10 @@ msgid "{n} private detail was left out of the shared version: {}."
 msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "共享版本中已省略 {n} 条私密信息：{}。"
 
+#. call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
+msgid "{} asked for this call"
+msgstr "{} 发起了这次通话"
+
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} 已经可以阅读此内容"
@@ -1658,9 +1677,9 @@ msgstr "{} 管理运行它的电脑，可以看到它读取的内容。"
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} 管理那台电脑，可以看到智能体读取的内容。"
 
-#. Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
-msgid "{} runs this computer, so its agents never do."
-msgstr "这台电脑由 {} 管理，因此其中的智能体绝不会这样做。"
+#. Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
+msgid "{} runs this computer, so its administrators can read what it reads."
+msgstr "这台电脑由 {} 管理，因此其管理员可以读取它读取的内容。"
 
 #. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
 msgid "{} was left out of the shared version."
@@ -1704,6 +1723,10 @@ msgstr "“你要求时”指在你自己与该智能体的聊天中，而不是
 #. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
 msgid "“{0}” wrote this in {1}’s name"
 msgstr "“{0}”以 {1} 的名义写了这条消息"
+
+#. call with a colleague: your agent of this name had the app call them
+msgid "“{}” asked for this call"
+msgstr "“{}”发起了这次通话"
 
 #. a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
 msgid "“{}” wrote this in your name"

@@ -212,6 +212,11 @@ class Teammate:
             # This computer is new, and another device of alice's says that it is hers.
             waiting = [one for one in self.box.alice.ask("GET", "/v1/me/devices")[1]["devices"] if one["kind"] == "app" and not one["approved"]]
             return [self.box.alice.ask("POST", f"/v1/me/devices/{one['device_id']}/approve", {})[0] for one in waiting]
+        if what == "writes":
+            sent = bob.ask("POST", f"/v1/rooms/{self.room}/messages", {"body": ask["text"], "client_message_id": f"bob-{time.time_ns()}"})
+            if sent[0] != 201:
+                raise ValueError(f"bob cannot write: {sent}")
+            return sent[0]
         if what == "rings":
             # Somebody at this computer has just called.
             rang = bob.wait("ring", 15, self.mark)

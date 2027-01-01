@@ -387,12 +387,14 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_choose_picture(picture::choose);
     bridge.bind_paste_picture(picture::paste);
     bridge.bind_remove_picture(|| act(|app, key| app.people.borrow_mut().remove_picture(key)));
-    bridge.bind_approve_device(|id| by_the_member(|app, _| {
+    bridge.bind_approve_device(|id| act(|app, _| {
         let found = organizations::mine(app).into_iter().find_map(|org| {
             let device = id.strip_prefix(&format!("{} ", org.key))?.to_owned();
             Some((org.key, device))
         });
-        if let Some((key, device)) = found {
+        // It can wait in another organization than the one whose profile is
+        // shown, and there the member lets others do other things.
+        if let Some((key, device)) = found.filter(|(key, _)| control::may(app, key, Act::Decide)) {
             app.people.borrow_mut().approve_device(&key, &device);
         }
     }));

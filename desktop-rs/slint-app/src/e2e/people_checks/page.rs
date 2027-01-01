@@ -74,6 +74,13 @@ pub(super) fn tab_to(place: impl Fn(&AppWindow, Rect) -> bool + 'static) -> impl
     }
 }
 
+/// The keyboard is on this control, or on the row that has it.
+pub(super) fn at(control: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
+    move |_, row| drawn(control).is_some_and(|it| {
+        row.0 <= it.0 + 1.0 && row.0 + row.2 >= it.0 + it.2 - 1.0 && row.1 <= it.1 + 1.0 && row.1 + row.3 >= it.1 + it.3 - 1.0 && row.3 < 3.0 * it.3
+    })
+}
+
 /// The list of artifacts has the keyboard: it is around its rows.
 pub(super) fn on_list(window: &AppWindow, at: Rect) -> bool {
     let first = window.global::<OrgBridge>().get_artifacts().row_data(0).unwrap_or_default();

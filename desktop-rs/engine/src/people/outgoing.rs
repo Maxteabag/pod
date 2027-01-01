@@ -30,12 +30,15 @@ pub struct NewFile {
     pub content_type: String,
 }
 
-/// A file of a message, and how this computer's copy of it comes to be: at
-/// this path, with no more bytes than this.
+/// How this computer's copy of a file comes to be: at this path, with no more
+/// bytes than this.
+type Make = Box<dyn FnOnce(&Path, u64) -> Result<(), OrgFailure> + Send>;
+
+/// A file of a message.
 struct Making {
     name: String,
     content_type: String,
-    make: Box<dyn FnOnce(&Path, u64) -> Result<(), OrgFailure> + Send>,
+    make: Make,
 }
 
 #[derive(Default)]

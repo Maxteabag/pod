@@ -198,6 +198,8 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
         "intentions" => return "intentions",
         "dashboards" => return "dashboards",
         "organization" => return "organization",
+        // Beside the explorer, which keeps its own keys.
+        "calls" | "oracle" | "meetings" if !window.get_search_focused() && !window.get_sidebar_focused() => return "calls",
         "settings" if window.get_settings_search_focused() => return "settings-search",
         "settings" => return "settings",
         _ => {}
@@ -265,17 +267,22 @@ pub(super) fn has_live_visible_focus(window: &AppWindow) -> bool {
     }
 }
 
+/// Something lies over the page. The artifact panel beside it does not.
+pub fn has_a_dialog(app: &App, window: &AppWindow) -> bool {
+    let overlay = app.overlay.borrow();
+    !overlay.is_empty()
+        && !(matches!(overlay.as_str(), "report" | crate::block_view::OVERLAY)
+            && crate::artifact_panel::is_open(window)
+            && !crate::artifact_panel::is_fullscreen(window))
+}
+
 /// The window is in front again (or a key arrived) and nothing in it has
 /// the keyboard: the region that last had it gets it back.
 pub fn regain_keyboard(app: &App, window: &AppWindow) {
     // A blocking modal dialog keeps its own focus; non-blocking docked/pane
     // artifact views still recover focus if it was dropped across window switches.
-    let overlay = app.overlay.borrow().clone();
-    let blocking_overlay = !overlay.is_empty()
-        && !(matches!(overlay.as_str(), "report" | crate::block_view::OVERLAY)
-            && crate::artifact_panel::is_open(window)
-            && !crate::artifact_panel::is_fullscreen(window));
-    if blocking_overlay {
+    if has_a_dialog(app, window) {
+        let overlay = app.overlay.borrow().clone();
         // What the keyboard was on goes with what it was for: an organization
         // that was left, a device that was let in.
         if matches!(overlay.as_str(), crate::account_view::OVERLAY | crate::people_view::person::OVERLAY | crate::share_view::OVERLAY)

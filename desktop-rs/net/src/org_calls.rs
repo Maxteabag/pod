@@ -8,8 +8,8 @@ use crate::org_people::{Answer, read};
 
 impl OrgHttpClient {
     /// The same `nonce` again gives the call that it began before.
-    pub async fn start_call(&self, room: &RoomId, video: bool, nonce: &str) -> Answer<CallAnswer> {
-        read(org_client::parse_call_answer(&self.asked(self.api.start_call(room, video, nonce)).await?))
+    pub async fn start_call(&self, room: &RoomId, video: bool, nonce: &str, agent: Option<&str>) -> Answer<CallAnswer> {
+        read(org_client::parse_call_answer(&self.asked(self.api.start_call(room, video, nonce, agent)).await?))
     }
 
     pub async fn answer_call(&self, call: &CallId) -> Answer<CallAnswer> {

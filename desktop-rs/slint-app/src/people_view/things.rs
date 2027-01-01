@@ -312,11 +312,12 @@ fn still_there(app: &App, words: &Words) -> bool {
 }
 
 /// Says beside what is read that a newer version of it is there, unless the
-/// person looks at what was before. The card of what plays says it there.
+/// person looks at what was before, or wrote something that is not saved yet:
+/// then saving it asks them. The card of what plays says it there.
 pub(crate) fn say_newer(app: &App, window: &AppWindow) {
     let panel = window.global::<ArtifactPanelBridge>();
     let older = || rows::is_older(app, &artifact_panel::current_id()) || artifact_panel::behind(app, window);
-    let newer = panel.get_open() && !artifact_panel::looks_back() && older();
+    let newer = panel.get_open() && !panel.get_dirty() && !artifact_panel::looks_back() && older();
     if panel.get_newer() != newer {
         panel.set_newer(newer);
     }

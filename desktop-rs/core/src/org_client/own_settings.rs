@@ -167,7 +167,7 @@ pub struct ActingHost {
     pub id: String,
     /// Empty for one from before that was kept.
     pub name: String,
-    /// The organization runs it, and so its agents never act for the member.
+    /// The organization runs it, so its administrators can read what it reads.
     pub managed: bool,
     /// Its agents may do what the member allows their agents.
     pub for_owner: bool,
@@ -175,8 +175,7 @@ pub struct ActingHost {
 
 pub fn parse_acting_hosts(obj: &Object) -> Vec<ActingHost> {
     let host = |row: &Object| {
-        let managed = boolean(row, "managed");
-        Some(ActingHost { id: opt_string(row, "host_id")?, name: string(row, "name"), managed, for_owner: boolean(row, "for_owner") && !managed })
+        Some(ActingHost { id: opt_string(row, "host_id")?, name: string(row, "name"), managed: boolean(row, "managed"), for_owner: boolean(row, "for_owner") })
     };
     array(obj, "hosts").iter().filter_map(|row| host(row.as_object()?)).collect()
 }

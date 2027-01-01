@@ -145,6 +145,15 @@ fn seen(window: &AppWindow) -> Value {
     all.into()
 }
 
+/// What a form or a layout holds comes after its name.
+fn is_drawn(window: &AppWindow) -> bool {
+    match bridge(window).get_mode().as_str() {
+        "form" => bridge(window).get_form_item().spec_rows.row_count() > 0,
+        "native_ui" => window.global::<NativeBridge>().get_bands().row_count() > 0,
+        _ => true,
+    }
+}
+
 /// Nobody can write in it, answer it or press anything in it.
 fn only_read(window: &AppWindow) -> bool {
     match bridge(window).get_mode().as_str() {
@@ -210,7 +219,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
             lists(window) && bridge(window).get_items().iter().any(|item| listed.iter().any(|name| item.title == name))
         }, move |_, window| choose(window, &chosen)),
         when(say("is on the side panel"), move |_, window| {
-            !lists(window) && is_open(window) && read.iter().any(|name| bridge(window).get_title() == name) && first(seen(window))
+            !lists(window) && is_open(window) && read.iter().any(|name| bridge(window).get_title() == name) && is_drawn(window) && first(seen(window))
         }, move |_, window| {
             SHOWN.with_borrow_mut(|shown| shown[0] = seen(window));
             publish(side, at, &after, true);
@@ -223,7 +232,7 @@ fn one(side: Side, out: &str, at: usize, thing: Value) -> Vec<Stage> {
                 }
                 return false;
             }
-            SHOWN.with_borrow(|shown| seen(window) != shown[0]) && second(seen(window))
+            is_drawn(window) && SHOWN.with_borrow(|shown| seen(window) != shown[0]) && second(seen(window))
         }, |_, window| {
             SHOWN.with_borrow_mut(|shown| shown[1] = seen(window));
             type_text("h");

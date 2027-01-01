@@ -4,7 +4,7 @@
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{Call, Standing, StandingAnswer, parse_call};
 use clarp_engine::people::{CallOver, CallStage, Them, Trouble, Whose};
-use clarp_presenter::people::{CallLine, Shown, call_kind, call_line, call_note, call_status, standing_choices, standing_note, transcribe_choices, transcribe_setting};
+use clarp_presenter::people::{CallLine, Shown, asked_for_call, call_kind, call_line, call_note, call_status, standing_choices, standing_note, transcribe_choices, transcribe_setting};
 use serde_json::{Value, json};
 
 const THEN: i64 = 1_767_225_600_000;
@@ -56,6 +56,13 @@ fn how_it_ended_is_said_in_words() {
     assert!(!over(CallOver::SignedOut).is_empty());
     assert_eq!(over(CallOver::Refused("This person is in another call.".into())), "This person is in another call.");
     assert!(said(CallStage::Over(CallOver::Lost)).1 && !said(CallStage::Over(CallOver::HungUp)).1, "only what went wrong is marked");
+}
+
+/// The other person does not know whose agent that is.
+#[test]
+fn an_agent_that_asked_for_a_call_is_named_to_both() {
+    assert_eq!(asked_for_call("agent-alice", "alice", true), "“agent-alice” asked for this call");
+    assert_eq!(asked_for_call("agent-alice", "alice", false), "alice’s agent “agent-alice” asked for this call");
 }
 
 #[test]

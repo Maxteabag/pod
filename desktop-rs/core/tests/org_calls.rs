@@ -97,8 +97,9 @@ fn every_request_is_one_the_server_knows() {
     let api = OrgApiBuilder::new(BASE, TOKEN);
     let (room, first) = (room(), call_id("call_first"));
 
-    same("call-start", &api.start_call(&room, true, "example-1"));
-    same("call-crossed", &api.start_call(&room, false, "example-5"));
+    same("call-start", &api.start_call(&room, true, "example-1", None));
+    same("call-start-by-agent", &api.start_call(&room, false, "example-3", Some("agent-alice")));
+    same("call-crossed", &api.start_call(&room, false, "example-5", None));
     same("call-answer", &api.answer_call(&first));
     same("call-decline", &api.decline_call(&call_id("call_second")));
     same("call-cancel", &api.cancel_call(&call_id("call_third")));
@@ -207,6 +208,18 @@ fn whoever_starts_or_answers_gets_a_way_in() {
     assert!(parse_call_answer(&other).unwrap().way_in.is_none(), "never in cleartext over a network");
     other["join"]["url"] = json!("ws://127.0.0.1:7880");
     assert!(parse_call_answer(&other).unwrap().way_in.is_some(), "a server on this computer");
+}
+
+/// Both people are told when it was an agent that asked for a call.
+#[test]
+fn an_agent_that_asked_for_a_call_is_named() {
+    let asked = call("call-start-by-agent");
+    assert_eq!((asked.asked_by(), call("call-start").asked_by()), (Some("agent-alice"), None));
+    let older = changed("call-start", |call| { call.remove("started_by_agent"); }).unwrap();
+    assert_eq!(older.asked_by(), None, "an older organization does not say it");
+    assert!(!format!("{asked:?}").contains("agent-alice"), "{asked:?}");
+    let over = changed("call-start-by-agent", |call| call["state"] = json!("missed")).unwrap();
+    assert_eq!(Call::restore(&over.saved().unwrap()).unwrap().asked_by(), Some("agent-alice"));
 }
 
 /// What lets somebody into a call, and who it is with, never ends up in a

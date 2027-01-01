@@ -6,7 +6,7 @@ import { FollowSelect } from "../agent_controls.slint";
 import { Field, PlainEditor } from "../fields.slint";
 import { IconButton } from "../kit/buttons.slint";
 import { FocusBody, FocusPlace, KeyButton, KeyToggle } from "../kit/focus.slint";
-import { SettingRow, SettingSection } from "../profile/rows.slint";
+import { RowLabel, SettingRow, SettingSection } from "../profile/rows.slint";
 import { OrgEmblem } from "../org/switcher.slint";
 import { CallText } from "../calls/text.slint";
 import { AccountBridge, AccountOrganization, AccountDevice, AccountResult } from "models.slint";
@@ -277,6 +277,12 @@ export component AccountDialog inherits Modal {
     card-width: Grid.u340;
     card-height: Grid.u390;
     dismissed => { AccountBridge.close(); }
+    property <length> label-width: Math.min(Grid.u95, label.preferred-width);
+    label := RowLabel {
+        visible: false;
+        // i18n: colleague's profile and Account, row label (noun): whether what is said in calls becomes text
+        text: @tr("Transcription");
+    }
     VerticalLayout {
         HorizontalLayout {
             height: Grid.u26;
@@ -352,6 +358,7 @@ export component AccountDialog inherits Modal {
                 if AccountBridge.transcribe-choices.length > 0: SettingRow {
                     // i18n: Account page, row label (noun): whether what is said in your calls becomes text
                     label: @tr("Transcription");
+                    label-width: root.label-width;
                     FollowSelect {
                         // i18n: Account page, accessibility label of the choice whether your calls become text (noun)
                         accessible-label: @tr("Transcription");

@@ -260,12 +260,15 @@ impl Back {
     }
 }
 
+/// Both ends of what the other threads answer.
+type Answers = (Sender<(u64, Then)>, Receiver<(u64, Then)>);
+
 pub struct People {
     runtime: Handle,
     root: PathBuf,
     wake: Arc<dyn Fn() + Send + Sync>,
     disk: Disk,
-    answers: (Sender<(u64, Then)>, Receiver<(u64, Then)>),
+    answers: Answers,
     orgs: Vec<Organization>,
     runs: u64,
     changes: Vec<PeopleChange>,

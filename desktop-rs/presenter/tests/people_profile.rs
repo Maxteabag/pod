@@ -235,7 +235,7 @@ fn it_says_who_can_read_the_chat() {
     for word in ["Only the two of you", "agents you invite", "Administrators can see that you talk, not what you say."] {
         assert!(said.contains(word), "{said}");
     }
-    let every = |who: &str| EveryAgent { owner: user(who), since_ms: NOW };
+    let every = |who: &str| EveryAgent { owner: user(who), since_ms: NOW, managed: false };
     for (who, told) in [
         (vec!["alice"], "all your agents and those bob invites"),
         (vec!["bob"], "all of bob’s agents and those you invite"),
@@ -244,4 +244,14 @@ fn it_says_who_can_read_the_chat() {
         let open = DirectChat { agents_of: who.into_iter().map(every).collect(), ..chat(Vec::new()) };
         assert!(readers(Some(&open), &me, "bob").contains(told), "{told}");
     }
+    // They see what is said after all, where the organization runs a
+    // computer that reads along.
+    let managed = EveryAgent { managed: true, ..every("bob") };
+    let seat = AgentSeat { host_managed: true, ..seat("seat_1", "bob", SeatHistory::All, SeatState::Active) };
+    for open in [DirectChat { agents_of: vec![managed], ..chat(Vec::new()) }, chat(vec![seat.clone()])] {
+        let said = readers(Some(&open), &me, "bob");
+        assert!(said.ends_with("Administrators can see that you talk, and read what agents on the organization’s own computers read here."), "{said}");
+    }
+    let gone = chat(vec![AgentSeat { state: SeatState::Removed, ..seat }]);
+    assert!(readers(Some(&gone), &me, "bob").ends_with("not what you say."));
 }

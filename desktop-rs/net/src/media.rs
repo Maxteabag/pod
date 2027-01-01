@@ -210,7 +210,7 @@ impl KeptFiles {
                 Keeper::Organization(organization) if organization.parts => organization.part(file_of(path)?, start, len, expected).await,
                 Keeper::Organization(organization) => {
                     let id = file_of(path)?;
-                    organization.from_whole(&held.file(id), id, start, len, expected).await
+                    organization.part_of_whole(&held.file(id), id, start, len, expected).await
                 }
                 Keeper::Host { host, paired } => host.playback_range(*paired, path, start, len, expected).await,
             }
@@ -363,7 +363,7 @@ impl Organization {
     }
 
     /// A part of a file that is only sent whole: all of it is fetched first.
-    async fn from_whole(&self, whole: &Whole, id: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
+    async fn part_of_whole(&self, whole: &Whole, id: &str, start: u64, len: u64, expected: Option<&str>) -> Result<MediaRange, MediaReadError> {
         let file = whole.file.get_or_try_init(|| self.fetch(id, whole)).await?;
         if expected.is_some_and(|expected| expected != file.tag) {
             return Err("Another file is there now".into());

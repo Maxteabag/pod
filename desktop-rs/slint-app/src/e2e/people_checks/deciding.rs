@@ -5,9 +5,9 @@
 use clarp_engine::people::Remote;
 use slint::ComponentHandle;
 
-use super::page::{focused, tab_to};
+use super::page::{at, focused, tab_to};
 use super::*;
-use crate::{AccountBridge, ComputersBridge, OrgBridge, PersonBridge};
+use crate::{AccountBridge, ComputersBridge, OrgBridge, PersonBridge, StageBridge};
 
 const READERS: &str = "All your agents can read this chat, also what was said before.";
 
@@ -49,12 +49,6 @@ fn picks(window: &AppWindow, label: &str, answer: i32) {
     window.global::<ComputersBridge>().invoke_answer(0, at.unwrap_or(-1), answer);
 }
 
-fn at(control: &'static str) -> impl Fn(&AppWindow, Rect) -> bool {
-    move |_, row| drawn(control).is_some_and(|it| {
-        row.0 <= it.0 + 1.0 && row.0 + row.2 >= it.0 + it.2 - 1.0 && row.1 <= it.1 + 1.0 && row.1 + row.3 >= it.1 + it.3 - 1.0 && row.3 < 3.0 * it.3
-    })
-}
-
 /// What was sent to bob, and by whom it says it was written.
 fn sent() -> Vec<(String, Value)> {
     posted("alpha", "/v1/rooms/room_alice_bob/messages").iter().map(|entry| (entry["body"]["body"].as_str().unwrap_or_default().to_owned(), entry["body"]["written_by_agent"].clone())).collect()
@@ -92,7 +86,12 @@ fn theirs() -> Vec<Stage> {
         }, |_, window| {
             let row = saying(window, "bob is away today").unwrap_or_default();
             check(row.author == "assistant" && row.speaker == "“agent-bob” wrote this in bob’s name", &format!("nobody takes it for bob's own: {:?}", row.speaker));
+            // One of bob's computers is the organization's.
+            org_does("alpha", "host", json!({"host_id": "hst_front", "owner": "bob", "managed": true, "for_owner": true, "name": "front desk"}));
         }),
+        when("the chat says who reads along with them", |_, window| {
+            rows(window).iter().any(|row| row.author == "system" && words(row).ends_with("org-alpha runs one of their computers, so its administrators can read it too."))
+        }, |_, _| {}),
     ]
 }
 
@@ -145,9 +144,9 @@ fn opens(out: &str) -> Vec<Stage> {
     ]
 }
 
-/// An agent writes to bob in the member's name.
+/// An agent writes to bob in the member's name, and calls them.
 fn writes(out: &str) -> Vec<Stage> {
-    let out = out.to_owned();
+    let (out, card) = (out.to_owned(), out.to_owned());
     vec![
         when("the chat with bob says who reads along", |_, window| window.get_surface() == "chats" && report().composer_focused && says_who_reads(window), |_, _| {
             let done = commanded("org.dm.send", to_bob(json!({"text": "Who is this?"})));
@@ -155,16 +154,39 @@ fn writes(out: &str) -> Vec<Stage> {
             let done = agent(false, "org.dm.send", to_bob(json!({"text": "On my way"})));
             check(done.is_ok(), &format!("an agent does: {done:?}"));
         }),
-        when("it is sent", |_, window| mine(window, "On my way").is_some_and(|row| !row.pending), move |_, window| {
+        when("it is sent", |_, window| mine(window, "On my way").is_some_and(|row| !row.pending && drawn(&format!("author:{}", row.id)).is_some()), move |_, window| {
             check(sent() == [("On my way".to_owned(), json!("agent-alice"))], &format!("with the agent's name: {:?}", sent()));
             check(view().draft == "Who is this?", "what the member was writing stays");
             let row = mine(window, "On my way").unwrap_or_default();
             check(row.speaker == "“agent-alice” wrote this in your name", &format!("it says so: {:?}", row.speaker));
+            let (label, bubble) = (drawn(&format!("author:{}", row.id)).unwrap_or_default(), drawn(&format!("row:{}", row.id)).unwrap_or_default());
+            check(label.2 > 6.0 * row.speaker.chars().count() as f32, &format!("every word of that is there, however short the message: {label:?} in {bubble:?}"));
             shot(&out, "agent-wrote");
             let done = agent(false, "org.call.start", to_bob(json!({})));
             check(done.is_err() && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));
-            ctrl("i");
+            let done = agent(true, "org.call.start", to_bob(json!({})));
+            check(done.is_ok(), &format!("but it does when the member asks for it: {done:?}"));
         }),
+        when("the page with the call says whose idea it was", |_, window| window.global::<StageBridge>().get_status() == "Ringing…" && drawn("call-asked").is_some(), |_, window| {
+            let asked = posted("alpha", "/v1/rooms/room_alice_bob/calls");
+            check(asked.len() == 1 && asked[0]["body"]["started_by_agent"] == "agent-alice", &format!("bob is told too: {asked:?}"));
+            check(window.global::<StageBridge>().get_asked() == "“agent-alice” asked for this call", &format!("{:?}", window.global::<StageBridge>().get_asked()));
+            ctrl_alt("k");
+        }),
+        when("so does its line in the chat", |_, window| {
+            window.get_surface() == "chats" && rows(window).iter().any(|row| row.author == "system" && words(row) == "Audio call, no answer\n“agent-alice” asked for this call")
+        }, |_, _| {
+            org_does("alpha", "call", json!({"by": "bob", "does": "start", "agent": "agent-bob"}));
+        }),
+        when("the card of a call says it of bob's agent", |_, window| {
+            window.global::<StageBridge>().get_rings().row_data(0).is_some_and(|ring| ring.asked == "bob’s agent “agent-bob” asked for this call" && drawn(&format!("call-ring-asked:{}", ring.chat)).is_some())
+        }, move |_, _| {
+            shot(&card, "call-by-agent");
+            ctrl_alt("k");
+        }),
+        when("and its line too", |_, window| {
+            rows(window).iter().any(|row| row.author == "system" && words(row) == "Audio call, declined\nbob’s agent “agent-bob” asked for this call")
+        }, |_, _| ctrl("i")),
         when("bob's profile says who reads the chat", |_, window| window.get_overlay() == "person", |_, window| {
             let told = window.global::<PersonBridge>().get_readers();
             check(told.contains("all your agents and bob’s"), &format!("{told:?}"));
@@ -195,12 +217,14 @@ fn reaches() -> Vec<Stage> {
     ]
 }
 
-/// This computer does not act for the member any more.
+/// This computer does not act for the member any more, and another one that
+/// the organization runs does.
 fn ends() -> Vec<Stage> {
-    let computer = |window: &AppWindow| {
+    fn of(window: &AppWindow, section: usize) -> crate::ComputerChoice {
         let sections = window.global::<ComputersBridge>().get_computers();
-        sections.row_data(1).and_then(|section| section.choices.row_data(0)).unwrap_or_default()
-    };
+        sections.row_data(section).and_then(|section| section.choices.row_data(0)).unwrap_or_default()
+    }
+    let (computer, shop) = (|window: &AppWindow| of(window, 1), |window: &AppWindow| of(window, 2));
     vec![
         when("its own computer is listed", move |_, window| computer(window).label == "Let its agents act for you" && computer(window).on, |_, window| {
             window.global::<ComputersBridge>().invoke_choose(1, 0, false);
@@ -209,6 +233,17 @@ fn ends() -> Vec<Stage> {
             check(told(app, window)["active_person"].is_null(), "and is told of nobody");
             let done = agent(true, "org.dm.send", to_bob(json!({"text": "Still me"})));
             check(done.is_ok() && sent().len() == 1, &format!("what it writes waits for the member again: {done:?}"));
+            org_does("alpha", "host", json!({"host_id": "hst_shop", "managed": true, "name": "shop floor"}));
+            // What waits for them is in front now.
+            ctrl("7");
+        }),
+        when("one that the organization runs is listed too", move |_, window| shop(window).label == "Let its agents act for you", move |_, window| {
+            let shop = shop(window);
+            check(!shop.on && shop.free, "it does not act for them by itself");
+            check(shop.note.ends_with("org-alpha runs this computer, so its administrators can read what it reads."), &format!("{:?}", shop.note));
+            window.global::<ComputersBridge>().invoke_choose(2, 0, true);
+        }),
+        when("it acts for them once they say so", move |_, window| shop(window).on && !with_method("alpha", "PATCH", "/v1/me/hosts/hst_shop").is_empty(), |_, _| {
             // On their phone.
             org_does("alpha", "own", json!({"agents_read_chats": "all"}));
         }),
@@ -239,6 +274,24 @@ fn devices(out: &str) -> Vec<Stage> {
             check(window.global::<AccountBridge>().get_devices_problem().is_empty(), "nothing went wrong");
             press(Key::Escape);
         }),
-        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {}),
+        when("the page is closed", |_, window| window.get_overlay().is_empty(), |_, _| {
+            // In org-alpha agents may use the app now. In org-beta nobody said
+            // such a thing.
+            org_does("alpha", "host", json!({"host_id": "hst_alice", "for_owner": true}));
+            org_does("alpha", "own", json!({"agents_may": {"decide": "always"}}));
+            org_does("beta", "device", json!({"id": "dev_new", "name": "another laptop"}));
+        }),
+        when("an agent opens it", |_, _| agent(false, "org.account.open", json!({})).is_ok() && agent(false, "ui.account.open_devices", json!({"arg0": true})).is_ok(), |_, _| {}),
+        when("a device waits in the other organization", |_, window| window.get_overlay() == "account" && another(window).is_some(), |_, window| {
+            let done = agent(false, "ui.account.approve_device", json!({"arg0": another(window).unwrap_or_default()}));
+            check(done.is_err() && posted("beta", "/v1/me/devices/dev_new/approve").is_empty(), &format!("an agent lets nobody in there: {done:?}"));
+            press(Key::Escape);
+        }),
+        when("the page is closed once more", |_, window| window.get_overlay().is_empty(), |_, _| {}),
     ]
+}
+
+/// What the window calls the device that waits in org-beta.
+fn another(window: &AppWindow) -> Option<String> {
+    window.global::<AccountBridge>().get_devices().iter().find(|device| device.name == "another laptop").map(|device| device.id.to_string())
 }

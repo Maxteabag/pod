@@ -221,11 +221,19 @@ fn only_agents_that_are_in_the_chat_have_a_line() {
 fn whoever_lets_all_their_agents_read_is_told_of() {
     let talk = talk([said(1, "bob", "Hi"), said(2, "alice", "Hello")], false);
     let mut open = chat(None, Vec::new());
-    open.agents_of = vec![EveryAgent { owner: user("bob"), since_ms: THEN + 90_000 }, EveryAgent { owner: user("alice"), since_ms: 0 }];
+    let every = |who: &str, since_ms, managed| EveryAgent { owner: user(who), since_ms, managed };
+    open.agents_of = vec![every("bob", THEN + 90_000, false), every("alice", 0, false)];
     let rows = shown(&talk, Beside { chat: Some(&open), ..bob() });
     assert_eq!(bodies(&rows), [
         "All your agents can read this chat, also what was said before.", "Hi",
         "All of bob’s agents can read this chat, also what was said before.", "Hello",
+    ]);
+    // Whoever runs the computer that an agent is on reads what it reads.
+    open.agents_of = vec![every("bob", THEN + 90_000, true), every("alice", 0, true)];
+    let rows = shown(&talk, Beside { chat: Some(&open), ..bob() });
+    assert_eq!(bodies(&rows), [
+        "All your agents can read this chat, also what was said before. org-alpha runs one of your computers, so its administrators can read it too.", "Hi",
+        "All of bob’s agents can read this chat, also what was said before. org-alpha runs one of their computers, so its administrators can read it too.", "Hello",
     ]);
 }
 
@@ -267,6 +275,18 @@ fn a_call_stands_where_it_was_made() {
     assert_eq!((shown[0].message.id.clone(), shown[2].message.id.clone()), (call_row(&calls[0]), call_row(&calls[1])));
     let times: Vec<_> = shown.iter().map(|row| row.message.timestamp.clone()).collect();
     assert!(times.is_sorted(), "{times:?}");
+}
+
+/// Both read whose agent asked for it.
+#[test]
+fn a_call_that_an_agent_asked_for_says_so() {
+    let talk = talk([said(1, "bob", "One")], false);
+    let asked = json!({"started_by_agent": "agent-bob", "state": "ended", "active_at": THEN + 62_000, "ended_at": THEN + 62_000 + 300_000, "transcript_state": "processing"});
+    let mine = json!({"started_by_agent": "agent-alice", "caller_user_id": "usr_alice", "callee_user_id": "usr_bob"});
+    assert_eq!(bodies(&shown(&talk, Beside { calls: &[call(THEN + 61_000, asked), call(THEN + 900_000, mine)], ..bob() })), [
+        "One", "Audio call, 5 min\nbob’s agent “agent-bob” asked for this call\nWriting the transcript…",
+        "Audio call, no answer\n“agent-alice” asked for this call",
+    ]);
 }
 
 #[test]

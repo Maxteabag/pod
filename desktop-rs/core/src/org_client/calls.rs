@@ -91,6 +91,12 @@ impl Call {
         read_call(saved.as_object()?).filter(|call| call.state.is_over())
     }
 
+    /// The agent of the caller that asked their app to call, where it was not
+    /// the caller's own idea.
+    pub fn asked_by(&self) -> Option<&str> {
+        self.said.0.get("started_by_agent")?.as_str().filter(|name| !name.is_empty())
+    }
+
     pub fn person(&self, user: &UserId) -> Option<&CallPerson> {
         self.people.iter().find(|one| one.user == *user)
     }
@@ -552,9 +558,13 @@ pub fn parse_transcript(obj: &Object) -> Option<Transcript> {
 
 impl OrgApiBuilder {
     /// `nonce` makes asking again harmless: the organization answers with the
-    /// call it already has.
-    pub fn start_call(&self, room: &RoomId, video: bool, nonce: &str) -> OrgApiRequest {
-        let body = json!({"media": if video { "video" } else { "audio" }, "client_nonce": nonce});
+    /// call it already has. `agent`: this person's agent that asked for it,
+    /// which both people are told.
+    pub fn start_call(&self, room: &RoomId, video: bool, nonce: &str, agent: Option<&str>) -> OrgApiRequest {
+        let mut body = json!({"media": if video { "video" } else { "audio" }, "client_nonce": nonce});
+        if let Some(agent) = agent {
+            body["started_by_agent"] = agent.into();
+        }
         self.send("POST", &room.path("/calls"), Some(body))
     }
 

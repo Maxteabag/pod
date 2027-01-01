@@ -101,7 +101,8 @@ impl Engine {
             return None;
         }
         if only_here(id) {
-            return self.fetch_transcript_image(id, &self.shared_keeper(id)?.origin().to_owned(), path);
+            let origin = self.shared_keeper(id)?.origin().to_owned();
+            return self.fetch_transcript_image(id, &origin, path);
         }
         let owner = self.form_owner_mut(id)?;
         let host = owner.base_url().to_owned();

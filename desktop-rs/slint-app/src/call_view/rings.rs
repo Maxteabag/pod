@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clarp_core::chat_key::ChatKey;
 use clarp_core::tr;
-use clarp_presenter::people::{call_kind, missed_call};
+use clarp_presenter::people::{asked_for_call, call_kind, missed_call};
 use slint::ComponentHandle;
 
 use super::sound;
@@ -33,6 +33,8 @@ struct Calls {
     name: String,
     organization: String,
     video: bool,
+    /// That it was their agent that asked for it, if it was.
+    asked: String,
 }
 
 pub(super) fn sync(app: &Rc<App>, window: &AppWindow) {
@@ -42,7 +44,8 @@ pub(super) fn sync(app: &Rc<App>, window: &AppWindow) {
         let of = |ring: &clarp_engine::people::Ring| {
             let person = people.person(&ring.chat)?;
             let organization = if several { person.organization.name.clone() } else { String::new() };
-            Some(Calls { chat: ring.chat.clone(), name: person.name.to_owned(), organization, video: ring.video })
+            let asked = ring.asked_by().map(|agent| asked_for_call(agent, person.name, false)).unwrap_or_default();
+            Some(Calls { chat: ring.chat.clone(), name: person.name.to_owned(), organization, video: ring.video, asked })
         };
         people.rings().iter().filter_map(of).collect()
     };
@@ -52,6 +55,7 @@ pub(super) fn sync(app: &Rc<App>, window: &AppWindow) {
         initial: view::initial(&call.name),
         portrait: people_view::portrait(app, &call.chat, FACE),
         kind: call_kind(call.video).into(),
+        asked: call.asked.as_str().into(),
         organization: call.organization.as_str().into(),
         mark: people_view::mark_of(app, &call.chat).unwrap_or_default(),
         video: call.video,
@@ -88,11 +92,17 @@ fn popups(app: &App, calls: &[Calls]) {
             continue;
         }
         TOLD.with_borrow_mut(|told| told.push(chat.clone()));
-        let kind = call_kind(call.video);
+        let mut body = call_kind(call.video);
+        if !call.organization.is_empty() {
+            // i18n: a notification while a colleague calls; {0} is "Audio call" or "Video call", {1} the organization's name
+            body = tr!("{0}, {1}", body, call.organization);
+        }
+        if !call.asked.is_empty() {
+            body = format!("{body}\n{}", call.asked);
+        }
         desktop::notify(Note {
             title: call.name.clone(),
-            // i18n: a notification while a colleague calls; {0} is "Audio call" or "Video call", {1} the organization's name
-            body: if call.organization.is_empty() { kind } else { tr!("{0}, {1}", kind, call.organization) },
+            body,
             session: chat,
             host: desktop::RINGING.to_owned(),
             choices: vec![

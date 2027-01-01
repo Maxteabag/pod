@@ -13,6 +13,7 @@ use clarp_presenter::history::reading::Reading;
 use slint::{ComponentHandle, SharedString};
 
 use super::{Choice, Of, Place, act, back, canvas, ensure, is_busy, is_elsewhere, may_act, rival, show, show_save_toast, viewer, with};
+use crate::people_view::things;
 use crate::{App, AppWindow, ArtifactPanelBridge, updates_view};
 
 thread_local! {
@@ -38,6 +39,8 @@ pub(in crate::artifact_panel) fn written(app: &App, window: &AppWindow) {
     let over = with(|place| place.reading.notice.take_if(|notice| notice.choices.contains(&Choice::Draft)).is_some());
     if over == Some(true) {
         show(app, window);
+    } else {
+        things::say_newer(app, window);
     }
 }
 

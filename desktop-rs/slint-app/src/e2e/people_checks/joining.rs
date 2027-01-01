@@ -82,7 +82,7 @@ pub(super) fn walk(out: &str) -> Vec<Stage> {
         when("the member is in both", |app, _| app.people.borrow().organizations().len() == 2 && standing(app, "org-alpha").is_some(), |app, window| {
             let sent = posted("alpha", "/v1/auth/join");
             let agreed = sent.iter().map(|entry| (entry["body"]["code"].clone(), entry["body"]["transcription_text_version"].clone())).collect::<Vec<_>>();
-            check(agreed == [(json!(CODE), json!(2))], &format!("once, and with the text they read: {agreed:?}"));
+            check(agreed == [(json!(CODE), json!(2))], &format!("once, and with the text they read: {} times", agreed.len()));
             check(standing(app, "org-alpha") == Some(Standing::Always), &format!("that is the answer: {:?}", standing(app, "org-alpha")));
             check(!window.global::<OrgBridge>().get_asks_about_calls() && answers("alpha").is_empty(), "nothing is asked there any more");
             check(window.global::<OrgBridge>().get_join_input().is_empty(), "the code is gone from the form");

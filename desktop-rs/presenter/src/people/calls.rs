@@ -2,7 +2,7 @@
 
 use clarp_core::chat_key::UserId;
 use clarp_core::org_client::{Call, CallState, OrgFailure, Standing, StandingAnswer, Transcribe, TranscriptState, TranscriptWhy};
-use clarp_core::people::{CALL_TEXT, Note};
+use clarp_core::people::{CALL_TEXT, Note, agents_name};
 use clarp_core::time_format::spoken_duration;
 use clarp_core::tr;
 use clarp_engine::people::{CallOver, CallStage, Them, Trouble, Whose};
@@ -94,6 +94,18 @@ pub fn call_kind(video: bool) -> String {
     } else {
         // i18n: a call with a colleague with sound only (noun)
         tr!("Audio call")
+    }
+}
+
+/// It was an agent that asked for a call. `owner` is who called, and `mine`:
+/// that is this person, who knows their agents.
+pub fn asked_for_call(agent: &str, owner: &str, mine: bool) -> String {
+    if mine {
+        // i18n: call with a colleague: your agent of this name had the app call them
+        tr!("“{}” asked for this call", agent)
+    } else {
+        // i18n: call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
+        tr!("{} asked for this call", agents_name(owner, agent))
     }
 }
 

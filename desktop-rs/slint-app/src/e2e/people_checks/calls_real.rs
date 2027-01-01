@@ -103,6 +103,7 @@ fn comes_in() -> Vec<Stage> {
         when("alice is in", |app, window| app.people.borrow().organizations().len() == 1 && window.global::<OrgBridge>().get_signed_in(), |_, _| {
             // This computer is new, so another device of alice allows it.
             check(has_bob("approve", json!({})).as_array().is_some_and(|allowed| allowed.iter().all(|status| *status == 200)), "the phone allows this computer");
+            has_bob("writes", json!({"text": "Do you have a minute?"}));
         }),
         when("the chat with bob is in the list", |_, _| bob().is_some(), |app, window| {
             crate::people_view::open(app, window, &bob().expect("just seen"));

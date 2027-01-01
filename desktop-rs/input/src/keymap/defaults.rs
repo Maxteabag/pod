@@ -75,7 +75,7 @@ pub(super) fn parent(state: &str) -> Option<&'static str> {
     Some(match state {
         "main" => "root",
         "workspace" | "settings" | "settings-search" | "updates" | "artifacts" | "artifacts-search" | "intentions" | "intentions-search" | "dashboards" | "organization" => "main",
-        "navigation" | "composer" | "search" => "workspace",
+        "navigation" | "composer" | "search" | "calls" => "workspace",
         "pane" | "sidebar" => "navigation",
         "modal" | "launch" | "blocked" | "hints" => "root",
         // The agent profile: Escape closes it, as any dialog.
@@ -542,6 +542,13 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Organization keyboard shortcuts, help action showing available shortcuts
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
+        // The pages with calls. Their buttons and fields have the other keys.
+        "calls" => vec![
+            // i18n: Keys (key context “Calls”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the chats
+            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            // i18n: Keys (key context “Calls”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is
+            b("help-keys", &["?"], tr!("Keys"), true, Always, false),
+        ],
         "launch" => vec![
             // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
@@ -649,7 +656,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
     }
 }
 
-pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints", "fonts", "processes", "playback", "publications", "artifact-viewer"];
+pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "artifacts", "artifacts-search", "intentions", "intentions-search", "dashboards", "organization", "calls", "launch", "modal", "profile", "transit", "blocked", "hints", "fonts", "processes", "playback", "publications", "artifact-viewer"];
 
 /// What the guards test.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -738,6 +745,8 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("dashboards", crate::en::tr!("Dashboards")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): self-hosted organization workspace
     ("organization", crate::en::tr!("Organization")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the pages with calls, Oracle and meetings
+    ("calls", crate::en::tr!("Calls")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the New chat page
     ("launch", crate::en::tr!("New chat")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile

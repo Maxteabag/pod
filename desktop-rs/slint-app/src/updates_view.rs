@@ -484,6 +484,9 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str, session: &s
         started.elapsed().as_millis(),
         slint::Model::row_count(&window.global::<crate::ReportBridge>().get_blocks())
     );
+    if *app.overlay.borrow() == "report" {
+        crate::artifact_panel::take_its_pane(app, window);
+    }
     window.invoke_focus_report();
 }
 

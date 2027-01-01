@@ -11,7 +11,7 @@ use clarp_core::presentation::PresentedRow;
 use clarp_core::protocol::Message;
 use clarp_core::tr;
 
-use super::calls::call_line;
+use super::calls::{asked_for_call, call_line};
 
 // i18n-screen: a teammate's chat
 
@@ -98,7 +98,7 @@ fn lines(rows: &[Arc<PresentedRow>], beside: &Beside<'_>, chat: &DirectChat) -> 
     });
     let every = chat.agents_of.iter().map(|every| {
         let (mine, time) = (every.owner == *me, iso(every.since_ms));
-        (since(&time), line(format!("agents-of-{}", if mine { "me" } else { "peer" }), all_read(name, mine), time))
+        (since(&time), line(format!("agents-of-{}", if mine { "me" } else { "peer" }), all_read(every.managed, mine, beside), time))
     });
     let copies = chat.copies.iter().map(|copy| {
         let (mine, time) = (copy.by == *me, iso(copy.ts_ms));
@@ -108,14 +108,19 @@ fn lines(rows: &[Arc<PresentedRow>], beside: &Beside<'_>, chat: &DirectChat) -> 
     device.into_iter().chain(agents).chain(every).chain(copies).collect()
 }
 
-/// Said where somebody began to let all their agents read along.
-fn all_read(name: &str, mine: bool) -> String {
-    if mine {
+/// Said where somebody began to let all their agents read along. `managed`:
+/// the organization runs one of the computers these are on.
+fn all_read(managed: bool, mine: bool, beside: &Beside<'_>) -> String {
+    let (name, organization) = (beside.name, beside.organization);
+    match (mine, managed) {
         // i18n: a line in the chat with a teammate: the user lets every agent of theirs read all their chats
-        tr!("All your agents can read this chat, also what was said before.")
-    } else {
+        (true, false) => tr!("All your agents can read this chat, also what was said before."),
         // i18n: a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
-        tr!("All of {}’s agents can read this chat, also what was said before.", name)
+        (false, false) => tr!("All of {}’s agents can read this chat, also what was said before.", name),
+        // i18n: a line in the chat with a teammate: the user lets every agent of theirs read all their chats; {} is the organization's name. "Its" is the organization's, "it" the chat
+        (true, true) => tr!("All your agents can read this chat, also what was said before. {} runs one of your computers, so its administrators can read it too.", organization),
+        // i18n: a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {0} is the person's name, {1} the organization's. "Their" is the person's, "its" the organization's, "it" the chat
+        (false, true) => tr!("All of {0}’s agents can read this chat, also what was said before. {1} runs one of their computers, so its administrators can read it too.", name, organization),
     }
 }
 
@@ -138,8 +143,9 @@ fn calls(rows: &[Arc<PresentedRow>], beside: &Beside<'_>) -> Vec<(usize, Message
     let of = |call: &Call| {
         let (said, time) = (call_line(call, beside.me)?, iso(call.created_ms));
         let at = rows.iter().position(|row| row.message.timestamp.as_str() >= time.as_str()).unwrap_or(rows.len());
-        let text = said.transcript.map_or(said.text.clone(), |transcript| format!("{}\n{transcript}", said.text));
-        Some((at, line(call_row(call), text, time)))
+        let asked = call.asked_by().map(|agent| asked_for_call(agent, beside.name, call.caller == *beside.me));
+        let text: Vec<String> = [Some(said.text), asked, said.transcript].into_iter().flatten().collect();
+        Some((at, line(call_row(call), text.join("\n"), time)))
     };
     beside.calls.iter().filter_map(of).collect()
 }

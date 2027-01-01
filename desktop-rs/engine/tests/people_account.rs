@@ -183,7 +183,7 @@ fn an_organization_that_takes_the_person_out_takes_its_chats_along() {
     desk.people.save_profile(&key, change("alice", "Still here?"));
     desk.until("it is known", |people| people.organization(&key).unwrap().link == Link::Removed);
     assert!(words(&desk.people, &bob).is_empty());
-    assert_eq!(desk.people.chats().iter().map(|row| row.chat.clone()).collect::<Vec<_>>(), [other.clone()]);
+    assert_eq!(desk.people.chats().iter().map(|row| row.chat.clone()).collect::<Vec<_>>(), std::slice::from_ref(&other));
     assert!(!desk.people.send(&bob, "Hello?", Vec::new()), "nobody would get it");
     // The stream ends too, which is no other matter.
     desk.settle(Duration::from_millis(300));

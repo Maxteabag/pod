@@ -64,7 +64,8 @@ pub fn speech_wav(pcm: &[u8], format: PcmFormat) -> Vec<u8> {
     if format == PcmFormat::DICTATION || format.bytes_per_sample != 2 || format.float {
         return encode_wav(pcm, format);
     }
-    let samples: Vec<f32> = pcm.chunks_exact(2).map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_767.0).collect();
+    let (samples, _) = pcm.as_chunks::<2>();
+    let samples: Vec<f32> = samples.iter().map(|sample| f32::from(i16::from_le_bytes(*sample)) / 32_767.0).collect();
     let mut speech = Vec::new();
     let mut chunker = Pcm16kChunker::new(format.sample_rate, format.channels);
     let mut take = |chunk: Vec<u8>| speech.extend(chunk);

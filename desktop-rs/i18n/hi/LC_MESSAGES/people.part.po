@@ -45,6 +45,12 @@ msgstr "इस चैट में एजेंट रोक दिए गए �
 msgid "Agents in this chat"
 msgstr "इस चैट के एजेंट"
 
+#. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {0} is the person's name, {1} the organization's. "Their" is the person's, "its" the organization's, "it" the chat
+msgid ""
+"All of {0}’s agents can read this chat, also what was said before. {1} runs one of their computers, so its administrators can read it too."
+msgstr ""
+"{0} के सभी एजेंट यह चैट पढ़ सकते हैं, पहले कही गई बातें भी। ये जिन कंप्यूटरों पर चलते हैं, उनमें से एक {1} चलाता है, इसलिए वहाँ के एडमिनिस्ट्रेटर भी इसे पढ़ सकते हैं।"
+
 #. a line in the chat with a teammate: that person lets every agent of theirs read all their chats; {} is the person's name
 msgid "All of {}’s agents can read this chat, also what was said before."
 msgstr "{} के सभी एजेंट यह चैट पढ़ सकते हैं, पहले कही गई बातें भी।"
@@ -52,6 +58,12 @@ msgstr "{} के सभी एजेंट यह चैट पढ़ सकत
 #. a line in the chat with a teammate: the user lets every agent of theirs read all their chats
 msgid "All your agents can read this chat, also what was said before."
 msgstr "आपके सभी एजेंट यह चैट पढ़ सकते हैं, पहले कही गई बातें भी।"
+
+#. a line in the chat with a teammate: the user lets every agent of theirs read all their chats; {} is the organization's name. "Its" is the organization's, "it" the chat
+msgid ""
+"All your agents can read this chat, also what was said before. {} runs one of your computers, so its administrators can read it too."
+msgstr ""
+"आपके सभी एजेंट यह चैट पढ़ सकते हैं, पहले कही गई बातें भी। आपका एक कंप्यूटर {} चलाता है, इसलिए वहाँ के एडमिनिस्ट्रेटर भी इसे पढ़ सकते हैं।"
 
 #. Account page, button that lets a new device of yours read your direct messages (verb)
 msgid "Allow"
@@ -1374,6 +1386,12 @@ msgid ""
 msgstr ""
 "आपके चुने हुए लोगों के साथ इसे शेयर करने से पहले आपके संगठन को अपडेट की ज़रूरत है।"
 
+#. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write, and the organization runs a computer with an agent that reads along
+msgid ""
+"Your organization stores it. Administrators can see that you talk, and read what agents on the organization’s own computers read here."
+msgstr ""
+"आपका संगठन इसे सहेजता है। एडमिन देख सकते हैं कि आप बात करते हैं, और संगठन के अपने कंप्यूटरों के एजेंट यहाँ जो पढ़ते हैं उसे पढ़ सकते हैं।"
+
 #. colleague's profile, under "Who can read this chat?", after the sentence about the two of you: "it" is what they write
 msgid ""
 "Your organization stores it. Administrators can see that you talk, not what you say."
@@ -1636,6 +1654,10 @@ msgid_plural "{n} private details were left out of the shared version: {}."
 msgstr[0] "{n} निजी जानकारी शेयर किए गए वर्शन में शामिल नहीं की गई: {}।"
 msgstr[1] "{n} निजी जानकारियाँ शेयर किए गए वर्शन में शामिल नहीं की गईं: {}।"
 
+#. call with a colleague: it was an agent that had their app call; {} is “alice’s agent “Name””
+msgid "{} asked for this call"
+msgstr "{} ने यह कॉल करने को कहा"
+
 #. sharing an artifact, search for people to add: the only one with such a name was added before; {} is that person
 msgid "{} can read this already"
 msgstr "{} इसे पहले से पढ़ सकते हैं"
@@ -1693,9 +1715,10 @@ msgstr "{} उसका कंप्यूटर चलाता है और �
 msgid "{} runs that computer and can see what it reads."
 msgstr "{} वह कंप्यूटर चलाता है और देख सकता है कि एजेंट क्या पढ़ता है।"
 
-#. Organization, under the locked switch "Let its agents act for you"; {} is the organization's name
-msgid "{} runs this computer, so its agents never do."
-msgstr "यह कंप्यूटर {} चलाता है, इसलिए इसके एजेंट ऐसा कभी नहीं करते।"
+#. Organization, under the switch "Let its agents act for you"; {} is the organization's name. "Its" is the organization's, "it" the computer
+msgid "{} runs this computer, so its administrators can read what it reads."
+msgstr ""
+"यह कंप्यूटर {} चलाता है, इसलिए यह जो पढ़ता है, उसे वहाँ के एडमिनिस्ट्रेटर भी पढ़ सकते हैं।"
 
 #. after sharing an artifact; {} is a list such as "2 email addresses and 1 key". The second form is for several things
 msgid "{} was left out of the shared version."
@@ -1741,6 +1764,10 @@ msgstr ""
 #. a teammate's chat, over a message: a person's agent wrote and sent it as that person; {0} is the agent's name, {1} the person's
 msgid "“{0}” wrote this in {1}’s name"
 msgstr "“{0}” ने इसे {1} के नाम से लिखा"
+
+#. call with a colleague: your agent of this name had the app call them
+msgid "“{}” asked for this call"
+msgstr "“{}” ने यह कॉल करने को कहा"
 
 #. a teammate's chat, over a message: the user's agent wrote and sent it as the user; {} is the agent's name
 msgid "“{}” wrote this in your name"

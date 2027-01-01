@@ -12,7 +12,7 @@ use clarp_calls::{Ask, Heard, Out, Picture, Them, Trouble, Whose};
 use clarp_core::chat_key::ChatKey;
 use clarp_core::org_client::{CallState, DirectSetting, Standing, TranscriptState};
 use clarp_core::people::{Note, Question};
-use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange};
+use clarp_engine::people::{CallOver, CallStage, OnTheLine, People, PeopleChange, Remote};
 use common::Host;
 use desk::{Desk, answered, connection, everything_in, org, say};
 use serde_json::{Value, json};
@@ -454,6 +454,45 @@ fn the_phone_was_faster() {
     desk.until("it is said", |people| over(people) == Some(CallOver::Elsewhere));
     assert!(!media.asked().iter().any(|ask| matches!(ask, Ask::Join { .. })));
     assert_eq!(kept(&org)["state"], "connecting", "the phone’s call goes on");
+}
+
+// ---- an agent asked for it
+
+/// Both people are told, however often the organization has to be asked. What
+/// the person begins themselves says nothing of the sort.
+#[test]
+fn a_call_that_an_agent_asked_for_says_so() {
+    let org = org("call-by-agent", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    org.control("/__control/fail", json!({"method": "POST", "path": "/calls", "after": true}));
+    desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), asked: true }));
+    assert!(desk.people.start_call(&bob, false));
+    desk.people.acts_for(None);
+    let asked_by = |people: &People| people.call().unwrap().asked_by().map(str::to_owned);
+    assert_eq!(asked_by(&desk.people).as_deref(), Some("agent-alice"), "before the organization has answered");
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    assert_eq!(asked_by(&desk.people).as_deref(), Some("agent-alice"));
+    let by = |asked: &Value| (asked["body"]["started_by_agent"].clone(), asked["by_agent"].clone(), asked["turn"].clone());
+    let asked = org.requests("POST", "/v1/rooms/room_alice_bob/calls");
+    assert_eq!(asked.iter().map(by).collect::<Vec<_>>(), vec![(json!("agent-alice"), json!("agent-alice"), json!("owner")); 2]);
+
+    desk.people.hang_up();
+    assert!(desk.people.start_call(&bob, false));
+    desk.until("it rings once more", |people| stage(people) == Some(CallStage::Ringing));
+    assert_eq!((asked_by(&desk.people), &kept(&org)["started_by_agent"]), (None, &Value::Null));
+    let asked = org.requests("POST", "/v1/rooms/room_alice_bob/calls");
+    assert_eq!(asked.last().map(by), Some((Value::Null, Value::Null, Value::Null)));
+}
+
+#[test]
+fn an_agent_of_the_other_one_asked_for_their_call() {
+    let org = org("call-by-their-agent", &[]);
+    let (mut desk, _media, bob) = caller(&org);
+    org.control("/__control/call", json!({"by": "bob", "does": "start", "agent": "agent-bob"}));
+    desk.until("it rings", |people| !people.rings().is_empty());
+    assert_eq!(desk.people.rings()[0].asked_by(), Some("agent-bob"));
+    desk.people.answer_call(&bob, false);
+    assert_eq!(desk.people.call().unwrap().asked_by(), Some("agent-bob"));
 }
 
 // ---- one at a time

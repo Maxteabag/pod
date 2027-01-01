@@ -4,7 +4,7 @@
 use clarp_core::chat_key::{ChatKey, Session, UserId};
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    Act, CopiedTo, DirectChange, DirectPost, May, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure, OrgKey, OwnSetting, OwnSettings, RoomId, SeatHistory, check_bio, parse_acting_hosts,
+    Act, CopiedTo, DirectChange, DirectChat, DirectPost, May, OrgApiBuilder, OrgApiRequest, OrgEvent, OrgFailure, OrgKey, OwnSetting, OwnSettings, RoomId, SeatHistory, check_bio, parse_acting_hosts,
     parse_direct_chat, parse_direct_chats, parse_direct_message, parse_org_event, parse_own_settings, parse_peer_card, parse_profile,
 };
 use clarp_core::sse::SseMessage;
@@ -148,10 +148,14 @@ fn each_of_the_members_computers_acts_for_them_or_not() {
     let said = json!({"hosts": [
         {"host_id": "hst_old", "name": null, "managed": false, "for_owner": true},
         {"host_id": "hst_shop", "name": "shop floor", "managed": true, "for_owner": true},
+        {"host_id": "hst_new", "name": "front desk", "managed": true},
         {"name": "nobody"},
     ]});
-    let wanted = [("hst_old".into(), String::new(), false, true), ("hst_shop".into(), "shop floor".into(), true, false)];
-    assert_eq!(acts(said.as_object().unwrap()), wanted, "one that the organization runs never does");
+    let wanted = [
+        ("hst_old".into(), String::new(), false, true), ("hst_shop".into(), "shop floor".into(), true, true),
+        ("hst_new".into(), "front desk".into(), true, false),
+    ];
+    assert_eq!(acts(said.as_object().unwrap()), wanted, "also one that the organization runs, where the member says so");
     let asked = api().acting_hosts();
     assert_eq!((asked.method, asked.url.as_str()), ("GET", "https://org.example.test/v1/me/hosts"));
     let told = api().let_host_act("hst/a", false);
@@ -162,16 +166,19 @@ fn each_of_the_members_computers_acts_for_them_or_not() {
 #[test]
 fn a_chat_says_whose_agents_read_all_of_it() {
     let listed = parse_direct_chats(&example("dms-list-agents-read"));
-    let said: Vec<_> = listed[0].agents_of.iter().map(|every| (every.owner.clone(), every.since_ms)).collect();
-    assert_eq!(said, [(user("usr_alice"), 1_767_225_600_000)]);
+    let said = |chat: &DirectChat| chat.agents_of.iter().map(|every| (every.owner.clone(), every.since_ms, every.managed)).collect::<Vec<_>>();
+    assert_eq!(said(&listed[0]), [(user("usr_alice"), 1_767_225_600_000, false)]);
     let mut chat = example("dms-open");
     assert!(parse_direct_chat(&chat).unwrap().agents_of.is_empty(), "nobody's");
     chat.remove("agents_of");
     assert!(parse_direct_chat(&chat).unwrap().agents_of.is_empty(), "an older organization does not say it");
-    let notices = json!([{"type": "agents_read", "user_id": "usr_bob", "ts_ms": 5}, {"type": "agents_read", "user_id": "usr_bob", "ts_ms": 9}, {"type": "moon"}]);
+    let notices = json!([
+        {"type": "agents_read", "user_id": "usr_bob", "ts_ms": 5}, {"type": "agents_read", "user_id": "usr_bob", "host_managed": true, "ts_ms": 9},
+        {"type": "moon"},
+    ]);
     let open = parse_direct_chat(&with(with(chat.clone(), "agents_of", json!(["usr_bob", "", "usr_alice"])), "notices", notices)).unwrap();
-    let said: Vec<_> = open.agents_of.iter().map(|every| (every.owner.clone(), every.since_ms)).collect();
-    assert_eq!(said, [(user("usr_bob"), 9), (user("usr_alice"), 0)], "since when, where it is known");
+    let wanted = [(user("usr_bob"), 9, true), (user("usr_alice"), 0, false)];
+    assert_eq!(said(&open), wanted, "since when, and whether the organization runs a computer that reads along");
     let told = json!({"org_id": "org_alpha", "room_id": "room_1", "change": "agents"});
     let told = SseMessage { id: "7".into(), event: "dm_updated".into(), data: told.as_object().unwrap().clone() };
     let event = parse_org_event(&told, "org_alpha");

@@ -167,7 +167,7 @@ fn own_row(row: own_agents::Row) -> (Subject, ComputerChoice) {
         label: row.label.into(),
         note: row.note.into(),
         on,
-        free: row.free,
+        free: true,
         answers: if answer.is_some() { answers() } else { ModelRc::default() },
         answer: answer.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1),
     };

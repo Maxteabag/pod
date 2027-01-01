@@ -541,6 +541,24 @@ fn transit_and_intentions_dashboards_organization_states_resolve() {
     assert_eq!(action_for("intentions-search", "?", &none, all()), None);
 }
 
+/// Tab goes through the buttons there, Space and Return press one, and letters
+/// are text in its field. What takes Ctrl or Alt works as in the chats.
+#[test]
+fn a_page_with_calls_leaves_its_buttons_their_keys() {
+    let none = Overrides::new();
+    for key in ["Tab", "Shift+Tab", "Space", "Return", "Up", "Down", "Left", "Right", "Delete", "E", "I", "J", "N", "1"] {
+        assert_eq!(action_for("calls", key, &none, all()), None, "{key}");
+    }
+    let chords = [
+        ("Escape", "escape"), ("?", "help-keys"), ("Ctrl+K", "switcher"), ("Ctrl+1", "chats"), ("Ctrl+E", "focus-sidebar"),
+        ("Ctrl+Alt+Y", "answer-call"), ("Ctrl+Alt+K", "end-call"), ("Ctrl+Alt+M", "mute-call"), ("Ctrl+Alt+P", "call-camera"),
+    ];
+    for (key, action) in chords {
+        assert_eq!(action_for("calls", key, &none, all()), Some(action), "{key}");
+    }
+    assert_eq!(context_name("calls"), "Calls");
+}
+
 #[test]
 fn context_name_returns_known_labels_and_falls_back_for_unknown() {
     assert_eq!(context_name("main"), "Everywhere");

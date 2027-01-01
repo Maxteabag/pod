@@ -1,12 +1,44 @@
 //! Who an item on the panel belongs to. It decides which history it has, who
 //! hears an answer to it, and whether it is still the one that was opened.
 
+use clarp_core::chat_key::names_shared;
 use clarp_engine::Engine;
 use serde_json::Value;
 
-use super::super::MessageContext;
 use super::super::canvas::CanvasKey;
+use super::super::{CURRENT_MESSAGE, LIST_SESSION, MessageContext};
 use crate::artifacts_view::row_owner;
+use crate::people_view::shelf;
+use crate::{App, ArtifactPanelBridge, control};
+
+/// The chat whose artifacts are listed beside what the panel shows: the one
+/// that it came from, whichever chat is in front by now. `read` is what it
+/// shows, and `own` the artifact of one's own that this is an earlier version
+/// of.
+pub(in crate::artifact_panel) fn chat_of_panel(
+    app: &App, bridge: &ArtifactPanelBridge<'_>, own: Option<&str>, read: &str,
+) -> String {
+    let published = |id: &str| {
+        let engine = app.engine.borrow();
+        engine.artifact_row(id).and_then(|row| row["session"].as_str().map(str::to_owned))
+    };
+    let mode = bridge.get_mode();
+    match (mode.as_str(), own) {
+        ("report" | "pdf" | "image" | "form" | "audio" | "native_ui", Some(own)) => published(own).unwrap_or_default(),
+        ("native_ui", None) => app.engine.borrow().native_canvas().map(|canvas| canvas.session.clone()).unwrap_or_default(),
+        ("list", _) if bridge.get_open() || bridge.get_aux_tab() == "canvas" => LIST_SESSION.with_borrow(Clone::clone),
+        ("report" | "pdf" | "image" | "form" | "audio", None) if names_shared(read) => {
+            let last = LIST_SESSION.with_borrow(Clone::clone);
+            shelf::around(app, read, &last)
+        }
+        ("report" | "pdf" | "image" | "form" | "audio", None) if !read.is_empty() =>
+            crate::updates_view::current_report_session(read).or_else(|| published(read)).unwrap_or_default(),
+        ("report", _) if CURRENT_MESSAGE.with_borrow(Option::is_some) =>
+            CURRENT_MESSAGE.with_borrow(|message| message.as_ref().map(|from| from.session.clone())).unwrap_or_default(),
+        // A table or a piece of code came from the chat beside the panel.
+        _ => control::composer_chat(app).map(|chat| app.name_for(&chat)).unwrap_or_default(),
+    }
+}
 
 /// Names what an organization shares by who keeps it, and what is one's own
 /// by its computer, chat and agent. What was one's own before ends with the

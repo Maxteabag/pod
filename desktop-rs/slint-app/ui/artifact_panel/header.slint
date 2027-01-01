@@ -80,6 +80,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     backdrop-blur: Glass.blur;
     property <bool> external: ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external);
     property <bool> compact-actions: root.width < Grid.u180 + 3 * ChromeText.label;
+    property <bool> names-organization: ArtifactPanelBridge.from-organization && OrgBridge.organizations.length > 1;
+    // Who changed it stands in its history too: in a narrow panel the title
+    // gets the room that the organization's name leaves.
+    property <bool> names-editor: !root.compact-actions && (!root.names-organization || root.width >= Grid.u280);
     property <bool> has-utilities: root.show-source-view || ArtifactPanelBridge.reader-kind != ""
         || (ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code"
             || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"));
@@ -135,7 +139,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
             }
             // The panel stays open beside a chat, where nothing else says whose it is.
-            if ArtifactPanelBridge.from-organization && OrgBridge.organizations.length > 1: OrgTag {
+            if root.names-organization: OrgTag {
                 tag-id: "artifact-panel-organization";
                 label: ArtifactPanelBridge.organization-label;
                 letters: ArtifactPanelBridge.organization-letters;
@@ -166,7 +170,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 show => { ArtifactPanelBridge.show-newer(); }
             }
             // Not beside "New version", which is about the same.
-            if !root.compact-actions && !ArtifactPanelBridge.newer && ArtifactPanelBridge.version-edited != "": EditedBy {
+            if root.names-editor && !ArtifactPanelBridge.newer && ArtifactPanelBridge.version-edited != "": EditedBy {
                 limit: root.width * 0.3;
             }
             if !root.compact-actions && ArtifactPanelBridge.shared-words != "": SharedWords {

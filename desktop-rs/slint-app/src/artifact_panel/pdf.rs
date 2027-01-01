@@ -724,6 +724,19 @@ fn selected(ticket: &Ticket, stage: Stage) -> Option<Rc<Selection>> {
 mod delivery;
 pub use delivery::settle_inline_fetches;
 
+fn title_of(artifact: &Value) -> Option<&str> {
+    ["title", "file_name"].into_iter().find_map(|key| artifact[key].as_str().filter(|s| !s.trim().is_empty()))
+}
+
+/// What the panel says above an artifact that changed while it is shown.
+pub(super) fn describe(bridge: &ArtifactPanelBridge<'_>, artifact: &Value) {
+    if let Some(title) = title_of(artifact) {
+        bridge.set_title(title.into());
+    }
+    bridge.set_subtitle(artifact_summary(artifact).into());
+    bridge.set_overview_facts(clarp_presenter::artifact_panel::overview_facts(artifact).into());
+}
+
 pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value) {
     crate::updates_view::clear_current_report();
     panel_webview::teardown();
@@ -731,9 +744,7 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         .get("artifact_id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let title = ["title", "file_name"].into_iter()
-        .find_map(|key| artifact[key].as_str().filter(|s| !s.trim().is_empty()))
-        .unwrap_or(id);
+    let title = title_of(artifact).unwrap_or(id);
     let badge = kind_badge(artifact);
     let summary = artifact_summary(artifact);
     if *app.overlay.borrow() != "report" {

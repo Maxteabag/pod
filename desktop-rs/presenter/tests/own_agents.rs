@@ -35,10 +35,13 @@ fn each_choice_asks_for_what_it_says() {
     assert_eq!(rows[1].about.wish(Value::On(true)), None, "a switch answers no such question");
 }
 
+/// That is the person's to say of each of their computers. Of one that the
+/// organization runs they are told who reads along then.
 #[test]
-fn a_computer_that_the_organization_runs_is_shown_and_locked() {
-    let of = |managed| host(&ActingHost { id: "hst_alice".into(), name: "workstation".into(), managed, for_owner: true }, "org-alpha");
-    assert_eq!((of(false).value, of(false).free), (Value::On(true), true));
-    assert_eq!((of(true).value, of(true).free, of(true).note.as_str()), (Value::On(false), false, "org-alpha runs this computer, so its agents never do."));
-    assert_eq!(of(false).about.wish(Value::On(false)), Some(OwnWish::Host("hst_alice".into(), false)));
+fn a_computer_that_the_organization_runs_says_who_reads_along() {
+    let of = |managed, for_owner| host(&ActingHost { id: "hst_alice".into(), name: "workstation".into(), managed, for_owner }, "org-alpha");
+    assert_eq!((of(false, true).value, of(true, true).value, of(true, false).value), (Value::On(true), Value::On(true), Value::On(false)));
+    assert_eq!(of(false, true).note, "They may then do what you allow above.");
+    assert_eq!(of(true, false).note, "They may then do what you allow above. org-alpha runs this computer, so its administrators can read what it reads.");
+    assert_eq!(of(true, false).about.wish(Value::On(true)), Some(OwnWish::Host("hst_alice".into(), true)));
 }

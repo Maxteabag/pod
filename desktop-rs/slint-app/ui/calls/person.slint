@@ -113,7 +113,10 @@ export component PersonStage inherits Pane {
             if StageBridge.sign: TranscribingSign { place: "stage"; }
         }
         view := Rectangle {
-            property <length> face: Math.min(self.width, self.height) * 0.46;
+            // In steps, so that few are made while the window is resized.
+            property <length> face: Math.max(Grid.u20, Math.floor(Math.min(self.width, self.height) * 0.46 / Grid.u8) * Grid.u8);
+            init => { StageBridge.face = self.face; }
+            changed face => { StageBridge.face = self.face; }
             vertical-stretch: 1;
             min-height: Grid.u60;
             border-radius: Look.r-control;
@@ -172,6 +175,16 @@ export component PersonStage inherits Pane {
             font-size: Grid.u14;
             horizontal-alignment: center;
         }
+        if StageBridge.asked != "": Text {
+            text: StageBridge.asked;
+            color: Palette.muted;
+            font-size: ChromeText.label;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: "call-asked";
+            accessible-label: self.text;
+        }
         if StageBridge.status != "": Text {
             text: StageBridge.status;
             color: StageBridge.warns ? Palette.warning : Palette.muted;
@@ -227,7 +240,7 @@ component PersonBar inherits Pane {
             cross-axis-alignment: center;
             AgentAvatar {
                 size: Grid.u15;
-                portrait: root.them.portrait;
+                portrait: StageBridge.small;
                 name: root.them.name;
                 initial: root.them.initial;
                 ringed: root.them.speaking;
@@ -333,6 +346,15 @@ component RingCard inherits Pane {
                         horizontal-stretch: 1;
                         overflow: elide;
                     }
+                }
+                if root.ring.asked != "": Text {
+                    text: root.ring.asked;
+                    color: Palette.muted;
+                    font-size: ChromeText.label;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                    accessible-id: "call-ring-asked:" + root.ring.chat;
+                    accessible-label: self.text;
                 }
             }
         }

@@ -229,7 +229,8 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-clearance: root.copy-clearance
         + (root.reply-body && !root.side-byline && root.reply-actions > 0 && !root.actions-outside
             ? root.action-width + Math.max(0px, root.action-right - root.side-pad) : 0px);
-    property <length> author-room: (Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale;
+    property <length> author-room: Math.max((Design.tactile ? Grid.u35 : Grid.u22) * ChatText.scale,
+        written-by.preferred-width + (Design.tactile ? 2 * Space.small * ChatText.scale : 0px));
     property <length> timed-room: root.author-room + root.clock-width + Space.normal * ChatText.scale;
     // Clock placement participates in the measured height. The hover pill
     // can use that height, while the clock only depends on the reading lane.
@@ -436,6 +437,18 @@ export component TranscriptRow inherits TranscriptLane {
             image-fit: contain;
             colorize: Palette.accent;
             accessible-role: none;
+        }
+        // What an agent wrote in the person's name says so, and its words
+        // can be fewer than that takes.
+        written-by := Text {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            text: root.byline && root.align-end ? root.message.speaker : "";
+            font-family: Design.tactile ? Palette.code-family : Palette.chrome-family;
+            font-size: Design.tactile ? ChatText.detail : ChatText.label;
+            font-weight: Design.editorial ? 500 : Design.weight;
+            letter-spacing: Design.tracking * ChatText.scale;
         }
         if root.byline: MessageByline {
             x: root.stacked-byline ? root.action-size + Space.pin : root.side-pad;

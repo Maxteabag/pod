@@ -98,6 +98,9 @@ pub struct EveryAgent {
     pub owner: UserId,
     /// Since when, where the organization says it.
     pub since_ms: i64,
+    /// The organization runs one of the computers that read along, so its
+    /// administrators can read what it reads.
+    pub managed: bool,
 }
 
 /// Others were given a copy of something that was shared in the chat.
@@ -377,7 +380,7 @@ pub fn parse_direct_chat(obj: &Object) -> Option<DirectChat> {
     let new_device = of("new_device").next_back().map(|notice| integer(notice, "ts_ms"));
     let every = |owner: UserId| {
         let since = of("agents_read").rfind(|notice| string(notice, "user_id") == owner.wire());
-        EveryAgent { since_ms: since.map_or(0, |notice| integer(notice, "ts_ms")), owner }
+        EveryAgent { since_ms: since.map_or(0, |notice| integer(notice, "ts_ms")), managed: since.is_some_and(|notice| boolean(notice, "host_managed")), owner }
     };
     let copy = |notice: &&Object| {
         let scope = string(notice, "scope");
@@ -547,7 +550,9 @@ pub(crate) fn chat_to_json(chat: &DirectChat) -> Value {
 /// Who reads along, and what was given away, is said without the
 /// organization too.
 fn notices_of(chat: &DirectChat) -> Vec<Value> {
-    let every = chat.agents_of.iter().map(|every| json!({"type": "agents_read", "user_id": every.owner.wire(), "ts_ms": every.since_ms}));
+    let every = chat.agents_of.iter().map(|every| json!({
+        "type": "agents_read", "user_id": every.owner.wire(), "host_managed": every.managed, "ts_ms": every.since_ms,
+    }));
     let copies = chat.copies.iter().map(|copy| {
         let scope = match &copy.to {
             CopiedTo::Everyone => "org".to_owned(),

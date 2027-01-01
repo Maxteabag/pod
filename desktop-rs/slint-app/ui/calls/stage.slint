@@ -12,8 +12,9 @@ export struct StagePerson {
     // What a teammate shows of themselves. An agent has no camera.
     video: image, has-video: bool, muted: bool, camera-on: bool,
 }
-// A teammate calls.
-export struct RingingCall { chat: string, name: string, initial: string, portrait: image, kind: string, organization: string, mark: color, video: bool }
+// A teammate calls. `asked` names their agent, where it was one that asked
+// their app to.
+export struct RingingCall { chat: string, name: string, initial: string, portrait: image, kind: string, asked: string, organization: string, mark: color, video: bool }
 export global StageBridge {
     in property <[StagePerson]> people;
     in property <[StagePerson]> choices;
@@ -34,12 +35,18 @@ export global StageBridge {
 
     // ---- a call with a teammate
     in property <StagePerson> mine;
+    // How large the portrait is on the page: it is made at that size.
+    in-out property <length> face: Grid.u110;
+    // The same one for the bar.
+    in property <image> small;
     in property <bool> camera;
     // `status` says that something is not as it should be.
     in property <bool> warns;
     // It is over, and only says why.
     in property <bool> over;
     in property <bool> again;
+    // The agent that asked for it, where it was not whoever called.
+    in property <string> asked;
     // It is written down now, which stands wherever the person looks.
     in property <bool> sign;
     in property <string> note;

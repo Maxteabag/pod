@@ -212,25 +212,39 @@ fn makes(out: &str) -> Vec<Stage> {
     ]
 }
 
+/// The portrait was made at the size at which it stands there.
+fn is_sharp(window: &AppWindow) -> bool {
+    let side = bridge(window).get_face() * window.window().scale_factor();
+    bridge(window).get_people().row_data(0).is_some_and(|them| (them.portrait.size().width as f32 - side).abs() < 1.0)
+}
+
 /// The first call asks what becomes of it, and waits for nobody.
 fn is_asked(out: &str) -> Vec<Stage> {
     let (out, later) = (out.to_owned(), out.to_owned());
     let at = |id: &'static str| move |_: &AppWindow, at: Rect| drawn(id).is_some_and(|there| (there.0 - at.0).abs() < 2.0 && (there.1 - at.1).abs() < 2.0);
     vec![
-        when("they talk, and the question is there", |_, window| talks(window) && bridge(window).get_question() == "every" && drawn("call-question:call").is_some(), move |_, window| {
+        when("they talk, and the question is there", |_, window| talks(window) && bridge(window).get_question() == "every" && drawn("call-question:call").is_some() && is_sharp(window), move |_, window| {
             check(bridge(window).get_status().is_empty(), &format!("nothing is wrong: {:?}", bridge(window).get_status()));
             check(!bridge(window).get_sign() && drawn("call-sign:stage").is_none(), "nothing is transcribed");
             shot(&out, "call-asks");
             press(Key::Return);
             press(Key::Space);
+            check(answers().is_empty() && bridge(window).get_question() == "every", &format!("Return and Space choose nothing: {:?}", answers()));
+            ctrl("k");
         }),
-        when("Return and Space choose nothing", |_, _| true, |_, window| {
-            check(answers().is_empty() && bridge(window).get_question() == "every", &format!("the question stands: {:?}", answers()));
+        when("the command palette lies over the question", |_, window| window.get_switcher_open(), |_, window| {
+            press(Key::Tab);
+            type_text("x");
+            check(window.get_switcher_query() == "x", "the keyboard stays in the palette");
+            bridge(window).invoke_stage_action("always".into(), "".into());
+            check(answers().is_empty() && bridge(window).get_question() == "every", &format!("nobody agrees to what lies behind it: {:?}", answers()));
             let done = commanded("ui.stage.stage_action", json!({"arg0": "always", "arg1": ""}));
             check(done.is_err() && answers().is_empty(), &format!("no agent agrees for the person: {done:?}"));
             let done = commanded("org.call.consent", json!({"answer": "always"}));
             check(done.is_err() && answers().is_empty(), &format!("by no command: {done:?}"));
+            press(Key::Escape);
         }),
+        when("Escape closes the palette", |_, window| !window.get_switcher_open(), |_, _| {}),
         when("Tab reaches the answer", tab_to(at("call-question-yes:call")), |_, window| {
             check(focused(window).2 > 0.0, "it can be seen where the keyboard is");
             press(Key::Return);
@@ -389,7 +403,7 @@ fn takes(out: &str) -> Vec<Stage> {
             check(done.is_err() && drawn(&rings(app)).is_some(), &format!("no agent answers: {done:?}"));
             type_text("thought");
         }),
-        when("every letter is in the message", |_, _| view().draft == "half a thought", |_, _| ctrl_alt("y")),
+        when("every letter is in the message", |app, _| app.active_draft() == "half a thought", |_, _| ctrl_alt("y")),
         when("a key answers", |_, window| is_on_stage(window) && matches!(&media().asked()[..], [Ask::Join { camera: true, .. }]), |_, _| {
             check(heard().last() == Some(&json!({"ring": false})), "it rings no more");
             enter();

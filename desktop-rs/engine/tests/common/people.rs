@@ -48,6 +48,9 @@ pub fn connection(org: &Host, name: &str) -> OrgConnection {
     }
 }
 
+/// Both ends of what the streams of the organizations tell.
+type Signals = (Sender<(OrgKey, OrgEventSignal)>, Receiver<(OrgKey, OrgEventSignal)>);
+
 pub struct Desk {
     pub people: People,
     pub changes: Vec<PeopleChange>,
@@ -58,7 +61,7 @@ pub struct Desk {
     /// Those the window knows to have taken the person out.
     pub removed: Vec<OrgKey>,
     streams: HashMap<OrgKey, JoinHandle<()>>,
-    signals: (Sender<(OrgKey, OrgEventSignal)>, Receiver<(OrgKey, OrgEventSignal)>),
+    signals: Signals,
     woken: Arc<(Mutex<bool>, Condvar)>,
     runtime: tokio::runtime::Runtime,
 }

@@ -250,12 +250,12 @@ fn description(id: &str) -> String {
         "org.account.open" => "Open the member's own page: their picture, their name and their organizations.".into(),
         "org.profile.set" => "Change what the member is called in one organization, or the few words about them. The outcome is in the profile of that organization in organizations.".into(),
         "org.dm.open" => "Show the chat with a teammate. The teammate hears nothing of it.".into(),
-        "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft: only the member sends it.".into(),
-        "org.call.start" => "Call a teammate. Only the person at this computer does that.".into(),
-        "org.call.answer" => "Take the call of whoever rings first. Only the person at this computer does that.".into(),
+        "org.dm.send" => "Put text in the chat with a teammate, below what is written there. It stays a draft for the member to send, unless they let their agents send messages for them. The receipt says which.".into(),
+        "org.call.start" => "Call a teammate. For the person at this computer, and for agents that they let call people.".into(),
+        "org.call.answer" => "Take the call of whoever rings first. For the person at this computer, and for agents that they let use this app.".into(),
         "org.call.decline" => "Decline the call of whoever rings first.".into(),
         "org.call.end" => "Hang up the call with a teammate.".into(),
-        "org.call.consent" => "Answer whether a call is transcribed: always, never, yes, no or withdraw. Only the person at this computer agrees.".into(),
+        "org.call.consent" => "Answer whether a call is transcribed: always, never, yes, no or withdraw. Anybody may withdraw. The rest is for the person at this computer, and for agents that they let use this app.".into(),
         _ => id.replace(['.', '_'], " "),
     }
 }

@@ -15,7 +15,7 @@ mod search;
 mod transcript;
 
 pub use account::{Belonging, NewDevice, Outcome, belongs, leaving, new_devices, outcome, profile_note, settles_in, starts_fresh, waiting};
-pub use calls::{CallLine, Shown, call_kind, call_line, call_note, call_status, missed_call, standing_choices, standing_note, transcribe_choices, transcribe_setting};
+pub use calls::{CallLine, Shown, asked_for_call, call_kind, call_line, call_note, call_status, missed_call, standing_choices, standing_note, transcribe_choices, transcribe_setting};
 pub use kept::{Kept, PutOff};
 pub use list::{Count, Line, Place, counts, in_scope, line, matches, merge};
 pub use new_chat::listed;

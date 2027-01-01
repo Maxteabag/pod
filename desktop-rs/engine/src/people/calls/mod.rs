@@ -16,7 +16,7 @@ use clarp_core::chat_key::{ChatKey, UserId};
 use clarp_core::org_client::{Call, CallId, CallState, OrgFailure, RoomId};
 use clarp_core::people::Transcribing;
 
-use super::{OnTheLine, Organization, People, PeopleChange};
+use super::{OnTheLine, Organization, People, PeopleChange, Remote};
 
 pub(super) use lines::Lines;
 pub(super) use written::Agreed;
@@ -80,6 +80,11 @@ pub struct Ring {
 }
 
 impl Ring {
+    /// The agent of whoever calls that asked for it.
+    pub fn asked_by(&self) -> Option<&str> {
+        self.call.asked_by()
+    }
+
     /// When it stops by itself.
     fn until(&self) -> Instant {
         self.since + rings_for(&self.call)
@@ -129,6 +134,8 @@ pub struct LiveCall {
 
     run: u64,
     user: UserId,
+    /// Who had this app call, where it was not the person themselves.
+    by: Option<Remote>,
     /// Tells its answers from those of a call before it.
     number: u64,
     call: Option<Call>,
@@ -169,6 +176,14 @@ impl LiveCall {
     /// As the organization has it, once it has.
     pub fn call(&self) -> Option<&Call> {
         self.call.as_ref()
+    }
+
+    /// The agent of whoever called that asked for it.
+    pub fn asked_by(&self) -> Option<&str> {
+        match &self.call {
+            Some(call) => call.asked_by(),
+            None => self.by.as_ref()?.agent.as_deref(),
+        }
     }
 
     pub fn is_over(&self) -> bool {
@@ -439,6 +454,7 @@ impl People {
             since: None,
             run: org.run,
             user: user.clone(),
+            by: self.acting.clone().filter(|_| outgoing),
             number: self.calls.number,
             call: None,
             media: None,
@@ -467,11 +483,14 @@ impl People {
 
     fn ask_for_call(&mut self, at: usize, number: u64, nonce: String, tries: u32) {
         let Some(live) = self.calls.live(number) else { return };
-        let (user, video) = (live.user.clone(), live.video);
+        let (user, video, by) = (live.user.clone(), live.video, live.by.clone());
+        let agent = by.as_ref().and_then(|by| by.agent.clone());
+        // However often it is asked for, it is for the same one.
+        let before = self.acts_for(by);
         let asked = match self.orgs[at].chats.get(&user).map(|known| known.chat.room.clone()) {
             Some(room) => {
                 let name = nonce.clone();
-                self.ask(at, move |client| async move { client.start_call(&room, video, &name).await }, move |people, at, answer| {
+                self.ask(at, move |client| async move { client.start_call(&room, video, &name, agent.as_deref()).await }, move |people, at, answer| {
                     match answer {
                         Ok(begun) => {
                             people.calls.given_up.retain(|(run, room, _)| *run != people.orgs[at].run || *room != begun.call.room);
@@ -494,6 +513,7 @@ impl People {
                 Err(failure) => people.not_begun(at, number, nonce, tries, &failure),
             }),
         };
+        self.acts_for(before);
         if !asked {
             self.end_call(number, CallOver::SignedOut);
         }

@@ -5,6 +5,7 @@
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::ComponentHandle;
 
+use super::page::{at, tab_to};
 use super::*;
 use crate::{ArtifactItem, ArtifactPanelBridge, PublicationsBridge, artifacts_view};
 
@@ -284,7 +285,7 @@ pub(super) fn panel(window: &AppWindow) -> Value {
         [panel.get_open(), panel.get_mode().as_str(), panel.get_kind().as_str(), panel.get_title().as_str(), panel.get_subtitle().as_str()],
         overview, text, panel.get_code_block().text.as_str(), panel.get_table_body().row_count(), pictures,
         inside(window), [panel.get_pdf_error().as_str(), panel.get_webview_hint().as_str(), panel.get_plan_outcome().as_str()],
-        [panel.get_browser(), panel.get_can_open_external(), panel.get_can_save_file(), panel.get_has_source(), panel.get_read_only()],
+        [panel.get_browser(), panel.get_can_open_external(), panel.get_can_save_file(), panel.get_has_source()],
     ])
 }
 
@@ -373,15 +374,23 @@ fn opened(side: Side, title: &'static str, called: [String; 2], kind: &str, open
     match opens {
         Opens::Folder if side == Side::Agent => Vec::new(),
         Opens::Beside => {
-            let mut seen = still();
+            let (mut seen, mut closed) = (still(), None);
             vec![
                 when(format!("{side:?}: {title} is on the side panel"), move |_, window| {
                     is_open(window) && called.iter().any(|name| window.global::<ArtifactPanelBridge>().get_title() == name) && seen(panel(window))
                 }, move |_, window| {
                     same(&format!("what {title} shows beside the chat"), panel(window));
+                    // One's own agent can be asked to change what it made.
+                    if side == Side::Person && !matches!(kind.as_str(), "document" | "research" | "html_form") {
+                        check(window.global::<ArtifactPanelBridge>().get_read_only(), "what is no text of bob's can only be looked at");
+                    }
                     press(Key::Escape);
                 }),
-                when(format!("{side:?}: Escape closes {title}"), |_, window| !is_open(window) && report().transcript_focused, move |app, window| {
+                // A card says every now and then where it is, and it is
+                // somewhere else in the wider chat.
+                when(format!("{side:?}: Escape closes {title}"), move |_, window| {
+                    !is_open(window) && report().transcript_focused && closed.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_millis(700)
+                }, move |app, window| {
                     let card = card(window, title).unwrap_or_default();
                     same(&format!("whether the keyboard is on the card {title} again"), json!(artifacts_view::selected(app).as_deref() == Some(card.id.as_str())));
                 }),
@@ -461,14 +470,16 @@ fn gallery(side: Side, out: &str) -> Vec<Stage> {
     };
     let is_there = |window: &AppWindow| window.get_overlay() == crate::publications_view::OVERLAY;
     let all = things().len();
+    let mut on_show_all = tab_to(at("person-things"));
     let mut steps = vec![
         when(format!("{side:?}: Ctrl+I opens the profile"), |_, _| report().composer_focused, |_, _| ctrl("i")),
-        when(format!("{side:?}: it has a way to everything that was made"), move |_, window| window.get_overlay() == overlay && match side {
+        when(format!("{side:?}: it has a way to everything that was made"), move |app, window| window.get_overlay() == overlay && match side {
             Side::Agent => super::super::labelled("All artifacts").is_some(),
-            Side::Person => drawn("person-things").is_some(),
+            // What is further down comes into view with the keyboard.
+            Side::Person => on_show_all(app, window),
         }, move |_, window| match side {
             Side::Agent => window.global::<PublicationsBridge>().invoke_open("rachel".into()),
-            Side::Person => check(click("person-things"), "Show all takes the click"),
+            Side::Person => press(Key::Return),
         }),
         when(format!("{side:?}: the gallery has all of it"), move |_, window| {
             is_there(window) && rows_of(window).len() == all && rows_of(window).iter().filter(|row| row[3] == true).count() == 1

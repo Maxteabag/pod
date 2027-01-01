@@ -23,8 +23,10 @@ export component OwnComputer inherits VerticalLayout {
         if choice.answers.length > 0: HorizontalLayout {
             spacing: Space.room;
             cross-axis-alignment: center;
+            // Two halves, so that all the boxes begin at the same place.
             Text {
                 min-width: 0px;
+                preferred-width: 0px;
                 horizontal-stretch: 1;
                 text: choice.label;
                 color: Palette.chrome-text;
@@ -32,6 +34,7 @@ export component OwnComputer inherits VerticalLayout {
                 wrap: word-wrap;
             }
             FollowSelect {
+                preferred-width: 0px;
                 accessible-label: choice.label;
                 accessible-id: "org-answer:" + root.at + ":" + row;
                 model: choice.answers;

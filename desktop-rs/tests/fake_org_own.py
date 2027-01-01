@@ -27,7 +27,12 @@ class Own:
         return {} if self.own is None else dict(agents_of=[self.uid(user) for user in room["people"] if user in self.reading])
 
     def read_notices(self, room):
-        return [dict(type="agents_read", user_id=self.uid(user), ts_ms=at) for user, at in self.reading.items() if user in room["people"]]
+        return [dict(type="agents_read", user_id=self.uid(user), host_managed=self.is_overseen(user), ts_ms=at)
+                for user, at in self.reading.items() if user in room["people"]]
+
+    def is_overseen(self, user):
+        """The organization runs one of the computers that read along with them."""
+        return any(host["owner"] == user and host["managed"] and host_id not in self.away_for for host_id, host in self.hosts.items())
 
     def reads_all(self, user, on):
         """Each chat of theirs says it to both."""
@@ -37,6 +42,9 @@ class Own:
             self.reading[user] = self.now()
         else:
             del self.reading[user]
+        self.reading_changed(user)
+
+    def reading_changed(self, user):
         for room_id, room in self.rooms.items():
             if user in room["people"] and not room["name"]:
                 self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["people"])
@@ -80,20 +88,21 @@ class Own:
         if method == "PATCH" and what[:1] == ["hosts"]:
             if self.hosts.get(what[1], {}).get("owner") != self.me:
                 self.refuse(404, "host_not_found", "you have no such Host")
-            if self.hosts[what[1]]["managed"]:
-                self.refuse(403, "host_may_not", "the organization runs this computer")
             self.acts_for_owner(what[1], body["for_owner"])
             return dict(host=self.own_host(what[1]))
         self.refuse(404, "not_found", "no such route")
 
     def own_host(self, host_id):
         host = self.hosts[host_id]
-        return dict(host_id=host_id, name=host.get("name", "workstation"), managed=host["managed"],
-                    for_owner=host_id not in self.away_for and not host["managed"])
+        return dict(host_id=host_id, name=host.get("name", "workstation"), managed=host["managed"], for_owner=host_id not in self.away_for)
 
     def acts_for_owner(self, host_id, acts):
         (self.away_for.discard if acts else self.away_for.add)(host_id)
-        self.own_changed("hosts")
+        owner = self.hosts[host_id]["owner"]
+        if owner == self.me:
+            self.own_changed("hosts")
+        if owner in self.reading:
+            self.reading_changed(owner)
 
     def own_control(self, what, ask):
         """None when it is about something else."""
@@ -106,9 +115,10 @@ class Own:
         elif what == "agents_read":
             self.reads_all(ask["user"], ask["on"])
         elif what == "host":
-            # One more computer of the member's own, or one that the organization runs for them.
-            self.hosts[ask["host_id"]] = dict(owner=self.me, managed=ask.get("managed", False), name=ask.get("name", "workstation"))
-            self.acts_for_owner(ask["host_id"], ask.get("for_owner", True))
+            # One more computer of somebody's own, or one that the organization runs for them, which does not act for them by itself.
+            managed = ask.get("managed", False)
+            self.hosts[ask["host_id"]] = dict(owner=ask.get("owner", self.me), managed=managed, name=ask.get("name", "workstation"))
+            self.acts_for_owner(ask["host_id"], ask.get("for_owner", not managed))
         else:
             return None
         return dict(ok=True)
