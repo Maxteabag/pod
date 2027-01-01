@@ -235,10 +235,6 @@ consistent recognition. Preserve explicitly configured custom portraits.
 pod-admin janitor list
 pod-admin janitor templates
 pod-admin trigger list
-pod-admin janitor create --agent SESSION --template task-labels --paused --dry-run
-pod-admin janitor create --agent SESSION --template task-labels --paused
-pod-admin janitor attach SESSION --trigger agent-work-completed@1 --dry-run
-pod-admin janitor attach SESSION --trigger agent-work-completed@1
 pod-admin janitor inspect SESSION
 pod-admin janitor enable SESSION --expected-revision REVISION
 pod-admin janitor runs SESSION --limit 30
@@ -354,17 +350,12 @@ captures from before enabling. On older Hosts keep the existing schedule.
 
 ## Built-in demand workers
 
-Message delegation and tool explanation are persisted Janitor identities. Their
-model, provider, enabled state and typed job options belong to that identity.
-Pause the Janitor to disable its feature; do not maintain another enable flag
-or independent model/policy configuration in the calling feature.
+Message Delegator has a persisted identity. Pause it to disable routing.
+`routing-requested@1` invokes the compatible subscriber on demand.
 
-The catalog provides each job's supported providers, versioned triggers and
-typed options. Use these descriptors rather than a hardcoded settings screen.
-`routing-requested@1` and `tool-explanation-requested@1` are demand triggers:
-the relevant request invokes the selected compatible subscriber. A custom
-Janitor can replace a paused built-in, including a non-overlapping watched scope.
-These workers do not enter ordinary chat or the task-label scheduling loop.
+For new jobs use templates marked `creatable: true`. The Rust Host keeps Task labels
+for reading older configurations but cannot run it. For recurring work choose
+`scheduled-prompt` and supply the instructions and schedule as above.
 
 The Hotseat switcher (`account-hotseat`) is an optional catalog template, not an
 installed built-in: create it only on a Host with the `hotseat` CLI. Enabled, it reads
@@ -373,12 +364,6 @@ the machine-wide default account when the one in use drops under its floor
 (`claude_min_remaining` on the 5-hour window, `codex_min_remaining` on the
 weekly window; the ladder then drops to 10% and 0%). Set `mode` to `notify` to
 see what it would do without switching. Details in `docs/janitor-autonomy.md`.
-
-The Label checker (`label-auditor`) is an installed built-in that stays idle
-until the `labels` judgment site is on. Hourly (`interval_seconds`) it asks Jev
-whether each working agent's label still matches its activity and lists the
-wrong ones in one report in its own chat (Janitors are quiet: not in Updates). It is report only; `autocorrect` is reserved
-and does nothing yet. Do not change a label because it was reported.
 
 For the developer adapter contract, read the Host's
 `docs/janitor-demand-workers.md`. Do not ask task agents for bookkeeping or

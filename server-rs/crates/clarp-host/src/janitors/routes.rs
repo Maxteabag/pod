@@ -144,6 +144,13 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
 fn templates() -> Vec<Value> {
     let mut templates = rules::templates().to_vec();
     for template in &mut templates {
+        // Retain the descriptor for inspecting and editing legacy jobs. A new
+        // identity must not be offered for a job the runner cannot enable.
+        if let Some(id) = template["id"].as_str()
+            && !rules::runs_here(id, true)
+        {
+            template["creatable"] = json!(false);
+        }
         if let Some(ids) = template["supported_providers"].as_array_mut()
             && ids.iter().any(|id| id == clarp_backend::LEGACY_AGY)
             && !ids.iter().any(|id| id == clarp_backend::agy_acp::ID)
@@ -449,5 +456,19 @@ mod catalog_tests {
                         .contains(&json!(id))
             }));
         }
+    }
+    #[tokio::test]
+    async fn portable_new_jobs_exclude_unrunnable_labels() {
+        let list = catalog("labels-off").await;
+        let offered = |job: &str| {
+            list["templates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["id"] == job && t["creatable"] != false)
+        };
+        assert!(!offered("task-labels"));
+        assert!(offered("scheduled-prompt"));
+        assert!(rules::template("task-labels").is_ok());
     }
 }
