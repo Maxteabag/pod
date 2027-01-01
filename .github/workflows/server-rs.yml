@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Maxteabag/hotseat
-          ref: 5b834daec620c58f6b672f82f8ca7d4264bfc6d6
+          ref: 37d7012f6bfd571d421b420f0739f812aa4361e5
           persist-credentials: false
       - uses: actions/setup-go@v7
         with:
@@ -21,3 +21,16 @@ jobs:
       - name: Check scoped collection
         if: always()
         run: go test -count=1 ./internal/collect -run '^TestScopedSnapshot$'
+      - name: Vet, race tests and offline demo
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+          go test -race -count=1 ./...
+          CGO_ENABLED=0 go build -trimpath -o /tmp/hotseat ./cmd/hotseat
+          /tmp/hotseat tui --render --demo-file docs/demo-fixture.json --width 110 --height 30 > /tmp/frame
+          test -s /tmp/frame
+      - name: Cross-compile the remaining release targets
+        run: |
+          for target in linux/arm64 darwin/arm64 darwin/amd64; do
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/hotseat
+          done
