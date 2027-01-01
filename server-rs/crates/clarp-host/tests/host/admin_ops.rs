@@ -457,29 +457,27 @@ fn asked_again_after_a_kill(place: &Place, host: Host, argv: &[&str]) -> (Host, 
     (host, first, second)
 }
 
+/// A goal of Ada's that is hers to let wait.
+fn goal_of(place: &Place, host: &Host, ada: &str) -> String {
+    host.send(ada, &json!({"session": ada}).to_string(), "bind");
+    wait_for("the asker to have a session", || host.state(ada) == "done");
+    let commitment = json!({
+        "outcome": "Get the result", "criteria": ["It arrives"], "limits": "None", "enroll": true,
+    });
+    let plan = goal(
+        host,
+        &place.root,
+        &["create", ada, "work", "Work", "[]", &commitment.to_string()],
+    );
+    plan["plan_id"].as_str().unwrap().to_string()
+}
+
 #[test]
 fn a_request_asked_again_after_the_host_died_unanswering_is_one_request_its_goal_waits_on() {
     let place = Place::new("request-across-a-restart");
     let host = place.start();
     let (ada, ben) = (host.new_agent("Ada"), host.new_agent("Ben"));
-    host.send(&ada, &json!({"session": ada}).to_string(), "bind");
-    wait_for("the asker to have a session", || host.state(&ada) == "done");
-    let commitment = json!({
-        "outcome": "Get the result", "criteria": ["It arrives"], "limits": "None", "enroll": true,
-    });
-    let plan = goal(
-        &host,
-        &place.root,
-        &[
-            "create",
-            &ada,
-            "work",
-            "Work",
-            "[]",
-            &commitment.to_string(),
-        ],
-    );
-    let plan = plan["plan_id"].as_str().unwrap();
+    let plan = &goal_of(&place, &host, &ada);
     let argv = [
         "request", "--to", &ben, "--from", &ada, "--goal", plan, "--text", "the task",
     ];
@@ -506,6 +504,39 @@ fn a_request_asked_again_after_the_host_died_unanswering_is_one_request_its_goal
         row["role"] == "user" && text.ends_with("the task")
     });
     assert_eq!(asked.count(), 1, "{turns:?}");
+}
+
+#[test]
+fn a_goal_is_not_set_to_wait_when_nobody_can_say_whether_its_request_arrived_before() {
+    let place = Place::new("request-log-unread");
+    let host = place.start();
+    let (ada, ben) = (host.new_agent("Ada"), host.new_agent("Ben"));
+    let plan = &goal_of(&place, &host, &ada);
+    let snapshot = host.get("/agents/snapshot");
+    let rows = snapshot["agents"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["session"] == ben.as_str());
+    let of_ben = row.unwrap()["agent_id"].as_str().unwrap();
+    let of_ben = place.root.join("data/agents").join(of_ben);
+    drop(host);
+    for beside in ["log.db-wal", "log.db-shm", "boot-view.json"] {
+        let _ = std::fs::remove_file(of_ben.join(beside));
+    }
+    std::fs::write(of_ben.join("log.db"), "this is no log\n".repeat(500)).unwrap();
+
+    let host = place.start();
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": ["request", "--to", ben, "--from", ada, "--goal", plan, "--text", "the task"],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-request-unread",
+    });
+    let answer = host.post("/tools/run", call);
+    assert_eq!(answer["exit"], 5, "{answer}");
+    let said = answer["stderr"].as_str().unwrap();
+    assert!(said.contains("could not be read"), "{answer}");
+    let wake = goal(&host, &place.root, &["get", plan])["goal"]["continuation"].clone();
+    assert_ne!(wake["state"], "waiting", "{wake}");
 }
 
 #[test]

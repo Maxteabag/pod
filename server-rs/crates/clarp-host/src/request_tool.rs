@@ -227,6 +227,7 @@ pub async fn request(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer 
     );
     // The same request each time the tool asks for it, also of a Host that started anew.
     let request_id = requests::request_id(&call.name_of("request", from.trim(), 6));
+    let mut uncertain = false;
     // Everything that can refuse is asked before anything is sent.
     let prepared = async {
         if deadline.is_some() && goal.is_none() {
@@ -247,8 +248,18 @@ pub async fn request(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer 
             // Asked for again, and sent the first time: the goal was set to wait before that,
             // and may have its answer by now.
             let sent = format!("u-{}", requests::request_client_id(&request_id));
-            if message(&recipient, &sent).await.is_some() {
-                return Ok((requester, recipient, turn));
+            match recipient.agent.row(sent).await {
+                Ok(Some(_)) => return Ok((requester, recipient, turn)),
+                Ok(None) => {}
+                Err(unread) => {
+                    uncertain = true;
+                    return Err(format!(
+                        "{to}'s conversation could not be read ({}), so it is uncertain whether \
+                         request {request_id} arrived before; it was not sent now, and your goal \
+                         was left as it is. Check the recipient's chat before resending.",
+                        unread.0
+                    ));
+                }
             }
             wait_on(
                 app,
@@ -263,8 +274,10 @@ pub async fn request(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer 
         }
         Ok((requester, recipient, turn))
     };
-    let (requester, recipient, turn) = match prepared.await {
+    let prepared = prepared.await;
+    let (requester, recipient, turn) = match prepared {
         Ok(found) => found,
+        Err(why) if uncertain => return ToolAnswer::said(5, format!("pod-admin request: {why}")),
         Err(why) => {
             return ToolAnswer::said(4, format!("pod-admin request: {why}; nothing was sent"));
         }
