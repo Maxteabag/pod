@@ -24,6 +24,20 @@ pub const AGENTS_READ_CHATS: Setting = Setting {
     words: &["invited", "all"],
 };
 
+/// What the member leaves to their agents: to let an agent into a direct message of theirs, or take
+/// one out.
+pub const SEAT: Setting = Setting::of_act("seat", &["asked", "never", "always"]);
+/// To ring somebody. Their app and their Host go by this one, and the server does not see it.
+pub const CALL: Setting = Setting::of_act("call", &["asked", "never", "always"]);
+/// To share something from a direct message with others.
+pub const SHARE: Setting = Setting::of_act("share", &["asked", "never", "always"]);
+/// To write a message in their name.
+pub const WRITE: Setting = Setting::of_act("write", &["never", "asked", "always"]);
+/// To change in their app what only they decide. The app goes by this one.
+pub const DECIDE: Setting = Setting::of_act("decide", &["never", "asked", "always"]);
+
+pub const ACTS: [&Setting; 5] = [&SEAT, &CALL, &SHARE, &WRITE, &DECIDE];
+
 struct Decided {
     word: String,
     /// From when on the device read their messages on which they decided it.
@@ -31,6 +45,12 @@ struct Decided {
 }
 
 impl Setting {
+    /// Whether an agent may do this for the member: never, when they ask it to, or always. The word
+    /// that stands first is as careful as it can be without being of no use.
+    const fn of_act(name: &'static str, words: &'static [&'static str]) -> Self {
+        Self { name, words }
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
     }
@@ -50,7 +70,7 @@ impl Setting {
         Ok(found)
     }
 
-    fn word(&self, conn: &Connection, user_id: &str) -> Result<String, ApiError> {
+    pub fn word(&self, conn: &Connection, user_id: &str) -> Result<String, ApiError> {
         let decided = self.decided(conn, user_id)?;
         Ok(decided.map_or_else(|| self.words[0].to_string(), |decided| decided.word))
     }
@@ -137,8 +157,13 @@ pub fn open_to_agents(conn: &Connection, room_id: &str) -> Result<Vec<(String, i
 
 /// All of them, as the member is told and a Host of theirs.
 pub fn described(conn: &Connection, user_id: &str) -> Result<Value, ApiError> {
+    let mut acts = json!({});
+    for act in ACTS {
+        acts[act.name] = json!(act.word(conn, user_id)?);
+    }
     Ok(json!({
         "new_devices": NEW_DEVICES.word(conn, user_id)?,
         "agents_read_chats": AGENTS_READ_CHATS.word(conn, user_id)?,
+        "agents_may": acts,
     }))
 }

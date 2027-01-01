@@ -354,6 +354,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `PATCH /v1/me/settings` takes any of them and answers `{"settings":{...}}` with all. What is left out stays as it is. Only an app that may read the member's direct messages changes them (`403 person_required`, `app_update_required`, `device_not_approved`). `400 invalid_settings`, `empty_patch`.
 - Their Hosts read them in `GET /v1/me`, and so know beforehand what an agent may do. Where one is missing the server is older and does not have it.
 - `new_devices` is `ask`, as it is for everybody at the start, or `open`. With `open`, a device that signs in anew reads at once what the app reads on which the member decided it, and so do their apps that wait at that moment. Nobody is told of a `new_device`. An app says beside it that whoever can sign in as the member then reads their messages, also somebody with a code from an administrator.
+- `agents_may` says what the member leaves to their agents. See [what an agent does for its owner](#what-an-agent-does-for-its-owner). A change names only the acts that it is about.
 - `agents_read_chats` is `invited`, as it is for everybody at the start, or `all`. With `all`, each Host that [works for the member](#hosts) reads all of their direct messages without a [seat](#agents): what was said, files, artifacts with their versions and transcripts, and it lists them and hears of them as the member does. It reads as far back as the app on which the member decided it. Which of its agents gets to see what is for the Host to say. To add anything, an agent is let in as before. The conversation tells both people: `agents_of` has the member, and `notices` a line.
 
 ### Hosts
@@ -361,6 +362,24 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
 - One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
 - `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
+
+### What an agent does for its owner
+
+An agent may act in the place of its owner, on a Host that [works for them](#hosts) or in an app of theirs. The request is the one that the owner's app would send, and has two headers more:
+
+- `Pod-By-Agent: agent-alice` names the agent. What is not ASCII is written as in `%C3%85se`. `400 invalid_agent_name`.
+- `Pod-Turn: owner` says that its owner asked for this, in their own chat with the agent. `other` is anything else: a message of somebody else, a timer, another agent. Left out it is `other`. `400 invalid_turn`.
+
+The server can see neither. It takes the word of the Host or the app, and writes both into its log with what was done. What an agent may do is in the member's settings, in `agents_may`, as `never`, `asked` (only with `Pod-Turn: owner`) or `always`. Anything else is `403 agents_may_not`, with the `act` and the `setting` that keeps it from it, so that the agent can tell its owner.
+
+| `act` | At the start | What it is |
+| --- | --- | --- |
+| `seat` | `asked` | To let an agent [into a direct message](#agents), to answer for the owner when one asks, and to send one away |
+| `write` | `never` | To write a [message in the owner's name](#messages-reading-and-settings) |
+| `call` | `asked` | To ring somebody. The Host and the app go by this one, and the server does not see it |
+| `decide` | `never` | To change in the owner's app what only they decide, such as these settings. The app goes by this one |
+
+From a Host that does not work for its owner in person each of them is `403 host_may_not`. One that does gets as far as the device on which its owner approved it: an agent that it lets in reads no more than that. A request without the headers is the Host's own, as it always was, and can only ask.
 
 ### `me_updated`
 
@@ -376,7 +395,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 
 - `POST /v1/dms` `{"user_id":"..."}` -> the direct message with this member, `201` if it was made just now and `200` if it was there. Two who ask at once get the same room. `400 invalid_peer` for oneself, `404 member_not_found` for nobody and for a former member, `403 guest_forbidden` where one of the two is a guest.
 - `GET /v1/dms` -> `{"dms":[...]}`: the caller's own, the latest activity first. One that only the other person has opened is listed once there is a message or a call in it.
-- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `agents_of` (those of the two whose agents [may all read it](#settings)), `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
+- A direct message: `room_id`, `kind`, `org_id`, `peer` (`user_id`, `kind`, `display_name`, `avatar_url`, `status`), `last_message` (`seq`, `from_user_id`, `from_agent`, `written_by_agent`, `preview`, `ts_ms`, or `null`), `last_read_seq`, `unread`, `writable`, `stopped`, `max_hops`, `settings`, `agents`, `agents_of` (those of the two whose agents [may all read it](#settings)), `active_call`, `notices`, `last_activity_ms`. A Host is not told how far its owner has read nor what they set: `last_read_seq`, `unread` and `settings` are `null` for it.
 - `notices` holds `{"type":"new_device","user_id","ts_ms"}` for each time that the other person began anew on a device which none of theirs vouched for. A client shows it as a line in the conversation. `{"type":"agents_read","user_id","ts_ms"}` is there for each of the two who opened their chats to all of their agents, for as long as it is so.
 - `POST /v1/rooms` with `"kind":"dm"` opens the same room, for older clients. `400 dm_needs_two_people`, `dm_group_forbidden` or `dm_guest_forbidden`.
 - When one of the two leaves the organization the other one keeps what is there. `writable` is `false`, and to add anything is `409 peer_inactive`. Whoever comes back is in the same room again.
@@ -400,6 +419,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 ### Messages, reading and settings
 
 - A person sends no `from_agent` (`400 agent_not_allowed`). A Host names an agent of its own that sits in the room (`403 agent_seat_required`). So nobody takes the words of an agent for those of its owner.
+- With `written_by_agent` in place of `from_agent` an agent writes in the name of its owner, from a Host or from the owner's app. That is [the act `write`](#what-an-agent-does-for-its-owner), and takes no seat. The message is the owner's: `from_agent` is `null`, and `written_by_agent` names the agent and is signed with the rest. No other message has the field, so each reads and is signed as before; in `last_message` it is `null` then. Otherwise such a message counts as an agent's: `hop_count` goes on as with `from_agent`, `stop` holds it back, it is `unread` for the owner as well, and an artifact that it names is given to nobody by that.
 - An artifact that a message names has to be one that its sender may read (`400 artifact_not_readable`).
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` `{"seq":41}` -> `{"room_id","last_read_seq","unread"}`. It only moves forward. The other person is not told.
@@ -408,7 +428,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 
 ### Agents
 
-Only a person lets an agent in, in an app of theirs. The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host can only ask.
+A person lets an agent in, in an app of theirs, or has [an agent do it for them](#what-an-agent-does-for-its-owner). The server cannot tell what the owner of a Host clicked from what one of its agents did, so a Host that says nothing of an agent can only ask.
 
 - `history` says how much an agent reads, here and in the three routes below. `all` is whatever the device can read that lets it in: messages, files, artifacts with their versions and transcripts, the words of the other person too. `new` is what comes from now on. Any other word is `400 invalid_history`. Left out it is `all`, unless the agent asked for less.
 - `POST /v1/rooms/:id/agents` `{"host_id","agent_name","history":"all|new"}` -> `201` with the seat, which is `active` at once, or `200` where the agent sits there already, and then nothing changes. The Host is the caller's own (`404 host_not_found`). Where the agent has asked, this is the answer.
@@ -416,7 +436,7 @@ Only a person lets an agent in, in an app of theirs. The server cannot tell what
 - `POST /v1/rooms/:id/agents/:seat_id/answer` `{"answer":"yes|no","history":"all|new"}`, from its owner -> the seat, `active` or `declined`. The owner may open more than the agent asked for, or less. Without `history` the agent gets what it asked for. `409 seat_answered`, `404 seat_not_found`.
 - `GET /v1/rooms/:id/agents` -> `{"agents":[...]}` for everybody in the room: the seats that are active and whose Host is signed in, and to a person their own requests.
 - `DELETE /v1/rooms/:id/agents/:seat_id` -> the seat, `removed`. Either of the two may, and so may its Host, also while the agent only asks and nothing of that Host sits in the room yet.
-- `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`), and `history` as in a request -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. The other person hears of nothing until the first message.
+- `POST /v1/dms` from a Host carries `agent_name` too (`400 agent_name_required`), and `history` as in a request -> `202 {"asked":true,"room_id","kind","org_id","peer","seat"}`, or `200` with `"asked":false` where the agent sits there already. Where an agent does it for its owner, the one that is named is let in at once: `201`, with `"asked":false`. The other person hears of nothing until the first message.
 - A seat: `seat_id`, `room_id`, `owner_user_id`, `owner_display_name`, `host_id`, `host_managed` (whether the organization runs that Host), `agent_name`, `history`, `from_seq` (the last message that it does not see), `from_ms` (from when on it sees calls and files, by the clock of this server; `0`: all of them; neither of the two says anything before the answer), `state` (`requested`, `active`, `declined`, `removed`), `created_at`, `removed_at`, `removed_by`.
 - **Limit:** a Host is known by its token and not by which agent asks. It has to keep its agents apart itself, and sees what the one of them sees that was let in first. Where a request has an `agent_name`, as in [what is new to an agent](#what-is-new-to-an-agent), the answer has only what that one may see.
 

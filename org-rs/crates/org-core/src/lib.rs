@@ -1,3 +1,4 @@
+pub mod acts;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;

@@ -282,7 +282,7 @@ async fn revoke_device(
             "auth.device_revoke",
             &device_id,
             "success",
-            &json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts}),
+            &principal.noting(json!({"target_user_id": owner_user_id, "revoked_host_ids": hosts})),
         )?;
         Ok(hosts)
     })?;

@@ -31,7 +31,14 @@
       "for_owner": true,
       "settings": {
         "new_devices": "ask",
-        "agents_read_chats": "invited"
+        "agents_read_chats": "invited",
+        "agents_may": {
+          "seat": "asked",
+          "call": "asked",
+          "share": "asked",
+          "write": "never",
+          "decide": "never"
+        }
       }
     }
   }

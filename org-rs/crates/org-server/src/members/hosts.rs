@@ -43,7 +43,7 @@ async fn change(
             "member.host_update",
             &id,
             "success",
-            &json!({"fields": ["for_owner"]}),
+            &person.noting(json!({"fields": ["for_owner"]})),
         )?;
         Ok(host)
     })?;

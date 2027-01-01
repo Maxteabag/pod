@@ -12,7 +12,14 @@
     "body": {
       "settings": {
         "new_devices": "open",
-        "agents_read_chats": "invited"
+        "agents_read_chats": "invited",
+        "agents_may": {
+          "seat": "asked",
+          "call": "asked",
+          "share": "asked",
+          "write": "never",
+          "decide": "never"
+        }
       }
     }
   }

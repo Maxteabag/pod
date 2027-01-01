@@ -4,10 +4,11 @@ use axum::routing::patch;
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
-use org_core::settings::{self, Setting, AGENTS_READ_CHATS, NEW_DEVICES};
+use org_core::settings::{self, Setting, ACTS, AGENTS_READ_CHATS, NEW_DEVICES};
 use org_core::{devices, record_audit, ApiError, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new().route("/v1/me/settings", patch(change))
@@ -19,6 +20,8 @@ pub(super) fn router() -> Router<AppState> {
 struct SettingsPatch {
     new_devices: Option<String>,
     agents_read_chats: Option<String>,
+    #[serde(default)]
+    agents_may: BTreeMap<String, String>,
 }
 
 impl SettingsPatch {
@@ -29,7 +32,15 @@ impl SettingsPatch {
         ];
         let named = all.into_iter();
         let named = named.filter_map(|(setting, word)| Some((setting, word.as_deref()?)));
-        let named: Vec<_> = named.collect();
+        let mut named: Vec<_> = named.collect();
+        for (name, word) in &self.agents_may {
+            let act = ACTS.into_iter().find(|act| act.name() == name);
+            let act = act.ok_or_else(|| {
+                let acts = ACTS.map(Setting::name).join("', '");
+                ApiError::bad_request("invalid_settings", format!("agents_may has '{acts}'"))
+            })?;
+            named.push((act, word));
+        }
         for (setting, word) in &named {
             setting.check(word)?;
         }
@@ -72,7 +83,7 @@ async fn change(
                 "member.settings_update",
                 &person.user_id,
                 "success",
-                &json!({"fields": changed}),
+                &person.noting(json!({"fields": changed})),
             )?;
         }
         settings::described(conn, &person.user_id)

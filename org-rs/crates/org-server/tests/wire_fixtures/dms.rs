@@ -177,3 +177,37 @@ pub async fn one_of_them_leaves(wire: &mut Wire) {
     wire.exchange("message-peer-inactive").await;
     wire.heard("event-dm-updated-closed").await;
 }
+
+/// An agent of alice lets agents in and writes in her name, as far as she leaves that to them.
+pub async fn an_agent_does_it_for_her(wire: &mut Wire) {
+    let carol = wire.org.found("carol").await;
+    wire.sign_in("carol", &carol);
+    wire.name("usr_carol", &carol.id);
+    for name in ["alice", "bob"] {
+        let person = wire.org.join(&carol, name, json!({})).await;
+        wire.sign_in(name, &person);
+        wire.name(&format!("usr_{name}"), &person.id);
+    }
+    wire.exchange("dms-open").await;
+    let alice = wire.person("alice").clone();
+    let host = wire.org.host(&alice).await;
+    wire.sign_in("alice-host", &host);
+    wire.name("hst_alice", &host.device);
+    all(
+        wire,
+        &[
+            "agent-invite-may-not",
+            "agent-invite-for-owner",
+            "dms-open-for-owner",
+            "message-in-owners-name-may-not",
+            "me-settings-acts",
+            "message-in-owners-name",
+        ],
+    )
+    .await;
+    let path = format!("/v1/me/hosts/{}", host.device);
+    let off = json!({"for_owner":false});
+    let ask = wire.org.ask("PATCH", &path, &alice);
+    ask.json(off).await.is(200);
+    wire.exchange("host-may-not").await;
+}

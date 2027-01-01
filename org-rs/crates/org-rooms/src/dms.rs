@@ -10,7 +10,8 @@ use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
 use org_core::rooms::{self, last_seq, person_in, room_access, Kind, RoomAccess, Since};
-use org_core::{now_ms, record_audit, settings, ApiError, AppState, Principal, Role};
+use org_core::settings::{self, SEAT};
+use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
@@ -104,8 +105,8 @@ async fn open_route(
     Ok((answer.0, Json(answer.1)))
 }
 
-/// A Host cannot say whether it was its owner who wanted this, or one of its agents. So the owner
-/// is asked, in an app of theirs, and until then the agent has no part in it.
+/// Where the owner leaves it to their agents, the one that asks is let in at once. Otherwise they
+/// are asked, in an app of theirs, and until then the agent has no part in it.
 fn open_for_agent(
     conn: &Connection,
     org_id: &str,
@@ -115,20 +116,34 @@ fn open_for_agent(
     let agent = req.agent_name.as_deref().ok_or_else(|| {
         ApiError::bad_request("agent_name_required", "a Host names the agent that asks")
     })?;
-    seats::own_host(conn, who)?;
-    let (room_id, _) = open(conn, org_id, who, &req.user_id)?;
+    let host = seats::own_host(conn, who)?;
     let wants = req.history.as_deref();
-    let seat = seats::request(conn, org_id, who, &room_id, agent, wants)?;
-    let asked = seat.is_requested();
-    let status = if asked {
-        StatusCode::ACCEPTED
-    } else {
-        StatusCode::OK
+    let (status, room_id, seat) = match acts::owner(conn, who, &SEAT)? {
+        Some(owner) => {
+            let (room_id, _) = open(conn, org_id, &owner, &req.user_id)?;
+            let room = room_access(conn, &owner, &room_id)?;
+            let agent = (&*host, agent, wants);
+            let (is_new, seat) = seats::let_in(conn, org_id, &owner, &room_id, &room, agent)?;
+            let status = match is_new {
+                true => StatusCode::CREATED,
+                false => StatusCode::OK,
+            };
+            (status, room_id, seat)
+        }
+        None => {
+            let (room_id, _) = open(conn, org_id, who, &req.user_id)?;
+            let seat = seats::request(conn, org_id, who, &room_id, agent, wants)?;
+            let status = match seat.is_requested() {
+                true => StatusCode::ACCEPTED,
+                false => StatusCode::OK,
+            };
+            (status, room_id, seat)
+        }
     };
     Ok((
         status,
         json!({
-            "asked": asked,
+            "asked": seat.is_requested(),
             "room_id": room_id,
             "kind": Kind::Dm.as_str(),
             "org_id": org_id,
@@ -256,6 +271,7 @@ fn shown_in_list(message: &RoomMessage) -> Value {
         "seq": message.seq,
         "from_user_id": message.from_user_id,
         "from_agent": message.from_agent,
+        "written_by_agent": message.written_by_agent,
         "preview": message.preview(),
         "ts_ms": message.ts_ms,
     })
@@ -589,6 +605,21 @@ async fn change_settings(
             "settings",
             Some(&who.user_id),
         )?;
+        // What people set for themselves is nobody's business, but what an agent does for them is
+        // written down.
+        if who.by.is_some() {
+            let resource = format!("room:{room_id}");
+            let said = who.noting(json!({}));
+            let actor = Some(who.user_id.as_str());
+            record_audit(
+                conn,
+                actor,
+                "room.settings_update",
+                &resource,
+                "success",
+                &said,
+            )?;
+        }
         Ok((after.settings(), errands))
     })?;
     state.org_events.send_replace(());

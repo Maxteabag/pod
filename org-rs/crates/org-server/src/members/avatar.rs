@@ -11,7 +11,7 @@ use axum::routing::{get, put};
 use axum::Router;
 use futures_util::StreamExt;
 use org_core::auth::Session;
-use org_core::{record_audit, ApiError, AppState};
+use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde_json::json;
 use tokio::sync::Semaphore;
@@ -52,9 +52,10 @@ async fn received(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, ApiError> 
 /// bytes that nobody needs any more.
 fn replace(
     conn: &Connection,
-    user_id: &str,
+    who: &Principal,
     media_id: Option<&str>,
 ) -> Result<Option<String>, ApiError> {
+    let user_id = &who.user_id;
     let before: Option<String> = conn.query_row(
         "SELECT avatar_media_id FROM users WHERE id = ?1",
         [user_id],
@@ -74,7 +75,7 @@ fn replace(
         "member.avatar_update",
         user_id,
         "success",
-        &json!({"avatar": media_id.is_some()}),
+        &who.noting(json!({"avatar": media_id.is_some()})),
     )?;
     match before {
         Some(before) => media::forget(conn, &before),
@@ -106,7 +107,7 @@ async fn set(
     let (answer, unused) = state.db.write(|conn| {
         let principal = session.human(conn)?;
         let id = media::name(conn, &received, picture::CONTENT_TYPE)?;
-        let unused = replace(conn, &principal.user_id, Some(&id))?;
+        let unused = replace(conn, &principal, Some(&id))?;
         // Before the commit, so that there is never a name without its file.
         state.media.keep(received)?;
         Ok((profile::own(conn, &principal)?, unused))
@@ -119,7 +120,7 @@ async fn set(
 async fn remove(State(state): State<AppState>, session: Session) -> Result<Response, ApiError> {
     let (answer, unused) = state.db.write(|conn| {
         let principal = session.human(conn)?;
-        let unused = replace(conn, &principal.user_id, None)?;
+        let unused = replace(conn, &principal, None)?;
         Ok((profile::own(conn, &principal)?, unused))
     })?;
     media::discard(&state, unused)?;

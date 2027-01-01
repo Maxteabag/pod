@@ -23,6 +23,7 @@
             "seq": 1,
             "from_user_id": "usr_alice",
             "from_agent": null,
+            "written_by_agent": null,
             "preview": "Shall we ship on Friday?",
             "ts_ms": 1767225600000
           },

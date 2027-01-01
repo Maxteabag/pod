@@ -8,6 +8,8 @@ use serde_json::{json, Value};
 mod all_agents;
 #[path = "dms/files.rs"]
 mod files;
+#[path = "dms/for_owner.rs"]
+mod for_owner;
 #[path = "dms/messages.rs"]
 mod messages;
 #[path = "dms/open.rs"]

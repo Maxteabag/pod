@@ -42,6 +42,8 @@ async fn the_examples_of_people_and_direct_messages() {
     wire.anew();
     dms::two_people_talk(&mut wire).await;
     dms::one_of_them_leaves(&mut wire).await;
+    wire.anew();
+    dms::an_agent_does_it_for_her(&mut wire).await;
     wire.is_complete();
 }
 

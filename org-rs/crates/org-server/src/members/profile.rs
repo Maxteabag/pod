@@ -171,7 +171,7 @@ async fn change(
             "member.profile_update",
             &principal.user_id,
             "success",
-            &json!({"fields": fields, "profile_revision": before.revision + 1}),
+            &principal.noting(json!({"fields": fields, "profile_revision": before.revision + 1})),
         )?;
         own(conn, &principal)
     })?;
