@@ -95,6 +95,11 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let busy_lanes: usize = holding.tools.iter().map(|tool| tool.busy).sum();
     let lane_bytes: u64 = holding.tools.iter().map(|tool| tool.bytes).sum();
 
+    let recording_upload = if app.features.has("recordings") {
+        Some(crate::features::recordings::upload_options::check().await)
+    } else {
+        None
+    };
     let backends = readiness::backends(&crate::config::home()).await;
     let ready_backends = backends.iter().filter(|backend| backend.usable()).count();
     let launcher = app.config.launcher.clone();
@@ -203,6 +208,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         },
         "backends": backends.iter().map(readiness::Backend::json).collect::<Vec<_>>(),
         "backends_ready": ready_backends,
+        "recording_upload": recording_upload,
         "linger": match lingers {
             Some(on) => json!({ "on": on, "fix": if on { "" } else { readiness::LINGER_FIX } }),
             None => Value::Null,
@@ -234,6 +240,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         lines.push(format!("OK    Data: {}", data_dir.display()));
     }
     lines.push(history.line());
+    if let Some(options) = recording_upload {
+        lines.push(options.line());
+    }
     match (open_fds, soft_nofile) {
         (Some(open), Some(limit)) => {
             let level = if fd_high { "WARN " } else { "OK   " };

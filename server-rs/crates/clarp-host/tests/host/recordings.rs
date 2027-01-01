@@ -1629,3 +1629,107 @@ fn recording_review_preserves_provider_speaker_evidence_while_deep_is_unavailabl
     wait_for("retry model", || host.get(&path)["attempts"] == 2);
     assert_eq!(requests.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn recording_review_preflight_keeps_failed_segments_and_wakes_only_after_save() {
+    let place = Place::new("recording-tool-outage");
+    let bin = place.root.join("media-tools");
+    std::fs::create_dir(&bin).unwrap();
+    // A broken installation is as unavailable as a missing one. Restrict the test
+    // Host's search path so the build machine's installed tools cannot rescue it.
+    let ffmpeg = bin.join("ffmpeg");
+    let probe = bin.join("ffprobe");
+    program(&ffmpeg, "#!/bin/sh\nexit 1\n");
+    program(&probe, "#!/bin/sh\nexit 1\n");
+    let host = place.start_in(OWNER, &[], &[("PATH", bin.to_str().unwrap())]);
+    assert_eq!(host.get("/peers"), json!([]));
+    let check = || host.get("/recordings/upload-options");
+    let unavailable = check();
+    assert_eq!(unavailable["preferred"], "single_file");
+    assert_eq!(unavailable["ffmpeg"], false);
+    assert_eq!(unavailable["ffprobe"], false);
+
+    let agent = host.post("/agents", json!({"name":"Inbox","backend":"claude"}));
+    let session = agent["session"].as_str().unwrap();
+    host.post("/janitors",json!({
+        "session":session,"template_id":"scheduled-prompt","options":{"instructions":"Check saves."},
+        "attachments":[{"trigger_id":"capture-ready","config":{"coalesce_seconds":300}}]
+    }));
+    let path = format!("/janitors/{session}");
+    let enable = |enabled| {
+        let rev = host.get(&path)["janitor"]["revision"].clone();
+        host.post(
+            &format!("{path}/enabled"),
+            json!({"enabled":enabled,"expected_revision":rev}),
+        );
+    };
+    let armed = || host.get(&path)["janitor"]["attachments"][0]["next_run_at"].is_i64();
+    enable(true);
+    let (_, created) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id":"interrupted"})),
+    );
+    let id = created["id"].as_str().unwrap();
+    let item = format!("/recordings/sessions/{id}");
+    for n in 0..2 {
+        assert_eq!(
+            fetch(
+                &host,
+                OWNER,
+                "PUT",
+                &format!("{item}/chunks/{n}"),
+                &[],
+                b"sample"
+            )
+            .status,
+            200
+        );
+    }
+    let recover = || {
+        host.ask(
+            "POST",
+            &format!("{item}/finalize"),
+            Some(&json!({"recover":true})),
+        )
+    };
+    // A missing probe must not turn every segment into a damaged recording.
+    program(
+        &ffmpeg,
+        "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nexit 1\n",
+    );
+    std::fs::remove_file(&probe).unwrap();
+    let advice = check();
+    assert_eq!(advice["ffmpeg"], true);
+    assert_eq!(advice["ffprobe"], false);
+    assert_eq!(advice["preferred"], "single_file");
+    let (status, why) = recover();
+    assert_eq!(status, 503, "{why}");
+    assert_eq!(why["tool"], "ffprobe");
+    assert_eq!(host.get(&item)["received_seqs"], json!([0, 1]));
+    assert_eq!(host.get("/recordings")["total"], 0);
+    assert!(!armed());
+    let direct = save_for_review(&host, "direct", false);
+    assert!(armed());
+    assert_ne!(host.get(&direct)["status"], "audio_only");
+    enable(false);
+    enable(true);
+    assert_eq!(save_for_review(&host, "direct", false), direct);
+    assert!(!armed());
+
+    // A successful tool retry uses the original session without uploading again.
+    program(&probe, "#!/bin/sh\nexit 0\n");
+    program(
+        &ffmpeg,
+        "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nfor out in \"$@\"; do :; done\nprintf 'joined' > \"$out\"\n",
+    );
+    assert_eq!(check()["preferred"], "rolling");
+    let (status, row) = recover();
+    assert_eq!(status, 200, "{row}");
+    assert_eq!(row["id"], id);
+    assert!(armed());
+    enable(false);
+    enable(true);
+    assert_eq!(recover().0, 200);
+    assert!(!armed());
+}

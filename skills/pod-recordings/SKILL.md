@@ -26,6 +26,14 @@ List returns newest first. Search matches title, notes, tags and filename.
 JSON lists contain `recordings` and `total`. Use `pod-recordings latest --path`
 to print the absolute local filename of the newest clip.
 
+## Upload readiness
+
+On Hosts with `recording_upload_options` (358), check
+`GET /recordings/upload-options` or `pod-admin doctor` before recording.
+When either ffmpeg or ffprobe is unavailable, use one complete file.
+Keep earlier segments and retry their existing session when tools are ready.
+A failed finalization cannot start a review.
+
 ## Saved reviews
 
 On a Host advertising `recording_janitor` (358), read

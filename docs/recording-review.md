@@ -39,6 +39,24 @@ look up the `after_recording` janitor. Use `current_config.prompt` and
 instructions** sends `{"prompt":null}`, retaining model and effort.
 The module switch can pause the worker independently of the upgrade answer.
 
+## Choosing the upload before recording
+
+With `recording_upload_options`, fetch `GET /recordings/upload-options` before a new take.
+The Host checks that `ffmpeg` and `ffprobe` can run. It reports both booleans
+and `preferred`. The same check appears in `pod-admin doctor`.
+
+- `rolling` supports multi-segment recording and recovery.
+- `single_file` means to use one finished file. Use `POST /recordings` with
+  a stable `X-Client-Id` for a new direct upload. A session can also upload
+  one complete file as chunk zero and finalize with `total_chunks: 1`.
+  Preserve the file until the Host acknowledges publication.
+
+The session endpoints remain available for offline and interrupted work.
+Retain every existing segment on failure. Do not start a second upload for
+a partially uploaded session. Retry the same finalization after the missing
+tool is restored. An unavailable tool returns 503 with `tool` and
+`retryable: true`. The Host wakes capture consumers only on initial publication.
+
 ## Playback and review
 
 Fetch `GET /recordings/{id}/review` on open and after

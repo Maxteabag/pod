@@ -140,14 +140,6 @@ fn staged_path(root: &FsPath, id: &str, ext: &str) -> PathBuf {
     root.join(format!(".{id}.{}.part.{ext}", crate::ids::hex(8)))
 }
 
-fn no_ffmpeg(e: std::io::Error) -> Error {
-    if e.kind() == std::io::ErrorKind::NotFound {
-        disk("ffmpeg is not installed; cannot stitch multi-chunk recording")
-    } else {
-        disk(format!("failed to start ffmpeg: {e}"))
-    }
-}
-
 async fn concat(
     root: &FsPath,
     staging: &FsPath,
@@ -175,7 +167,10 @@ async fn concat(
         cmd.args(["-movflags", "+faststart"]);
     }
     cmd.arg(&out);
-    let output = cmd.output().await.map_err(no_ffmpeg)?;
+    let output = cmd
+        .output()
+        .await
+        .map_err(|_| upload_options::unavailable("ffmpeg"))?;
     Ok(Concat {
         stage,
         succeeded: output.status.success(),
@@ -188,7 +183,10 @@ async fn readable(chunk: PathBuf) -> Answer<bool> {
     cmd.args(["-v", "error", "-select_streams", "a:0"])
         .args(["-show_entries", "stream=codec_type", "-of", "csv=p=0"])
         .arg(&chunk);
-    let output = cmd.output().await.map_err(no_ffmpeg)?;
+    let output = cmd
+        .output()
+        .await
+        .map_err(|_| upload_options::unavailable("ffprobe"))?;
     Ok(output.status.success() && !output.stdout.is_empty())
 }
 
@@ -206,6 +204,8 @@ async fn stitch(root: &FsPath, staging: &FsPath, plan: &Plan) -> Answer<Stitched
     } else {
         let mut done = concat(root, staging, id, ext, &plan.chunks).await?;
         if !done.succeeded || !done.stderr.is_empty() {
+            // Failure of the probe itself must never be filed as bad audio.
+            upload_options::require_probe().await?;
             let paths: Vec<PathBuf> = plan.chunks.iter().map(|c| c.path.clone()).collect();
             let checks: Vec<Answer<bool>> = stream::iter(paths)
                 .map(readable)
