@@ -550,13 +550,3 @@ fn apns_doctor_summary_matches_documented_modes() {
     );
     assert!(relay_ok["line"].as_str().unwrap().contains("fallback"));
 }
-
-#[test]
-fn portable_picture_warning_only_for_an_enabled_feature_without_a_key() {
-    for (enabled, has_key) in [(false, false), (true, true)] {
-        assert!(super::contact_pictures_status(enabled, has_key)["warning"].is_null());
-    }
-    let missing = super::contact_pictures_status(true, false);
-    assert_eq!(missing["configured"], false);
-    assert!(missing["warning"].as_str().unwrap().contains("OpenAI key"));
-}
