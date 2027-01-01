@@ -40,6 +40,7 @@ impl Engine {
         self.note_module_capability(object);
         self.note_pulse_lab_capability(object);
         self.note_provider_capability(object);
+        self.note_accounts(object);
         self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
         self.reconcile_features();
         self.changes.push(Change::ServerInfo);
@@ -216,7 +217,7 @@ impl Engine {
         if self.voice_json(tag, object) || self.narrator_json(tag, object) {
             return;
         }
-        if self.host_status_json(tag, object) || self.loaded_skills_json(tag, object) || self.stop_json(tag, object) || self.turn_retry_json(tag, object) || self.sign_in_json(tag, object) || self.host_search_json(tag, object) || self.chat_find_json(tag, object) {
+        if self.host_status_json(tag, object) || self.loaded_skills_json(tag, object) || self.stop_json(tag, object) || self.turn_retry_json(tag, object) || self.accounts_reply(tag,Some(object)) || self.sign_in_json(tag, object) || self.host_search_json(tag, object) || self.chat_find_json(tag, object) {
             return;
         }
         if tag.starts_with("tool-details:") {
@@ -403,7 +404,7 @@ impl Engine {
             return;
         }
         self.stop_failure(tag);
-        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.proactive_failure(tag, &detail, status) || self.janitor_defaults_failure(tag, &detail) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
+        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.accounts_reply(tag,None) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.proactive_failure(tag, &detail, status) || self.janitor_defaults_failure(tag, &detail) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
         if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" || tag == crate::lanes::warm_on_intent::TAG {

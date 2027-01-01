@@ -12,7 +12,26 @@ use sha2::{Digest, Sha256};
 use super::super::bundled;
 use super::{CHANGED, FAILED, Result};
 
-pub(super) struct Private(pub PathBuf);
+// A crash can leave an isolated CLI home behind. Reclaim only this Host's
+// recorded directory, never a directory found by scanning a provider's home.
+pub(super) struct Private(pub PathBuf, Option<PathBuf>);
+fn recover(root: &Path, receipt: &Path) -> Result<()> {
+    if !receipt.try_exists().map_err(|_| FAILED)? {
+        return Ok(());
+    }
+    let name = fs::read_to_string(receipt).map_err(|_| FAILED)?;
+    let suffix = name.strip_prefix(".pod-enroll-").ok_or(FAILED)?;
+    if suffix.len() != 32 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(FAILED);
+    }
+    let dir = root.join(name);
+    if dir.try_exists().map_err(|_| FAILED)? {
+        directory(&dir)?;
+        fs::remove_dir_all(dir).map_err(|_| FAILED)?;
+    }
+    fs::remove_file(receipt).map_err(|_| FAILED)
+}
+
 impl Private {
     fn new(parent: &Path) -> Result<Self> {
         let dir = parent.join(format!(".pod-enroll-{}", crate::ids::hex(16)));
@@ -20,13 +39,17 @@ impl Private {
             .mode(0o700)
             .create(&dir)
             .map_err(|_| FAILED)?;
-        Ok(Self(dir))
+        Ok(Self(dir, None))
     }
 }
 
 impl Drop for Private {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if fs::remove_dir_all(&self.0).is_ok()
+            && let Some(receipt) = &self.1
+        {
+            let _ = fs::remove_file(receipt);
+        }
     }
 }
 
@@ -123,6 +146,14 @@ impl Account {
                 ],
             )
         };
+        if !codex && saved {
+            let meta = object(&root.join("meta.json"))?;
+            if field(&meta, "email")?.to_lowercase() != email
+                || field(&meta, "orgUuid")? != workspace
+            {
+                return Err(FAILED);
+            }
+        }
         if !email.contains('@') || email.chars().any(char::is_control) {
             return Err(FAILED);
         }
@@ -197,6 +228,7 @@ pub(super) struct Plan {
     root: PathBuf,
     codex: bool,
     before: Vec<u8>,
+    profiles: std::collections::BTreeMap<String, Vec<u8>>,
     marker: Option<Vec<u8>>,
     pub home: Private,
 }
@@ -209,24 +241,65 @@ fn marker(root: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
+fn inventory(root: &Path, codex: bool) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
+    let profiles = root.join("profiles");
+    let mut found = std::collections::BTreeMap::new();
+    if !profiles.try_exists().map_err(|_| FAILED)? {
+        return Ok(found);
+    }
+    directory(&profiles)?;
+    for entry in fs::read_dir(profiles).map_err(|_| FAILED)? {
+        let entry = entry.map_err(|_| FAILED)?;
+        let name = entry.file_name().into_string().map_err(|_| FAILED)?;
+        if name.starts_with('.') {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|_| FAILED)?;
+        if kind.is_symlink() {
+            return Err(FAILED);
+        }
+        if kind.is_dir() {
+            found.insert(name, Account::load(&entry.path(), codex, true)?.stamp());
+        }
+    }
+    Ok(found)
+}
+
 impl Plan {
-    pub fn begin(codex: bool) -> Result<Self> {
+    pub fn begin(codex: bool, data: &Path) -> Result<Self> {
         let root = if codex {
             bundled::root("CODEX_HOME", ".codex")
         } else {
             bundled::root("CLAUDE_CONFIG_DIR", ".claude")
         };
+        if root.is_symlink() || !root.is_absolute() {
+            return Err(FAILED);
+        }
+        let root = root.canonicalize().map_err(|_| FAILED)?;
+        let receipt = data.join(if codex {
+            "codex-enrollment.tmp"
+        } else {
+            "claude-enrollment.tmp"
+        });
+        recover(&root, &receipt)?;
         let before = Account::load(&root, codex, false)?.stamp();
         let profiles = root.join("profiles");
         if profiles.symlink_metadata().is_ok() {
             directory(&profiles)?;
         }
         let marker = marker(&root)?;
-        let home = Private::new(&root)?;
+        let profiles = inventory(&root, codex)?;
+        let mut home = Private::new(&root)?;
+        write_new(
+            &receipt,
+            home.0.file_name().ok_or(FAILED)?.as_encoded_bytes(),
+        )?;
+        home.1 = Some(receipt);
         Ok(Self {
             root,
             codex,
             before,
+            profiles,
             marker,
             home,
         })
@@ -261,6 +334,9 @@ impl Plan {
                 "You signed in to the account already in use. Sign out in the browser or use a private window, then try again.",
             );
         }
+        if inventory(&self.root, self.codex).map_err(|_| CHANGED)? != self.profiles {
+            return Err(CHANGED);
+        }
         let mut existing = None;
         for entry in fs::read_dir(&profiles).map_err(|_| FAILED)? {
             let entry = entry.map_err(|_| FAILED)?;
@@ -290,6 +366,7 @@ impl Plan {
         }
         if Account::load(&self.root, self.codex, false)?.stamp() != self.before
             || marker(&self.root)? != self.marker
+            || inventory(&self.root, self.codex).map_err(|_| CHANGED)? != self.profiles
         {
             return Err(CHANGED);
         }
@@ -304,7 +381,13 @@ impl Plan {
             write_new(&temp, original.as_bytes())?;
             fs::hard_link(temp, profiles.join(".current_profile")).map_err(|_| CHANGED)?;
         }
-        if Account::load(&self.root, self.codex, false)?.stamp() != self.before {
+        if Account::load(&self.root, self.codex, false)?.stamp() != self.before
+            || marker(&self.root)?
+                .as_deref()
+                .and_then(|s| std::str::from_utf8(s).ok())
+                .map(str::trim)
+                != Some(original.as_str())
+        {
             return Err(CHANGED);
         }
         let name = next.publish(&profiles)?;

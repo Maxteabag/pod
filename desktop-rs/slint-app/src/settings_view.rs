@@ -670,6 +670,7 @@ pub fn show(app: &App, window: &AppWindow) {
     let rows = if crate::modules_view::visible(window)
         || crate::pulse_lab_view::visible(window)
         || crate::provider_view::visible(window)
+        || crate::provider_view::accounts_visible(window)
     {
         Vec::new()
     } else if searching {
