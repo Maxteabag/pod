@@ -118,9 +118,29 @@ def publish(args):
     return result
 
 
+def check():
+    """Local preflight only. Rendering uses the dependencies declared above."""
+    import ctypes
+    import ctypes.util
+    uv = shutil.which("uv")
+    if not uv:
+        raise RuntimeError("PDF rendering needs uv. Install uv before rendering.")
+    python = subprocess.run([uv, "python", "find", "--no-python-downloads", ">=3.11"],
+                            capture_output=True, timeout=15)
+    if python.returncode:
+        raise RuntimeError("PDF rendering needs Python 3.11 or newer. Install it or use uv python install 3.11.")
+    for lib in ("pango-1.0", "pangoft2-1.0"):
+        path = ctypes.util.find_library(lib)
+        if not path:
+            raise RuntimeError(f"PDF rendering needs the system Pango libraries ({lib}).")
+        ctypes.CDLL(path)
+    return {"pdf_dependencies": "available"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check", help="Check local rendering prerequisites without downloading anything")
     renderer = commands.add_parser("render")
     renderer.add_argument("source", type=Path)
     renderer.add_argument("--output", required=True, type=Path)
@@ -139,7 +159,14 @@ def main():
     publisher.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
     try:
-        result = render(args) if args.command == "render" else (inspect(args.pdf.resolve(), args.output.resolve()) if args.command == "inspect" else publish(args))
+        if args.command == "check":
+            result = check()
+        elif args.command == "render":
+            result = render(args)
+        elif args.command == "inspect":
+            result = inspect(args.pdf.resolve(), args.output.resolve())
+        else:
+            result = publish(args)
         print(json.dumps(result, indent=2))
     except Exception as error:
         print(f"pdf_document: {error}", file=sys.stderr)

@@ -2015,7 +2015,7 @@ for name_also in ${extra_names[@]+"${extra_names[@]}"}; do
     echo "phones already paired through relay name $name_also can reach this Host there"
 done
 if [ "$contact_pictures" = on ]; then
-    echo "contact pictures: on: a contact with no picture is drawn one by OpenAI, with the owner's key (--contact-pictures off turns it off)"
+    echo "contact pictures: enabled, requires an OpenAI key (check pod-admin doctor, disable with --contact-pictures off)"
 else
     echo "contact pictures: off (--contact-pictures on turns it on): nothing is drawn, nothing is spent"
 fi

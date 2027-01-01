@@ -31,7 +31,12 @@ The following helper is for explicitly requested PDF output.
 
 ## Generate and inspect
 
-Use the helper next to this skill (requires `uv`, Python 3.11+, and system Pango):
+Before promising a PDF, run `python3 SKILL_DIR/scripts/pdf_document.py check`.
+It checks uv, a local Python 3.11+ runtime and system Pango without downloading
+anything. A failure explains which prerequisite is missing. HTML delivery remains
+available independently.
+
+Render with the helper next to this skill.
 
 ```bash
 uv run SKILL_DIR/scripts/pdf_document.py render /absolute/plan.md \

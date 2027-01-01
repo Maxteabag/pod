@@ -81,6 +81,10 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         _ => false,
     };
 
+    let pictures = contact_pictures_status(
+        app.config.contact_pictures,
+        app.config.contact_pictures && app.ears.key("openai").is_some(),
+    );
     let push = apns_doctor(app);
     let android_push = app.android.doctor_status();
     let relay = app.connector.status();
@@ -184,6 +188,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         },
         "push": push,
         "android_push": android_push,
+        "contact_pictures": pictures,
         "relay": relay,
         "lanes": {
             "live": live_lanes,
@@ -245,6 +250,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             lines.push(format!("OK    Open files: {open} (soft limit unlimited)"));
         }
         _ => {}
+    }
+    if let Some(warning) = report["contact_pictures"]["warning"].as_str() {
+        lines.push(format!("WARN  {warning}"));
     }
     if let Some(line) = report["push"]["line"].as_str() {
         lines.push(line.to_string());
@@ -336,6 +344,13 @@ fn disk_status(path: &Path) -> Value {
         }
     }
     value
+}
+
+fn contact_pictures_status(enabled: bool, has_key: bool) -> Value {
+    let warning = (enabled && !has_key).then_some(
+        "Contact pictures are enabled but no OpenAI key is configured. Configure one or turn off contact pictures."
+    );
+    json!({"enabled": enabled, "configured": enabled && has_key, "warning": warning})
 }
 
 fn apns_doctor(app: &App) -> Value {

@@ -201,6 +201,36 @@ def test_a_union_in_an_annotation_is_not_evaluated(path):
     assert deferred or not unions
 
 
+@pytest.mark.parametrize("account", [None, "work"])
+def test_email_watcher_respects_himalaya_default_and_explicit_account(tmp_path, account):
+    watcher = load("mail_watcher", "pod-message-watch/scripts/watch_messages.py")
+    cli = tmp_path / "himalaya"
+    record = tmp_path / "calls"
+    cli.write_text(f"#!/bin/sh\necho \"$@\" >> '{record}'\necho '[]'\n")
+    cli.chmod(0o700)
+    args = watcher.build_parser().parse_args([
+        "himalaya", "--himalaya-bin", str(cli), "--session", "sample",
+        *(["--account", account] if account else []),
+    ])
+    watcher.list_envelopes(args)
+    watcher.read_email(args, "123")
+    calls = record.read_text().splitlines()
+    assert len(calls) == 2
+    for call in calls:
+        words = call.split()
+        chosen = words[words.index("--account")+1] if "--account" in words else None
+        assert chosen == account
+
+
+def test_pdf_preflight_explains_missing_dependencies_without_a_download(tmp_path):
+    script = SKILLS / "pod-documents/scripts/pdf_document.py"
+    probe = subprocess.run([sys.executable, str(script), "check"], capture_output=True,
+                           text=True, env={"PATH": str(tmp_path), "HOME": str(tmp_path)})
+    assert probe.returncode == 1
+    assert "uv" in probe.stderr
+    assert "PDF" in probe.stderr
+
+
 # --- status fork without systemd -----------------------------------------------------------------
 
 def test_the_fork_finds_the_program_its_turn_was_given_where_there_is_no_systemd(tmp_path, monkeypatch):
