@@ -8,7 +8,7 @@ use axum::{Extension, Json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-pub(super) const MAC_READ_ONLY: &str = "On a Mac, Pod can use one Codex account for now.";
+pub(super) const MAC_READ_ONLY: &str = "On a Mac, Pod can’t switch accounts yet.";
 
 pub(crate) const SELECT: &str = "hotseat.switching";
 
