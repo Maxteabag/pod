@@ -2,6 +2,7 @@
 //! that races a read stays pending in Notify, including during a peer send.
 //! Only the validated identity is kept, never a turn or installation token.
 
+pub(crate) mod http;
 mod legacy;
 pub(crate) mod manage;
 
@@ -274,7 +275,7 @@ impl Pending {
     }
 
     fn changed(&self, app: &App) {
-        if let Some(id) = self.origin_id()
+        if let Some(id) = self.origin_id().or(self.target.as_deref())
             && let Some(session) = crate::coordination::session_of(app, id)
         {
             changed(app, &session);

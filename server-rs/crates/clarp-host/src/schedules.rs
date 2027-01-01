@@ -481,7 +481,10 @@ pub(crate) fn routes_for<P: SchedulesPort>() -> Router<P> {
 }
 
 pub fn routes() -> Router<App> {
+    use crate::admin_tool::delayed::http;
     routes_for::<App>()
+        .route("/agent-schedules/one-offs", get(http::list))
+        .route("/agent-schedules/one-offs/cancel", post(http::cancel))
 }
 
 #[cfg(test)]

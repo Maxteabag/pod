@@ -2004,3 +2004,120 @@ fn a_failed_prompt_is_told_to_its_sender_once() {
     );
     assert!(!next("read the next message", "two").contains("A particular reminder"));
 }
+
+#[test]
+fn one_offs_are_separate_from_cron_and_follow_the_sender() {
+    let place = Place::new("prompt-profile");
+    let (tokens, _, _) = stand_in(&place);
+    let host = start_host_as(&place, &[], "fixture-owner-token");
+    for (name, session) in [("Maple", "maple"), ("Oak", "oak")] {
+        host.post(
+            "/agents",
+            json!({"name":name,"session":session,"backend":"claude"}),
+        );
+    }
+    let words = "💬".repeat(401);
+    let (exit, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--from",
+            "maple",
+            "--to",
+            "oak",
+            "--delay",
+            "10m",
+            "--text",
+            &words,
+        ],
+    );
+    assert_eq!(exit, 0, "{err}");
+    let id = out
+        .lines()
+        .find_map(|line| line.strip_prefix("id="))
+        .unwrap();
+    let profile = "/agent-schedules/one-offs?session=maple";
+    let listed = host.get(profile);
+    let row = &listed["prompts"][0];
+    assert_eq!(row["id"], id, "{listed}");
+    assert_eq!(row["preview"], format!("{}…", "💬".repeat(400)));
+    assert_eq!(row["to"], "oak");
+    assert_eq!(
+        host.get("/agent-schedules/one-offs?session=oak")["prompts"],
+        json!([])
+    );
+    assert_eq!(
+        host.get("/agent-schedules?session=maple")["schedules"],
+        json!([])
+    );
+
+    host.send("oak", "Start a verified turn.", "oak-turn");
+    let mut token = String::new();
+    wait_for("Oak's turn token", || {
+        token = std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
+        !token.is_empty()
+    });
+    let headers = [("X-Clarp-Turn", token.as_str())];
+    let other = fetch(&host, &host.token, "GET", profile, &headers, b"");
+    assert_ne!(other.status, 200);
+    assert!(!String::from_utf8_lossy(&other.body).contains("💬"));
+    let cancel = "/agent-schedules/one-offs/cancel";
+    let request = json!({"id":id});
+    assert_ne!(asked(&host, cancel, &headers, &request).0, 200);
+    assert_eq!(host.post(cancel, request)["removed"], id);
+    assert_eq!(host.get(profile)["prompts"], json!([]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_owner_can_see_and_stop_an_old_timer_without_rescheduling_it() {
+    let place = Place::new("prompt-old");
+    let unit = "clarp-prompt-0123456789ab";
+    let root = place.root.to_str().unwrap();
+    let exe = format!("{root}/tools/pod-admin");
+    let start = json!({"type":"a(sasbttttuii)","data":[[exe,[exe,"prompt","--to","oak","--text","See you again","--from","maple"],false,0,0,0,0,0,0,0]]});
+    program(
+        &place.root.join("busctl"),
+        &format!("#!/bin/sh\n[ \"$7\" = ExecStart ] || exit 1\necho '{start}'\n"),
+    );
+    let timers = json!([{"unit":format!("{unit}.timer"),"next":4_102_444_800_000_000_i64}]);
+    program(
+        &place.root.join("systemctl"),
+        &format!(
+            r#"#!/bin/sh
+case "$2" in
+  list-timers) if [ -e '{root}/stopped' ]; then echo '[]'; else echo '{timers}'; fi ;;
+  stop) [ "$3" = '{unit}.timer' ] || exit 1; echo "$3" > '{root}/stopped' ;;
+  *) exit 1 ;;
+esac
+"#
+        ),
+    );
+    let path = format!("{root}:/usr/bin:/bin");
+    let host = place.start_without(
+        "fixture-owner-token",
+        &[],
+        &[("PATH", &path), ("CLARP_SHARE_DIR", root)],
+        &[],
+    );
+    let run = |args: &[&str]| tool(&host, &place.root, None, args);
+    let list = || {
+        let (exit, out, err) = run(&["pod-admin", "prompt", "--list"]);
+        assert_eq!(exit, 0, "{err}");
+        serde_json::from_str::<Value>(&out).unwrap()
+    };
+    let listed = list();
+    assert_eq!(listed["prompts"][0]["id"], unit, "{listed}");
+    assert_eq!(listed["prompts"][0]["legacy"], true);
+    assert_eq!(listed["prompts"][0]["preview"], "See you again");
+    assert_eq!(listed["prompts"][0]["due_ms"], 4_102_444_800_000_i64);
+    assert_ne!(
+        run(&["pod-admin", "prompt", "--cancel", "clarp-prompt-*"]).0,
+        0
+    );
+    assert_eq!(run(&["pod-admin", "prompt", "--cancel", unit]).0, 0);
+    assert_eq!(list()["prompts"], json!([]));
+}

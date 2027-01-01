@@ -41,3 +41,9 @@ sending turn even without `--from`. A self-wake remains housekeeping. It deliver
 and macOS. Scheduling confirms storage. Check the recipient history for delivery.
 Linux timers armed before upgrading still call the installed tool. Leave them
 in place and do not schedule a second copy.
+
+The owner can list and cancel earlier Linux timers too. Their IDs begin with
+`clarp-prompt-`. A name on an old timer does not prove which agent set it.
+If the listing includes a warning, check the old timers before replacing
+anything. A failed delivery stays listed with its recipient, a preview and
+the reason. Check whether it arrived before sending it again.

@@ -6220,3 +6220,27 @@ and driven strictly by Host server time (`until_ms`).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
 - `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
 - `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.
+
+### One-off messages on Scheduled tasks
+
+Check for `host_delayed_prompts`. Fetch `GET /agent-schedules/one-offs?session=...`
+when the profile opens and on `schedules-changed` for that session. Refresh on
+return to the app and after a due time, since earlier Linux timers still fire
+outside the Host. The response has a `prompts` array and an optional `warning`
+about unreadable old timers. An error or warning does not mean the list is empty.
+
+Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
+`from`, recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
+plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
+`reason`. These are the sender's outgoing messages. A local wake without a
+sender appears under its recipient. The owner can inspect earlier Linux timers.
+A verified agent can read and cancel only messages it scheduled in its own turns.
+
+On iPhone, combine these with the profile's existing repeating schedules, sorted
+by the next due time, soonest first. Mark one-offs “Once”, show the recipient,
+local time and preview, and offer Cancel instead of a switch. Keep cron toggles
+and cron expressions on repeating rows. Show failed messages separately with
+their reason and a Clear action. Disable cancellation while sending.
+For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
+`{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
+list and show the error. Older apps keep the unchanged repeating schedule list.
