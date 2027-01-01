@@ -67,6 +67,9 @@ impl Card {
     }
 }
 
+/// Where a server says what it can do.
+const CARD: &str = "/v1/peers/self/card";
+
 /// The field a server names the room of a file in, and the one that says when it was sent there.
 const ROOM: &str = "Pod-Room-Id";
 const SENT: &str = "Pod-Sent-Ms";
@@ -207,7 +210,7 @@ impl Server {
 
     /// What it says it can do. One without a card can do what they all could.
     pub(crate) fn card(&self) -> Result<Card, OrgRefusal> {
-        let card = match self.get("/v1/peers/self/card") {
+        let card = match self.get(CARD) {
             Err(why) if why.status == 404 => Value::Null,
             card => card?,
         };
@@ -220,7 +223,7 @@ impl Server {
         let request = self.http.get(self.at(&format!("/v1/media/{media_id}")));
         let request = self.signed_for(request, "*/*").header("Range", "bytes=0-0");
         let answered = request.call();
-        let response = answered.map_err(|_| OrgRefusal::unreachable(&self.base))?;
+        let response = answered.map_err(|_| self.unless_away(self.broke_off(media_id)))?;
         let told = Told::of(response.headers());
         let bytes = match response.status().as_u16() {
             200 => told.bytes,
@@ -245,7 +248,7 @@ impl Server {
         let slow = http(Some(Duration::from_secs(300)));
         let request = slow.get(self.at(&format!("/v1/media/{media_id}")));
         let answered = self.signed_for(request, "*/*").call();
-        let mut response = answered.map_err(|_| OrgRefusal::unreachable(&self.base))?;
+        let mut response = answered.map_err(|_| self.unless_away(self.broke_off(media_id)))?;
         if response.status().as_u16() != 200 {
             return match self.read(Ok(response)) {
                 Err(refusal) => Err(refusal),
@@ -377,7 +380,8 @@ impl Server {
         &self,
         answered: Result<axum::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<Value, OrgRefusal> {
-        let mut response = answered.map_err(|_| OrgRefusal::unreachable(&self.base))?;
+        let no_answer = || self.unless_away(OrgRefusal::no_answer(&self.base));
+        let mut response = answered.map_err(|_| no_answer())?;
         let status = response.status().as_u16();
         let bytes = response
             .body_mut()
@@ -407,7 +411,19 @@ impl Server {
             }
             return Err(OrgRefusal::signed_out(&self.base));
         }
-        Err(refused(&self.base, status, body))
+        let why = refused(&self.base, status, body);
+        Err(if why.is_no_answer() { no_answer() } else { why })
+    }
+
+    /// Why a request has no answer: this, where its server answers otherwise, and else that it is
+    /// away. Everything waits for a server that is away, and nothing else for one such request.
+    fn unless_away(&self, why: OrgRefusal) -> OrgRefusal {
+        let card = http(Some(Duration::from_secs(5))).get(self.at(CARD));
+        let card = self.signed(card).call();
+        match card.is_ok_and(|card| card.status().as_u16() < 500) {
+            true => why,
+            false => OrgRefusal::unreachable(&self.base),
+        }
     }
 }
 

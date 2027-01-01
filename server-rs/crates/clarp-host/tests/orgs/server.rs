@@ -125,6 +125,8 @@ struct State {
     listened: Vec<Option<u64>>,
     received: Vec<Received>,
     away: bool,
+    /// Something stands in front of it, and answers for it while it is away.
+    fronted: bool,
     /// The address whose requests wait until they are let through, for one method or for all.
     held: Option<String>,
     /// The next request like this is carried out, and its answer never comes.
@@ -256,6 +258,7 @@ impl OrgServer {
             listened: Vec::new(),
             received: Vec::new(),
             away: false,
+            fronted: false,
             held: None,
             lost: None,
             then_held: None,
@@ -482,6 +485,12 @@ impl OrgServer {
         if away {
             self.cut();
         }
+    }
+
+    /// Has something stand in front of it, as in front of a real one: while it is away that
+    /// answers, without a word.
+    pub fn is_fronted(&self) {
+        self.state().fronted = true;
     }
 
     /// Has the next request like this (`PUT /v1/…`) be carried out, and its answer be lost.

@@ -802,6 +802,10 @@ async fn one_that_cannot_be_read_just_now_waits_alone() {
     until("the model to be asked", async || scene.read().len() == 1).await;
     org.revise("usr-bob", &ids[0], "Again.");
     org.revise("usr-bob", &ids[1], "Second.");
+    until("both to wait", async || {
+        scene.followed("").await[0]["waiting"] == 2
+    })
+    .await;
     // The next one that is asked for is the one that was looked at longest ago.
     org.loses(&format!("GET /v1/artifacts/{}", ids[1]));
     go.send(()).unwrap();

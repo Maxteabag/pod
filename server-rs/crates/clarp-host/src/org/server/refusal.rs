@@ -17,6 +17,8 @@ const UNREACHABLE: &str = "org_unreachable";
 pub(crate) const TOO_LONG: &str = "org_answer_too_long";
 /// The code of the refusal of a change by somebody who may read what they would change.
 pub(crate) const READ_ONLY: &str = "artifact_read_only";
+/// The code of an answer that has none.
+const WORDLESS: &str = "org_refused";
 
 /// Why something about an organization was not done: a stable code, and words for who asked.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,14 @@ impl OrgRefusal {
     pub(crate) fn unreachable(base: &str) -> Self {
         let why = format!("The organization's server at {base} did not answer.");
         Self::new(502, UNREACHABLE, why)
+    }
+
+    /// It answers, and has no answer for this.
+    pub(super) fn no_answer(base: &str) -> Self {
+        let why = format!(
+            "The organization's server at {base} can be reached, but did not answer this request."
+        );
+        Self::new(502, "org_no_answer", why)
     }
 
     pub(crate) fn unreadable(base: &str) -> Self {
@@ -121,11 +131,22 @@ impl OrgRefusal {
         matches!(self.status, 429 | 503) || self.code == UNREACHABLE
     }
 
+    /// Whether its server did not answer, or has no time now. That says nothing of what it was
+    /// asked for.
+    pub(crate) fn is_silence(&self) -> bool {
+        self.code == UNREACHABLE || (self.by_server && matches!(self.status, 429 | 503))
+    }
+
+    /// Whether this may be no answer of the server's at all. What stands in front of it says so
+    /// without a word while it starts again, and where it breaks off at one request.
+    pub(super) fn is_no_answer(&self) -> bool {
+        self.code == WORDLESS && matches!(self.status, 502..=504 | 520..=530)
+    }
+
     /// Says of something that waits when it is done: `it_is` stands before that. Where its server
     /// can be reached and something else is in the way, it is said what that is.
     pub(crate) fn later(&self, org_id: &str, it_is: &str) -> String {
-        let silent = self.code == UNREACHABLE;
-        if silent || (self.by_server && matches!(self.status, 429 | 503)) {
+        if self.is_silence() {
             return format!("{it_is} when {org_id} can be reached.");
         }
         format!("{} It is tried again by itself.", self.message)
@@ -169,7 +190,7 @@ pub(super) fn refused(base: &str, status: u16, body: Option<Value>) -> OrgRefusa
         Some(Value::String(text)) => Some(text),
         _ => None,
     };
-    let code = take("error").unwrap_or_else(|| "org_refused".to_string());
+    let code = take("error").unwrap_or_else(|| WORDLESS.to_string());
     let message = take("message")
         .unwrap_or_else(|| format!("The organization's server at {base} answered HTTP {status}."));
     let status = match status {
