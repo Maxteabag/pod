@@ -18,10 +18,11 @@ async fn a_message_that_is_sent_again_is_the_same_one() {
     assert_ne!(theirs["seq"], first["seq"]);
     let host = two.org.host(alice).await;
     two.seat(alice, &host, "agent-alice", "all").await;
-    let mut agents = message.clone();
-    agents["from_agent"] = json!("agent-alice");
-    let agents = two.post(&host, agents).await.is(201);
+    let mut by_agent = message.clone();
+    by_agent["from_agent"] = json!("agent-alice");
+    let agents = two.post(&host, by_agent.clone()).await.is(201);
     assert_ne!(agents["seq"], first["seq"]);
+    assert_eq!(two.post(&host, by_agent).await.is(200), agents);
     let carols = open(&two.org, alice, &two.carol).await.is(201);
     let elsewhere = format!("/v1/rooms/{}/messages", text(&carols["room_id"]));
     two.org.post(&elsewhere, alice, message).await.is(201);
