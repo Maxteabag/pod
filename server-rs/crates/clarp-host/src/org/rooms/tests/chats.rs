@@ -129,11 +129,12 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
         scene.host.log(HERS).await
     );
     let log = scene.host.log(HERS).await;
-    let notes: Vec<_> = log.iter().filter(|row| row["role"] == "user").collect();
+    let note = |row: &&Value| row["automation_kind"] == "organization";
+    let notes: Vec<_> = log.iter().filter(note).collect();
     assert_eq!(notes.len(), 1, "{log:?}");
     assert_eq!(
-        (&notes[0]["automated"], &notes[0]["automation_kind"]),
-        (&json!(true), &json!("organization"))
+        (&notes[0]["automated"], &notes[0]["role"]),
+        (&json!(true), &json!("user"))
     );
     let shown = json!(log).to_string();
     assert!(

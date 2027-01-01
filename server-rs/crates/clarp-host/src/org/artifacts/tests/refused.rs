@@ -334,9 +334,10 @@ async fn no_agent_of_another_organization_is_told() {
     amends(HERS, Amend::Archive(true)).await;
     scene.host.tells(OTHER, "Go on.").await;
     scene.org.away(false);
+    let about = "What agent-alice wrote into “Bob's plan” in Organization alpha is not there.";
     until("the word to the owner", async || {
         let cards = scene.told_of(OWN).await;
-        cards.iter().any(|card| card.to_string().contains(&id))
+        cards.iter().any(|card| card.to_string().contains(about))
     })
     .await;
     for of_refusals in [true, false] {

@@ -238,10 +238,11 @@ impl Host {
         log["turns"].as_array().unwrap().clone()
     }
 
-    /// The quiet lines of the Host's that stand there, with what each says in both languages.
+    /// The quiet lines of the Host's that stand there, with what each says in both languages. Why a
+    /// turn failed is a row of its own, and every turn does here, where no tool runs it.
     pub(crate) async fn lines(&self, session: &str) -> Vec<(String, Value)> {
         let mut log = self.log(session).await;
-        log.retain(|row| row["origin"] == "system");
+        log.retain(|row| row["origin"] == "system" && row["said"].is_object());
         let text = |row: &Value| row["text"].as_str().unwrap().to_owned();
         log.iter()
             .map(|row| (text(row), row["said"].clone()))

@@ -183,16 +183,14 @@ async fn an_agent_asks_its_owner_to_end_it() {
         assert_eq!(scene.answers(by, &card, "accepted").await, 403, "{by}");
     }
     assert!(scene.org.artifact(&there).is_some());
-    let turns = scene.turns(HERS).await;
     assert_eq!(scene.answers("", &card, "accepted").await, 200);
     scene.is_over(&id).await;
     assert!(scene.org.artifact(&there).is_none());
-    // The agent heard the answer, by the ids, and has nothing left to do.
-    until("the answer", async || scene.turns(HERS).await > turns).await;
-    let told = scene.host.told(HERS).await;
+    // The agent hears the answer, by the ids, and has nothing left to do.
     let by_id = format!("the artifact {id} is shared with the organization org-alpha no more.");
-    assert!(told.contains(&by_id), "{told}");
-    assert!(!told.contains("Organization alpha"), "{told}");
+    let told = async || scene.host.told(HERS).await;
+    until("the answer", async || told().await.contains(&by_id)).await;
+    assert!(!told().await.contains("Organization alpha"));
 
     // A no changes nothing.
     let id = scene.writes(HERS, "Two.").await;
@@ -304,18 +302,13 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
     scene
         .org
         .shares("usr-alice", &there, "org", &[("usr-bob", "edit")]);
-    let turns = scene.turns(HERS).await;
     assert_eq!(scene.answers("", &card, "accepted").await, 200);
     until("the word to the agent", async || {
-        scene.turns(HERS).await >= turns + 2
+        let told = scene.host.told(HERS).await;
+        told.contains(&there) && told.contains("It was not done")
     })
     .await;
     assert_eq!(scene.org.shared(&there)["scope"], "org");
-    let told = scene.host.told(HERS).await;
-    assert!(
-        told.contains(&there) && told.contains("It was not done"),
-        "{told}"
-    );
     let (line, said) = scene.host.lines(HERS).await.pop().unwrap();
     let called = said["params"]["artifact"].as_str().unwrap();
     assert_eq!(
