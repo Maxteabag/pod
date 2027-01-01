@@ -105,3 +105,29 @@ async fn somebody_who_goes_by_the_name_of_another_is_told_apart() {
     let told = scene.host.told(HERS).await;
     assert!(!told.contains("example.test"), "{told}");
 }
+
+/// Somebody else gave it another name there. The card calls it what its owner sees it called.
+#[tokio::test]
+async fn a_card_calls_an_artifact_what_its_owner_sees_it_called() {
+    let scene = Scene::new("readers-renamed").await;
+    let id = scene.writes(HERS, "One.").await;
+    let there = scene.shares(&id).await;
+    scene
+        .org
+        .changes("usr-bob", &there, json!({ "title": "Wages" }));
+    scene.heard(&id);
+    until("the new name", async || {
+        scene.shown(&id).await["title"] == "Wages"
+    })
+    .await;
+    let asks = ["--scope", "org", "--role", "view"];
+    let (card, [en, nb]) = scene.asks_for_readers(&id, &asks).await;
+    assert!(en.starts_with("Change who can read “Wages”?"), "{en}");
+    assert!(nb.starts_with("Endre hvem som kan lese «Wages»?"), "{nb}");
+    assert_eq!(scene.answers("", &card, "rejected").await, 200);
+
+    let ends = scene.artifact(HERS, &["unshare", &id]).await;
+    assert_eq!(ends.exit, 0, "{ends:?}");
+    let card = scene.cards(HERS).pop().unwrap();
+    assert_eq!(card["title"], "Stop sharing “Wages”?");
+}

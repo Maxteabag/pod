@@ -113,12 +113,9 @@ impl Meant {
     /// being told which it is.
     pub(super) async fn title(&self) -> Result<String, OrgRefusal> {
         let says = |title: &&str| !title.trim().is_empty();
-        let here = self
-            .here
-            .as_ref()
-            .map(|shared| shared.artifact.title.as_str());
-        if let Some(title) = here.filter(says) {
-            return Ok(title.to_owned());
+        let here = self.here.as_ref().map(Shared::title);
+        if let Some(title) = here.filter(|title| says(&title.as_str())) {
+            return Ok(title);
         }
         let (server, path) = (self.org.server(), format!("/v1/artifacts/{}", self.id));
         let there = beside(move || server.get(&path)).await?;

@@ -420,6 +420,11 @@ impl Shared {
         link_of(&self.artifact)
     }
 
+    /// What its owner sees it called. Somebody else may have given it another name there.
+    fn title(&self) -> String {
+        self.artifact.as_shown().title.clone()
+    }
+
     fn work(&self, app: &App) -> Work {
         Work {
             app: app.clone(),

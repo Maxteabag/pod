@@ -4397,8 +4397,8 @@ The Host itself writes the cards on which an owner is asked about an organizatio
 agent may read another. They call people, agents, artifacts and organizations by name, and hold an id
 only where no name is known. Since anybody may take the name of somebody else, whoever is to read an
 artifact is told by name and by the address they were let into the organization with, or by their id
-where its server tells no address. Such a decision has `said`, on its artifact's row and in
-`GET /attention`:
+where its server tells no address. An artifact is called what its owner sees it called, also where
+others gave it that name. Such a decision has `said`, on its artifact's row and in `GET /attention`:
 
 ```json
 "said": {

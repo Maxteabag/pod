@@ -47,7 +47,7 @@ pub(super) async fn ask_end(
     let called = app.org.called(org);
     let card = Ask {
         by_host: true,
-        ..says::ends_sharing(&persona, &artifact.title, called.as_deref()).ask(told)
+        ..says::ends_sharing(&persona, &shared.title(), called.as_deref()).ask(told)
     };
     ends(app, asker, shared, link, (card, false)).await
 }
@@ -73,7 +73,7 @@ pub(super) async fn ask_without(
     let called = app.org.called(org);
     let card = Ask {
         by_host: true,
-        ..says::does_without(&persona, &artifact.title, called.as_deref()).ask(told)
+        ..says::does_without(&persona, &shared.title(), called.as_deref()).ask(told)
     };
     ends(app, asker, shared, link, (card, true)).await
 }
@@ -176,12 +176,12 @@ fn readers(org: &str, sharing: &Value) -> String {
 
 /// What an artifact of this computer's is called.
 pub(in crate::org) fn called(app: &App, artifact_id: &str) -> Option<String> {
-    Shared::find(app, artifact_id).map(|shared| shared.artifact.title)
+    Shared::find(app, artifact_id).map(|shared| shared.title())
 }
 
 /// What an artifact of an organization's is called, where it is one of this computer's.
 pub(in crate::org) fn called_there(app: &App, org_id: &str, artifact_id: &str) -> Option<String> {
-    Shared::of_org(app, org_id, artifact_id).map(|shared| shared.artifact.title)
+    Shared::of_org(app, org_id, artifact_id).map(|shared| shared.title())
 }
 
 /// Has these read the artifact, and no others, as the owner said yes to.
