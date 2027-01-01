@@ -29,7 +29,7 @@ def run(home,prompts=(),session=None,env=None,cwd=ROOT+"/work",model=None,timeou
     e.update(env or {})
     t0=time.time()
     p=subprocess.Popen(["systemd-run","--user","--scope","--quiet","--collect",f"--unit={unit}","-p","MemoryAccounting=yes","-p","CPUAccounting=yes",
-        "nice","-n","19","agy","acp","--dangerously-skip-permissions","--gemini-dir",home,*extra],
+        "nice","-n","19","agy","acp","--disable-telemetry","--dangerously-skip-permissions","--gemini-dir",home,*extra],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open(ROOT+"/stderr.log","ab"),cwd=cwd,env=e,text=True)
     q=queue.Queue(); threading.Thread(target=lambda:([q.put((time.time(),l)) for l in p.stdout],q.put((time.time(),None))),daemon=True).start()
     cg=None; anon=[0.0]; stop=False

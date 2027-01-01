@@ -21,6 +21,15 @@ pub(crate) async fn prompt(
     args: &[String],
     owner_token: bool,
 ) -> ToolAnswer {
+    match args {
+        [list] if list == "--list" => {
+            return super::delayed::manage::control(app, call, owner_token, None).await;
+        }
+        [flag, id] if flag == "--cancel" => {
+            return super::delayed::manage::control(app, call, owner_token, Some(id)).await;
+        }
+        _ => {}
+    }
     let valued = [
         "--to", "--from", "--text", "--delay", "--origin", "--server",
     ];
@@ -121,7 +130,7 @@ pub(crate) async fn prompt(
             parsed.options.remove("--origin");
             parsed.options.insert("--from".into(), session);
         }
-        return super::delayed::schedule(app, &parsed, token).await;
+        return super::delayed::schedule(app, &parsed, token, owner_token).await;
     }
     deliver(
         app,

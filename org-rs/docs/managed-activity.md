@@ -62,7 +62,8 @@ member, separate from the Host's own owner bearer. A pre-existing Host needs
 the same binding before the service can identify and wake it.
 
 After an administrator registers a dedicated Host with its own HTTPS origin
-and owner credential, the assigned member signs in on a device and sends
+and owner credential, the assigned member signs in with an app
+(`"device_kind":"app"`) that may read their direct messages, and sends
 `POST /v1/me/host/credential` with `{"host_id":"the-assigned-id"}`. A 201
 response returns `host_id`, the one-time `org_token` and `expires_at` in Unix
 milliseconds. Put the token in this Host's private secret store. Never log

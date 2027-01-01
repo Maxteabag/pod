@@ -110,7 +110,7 @@ impl Launcher {
             clarp_kernel::python::shell_quote(absolute.to_str()?),
             clarp_kernel::python::shell_quote(agent)
         );
-        Some(serde_json::json!({"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":command,"timeout":3}]}]}}).to_string())
+        Some(serde_json::json!({"hooks":{"PreToolUse":[{"matcher":"Bash|Monitor","hooks":[{"type":"command","command":command,"timeout":3}]}]}}).to_string())
     }
 
     /// The shim this launcher starts.

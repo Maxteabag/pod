@@ -9,7 +9,7 @@ use axum::Router;
 use futures_util::stream::{self, Stream};
 use org_core::artifacts::Access;
 use org_core::auth::Session;
-use org_core::events::{last_place, ACCESS_CHANGED, ARTIFACT_DELETED};
+use org_core::events::{last_place, ACCESS_CHANGED, ARTIFACT_DELETED, ME_UPDATED};
 use org_core::people::MEMBER_UPDATED;
 use org_core::{artifacts, rooms, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
@@ -77,13 +77,14 @@ impl Logged {
 
     fn is_for(&self, conn: &Connection, reader: &Principal) -> Result<bool, ApiError> {
         if let Some(member) = &self.audience {
-            // What somebody may still do with an artifact is for their Hosts to know too. Anything
-            // else is only for the devices that are theirs.
-            let is_access = [ACCESS_CHANGED, ARTIFACT_DELETED].contains(&&*self.event_type);
-            if *member != reader.user_id || !(is_access || reader.is_human()) {
+            // What somebody may still do with an artifact, and what they decided for themselves, is
+            // for their Hosts to know too. Anything else is only for the devices that are theirs.
+            let for_hosts = [ACCESS_CHANGED, ARTIFACT_DELETED, ME_UPDATED];
+            let for_hosts = for_hosts.contains(&&*self.event_type);
+            if *member != reader.user_id || !(for_hosts || reader.is_human()) {
                 return Ok(false);
             }
-            if is_access {
+            if for_hosts {
                 return Ok(true);
             }
         }

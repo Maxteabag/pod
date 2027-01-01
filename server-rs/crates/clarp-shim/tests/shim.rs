@@ -2141,3 +2141,27 @@ fn no_prompt_is_released_when_the_launch_receipt_cannot_be_written() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn a_scoped_seat_tool_keeps_input_and_returns_its_own_status_after_admission() {
+    use std::os::unix::process::CommandExt as _;
+    let dir = std::env::temp_dir().join(format!("seat-scope-{}", std::process::id()));
+    let mut command = shim_in(&dir);
+    let path = dir.join("login-lock");
+    std::fs::write(&path, "fixture\n").unwrap();
+    let result = command
+        .process_group(0)
+        .arg("seat-scope")
+        .arg(std::process::id().to_string())
+        .args([
+            "/bin/sh",
+            "-c",
+            r#"read line && printf '%s' "$line"; exit 7"#,
+        ])
+        .stdin(std::fs::File::open(path).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(result.stdout, b"\0fixture");
+    assert_eq!(result.status.code(), Some(7));
+    std::fs::remove_dir_all(dir).unwrap();
+}

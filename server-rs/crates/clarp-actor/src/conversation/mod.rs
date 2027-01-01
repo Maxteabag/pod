@@ -414,6 +414,14 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
+    /// The recovery copy includes the text that must not yet be published.
+    /// The snapshot, deltas and previews all apply this same visibility rule.
+    fn published(&self) -> bool {
+        self.origin.name() != "heartbeat"
+            && !clarp_kernel::heartbeat::could_be_acknowledgement(&self.text)
+            && self.text != clarp_kernel::heartbeat::NOTHING_TO_DO
+    }
+
     fn versioned(&self) -> Versioned {
         let reply = Entry::Reply(Reply {
             id: self.id.clone(),

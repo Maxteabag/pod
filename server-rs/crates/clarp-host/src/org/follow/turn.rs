@@ -10,8 +10,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use clarp_kernel::artifacts::history::InOrg;
+use clarp_kernel::turn_error::Said as InBoth;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
-use clarp_org::{DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress};
+use clarp_org::{
+    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
+};
 use serde_json::{Value, json};
 
 use super::note::{self, Note, Said};
@@ -25,11 +28,12 @@ use crate::org::artifacts::{self, Changed, Rooms};
 use crate::org::audit::{self, Entry};
 use crate::org::members::Membership;
 use crate::org::rooms::acts::{About, Among, Hands};
-use crate::org::rooms::approval::{self, Cause, LOOK_TWICE};
+use crate::org::rooms::approval::{self, Cause};
 use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
-use crate::org::rooms::{self, Seat};
+use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
+use crate::org::says::{Came, LOOK_TWICE, in_quotes};
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
 /// What the organization calls the transcript of a call.
@@ -117,10 +121,14 @@ struct Now {
 struct News {
     /// What the owner is told of it: ids alone.
     named: Value,
-    /// It in the Host's words.
+    /// It in the Host's words, by its ids.
     what: String,
+    /// What its owner reads of it in place of that.
+    of: Of,
     /// The artifact it is, or the one that a call is kept as.
     artifact_id: String,
+    /// What the record says of where that is kept and when it was made.
+    kept: Entry,
     /// What the model is given to read.
     asked: String,
     /// Who made it last.
@@ -130,6 +138,34 @@ struct News {
     signals: Vec<&'static str>,
     among: Among,
     about: Option<About>,
+}
+
+/// Something new, as the agent's owner knows it.
+enum Of {
+    /// An artifact, by what it is called, at this revision, and who made that.
+    Artifact(String, u64, InBoth),
+    Call,
+}
+
+impl Of {
+    fn words(&self) -> String {
+        match self {
+            Self::Artifact(called, revision, _) => {
+                format!("{}, revision {revision}", in_quotes(called).en)
+            }
+            Self::Call => "the transcript of a call".to_owned(),
+        }
+    }
+
+    fn came(&self) -> Came<'_> {
+        match self {
+            Self::Artifact(called, _, who) => Came::Change {
+                artifact: Some(called),
+                who,
+            },
+            Self::Call => Came::Call,
+        }
+    }
 }
 
 impl Now {
@@ -166,6 +202,11 @@ impl Now {
         }))
     }
 
+    async fn is_still(app: &App, id: &str) -> bool {
+        // What cannot be read just now may be as it was.
+        !matches!(Self::of(app, id).await, Ok(None))
+    }
+
     fn persona(&self) -> &str {
         &self.agent.record.persona
     }
@@ -174,12 +215,6 @@ impl Now {
     fn name(&self) -> &str {
         let seat = self.seat.as_ref();
         seat.map_or(self.persona(), |seat| seat.name_of(&self.agent.record))
-    }
-
-    fn max_hops(&self) -> u64 {
-        self.seat
-            .as_ref()
-            .map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops)
     }
 
     fn followed(&self) -> String {
@@ -193,13 +228,30 @@ impl Now {
         Entry::by_hand(kind, self.of.room_id(), "").agent(&self.of.agent_id)
     }
 
+    /// The same about this artifact, as its server has it. What is a room's is told to whoever is
+    /// told of that room, also where the agent follows the artifact and not the room.
+    fn entry_at(&self, kind: &str, id: &str, there: &Value) -> Entry {
+        let mut entry = self.entry(kind);
+        let scope = there["scope"].as_str().unwrap_or_default();
+        if let Some(room_id) = scope.strip_prefix("room:")
+            && entry.room_id.is_empty()
+        {
+            room_id.clone_into(&mut entry.room_id);
+        }
+        Entry {
+            artifact_id: id.to_owned(),
+            made_at_ms: there["updated_at"].as_i64(),
+            ..entry
+        }
+    }
+
     /// The same about something new.
     fn entry_of(&self, kind: &str, news: &News) -> Entry {
         Entry {
-            artifact_id: news.artifact_id.clone(),
+            kind: kind.to_owned(),
             from: news.who.clone(),
             signals: news.signals.iter().map(ToString::to_string).collect(),
-            ..self.entry(kind).tier(news.from.tier())
+            ..news.kept.clone().tier(news.from.tier())
         }
     }
 
@@ -253,6 +305,21 @@ impl Now {
         }
     }
 
+    /// How many changes in a row by agents there are to be before a person has a part in it again:
+    /// as many as the room has answers, where it is one's and the agent sits there.
+    async fn max_hops(&self, app: &App, there: &Value) -> Result<u64, OrgRefusal> {
+        let scope = there["scope"].as_str().unwrap_or_default();
+        let seat = match (&self.seat, scope.strip_prefix("room:")) {
+            (Some(seat), _) => return Ok(seat.max_hops),
+            (None, Some(room_id)) => {
+                let (org_id, agent_id) = (&self.of.org_id, &self.of.agent_id);
+                rooms::seat_in(app, org_id, room_id, agent_id).await?
+            }
+            (None, None) => None,
+        };
+        Ok(seat.map_or(DEFAULT_MAX_HOPS, |seat| seat.max_hops))
+    }
+
     async fn at_an_artifact(&self, app: &App, id: &str, span: Span) -> Result<(), OrgRefusal> {
         let of = &self.of;
         let there = artifacts::open_to(app, &self.org, &of.agent_id, id).await?;
@@ -289,16 +356,13 @@ impl Now {
             id: id.to_owned(),
             revision: changed.revision,
             made,
+            max_hops: self.max_hops(app, &changed.there).await?,
         };
-        let wakes = what.wakes(&mut of.memory.clone(), self.max_hops());
+        let wakes = what.wakes(&mut of.memory.clone());
         if wakes != Wakes::Yes {
-            change(app, &of.id, |of| {
-                what.is_past(&mut of.memory, self.max_hops())
-            })
-            .await?;
+            change(app, &of.id, |of| what.is_past(&mut of.memory)).await?;
             if wakes == Wakes::HopLimit {
-                let mut entry = self.entry("hop_limit");
-                id.clone_into(&mut entry.artifact_id);
+                let entry = self.entry_at("hop_limit", id, &changed.there);
                 self.notes(app, entry).await;
             }
             return Ok(());
@@ -349,7 +413,15 @@ impl Now {
         Ok(News {
             named: self.named(json!({ "artifact_id": id, "revision": revision }), last),
             what: format!("the artifact {id}, at revision {revision}"),
+            of: Of::Artifact(
+                there["title"].as_str().unwrap_or_default().to_owned(),
+                revision,
+                made.last()
+                    .map(|made| writers.said(&made.by))
+                    .unwrap_or_default(),
+            ),
             artifact_id: id.to_owned(),
+            kept: self.entry_at("", id, &there),
             asked: asked.in_words(),
             who: steps
                 .last()
@@ -416,12 +488,14 @@ impl Now {
         let news = News {
             named: self.named(more, ""),
             what: format!("the transcript of the call {call_id}"),
+            of: Of::Call,
             asked: asked.in_words(),
             who: names.join(", "),
             from: writers.least(),
             signals: audit_signals(&transcript),
             among: self.among(there["scope"].as_str().unwrap_or_default()),
             about: None,
+            kept: self.entry_at("", &id, &there),
             artifact_id: id.clone(),
         };
         let what = What::Call {
@@ -435,7 +509,7 @@ impl Now {
     // ---- the turn ----------------------------------------------------------------------------------
 
     /// What the owner is asked on behalf of something new.
-    fn cause(&self, news: &News) -> Cause<'_> {
+    fn cause<'a>(&'a self, news: &'a News) -> Cause<'a> {
         let (persona, org_id) = (self.persona(), &self.of.org_id);
         let mut context = format!(
             "Asked for in a turn about {}. {persona} follows {} in {org_id}. Nothing has been \
@@ -461,10 +535,8 @@ impl Now {
             agent: &self.agent,
             from: (approval::CHANGE, named),
             same: &["subscription_id"],
-            title: format!(
-                "{persona} wants something done after a change by {}",
-                news.who
-            ),
+            came: news.of.came(),
+            suspect: !news.signals.is_empty(),
             question: format!("Have {persona} do this?"),
             context,
             reference_id: news.artifact_id.clone(),
@@ -503,13 +575,13 @@ impl Now {
             about: news.about.take(),
             done: Vec::new(),
         };
-        let shown = Shown::new(app, &self.of.id, self.max_hops(), what);
+        let shown = Shown::new(app, &self.of.id, what);
+        let asked = std::mem::take(&mut news.asked);
         let mut behind = Behind::Subscription {
             hands,
             cause: self.cause(&news),
             shown,
         };
-        let asked = std::mem::take(&mut news.asked);
         let said = match Mind::of(app, &self.agent.record).await {
             Ok(mind) => talk(app, &mind, &part, news.from, asked, &mut behind).await,
             Err(why) => Err(why),
@@ -566,12 +638,18 @@ impl Now {
                 self.notes(app, self.entry_of("answered", news)).await;
                 Some(Said::ToTheOwner(reply.to_owned()))
             }
-            Some(seat) => Some(self.says(app, seat, news, reply, &done, hops).await?),
+            Some(seat) => match self.says(app, seat, news, reply, &done, hops).await {
+                Some(said) => Some(said),
+                // It was ended before that was there.
+                None => return Ok(()),
+            },
         };
         let note = Note {
             org_id: &self.of.org_id,
+            org: app.org.called(&self.of.org_id),
             named: &news.named,
             what: &news.what,
+            called: &news.of.words(),
             who: &news.who,
             said,
             done: &done,
@@ -580,6 +658,8 @@ impl Now {
         Ok(())
     }
 
+    /// Says this in the room. `None`: the agent was halted there, or follows it no more, before it
+    /// was there.
     async fn says(
         &self,
         app: &App,
@@ -588,7 +668,7 @@ impl Now {
         reply: &str,
         done: &[(String, RoomAction)],
         hops: u64,
-    ) -> Result<Said, OrgRefusal> {
+    ) -> Option<Said> {
         let clean = scrub_egress(reply);
         let mut shows = vec![&news.artifact_id];
         for (id, _) in done {
@@ -603,10 +683,16 @@ impl Now {
             "hop_count": hops + 1,
             "artifacts": shows,
         });
-        let path = format!("/v1/rooms/{}/messages", seat.room_id);
-        let server = self.org.server();
+        let post = Post {
+            org: &self.org,
+            room_id: &seat.room_id,
+            message,
+        };
+        // What a turn says about one change is one message, however often it is sent.
+        let name = sha256_hex(format!("{} {}", self.of.id, news.named).as_bytes());
+        let sent = post.answers(&name, || Self::is_still(app, &self.of.id));
         let entry = |kind: &str| self.entry_of(kind, news);
-        let (entry, failed) = match beside(move || server.post(&path, &message)).await {
+        let (entry, failed) = match sent.await? {
             Ok(_) if clean.redactions_count > 0 => {
                 let taken = clean.redacted_categories.join(", ");
                 (
@@ -618,7 +704,7 @@ impl Now {
             Err(why) => (entry("failed").detail(&why.to_string()), Some(why.message)),
         };
         self.notes(app, entry).await;
-        Ok(Said::InARoom {
+        Some(Said::InARoom {
             room: seat.room_name.clone(),
             reply: clean.scrubbed,
             failed,

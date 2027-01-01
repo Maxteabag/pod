@@ -5,6 +5,26 @@ fn parse(args: &[&str]) -> Result<Config, String> {
 }
 
 #[test]
+fn the_owners_seats_tool_or_off_wins_in_either_order() -> Result<(), String> {
+    let private = "--bundled-seats-tool";
+    let owner = "--seats-tool";
+    let bundled = parse(&[private, "/private"])?;
+    assert_eq!(bundled.seats_tool, "/private");
+    assert!(bundled.bundled_seats);
+    for (value, expected) in [("/own", "/own"), ("off", "")] {
+        for args in [
+            [owner, value, private, "/private"],
+            [private, "/private", owner, value],
+        ] {
+            let parsed = parse(&args)?;
+            assert_eq!(parsed.seats_tool, expected);
+            assert!(!parsed.bundled_seats);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_host_has_peers_only_from_the_file_it_is_named() {
     assert_eq!(parse(&[]).unwrap().peers, None);
     assert_eq!(

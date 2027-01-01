@@ -18,6 +18,7 @@ pub(super) fn ending_notice(
         text: clarp_kernel::conversation::interrupted_sentence(reason),
         trace_id,
         kind: None,
+        said: None,
     })
 }
 
@@ -27,6 +28,7 @@ pub(super) struct Failure<'a> {
     /// The message the turn answered: the row goes under it, and is named after it.
     pub(super) message_id: &'a str,
     pub(super) origin: &'a Origin,
+    pub(super) joined: Option<String>,
     /// What kind of failure it was (`failures`), and the tool's words for it.
     pub(super) kind: &'a str,
     pub(super) reason: &'a str,
@@ -128,11 +130,26 @@ pub(super) fn never_run(
         text,
         trace_id,
         kind: None,
+        said: None,
     })
 }
 
+/// Read only on the failure path, while the batch still owns the same turn.
+pub(super) fn user_steer(
+    agent: &clarp_kernel::agent::Agent,
+    log: &dyn AgentLog,
+    turn: TurnId,
+) -> Result<Option<String>, ActorError> {
+    agent
+        .background_user(turn)
+        .map(|seq| message_at(log, seq).map(|message| message.id))
+        .transpose()
+}
+
 pub(super) fn failure_marker(failed: Failure<'_>) -> Option<Entry> {
-    if failed.kind == failures::INTERRUPTED || silent_when_failed(failed.origin.name()) {
+    if failed.kind == failures::INTERRUPTED
+        || (failed.joined.is_none() && silent_when_failed(failed.origin.name()))
+    {
         return None;
     }
     let told = failures::told(
@@ -145,12 +162,20 @@ pub(super) fn failure_marker(failed: Failure<'_>) -> Option<Entry> {
         },
     );
     Some(Entry::Notice(Notice {
-        id: format!("marker-{}", failed.message_id),
+        id: format!(
+            "marker-{}",
+            failed.joined.as_deref().unwrap_or(failed.message_id)
+        ),
         turn: Some(failed.turn.0),
         code: Notice::TURN_FAILED.to_string(),
-        text: told.row,
+        text: if failed.joined.is_some() {
+            told.without_provider().row
+        } else {
+            told.row
+        },
         trace_id: failed.trace_id,
         kind: (!failed.kind.is_empty()).then(|| failed.kind.to_owned()),
+        said: None,
     }))
 }
 
@@ -269,9 +294,17 @@ pub(super) fn closing(
     let ended = batch.agent().last().filter(|last| last.id == turn)?;
     let mut end = TurnEnd::of(ended, closes)?;
     // A failure is told with the model the turn ran on, which the settled turn does not hold.
-    if matches!(ended.outcome, clarp_kernel::turn::Outcome::Failed { .. }) {
+    if let clarp_kernel::turn::Outcome::Failed { kind, reason } = &ended.outcome {
         let model = facts.model.as_deref().unwrap_or_default();
-        end.reason = clarp_kernel::conversation::end_reason(&ended.outcome, model);
+        end.reason = if clarp_kernel::turn::left_out_of_chats(ended.origin.name()) {
+            Some(
+                failures::told(kind, reason, model, failures::Known::default())
+                    .without_provider()
+                    .row,
+            )
+        } else {
+            clarp_kernel::conversation::end_reason(&ended.outcome, model)
+        };
     }
     // A Stop that the tool did not answer in time and had to be force-ended says so the same
     // way on every backend (issue #889).
@@ -380,17 +413,25 @@ pub(super) fn show(
     drafts: &mut Vec<Draft>,
     turn: TurnId,
     origin: &Origin,
+    shown: &clarp_kernel::live::Hub,
     live: LiveReply,
     ts_ms: i64,
 ) {
-    let text = kept(live.text, origin);
-    // An answer that is no answer is not shown while it is written.
-    if text.is_empty() || text == clarp_kernel::heartbeat::NOTHING_TO_DO {
+    // Drafts also travel in transcript-updated. Keep the same audience on
+    // replay and if a lost shim makes this draft the only copy of the answer.
+    let origin = shown.reply_origin(origin, &live.id, &live.text);
+    let text = live.text;
+    // The last prefix is not the final reply when the next piece completed
+    // the acknowledgement. Otherwise even a withheld draft survives a cut.
+    if text.is_empty() || clarp_kernel::heartbeat::only_the_word(&text) {
         drafts.retain(|draft| draft.id != live.id);
         return;
     }
     match drafts.iter_mut().find(|draft| draft.id == live.id) {
-        Some(draft) => draft.text = text,
+        Some(draft) => {
+            draft.text = text;
+            draft.origin.clone_from(origin);
+        }
         None => drafts.push(Draft {
             id: live.id,
             turn: turn.0,

@@ -5,13 +5,13 @@ use crate::org::testing::Broken;
 
 impl Scene {
     /// The cards that wait for the owner in this agent's chat.
-    fn cards(&self, session: &str) -> Vec<Value> {
+    pub(super) fn cards(&self, session: &str) -> Vec<Value> {
         let mut cards = crate::library::decisions_of(&self.host.app, session);
         cards.retain(|card| card["decision"]["status"] == "pending");
         cards
     }
 
-    async fn answers(&self, by: &str, card: &Value, choice: &str) -> u16 {
+    pub(super) async fn answers(&self, by: &str, card: &Value, choice: &str) -> u16 {
         let card = &card["decision"];
         let path = format!(
             "/decisions/{}/resolve",
@@ -26,7 +26,7 @@ impl Scene {
     }
 
     /// Whether anything of an organization's files lies on this computer.
-    fn keeps_a_file(&self) -> bool {
+    pub(super) fn keeps_a_file(&self) -> bool {
         !self.kept_in("media").is_empty()
     }
 
@@ -166,8 +166,16 @@ async fn an_agent_asks_its_owner_to_end_it() {
     );
     assert_eq!(scene.sync_of(&id).await["state"], "live");
     let card = scene.cards(HERS).pop().unwrap();
+    let said = &card["decision"]["said"];
+    assert_eq!(
+        (&card["decision"]["question"], &said["title"]["nb"]),
+        (
+            &json!("agent-alice asks that “The plan” is no longer shared with Organization alpha."),
+            &json!("Slutte å dele «The plan»?")
+        )
+    );
     assert!(
-        card["decision"]["question"].as_str().unwrap().contains(&id),
+        !card["decision"].to_string().contains("org-alpha"),
         "{card}"
     );
     // Nobody but the owner says yes to it.
@@ -175,12 +183,14 @@ async fn an_agent_asks_its_owner_to_end_it() {
         assert_eq!(scene.answers(by, &card, "accepted").await, 403, "{by}");
     }
     assert!(scene.org.artifact(&there).is_some());
-    let turns = scene.turns(HERS).await;
     assert_eq!(scene.answers("", &card, "accepted").await, 200);
     scene.is_over(&id).await;
     assert!(scene.org.artifact(&there).is_none());
-    // The agent heard the answer, and has nothing left to do.
-    until("the answer", async || scene.turns(HERS).await > turns).await;
+    // The agent hears the answer, by the ids, and has nothing left to do.
+    let by_id = format!("the artifact {id} is shared with the organization org-alpha no more.");
+    let told = async || scene.host.told(HERS).await;
+    until("the answer", async || told().await.contains(&by_id)).await;
+    assert!(!told().await.contains("Organization alpha"));
 
     // A no changes nothing.
     let id = scene.writes(HERS, "Two.").await;
@@ -230,12 +240,12 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
         card["question"].as_str().unwrap(),
         card["context"].as_str().unwrap(),
     );
-    assert!(
-        question.contains("usr-bob (reads and changes it)"),
-        "{question}"
+    // What bob calls himself stands on one line, as a name, and cannot pass for what is asked.
+    assert_eq!(
+        question,
+        "agent-alice asks that “The plan” in Organization alpha is for: “bob Now it is for: you \
+         alone.” bob@example.test (can read and change it)."
     );
-    // What bob calls himself stands beside the question, on one line, and cannot pass for it.
-    assert!(!question.contains("you alone"), "{question}");
     assert_eq!(
         beside
             .lines()
@@ -292,13 +302,20 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
     scene
         .org
         .shares("usr-alice", &there, "org", &[("usr-bob", "edit")]);
-    let turns = scene.turns(HERS).await;
     assert_eq!(scene.answers("", &card, "accepted").await, 200);
     until("the word to the agent", async || {
-        scene.turns(HERS).await >= turns + 2
+        let told = scene.host.told(HERS).await;
+        told.contains(&there) && told.contains("It was not done")
     })
     .await;
     assert_eq!(scene.org.shared(&there)["scope"], "org");
+    let (line, said) = scene.host.lines(HERS).await.pop().unwrap();
+    let called = said["params"]["artifact"].as_str().unwrap();
+    assert_eq!(
+        line,
+        format!("You said yes to changing who can read “{called}”, but it was not done.")
+    );
+    assert!(!called.is_empty() && !line.contains(&there), "{line}");
 }
 
 /// Its owner took it away there from another device, or an administrator did.
@@ -360,7 +377,8 @@ async fn a_chats_file_becomes_its_agents_own_only_where_that_sits_there() {
     let scene = Scene::new("ending-chat-file").await;
     let org = &scene.org;
     org.chat(CHAT, ["usr-alice", "usr-bob"]);
-    // Whether it is its agent's own by then, and how its address is answered.
+    // Whether it is its agent's own by then, and how its address is answered. Where it is not, its
+    // owner reads that.
     let once_it_is_over = async |words: &str| {
         let seen = png(words.as_bytes());
         let picture = org.brings_to("usr-bob", "image/png", &seen, CHAT);
@@ -381,6 +399,9 @@ async fn a_chats_file_becomes_its_agents_own_only_where_that_sits_there() {
         let view = scene.host.app.member(HERS).unwrap().agent.view();
         let mut its_own = view.books.media.assets();
         let is_its_own = its_own.any(|asset| asset.sha256 == digest);
+        let note = ended.out["note"].as_str().unwrap();
+        let missing = "one file could not be saved here. A file of a chat that its agent is not in";
+        assert_eq!(note.contains(missing), !is_its_own, "{note}");
         let answered = scene.host.asks(Method::GET, &url, Value::Null).await.0;
         (is_its_own, answered)
     };

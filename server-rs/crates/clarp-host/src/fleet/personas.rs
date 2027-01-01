@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use clarp_kernel::personas::{self, Kept, Owner, Wanted};
+use clarp_kernel::personas::{self, Book, Kept, Owner, Wanted};
 use clarp_kernel::voice_names::Snapshot as VoiceCatalogue;
 use clarp_kernel::{languages, roster};
 use tokio::sync::oneshot;
@@ -150,12 +150,28 @@ impl Fleet {
             cartesia: &cartesia,
             gemini: &gemini,
         };
+        if let Some(now) = original.and_then(|original| self.book.named(&owner, original)) {
+            if said.only_original && (now["builtin"] != true || now["original_name"].is_string()) {
+                return Ok(Err(personas::NOT_THE_ORIGINAL.to_string()));
+            }
+            if unseen(&now, said.if_revision.as_deref()) {
+                return Ok(Err(personas::CHANGED_SINCE.to_string()));
+            }
+        }
         let name = personas::named(&said.name).unwrap_or_else(|| said.name.clone());
         let fill = |voice: &str| self.assigned_voice(&file, &owner, &name, voice, fetched, None);
         let voice_id = if let Some(original) = original {
             match self.book.named(&owner, original) {
-                // Its voices are not changed: the rule says whether others were asked for.
-                Some(current) if current["builtin"] == true => said.voice_id.clone(),
+                // An app sends a built-in one's voices back as it read them: that is no choice.
+                Some(current)
+                    if current["builtin"] == true
+                        && !personas::other_voices(
+                            current["voice_id"].as_str().unwrap_or(""),
+                            &said.voice_id,
+                        ) =>
+                {
+                    String::new()
+                }
                 Some(current) => clarp_kernel::voice_pool::contact_voice_edit(
                     current["voice_id"].as_str().unwrap_or(""),
                     &said.voice_id,
@@ -182,10 +198,20 @@ impl Fleet {
             }
             Some(original) => book.update(&owner, original, &wanted, ""),
         };
-        let change = match changed {
+        let mut change = match changed {
             Ok(change) => change,
             Err(why) => return Ok(Err(why)),
         };
+        let followed = book.clone();
+        if let Kept::Look(look) = &mut change.kept
+            && look.name.is_some()
+            && look.avatar.is_none()
+            && let Some((bytes, digest)) = self.shipped_face(&owner, &look.persona_id)
+            && let Some(kept) = book.keep_face(&look.persona_id, &digest)
+        {
+            *look = kept;
+            change.picture = Some(bytes);
+        }
         let failed = |error: clarp_ports::kv::StoreError| Unavailable::new(error.to_string());
         let (table, id, kept, digest) = match &change.kept {
             Kept::Made(made) => (
@@ -209,25 +235,10 @@ impl Fleet {
         let told = book.told(&owner, &change.kept);
         let following = original.map_or_else(Vec::new, |original| {
             let now = told["name"].as_str().unwrap_or("");
-            match (self.book.worn(&owner, original), book.worn(&owner, now)) {
-                (Some(before), Some(now)) => self.following(original, &before, &now, by),
-                _ => Vec::new(),
-            }
+            self.followers(&owner, (original, &self.book), (now, &followed), by)
         });
-        let mut writes = vec![(table.to_string(), id.clone(), Some(kept))];
-        for (_, record) in &following {
-            let agent =
-                serde_json::to_vec(record).map_err(|error| Unavailable::new(error.to_string()))?;
-            writes.push((AGENTS.to_string(), record.agent_id.clone(), Some(agent)));
-        }
-        self.store.put_together(&writes).map_err(failed)?;
-        self.book = Arc::new(book);
-        self.publish();
-        for (at, record) in following {
-            // Its own thread has the change before the next message it is given.
-            let (took, _taken) = oneshot::channel();
-            self.replaced(at, record, took);
-        }
+        let write = (table.to_string(), id.clone(), Some(kept));
+        self.personas_kept(book, write, following)?;
         let kind = if original.is_none() {
             "persona-created"
         } else {
@@ -239,6 +250,107 @@ impl Fleet {
                 .publish(wire::roster_personas(kind), self.now_ms());
         }
         Ok(Ok(told))
+    }
+
+    /// A built-in persona is the original again ([`Book::restore`]). An agent of the original's
+    /// name that still has the look its owner gave the persona has the original's again; nothing
+    /// else of an agent changes.
+    pub(super) fn persona_restore(
+        &mut self,
+        name: &str,
+        if_revision: Option<&str>,
+        by: &Reader,
+    ) -> Result<Result<serde_json::Value, String>, Unavailable> {
+        let [roster, cartesia, gemini] = self.works.telling.owner_tables();
+        let owner = Owner {
+            roster: &roster,
+            cartesia: &cartesia,
+            gemini: &gemini,
+        };
+        let now = self.book.named(&owner, name);
+        if now.is_some_and(|now| unseen(&now, if_revision)) {
+            return Ok(Err(personas::CHANGED_SINCE.to_string()));
+        }
+        let mut book = (*self.book).clone();
+        let id = match book.restore(&owner, name) {
+            Ok(id) => id,
+            Err(why) => return Ok(Err(why)),
+        };
+        let listed = book.listed(&owner).into_iter();
+        let mut of_id = listed.filter(|persona| persona["id"] == id.as_str());
+        let told = of_id.next().unwrap_or_default();
+        let now = told["name"].as_str().unwrap_or("");
+        // One made under the other name keeps its face: the original's is found by its own name.
+        let following = if roster::same_name(name, now) {
+            self.followers(&owner, (name, &self.book), (now, &book), by)
+        } else {
+            Vec::new()
+        };
+        self.personas_kept(book, (LOOKS.to_string(), id, None), following)?;
+        self.works
+            .hub
+            .publish(wire::roster_personas("persona-updated"), self.now_ms());
+        Ok(Ok(told))
+    }
+
+    /// The picture shipped for the name a built-in persona was built with, and its digest.
+    fn shipped_face(&self, owner: &Owner<'_>, persona_id: &str) -> Option<(Vec<u8>, String)> {
+        let built_in = personas::builtins(owner).into_iter();
+        let mut of_id = built_in.filter(|persona| persona["id"] == persona_id);
+        let persona = of_id.next()?;
+        let file = clarp_kernel::portraits::named_file(persona["name"].as_str()?)?;
+        let root = self.works.config.static_dir.as_deref()?;
+        let bytes = std::fs::read(root.join("avatars").join(file)).ok()?;
+        personas::picture(&clarp_kernel::python::b64encode(&bytes)).ok()?
+    }
+
+    /// The agents that follow a persona from what it was to what it is, each named with the book
+    /// it is in. Of a built-in one only the look is followed: its name, voice and way of speaking
+    /// are for the agents made from it after.
+    fn followers(
+        &self,
+        owner: &Owner<'_>,
+        (was, before): (&str, &Book),
+        (is, after): (&str, &Book),
+        by: &Reader,
+    ) -> Vec<(usize, AgentRecord)> {
+        let (Some(before), Some(mut now)) = (before.worn(owner, was), after.worn(owner, is)) else {
+            return Vec::new();
+        };
+        if after
+            .named(owner, is)
+            .is_some_and(|persona| persona["builtin"] == true)
+        {
+            now.personality.clone_from(&before.personality);
+            now.voice_id.clone_from(&before.voice_id);
+        }
+        self.following(was, &before, &now, by)
+    }
+
+    /// A change of the personas and of the agents that follow it, kept in one write, and only
+    /// then what this Host goes by.
+    fn personas_kept(
+        &mut self,
+        book: Book,
+        persona: (String, String, Option<Vec<u8>>),
+        following: Vec<(usize, AgentRecord)>,
+    ) -> Result<(), Unavailable> {
+        let mut writes = vec![persona];
+        for (_, record) in &following {
+            let agent =
+                serde_json::to_vec(record).map_err(|error| Unavailable::new(error.to_string()))?;
+            writes.push((AGENTS.to_string(), record.agent_id.clone(), Some(agent)));
+        }
+        let failed = |error: clarp_ports::kv::StoreError| Unavailable::new(error.to_string());
+        self.store.put_together(&writes).map_err(failed)?;
+        self.book = Arc::new(book);
+        self.publish();
+        for (at, record) in following {
+            // Its own thread has the change before the next message it is given.
+            let (took, _taken) = oneshot::channel();
+            self.replaced(at, record, took);
+        }
+        Ok(())
     }
 
     /// The agents a change of the persona `name` changes, each with its place and as it is to
@@ -547,4 +659,9 @@ impl Fleet {
             held.next().cloned()
         })
     }
+}
+
+/// The persona is not the version an app says it has seen. One that says none is not asked.
+fn unseen(now: &serde_json::Value, seen: Option<&str>) -> bool {
+    seen.is_some_and(|seen| now["revision"] != seen)
 }

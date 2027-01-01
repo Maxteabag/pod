@@ -40,13 +40,15 @@ impl Said {
     /// wrote, `shared` the same with something taken out, as the others had it, and `now` what
     /// they made of that. All three name files alike.
     pub fn followed(own: &Self, shared: &Self, now: &Self) -> Followed {
-        let right = own.put_right(shared, shared);
+        let mut follow = Follow::new(Back::AllOfIt);
+        let (right, _) = own.put_right(shared, shared);
         let (shared, now) = if right == *shared {
             (Cow::Borrowed(shared), Cow::Borrowed(now))
         } else {
-            (Cow::Owned(right), Cow::Owned(own.put_right(shared, now)))
+            let (now, gave_way) = own.put_right(shared, now);
+            follow.gave_way = gave_way;
+            (Cow::Owned(right), Cow::Owned(now))
         };
-        let mut follow = Follow::new(Back::AllOfIt);
         let said = follow.said(own, &shared, &now);
         let seen = |said: &Self| said.scrubbed(Scrub::Everything, &|_| false).0;
         Followed {
@@ -59,13 +61,15 @@ impl Said {
     /// Whether something was taken out of `shared`, which was made of this, that is not taken out
     /// any more: a Host from before this one did that.
     pub fn is_to_be_put_right(&self, shared: &Self) -> bool {
-        self.put_right(shared, shared) != *shared
+        self.put_right(shared, shared).0 != *shared
     }
 
     /// `now`, which others made of `shared`, with everything back in its place that is not taken
-    /// out of this any more.
-    fn put_right(&self, shared: &Self, now: &Self) -> Self {
-        Follow::new(Back::NotTakenOut).said(self, shared, now)
+    /// out of this any more. The second answer tells whether something of that gave way.
+    fn put_right(&self, shared: &Self, now: &Self) -> (Self, bool) {
+        let mut follow = Follow::new(Back::NotTakenOut);
+        let said = follow.said(self, shared, now);
+        (said, follow.gave_way)
     }
 }
 
@@ -120,12 +124,12 @@ impl Follow {
             self.gave_way = true;
             return now.to_owned();
         };
+        let taken_out: Vec<&str> = taken.iter().map(|it| &own[it.own.clone()]).collect();
+        let still = marks::still_there(shared, now, &taken_out);
         let (there, all) = match self.back {
             Back::AllOfIt => {
-                let own = taken
-                    .iter()
-                    .map(|it| (it.mark.clone(), &own[it.own.clone()]));
-                brought_back(shared, now, &own.collect::<Vec<_>>(), put_back)
+                let own = taken.iter().map(|it| it.mark.clone()).zip(taken_out);
+                brought_back(now, still, &own.collect::<Vec<_>>(), put_back)
             }
             Back::NotTakenOut => {
                 let right = not_taken_out(own, shared, &taken);
@@ -133,7 +137,7 @@ impl Follow {
                     .iter()
                     .map(|(mark, text)| (mark.clone(), text.as_str()));
                 let put = |text: &str, back: &[Instead<'_>]| (with(text, back), true);
-                brought_back(shared, now, &right.collect::<Vec<_>>(), put)
+                brought_back(now, still, &right.collect::<Vec<_>>(), put)
             }
         };
         self.gave_way |= !all;
@@ -203,7 +207,10 @@ impl Follow {
     }
 
     fn list(&mut self, own: &[Value], shared: &[Value], now: &[Value]) -> Vec<Value> {
-        let came_from = marks::entries(shared, now);
+        let taken_out = own.iter().zip(shared);
+        let taken_out =
+            taken_out.map(|(own, shared)| taken_out_of(own, shared).unwrap_or_default());
+        let came_from = marks::entries(shared, now, &taken_out.collect::<Vec<_>>());
         let there = now.iter().zip(&came_from).map(|(now, from)| match from {
             Some(at) => self.value(&own[*at], &shared[*at], now),
             None => now.clone(),
@@ -255,17 +262,16 @@ fn names_there<'a>(
 /// Something in the place of these bytes.
 type Instead<'a> = (Range<usize>, &'a str);
 
-/// What others made of `shared`, with these in the places of its marks where it can be told that they
+/// What others made of a text, with these in the places of its marks where it can be told that they
 /// still stand. `put` puts them into the text. The second answer tells whether every one of them
 /// is there.
 fn brought_back(
-    shared: &str,
     now: &str,
+    still: Vec<marks::Pair>,
     instead: &[Instead<'_>],
     put: fn(&str, &[Instead<'_>]) -> (String, bool),
 ) -> (String, bool) {
-    let still = marks::still_there(shared, now).into_iter();
-    let back = still.filter_map(|(was, at)| {
+    let back = still.into_iter().filter_map(|(was, at)| {
         let nth = instead.binary_search_by_key(&was.start, |(mark, _)| mark.start);
         Some((at, instead[nth.ok()?].1))
     });
@@ -328,6 +334,25 @@ struct Taken {
     mark: Range<usize>,
     /// Where it stood.
     own: Range<usize>,
+}
+
+/// What was taken out of an entry. `None`: it cannot be told, or there is a list in it, with
+/// entries of its own.
+fn taken_out_of<'a>(own: &'a Value, shared: &Value) -> Option<Vec<&'a str>> {
+    match (own, shared) {
+        _ if own == shared => Some(Vec::new()),
+        (Value::String(own), Value::String(shared)) => {
+            let taken = originals(own, shared)?.into_iter();
+            Some(taken.map(|it| &own[it.own]).collect())
+        }
+        (Value::Object(own), Value::Object(shared)) => {
+            let each = shared
+                .iter()
+                .map(|(name, it)| taken_out_of(own.get(name)?, it));
+            Some(each.collect::<Option<Vec<_>>>()?.concat())
+        }
+        _ => None,
+    }
 }
 
 /// What was taken out at each mark, in order. `None`: the one is not the other with something

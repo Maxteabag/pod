@@ -85,7 +85,13 @@ impl Actor {
                 return Ok(Stepped::Done);
             };
 
-            let accounts = self.profile.accounts;
+            let accounts = if self.profile.accounts == recovery::Accounts::None
+                && self.pool.as_ref().is_some_and(|pool| pool.selects())
+            {
+                recovery::Accounts::Select
+            } else {
+                self.profile.accounts
+            };
             let already_refused = self.recorder.agent().refused_live_binding();
             let mut batch = self.recorder.batch();
             let mut signals = Vec::new();
@@ -404,6 +410,11 @@ impl Actor {
                                 // It went because it was told to: nothing to explain.
                                 _ if batch.agent().stopping().is_some() => None,
                                 RunOutcome::Failed { reason } => failure_marker(Failure {
+                                    joined: crate::turn_failures::user_steer(
+                                        batch.agent(),
+                                        batch.log(),
+                                        turn,
+                                    )?,
                                     turn,
                                     message_id: &live.message_id,
                                     origin: &live.origin,
@@ -471,7 +482,7 @@ impl Actor {
                             if !shown.contains(&reply.id) {
                                 shown.push(reply.id.clone());
                             }
-                            show(&mut live.drafts, turn, &live.origin, reply, t);
+                            show(&mut live.drafts, turn, &live.origin, &self.shown, reply, t);
                             continue;
                         }
                         Signal::Glimpse(glimpse) => {

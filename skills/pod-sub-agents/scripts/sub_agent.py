@@ -7,7 +7,7 @@
     pod-sub-agent status [NAME]
     pod-sub-agent stop NAME [--reason R]
 
-Default mode: each sub-agent runs as its own systemd user unit
+Default mode: each sub-agent runs as its own systemd or launchd job
 (clarp-sub-agent-NAME), outside the parent session's cgroup, as a raw
 `claude -p` / `codex exec` process.
 
@@ -36,6 +36,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -50,7 +51,7 @@ def owner_default(backend: str) -> str:
         import tomllib
         path = pathlib.Path.home() / ".config" / "clarp" / "config.toml"
         model = tomllib.loads(path.read_text()).get("agents", {}).get(f"{backend}_model", "")
-    except (OSError, ValueError):
+    except (ImportError, OSError, ValueError):
         return ""
     return model.strip() if isinstance(model, str) else ""
 HEARTBEAT_SEC = 90
@@ -59,7 +60,7 @@ PROGRESS_MAX = 200
 POLL_SEC = 30
 WATCH_HEARTBEAT_SEC = 180
 WATCH_BACKOFF_MAX_SEC = 180
-CLARP_BACKENDS = ("claude", "codex", "grok", "agy-acp", "opencode", "deepseek")
+CLARP_BACKENDS = ("claude", "codex", "grok", "agy-acp", "opencode", "deepseek", "muse")
 
 
 def _backend_alias(value: str) -> str:
@@ -265,8 +266,10 @@ def start_clarp_agent(a: argparse.Namespace, workdir: pathlib.Path, prompt: path
                 _admin("model", "--effort", a.effort, "--session", helper)
             _admin("agent", "helper-state", helper, "running", "--from", parent)
         else:
+            backend = _start_backend(a.backend)
+            _check_effort(backend, a.effort)
             create = ["agent", "create", a.name, "--parent", parent, "--role", "helper",
-                      "--cwd", str(workdir), "--backend", a.backend]
+                      "--cwd", str(workdir), "--backend", backend]
             if model:
                 create += ["--model", model]
             if a.effort:
@@ -284,10 +287,63 @@ def start_clarp_agent(a: argparse.Namespace, workdir: pathlib.Path, prompt: path
     return 0
 
 
+def _launchd() -> bool:
+    return not shutil.which("systemd-run") and bool(shutil.which("launchctl"))
+
+
+def _submit(unit: str, cwd: pathlib.Path, log: pathlib.Path, args: list[str]) -> None:
+    """Only the path of a private, single-use ticket goes to launchd."""
+    names = [option.split("=", 2)[1] for option in _passthrough(identity=args[0] == "__watch")]
+    names.extend(["USER", "LOGNAME", "LANG", "SHELL", "TMPDIR"])
+    env = {key: os.environ[key] for key in names if key in os.environ}
+    listed = subprocess.run(["launchctl", "list"], capture_output=True, text=True, check=True)
+    for line in listed.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[2] == unit and fields[0] == "-":
+            subprocess.run(["launchctl", "remove", unit], check=True, capture_output=True)
+            break
+    env["CLARP_SUB_AGENT_DIR"] = str(DIR.resolve())
+    with tempfile.NamedTemporaryFile(mode="w", delete=False, dir=DIR, prefix=".launch-") as f:
+        ticket = pathlib.Path(f.name).resolve()
+        json.dump([str(cwd.resolve()), env, args], f)
+    try:
+        subprocess.run(["launchctl", "submit", "-l", unit, "-o", str(log.resolve()),
+                        "-e", str(log.resolve()), "--", "/bin/sh", "-c",
+                        # submit keeps a failing job alive. The worker already records
+                        # its outcome, so release the label even when the ticket fails.
+                        '"$@"; launchctl remove "$0" >/dev/null 2>&1; exit 0', unit, sys.executable,
+                        str(pathlib.Path(__file__).resolve()), "__ticket", str(ticket)], check=True)
+    except BaseException:
+        ticket.unlink(missing_ok=True)
+        raise
+
+
+def _run_ticket(path: pathlib.Path) -> None:
+    if not path.name.startswith(".launch-") or path.is_symlink():
+        sys.exit("Invalid launch ticket")
+    with path.open() as f:
+        ticket = os.fstat(f.fileno())
+        if ticket.st_uid != os.getuid() or ticket.st_mode & 0o077:
+            sys.exit("Launch ticket must be private")
+        cwd, env, args = json.load(f)
+        if args[0] not in ("__run", "__watch"):
+            sys.exit("Invalid worker action")
+        path.unlink()
+    os.chdir(cwd)
+    os.execve(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve()), *args], env)
+
+
 def _launch_watcher(name: str, helper: str, parent: str) -> None:
-    """The systemd unit that holds the sub-agent job until ``helper`` reports."""
+    """The service that holds the sub-agent job until ``helper`` reports."""
     unit = f"clarp-sub-agent-{name}"
     log = DIR / f"{name}.log"
+    if _launchd():
+        try:
+            _submit(unit, DIR, log, ["__watch", name, helper, parent])
+        except (OSError, subprocess.CalledProcessError):
+            sys.exit(f"Started helper {helper}, but launchd could not start its watcher.")
+        print(f"started helper {helper} (parent={parent}); watcher {unit}; log: {log}")
+        return
     if not shutil.which("systemd-run"):
         print(f"started helper {helper} (parent={parent}); no systemd, so no background job")
         return
@@ -357,6 +413,18 @@ def _host_sse_config() -> tuple[str, str] | None:
     return url.rstrip("/"), token
 
 
+def _turn_token() -> str:
+    """The proof of the turn that started this, where there is one. The Host tells of a helper of
+    an agent that works for an organization only to who shows that it is theirs."""
+    token = os.environ.get("CLARP_PROVIDER_TURN", "").strip()
+    if not token and (path := os.environ.get("CLARP_PROVIDER_TURN_FILE")):
+        try:
+            token = pathlib.Path(path).read_text()[:4096].strip()
+        except (OSError, ValueError):
+            token = ""
+    return token if token and not any(c.isspace() for c in token) else ""
+
+
 def _wait_helper_event(helper: str, timeout_sec: float) -> bool:
     """Wait on Host SSE `/events?compact=1` for a roster/helper change on `helper`, up to
     `timeout_sec`. Returns True if an event arrived or the quiet interval elapsed cleanly, or
@@ -378,6 +446,8 @@ def _wait_helper_event(helper: str, timeout_sec: float) -> bool:
     headers = {"Accept": "text/event-stream"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if turn := _turn_token():
+        headers["X-Clarp-Turn"] = turn
     deadline = time.monotonic() + max(1.0, timeout_sec)
     conn = None
     try:
@@ -531,6 +601,16 @@ def _backend_of(session: str) -> str:
         return ""
 
 
+def _start_backend(requested: str | None) -> str:
+    if requested:
+        return requested
+    parent = _parent()
+    backend = _backend_alias(_backend_of(parent)) if parent else ""
+    if not backend:
+        sys.exit("Cannot determine the parent tool. Supply --backend to start a worker.")
+    return backend
+
+
 def _check_effort(backend: str, effort) -> None:
     """--effort is a separate setting except on AGY, whose model id carries it."""
     if effort and backend == "agy":
@@ -545,16 +625,16 @@ def start(a: argparse.Namespace) -> int:
         sys.exit(f"no such workdir: {workdir}")
     if not prompt.is_file() or not prompt.read_text().strip():
         sys.exit(f"empty prompt file: {prompt}")
-    _check_effort(a.backend, a.effort)
     if a.effort and not a.clarp_agent:
         sys.exit("--effort needs --clarp-agent (it is set on the helper agent)")
     if a.clarp_agent:
         # No model: the Host gives the helper the owner's default for its tool.
         return start_clarp_agent(a, workdir.resolve(), prompt, a.model or "")
+    a.backend = _start_backend(a.backend)
     if a.backend not in ("claude", "codex"):
-        sys.exit("without --clarp-agent, --backend must be claude or codex")
-    if not shutil.which("systemd-run"):
-        print("needs systemd (Linux); on macOS use launchctl submit", file=sys.stderr)
+        sys.exit(f"Use --pod-agent for {a.backend}. A raw worker requires Claude or Codex.")
+    if not shutil.which("systemd-run") and not shutil.which("launchctl"):
+        print("A detached worker needs launchd or systemd.", file=sys.stderr)
         return 3
     model = a.model if a.model is not None else owner_default(a.backend)
     DIR.mkdir(parents=True, exist_ok=True)
@@ -563,6 +643,11 @@ def start(a: argparse.Namespace) -> int:
     (DIR / f"{a.name}.exit").unlink(missing_ok=True)
     (DIR / f"{a.name}.session").unlink(missing_ok=True)
     unit = f"clarp-sub-agent-{a.name}"
+    if _launchd():
+        log = DIR / f"{a.name}.log"
+        _submit(unit, workdir, log, ["__run", a.name, a.backend, model, _parent()])
+        print(f"started {unit} (parent={_parent() or 'none'}); log: {log}")
+        return 0
     subprocess.run(["systemctl", "--user", "reset-failed", unit], capture_output=True)
     log = DIR / f"{a.name}.log"
     passthrough = _passthrough(identity=False)
@@ -577,6 +662,11 @@ def start(a: argparse.Namespace) -> int:
 
 def _unit_states(units: list[str]) -> list[str]:
     """Each unit's state, in order: one systemctl for many units, which answers a line for each."""
+    if _launchd():
+        result = subprocess.run(["launchctl", "list"], capture_output=True, text=True, check=True)
+        active = {fields[-1] for line in result.stdout.splitlines()
+                  if len(fields := line.split()) == 3 and fields[0].isdigit()}
+        return ["active" if unit in active else "inactive" for unit in units]
     states: list[str] = []
     for i in range(0, len(units), 500):
         part = units[i:i + 500]
@@ -605,6 +695,20 @@ def status(a: argparse.Namespace) -> int:
 
 
 def main(argv: list[str]) -> int:
+    try:
+        return dispatch(argv)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        if not _launchd():
+            raise
+        operation = argv[0] if argv else "operation"
+        reason = exc.strerror if isinstance(exc, OSError) else f"launchctl exited {exc.returncode}"
+        print(f"pod-sub-agent: {operation} failed on macOS ({reason}).", file=sys.stderr)
+        return 1
+
+
+def dispatch(argv: list[str]) -> int:
+    if argv[:1] == ["__ticket"]:
+        _run_ticket(pathlib.Path(argv[1]))
     if argv[:1] == ["__run"]:
         return run(*argv[1:5])
     if argv[:1] == ["__watch"]:
@@ -614,7 +718,7 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("start")
     s.add_argument("name"); s.add_argument("workdir"); s.add_argument("prompt_file")
     s.add_argument("--model")
-    s.add_argument("--backend", type=_backend_alias, choices=CLARP_BACKENDS, default="claude")
+    s.add_argument("--backend", type=_backend_alias, choices=CLARP_BACKENDS)
     s.add_argument("--effort", help="reasoning effort where supported by the helper's backend")
     s.add_argument("--title")
     s.add_argument("--pod-agent", "--clarp-agent", dest="clarp_agent", action="store_true",
@@ -653,6 +757,8 @@ def stop(a: argparse.Namespace) -> int:
     unit = f"clarp-sub-agent-{a.name}"
     saved = DIR / f"{a.name}.session"
     if not saved.exists():
+        if _launchd():
+            return subprocess.run(["launchctl", "remove", unit]).returncode
         return subprocess.run(["systemctl", "--user", "stop", unit]).returncode
     helper = saved.read_text().strip()
     if not helper:
@@ -685,6 +791,10 @@ def stop(a: argparse.Namespace) -> int:
         by += " (unverified)"
     print(f"stopped helper {helper} as {by}: {ended}; its queue is held until "
           f"pod-admin resume --session {helper} --from {parent}")
+    if _launchd():
+        if _unit_states([unit]) == ["inactive"]:
+            return 0
+        return subprocess.run(["launchctl", "remove", unit]).returncode
     out = subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, text=True)
     if out.returncode != 0 and "not loaded" not in out.stderr:
         print(out.stderr.strip(), file=sys.stderr)

@@ -172,6 +172,7 @@ impl Worker {
                 if receipt.changed {
                     // The conversation goes to another Host: a lane kept for it here leaves.
                     if receipt.moved.is_some() {
+                        self.end_commands()?;
                         self.end_claude_lane();
                         self.end_muse_lane();
                         self.end_acp_lane();
@@ -482,7 +483,12 @@ impl Worker {
                 }
                 answered(reworded, answer)?
             }
-            Ask::Note { id, text, answer } => answered(actor.note(&id, &text, now), answer)?,
+            Ask::Note {
+                id,
+                text,
+                said,
+                answer,
+            } => answered(actor.note_said(&id, &text, said, now), answer)?,
             Ask::Tap { tap, answer } => answered(actor.tap(&tap, now), answer)?,
             Ask::TakeBackTap { id, answer } => answered(actor.take_back_tap(&id, now), answer)?,
             Ask::EditReply {

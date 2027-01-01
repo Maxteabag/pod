@@ -11,23 +11,56 @@ use serde_json::{Map, Value, json};
 const CHANGED: &str = "call_thinking.settings";
 const SWITCHED_OFF: &str = "it was switched off in the settings";
 
-/// What the owner chose for this agent.
-pub(super) fn mode_of(app: &App, agent_id: &str) -> Mode {
-    let directory = app.fleet.directory();
-    let kept = |key: &str| directory.setting(key);
-    rules::own(kept, agent_id).unwrap_or_else(|| rules::for_all(kept))
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Scope {
+    #[default]
+    Call,
+    VoiceMessage,
+}
+
+impl Scope {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Call => rules::KEY,
+            Self::VoiceMessage => "voice_message_thinking.mode",
+        }
+    }
+
+    fn agent_key(self, agent: &str) -> String {
+        match self {
+            Self::Call => rules::agent_key(agent),
+            Self::VoiceMessage => format!("voice_message_thinking.agent.{agent}"),
+        }
+    }
+
+    pub fn mode_of(self, app: &App, agent_id: &str) -> Mode {
+        let directory = app.fleet.directory();
+        let read = |key: &str| directory.setting(key).and_then(Mode::named);
+        read(&self.agent_key(agent_id))
+            .or_else(|| read(self.key()))
+            .unwrap_or_default()
+    }
 }
 
 fn told(app: &App) -> Value {
     let directory = app.fleet.directory();
-    let kept = |key: &str| directory.setting(key);
-    let agents: Map<String, Value> = (directory.members.iter())
-        .filter_map(|member| {
-            let own = rules::own(kept, &member.record.agent_id)?;
-            Some((member.record.session.clone(), json!(own)))
-        })
-        .collect();
-    json!({"mode": rules::for_all(kept), "agents": agents})
+    let read = |key: &str| directory.setting(key).and_then(Mode::named);
+    let choices = |scope: Scope| {
+        let agents: Map<String, Value> = directory
+            .members
+            .iter()
+            .filter_map(|member| {
+                let own = read(&scope.agent_key(&member.record.agent_id))?;
+                Some((member.record.session.clone(), json!(own)))
+            })
+            .collect();
+        json!({"mode": read(scope.key()).unwrap_or_default(), "agents": agents})
+    };
+    let mut settings = choices(Scope::Call);
+    settings["voice_message"] = choices(Scope::VoiceMessage);
+    settings["recordings"] = json!(crate::features::package_control::recording_thinking(app));
+    settings
 }
 
 pub(super) async fn get(State(app): State<App>) -> Json<Value> {
@@ -52,34 +85,57 @@ pub(super) async fn set(
         .ok()
         .filter(Value::is_object)
         .ok_or_else(|| bad("bad json"))?;
-    let mode = match asked.get("mode") {
+    // A Host from before these scopes rejects the new shape. It must never
+    // mistake an opt-in to dictation for an opt-in to calls.
+    let field = if asked.get("scope").is_some() {
+        "scoped_mode"
+    } else {
+        "mode"
+    };
+    let mode = match asked.get(field) {
         Some(Value::Null) => None,
         Some(Value::String(word)) => {
             Some(Mode::named(word).ok_or_else(|| bad(rules::NOT_A_VALUE))?)
         }
         _ => return Err(bad(rules::NOT_A_VALUE)),
     };
-    let key = match &asked["session"] {
-        Value::Null if mode.is_none() => return Err(bad(rules::NOT_A_VALUE)),
-        Value::Null => rules::KEY.to_owned(),
-        Value::String(session) => {
-            let member = app.member(session.trim());
-            let member =
-                member.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such agent"))?;
-            rules::agent_key(&member.record.agent_id)
-        }
-        _ => return Err(bad("session must be the name of an agent's session")),
-    };
     let before = told(&app);
-    let kept = mode.map_or("", Mode::name).to_owned();
-    app.fleet.set(vec![(key, kept)]).await?;
+    if asked["scope"] == "recordings" {
+        if !asked["session"].is_null() {
+            return Err(bad("recordings have no agent override"));
+        }
+        let enabled = mode.ok_or_else(|| bad(rules::NOT_A_VALUE))? != Mode::Off;
+        crate::features::package_control::set_recording_thinking(
+            &app, &principal, &headers, enabled,
+        )
+        .await?;
+    } else {
+        let scope = match asked.get("scope") {
+            None => Scope::Call,
+            Some(value) => serde_json::from_value::<Scope>(value.clone())
+                .map_err(|_| bad("unknown thinking scope"))?,
+        };
+        let key = match &asked["session"] {
+            Value::Null if mode.is_none() => return Err(bad(rules::NOT_A_VALUE)),
+            Value::Null => scope.key().to_owned(),
+            Value::String(session) => {
+                let member = app.member(session.trim());
+                let member =
+                    member.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such agent"))?;
+                scope.agent_key(&member.record.agent_id)
+            }
+            _ => return Err(bad("session must be the name of an agent's session")),
+        };
+        let kept = mode.map_or("", Mode::name).to_owned();
+        app.fleet.set(vec![(key, kept)]).await?;
+    }
     let now = told(&app);
     if now != before {
         let mut event = now.clone();
         event["type"] = json!(CHANGED);
         app.hub.publish(event, app.clock.now_ms());
         app.mouth.thinkers.end_where(SWITCHED_OFF, |call| {
-            mode_of(&app, &call.agent_id) == Mode::Off
+            call.whose.scope().mode_of(&app, &call.agent_id) == Mode::Off
         });
     }
     Ok(Json(now))

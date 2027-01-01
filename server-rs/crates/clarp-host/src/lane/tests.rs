@@ -15,6 +15,17 @@ use super::{
     mark_owners_view, once_more, replied, said_it_goes, shed, start_once_more,
 };
 
+/// Two of the Host's threads ask a lane to leave as a terminal opens. It goes for the first and
+/// closes on the second, which finds it on its way out, not at work: the terminal opens.
+#[test]
+fn a_lane_that_closes_while_it_is_asked_is_on_its_way_out() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    drop(theirs);
+    let second = std::time::Duration::from_secs(1);
+    let refused = Endpoint::send(ours, &json!({"op": "retire"}), second).unwrap_err();
+    assert!(super::endpoint::gone(&refused), "{refused:?}");
+}
+
 #[test]
 fn guard_exec_resolves_both_the_lock_and_the_served_driver() {
     let locks = std::env::temp_dir().join(format!("lane-lock-{}", std::process::id()));
@@ -374,6 +385,20 @@ fn room_is_made_by_the_longest_idle_lane_and_a_busy_one_counts() {
 }
 
 #[test]
+fn a_lane_with_a_command_running_behind_its_turns_makes_no_room() {
+    let run = run_dir("room-behind");
+    let idle = FakeLane::start(&run, "a", status("ta", "d", 10, false));
+    let mut behind = status("tb", "d", 30, false);
+    behind["working"] = json!(true);
+    let behind = FakeLane::start(&run, "b", behind);
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    let _ = make_room(&run, &own, counted(2), false);
+    assert_eq!(behind.asked(), ["inspect"]);
+    assert_eq!(idle.asked(), ["inspect", "retire"]);
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
 fn a_running_lane_is_kept_for_its_thread_and_options_and_otherwise_makes_way() {
     let run = run_dir("place");
     let same = FakeLane::start(&run, "a", status("t", "d", 5, false));
@@ -688,7 +713,19 @@ impl StuckLane {
         group: &str,
         leaves: Option<std::time::Duration>,
     ) -> Self {
-        let endpoint = Endpoint::of(Tool::Codex, run, agent);
+        Self::start_of(Tool::Codex, run, agent, status, group, leaves)
+    }
+
+    /// The same for a lane of `tool`.
+    fn start_of(
+        tool: Tool,
+        run: &Path,
+        agent: &str,
+        status: Value,
+        group: &str,
+        leaves: Option<std::time::Duration>,
+    ) -> Self {
+        let endpoint = Endpoint::of(tool, run, agent);
         let listener = UnixListener::bind(endpoint.socket()).unwrap();
         let ready = run.join(format!("{agent}.ready"));
         let mut process = crate::child::command("python3")
@@ -1899,6 +1936,54 @@ fn a_turns_retirement_ends_an_idle_lane_only_three_seconds_after_it_began_leavin
             let _ = nix::sys::signal::kill(target, nix::sys::signal::Signal::SIGKILL);
         }
     }
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+/// Issue 1040. A Claude lane without a turn says it works while the agent's background commands
+/// run. They outlive it, so it makes way like an idle one, also where it hangs on its way out;
+/// one that runs a turn is never ended.
+#[test]
+fn a_claude_lane_with_only_background_commands_makes_way_and_is_ended_where_it_hangs() {
+    let run = run_dir("claude-commands");
+    let second = std::time::Duration::from_secs(1);
+    let soon = std::time::Duration::from_millis(100);
+    let hung = |agent: &str| {
+        StuckLane::start_of(Tool::Claude, &run, agent, saying(true), "tool", Some(soon))
+    };
+    for (agent, for_a_turn) in [("turn", true), ("other", false)] {
+        let lane = hung(agent);
+        let left = if for_a_turn {
+            lane.endpoint.retire_for_a_turn_within(second * 5, second)
+        } else {
+            lane.endpoint.retire_within(second)
+        };
+        assert!(left.unwrap(), "{agent}: its lock is free");
+        lane.ended.recv_timeout(second * 5).unwrap();
+        let deadline = std::time::Instant::now() + second * 5;
+        while !is_ended(lane.group) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{agent}: its tool lives"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    let mut said = status("t", "old", 0, true);
+    said["working"] = json!(true);
+    let turn = StuckLane::start_of(Tool::Claude, &run, "busy", said, "tool", None);
+    assert!(
+        turn.endpoint
+            .retire_for_a_turn_within(second / 2, second)
+            .is_err()
+    );
+    assert!(turn.ended.recv_timeout(second / 2).is_err());
+    assert!(!is_ended(turn.group));
+    // The test ends what it started, by the ids it captured.
+    let kill = nix::sys::signal::Signal::SIGKILL;
+    let id = |id: u32| nix::unistd::Pid::from_raw(i32::try_from(id).unwrap());
+    nix::sys::signal::killpg(id(turn.group), kill).unwrap();
+    nix::sys::signal::kill(id(turn.pid), kill).unwrap();
+    turn.ended.recv_timeout(second * 5).unwrap();
     std::fs::remove_dir_all(&run).unwrap();
 }
 

@@ -6,9 +6,18 @@ use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
     ("function_plugins", 382),
-    ("host_delayed_prompts", 362),
-    ("recording_janitor", 358),
-    ("recording_upload_options", 358),
+    ("recording_janitor", 381),
+    ("recording_upload_options", 381),
+    ("host_delayed_prompts", 377),
+    ("janitor_job_readiness", 376),
+    ("hotseat_switching", 375),
+    ("janitor_provider_catalog", 372),
+    ("pulse_lab_installed_tiers", 372),
+    // Agent model selection and effort in proactive settings and audit entries.
+    ("proactive_agent_model", 371),
+    ("voice_message_thinking", 370),
+    ("janitor_decisions", 367),
+    ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.
     ("artifact_history", 349),

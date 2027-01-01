@@ -20,10 +20,13 @@ mod meanwhile;
 mod named;
 mod news;
 mod older;
+mod readers;
 mod reading;
 mod refused;
 mod theirs;
+mod thrown_away;
 mod together;
+mod unsaved;
 mod wall;
 
 const HERS: &str = "agent-alice";

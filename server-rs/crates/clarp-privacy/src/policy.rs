@@ -48,13 +48,21 @@ pub enum Change {
     Org { org_id: Option<String> },
     /// Have these people read an artifact of an organization, and no others. `sharing` is all of
     /// what its server is told, with the state it is to be written on top of.
+    /// `title` is what the card called it: it need not be on this computer.
     Sharing {
         org_id: String,
         artifact_id: String,
         sharing: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
-    /// Have an artifact of this computer be shared no more.
-    Unshare { artifact_id: String },
+    /// Have an artifact of this computer be shared no more. `without`: nobody else can read it any
+    /// more, and its owner does without what others made of it that cannot be had.
+    Unshare {
+        artifact_id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        without: bool,
+    },
     /// Have the owner be called this in an organization, say this of themselves and be seen with
     /// this picture there. What is not named stays. `revision` is their profile as the card
     /// showed it.
@@ -152,74 +160,6 @@ pub fn apply_reader_list(existing: &[String], agent_ids: &[&str], add: bool) -> 
         }
     }
     readers
-}
-
-/// Builds the owner approval card payload asking whether `reader` may read what `bound` says.
-pub fn reader_card(
-    asker_session: &str,
-    asker_persona: &str,
-    bound: &AgentPrivacy<'_>,
-    reader: &AgentPrivacy<'_>,
-) -> Value {
-    let (bound_persona, reader_persona) = (bound.persona, reader.persona);
-    let mut question =
-        format!("{asker_persona} asks that {reader_persona} may read what {bound_persona} says.");
-    if let Some(org) = bound.org_id.filter(|_| reader.org_id != bound.org_id) {
-        question.push_str(&format!(
-            " {bound_persona} works for the organization {org}; {reader_persona} is an agent of \
-             your own, and could write to it too."
-        ));
-    }
-    if bound.bound {
-        let provider = if reader.provider.is_empty() {
-            "the machine's own provider".to_string()
-        } else {
-            format!("the provider {}", reader.provider)
-        };
-        question.push_str(&format!(
-            " {bound_persona} is bound to a model provider of its own; {reader_persona} runs on \
-             {provider}."
-        ));
-    }
-    json!({
-        "session": asker_session,
-        "title": format!("Let {reader_persona} read {bound_persona}'s conversation?"),
-        "question": question,
-        "context": "Yes adds it to the agents that may read this agent's conversation, its \
-            messages. It can be taken back with pod-admin agent \
-            provider --no-reader. Only your own answer counts: one given on your behalf by \
-            an agent is not taken.",
-    })
-}
-
-/// Builds the owner approval card payload asking to have `persona` work for `to` instead of `from`.
-pub fn org_card(
-    asker_session: &str,
-    asker_persona: &str,
-    persona: &str,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> Value {
-    let place = |org: Option<&str>| {
-        org.map_or_else(
-            || "you alone".to_string(),
-            |org| format!("the organization {org}"),
-        )
-    };
-    json!({
-        "session": asker_session,
-        "title": match to {
-            Some(org) => format!("Have {persona} work for {org}?"),
-            None => format!("Take {persona} out of its organization?"),
-        },
-        "question": format!(
-            "{asker_persona} asks that {persona} works for {} from now on. It works for {} now.",
-            place(to), place(from)
-        ),
-        "context": "Its conversation goes with it: whoever reads the agents there reads what it \
-            has said until now. Only your own answer counts: one given on your behalf by an agent \
-            is not taken.",
-    })
 }
 
 /// Builds the owner approval card payload asking to change or unbind `bound_persona`'s provider.

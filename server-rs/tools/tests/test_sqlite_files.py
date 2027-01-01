@@ -52,6 +52,9 @@ ALLOWED = [
     ("clarp-host/src/diagnostics.rs", "sample_from", "procfs.join(",
      "reads the kernel's /proc files; the function names fleet.db only to take its size with "
      "metadata, which opens no descriptor"),
+    ("clarp-actor/examples/log_sweep.rs", "main", 'fs::copy("seed.db"',
+     "a measuring program that is no part of the Host; it copies its closed input before it opens "
+     "anything, so no connection of its process holds a lock on either file"),
 ]
 
 

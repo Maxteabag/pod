@@ -14,7 +14,7 @@ const FAST_TEST_THRESHOLD: Duration = Duration::from_secs(1);
 /// Minimum sleep when a future due timestamp is slightly ahead of `now_ms`.
 const MIN_DUE_SLEEP: Duration = Duration::from_millis(50);
 
-async fn owner(app: &App) -> Option<(String, u64, Value)> {
+pub(super) async fn owner(app: &App) -> Option<(String, u64, Value)> {
     app.janitors
         .read(app, |book, world, _| {
             let id = book.resolve(ROLE, None, world).ok()??;
@@ -34,7 +34,7 @@ async fn owner(app: &App) -> Option<(String, u64, Value)> {
 /// Status reports both a configured account selector and a scheduled switcher.
 /// Only a Janitor owner runs the scheduled switcher below.
 pub(super) async fn enabled(app: &App) -> bool {
-    if app.config.accounts != Accounts::Select || !app.seats.told() {
+    if bundled::reason(app).is_some() {
         return false;
     }
     app.pools.iter().any(|pool| pool.has_selector()) || owner(app).await.is_some()
@@ -125,11 +125,14 @@ async fn wait_relevant_event(
 }
 
 pub fn start(app: &App) {
-    if app.config.accounts != Accounts::Select || !app.seats.told() {
+    if app.config.accounts == Accounts::Follow
+        || app.config.seats_read_only
+        || app.config.seats_tool.is_empty()
+    {
         return;
     }
-    // The account mode and configured tool are fixed for this Host process.
-    // Only an admitted worker looks up Janitor owners on subsequent ticks.
+    // The owner can now enable switching while this Host runs. A dormant
+    // worker waits for that event without reading a provider.
     let app = app.clone();
     tokio::spawn(async move {
         let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
@@ -139,9 +142,15 @@ pub fn start(app: &App) {
             () = app.seats.wake.notified() => {}
         }
         loop {
+            if !app.seats.selected() {
+                app.seats.wake.notified().await;
+                continue;
+            }
             if let Some((id, generation, options)) = owner(&app).await {
                 for provider in ["claude", "codex"] {
-                    tick(&app, &id, generation, &options, provider).await;
+                    if app.seats.supports(provider) && (!app.seats.bundled || !turned_off(&app)) {
+                        tick(&app, &id, generation, &options, provider).await;
+                    }
                 }
             }
             while matches!(
@@ -216,6 +225,12 @@ fn model_or_default<'a>(model: &'a str, default_model: &'a str) -> &'a str {
 }
 
 async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str) {
+    // A slow desk read must not consume the janitor's claim before it starts.
+    let command = app.seats.credential_command.lock().await;
+    if *app.seats.stopping.borrow() {
+        return;
+    }
+    let seconds = reading_seconds();
     let now = app.clock.now_ms();
     let claude = tool == "claude";
     let base = options[if claude {
@@ -277,6 +292,16 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
                 )
                 .ok()??;
             let rid = run["run_id"].as_str()?;
+            // The reading, the subsequent check and the switch each have
+            // their own budget. Keep the normal three minutes for other work.
+            let budget = i64::try_from(seconds)
+                .ok()?
+                .saturating_mul(3000)
+                .saturating_add(180_000);
+            book.runs
+                .get_mut(rid)?
+                .configuration
+                .insert("expires_at".into(), json!(at.saturating_add(budget)));
             book.claim_run(rid, world, at).then(|| rid.to_string())
         })
         .await
@@ -297,10 +322,16 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         &["codex", "--json"]
     };
-    let read = app
-        .seats
-        .command(args, if claude { 60 } else { 150 }, None, false)
-        .await;
+    let read = app.seats.run_command(args, seconds, None, false).await;
+    drop(command);
+    // A failure hides the corresponding actions only until the next
+    // successful read. It must not suppress the scheduler's next attempt.
+    app.seats.record_read(
+        tool,
+        !read
+            .as_ref()
+            .is_ok_and(|body| body["accounts"].is_array() && !body["error"].is_string()),
+    );
     if !current(app, &run).await {
         return;
     }
@@ -347,6 +378,8 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         },
     );
     let mut switched = false;
+    let mut login_busy = false;
+    let mut superseded = false;
     if let Ok(body) = &read
         && mode == "automatic"
     {
@@ -365,10 +398,24 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
             if resume::switch_wanted(tool, target).is_ok() {
                 let answer =
                     switching::perform(app, tool, target, Some((active, &run, &last))).await;
-                if answer.1["reason"] == "superseded" {
-                    action = "noop".into();
-                } else {
-                    switched = answer.1["switched"] == true;
+                match answer.1["reason"].as_str() {
+                    Some(reason @ ("login_busy" | "switch_pending")) => {
+                        login_busy = true;
+                        action = "skip".into();
+                        let why = if reason == "switch_pending" {
+                            "another switch is pending"
+                        } else {
+                            "work is still using this login"
+                        };
+                        error = format!(
+                            "{tool}: {why}. Nothing was switched. The next scheduled check will try again."
+                        );
+                    }
+                    Some("superseded") => {
+                        superseded = true;
+                        action = "noop".into();
+                    }
+                    _ => switched = answer.1["switched"] == true,
                 }
             }
             if action == "switch" && !switched {
@@ -381,18 +428,17 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     if !current(app, &run).await {
         return;
     }
-    let superseded = action == "noop" && decision["action"] != "noop";
     let (text, normal) = seat_switch::report(tool, &decision, mode, switched);
-    let mut summary = if superseded {
+    let mut summary = if login_busy || (!error.is_empty() && text.is_empty()) {
+        error.clone()
+    } else if superseded {
         format!(
             "{tool}: the default account was switched while this check ran; deciding again at the next check"
         )
-    } else if error.is_empty() || !text.is_empty() {
-        normal
     } else {
-        error.clone()
+        normal
     };
-    if !superseded && !repair_preview.is_empty() {
+    if !login_busy && !superseded && !repair_preview.is_empty() {
         summary = format!("{summary}; {repair_preview}");
     }
     let outcome = if error.is_empty() {
@@ -407,7 +453,12 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         "worked"
     };
-    let done = json!({"status":action,"summary":summary,"reason":decision["reason"].as_str().unwrap_or("")});
+    let reason = if login_busy {
+        "login_busy"
+    } else {
+        decision["reason"].as_str().unwrap_or("")
+    };
+    let done = json!({"status":action,"summary":summary,"reason":reason});
     let next = app
         .janitors
         .with(app, |book, world, at| {
@@ -440,7 +491,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         .ok()
         .flatten();
     let Some(until) = next else { return };
-    if superseded {
+    if login_busy || superseded {
         return;
     }
     let mut state = app.seats.state.lock().await;

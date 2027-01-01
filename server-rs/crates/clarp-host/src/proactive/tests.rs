@@ -15,6 +15,7 @@ mod calls;
 mod corrections;
 mod freshness;
 mod limits;
+mod models;
 mod trail;
 
 #[test]
@@ -459,6 +460,7 @@ fn lingering_reads_the_taps_that_were_delivered_and_whose_they_were() {
             text: text.into(),
             trace_id: None,
             kind: None,
+            said: None,
         })
     };
     let rows = numbered(vec![
@@ -495,6 +497,7 @@ fn what_came_after_a_checked_turn_is_the_exchanges_and_taps_since() {
             text: text.into(),
             trace_id: None,
             kind: None,
+            said: None,
         })
     };
     let tap = notice("proactive-lingering-a-ff", "Worth a look: the README.");
@@ -536,11 +539,9 @@ fn both_tracks_are_told_the_time_they_have_the_helpers_and_what_they_never_do() 
     for said in [
         minutes.as_str(),
         "`pod-sub-agent`",
-        "send an email or message to other people",
-        "spend money",
-        "force-push",
-        "delete or overwrite",
-        "files a running agent is working on",
+        "Never act on it",
+        "Never send an email or message",
+        "these same limits in its brief",
     ] {
         assert!(REACH.contains(said), "{said}");
     }

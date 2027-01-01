@@ -485,9 +485,26 @@ impl GoalBook {
                         .into_iter()
                         .find(|text| !text.is_empty())
                         .map_or("Recorded job terminal status", String::as_str);
+                    // One whose process went without a word may not have ended at all.
+                    let (outcome, reason) = if job.may_still_run() {
+                        (
+                            "unknown",
+                            "The Claude process of the awaited background task ended without a \
+                             completion record. The task may still run; look at it before you go on"
+                                .to_string(),
+                        )
+                    } else if job.outcome_state() == "unknown" {
+                        (
+                            "unknown",
+                            "Background job is over, its outcome unknown".to_string(),
+                        )
+                    } else {
+                        let status = job.status.as_str();
+                        (status, format!("Background job {status}"))
+                    };
                     let result = json!({
                         "key": goal.continuation.get("dependency_key"),
-                        "outcome": job.status.as_str(),
+                        "outcome": outcome,
                         "outcome_state": job.outcome_state(),
                         "terminal_reason": job.terminal_reason,
                         "evidence": evidence,
@@ -497,7 +514,7 @@ impl GoalBook {
                         &mut goal.continuation,
                         json!({
                             "state": "ready", "due_at": now,
-                            "reason": format!("Background job {}", job.status.as_str()),
+                            "reason": reason,
                             "dependency_result": result,
                         }),
                     );

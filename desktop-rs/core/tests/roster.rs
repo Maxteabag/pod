@@ -326,7 +326,7 @@ fn next_attention_cycles_waiting_unread_and_pending() {
 }
 
 #[test]
-fn a_quiet_agent_is_never_unread_or_in_the_attention_queue() {
+fn a_janitor_only_enters_the_attention_queue_for_a_decision() {
     let mut roster = Roster::new();
     roster.apply_snapshot(&obj(json!({"agents": [
         {"session": "a", "persona": "a"},
@@ -337,7 +337,8 @@ fn a_quiet_agent_is_never_unread_or_in_the_attention_queue() {
         roster.apply_notification_event(&obj(json!({"session": session})));
     }
     let pending = ["quiet".to_string(), "old-host-janitor".to_string()];
-    assert_eq!(roster.attention_queue("a", &pending), ["work"]);
+    assert_eq!(roster.attention_queue("a", &[]), ["work"]);
+    assert_eq!(roster.attention_queue("a", &pending), ["old-host-janitor", "work"]);
     assert!(roster.rows().iter().all(|row| row.unread == (row.session == "work")));
 }
 

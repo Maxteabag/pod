@@ -1,3 +1,4 @@
+pub mod acts;
 pub mod artifacts;
 pub mod audit;
 pub mod auth;
@@ -10,6 +11,7 @@ pub mod devices;
 pub mod error;
 pub mod events;
 pub mod group_slug;
+pub mod hosts;
 pub mod hub;
 pub mod media;
 pub mod models;
@@ -20,6 +22,7 @@ pub mod push;
 pub mod remote;
 pub mod renewal;
 pub mod rooms;
+pub mod settings;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{

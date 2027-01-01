@@ -554,7 +554,7 @@ async fn what_cannot_be_read_is_said_to_be_lost() {
 }
 
 #[tokio::test]
-async fn what_was_said_for_this_organization_is_not_sent_outside() {
+async fn what_was_heard_goes_to_the_engine_there_is_now_if_the_rules_let_it() {
     let mut s = Scene::new().await;
     let id = s.agreed().await;
     let run = s.records(&id).await;
@@ -562,8 +562,10 @@ async fn what_was_said_for_this_organization_is_not_sent_outside() {
     let path = format!("/{id}/captured");
     s.scribe(&path, json!({"run":run["run"]})).await.is(200);
     s.restarted(Some(Locality::Hosted));
+    // What is said stays in the organization by now, and that holds for what was said before too.
+    s.policy(json!({"require_local_stt":true})).await.is(200);
     assert_eq!(s.job().await, Value::Null);
-    s.restarted(Some(Locality::Local));
+    s.policy(json!({"require_local_stt":false})).await.is(200);
     assert_eq!(s.job().await["phase"], "transcribe");
 }
 

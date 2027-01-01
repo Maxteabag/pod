@@ -416,6 +416,10 @@ msgid ""
 msgstr ""
 "किसी दूसरी विंडो ने नया लेआउट सेव किया है। इस विंडो का लेआउट रिकवरी में रखा गया है।"
 
+#. Updates, placeholder for the answer to a question (noun)
+msgid "Answer"
+msgstr "उत्तर"
+
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"

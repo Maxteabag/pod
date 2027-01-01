@@ -1,0 +1,17 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/settings",
+    "body": {
+      "new_devices": "closed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "invalid_settings",
+      "message": "new_devices is 'ask' or 'open'"
+    }
+  }
+}

@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use clarp_kernel::artifacts::decisions::Ask;
+use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 pub use clarp_privacy::policy::{ASKED, Asked, Avatar, Binding, Change, ReadersChange};
 use serde_json::{Value, json};
 
 use super::{AsAgentPrivacy as _, Reader};
 use crate::edge::App;
 use crate::fleet::{AgentRecord, Member};
+use crate::org::says::{self, Place};
 
 /// What this desk keeps, declared once (`kept.rs`): a question per card it made, read when a
 /// card is answered or an agent asks again.
@@ -76,13 +77,8 @@ pub async fn change_readers(
         let change = Change::Reader {
             reader_id: agent.agent_id.clone(),
         };
-        let card = clarp_privacy::reader_card(
-            &asker.record.session,
-            &asker.record.persona,
-            &bound.as_agent_privacy(),
-            &agent.as_agent_privacy(),
-        );
-        let made = ask_owner(app, &asker, bound, change, ask_of(&card)).await?;
+        let card = reader_card(app, &asker.record.persona, bound, agent);
+        let made = ask_owner(app, &asker, bound, change, card).await?;
         asked.push(json!({
             "reader": agent.session,
             "artifact_id": made["artifact_id"],
@@ -90,6 +86,36 @@ pub async fn change_readers(
         }));
     }
     Ok(ReadersChange::Asked(asked))
+}
+
+/// Asks whether `reader` may read what `bound` says. The agent that asks hears of the organization
+/// by its id, and its owner reads what it is called.
+fn reader_card(app: &App, asker: &str, bound: &AgentRecord, reader: &AgentRecord) -> Ask {
+    let across = bound.org_id.as_deref();
+    let across = across.filter(|_| reader.org_id != bound.org_id);
+    let runs_on = reader.as_agent_privacy().provider;
+    let mut question = format!(
+        "{asker} asks that {} may read what {} says.",
+        reader.persona, bound.persona
+    );
+    if let Some(org_id) = across {
+        question.push_str(&format!(
+            " {} works for the organization {org_id}.",
+            bound.persona
+        ));
+    }
+    let told = ForAgent {
+        question,
+        context: "It can be taken back with pod-admin agent provider --no-reader.".to_string(),
+    };
+    let org = across.map(|org_id| Place::of(app, Some(org_id)));
+    let words = says::reads(
+        asker,
+        (&reader.persona, &bound.persona),
+        org.as_ref(),
+        bound.bound().then_some(runs_on),
+    );
+    words.ask(told)
 }
 
 fn asker_of(app: &App, reader: &Reader, why: &str) -> Result<Arc<Member>, (StatusCode, Value)> {
@@ -189,7 +215,7 @@ pub async fn ask_binding(
     to: &Binding,
 ) -> Result<Value, (StatusCode, Value)> {
     let why = "Only the owner changes the binding of an agent bound to a provider of its own; \
-        an agent asks him from its own turn.";
+        an agent asks the owner from its own turn.";
     let asker = asker_of(app, reader, why)?;
     let card = clarp_privacy::binding_card(
         &asker.record.session,
@@ -221,15 +247,31 @@ pub async fn ask_org(
 ) -> Result<Value, (StatusCode, Value)> {
     let why = "An agent asks for a move between organizations from its own turn.";
     let asker = asker_of(app, reader, why)?;
-    let card = clarp_privacy::policy::org_card(
-        &asker.record.session,
-        &asker.record.persona,
-        &agent.persona,
-        agent.org_id.as_deref(),
-        to.as_deref(),
-    );
+    let (from, by) = (agent.org_id.as_deref(), &asker.record);
+    let by_id = |org_id: Option<&str>| {
+        org_id.map_or_else(
+            || "its owner alone".to_string(),
+            |org_id| format!("the organization {org_id}"),
+        )
+    };
+    let told = ForAgent {
+        question: format!(
+            "{} asks that {} works for {} from now on. It works for {} now.",
+            by.persona,
+            agent.persona,
+            by_id(to.as_deref()),
+            by_id(from)
+        ),
+        ..ForAgent::default()
+    };
+    let other = (by.agent_id != agent.agent_id).then_some(agent.persona.as_str());
+    let (from, place) = (Place::of(app, from), Place::of(app, to.as_deref()));
+    let card = Ask {
+        by_host: true,
+        ..says::moves(&by.persona, other, &from, &place).ask(told)
+    };
     let change = Change::Org { org_id: to.clone() };
-    let made = ask_owner(app, &asker, agent, change, ask_of(&card)).await?;
+    let made = ask_owner(app, &asker, agent, change, card).await?;
     Ok(json!({
         "org_id": to,
         "artifact_id": made["artifact_id"],
@@ -302,7 +344,7 @@ pub async fn answered(
         match on_behalf.map(str::trim).filter(|acting| !acting.is_empty()) {
             Some(acting) => eprintln!(
                 "clarp-host: a card of the owner's about a bound agent was answered by {acting} \
-                 on his behalf; it is not taken"
+                 on the owner’s behalf; it is not taken"
             ),
             None => apply(app, &asked).await,
         }
@@ -347,12 +389,7 @@ async fn apply(app: &App, asked: &Asked) {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }
-        Change::Org { org_id } => {
-            let moved = crate::org::binding::moved(app, &bound.record, org_id.clone()).await;
-            if let Err((_, why)) = moved {
-                eprintln!("clarp-host: a move the owner approved was not made: {why}");
-            }
-        }
+        Change::Org { .. } => crate::org::ask::approved(app, asked).await,
         Change::Reader { reader_id } => {
             if find(reader_id).is_none() || bound.record.readers.contains(reader_id) {
                 return;

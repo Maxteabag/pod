@@ -16,6 +16,7 @@
 //! statuses, bodies and words.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use clarp_kernel::heartbeat::{self as rules, Counted, Known, Settings};
@@ -95,7 +96,7 @@ pub(crate) fn plan_import_settings(
 /// The heartbeat of this Host. `None` until its book was read where it is kept.
 #[derive(Default)]
 pub struct Desk {
-    book: tokio::sync::Mutex<Option<Book>>,
+    book: Arc<tokio::sync::Mutex<Option<Book>>>,
     /// The entries of its document that are not its book's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
     /// Wakes the runner when heartbeat settings or an agent's switch change.
@@ -125,9 +126,14 @@ fn unfit_entries(stored: &[u8]) -> Vec<String> {
 }
 
 impl Desk {
-    /// One question to the book. What it changed is kept before this answers.
-    async fn ask<T>(&self, app: &App, ask: impl FnOnce(&mut Book) -> T) -> Result<T, Unavailable> {
-        let mut held = self.book.lock().await;
+    /// One question to the book. What it changed is kept before this answers, and what was kept
+    /// is then held also when whoever asked has hung up.
+    async fn ask<T>(
+        self: &Arc<Self>,
+        app: &App,
+        ask: impl FnOnce(&mut Book) -> T,
+    ) -> Result<T, Unavailable> {
+        let mut held = Arc::clone(&self.book).lock_owned().await;
         if held.is_none() {
             // Through the loader: a document that is not the book's is set aside, an entry that
             // is not is carried through (`kept.rs`); nobody is woken on a guess.
@@ -148,11 +154,16 @@ impl Desk {
         let mut next = book.clone();
         let answer = ask(&mut next);
         if next != *book {
-            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
-            let kept = crate::kept::saved(&next, &carried);
-            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
-            *book = next;
-            app.fleet.written_over(KIND, ALL, &self.carried, &*book);
+            let (desk, fleet) = (Arc::clone(self), app.fleet.clone());
+            let kept = tokio::spawn(async move {
+                let carried = desk.carried.lock().map(|c| c.clone()).unwrap_or_default();
+                let kept = crate::kept::saved(&next, &carried);
+                fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
+                fleet.written_over(KIND, ALL, &desk.carried, held.insert(next));
+                Ok::<(), Unavailable>(())
+            });
+            kept.await
+                .unwrap_or_else(|why| Err(Unavailable::new(why.to_string())))?;
         }
         Ok(answer)
     }
@@ -410,12 +421,44 @@ mod due_work_tests {
             .await;
         assert!(refused.unwrap_err().0.contains("refused here"));
         assert_eq!(desk.ask(&app, read).await.unwrap(), 600);
-        assert_eq!(Desk::default().ask(&app, read).await.unwrap(), 600);
+        assert_eq!(
+            Arc::new(Desk::default()).ask(&app, read).await.unwrap(),
+            600
+        );
         place.refuse_writes(None);
         desk.ask(&app, |book| book.settings.interval_sec = 900)
             .await
             .unwrap();
         assert_eq!(desk.ask(&app, read).await.unwrap(), 900);
-        assert_eq!(Desk::default().ask(&app, read).await.unwrap(), 900);
+        assert_eq!(
+            Arc::new(Desk::default()).ask(&app, read).await.unwrap(),
+            900
+        );
+    }
+
+    /// Whoever asked may hang up while the store is at it: the change is then kept, and it is
+    /// what the desk holds.
+    #[tokio::test]
+    async fn a_change_whose_asker_hung_up_is_held_as_it_is_kept() {
+        use futures_util::FutureExt;
+
+        let place = crate::unkept::at_the_port::place("heartbeat-hung-up");
+        let app = place.app().await;
+        let desk = &app.heartbeat;
+        desk.ask(&app, |book| book.settings.interval_sec = 600)
+            .await
+            .unwrap();
+        {
+            let _store = place.hold_store();
+            let asked = std::pin::pin!(desk.ask(&app, |book| book.settings.interval_sec = 900));
+            assert!(asked.now_or_never().is_none());
+        }
+
+        let read = |book: &mut Book| book.settings.interval_sec;
+        let held = desk.ask(&app, read).await.unwrap();
+        // The store has done all that was asked of it before this.
+        app.fleet.maintain().await.unwrap();
+        let kept = Arc::new(Desk::default()).ask(&app, read).await.unwrap();
+        assert_eq!((held, kept), (900, 900), "held, kept");
     }
 }

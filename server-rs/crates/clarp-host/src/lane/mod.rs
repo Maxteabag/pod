@@ -45,7 +45,7 @@ use std::time::Duration;
 
 const MAX_STATE: u64 = 8 * 1024 * 1024;
 // A first mutation may wait for thread/resume and its own result.
-const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a lane's tools find the identity of its running turn in, in the lane's environment
 /// only. A tool reads it where `CLARP_PROVIDER_TURN` is not set.
 pub(crate) const TURN_FILE_ENV: &str = "CLARP_PROVIDER_TURN_FILE";
@@ -527,6 +527,13 @@ fn make_way_within(run: &Path, agent_id: &str, bound: Duration) -> bool {
     for tool in Tool::ALL {
         made_way &= Endpoint::of(tool, run, agent_id)
             .retire_for_a_turn_within(bound, TURN_LEAVE_WAIT.min(bound))
+            .inspect_err(|error| {
+                eprintln!(
+                    "clarp-host: the {} lane of {agent_id} did not make way: {error} ({:?})",
+                    tool.name(),
+                    error.kind()
+                );
+            })
             .is_ok();
     }
     made_way

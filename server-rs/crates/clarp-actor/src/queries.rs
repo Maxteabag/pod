@@ -600,6 +600,17 @@ impl Actor {
         self.message_at(turn.message_seq)
     }
 
+    /// A background turn that read the user's words owes its failure to
+    /// that message. The original private prompt is never a retry action.
+    pub fn failure_cause(&self, turn: &Settled) -> Result<Message, ActorError> {
+        let seq = self
+            .recorder
+            .agent()
+            .background_user(turn.id)
+            .unwrap_or(turn.message_seq);
+        self.message_at(seq)
+    }
+
     /// Whether a turn that ended carried the user's word (a front desk's relay of it): known
     /// of the last turn that ended, and false of any other.
     pub fn carried_user_word(&self, turn: &Settled) -> bool {

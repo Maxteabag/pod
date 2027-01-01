@@ -4,8 +4,14 @@
 use org::*;
 use serde_json::{json, Value};
 
+#[path = "dms/all_agents.rs"]
+mod all_agents;
+#[path = "dms/copies.rs"]
+mod copies;
 #[path = "dms/files.rs"]
 mod files;
+#[path = "dms/for_owner.rs"]
+mod for_owner;
 #[path = "dms/messages.rs"]
 mod messages;
 #[path = "dms/open.rs"]
@@ -18,6 +24,7 @@ mod own;
 mod seats;
 
 pub const DMS: &str = "/v1/dms";
+pub const CREDENTIAL: &str = "/v1/me/host/credential";
 
 /// alice and bob, and the room they have.
 pub struct Two {
@@ -74,6 +81,22 @@ impl Two {
         let mut dms = dms["dms"].as_array().unwrap().iter();
         let found = dms.find(|dm| dm["room_id"] == self.room.as_str());
         found.cloned().unwrap_or(Value::Null)
+    }
+
+    /// A Host that the organization runs for this member, who signed it in.
+    pub async fn managed(&self, who: &Person) -> Person {
+        let made = json!({"id":"hst_managed","user_id":who.id,"host_name":"host-managed",
+            "host_url":"https://host.example.test","host_token":"test-owner-key"});
+        let made = self.org.post("/v1/managed-hosts", &self.carol, made).await;
+        made.is(201);
+        let given = json!({"host_id":"hst_managed"});
+        let given = self.org.post(CREDENTIAL, who, given).await.is(201);
+        Person {
+            id: who.id.clone(),
+            device: "hst_managed".to_string(),
+            token: text(&given["org_token"]),
+            refresh: String::new(),
+        }
     }
 
     /// Lets an agent of this Host in.

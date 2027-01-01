@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::paging;
 use org_core::people::{self, Profile};
-use org_core::{record_audit, ApiError, AppState, Principal};
+use org_core::{hosts, record_audit, settings, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -69,12 +69,22 @@ pub(super) fn own(conn: &Connection, principal: &Principal) -> Result<Response, 
     own["device_id"] = json!(principal.device_id);
     // By this one its agents are let into a room, and told from those of another Host.
     own["host_id"] = json!(principal.host_id);
+    // Whether it may do for its owner what they allow their agents.
+    own["for_owner"] = match principal.host_id.is_some() && !principal.is_runner {
+        true => json!(hosts::serves_from(conn, principal)?.is_some()),
+        false => Value::Null,
+    };
     own["email"] = json!(principal.email);
     // What the session may do, which for a Host is less than what its member may.
     own["role"] = json!(principal.role);
     own["groups"] = json!(principal.groups);
     own["admin_groups"] = json!(principal.admin_groups);
     own["group_admin_group_ids"] = json!(administered);
+    // Its Hosts go by them, so that an agent is told beforehand what it may not do.
+    own["settings"] = match principal.is_runner {
+        true => Value::Null,
+        false => settings::described(conn, &principal.user_id)?,
+    };
     Ok(([(ETAG, format!("\"{revision}\""))], Json(own)).into_response())
 }
 
@@ -161,7 +171,7 @@ async fn change(
             "member.profile_update",
             &principal.user_id,
             "success",
-            &json!({"fields": fields, "profile_revision": before.revision + 1}),
+            &principal.noting(json!({"fields": fields, "profile_revision": before.revision + 1})),
         )?;
         own(conn, &principal)
     })?;

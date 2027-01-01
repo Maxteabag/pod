@@ -70,7 +70,12 @@ pub trait ArtifactsPort: Clone + Send + Sync + 'static {
         body: Bytes,
     ) -> BoxFuture<'_, Result<Json<Value>, ApiError>>;
 
-    fn attention(&self, query: HashMap<String, String>) -> BoxFuture<'_, Json<Value>>;
+    fn attention(
+        &self,
+        principal: Principal,
+        query: HashMap<String, String>,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Json<Value>>;
 
     fn updates_page(
         &self,
@@ -181,8 +186,18 @@ impl ArtifactsPort for App {
         ))
     }
 
-    fn attention(&self, query: HashMap<String, String>) -> BoxFuture<'_, Json<Value>> {
-        Box::pin(attention(State(self.clone()), Query(query)))
+    fn attention(
+        &self,
+        principal: Principal,
+        query: HashMap<String, String>,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Json<Value>> {
+        Box::pin(attention(
+            State(self.clone()),
+            Extension(principal),
+            Query(query),
+            headers,
+        ))
     }
 
     fn updates_page(
@@ -278,9 +293,11 @@ async fn h_post_decision<P: ArtifactsPort>(
 
 async fn h_attention<P: ArtifactsPort>(
     State(port): State<P>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
 ) -> Json<Value> {
-    port.attention(query).await
+    port.attention(principal, query, headers).await
 }
 
 async fn h_updates_page<P: ArtifactsPort>(

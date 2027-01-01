@@ -31,6 +31,10 @@ impl Hub {
             pending: None,
             last_words: None,
             owes: false,
+            user_joined: false,
+            private_items: HashSet::new(),
+            private_rows: HashSet::new(),
+            prefix_rows: HashMap::new(),
             read_seen: HashSet::new(),
         }
     }
@@ -62,6 +66,12 @@ impl Hub {
         let turn = self.view.turn.as_ref().filter(|_| self.begun)?;
         (text_of(turn.get("status").unwrap_or(&Value::Null)) == "running")
             .then(|| text_of(turn.get("turn_id").unwrap_or(&Value::Null)))
+    }
+
+    pub(super) fn heartbeat(&self) -> bool {
+        self.turn()
+            .and_then(|turn| turn.get("origin"))
+            .is_some_and(|origin| origin == "heartbeat")
     }
 
     pub fn has_item(&self, id: &str) -> bool {
@@ -123,6 +133,20 @@ impl Hub {
         audience: &str,
         now: i64,
     ) -> Vec<Value> {
+        self.begin_turn_from(session, conv, turn_id, started_at_ms, (audience, ""), now)
+    }
+
+    /// Bind provenance before the first op. A batch can end one turn and begin another
+    /// before a subscriber sees either, so the actor's current status cannot supply it later.
+    pub fn begin_turn_from(
+        &mut self,
+        session: &str,
+        conv: &str,
+        turn_id: &str,
+        started_at_ms: Option<i64>,
+        (audience, origin): (&str, &str),
+        now: i64,
+    ) -> Vec<Value> {
         let mut out = Vec::new();
         if !self.begun || self.conv != conv {
             // Another conversation: its events count from one again.
@@ -151,6 +175,10 @@ impl Hub {
         self.pending = None;
         self.last_words = None;
         self.owes = false;
+        self.user_joined = false;
+        self.private_items.clear();
+        self.private_rows.clear();
+        self.prefix_rows.clear();
         self.read_seen.clear();
         self.flush(now, &mut out);
         self.explore_group = None;
@@ -158,10 +186,16 @@ impl Hub {
         self.provider_retry = None;
         self.startup = self.show_startup.then_some("starting");
         let started = started_at_ms.filter(|at| *at != 0).unwrap_or(now);
-        let turn = json!({
+        let mut turn = json!({
             "turn_id": turn_id, "status": "running", "started_at_ms": started,
             "ended_at_ms": null, "worked_ms": null, "tool_count": 0, "audience": audience,
         });
+        if crate::turn::left_out_of_chats(origin) {
+            let kind = crate::turn::automation_kind(origin);
+            turn["origin"] = json!(origin);
+            turn["automated"] = json!(!kind.is_empty());
+            turn["automation_kind"] = json!(kind);
+        }
         let op = json!({"op": "turn", "conv": self.conv, "turn": turn});
         self.emit(vec![op], (true, ""), now, &mut out);
         out
@@ -278,23 +312,24 @@ impl Hub {
     }
 
     /// The turn ended, and its conversation kept this many tool calls: the turn says that
-    /// count, whatever it counted of the calls it was shown begin (issue 801).
+    /// count, whatever it counted of the calls it was shown begin (issue 801). The closing
+    /// revision tells a reader when its filtered conversation has caught up with this turn.
     pub fn end_turn_kept(
         &mut self,
         status: &str,
         error: Option<&Value>,
-        kept_tools: Option<u64>,
+        kept: Option<(u64, u64)>,
         now: i64,
     ) -> Vec<Value> {
         let mut out = Vec::new();
-        self.end((status, error), kept_tools, now, &mut out);
+        self.end((status, error), kept, now, &mut out);
         out
     }
 
     fn end(
         &mut self,
         how: (&str, Option<&Value>),
-        kept_tools: Option<u64>,
+        kept: Option<(u64, u64)>,
         now: i64,
         out: &mut Vec<Value>,
     ) {
@@ -331,10 +366,14 @@ impl Hub {
         turn.insert("status".to_string(), json!(status));
         turn.insert("ended_at_ms".to_string(), json!(now));
         turn.insert("worked_ms".to_string(), json!(now - started));
-        if let Some(kept) = kept_tools {
-            turn.insert("tool_count".to_string(), json!(kept));
+        if let Some((tools, revision)) = kept {
+            turn.insert("tool_count".to_string(), json!(tools));
+            turn.insert("head_revision".to_string(), json!(revision));
         }
-        if let Some(error) = error.filter(|error| status == "failed" && truthy(error)) {
+        // A provider failure can quote the private prompt. Its detail stays in the log.
+        if let Some(error) = error.filter(|error| {
+            (!self.heartbeat() || self.user_joined) && status == "failed" && truthy(error)
+        }) {
             turn.insert("error".to_string(), error.clone());
         }
         ops.push(json!({"op": "turn", "conv": self.conv, "turn": turn}));
@@ -375,6 +414,27 @@ impl Hub {
     /// long the turn then says nothing: nobody who wrote waits for the work to see the reply.
     pub fn owe_an_answer(&mut self) {
         self.owes = self.grows && self.open(None);
+        self.user_joined |= self.owes;
+    }
+
+    /// A confirmed user read opens subsequent replies to that user, including
+    /// in a turn the filtered log would otherwise omit. Never reclassify a
+    /// message already being written at the read. A restart replays the read.
+    pub fn reply_origin<'a>(
+        &self,
+        origin: &'a crate::turn::Origin,
+        row: &str,
+        text: &str,
+    ) -> &'a crate::turn::Origin {
+        if self.user_joined
+            && crate::turn::left_out_of_chats(origin.name())
+            && !self.private_rows.contains(row)
+            && !(origin.name() == "heartbeat" && crate::heartbeat::could_be_acknowledgement(text))
+        {
+            &crate::turn::Origin::User
+        } else {
+            origin
+        }
     }
 
     /// The conversation decided that the message written into this row was an answer: other

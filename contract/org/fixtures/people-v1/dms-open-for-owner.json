@@ -1,0 +1,47 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/dms",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "owner"
+    },
+    "body": {
+      "user_id": "usr_carol",
+      "agent_name": "agent-alice"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "asked": false,
+      "room_id": "room_alice_carol",
+      "kind": "dm",
+      "org_id": "org_alpha",
+      "peer": {
+        "user_id": "usr_carol",
+        "kind": "human",
+        "display_name": "carol",
+        "avatar_url": null,
+        "status": "active"
+      },
+      "seat": {
+        "seat_id": "seat_carol",
+        "room_id": "room_alice_carol",
+        "owner_user_id": "usr_alice",
+        "owner_display_name": "alice",
+        "host_id": "hst_alice",
+        "host_managed": false,
+        "agent_name": "agent-alice",
+        "history": "all",
+        "from_seq": 0,
+        "from_ms": 0,
+        "state": "active",
+        "created_at": 1767225600000,
+        "removed_at": null,
+        "removed_by": null
+      }
+    }
+  }
+}

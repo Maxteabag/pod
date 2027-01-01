@@ -1,7 +1,13 @@
 //! HTTP endpoints and provider/capability projection for speech transcription.
 
 use super::*;
+mod attempt;
+mod recording;
+pub(crate) use recording::{
+    JanitorTranscript, RecordingUpload, split_for_janitor, transcribe_for_janitor,
+};
 mod upload;
+use attempt::{chat_attempt, hear_chat, local_language_support};
 
 pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
     (status, json!({ "error": why.into() }))
@@ -349,11 +355,22 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             recorded_for,
             &requested,
             Some(&trace),
+            None,
             (&audio, &content_type),
         )
         .await
         .map_err(failed)?;
-        (result.said, None, id, result.fallback)
+        let report = (recorded_for.is_some_and(|m| m.record.is_janitor)
+            || result.fallback.is_some())
+        .then(|| {
+            json!({
+                "effective_engine":result.engine,
+                "backup_for":result.backup_for,
+                "speaker_segments":result.speakers,
+                "timed_segments":result.times
+            })
+        });
+        (result.said, report, id, result.fallback)
     };
     let model_used = engine_fallback
         .as_ref()
@@ -497,221 +514,107 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     Ok(answer)
 }
 
+#[derive(Clone, Copy)]
+struct Saved {
+    primary_only: bool,
+    upload: RecordingUpload,
+}
+
 struct SessionResult {
     said: Heard,
+    backup_for: Option<String>,
     engine: String,
     speakers: Vec<(usize, String)>,
+    times: Vec<(f64, f64, String)>,
     fallback: Option<Value>,
 }
 
-mod saved;
-use saved::hear_session;
-pub(crate) use saved::transcribe_for_janitor;
-
-/// Use one upload and the ordinary kernel plan. Language-set recovery is
-/// available to chat after the last planned attempt refuses the language set.
-async fn hear_chat(
+/// The same session hearing service backs POST /transcribe and the Host's
+/// Janitors. A Janitor borrows its vocabulary without learning a user's words.
+async fn hear_session(
     app: &App,
-    ears: &Arc<Ears>,
-    (plan, local_only, janitor): (&ChatPlan, bool, bool),
-    session: &str,
-    language: &str,
-    listen_for: &str,
+    directory: &Directory,
+    member: Option<&Arc<crate::fleet::Member>>,
+    requested: &str,
+    trace: Option<&str>,
+    saved: Option<Saved>,
     clip: (&axum::body::Bytes, &str),
-) -> Result<SessionResult, Told> {
-    let own = ears.own_id();
-    let (mut order, repeats) = plan.order.chat_order(own.as_deref());
-    // A recording for an agent whose conversation stays off cloud speech is heard by this
-    // Host's own engine, or by none.
-    if local_only {
-        clarp_heard::filter_local_only_order(&mut order, own.is_some(), heard::is_cloud)
-            .map_err(|why| refuse(StatusCode::CONFLICT, why))?;
-    }
-    for engine in repeats {
-        eprintln!(
-            "clarp-host: sttEngineRepeatSkipped {}",
-            engine_order::listed_before(session, engine)
-        );
-    }
-    let mut order = engine_order::ChatOrder::new(order);
-    let mut attempted = Vec::new();
-    while let Some((model, has_fallback)) = order.attempt() {
-        let (result, observed) =
-            chat_attempt(app, ears, model, language, listen_for, clip, has_fallback).await;
-        let error = match result {
-            Ok(said) => {
-                let engine = if model.is_empty() {
-                    own.as_deref().unwrap_or("local")
-                } else {
-                    model
-                };
-                return Ok(SessionResult {
-                    said,
-                    engine: engine.to_owned(),
-                    speakers: observed.speaker_segments,
-                    fallback: None,
-                });
-            }
-            Err(error) => error,
-        };
-        let failure = order.failed(model, observed.sent());
-        for (engine, provider) in failure.skipped {
-            eprintln!(
-                "clarp-host: sttEngineRepeatSkipped {}",
-                engine_order::provider_already_had(session, engine, provider)
-            );
+) -> Result<(SessionResult, i64), Told> {
+    let ears = &app.ears;
+    let session = member.map_or("", |m| m.record.session.as_str());
+    let janitor = member.is_some_and(|m| m.record.is_janitor);
+    let (own, language) = spoken_to(directory, member, &ears.language);
+    let long = if own.is_empty() {
+        ears.long_model(directory, clip.0, clip.1).await
+    } else {
+        ""
+    };
+    let mut plan = ears.order(requested, &own, directory, long);
+    if saved.is_some_and(|s| s.primary_only) {
+        // A second hearing may use only the owner's current choice. Running
+        // the same backup again cannot independently verify its own words.
+        plan.order.fallbacks.clear();
+    } else if janitor {
+        // A Janitor's audio can reach the selected service once. Fallbacks
+        // must be on this machine, even after a language-set refusal.
+        plan.order
+            .fallbacks
+            .retain(|id| clarp_kernel::voice_profile::local_input(id));
+        if let Some(local) = ears.own_id() {
+            plan.order.fallbacks.push(local)
         }
-        let more = failure.has_fallback;
-        match error {
-            AttemptError::LanguageSet if !more && !janitor => {
-                let fallback = SetFallback {
-                    from: model,
-                    selected: &plan.selected,
-                    attempted: &attempted,
-                    own: own.as_deref(),
-                };
-                let (said, fallback) =
-                    hear_language_set(app, ears, fallback, language, listen_for, clip).await?;
-                let engine = fallback
-                    .as_ref()
-                    .and_then(|r| r["to"].as_str())
-                    .unwrap_or(model)
-                    .to_owned();
-                return Ok(SessionResult {
-                    said,
-                    engine,
-                    speakers: Vec::new(),
-                    fallback,
-                });
-            }
-            error => {
-                if !more {
-                    return Err(error.told());
-                }
-                if failure.reached {
-                    attempted.push(language_set::identity(model, own.as_deref()));
-                }
-                eprintln!(
-                    "clarp-host: {model} did not hear a clip, the next engine is asked: {}",
-                    error.word()
-                );
-            }
-        }
-    }
-    Err(engine_failure(Failure::Failed, "no engine heard the clip").told())
-}
-
-async fn chat_attempt(
-    app: &App,
-    ears: &Arc<Ears>,
-    model: &str,
-    language: &str,
-    listen_for: &str,
-    clip: (&axum::body::Bytes, &str),
-    more: bool,
-) -> (Result<Heard, AttemptError>, Observation) {
-    let started = app
-        .capture
-        .settings()
-        .allows("transcript")
-        .then(std::time::Instant::now);
-    let mut observed = Observation::default();
-    let result = ears
-        .try_hearing(model, language, listen_for, clip, &mut observed, more)
-        .await;
-    app.capture.transcription(
-        app.clock.now_ms(),
-        result.as_ref().err().map(AttemptError::health_word),
-        clip.0.len(),
-        started,
-    );
-    (result, observed)
-}
-
-struct SetFallback<'a> {
-    from: &'a str,
-    selected: &'a str,
-    attempted: &'a [language_set::Engine<'a>],
-    own: Option<&'a str>,
-}
-
-async fn hear_language_set(
-    app: &App,
-    ears: &Arc<Ears>,
-    plan: SetFallback<'_>,
-    language: &str,
-    listen_for: &str,
-    clip: (&axum::body::Bytes, &str),
-) -> Result<(Heard, Option<Value>), Told> {
-    let codes: Vec<&str> = language.split(',').collect();
-    let selected = language_set::selected(plan.selected, |provider| {
-        if clarp_heard::is_gemini_transcribe_model(plan.selected) {
-            ears.has_gemini()
-        } else {
-            ears.has(provider)
-        }
-    });
-    let own = match plan.own {
-        None => language_set::Own::Off,
-        Some(id) if id.ends_with(':') => language_set::Own::Unavailable,
-        Some(id) => language_set::Own::Model {
-            id,
-            languages: heard::inventory::CATALOG
+        plan.order.fallbacks.extend(
+            ears.inventory
+                .models()
                 .iter()
-                .find(|model| model.id() == id)
-                .map_or(&[], |model| model.languages()),
-        },
-    };
-    let refused = |reasons: &[String]| {
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            language_set::refusal(plan.from, &codes, reasons),
-        )
-    };
-    let rejected = language_set::identity(plan.from, plan.own);
-    match language_set::fallback(rejected, selected, plan.attempted, own, &codes) {
-        language_set::Fallback::Hosted(target) => {
-            let (result, observed) =
-                chat_attempt(app, ears, target, language, listen_for, clip, false).await;
-            let heard = result.map_err(AttemptError::told)?;
-            Ok((
-                heard,
-                Some(language_set::receipt(
-                    plan.from,
-                    target,
-                    observed.handed.as_deref(),
-                )),
-            ))
+                .filter_map(|m| m["id"].as_str())
+                .filter(|id| clarp_kernel::voice_profile::local_input(id))
+                .map(str::to_owned),
+        );
+        if language.contains(',') {
+            let codes: Vec<_> = language.split(',').collect();
+            let own = ears.own_id();
+            plan.order.fallbacks.retain(|candidate| {
+                let id = if candidate == "local" {
+                    own.as_deref()
+                } else {
+                    Some(candidate.as_str())
+                };
+                language_set::own_refusal(local_language_support(id), &codes).is_none()
+            });
         }
-        language_set::Fallback::Own(mut reasons) => {
-            let target = "server-default";
-            let (result, _) =
-                chat_attempt(app, ears, target, language, listen_for, clip, false).await;
-            match result.map_err(AttemptError::told) {
-                Ok(heard) => Ok((heard, Some(language_set::receipt(plan.from, target, None)))),
-                Err((status, body))
-                    if matches!(
-                        status,
-                        StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS
-                    ) =>
-                {
-                    Err((status, body))
-                }
-                Err((_, body)) => {
-                    eprintln!(
-                        "clarp-host: the own transcription engine failed: {}",
-                        body["error"]
-                    );
-                    reasons.push(language_set::OWN_FAILED.into());
-                    Err(refused(&reasons))
-                }
-            }
-        }
-        language_set::Fallback::Refused(reasons) => Err(refused(&reasons)),
     }
+    let learnt_from = if janitor { None } else { trace };
+    let (audit, id) = crate::vocabulary::compile(app, session, &plan.order.model, learnt_from)
+        .await
+        .unwrap_or_default();
+    let local_only = member.is_some_and(|m| !m.record.speaks_to_cloud());
+    let result = hear_chat(
+        app,
+        ears,
+        (&plan, local_only, janitor, saved),
+        session,
+        &language,
+        audit["payload"].as_str().unwrap_or(""),
+        clip,
+    )
+    .await?;
+    Ok((result, id))
 }
 
-pub(in crate::heard) use saved::forget_job;
+/// Forgets a previously persisted transcription job result once its turn completes.
+pub(in crate::heard) async fn forget_job(app: &App, job: String) {
+    let ears = app.ears.clone();
+    // Not in the middle of the job's own answer: after it.
+    let turn = ears.turn_for(&job);
+    let _held = match &turn {
+        Some(turn) => Some(turn.lock().await),
+        None => None,
+    };
+    if !job.is_empty() {
+        let _ = tokio::task::spawn_blocking(move || ears.forget(&job)).await;
+    }
+}
 
 mod settings;
 use settings::spoken_to;
@@ -741,3 +644,7 @@ pub fn routes() -> Router<App> {
         )
         .merge(super::port::settings_routes_for::<App>())
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod batch_tests;

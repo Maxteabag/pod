@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use clarp_actor::conversation::{ReadAt, Versioned, Which};
 use clarp_actor::{
-    Action, Actor, ImportedRow, Marks, Noted, Outputs, Profile, ShimOrder, Stepped, TRACE_TAKEN,
-    TraceTaken, TurnFate, TurnPreferences, TurnSettings,
+    Action, Actor, ImportedRow, Marks, Noted, Outputs, Profile, ShimOrder, Steering, Stepped,
+    TRACE_TAKEN, TraceTaken, TurnFate, TurnPreferences, TurnSettings,
 };
 use clarp_backend::Backend;
 use clarp_backend::claude::Claude;
@@ -3487,7 +3487,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
     };
     let mut visit=Visit{native:"fixture".into(),bound_at:90,owner:Some(owner),expected:0,cursor:Cursor{device:1,inode:2,offset:256,..Default::default()},
         final_read:None,actions:vec![serde_json::from_value(json!({"tool":"tool","at":100,"state":"launching","title":"Read","project":"fixture"})).unwrap(),
-        serde_json::from_value(json!({"tool":"tool","at":101,"state":"running","task":"child"})).unwrap()],eof:true};
+        serde_json::from_value(json!({"tool":"tool","at":101,"state":"running","task":"child"})).unwrap()],eof:true,tasks:Default::default(),held:Default::default(),looks:Default::default()};
     let revision = std::cell::Cell::new(500);
     let next = || {
         revision.set(revision.get() + 1);
@@ -3584,7 +3584,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
         attempt: 1,
     };
     actor
-        .provider_boundary(archive, Some(owner), (0, 0, 0), 300)
+        .provider_boundary(archive, Some(owner), None, (0, 0, 0), 300)
         .unwrap();
     let drain = |actor: &mut Actor, at| {
         let mut v = actor
@@ -3610,7 +3610,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
         actor.apply_provider_visit(v, 301, next).unwrap();
     }
     actor
-        .provider_boundary(archive, Some(successor), (1, 3, 2), 400)
+        .provider_boundary(archive, Some(successor), None, (1, 3, 2), 400)
         .unwrap();
     drain(&mut actor, 400);
     assert_eq!(
@@ -3732,13 +3732,28 @@ mod background_command {
             "<task-notification><task-id>{task}</task-id><tool-use-id>{tool}</tool-use-id>\
              <status>failed</status></task-notification>")})
     }
+    /// The result of the agent's own call to end a command (`TaskStop`).
+    pub fn stopped(task: &str, ms: i64) -> Value {
+        json!({"type":"user","timestamp":at(ms),"message":{"content":[{"type":"tool_result",
+            "tool_use_id":"stop-call"}]},"toolUseResult":{"message":"Successfully stopped task",
+            "task_id":task,"task_type":"local_bash","command":"sleep 900"}})
+    }
     /// One read to the end of the transcript, which found `records` new.
     pub fn read(actor: &mut Actor, records: &[Value], now: i64) {
-        let mut visit = actor
+        let visit = actor
             .provider_session(NATIVE)
             .cloned()
             .unwrap_or_default()
             .visit(NATIVE.into());
+        apply(actor, visit, records, now);
+    }
+    /// The same as the Host does it, which then looks at the commands themselves.
+    pub fn look(actor: &mut Actor, records: &[Value], looks: &[(String, rules::Look)], now: i64) {
+        let mut visit = actor.provider_visit(NATIVE);
+        visit.looks = looks.iter().cloned().collect();
+        apply(actor, visit, records, now);
+    }
+    fn apply(actor: &mut Actor, mut visit: rules::Visit, records: &[Value], now: i64) {
         visit.bound_at = START;
         visit.cursor.offset += records.len() as u64;
         visit.eof = true;
@@ -3855,6 +3870,322 @@ fn an_end_notice_after_its_receipt_ends_the_job_and_is_not_kept() {
     assert_eq!(job.terminal_at_ms, Some(START + 400));
     assert_eq!(actor.job_timeline(&job.id, 10).unwrap().len(), 3);
     assert!(actor.provider_session(NATIVE).unwrap().early.is_empty());
+}
+
+/// Issue 1040. Claude Code writes no end notice for a command the agent ends itself, and the
+/// result of that call names the task alone. The job with that task ends there, and no other.
+#[test]
+fn a_command_the_agent_stops_itself_ends_its_job() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::Attempt;
+    for (name, together) in [("stopped-one-read", true), ("stopped-each-read", false)] {
+        let mut world = World::new(name);
+        let mut actor = world.open();
+        let turn = Attempt {
+            turn: 1,
+            attempt: 1,
+        };
+        actor
+            .provider_boundary(NATIVE, Some(turn), Some(70), (0, 0, 0), START)
+            .unwrap();
+        // The transcript is first read to where the owner changed.
+        read(&mut actor, &[], START);
+        let records = [
+            launch("tool", 0),
+            receipt("tool", "task", 40),
+            launch("other", 0),
+            receipt("other", "other-task", 40),
+            stopped("foreign", 2_000),
+            stopped("task", 2_000),
+            stopped("task", 2_500),
+        ];
+        for found in records.chunks(if together { records.len() } else { 1 }) {
+            read(&mut actor, found, START + 3_000);
+        }
+        let ended = job(&actor, "tool").unwrap();
+        assert_eq!(ended.status, JobStatus::Cancelled, "{name}");
+        assert_eq!(ended.terminal_reason, "provider_ended_by_agent", "{name}");
+        assert_eq!(ended.terminal_at_ms, Some(START + 2_000), "{name}");
+        let other = job(&actor, "other").unwrap();
+        assert_eq!(other.status, JobStatus::Running, "{name}");
+        assert_eq!(actor.jobs().active().count(), 1, "{name}");
+    }
+}
+
+/// Issue 1040. A kept process runs several turns. The background tasks of all of them are the
+/// process's: they run on after their turn, however long nothing is heard, and end with it.
+#[test]
+fn a_kept_process_owns_the_tasks_of_all_its_turns_until_it_ends() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::Attempt;
+    let mut world = World::new("kept-process-tasks");
+    let mut actor = world.open();
+    let turn = |turn| Attempt { turn, attempt: 1 };
+    let session = |actor: &Actor| actor.provider_session(NATIVE).unwrap().clone();
+    let status = |actor: &Actor, tool: &str| job(actor, tool).unwrap().status;
+    let starts = |actor: &mut Actor, tool: &str, ms: i64| {
+        let records = [launch(tool, ms), receipt(tool, "task", ms + 40)];
+        read(actor, &records, START + ms + 1_000);
+    };
+    let end = (0, 0, 0);
+    actor
+        .provider_boundary(NATIVE, Some(turn(1)), Some(70), end, START)
+        .unwrap();
+    // The transcript is first read to where the owner changed.
+    read(&mut actor, &[], START);
+    starts(&mut actor, "first", 0);
+    // Two more turns in the same process take nothing over.
+    for (n, tool) in [(2, "second"), (3, "third")] {
+        let before = session(&actor).revision;
+        actor
+            .provider_boundary(NATIVE, Some(turn(n)), Some(70), end, START + 5_000)
+            .unwrap();
+        assert_eq!(session(&actor).revision, before);
+        starts(&mut actor, tool, 5_000);
+    }
+    read(
+        &mut actor,
+        &[failed("second", "task", 9_000)],
+        START + 9_500,
+    );
+    drop(actor);
+    let mut actor = world.open();
+    // Past the ten minutes after which a silent task is unknown, and the day after which it
+    // is given up.
+    for later in [700_000, 90_000_000] {
+        read(&mut actor, &[], START + later);
+        assert_eq!(status(&actor, "first"), JobStatus::Running);
+        assert_eq!(status(&actor, "third"), JobStatus::Running);
+    }
+    assert_eq!(
+        job(&actor, "second").unwrap().terminal_reason,
+        "provider_failed"
+    );
+    let kept = session(&actor);
+    assert!(!kept.owner_ended(None, |process| process == 70));
+    assert!(!kept.owner_ended(Some(turn(3)), |process| process == 70));
+    assert!(kept.owner_ended(None, |_| false));
+    // The process has ended.
+    let ended = START + 90_000_001;
+    actor
+        .provider_boundary(NATIVE, None, None, end, ended)
+        .unwrap();
+    read(&mut actor, &[], ended + 1);
+    for tool in ["first", "third"] {
+        let job = job(&actor, tool).unwrap();
+        assert_eq!(job.terminal_reason, "provider_turn_exited_without_result");
+        assert_eq!(job.terminal_at_ms, Some(ended));
+    }
+    assert_eq!(session(&actor).ended_at, Some(ended));
+    // An attempt that one process did not take runs in another: still its own owner, which now
+    // ends with its turn.
+    for process in [Some(71), None] {
+        actor
+            .provider_boundary(NATIVE, Some(turn(4)), process, end, ended + 2)
+            .unwrap();
+        assert_eq!(session(&actor).kept, process);
+        assert_eq!(session(&actor).newest_owner(), Some(turn(4)));
+        assert!(session(&actor).following.is_empty());
+    }
+    assert!(session(&actor).owner_ended(None, |_| true));
+}
+
+/// Issue 1040. The process of two commands has gone, and the Host looks after them by itself: a
+/// notice that one was stopped ends nothing while it runs, each ends when nothing of it is left,
+/// and the agent is owed a word of each that ran on alone, once, whatever the Host went through.
+#[test]
+fn commands_that_outlive_their_process_are_followed_and_told_once() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::{Attempt, EndedBy, Look, Place};
+    let mut world = World::new("followed-commands");
+    let mut actor = world.open();
+    let turn = |turn| Attempt { turn, attempt: 1 };
+    let place = |session| Place {
+        session,
+        start: Some(7),
+        boot: "boot".into(),
+        output: format!("/made-up/{session}.output"),
+        ours: true,
+    };
+    let tools = [("first", 11), ("second", 12), ("third", 13), ("fourth", 14)];
+    let runs = |tools: &[(&str, i32)]| -> Vec<(String, Look)> {
+        let look = |(tool, session): &(&str, i32)| (tool.to_string(), Look::Runs(place(*session)));
+        tools.iter().map(look).collect()
+    };
+    actor
+        .provider_boundary(NATIVE, Some(turn(1)), Some(70), (0, 0, 0), START)
+        .unwrap();
+    read(&mut actor, &[], START);
+    let records: Vec<_> = tools
+        .iter()
+        .flat_map(|(tool, _)| [launch(tool, 0), receipt(tool, tool, 40)])
+        .collect();
+    look(&mut actor, &records, &runs(&tools), START + 1_000);
+    for (tool, _) in tools {
+        assert_eq!(job(&actor, tool).unwrap().metadata["found"], true);
+    }
+    // The agent ends two more, and one does not heed it: that runs until nothing of it is left.
+    let deaf = [("fifth", 15), ("sixth", 16)];
+    let records: Vec<_> = deaf
+        .iter()
+        .flat_map(|(tool, _)| [launch(tool, 1), receipt(tool, tool, 41)])
+        .collect();
+    look(&mut actor, &records, &runs(&deaf), START + 1_200);
+    look(
+        &mut actor,
+        &[stopped("fifth", 1_300), stopped("sixth", 1_300)],
+        &[
+            runs(&deaf[..1]),
+            vec![("sixth".into(), Look::Ended(String::new()))],
+        ]
+        .concat(),
+        START + 1_400,
+    );
+    assert_eq!(job(&actor, "fifth").unwrap().status, JobStatus::Running);
+    assert_eq!(job(&actor, "sixth").unwrap().status, JobStatus::Cancelled);
+    let visit = actor.provider_visit(NATIVE);
+    assert_eq!(visit.tasks.keys().collect::<Vec<_>>(), ["fifth"]);
+    assert!(visit.held.contains_key("first") && !visit.held.contains_key("fifth"));
+    let gone = ("fifth".to_owned(), Look::Ended(String::new()));
+    look(&mut actor, &[], &[gone], START + 1_600);
+    let fifth = job(&actor, "fifth").unwrap();
+    assert_eq!(fifth.status, JobStatus::Cancelled);
+    assert_eq!(fifth.terminal_reason, "provider_ended_by_agent");
+    assert_eq!(fifth.terminal_at_ms, Some(START + 1_600));
+    // The process ends with the fourth: that one is no news. The others run on.
+    actor
+        .provider_boundary(NATIVE, None, None, (0, 0, 0), START + 2_000)
+        .unwrap();
+    let mut looks = runs(&tools[..3]);
+    looks.push(("fourth".into(), Look::Ended(String::new())));
+    look(&mut actor, &[], &looks, START + 2_500);
+    assert_eq!(actor.provider_session(NATIVE).unwrap().ends, []);
+    let job_of = |actor: &Actor, tool: &str| job(actor, tool).unwrap();
+    assert_eq!(job_of(&actor, "fourth").terminal_at_ms, Some(START + 2_000));
+    // A resumed process says of a command it does not know that it was stopped.
+    let notice = json!({"type":"queue-operation","operation":"enqueue",
+        "timestamp":"2026-01-01T00:00:03.000Z","content":"<task-notification><task-id>first</task-id>\
+        <tool-use-id>first</tool-use-id><status>stopped</status></task-notification>"});
+    look(&mut actor, &[notice], &runs(&tools[..3]), START + 3_500);
+    // Nothing is said of a command that could not be looked at.
+    look(&mut actor, &[], &[], START + 4_000);
+    for tool in ["first", "second", "third"] {
+        assert_eq!(job_of(&actor, tool).status, JobStatus::Running, "{tool}");
+        assert_eq!(job_of(&actor, tool).metadata["followed"], true, "{tool}");
+    }
+    // The user ends the third. The first ends by itself, and the second is lost sight of.
+    let third = job_of(&actor, "third").id;
+    actor
+        .provider_ending(&third, EndedBy::User, START + 5_000, || 1)
+        .unwrap();
+    drop(actor);
+    let mut actor = world.open();
+    let ended = [
+        ("first".to_owned(), Look::Ended("the last".to_owned())),
+        ("second".to_owned(), Look::Lost),
+        ("third".to_owned(), Look::Ended(String::new())),
+    ];
+    look(&mut actor, &[], &ended, START + 6_000);
+    let first = job_of(&actor, "first");
+    assert_eq!(first.terminal_reason, "provider_turn_exited_without_result");
+    assert_eq!(first.terminal_at_ms, Some(START + 6_000));
+    assert_eq!(
+        job_of(&actor, "second").terminal_reason,
+        "provider_task_not_followed"
+    );
+    let third = job_of(&actor, "third");
+    assert_eq!(third.terminal_reason, "provider_ended_by_user");
+    assert_eq!(third.status, JobStatus::Cancelled);
+    drop(actor);
+    let actor = world.open();
+    let mut session = actor.provider_session(NATIVE).unwrap().clone();
+    assert!(session.followed.is_empty());
+    let mut owed: Vec<_> = session.ends.iter().map(|end| end.job.clone()).collect();
+    let mut ended = vec![first.id, job_of(&actor, "second").id, third.id.clone()];
+    owed.sort();
+    ended.sort();
+    assert_eq!(owed, ended);
+    let told = session.tell(5, |_| "Check".to_owned()).unwrap();
+    assert!(
+        told.contains("outcome and exit code unknown: Check"),
+        "{told}"
+    );
+    assert!(told.contains("\n  | the last"), "{told}");
+    assert!(told.contains("Can no longer be followed"), "{told}");
+    assert!(told.contains("The user ended it: Check"), "{told}");
+    // The next attempt of that turn is told the same, and no later turn is.
+    assert_eq!(session.tell(5, |_| "Check".to_owned()), Some(told));
+    assert_eq!(session.tell(6, |_| "Check".to_owned()), None);
+}
+
+/// Issue 1040. The user goes on with the conversation in a terminal of their own, where its Claude
+/// Code starts a command. It is none of the agent's processes', so one of those that goes does not
+/// leave it behind, and the agent is owed no word of it.
+#[test]
+fn a_command_the_users_own_claude_code_started_is_not_the_agents_to_hear_of() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::{Attempt, EndedBy, Look, Place};
+    let mut world = World::new("the-users-own-command");
+    let mut actor = world.open();
+    let first = Attempt {
+        turn: 1,
+        attempt: 1,
+    };
+    let runs = |session| {
+        Look::Runs(Place {
+            session,
+            start: Some(7),
+            boot: "boot".into(),
+            output: format!("/made-up/{session}.output"),
+            ours: false,
+        })
+    };
+    actor
+        .provider_boundary(NATIVE, Some(first), Some(70), (0, 0, 0), START)
+        .unwrap();
+    read(&mut actor, &[], START);
+    let records = [
+        launch("own", 0),
+        receipt("own", "own", 40),
+        launch("other", 1),
+        receipt("other", "other", 41),
+    ];
+    let looks = [("own".to_owned(), runs(11)), ("other".to_owned(), runs(12))];
+    look(&mut actor, &records, &looks, START + 1_000);
+    assert!(actor.provider_held(NATIVE).is_empty());
+    // The user ends one by its job. The agent's process lives, and has nothing to say of it.
+    assert!(actor.provider_visit(NATIVE).tasks.is_empty());
+    let other = job(&actor, "other").unwrap().id;
+    actor
+        .provider_ending(&other, EndedBy::User, START + 1_200, || 1)
+        .unwrap();
+    let visit = actor.provider_visit(NATIVE);
+    assert_eq!(visit.tasks.keys().collect::<Vec<_>>(), ["other"]);
+    look(&mut actor, &[], &looks[1..], START + 1_300);
+    assert_eq!(job(&actor, "other").unwrap().status, JobStatus::Running);
+    let gone = [("other".to_owned(), Look::Ended(String::new()))];
+    look(&mut actor, &[], &gone, START + 1_400);
+    let other = job(&actor, "other").unwrap();
+    assert_eq!(other.terminal_reason, "provider_ended_by_user");
+    assert_eq!(other.terminal_at_ms, Some(START + 1_400));
+    let looks = &looks[..1];
+    actor
+        .provider_boundary(NATIVE, None, None, (0, 0, 0), START + 2_000)
+        .unwrap();
+    look(&mut actor, &[], looks, START + 2_500);
+    let own = job(&actor, "own").unwrap();
+    assert_eq!(own.status, JobStatus::Running);
+    assert!(own.metadata["followed"].is_null(), "{}", own.metadata);
+    let gone = [("own".to_owned(), Look::Ended("the last".to_owned()))];
+    look(&mut actor, &[], &gone, START + 6_000);
+    let own = job(&actor, "own").unwrap();
+    assert_eq!(own.terminal_at_ms, Some(START + 6_000));
+    assert_eq!(own.outcome_state(), "unknown");
+    assert!(actor.provider_session(NATIVE).unwrap().ends.is_empty());
 }
 
 #[test]
@@ -8359,10 +8690,14 @@ fn a_turn_is_over_at_its_tools_end_line_and_its_process_is_followed_to_its_exit(
     );
     let spool = world.profile.spool_path(TurnId(1));
     assert!(spool.exists(), "its spool is read until the exit");
+    // The background commands it started are its process's, and run as long as that does.
+    let owner = actor.provider_attempt().map(|owner| owner.turn);
+    assert_eq!(owner, Some(1));
 
     world.exits(1, Some(0), None);
     world.hint(&mut actor);
     assert!(!spool.exists(), "the exit lets it go");
+    assert_eq!(actor.provider_attempt(), None);
     assert_eq!(
         turn_ends(&actor),
         [("r-1-1".to_string(), "completed".to_string())],
@@ -8589,13 +8924,23 @@ fn a_message_read_into_the_turn_and_not_answered_keeps_it_open() {
     let (sent, out) = actor.send(&more, Admission::Queue, now).unwrap();
     world.carry_out(&mut actor, out);
     let joined = sent.turn.unwrap();
-    let uuid = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
+    let own = clarp_kernel::takeover::prompt_uuid("trace-2").unwrap();
     let now = world.tick();
-    assert!(
-        actor
-            .steer_active(joined, uuid.clone(), "and the tests", now)
-            .unwrap()
-            .is_some()
+    let given = actor
+        .steer_active(joined, own.clone(), "and the tests", now)
+        .unwrap();
+    let Some(Action::Steer {
+        input: Steering::Stdin(line),
+        ..
+    }) = given
+    else {
+        panic!("the message is given to the running process");
+    };
+    let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let uuid = line["uuid"].as_str().unwrap().to_owned();
+    assert_ne!(
+        uuid, own,
+        "a turn of its own, after a Stop took it back, is not skipped as read before"
     );
     world.says(
         1,

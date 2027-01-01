@@ -1,0 +1,10 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "DELETE",
+    "path": "/v1/me/hosts/hst_alice_old"
+  },
+  "response": {
+    "status": 204
+  }
+}

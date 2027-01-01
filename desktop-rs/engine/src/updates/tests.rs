@@ -205,3 +205,35 @@ fn discard_requires_one_active_decision_at_the_displayed_revision() {
     engine.dismiss_attention("ferry", 4);
     assert!(engine.update_action_pending("decision", "ferry"));
 }
+
+#[test]
+fn decision_targets_only_name_recordings_on_the_same_host() {
+    for (kind, id, expected) in [
+        ("recording", "rec_one", Some("rec_one")),
+        ("recording", "rec_../wrong", None),
+        ("future", "rec_one", None),
+    ] {
+        let row = json!({"about":{"kind":kind,"id":id}});
+        assert_eq!(decision_target(&row), expected);
+    }
+}
+
+#[test]
+fn the_same_janitor_decision_leaves_updates_and_its_chat_together() {
+    let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
+    engine.roster.apply_snapshot(json!({"agents":[
+        {"agent_id":"garden","session":"notes","persona":"Maple","is_janitor":true,"quiet":true}
+    ]}).as_object().unwrap());
+    let row = json!({"agent_id":"garden","session":"notes","artifact_id":"card","decision_id":"q","revision":3});
+    engine.updates.attention_items.push(row);
+    assert_eq!(engine.janitor_questions("notes").len(), 1);
+    assert_eq!(engine.attention_queue(), ["notes"]);
+    engine.answer_attention("notes", "q", 2, "choice", "accepted");
+    assert!(!engine.update_action_pending("decision", "q"));
+    engine.answer_attention("notes", "q", 3, "choice", "accepted");
+    assert!(engine.update_action_pending("decision", "q"));
+    let receipt = json!({"artifact":{"artifact_id":"card","decision":{"decision_id":"q","revision":4,"status":"accepted"}}});
+    engine.updates_json("decision-answer:card|q", receipt.as_object().unwrap());
+    assert!(engine.janitor_questions("notes").is_empty());
+    assert_eq!(engine.attention_count(), 0);
+}

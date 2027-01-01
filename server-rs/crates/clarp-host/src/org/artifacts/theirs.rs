@@ -25,6 +25,7 @@ use super::meant::Meant;
 use super::media::{Files, valid};
 use super::outgoing::over_what_was_read;
 use super::signed::{by_agent, name_there};
+use super::thrown_away::Ends;
 use super::{ANY, held, refused};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
@@ -54,6 +55,16 @@ pub(super) struct Known {
     /// This member can read it no more.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub gone: bool,
+    /// It was this member's own, and is to be there no more ([`super::thrown_away`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<Ends>,
+}
+
+impl Known {
+    /// Whether there is something to be done about it that this computer does by itself.
+    pub(super) fn is_waiting(&self) -> bool {
+        self.waits.is_some() || self.ends.is_some()
+    }
 }
 
 /// What an agent changed that is not there yet.
@@ -284,7 +295,7 @@ pub(super) fn waiting(orgs: &Orgs, org_id: &str) -> Vec<String> {
         return Vec::new();
     };
     let ids = theirs.ids().into_iter();
-    let waiting = ids.filter(|id| theirs.get(id).waits.is_some());
+    let waiting = ids.filter(|id| theirs.get(id).is_waiting());
     waiting.map(|id| local_id(org_id, &id)).collect()
 }
 
@@ -573,7 +584,11 @@ pub(super) async fn by_itself(
     let Some(found) = Found::by_name(app, local) else {
         return Ok(());
     };
-    if let Some(edit) = found.theirs.get(&found.id).waits {
+    let known = found.theirs.get(&found.id);
+    if let Some(ends) = known.ends {
+        return ends.is_done(app, &found.org, found.theirs, found.id).await;
+    }
+    if let Some(edit) = known.waits {
         // Somebody has to choose, unless what the others have now goes together with it.
         let apart = edit.conflict.as_ref().map(|conflict| conflict.org_revision);
         if apart.is_some_and(|theirs| heard.is_none_or(|heard| heard <= theirs)) {

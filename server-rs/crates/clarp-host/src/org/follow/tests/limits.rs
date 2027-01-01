@@ -1,6 +1,8 @@
 //! What a followed artifact can cost: how often it wakes an agent, how agents that change the same
 //! thing in turns come to an end, and how little somebody from outside gets out of it.
 
+use clarp_org::DEFAULT_MAX_HOPS;
+
 use super::*;
 
 /// Whether a turn begins with this, and is not on its way already.
@@ -32,46 +34,59 @@ async fn a_burst_of_changes_is_looked_at_once_more_and_as_it_ended() {
     assert!(read.asked.starts_with(&told), "{}", read.asked);
 }
 
+/// They go on for as long as agents may, and not for ever. In a room that is as often as they may
+/// answer each other there, also where they follow the one artifact and not the room.
 #[tokio::test]
 async fn agents_that_answer_each_others_changes_come_to_an_end() {
-    let scene = Scene::new("follow-agents").await;
-    scene.has_an_agent("agent-ann").await;
-    let id = scene
-        .org
-        .publish("usr-bob", "org", "The plan", "One.\n\nThe end.");
-    let about = id.clone();
-    scene.answers(move |read, before| match begins(read) {
-        true => wants(
-            "change_org_artifact",
-            &about,
-            "The end.",
-            &format!("Line {before}.\n\nThe end."),
-        ),
-        false => says(""),
-    });
-    for session in [HERS, "agent-ann"] {
-        let what = json!({ "artifact_id": id, "session": session });
-        done(scene.asks_to_follow("", what).await);
-    }
-    let turns = || scene.read().iter().filter(|read| begins(read)).count();
-    for day in ["Monday", "Tuesday"] {
-        let before = turns();
-        scene
-            .org
-            .revise("usr-bob", &id, &format!("We ship on {day}.\n\nThe end."));
-        until("both to look", async || turns() >= before + 2).await;
-        scene.rests().await;
-        let more = turns() - before;
-        assert!(
-            (2..=4).contains(&more),
-            "{more} turns after a person's change"
+    let in_a_room = format!("room:{ROOM}");
+    for (name, scope, most) in [
+        ("follow-agents", "org", DEFAULT_MAX_HOPS),
+        ("follow-agents-room", &in_a_room, 2),
+    ] {
+        let scene = Scene::new(name).await;
+        scene.has_an_agent("agent-ann").await;
+        for session in [HERS, "agent-ann"] {
+            let path = format!("/orgs/org-alpha/rooms/{ROOM}/join");
+            let asked = json!({ "session": session });
+            done(scene.host.asks(Method::POST, &path, asked).await);
+        }
+        let text = "One.\n\nThe end.";
+        let id = scene.org.publish("usr-bob", scope, "The plan", text);
+        let about = id.clone();
+        scene.answers(move |read, before| match begins(read) {
+            true => wants(
+                "change_org_artifact",
+                &about,
+                "The end.",
+                &format!("Line {before}.\n\nThe end."),
+            ),
+            false => says(""),
+        });
+        for session in [HERS, "agent-ann"] {
+            let what = json!({ "artifact_id": id, "session": session });
+            done(scene.asks_to_follow("", what).await);
+        }
+        let turns = || scene.read().iter().filter(|read| begins(read)).count();
+        let most = usize::try_from(most).unwrap();
+        for day in ["Monday", "Tuesday"] {
+            let before = turns();
+            let text = format!("We ship on {day}.\n\nThe end.");
+            scene.org.revise("usr-bob", &id, &text);
+            until("both to look", async || turns() >= before + 2).await;
+            scene.rests().await;
+            // Where both change the same place at once, one of the two has to look again.
+            let more = turns() - before;
+            assert!(
+                (most..=most + 2).contains(&more),
+                "{more} turns after a person's change in {scope}"
+            );
+        }
+        let limit = scene.recorded("hop_limit").await;
+        assert_eq!(
+            (&limit["artifact_id"], &limit["tier"]),
+            (&json!(id), &Value::Null)
         );
     }
-    let limit = scene.recorded("hop_limit").await;
-    assert_eq!(
-        (&limit["artifact_id"], &limit["tier"]),
-        (&json!(id), &Value::Null)
-    );
 }
 
 #[tokio::test]

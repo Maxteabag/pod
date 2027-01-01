@@ -13,6 +13,8 @@ use tokio::io::AsyncWriteExt;
 /// The largest file, in bytes. A Pod Host takes in as much.
 pub const MAX_MEDIA_BYTES: u64 = 75 * 1024 * 1024;
 
+/// How much of an upload is in the memory on its way to the disk. There may be many at once.
+const ON_ITS_WAY: usize = 64 * 1024;
 const PART: &str = "part";
 /// An upload that nothing was added to for this long has been abandoned.
 const ABANDONED: Duration = Duration::from_secs(3600);
@@ -61,10 +63,11 @@ impl MediaStore {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let file = options.open(&part.0)?;
+        let mut file = File::from_std(options.open(&part.0)?);
+        file.set_max_buf_size(ON_ITS_WAY);
         Ok(Upload {
             part,
-            file: file.into(),
+            file,
             hash: Context::new(&SHA256),
             size_bytes: 0,
         })
@@ -135,6 +138,13 @@ pub struct Received {
     part: Part,
     pub sha256: String,
     pub size_bytes: u64,
+}
+
+impl Received {
+    /// What is in it, for somebody who makes something else of it.
+    pub fn read(&self) -> io::Result<Vec<u8>> {
+        fs::read(&self.part.0)
+    }
 }
 
 impl Upload {

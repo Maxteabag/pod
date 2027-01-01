@@ -292,7 +292,7 @@ async fn one_that_is_let_in_again_is_as_it_was() {
     let picture = scene.has_a_picture().await;
     let path = scene.file_of(&picture);
     scene.listens().await;
-    let waits = scene.writes_into_one_of_bobs("By alice.").await;
+    let waits = scene.writes_into_one_of_bobs(HERS, "By alice.").await;
     scene.org.turns_away("usr-alice", Some("invalid_token"));
     scene.org.away(false);
     scene.org.cut();

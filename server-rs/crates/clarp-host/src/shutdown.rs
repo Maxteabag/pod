@@ -18,7 +18,7 @@ use tokio::sync::oneshot;
 const DRAIN: Duration = Duration::from_secs(5);
 const RESTART_MARK_BUDGET: Duration = Duration::from_millis(100);
 
-/// Close every event stream immediately when the Host is asked to stop (issue 880).
+/// Finish an active login write while chats are still served, then close streams (issue 880).
 /// The planned restart frame uses the estimate read at startup, beside the answers: until it is
 /// read, the default. It runs as a task of its own while the rest of the start goes on beside
 /// it (issue 935).
@@ -47,6 +47,16 @@ pub(super) async fn serve(
     tokio::select! {
         biased;
         planned_restart = told_to_stop() => {
+            app.seats.stop();
+            // Keep polling HTTP and event streams until credential write-back
+            // completes. With no running command drain() is ready immediately.
+            tokio::select! {
+                biased;
+                result = tokio::time::timeout(Duration::from_secs(82),app.seats.drain()) => {
+                    if result.is_err() { eprintln!("clarp-host: Hotseat shutdown deadline reached"); }
+                }
+                result = &mut server => return result,
+            }
             let deadline = tokio::time::Instant::now() + DRAIN;
             let stopped_at = planned_restart.then(|| app.clock.now_ms());
             if let Some(at) = stopped_at {

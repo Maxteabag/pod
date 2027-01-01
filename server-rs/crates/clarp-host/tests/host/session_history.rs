@@ -852,3 +852,172 @@ if "--output-schema" in sys.argv:
     let result = host.post(&path, json!({"mode":"compacted"}));
     assert_eq!(result["compacted_summary"], "bound summary", "{result}");
 }
+
+#[test]
+fn codex_branch_uses_the_selected_completed_turn_once_and_resumes_the_child() {
+    let place = Place::new("codex-native-branch");
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/usr/bin/env python3
+import fcntl, json, os, pathlib, sys
+home = pathlib.Path(__file__).parent
+parent = "0199c0de-1111-7222-8333-444455556666"
+child = "0199c0de-1111-7222-8333-444455557777"
+def say(**fields):
+    print(json.dumps(fields), flush=True)
+def record(s):
+    with (home / 'actions').open('a') as f:
+        print(s, file=f)
+if 'exec' in sys.argv:
+    prompt = sys.stdin.read()
+    t = sys.argv[sys.argv.index('resume')+1] if 'resume' in sys.argv else parent
+    record('run '+t)
+    say(type='thread.started', thread_id=t)
+    say(type='turn.started')
+    text = 'One.' if 'Question A' in prompt else 'Two.'
+    say(type='item.completed', item=dict(id='item_0',type='agent_message',text=text))
+    say(type='turn.completed', usage=dict(input_tokens=5,cached_input_tokens=0,output_tokens=2))
+    sys.exit()
+if 'app-server' not in sys.argv: sys.exit()
+def check_login():
+    # A second reader can enter, but a switch cannot.
+    with (home / 'data' / 'account-codex.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        else:
+            raise AssertionError('login can be switched under the branch')
+check_login()
+assert 'CLARP_HOST_TOKEN' not in os.environ
+for line in sys.stdin:
+    req = json.loads(line)
+    if 'id' not in req: continue
+    check_login()
+    p = req['params']
+    method = req['method']
+    result = {}
+    if method == 'thread/turns/list':
+        turns = [dict(id='turn-'+k,status='completed',items=[
+            dict(id='u'+k,type='userMessage',content=[dict(type='text',text='Question '+k)]),
+            dict(id='a'+k,type='agentMessage',phase='final_answer',text=v)])
+            for k,v in [('A','One.'),('B','Two.')]]
+        # Summaries expose only the first user input. A steered answer must
+        # still be checked against the final input of its complete turn.
+        if p['threadId']==child: turns=turns[:1]
+        else:
+            turns[0]['items'].insert(0,dict(type='userMessage',content=[dict(type='text',text='Earlier input')]))
+            if p.get('itemsView')=='summary':
+                del turns[0]['items'][1]
+        if p.get('cursor'):
+            result = dict(data=turns[1:],nextCursor=None)
+        else:
+            result = dict(data=turns[:1],nextCursor='rest' if len(turns)>1 else None)
+    elif method == 'thread/fork':
+        record('fork '+p['threadId']+' '+str(p.get('lastTurnId')))
+        assert not p.get('ephemeral') and not p.get('deferGoalContinuation')
+        if (home/'wrong-parent').exists():
+            say(id=req['id'],result=dict(thread=dict(id=child,forkedFromId='other',ephemeral=False)))
+            continue
+        if (home/'refuse').exists():
+            say(id=req['id'],error=dict(code=-32602,message='Unsupported cut'))
+            continue
+        if p.get('lastTurnId')=='turn-B': sys.exit() # lost after native allocation
+        result = dict(thread=dict(id=child,forkedFromId=parent,ephemeral=False),modelProvider='openai')
+    elif method not in ('initialize','initialized'):
+        raise Exception(method)
+    say(id=req['id'],result=result)
+"#,
+    );
+    let start = || {
+        place.start_in(
+            "owner",
+            &["--accounts", "select", "--seats-tool", "/bin/false"],
+            &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+        )
+    };
+    let host = start();
+    let made = host.post("/agents", json!({"name":"Atlas","backend":"codex"}));
+    let parent = made["session"].as_str().unwrap();
+    for (i, text) in ["Question A", "Question B"].iter().enumerate() {
+        host.send(parent, text, &format!("question-{i}"));
+        wait_for("answer", || {
+            host.turns(parent).len() >= 2 * (i + 1) && host.state(parent) == "done"
+        });
+    }
+    let rows = host.turns(parent);
+    let current = host.get(&format!("/agents/{parent}/sessions"));
+    let path = format!("/agents/{parent}/branch");
+    let mut request = json!({
+        "agent_id":current["agent_id"],"conversation_id":current["active"]["conversation_id"],
+        "message_id":rows[1]["id"],"message_revision":rows[1]["revision"],
+        "request_id":"native-branch-000001"
+    });
+    let answer = host.post(&path, request.clone());
+    assert_eq!(answer["full_history"], true, "{answer}");
+    // The branch has closed its app server. A switch is possible again.
+    let login = std::fs::File::open(place.root.join("data/account-codex.lock")).unwrap();
+    wait_for("the login to be free", || login.try_lock().is_ok());
+    drop(login);
+    let child = answer["session"].as_str().unwrap();
+    let history = host.turns(child);
+    assert_eq!(history.len(), 2, "{history:?}");
+    assert_eq!(history[1]["text"], "One.");
+    assert_eq!(host.turns(parent), rows);
+    host.kill();
+    let host = start();
+    assert_eq!(host.post(&path, request.clone()), answer);
+    host.send(child, "Continue", "first-child");
+    wait_for("child answer", || {
+        host.turns(child).len() >= 4 && host.state(child) == "done"
+    });
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("fork ").count(), 1, "{actions}");
+    assert!(actions.ends_with("fork 0199c0de-1111-7222-8333-444455556666 turn-A\nrun 0199c0de-1111-7222-8333-444455557777\n"),"{actions}");
+    request["request_id"] = json!("native-branch-000002");
+    request["message_id"] = rows[0]["id"].clone();
+    request["message_revision"] = rows[0]["revision"].clone();
+    assert_eq!(host.post(&path, request.clone())["full_history"], false);
+    request["request_id"] = json!("native-branch-000003");
+    request["full_history"] = json!(true);
+    assert_eq!(host.ask("POST", &path, Some(&request)).0, 409);
+    request["request_id"] = json!("native-branch-000004");
+    request["message_id"] = rows[3]["id"].clone();
+    request["message_revision"] = rows[3]["revision"].clone();
+    request["full_history"] = json!(false);
+    for _ in 0..2 {
+        let (status, why) = host.ask("POST", &path, Some(&request));
+        assert_eq!(status, 503, "{why}");
+        assert_eq!(why["error"], "branch_unconfirmed");
+    }
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("turn-B").count(), 1, "{actions}");
+
+    // A definitive error permits fallback and leaves the strict request retryable.
+    let refuse = place.root.join("refuse");
+    std::fs::write(&refuse, "").unwrap();
+    request["request_id"] = json!("native-branch-000005");
+    let text = host.post(&path, request.clone());
+    assert_eq!(text["full_history"], false);
+    assert_eq!(host.post(&path, request.clone()), text);
+    request["request_id"] = json!("native-branch-000006");
+    request["full_history"] = json!(true);
+    for _ in 0..2 {
+        let (status, why) = host.ask("POST", &path, Some(&request));
+        assert_eq!(status, 409, "{why}");
+        assert_eq!(why["error"], "native_branch_unavailable");
+    }
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("turn-B").count(), 4, "{actions}");
+
+    // A success that names the wrong parent is just as uncertain as a lost reply.
+    std::fs::write(place.root.join("wrong-parent"), "").unwrap();
+    request["request_id"] = json!("native-branch-000007");
+    request["full_history"] = json!(false);
+    for _ in 0..2 {
+        assert_eq!(host.ask("POST", &path, Some(&request)).0, 503);
+    }
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("turn-B").count(), 5, "{actions}");
+}

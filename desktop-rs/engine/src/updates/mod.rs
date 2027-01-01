@@ -112,6 +112,8 @@ pub(crate) struct Updates {
     host_epoch: u64,
     changed_host: bool,
     attention_items: Vec<Value>,
+    decision_recordings: HashMap<String, String>,
+    recording_reads: HashMap<String, String>,
     snoozed_items: Vec<Value>,
     snooze_writes: HashMap<String, SnoozeWrite>,
     snooze_error: String,
@@ -301,6 +303,8 @@ impl Updates {
     pub(crate) fn retire_reads(&mut self) -> bool {
         self.media = None;
         self.host_epoch += 1;
+        self.recording_reads.clear();
+        self.decision_recordings.clear();
         self.libraries.retire();
         self.retire_snoozes();
         // A stale reply can no longer release the card. Refresh the list
@@ -738,6 +742,9 @@ impl Engine {
 }
 
 mod commands;
+mod decision_links;
+#[cfg(test)]
+use decision_links::decision_target;
 mod snooze;
 
 impl Engine {

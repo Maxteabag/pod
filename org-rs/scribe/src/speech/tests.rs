@@ -225,6 +225,31 @@ fn a_moment_that_is_missing_does_not_break_a_sentence() {
     assert!((0..300).contains(&early), "{early}");
 }
 
+/// The recorder sets its clock right where the sound was ahead of it for a while. Nothing is
+/// missing then, and nothing is there twice.
+#[test]
+fn a_clock_that_is_set_back_does_not_break_a_sentence() {
+    let sound = line("alice-01");
+    let half = sound.len() / 2;
+    let next = |back_ms: i64| {
+        let mut cutter = Cutter::default();
+        assert_eq!(cutter.add(1_000, &sound[..half]).len(), 0);
+        let next_ms = 1_000 + length_ms(&sound[..half]) - back_ms;
+        let mut clips = cutter.add(next_ms, &sound[half..]);
+        clips.extend(cutter.finish());
+        clips
+    };
+    for back_ms in [100, 300, 450] {
+        let clips = next(back_ms);
+        assert_eq!(clips.len(), 1, "{back_ms}");
+        let from = samples_in(clips[0].start_ms - 1_000);
+        let heard = &sound[from..from + clips[0].samples.len()];
+        assert!(clips[0].samples == heard, "{back_ms}");
+    }
+    // That far back it is another recording of the same time.
+    assert_eq!(next(900).len(), 2);
+}
+
 #[test]
 fn only_what_was_said_in_time_is_used() {
     let samples: Vec<i16> = (0..RATE as i16).collect();

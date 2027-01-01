@@ -143,9 +143,9 @@ async fn what_an_agent_asks_to_read_arrives_as_it_was_asked() {
             assert_eq!(scene.request()["history"], arrives, "{asked}");
             assert_eq!(org.asks_to_read(CHAT, HERS), arrives, "{asked}");
             assert_eq!(scene.chats("").await["waiting"][0]["history"], arrives);
-            // In the app the whole chat is chosen, whatever was asked for.
+            // An app from before that offers the whole chat first, whatever was asked for.
             let note = said["note"].as_str().unwrap();
-            let has_to_say_it = note.contains("has to be told");
+            let has_to_say_it = note.contains("tell the owner to choose new messages only");
             assert_eq!(has_to_say_it, arrives == "new", "{asked}: {note}");
             org.answers(CHAT, HERS, false);
         }

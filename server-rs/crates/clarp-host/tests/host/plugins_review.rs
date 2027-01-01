@@ -308,3 +308,61 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     wait_for("initial message included", || note().contains("work"));
     assert!(!note().contains("answered both"), "{}", note());
 }
+
+#[test]
+fn a_janitors_question_and_install_notice_have_independent_visibility() {
+    let place = Place::new("plugin-inbox-scope");
+    let host = place.start_with_token(OWNER);
+    let (phone, _) = pair(&host, "Owner device", "full");
+    let (limited, _) = pair(&host, "Limited device", "limited");
+    // Seed the ordinary journal before conversion, since the public API
+    // does not let a caller speak on a janitor's behalf.
+    let session = host.new_agent("Plugin Example");
+    assert!(session.starts_with("plugin-"));
+    let question =
+        json!({"session":session,"title":"Use this draft?","question":"Use this draft?"});
+    assert_eq!(host.ask("POST", "/decisions", Some(&question)).0, 201);
+    for (kind, title, reference) in [
+        (
+            "release",
+            "Installed Example",
+            "plugin-install:plugin-example:3",
+        ),
+        ("release", "Internal result", "elsewhere"),
+        ("document", "Internal document", "report"),
+    ] {
+        let body = json!({"session":session,"type":kind,"title":title,"summary":"Example","reference_id":reference,"payload":{"content":"Test"}});
+        let (status, answer) = host.ask("POST", "/artifacts", Some(&body));
+        assert_eq!(status, 201, "{answer}");
+    }
+    let (status, reply) = host.ask("POST", "/janitors", Some(&every_minute(&session, 120)));
+    assert_eq!(status, 200, "{reply}");
+    let read = |token: &str| {
+        let (status, page) = host.ask_as(token, "GET", "/attention/inbox", None);
+        assert!(matches!(status, 200 | 401 | 403), "{page}");
+        assert!(!page.to_string().contains("Internal result"));
+        assert!(!page.to_string().contains("Internal document"));
+        page
+    };
+    for token in [phone.as_str(), OWNER] {
+        let page = read(token);
+        let rows = page["artifacts"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .filter(|a| a["title"] == "Installed Example")
+                .count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(
+            rows.iter()
+                .filter(|a| a["title"] == "Use this draft?")
+                .count(),
+            1,
+            "{page}"
+        );
+    }
+    for token in [limited, clarp_host::tool_token(OWNER)] {
+        assert!(!read(&token).to_string().contains("Installed Example"));
+    }
+}

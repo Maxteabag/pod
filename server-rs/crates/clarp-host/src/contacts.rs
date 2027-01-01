@@ -30,14 +30,15 @@ fn personas_of(app: &App, directory: &Directory) -> Vec<Value> {
     })
 }
 
-/// The personas as the pool reads them. The tier is their name's.
+/// The personas as the pool reads them. The tier is the one each is told with: a built-in one
+/// keeps its own under another name.
 pub(crate) fn contacts_of(personas: &[Value]) -> Vec<Contact<'_>> {
     personas
         .iter()
         .map(|persona| Contact {
             name: persona["name"].as_str().unwrap_or(""),
             voice_id: persona["voice_id"].as_str().unwrap_or(""),
-            tier: "",
+            tier: persona["tier"].as_str().unwrap_or(""),
         })
         .collect()
 }

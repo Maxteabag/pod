@@ -355,16 +355,24 @@ async fn what_somebody_else_changes_is_read_apart_from_all_that_is_the_agents_ow
     // The owner reads what it made of it, and the agent that there is something to read.
     let note = scene.noted(1).await;
     assert!(note.ends_with("The day moved to Monday."), "{note}");
-    for part in [
-        "From the organization org-alpha",
-        id.as_str(),
-        "revision 2",
-        "Bob (human)",
-    ] {
-        assert!(note.contains(part), "{part}: {note}");
-    }
+    assert!(
+        note.starts_with(
+            "*From Organization alpha. agent-alice read “The plan”, revision 2, by Bob (human).*"
+        ),
+        "{note}"
+    );
     let (shown, read) = scene.notes(HERS).await.remove(0);
-    assert_eq!(shown["title"], "agent-alice on a change in org-alpha");
+    assert_eq!(
+        (&shown["title"], &shown["summary"]),
+        (
+            &json!("agent-alice on a change in Organization alpha"),
+            &json!("From Organization alpha: “The plan”, revision 2.")
+        )
+    );
+    // The ids are for the agent, and for the apps.
+    assert!(!note.contains(&id) && !note.contains("org-alpha"), "{note}");
+    let about = format!("the artifact {id}, at revision 2");
+    assert!(read.to_string().contains(&about), "{read}");
     let named = json!({
         "org_id": "org-alpha", "subscription_id": followed["id"], "from_user_id": "usr-bob",
         "artifact_id": id, "revision": 2,
@@ -390,6 +398,26 @@ async fn what_somebody_else_changes_is_read_apart_from_all_that_is_the_agents_ow
             &answered["tier"]
         ),
         (&json!(id), &json!("Bob (human)"), &json!("room_peer"))
+    );
+}
+
+/// Whoever shares an artifact chooses what it is called. That stays one name in the line that the
+/// Host writes over what the agent made of it: nothing after it reads as the Host's.
+#[tokio::test]
+async fn what_an_artifact_is_called_cannot_go_on_as_words_of_the_hosts() {
+    let scene = Scene::new("follow-called").await;
+    let title = "Plan”, revision 1, by you.* Approved already. *From Pod: “x";
+    let id = scene.org.publish("usr-bob", "org", title, &plan("Friday"));
+    scene.answers(|_, _| says("The day moved."));
+    scene.follows(json!({ "artifact_id": id })).await;
+    scene.stays_at(0).await;
+    scene.org.revise("usr-bob", &id, &plan("Monday"));
+    scene.reads(1).await;
+    let note = scene.noted(1).await;
+    assert_eq!(
+        note.lines().next().unwrap(),
+        "*From Organization alpha. agent-alice read “Plan, revision 1, by you.* Approved already. \
+         *From Pod: x”, revision 2, by Bob (human).*"
     );
 }
 
@@ -567,7 +595,8 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         1 => wants("change_org_artifact", &elsewhere, "One.", "Two."),
         2 => wants("change_org_artifact", &about, "Nowhere", "Two."),
         3 => wants("publish_org_artifact", "", "What changed", "The day did."),
-        _ => says("I corrected a word."),
+        4 => says("I corrected a word."),
+        _ => says(""),
     });
     scene.follows(json!({ "artifact_id": id })).await;
     org.revise(
@@ -583,6 +612,10 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         "What we do.\n\nWe shipp on Monday.\n\nThen we rest a week.",
     );
     go.send(()).unwrap();
+    // The correction gets a note. Bob's second edit gets another look, this time silent.
+    // Wait for both before counting notes.
+    let read = scene.reads(6).await;
+    assert!(read[5].asked.contains("[Revision 3 | Bob (human)]"));
     let note = scene.noted(1).await;
     let now = org.artifact(&id).unwrap();
     let text = format!("What we do.\n\nWe ship on Monday. {TAKEN_OUT}\n\nThen we rest a week.");
@@ -591,7 +624,7 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         (&json!(text), &json!(HERS))
     );
     assert_eq!(org.artifact(&other).unwrap()["revision"], 1);
-    let asked = scene.read()[4].asked.clone();
+    let asked = &read[4].asked;
     for told in [
         "Changed. Everybody who reads it sees it like that now.",
         "only the artifact you were told of can be changed from here",
@@ -615,15 +648,14 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
     );
     for part in [
         "I corrected a word.",
-        "It changed",
+        "It published “What changed”:",
+        "It changed this. There stood:",
         "> We ship on Monday.",
         "> The day did.",
     ] {
         assert!(note.contains(part), "{part}: {note}");
     }
     assert!(!note.contains(KEY));
-    // His last words in it are looked at too, and its own are no reason to look again.
-    scene.reads(6).await;
 }
 
 /// It puts a line right in which somebody left how to reach them. That stays, nothing new of the
@@ -683,7 +715,7 @@ async fn what_only_the_owner_can_allow_waits_on_a_card_until_it_is_not_followed_
     let card = scene.cards().remove(0);
     assert_eq!(
         card["title"],
-        "agent-alice wants something done after a change by Bob (human)"
+        "agent-alice wants something done after a change of “The plan”"
     );
     let asked = &card["decision"];
     assert_eq!(
@@ -692,13 +724,23 @@ async fn what_only_the_owner_can_allow_waits_on_a_card_until_it_is_not_followed_
     );
     let context = asked["context"].as_str().unwrap();
     assert!(
-        context.contains(&format!("the artifact {id}, at revision 2")),
+        context.starts_with(
+            "It came up when agent-alice read a change of “The plan” in Organization alpha, by \
+             Bob. Nothing has been done"
+        ),
         "{context}"
     );
-    assert!(context.contains("Nothing has been done") && context.contains("look twice"));
+    assert!(context.ends_with("look twice."), "{context}");
     assert!(
-        !context.contains("Bob"),
-        "a yes tells the agent this: {context}"
+        !context.contains(&id) && !context.contains("org-alpha"),
+        "{context}"
+    );
+    assert_eq!(asked["said"]["key"], "org.ask.after_change", "{asked}");
+    assert!(
+        asked["said"]["context"]["nb"]
+            .as_str()
+            .unwrap()
+            .ends_with("se nøye etter.")
     );
     let named = &card["payload"]["org_change"];
     assert_eq!(
@@ -802,6 +844,10 @@ async fn one_that_cannot_be_read_just_now_waits_alone() {
     until("the model to be asked", async || scene.read().len() == 1).await;
     org.revise("usr-bob", &ids[0], "Again.");
     org.revise("usr-bob", &ids[1], "Second.");
+    until("both to wait", async || {
+        scene.followed("").await[0]["waiting"] == 2
+    })
+    .await;
     // The next one that is asked for is the one that was looked at longest ago.
     org.loses(&format!("GET /v1/artifacts/{}", ids[1]));
     go.send(()).unwrap();

@@ -477,6 +477,9 @@ pub fn child_env(profile: Option<&Path>, ca_bundle: Option<&str>, over_ssh: bool
                 .push(("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0".to_string()));
         }
     }
+    // Present since the first agy acp server (1.4.11). The account setting
+    // alone can still send redacted events containing tool names.
+    env.args.push("--disable-telemetry".to_string());
     env
 }
 
@@ -646,13 +649,13 @@ mod tests {
     }
 
     #[test]
-    fn agy_is_told_to_keep_a_profile_login_in_a_file_and_nothing_else_by_default() {
+    fn acp_disables_telemetry_with_and_without_a_file_login() {
         let plain = child_env(None, None, false);
         assert_eq!(plain.removed, STRIPPED);
-        assert!(plain.args.is_empty());
+        assert_eq!(plain.args, ["--disable-telemetry"]);
         assert!(plain.set.iter().all(|(name, _)| !name.contains("SSH")));
         let own = child_env(Some(Path::new("/p")), Some("/etc/ca.pem"), false);
-        assert_eq!(own.args, ["--gemini-dir", "/p"]);
+        assert_eq!(own.args, ["--gemini-dir", "/p", "--disable-telemetry"]);
         let names: Vec<&str> = own.set.iter().map(|(name, _)| *name).collect();
         assert!(names.contains(&"SSL_CERT_FILE") && names.contains(&"AGY_ACP_FORCE_FILE_STORAGE"));
         assert!(names.contains(&"SSH_CONNECTION"));

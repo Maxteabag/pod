@@ -142,6 +142,7 @@ pub(super) struct SelectedInboxPage {
     pub(super) next_cursor: Option<String>,
     pub(super) snapshot_revision: String,
     pub(super) total: usize,
+    pub(super) next_change: Option<i64>,
 }
 
 /// An artifact that asks for something, as whoever looks is shown it: whose it is, and how much
@@ -165,6 +166,7 @@ pub(super) fn select_inbox_page(
     if cursor.chars().count() > 2048 {
         return Err(InboxCursorError::Invalid);
     }
+    let mut next_change = None;
     let mut shown: Vec<Asking<'_>> = fleet
         .0
         .iter()
@@ -173,10 +175,7 @@ pub(super) fn select_inbox_page(
             let asked = book.forms_asked(now_ms);
             book.artifacts().filter_map(move |artifact| {
                 if member.record.is_janitor
-                    && !(plugin_notices
-                        && member.record.session.starts_with("plugin-")
-                        && artifact.kind == "release"
-                        && artifact.reference_id.starts_with("plugin-install:"))
+                    && !(plugin_notices && super::is_plugin_notice(member, artifact))
                 {
                     return None;
                 }
@@ -186,8 +185,35 @@ pub(super) fn select_inbox_page(
             })
         })
         .collect();
+    // The ordinary artifact feed deliberately excludes decisions. A janitor
+    // also contributes its open cards independently of the owner's release notices.
+    for (member, view) in &fleet.0 {
+        if !member.record.is_janitor {
+            continue;
+        }
+        for artifact in view.books.artifacts.artifacts() {
+            let Some(decision) = &artifact.decision else {
+                continue;
+            };
+            if artifact.deleted_at.is_some()
+                || artifact.archived_at.is_some()
+                || !decision.open(now_ms)
+            {
+                continue;
+            }
+            let snooze = decision.active_snooze(now_ms);
+            for at in decision.expires_at.into_iter().chain(snooze) {
+                next_change = Some(next_change.map_or(at, |old: i64| old.min(at)));
+            }
+            if snooze.is_none() {
+                // A dedicated bucket lets older clients that already render /attention
+                // skip this copy instead of showing a second blocking document.
+                shown.push((member, view, artifact.for_side(side), "decision"));
+            }
+        }
+    }
     let rank = |bucket: &str| match bucket {
-        "blocking" => 0_u8,
+        "blocking" | "decision" => 0_u8,
         "review" => 1_u8,
         _ => 2_u8,
     };
@@ -230,5 +256,6 @@ pub(super) fn select_inbox_page(
         next_cursor,
         snapshot_revision,
         total,
+        next_change,
     })
 }

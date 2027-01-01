@@ -156,7 +156,7 @@ pod-admin schedule edit <schedule_id> --cron "0 9 * * 1-5" --prompt "..."   # al
 pod-admin schedule remove <schedule_id>
 ```
 
-Schedules are exposed on `GET /agents/snapshot` under `agent.schedules` and can be toggled directly from the Pod PWA and native iOS apps.
+Schedules are exposed on `GET /agents/snapshot` under `agent.schedules` and can be toggled directly from the Pod PWA and native iOS apps. There a `prompt` over 400 characters is cut and ends in `…`: read the whole prompt with `GET /agent-schedules?session=<session>` before you edit it.
 
 Never register a new personality in the server source — the roster, Cartesia
 voice, and personality tables in `lib/config.py`, or an avatar in
@@ -167,8 +167,9 @@ effect until the server restarts.
 
 On Rust Hosts advertising `agent_token_api` (contract 216), use the local
 `CLARP_TOOL_TOKEN` as the bearer for `/cartesia-voices`, `/agents/<session>`,
-`/agent-voice` and `/personas/update`. Send the current turn's
-`CLARP_PROVIDER_TURN` in `X-Pod-Turn` for attribution. These requests retain
+`/agent-voice` and `/personas/update`. Send the proof of your current turn in
+`X-Clarp-Turn` for attribution: it is in `CLARP_PROVIDER_TURN`, or in the file
+that `CLARP_PROVIDER_TURN_FILE` names. These requests retain
 the agent's identity and the endpoint's usual privacy and ownership checks.
 Voice and persona writes with the tools token require that signed turn. The
 voice of a bound agent can be edited only by a caller allowed to read that
@@ -287,9 +288,12 @@ pod-admin persona edit "Nora" --personality "..."   # also --name, --voice-id, -
 pod-admin persona delete "Nora"                     # refused while a chat uses it
 ```
 
-An edit keeps what you do not name. Of a built-in persona only the symbol can be changed (another
-name, voice or personality is refused from contract 350 on; an older Host ignored it), and none can
-be deleted. Delete a persona only when the user asked for it.
+An edit keeps what you do not name. A built-in persona can be edited too on a Host with
+`built_in_contact_edit` (contract 355): the change is the user's own version, agents that are there
+already keep their name, voice and personality, and `pod-admin persona restore NAME` makes it the
+original again. On an older Host only its symbol can be changed. None can be deleted. Restoring
+keeps no copy of the user's version. Edit or restore a built-in persona, and delete any persona, only
+when the user asked for it.
 
 An edit also changes the agent that goes by the persona's name, archived or not: personality, voices,
 symbol and picture, from its next turn on and in the same conversation. No new chat and no relaunch

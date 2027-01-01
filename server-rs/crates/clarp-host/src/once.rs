@@ -462,6 +462,18 @@ async fn run_with(
     keeps: Option<&[&str]>,
     (backend, prompt): (&str, &str),
 ) -> Result<String, Unanswered> {
+    execute(shim, launch, cwd, within, keeps, (backend, prompt), false).await
+}
+
+async fn execute(
+    shim: &Path,
+    launch: &Launch,
+    cwd: &Path,
+    within: Duration,
+    keeps: Option<&[&str]>,
+    (backend, prompt): (&str, &str),
+    acting: bool,
+) -> Result<String, Unanswered> {
     let mut command = command_of(shim, launch, cwd, keeps)?;
     command.stderr(Stdio::piped());
     let program = command.as_std().get_program().display().to_string();
@@ -520,7 +532,10 @@ async fn run_with(
             .code()
             .map(i64::from)
             .or_else(|| done.status.signal().map(|signal| -i64::from(signal)));
-        let failed = clarp_kernel::failures::cli_failure(backend, said, prompt, status);
+        let mut failed = clarp_kernel::failures::cli_failure(backend, said, prompt, status);
+        if acting && backend == "claude" && acting::started_work(&printed) {
+            failed.moves_on = false;
+        }
         return Err(Unanswered::Failed(failed));
     }
     Ok(printed.into_owned())

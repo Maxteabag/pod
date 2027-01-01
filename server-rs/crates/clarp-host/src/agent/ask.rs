@@ -57,6 +57,15 @@ pub(super) enum Ask {
     },
     VisitProvider(String),
     ExpireProviderLinks(String),
+    /// Ends the background command of a job: answers the job then, or none where no command of
+    /// it is found here.
+    EndCommand {
+        id: String,
+        by: clarp_kernel::provider_tasks::EndedBy,
+        answer: Answer<Option<clarp_kernel::jobs::Job>>,
+    },
+    /// Ends every background command: the agent was put away or deleted.
+    EndCommands,
     HistoricalRead {
         source: Box<crate::helper_source::HelperSource>,
         visit: Option<clarp_kernel::provider_tasks::Visit>,
@@ -227,6 +236,8 @@ pub(super) enum Ask {
     Note {
         id: String,
         text: String,
+        /// The same in both languages that it speaks, for the apps.
+        said: Option<Value>,
         answer: Answer<bool>,
     },
     /// A tap of the Host's checks goes into the conversation, and the agent is told of it in its
@@ -557,6 +568,8 @@ impl Ask {
             Self::Delegation { .. } => "Delegation",
             Self::VisitProvider(..) => "VisitProvider",
             Self::ExpireProviderLinks(..) => "ExpireProviderLinks",
+            Self::EndCommand { .. } => "EndCommand",
+            Self::EndCommands => "EndCommands",
             Self::HistoricalRead { .. } => "HistoricalRead",
             Self::HelperRead { .. } => "HelperRead",
             Self::Send { .. } => "Send",

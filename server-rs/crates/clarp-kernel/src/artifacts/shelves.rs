@@ -1,7 +1,10 @@
 //! The artifacts of several agents together, as whoever asks for them is shown them.
 
+use std::borrow::Cow;
+
 use serde_json::Value;
 
+use super::shared::Side;
 use super::{Artifact, ArtifactBook, Listing, Maker, clip};
 use crate::goals::GoalBook;
 
@@ -25,10 +28,11 @@ pub fn get(shelves: &[Shelf<'_>], artifact_id: &str, now: i64) -> Option<Value> 
     })
 }
 
-/// The library: the artifacts of several agents that fit, newest first, one page of them.
-pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
+/// The library: the artifacts of several agents that fit, newest first, one page of them. `side`:
+/// for whom they are read.
+pub fn list(shelves: &[Shelf<'_>], side: Side, listing: &Listing, now: i64) -> Vec<Value> {
     let needle = clip(&listing.search.to_lowercase(), 200);
-    let fits = |artifact: &&Artifact| {
+    let fits = |artifact: &Cow<'_, Artifact>| {
         artifact.listed()
             && (listing.session.is_empty() || artifact.session == listing.session)
             && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
@@ -42,14 +46,12 @@ pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
             && listing.created_to.is_none_or(|to| artifact.created_at < to)
             && listing.in_library(artifact)
     };
-    let mut found: Vec<(&Shelf<'_>, &Artifact)> = shelves
+    let mut found: Vec<(&Shelf<'_>, Cow<'_, Artifact>)> = shelves
         .iter()
         .flat_map(|shelf| {
-            shelf
-                .artifacts
-                .artifacts()
-                .filter(fits)
-                .map(move |a| (shelf, a))
+            let all = shelf.artifacts.artifacts();
+            let read = all.map(move |artifact| artifact.for_side(side));
+            read.filter(fits).map(move |artifact| (shelf, artifact))
         })
         .collect();
     let time = |artifact: &Artifact| {

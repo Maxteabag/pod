@@ -48,9 +48,9 @@ fn kind_of(message: &Waiting) -> &str {
     clarp_kernel::turn::message_automation_kind(message.origin.name(), &message.message_id)
 }
 
-/// Whether a waiting message is a wake, a goal's or an afterthought's: the Host's own, a message of
-/// origin `automation` under a wake's id, and never a person's message whatever id it was sent
-/// under.
+/// Whether a waiting message is a wake, a goal's or an afterthought's, or a note about an
+/// organization: the Host's own, a message of origin `automation` under the id of one, and never a
+/// person's message whatever id it was sent under.
 pub fn is_wake(message: &Waiting) -> bool {
     clarp_kernel::turn::is_wake_kind(kind_of(message))
 }
@@ -64,7 +64,7 @@ pub fn queue_item(message: &Waiting, directory: &Directory) -> Value {
     };
     // A wake waits as the Host's own business, not as the long prompt it is.
     let text = automated_prompt(kind_of(message))
-        .filter(|_| is_wake(message))
+        .filter(|_| is_wake(message) || message.origin.name() == "heartbeat")
         .unwrap_or(message.text.as_str());
     let mut item = Map::from_iter([
         ("client_msg_id".into(), json!(message.told_id)),
@@ -82,7 +82,11 @@ pub fn queue_item(message: &Waiting, directory: &Directory) -> Value {
         message.sender_agent_id.as_deref(),
         queue_sender_name(message.sender_agent_id.as_deref(), Some(directory)),
     ));
-    Value::Object(item)
+    let mut item = Value::Object(item);
+    if message.origin.name() == "heartbeat" {
+        clarp_kernel::heartbeat::mark_live(&mut item);
+    }
+    item
 }
 
 #[derive(Clone, Copy)]
@@ -143,6 +147,12 @@ pub fn queue_updated(record: &AgentRecord, status: &Status, update: QueueUpdate<
             tell_queue_item(&mut event, item, sender_name);
         }
         QueueUpdate::Mailbox => {}
+    }
+    if event["origin"] == "heartbeat" {
+        clarp_kernel::heartbeat::mark_live(&mut event);
+        if event.get("text").is_some() {
+            event["text"] = json!(automated_prompt("heartbeat"));
+        }
     }
     event
 }

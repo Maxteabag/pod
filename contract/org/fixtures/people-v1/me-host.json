@@ -27,7 +27,19 @@
       "avatar_url": null,
       "profile_revision": 1,
       "device_id": null,
-      "host_id": "hst_alice"
+      "host_id": "hst_alice",
+      "for_owner": true,
+      "settings": {
+        "new_devices": "ask",
+        "agents_read_chats": "invited",
+        "agents_may": {
+          "seat": "asked",
+          "call": "asked",
+          "share": "asked",
+          "write": "never",
+          "decide": "never"
+        }
+      }
     }
   }
 }

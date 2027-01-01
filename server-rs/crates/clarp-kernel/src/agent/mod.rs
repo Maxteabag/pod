@@ -45,6 +45,11 @@ pub struct Agent {
     /// parked (e.g. for account recovery or retry), kept until the turn settles so the next
     /// attempt's recovery prompt quotes them too (issue #1003).
     carried_joins: Vec<u64>,
+    /// The newest user message confirmed read by a background turn. Rebuilt
+    /// from JoinRead on replay, including if a retry cleared the attempt's joins.
+    background_user: Option<u64>,
+    /// Its sequence when the turn ends, for the failure notification.
+    last_background_user: Option<u64>,
     /// The user's messages each turn took into its own prompt with the message it began for,
     /// in the order they were read, until that turn ends. Unlike the joins, they outlast an
     /// attempt: every attempt of the turn is given all of them again.
@@ -156,6 +161,8 @@ impl Default for Agent {
             mailbox: VecDeque::new(),
             joins: BTreeMap::new(),
             carried_joins: Vec::new(),
+            background_user: None,
+            last_background_user: None,
             gathered: BTreeMap::new(),
             live: None,
             stopping: None,

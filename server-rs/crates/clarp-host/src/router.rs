@@ -51,7 +51,7 @@ pub(crate) const DELEGATOR_SCHEMA: &str = r#"{"type":"object","additionalPropert
 
 const DELEGATOR_INSTRUCTIONS: &str = "\
 You are Pod's Stateless Frontier Message Delegator.
-A user dictated a hands-free voice message (English, Norwegian, or mixed, possibly with STT misspellings) without locking a target agent.
+A user dictated a hands-free voice message (any language or mix of languages, possibly with transcription errors) without locking a target agent.
 You are given the user's message and the live roster of active Pod agents (with session id, persona name, working directory, and recent conversation previews).
 
 Choose EXACTLY ONE action:
@@ -231,7 +231,7 @@ pub(crate) fn resolve_frontier_runtime(
 
     let configured_provider = rules::provider(Some(&settings.provider));
     if !configured_provider.is_empty()
-        && TOOLS.iter().any(|(t, _)| *t == configured_provider)
+        && chain::known_tool(&configured_provider)
         && supports_read_only(&configured_provider)
     {
         let backend = clarp_backend::canonical_id(&configured_provider).to_string();
@@ -251,6 +251,9 @@ pub(crate) fn resolve_frontier_runtime(
         });
     }
 
+    if !configured_provider.is_empty() && configured_provider != rules::DEFAULT_PROVIDER {
+        return Err(not_a_tool(&configured_provider));
+    }
     if supports_read_only(&defaults.backend) {
         let backend = clarp_backend::canonical_id(defaults.backend.trim()).to_string();
         return Ok(FrontierRuntime {
@@ -260,17 +263,38 @@ pub(crate) fn resolve_frontier_runtime(
         });
     }
 
-    for candidate in ["codex", "claude", "agy-acp"] {
-        if supports_read_only(candidate) {
-            return Ok(FrontierRuntime {
-                backend: candidate.to_string(),
-                model: None,
-                effort: None,
-            });
-        }
-    }
-
     Err(not_a_tool(&configured_provider))
+}
+
+/// A fresh delegator recommends its own provider before the general
+/// installation order. A saved Fast default takes precedence over that
+/// recommendation. Only user choices pin a tool.
+async fn single_reader(app: &App, settings: &rules::Settings) -> Result<FrontierRuntime, String> {
+    use janitor_defaults::{Job, choose, read, resolve};
+    let automatic = settings.model.is_empty()
+        && janitor_defaults::own_choice_of(app, rules::JOB)
+            .backend
+            .is_empty();
+    let fast = read(app, Tier::Fast);
+    let tier_chosen = !fast.backend.is_empty() || !fast.model.is_empty();
+    let provider = if automatic && tier_chosen {
+        ""
+    } else {
+        &settings.provider
+    };
+    let preferred = resolve(app, Tier::Fast, provider, &settings.model, &settings.effort);
+    let pinned = !automatic || tier_chosen;
+    let selected = choose(Job::Reader, preferred, pinned, |tool| async move {
+        crate::logins::sign_in::ready(app, &tool, pinned).await
+    })
+    .await?;
+    if automatic {
+        let mut actual = settings.clone();
+        actual.provider.clone_from(&selected.backend);
+        resolve_frontier_runtime(&actual, &selected)
+    } else {
+        resolve_frontier_runtime(settings, &selected)
+    }
 }
 
 fn scope(roster: &[RosterEntry]) -> context::Scope {
@@ -407,7 +431,7 @@ pub(crate) async fn route(
         }
     };
 
-    let mut settings = app
+    let settings = app
         .janitors
         .with(app, |book, world, _| rules::settings(book, world))
         .await?
@@ -422,20 +446,6 @@ pub(crate) async fn route(
     let started = Instant::now();
     let roster = build_roster(app, requested, only).await;
     let defaults = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
-    // The delegator's agent always has a tool: where nobody chose it, the Fast tier's is asked.
-    if settings.model.is_empty()
-        && janitor_defaults::own_choice_of(app, rules::JOB)
-            .backend
-            .is_empty()
-        && (supports_read_only(&janitor_defaults::read(app, Tier::Fast).backend)
-            // The tool it was installed with is not on this computer, and one it can ask is.
-            || (!janitor_defaults::there(&settings.provider)
-                && janitor_defaults::there(&defaults.backend)
-                && supports_read_only(&defaults.backend)))
-    {
-        settings.provider.clear();
-    }
-
     let told = match chain::of(app, request, trace_id).await? {
         Some(chain) => {
             let asking = chain::Asking {
@@ -448,7 +458,7 @@ pub(crate) async fn route(
             };
             asking.chain(chain).await?
         }
-        None => match resolve_frontier_runtime(&settings, &defaults) {
+        None => match single_reader(app, &settings).await {
             Ok(runtime) => {
                 let reading = build_reading(text, requested, &roster, &runtime);
                 let within = patience(&settings);
@@ -512,6 +522,7 @@ mod decided;
 mod routes;
 mod verdict;
 use decided::Decided;
+pub(crate) use routes::providers;
 pub use routes::routes;
 use verdict::{Told, Verdict, invalid, parse_verdict};
 

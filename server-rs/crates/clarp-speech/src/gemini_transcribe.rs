@@ -69,7 +69,7 @@ pub fn parse_custom_vocabulary(listen_for: &str) -> Vec<String> {
 }
 
 /// Wraps raw 16 kHz mono 16-bit signed LE PCM bytes in a 44-byte RIFF/WAVE header.
-pub(crate) fn wav_16k_mono(pcm: &[u8]) -> Vec<u8> {
+pub fn wav_16k_mono(pcm: &[u8]) -> Vec<u8> {
     let length = u32::try_from(pcm.len()).unwrap_or(u32::MAX);
     let mut wav = Vec::with_capacity(pcm.len().saturating_add(44));
     wav.extend_from_slice(b"RIFF");
@@ -115,7 +115,7 @@ impl GeminiTranscribe {
             mode,
             endpoint: DEFAULT_ENDPOINT.to_string(),
             decoder: chirp::pcm_decoder(),
-            timeout: Duration::from_secs(60),
+            timeout: Duration::from_secs(600),
         }
     }
 
@@ -141,7 +141,7 @@ impl GeminiTranscribe {
         self
     }
 
-    /// Overrides the per-request HTTP timeout.
+    /// Caps the wait for response headers after sending the audio.
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
@@ -174,13 +174,12 @@ impl GeminiTranscribe {
     }
 
     fn post_once(&self, key: &str, body: &[u8], observed: &Observation) -> Result<Value, String> {
-        let request = shared_http_agent()
-            .post(&self.endpoint)
-            .config()
-            .timeout_global(Some(self.timeout))
-            .build()
-            .header("x-goog-api-key", key)
-            .header("Content-Type", "application/json");
+        let request = crate::listen::batch_request(
+            shared_http_agent().post(&self.endpoint),
+            crate::listen::response_wait(body.len()).min(self.timeout),
+        )
+        .header("x-goog-api-key", key)
+        .header("Content-Type", "application/json");
         let failed =
             |error: &dyn std::fmt::Display| format!("Gemini Transcribe request failed: {error}");
         let mut response = observed

@@ -109,6 +109,9 @@ impl PodHostFeature for Recordings {
     }
     fn at_start<'a>(&'a self, ctx: &'a super::FeatureContext<'a>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
+            if !ctx.app.features.has(Module::Janitors.key()) {
+                return;
+            }
             let enabled = review::new_library(ctx.app).await;
             if let Err(why) =
                 crate::janitors::install_enabled(ctx.app, &[review::NAME.into()], enabled).await
@@ -129,7 +132,9 @@ impl PodHostFeature for Recordings {
     }
 
     fn start_workers(&self, ctx: &super::FeatureContext<'_>) {
-        tokio::spawn(review::worker::run(ctx.app.clone()));
+        if ctx.app.features.has(Module::Janitors.key()) {
+            tokio::spawn(review::worker::run(ctx.app.clone()));
+        }
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self.0.clone())

@@ -692,7 +692,7 @@ pub(crate) fn visible_previews(
     let mut reader = Reader::new(log);
     let mut head = None;
     let mut head_left = limit;
-    for draft in drafts.iter().rev() {
+    for draft in drafts.iter().rev().filter(|draft| draft.published()) {
         let row = draft.versioned();
         if head_left > 0 && candidate(&row.entry) {
             head_left -= 1;

@@ -6,6 +6,8 @@ use std::{fs, sync::Mutex};
 
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
+    // Deletion and the final admission of a handoff share one ordering.
+    pub(super) delivery: tokio::sync::Mutex<()>,
     pub(super) review: tokio::sync::Notify,
     pub(super) decisions: tokio::sync::Notify,
     pub(super) speech: tokio::sync::Notify,
@@ -26,6 +28,7 @@ impl Library {
             });
         Self {
             db: Mutex::new(db),
+            delivery: Default::default(),
             review: Default::default(),
             decisions: Default::default(),
             speech: Default::default(),
@@ -348,11 +351,13 @@ pub(super) async fn edit(app: &App, id: String, edit: Edit, out: LeftOut) -> Ans
     .await
 }
 pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value> {
+    let library = app.features.service::<Library>().ok_or_else(missing)?;
+    let delivery = library.delivery.lock().await;
     let removed = access(app, move |app, db| {
         let r = readable(db, &id, &out)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
-        tx.execute("DELETE FROM recording_reviews WHERE id=?", [&id])?;
+        review::erase(&tx, &id)?;
         live_agent::book::forget(&tx, &id)?;
         let path = r
             .file_path
@@ -372,6 +377,7 @@ pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value>
         Ok(json!({"ok":true,"id":id}))
     })
     .await?;
+    drop(delivery);
     review::cards::withdraw_orphans(app).await;
     Ok(removed)
 }

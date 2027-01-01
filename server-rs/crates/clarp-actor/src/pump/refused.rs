@@ -71,6 +71,7 @@ pub(super) fn spawn_failed(
     } else if failed
         && !stopping
         && let Some(marker) = failure_marker(Failure {
+            joined: crate::turn_failures::user_steer(batch.agent(), batch.log(), turn)?,
             turn,
             message_id: &live.message_id,
             origin: &live.origin,

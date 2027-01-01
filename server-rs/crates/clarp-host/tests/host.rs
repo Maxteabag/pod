@@ -87,6 +87,8 @@ mod bounded_close;
 mod browser_handoff;
 #[path = "host/browser_handoff_cancel.rs"]
 mod browser_handoff_cancel;
+#[path = "host/built_in_contacts.rs"]
+mod built_in_contacts;
 #[path = "host/call_hangup_drain.rs"]
 mod call_hangup_drain;
 #[path = "host/call_live_thinking.rs"]
@@ -109,6 +111,8 @@ mod chat_snooze;
 mod chat_view;
 #[path = "host/claude_chat_lane.rs"]
 mod claude_chat_lane;
+#[path = "host/claude_lane_tasks.rs"]
+mod claude_lane_tasks;
 #[path = "host/client_control.rs"]
 mod client_control;
 #[path = "host/codex_chat_lane.rs"]
@@ -369,6 +373,8 @@ mod report_recovery;
 mod robot_pre_avatars;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
+#[path = "host/scheduled_rows.rs"]
+mod scheduled_rows;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
 #[path = "host/server_update.rs"]
@@ -6779,7 +6785,9 @@ fn an_agent_rings_its_owner_and_the_answer_starts_a_call_with_its_opening_line_f
     let lines = place.root.join("lines");
     let claude = place.root.join("claude");
     let script = [
-        "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--no-session-persistence\" ]; then exit 1; fi\ndone\nread -r message\n",
+        "#!/bin/sh\n",
+        "if [ \"$1\" = auth ] && [ \"$2\" = status ]; then echo '{\"loggedIn\":true}'; exit 0; fi\n",
+        "for arg in \"$@\"; do\n  if [ \"$arg\" = \"--no-session-persistence\" ]; then exit 1; fi\ndone\nread -r message\n",
         &format!("printf '%s\\n' \"$message\" >> \"{}\"\n", lines.display()),
         &STAND_IN_ANSWERS.replace("on it", "<speak>Reply from the call.</speak>"),
     ]
@@ -7782,6 +7790,7 @@ fn an_agent_is_sent_a_prompt_at_the_times_its_schedule_names() {
     let fast = ["--schedules-checked-every-ms", "200"];
     let host = place.start_with("", &fast);
     let echo = host.new_agent("Echo");
+    let heard = host.listen();
     let all = |host: &Host| host.get("/agent-schedules")["schedules"].clone();
     assert_eq!(all(&host), json!([]));
 
@@ -8003,6 +8012,19 @@ fn an_agent_is_sent_a_prompt_at_the_times_its_schedule_names() {
         "{ran_at} for {next}"
     );
     assert_eq!(moved["next_run_at"], next + 60_000);
+    // The agent's row says so too, and the apps were told to read it: for the two made by an
+    // app and the one by the tool, for four changes of them, and for the run.
+    wait_for("the row to have moved on", || {
+        host.get(&format!("/agents/{echo}"))["schedules"] == all(&host)
+    });
+    let told = || {
+        let heard = heard.lock().unwrap();
+        let of_it = heard.iter();
+        of_it
+            .filter(|event| event["kind"] == "schedules-changed" && event["session"] == echo)
+            .count()
+    };
+    wait_for("the apps to hear of the run", || told() >= 8);
 
     // The schedules are the Host's to keep: a Host that was killed has them as they were.
     // (Turned off first, so that no minute comes between the two readings.)
@@ -12441,6 +12463,35 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
 }
 
 #[test]
+fn portable_stale_pulse_setting_can_be_cleared_without_a_timer() {
+    let place = Place::new("stale-pulse");
+    let dir = place.root.join("data");
+    let dashboard = dir.join("dashboards/fluid-pulse");
+    std::fs::create_dir_all(&dashboard).unwrap();
+    std::fs::write(
+        dashboard.join("dashboard.json"),
+        r#"{"action_command":"true"}"#,
+    )
+    .unwrap();
+    let store = dir.join("pulse_lab.json");
+    std::fs::write(&store, r#"{"tiers":{"fluid":{"enabled":true}}}"#).unwrap();
+    let host = place.start();
+    let lab = host.get("/pulse-lab");
+    assert_eq!(lab["tiers"][0]["enabled"], false);
+    let patch = |enabled| {
+        host.ask(
+            "PATCH",
+            "/pulse-lab",
+            Some(&json!({"tier":"fluid","enabled":enabled})),
+        )
+    };
+    assert_eq!(patch(false).0, 200);
+    assert_eq!(patch(true).0, 503);
+    let saved: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+    assert_eq!(saved["tiers"]["fluid"]["enabled"], false);
+}
+
+#[test]
 fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let place = Place::new("janitors");
     let host = place.start();
@@ -12459,8 +12510,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     };
     let post = |path: &str, body: Value| host.ask("POST", path, Some(&body));
 
-    // The three general janitors start paused. Recordings installs its own
-    // contact, enabled on an empty library.
+    // Only the recording worker starts enabled on a fresh library.
     let first = janitors();
     assert_eq!(
         sessions(&first),
@@ -12476,13 +12526,19 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             first["templates"].as_array().unwrap().len(),
             first["triggers"].as_array().unwrap().len(),
             &first["runtime_available"],
-            &first["providers"],
         ),
-        (7, 9, &json!(true), &json!([]))
+        (7, 9, &json!(true))
     );
+    let providers = first["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(providers, PICKED);
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
-        let review = role == "recording-review";
+        let enabled = role == "recording-review";
         assert_eq!(
             (
                 own["agent_id"].as_str(),
@@ -12495,8 +12551,8 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             ),
             (
                 clarp_kernel::janitors::own_id(role),
-                &json!(review),
-                &json!(if review { "ready" } else { "paused" }),
+                &json!(enabled),
+                &json!(if enabled { "ready" } else { "paused" }),
                 &json!(1),
                 &json!(true),
                 &json!({ "agent_ids": [], "exclude_agent_ids": [] }),
@@ -12552,7 +12608,9 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     assert_eq!(listed[0]["is_janitor"], false);
     let offered = snapshot["roster"].to_string();
     assert!(
-        !offered.contains("Goal keeper") && offered.contains("Worker"),
+        !offered.contains("Goal keeper")
+            && !offered.contains("clarp-recording-review")
+            && offered.contains("Worker"),
         "{offered}"
     );
     // No control of a chat reaches one, by its session or by its id: a janitor is looked at
@@ -13017,7 +13075,7 @@ fn wait_a_minute(what: &str, mut ready: impl FnMut() -> bool) {
 /// what it was told, does `closing` (shell lines, with the run's id in `$run` and the Host's
 /// own program in `$host`), and answers.
 #[test]
-fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
+fn a_janitors_open_decision_stays_in_updates_and_its_turns_tell_nobody() {
     let relay = StandInRelay::start();
     let place = Place::new("quiet");
     let relay_at = format!("http://{}", relay.address);
@@ -13227,9 +13285,8 @@ fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
     });
     assert_eq!(of_keeper.count(), 0, "{told:?}");
     assert_eq!(pushed_of(&keeper).len(), pushed_before);
-    // Its request and its document are in neither list, and the lock screen counts neither it,
-    // which was at work, nor its request.
-    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (0, 0));
+    // Only the open request remains, also after conversion. The lock screen stays quiet.
+    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (1, 1));
     for chip in &chips()[chips_before..] {
         let agents = chip["agents"].as_array().unwrap();
         assert!(
@@ -13240,15 +13297,14 @@ fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
         );
         assert_eq!(chip["decisions"], 0, "{chip}");
     }
-    // A janitor asks nothing of its user and publishes nothing for it: refused as an agent the
-    // Host has not, and nothing is pushed.
+    // An ordinary chat request still cannot publish on behalf of a janitor.
     let (status, refused) = host.ask("POST", "/decisions", Some(&ask));
     assert_eq!(status, 409, "{refused}");
     let (status, refused) = host.ask("POST", "/artifacts", Some(&document));
     assert_eq!(status, 409, "{refused}");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(pushed_of(&keeper).len(), pushed_before);
-    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (0, 0));
+    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (1, 1));
 }
 
 fn janitors_tool(place: &Place, closing: &str) -> PathBuf {
@@ -14357,6 +14413,9 @@ fn routing_model(place: &Place, rules: &Value) -> (PathBuf, PathBuf, PathBuf) {
     let script = format!(
         r#"#!/usr/bin/env python3
 import json, sys
+if sys.argv[1:] in (["auth", "status"], ["login", "status"]):
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 question = sys.stdin.read()
 packet, _ = json.JSONDecoder().raw_decode(question.split("INPUT:\n", 1)[1])
 rules = json.loads({rules})
@@ -14851,7 +14910,12 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     assert_eq!(askings.len(), 1, "{askings:?}");
     let first = &askings[0];
     // It only reads: in the sandbox, with none of its user's own additions.
-    let read_only = json!(["acp", "--sandbox", "--include-default-customizations=false"]);
+    let read_only = json!([
+        "acp",
+        "--sandbox",
+        "--include-default-customizations=false",
+        "--disable-telemetry"
+    ]);
     assert_eq!(first["args"], read_only);
     assert_eq!(first["utterance"], "the notes, please");
     assert_eq!(first["model"], "gemini-4-carbon-high");
@@ -17690,6 +17754,8 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
         work.to_str().unwrap(),
         "brief.md",
         "--clarp-agent",
+        "--backend",
+        "claude",
         "--title",
         "Counting",
     ]);
@@ -17852,6 +17918,18 @@ fn the_program_an_agent_starts_helpers_with_works_against_this_host() {
             .any(|msg| msg["params"]["configId"] == "thought_level"
                 && msg["params"]["value"] == "high")
     );
+
+    // With no override a fresh helper inherits the actual parent tool.
+    let (code, out, err) = run(&[
+        "start",
+        "inherited",
+        work.to_str().unwrap(),
+        "brief.md",
+        "--clarp-agent",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(lineage("inherited")["backend"], row(&maker)["backend"]);
+    assert_eq!(lineage("inherited")["backend"], "scripted");
 }
 
 /// One answer as it came: its status, its headers under their names in small letters, its
@@ -20290,7 +20368,7 @@ fn an_app_says_which_agent_its_user_looks_at_and_whether_it_is_in_front() {
         host.get("/automation-settings"),
         json!({ "special_treatment": false })
     );
-    // Includes the review contact installed by Recordings.
+    // This Host installs the built-in janitors and can run scheduled tasks.
     let janitors = host.get("/janitors");
     assert_eq!(janitors["runtime_available"], true);
     assert_eq!(janitors["janitors"].as_array().unwrap().len(), 4);
@@ -20726,6 +20804,25 @@ fn speech_reply_stand_in(
     status: &'static str,
     answer: &'static str,
 ) -> (String, Arc<Mutex<Vec<String>>>) {
+    speech_replies(status, vec![answer])
+}
+
+fn speech_replies(
+    status: &'static str,
+    answers: Vec<&'static str>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    scripted_speech(
+        answers.into_iter().map(|body| (status, body)).collect(),
+        Duration::ZERO,
+    )
+}
+
+fn scripted_speech(
+    answers: Vec<(&'static str, &'static str)>,
+    delay: Duration,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let mut replies = answers.into_iter();
+    let mut reply_pair = replies.next().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!(
         "http://{}/v1/speech-to-text",
@@ -20768,12 +20865,17 @@ fn speech_reply_stand_in(
                 .lock()
                 .unwrap()
                 .push(String::from_utf8_lossy(&seen).to_string());
+            std::thread::sleep(delay);
+            let (status, answer) = reply_pair;
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
                  Connection: close\r\n\r\n{answer}",
                 answer.len()
             );
             let _ = stream.write_all(reply.as_bytes());
+            if let Some(next) = replies.next() {
+                reply_pair = next;
+            }
         }
     });
     (address, taken)
@@ -24089,7 +24191,7 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
             "{body}"
         );
     }
-    // Of a persona that is built in only the look is changed. More than that is refused.
+    // Of a persona that is built in the look alone is changed here (the rest: `built_in_contacts`).
     let before = listed(&host);
     let mike = before
         .iter()
@@ -24105,7 +24207,14 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
     assert_eq!(status, 200, "{changed}");
     let mut dressed = mike.clone();
     dressed["avatar_symbol"] = json!("bolt");
+    dressed["original_name"] = json!("Mike");
     dressed["avatar_url"] = json!("/persona-avatars/builtin-mike?v=b2917681b4f4fee3");
+    let revision = changed["persona"]["revision"].clone();
+    assert!(
+        revision.as_str().is_some_and(|told| !told.is_empty()),
+        "{changed}"
+    );
+    dressed["revision"] = revision;
     assert_eq!(changed["persona"], dressed);
     let picture = fetch(
         &host,
@@ -26169,6 +26278,92 @@ fn a_host_dials_no_relay_unless_it_is_told_to_and_can() {
 }
 
 // ---- the heartbeat ---------------------------------------------------------------------------
+
+#[test]
+fn a_codex_heartbeat_never_shows_the_acknowledgement_on_the_wire() {
+    let place = Place::new("heartbeat-wire");
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/bin/sh
+[ "$1" = exec ] || exit 0
+cat >/dev/null
+echo '{"type":"thread.started","thread_id":"00000000-0000-7000-8000-00000000c0de"}'
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"id":"first","type":"agent_message","text":"Checking the plan."}}'
+echo '{"type":"item.started","item":{"id":"reply","type":"agent_message","text":"HEART"}}'
+echo '{"type":"item.updated","item":{"id":"reply","type":"agent_message","text":"HEARTBEAT_"}}'
+echo '{"type":"item.completed","item":{"id":"reply","type":"agent_message","text":" HEARTBEAT_OK "}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
+"#,
+    );
+    let home = place.root.join("codex-home");
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CODEX_HOME", home.to_str().unwrap()),
+        ],
+    );
+    let made = host.post("/agents", json!({"name":"Cody","backend":"codex"}));
+    let agent = made["session"].as_str().unwrap();
+    let stream = host.listen_at(&format!("/events?live={agent}&rows=1&rows_automated=0"));
+    wait_for("the live subscription", || {
+        !stream.lock().unwrap().is_empty()
+    });
+    host.post(
+        "/send",
+        json!({"session":agent, "text":clarp_kernel::heartbeat::PROMPT,
+               "origin":"heartbeat", "client_msg_id":"heartbeat-fixture", "synthesize_audio":false}),
+    );
+    let snapshot = || host.get(&format!("/live?session={agent}"));
+    wait_for("the heartbeat to settle", || {
+        snapshot()["turn"]["status"] == "completed" && host.state(agent) == "done"
+    });
+    let last = snapshot();
+    wait_for("the last live event and the end of the turn", || {
+        let events = stream.lock().unwrap();
+        events
+            .iter()
+            .any(|e| e["type"] == "live" && e["lseq"] == last["lseq"])
+            && events
+                .iter()
+                .any(|e| e["type"] == "agent-state" && e["kind"] == "done")
+    });
+    let rows = host.turns(agent);
+    let answer = rows.last().unwrap();
+    assert_eq!(answer["text"], clarp_kernel::heartbeat::NOTHING_TO_DO);
+    assert_eq!(answer["origin"], "heartbeat");
+    assert_eq!(answer["automated"], true);
+    let visible = host.get(&format!("/log?session={agent}&include_automated=0"));
+    assert_eq!(visible["turns"], json!([]));
+    let events = stream.lock().unwrap();
+    for event in events.iter().chain([&last]) {
+        assert!(!event.to_string().contains("HEART"), "{event}");
+        assert!(!matches!(
+            event["type"].as_str(),
+            Some("audio" | "user-notification")
+        ));
+    }
+    let live: Vec<_> = events.iter().filter(|e| e["type"] == "live").collect();
+    assert_eq!(live.len() as i64, last["lseq"].as_i64().unwrap());
+    assert!(live.len() >= 2);
+    for event in live.into_iter().chain([&last["turn"]]) {
+        assert_eq!(event["origin"], "heartbeat", "{event}");
+        assert_eq!(event["automated"], true, "{event}");
+    }
+    for event in events.iter().filter(|e| {
+        e["session"] == agent
+            && matches!(e["kind"].as_str(), Some("thinking" | "tool" | "done"))
+            && matches!(e["type"].as_str(), Some("agent-state" | "agent-activity"))
+    }) {
+        assert_eq!(event["origin"], "heartbeat", "{event}");
+        assert_eq!(event["automated"], true, "{event}");
+    }
+    let closing = last["turn"]["head_revision"].as_u64().unwrap();
+    assert!(closing > 0 && closing <= visible["latest_revision"].as_u64().unwrap());
+}
 
 #[test]
 fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counted() {
@@ -29175,7 +29370,11 @@ fn an_agent_on_antigravity_runs_its_turns_and_continues_its_conversation() {
         .expect("the managed ACP launch");
     assert_eq!(
         launch["argv"],
-        json!(["acp", "--dangerously-skip-permissions"])
+        json!([
+            "acp",
+            "--dangerously-skip-permissions",
+            "--disable-telemetry"
+        ])
     );
     assert!(agy_acp::prompt_text(&place, 0).contains("list what is here"));
     let rows = host.turns(&agent);
@@ -31430,7 +31629,7 @@ else:sys.exit(2)
             assert!(answer.starts_with("HTTP/1.1 202"),"{answer}");
             let (_,body)=answer.split_once("\r\n\r\n").unwrap();
             let pending:Value=serde_json::from_str(body).unwrap();
-            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"The switch is still running. The desk shows how it ended."}));
+            assert_eq!(pending,json!({"ok":true,"switched":false,"pending":true,"reason":"switch_in_progress","provider":"claude","alias":"backup","message":"Waiting for work using this account to finish."}));
         });
         wait_for("the pending Claude switch", || {
             h.get("/hotseat/desk")["switches"][0]["state"] == "running"
@@ -32854,7 +33053,10 @@ fn whoever_asks_for_a_reading_of_the_seats_while_one_is_made_waits_for_that_one(
     let host = place.start_with("", &["--seats-tool", tool.to_str().unwrap()]);
     let (first, meanwhile, second) = std::thread::scope(|scope| {
         let first = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));
-        wait_for("the tool to be asked", || seats_asked(&place).len() == 3);
+        wait_for("the snapshot to start", || {
+            seats_asked(&place).iter().any(|s| s.starts_with("tui "))
+        });
+        assert!(!seats_asked(&place).iter().any(|s| s.starts_with("list ")));
         // While the read is under way the desk is served as it is kept, and says so.
         let meanwhile = host.get("/hotseat/desk");
         let second = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));

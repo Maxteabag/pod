@@ -73,11 +73,11 @@ pub fn visible_preview(text: &str) -> String {
 /// nothing is left for the user in it: a heartbeat's marker, an automated check that found
 /// nothing to do.
 pub fn visible_part(text: &str) -> Option<Part> {
-    let mut written = text.to_string();
-    for marker in ["HEARTBEAT_OK", "LEADER_NOOP"] {
-        written = written.replace(marker, "");
-    }
+    let written = text.replace("LEADER_NOOP", "");
     let cleaned = markup::clean_for_display(&written, true);
+    if clarp_kernel::heartbeat::only_the_word(&cleaned) {
+        return None;
+    }
     if cleaned.is_empty() || NOTHING_TO_DO.contains(&cleaned.to_lowercase().as_str()) {
         return None;
     }
@@ -158,6 +158,13 @@ fn put_locs(told: &mut Value, title: Option<&notify_events::Loc>, body: &notify_
     told["body_loc_args"] = json!(body.args);
 }
 
+/// Whether the turn was the Host's own wake for a background command that ended: what the agent
+/// says then stands in the chat, and notifies nobody.
+fn wakes_for_a_command(origin: &str, message_id: &str) -> bool {
+    clarp_kernel::turn::message_automation_kind(origin, message_id)
+        == clarp_kernel::turn::COMMAND_WAKE
+}
+
 /// What the Host knows of a failed turn beyond how it ended: what [`failed_notification`]
 /// explains it from, as the agent's state explains it (`turn_error::explained`).
 #[derive(Debug, Clone, Copy, Default)]
@@ -185,11 +192,22 @@ pub fn failed_notification(
         Outcome::Interrupted { reason } => (failures::INTERRUPTED, reason.as_str()),
         _ => return None,
     };
-    let origin = ended.origin.name();
+    // Only a confirmed read can supply a user's prompt on a hidden turn.
+    // Expose the Host's explanation without quoting the provider or prompt.
+    // The notification copies localized advice and actions only. The
+    // classifier still needs the actual reason to select the right advice.
+    let origin = if clarp_kernel::turn::left_out_of_chats(ended.origin.name())
+        && !turn.message_id.is_empty()
+    {
+        "user"
+    } else {
+        ended.origin.name()
+    };
     if !failures::NOTIFY.contains(&kind)
         || record.is_helper()
         || record.is_quiet()
         || !notify::tells_failure(origin)
+        || wakes_for_a_command(origin, turn.message_id)
     {
         return None;
     }
@@ -324,6 +342,9 @@ pub fn user_notification(
     let Entry::Reply(said) = &reply.entry else {
         return None;
     };
+    if wakes_for_a_command(said.origin.name(), asked.message_id) {
+        return None;
+    }
     let (preview, kind) = notification_preview(&said.text).unzip();
     let parts = notification_parts(&said.text, kind, preview.as_deref().unwrap_or(""));
     let turn = notify::Completed {

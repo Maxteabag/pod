@@ -1,0 +1,108 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/dms"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "dms": [
+        {
+          "room_id": "room_alice_bob",
+          "kind": "dm",
+          "org_id": "org_alpha",
+          "peer": {
+            "user_id": "usr_bob",
+            "kind": "human",
+            "display_name": "bob",
+            "avatar_url": null,
+            "status": "active"
+          },
+          "last_message": null,
+          "last_read_seq": 0,
+          "unread": 0,
+          "writable": true,
+          "stopped": false,
+          "max_hops": 2,
+          "settings": {
+            "muted_until": null,
+            "notify": "all",
+            "calls": "ring",
+            "transcribe": "default"
+          },
+          "agents": [
+            {
+              "seat_id": "seat_alice",
+              "room_id": "room_alice_bob",
+              "owner_user_id": "usr_alice",
+              "owner_display_name": "alice",
+              "host_id": "hst_alice",
+              "host_managed": false,
+              "agent_name": "agent-alice",
+              "history": "new",
+              "from_seq": 0,
+              "from_ms": 0,
+              "state": "active",
+              "created_at": 1767225600000,
+              "removed_at": null,
+              "removed_by": null
+            }
+          ],
+          "agents_of": [],
+          "active_call": null,
+          "last_call": {
+            "call_id": "call_fourth",
+            "org_id": "org_alpha",
+            "room_id": "room_alice_bob",
+            "media": "audio",
+            "state": "missed",
+            "end_reason": null,
+            "ring": false,
+            "caller_user_id": "usr_alice",
+            "callee_user_id": "usr_bob",
+            "started_by_agent": null,
+            "created_at": 1767225600000,
+            "expires_at": 1767225645000,
+            "answered_at": null,
+            "active_at": null,
+            "ended_at": 1767225600000,
+            "people": [
+              {
+                "user_id": "usr_alice",
+                "display_name": "alice",
+                "connected": false,
+                "joined_at": null,
+                "left_at": null,
+                "consent": "unasked",
+                "consent_source": null,
+                "sign_shown": false
+              },
+              {
+                "user_id": "usr_bob",
+                "display_name": "bob",
+                "connected": false,
+                "joined_at": null,
+                "left_at": null,
+                "consent": "unasked",
+                "consent_source": null,
+                "sign_shown": false
+              }
+            ],
+            "transcription": {
+              "available": true,
+              "reason": null,
+              "locality": "local"
+            },
+            "transcript_state": "off",
+            "transcript_detail": null,
+            "transcript_artifact_id": null,
+            "revision": 2
+          },
+          "notices": [],
+          "last_activity_ms": 1767225600000
+        }
+      ]
+    }
+  }
+}

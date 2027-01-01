@@ -1,4 +1,4 @@
-//! A model that thinks along in a call, while the user is still speaking to an agent.
+//! One read-only helper for calls and dictated messages.
 //!
 //! It is shown the words as they come and asks the Host to look things up ([`tools`]); what it
 //! made of them is a brief ([`crate::live_agent::brief`]) for the agent that answers. It only
@@ -75,12 +75,21 @@ pub(crate) struct Thinker {
 
 impl Thinker {
     /// The helper for this agent, or why it has none.
-    pub async fn open(app: &App, record: &AgentRecord) -> Result<Arc<Self>, String> {
+    async fn open(
+        app: &App,
+        record: &AgentRecord,
+        scope: settings::Scope,
+    ) -> Result<Arc<Self>, String> {
         let helper = helper::of(app, record)?;
         let reader = Reader::of(&helper.backend, helper.binding.clone())
             .await
             .map_err(|why| why.words())?;
-        Ok(Self::with(record, helper, reader, Limits::default()))
+        let mut limits = Limits::default();
+        if scope == settings::Scope::VoiceMessage {
+            // There is no next turn to keep warm after a send or cancellation.
+            limits.lingers = Duration::ZERO;
+        }
+        Ok(Self::with(record, helper, reader, limits))
     }
 
     fn with(record: &AgentRecord, helper: Helper, reader: Reader, limits: Limits) -> Arc<Self> {
@@ -121,6 +130,7 @@ impl Thinker {
             && record.conversation_id == self.conversation_id
             && record.cwd == self.cwd
             && provider(record) == self.provider
+            && record.org_id.is_none()
             && helper::permitted(app).is_ok()
     }
 
@@ -217,7 +227,9 @@ impl Thinker {
                     && record.cwd == self.cwd
             })
             .ok_or("the agent is not what it was when the call began")?;
-        if helper::of(app, &member.record).as_ref() != Ok(&self.helper) {
+        if provider(&member.record) != self.provider
+            || helper::of(app, &member.record).as_ref() != Ok(&self.helper)
+        {
             return Err("the agent's model is not what it was when the call began".to_owned());
         }
         Ok(member.clone())
@@ -276,6 +288,8 @@ struct Heard {
     stream: Stream<()>,
     segments: BTreeMap<u32, Segment>,
     brief: Brief,
+    /// The exact input to each lookup or reading, even if the preview has since changed.
+    evidence: BTreeMap<u64, String>,
     /// The model is being asked, or what it wanted is being looked up.
     thinking: bool,
 }
@@ -283,8 +297,12 @@ struct Heard {
 impl Heard {
     /// All that was said, as it is known now.
     fn words(&self) -> String {
-        let settled = self.segments.values().map(|segment| segment.text.trim());
-        let words = settled.chain([self.stream.unsettled.trim()]);
+        Self::joined(self.segments.values(), &self.stream.unsettled)
+    }
+
+    fn joined<'a>(segments: impl Iterator<Item = &'a Segment>, unsettled: &'a str) -> String {
+        let settled = segments.map(|segment| segment.text.trim());
+        let words = settled.chain([unsettled.trim()]);
         words
             .filter(|words| !words.is_empty())
             .collect::<Vec<_>>()
@@ -319,11 +337,11 @@ impl Utterance {
             (!nothing).then(|| {
                 let mut taken = brief.snapshot(heard.stream.revision);
                 taken["words"] = heard.words().into();
-                // What it had heard when it was asked, for the findings of that moment.
-                let read = brief.checks.iter().map(|checked| {
-                    json!({"revision": checked.revision, "words_end": checked.check.excerpt})
-                });
-                taken["read"] = read.collect();
+                taken["read"] = heard
+                    .evidence
+                    .iter()
+                    .map(|(revision, words)| json!({"revision": revision, "words": words}))
+                    .collect();
                 taken
             })
         });
@@ -374,7 +392,9 @@ impl Utterance {
     async fn sent(&self, since: Duration) {
         // The sender is this utterance's own.
         let _ = self.closed.subscribe().wait_for(|closed| *closed).await;
-        tokio::time::sleep(since).await;
+        if !since.is_zero() {
+            tokio::time::sleep(since).await;
+        }
     }
 
     /// What to ask about now: `Some(Some(_))` for newer words, `Some(None)` for the same ones

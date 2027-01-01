@@ -4,6 +4,7 @@ use super::*;
 use crate::library;
 use crate::unkept::at_the_port::{Place, place};
 use axum::{body::Body, extract::ConnectInfo, http::Request};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_protocol::requests::CreateAgentRequest;
 use std::net::SocketAddr;
 use tower::ServiceExt;
@@ -363,7 +364,7 @@ async fn preset_answers_are_immediate_user_actions_without_delivery() {
             view.books.artifacts.of_plan(&f.plan).unwrap().status,
             status
         );
-        assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+        assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
         let (events, _) = f
             .member
             .agent
@@ -404,7 +405,7 @@ async fn obsolete_questions_are_withdrawn_and_late_taps_are_harmless() {
         f.act(action).await;
         f.reconcile().await;
         assert_eq!(f.cards()[0]["decision"]["resolved_choice"], "withdrawn");
-        assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+        assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
         assert_eq!(
             f.answer(&card, json!({"option_id":"complete"}), 0).await["changed"],
             false
@@ -421,7 +422,7 @@ async fn revision_race_before_reconciliation_never_overrides_owner() {
     f.answer(&card, json!({"option_id":"cancel"}), 0).await;
     assert_eq!(f.goal()["status"], "active");
     assert_eq!(f.goal()["revision"], 2);
-    assert_eq!(library::inbox(&f.app, true, false)["count"], 0);
+    assert_eq!(library::inbox(&f.app, Side::Owner, true, false)["count"], 0);
 }
 
 #[tokio::test]
@@ -441,4 +442,74 @@ async fn a_helper_and_an_archived_agent_ask_the_user_nothing() {
     f.app.fleet.amend(session, archive).await.unwrap().unwrap();
     let archived = f.app.member(&f.member.record.session).unwrap();
     assert!(!question::eligible(&archived.record));
+}
+
+#[tokio::test]
+async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings() {
+    let f = Fixture::new("janitor-card", "").await;
+    let directory = f.app.fleet.directory();
+    let keeper = directory.janitor("clarp-goal-keeper").unwrap();
+    let owner = &keeper.record.agent_id;
+    let mut events = f.app.hub.subscribe(None).1;
+    let about = json!({"kind":"recording","id":"rec_42"});
+    let data = json!({"question":"Keep the garden notes?", "about":about});
+    let card = library::asked_of(&f.app, keeper, data.as_object().unwrap())
+        .await
+        .unwrap();
+    assert!(library::decision_notice(&directory, &card, f.app.clock.now_ms()).is_none());
+    let id = card["decision"]["decision_id"].as_str().unwrap();
+    let mut check = async |expected: usize| {
+        let attention = f
+            .http("GET", "/attention?decision_format=2", Value::Null)
+            .await;
+        let inbox = f
+            .http(
+                "GET",
+                "/attention/inbox?representation=summary-v1",
+                Value::Null,
+            )
+            .await;
+        assert_eq!(attention["count"], expected);
+        // Check the live count delivered to subscribers as well as the HTTP snapshot.
+        let count = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = events.recv().await.unwrap();
+                let row: Value = serde_json::from_str(&event.json).unwrap();
+                if row["type"] == "attention-updated" {
+                    break row["attention_count"].as_u64();
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(count, Some(expected as u64));
+        assert!(!library::badge(&f.app).contains(owner));
+        let rows = inbox["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["agent_id"] == *owner)
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), expected);
+        if expected == 1 {
+            assert_eq!(attention["items"][0]["about"], about);
+            assert_eq!(attention["items"][0]["session"], keeper.record.session);
+            assert_eq!(rows[0]["attention_bucket"], "decision");
+            assert_eq!(rows[0]["decision"]["decision_id"], id);
+            assert_eq!(rows[0]["decision"]["about"], about);
+        }
+    };
+    check(1).await;
+    let snooze = format!("/decisions/{id}/snooze");
+    f.http("POST", &snooze, json!({"duration_secs":3600})).await;
+    check(0).await;
+    let restored = f.http("POST", &snooze, json!({"clear":true})).await;
+    check(1).await;
+    f.http(
+        "POST",
+        &format!("/decisions/{id}/resolve"),
+        json!({"choice":"accepted", "expected_revision":restored["artifact"]["decision"]["revision"]}),
+    )
+    .await;
+    check(0).await;
 }

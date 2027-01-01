@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use axum::http::Method;
-use clarp_kernel::conversation::Message;
+use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::turn::Admission;
 use clarp_kernel::turn_identity::{KEY_BYTES, Standing, TURN_ENV, make};
 use clarp_ports::clock::Clock as _;
@@ -214,6 +214,39 @@ impl Host {
         let body = (!body.is_null()).then_some(body);
         let call = self.call_of(session, &[]).await;
         own_ask(&self.app, &call, false, method, path, body).await
+    }
+
+    /// What was written to this agent in its own conversation, whole. Of what is for the agent alone
+    /// the log shows its owner that there is such a note, and not what it says.
+    pub(crate) async fn told(&self, session: &str) -> String {
+        let agent = self.app.member(session).unwrap().agent.clone();
+        let mut told = Vec::new();
+        for shown in self.log(session).await {
+            let id = shown["id"].as_str().unwrap().to_owned();
+            if let Some(Entry::Message(message)) = agent.row(id).await.unwrap().map(|row| row.entry)
+            {
+                told.push(message.text);
+            }
+        }
+        told.join("\n")
+    }
+
+    /// What its owner sees of this agent's conversation.
+    pub(crate) async fn log(&self, session: &str) -> Vec<Value> {
+        let log = format!("/log?session={session}");
+        let log = done(self.asks(Method::GET, &log, Value::Null).await);
+        log["turns"].as_array().unwrap().clone()
+    }
+
+    /// The quiet lines of the Host's that stand there, with what each says in both languages. Why a
+    /// turn failed is a row of its own, and every turn does here, where no tool runs it.
+    pub(crate) async fn lines(&self, session: &str) -> Vec<(String, Value)> {
+        let mut log = self.log(session).await;
+        log.retain(|row| row["origin"] == "system" && row["said"].is_object());
+        let text = |row: &Value| row["text"].as_str().unwrap().to_owned();
+        log.iter()
+            .map(|row| (text(row), row["said"].clone()))
+            .collect()
     }
 
     /// The owner says this to an agent, and the turn it gets for that is over: at once, since

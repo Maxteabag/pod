@@ -1,0 +1,334 @@
+//! What others made of an artifact that cannot be saved here when its being shared ends. Its owner
+//! hears what is in the way, can do without it, and has everything else.
+
+use super::*;
+use crate::org::testing::Broken;
+
+const LOST: &str = "did not come whole";
+
+impl Scene {
+    /// One of this agent's that bob put two pictures into, of which the first does not come.
+    /// Answers what the artifact is called here and there, and that picture.
+    pub(super) async fn with_a_lost_picture(&self, session: &str) -> (String, String, String) {
+        let id = self.writes(session, "One.").await;
+        let there = self.shares(&id).await;
+        let brings = |tag: &[u8]| self.org.brings("usr-bob", "image/png", &png(tag));
+        let (lost, other) = (brings(b"lost"), brings(b"other"));
+        let text = format!("![a](/v1/media/{lost}) ![b](/v1/media/{other})");
+        self.org.revise("usr-bob", &there, &text);
+        self.org.breaks(&lost, Some(Broken::Other));
+        (id, there, lost)
+    }
+
+    /// Whether it is there still, and for its owner alone.
+    pub(super) fn is_read_by_nobody(&self, there: &str) -> bool {
+        self.org.artifact(there).is_some() && self.org.shared(there)["scope"] == "private"
+    }
+
+    /// `pod-admin org artifact` with these words about one of them, by this agent or by the owner
+    /// (`""`), and the note that came with the answer.
+    pub(super) async fn told(&self, by: &str, words: &[&str], id: &str) -> (Printed, String) {
+        let words = [&words[..1], &[id], &words[1..]].concat();
+        let said = self.artifact(by, &words).await;
+        let note = said.out["note"].as_str().unwrap_or_default().to_owned();
+        (said, note)
+    }
+
+    /// How each address that stands in its text is answered.
+    pub(super) async fn opened_from(&self, id: &str) -> Vec<u16> {
+        let text = self.text_of(id).await;
+        let mut answered = Vec::new();
+        for from in text.split("](").skip(1) {
+            let url = from.split(')').next().unwrap();
+            answered.push(self.host.asks(Method::GET, url, Value::Null).await.0);
+        }
+        answered
+    }
+
+    /// Waits until the owner was told in this agent's chat what of one is not here. Answers what
+    /// they read, and what the agent does.
+    async fn is_told_what_is_missing(&self, session: &str) -> [String; 2] {
+        let card = || async {
+            let told = self.told_of(session).await;
+            let of_it = |card: &Value| card["reference_id"].as_str().unwrap().ends_with(":missing");
+            told.into_iter().find(of_it)
+        };
+        until("the word of what is missing", async || {
+            card().await.is_some()
+        })
+        .await;
+        let card = card().await.unwrap();
+        let id = card["artifact_id"].as_str().unwrap();
+        let read = self.read_by(session, id).await;
+        [card["payload"].to_string(), read["payload"].to_string()]
+    }
+}
+
+/// Whichever way they ask, they read what is in the way and how they do without it.
+#[tokio::test]
+async fn its_owner_does_without_what_never_comes() {
+    let scene = Scene::new("unsaved-without").await;
+    let (id, there, _) = scene.with_a_lost_picture(OWN).await;
+    let way_out = format!("pod-admin org artifact sync {id} --over");
+    for words in [&["unshare"][..], &["sync"], &["sync", "--stop"]] {
+        let (said, note) = scene.told("", words, &id).await;
+        assert!(
+            said.exit == 0
+                && said.out["org_sync"].is_null()
+                && note.contains(LOST)
+                && note.contains(&way_out),
+            "{words:?}: {said:?}"
+        );
+        assert!(scene.is_read_by_nobody(&there));
+        // What can be had is here already.
+        assert_eq!(scene.opened_from(&id).await[1], 200);
+    }
+    // An app shows no such note. They find it in the chat, by its name, and the agent there has the
+    // command.
+    let (told, words) = scene.is_told(OWN).await;
+    assert!(
+        words.contains(LOST)
+            && words.starts_with("“The plan” is not removed from Organization alpha yet")
+            && !words.contains("org-alpha")
+            && !words.contains("pod-admin"),
+        "{words}"
+    );
+    let read = scene.read_by(OWN, &told).await.to_string();
+    assert!(read.contains(&way_out) && !read.contains(LOST), "{read}");
+    // There is nothing to be sent or chosen any more.
+    for words in [["sync", "--theirs"].as_slice(), &["sync", "--auto", "on"]] {
+        let (said, _) = scene.told("", words, &id).await;
+        assert!(
+            said.exit == 1 && said.err.contains("not_shared"),
+            "{said:?}"
+        );
+    }
+
+    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    assert!(
+        said.exit == 0
+            && said.out["org_sync"].is_null()
+            && note.contains("one file could not be saved here"),
+        "{said:?}"
+    );
+    assert!(scene.org.artifact(&there).is_none() && !scene.keeps_a_file());
+    assert_eq!(scene.opened_from(&id).await, [404, 200]);
+    let [words, _] = scene.is_told_what_is_missing(OWN).await;
+    assert!(words.contains("one file could not be saved"), "{words}");
+    // It is an artifact like any other again, once it does not show that file any more.
+    scene.rewrites(&id, "Two.").await;
+    let anew = scene.shares(&id).await;
+    assert_ne!(anew, there);
+}
+
+/// What they do without is gone for good, so a moment's trouble is not enough for that.
+#[tokio::test]
+async fn what_fails_once_is_not_done_without() {
+    let scene = Scene::new("unsaved-twice").await;
+    let (id, there, lost) = scene.with_a_lost_picture(OWN).await;
+    scene.told("", &["unshare"], &id).await;
+    scene.org.breaks(&lost, None);
+    scene.org.loses(&format!("GET /v1/media/{lost}"));
+    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    assert!(
+        said.exit == 0 && !note.contains("could not be saved"),
+        "{said:?}"
+    );
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.opened_from(&id).await, [200, 200]);
+}
+
+/// An agent may have it tried again. To do without something is its owner's to say.
+#[tokio::test]
+async fn an_agent_asks_its_owner_to_do_without_it() {
+    let scene = Scene::new("unsaved-asked").await;
+    let (id, there, _) = scene.with_a_lost_picture(HERS).await;
+    scene.told("", &["unshare"], &id).await;
+    let (tried, note) = scene.told(HERS, &["sync"], &id).await;
+    assert!(tried.exit == 0 && note.contains(LOST), "{tried:?}");
+    assert!(scene.cards(HERS).is_empty());
+    let asks = async || {
+        let (asked, _) = scene.told(HERS, &["sync", "--over"], &id).await;
+        assert!(
+            asked.exit == 0 && asked.out["asked"].is_object(),
+            "{asked:?}"
+        );
+        scene.cards(HERS).pop().unwrap()
+    };
+    let card = asks().await;
+    let said = &card["decision"]["said"];
+    assert_eq!(
+        (&said["key"], &card["title"], &said["title"]["nb"]),
+        (
+            &json!("org.ask.do_without"),
+            &json!("Do without what is missing of “The plan”?"),
+            &json!("Klare deg uten det som mangler av «The plan»?")
+        )
+    );
+    assert!(
+        !card["decision"].to_string().contains("org-alpha"),
+        "{card}"
+    );
+    for by in [HERS, OWN] {
+        assert_eq!(scene.answers(by, &card, "accepted").await, 403, "{by}");
+    }
+    assert!(scene.is_read_by_nobody(&there));
+    // It was opened again from another device meanwhile. They were asked about no such one.
+    scene.org.shares("usr-alice", &there, "org", &[]);
+    scene.heard(&id);
+    scene.stands(&id, "live", 2).await;
+    assert_eq!(scene.answers("", &card, "accepted").await, 200);
+    settled().await;
+    assert_eq!(scene.org.shared(&there)["scope"], "org");
+    scene.stands(&id, "live", 2).await;
+
+    scene.told("", &["unshare"], &id).await;
+    let card = asks().await;
+    assert_eq!(scene.answers("", &card, "accepted").await, 200);
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    // Nobody reads an answer to a yes. What is missing is the owner's to read.
+    let [words, read] = scene.is_told_what_is_missing(HERS).await;
+    assert!(words.contains("one file could not be saved"), "{words}");
+    assert!(
+        read.contains("could not be saved") && !read.contains("one file"),
+        "{read}"
+    );
+}
+
+/// The owner said yes on a card, and reads no answer to that. So they are told what is left, once,
+/// and it is done by itself as soon as it can be.
+#[tokio::test]
+async fn after_a_yes_its_owner_hears_what_is_left() {
+    let scene = Scene::new("unsaved-yes").await;
+    let (id, there, lost) = scene.with_a_lost_picture(HERS).await;
+    scene.told(HERS, &["unshare"], &id).await;
+    let card = scene.cards(HERS).pop().unwrap();
+    assert_eq!(scene.answers("", &card, "accepted").await, 200);
+    let (told, words) = scene.is_told(HERS).await;
+    assert!(
+        words.contains("still to be saved here") && words.contains(LOST),
+        "{words}"
+    );
+    let read = scene.read_by(HERS, &told).await.to_string();
+    assert!(read.contains(&id) && !read.contains(LOST), "{read}");
+    assert!(scene.is_read_by_nobody(&there));
+
+    let tried = || scene.org.asked("GET", &format!("/v1/media/{lost}"));
+    let before = tried();
+    until("another try", async || tried() > before).await;
+    scene.is_told(HERS).await;
+    scene.org.breaks(&lost, None);
+    scene.heard(&id);
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.opened_from(&id).await, [200, 200]);
+    // Nothing is missing, so there is nothing more to tell.
+    settled().await;
+    scene.is_told(HERS).await;
+}
+
+/// Its server was away when it was ended, so that they read only that it will be. Once it is, they
+/// hear what of it does not come. That the server is away is no news by itself.
+#[tokio::test]
+async fn an_end_that_waited_tells_what_does_not_come() {
+    let scene = Scene::new("unsaved-later").await;
+    let (id, there, _) = scene.with_a_lost_picture(OWN).await;
+    scene.org.away(true);
+    let (ended, _) = scene.told("", &["unshare"], &id).await;
+    assert_eq!(ended.out["org_sync"]["state"], "stopping", "{ended:?}");
+    scene.heard(&id);
+    settled().await;
+    assert!(scene.told_of(OWN).await.is_empty());
+    scene.org.away(false);
+    let (_, words) = scene.is_told(OWN).await;
+    assert!(words.contains(LOST), "{words}");
+    assert!(scene.is_read_by_nobody(&there) && scene.sync_of(&id).await.is_null());
+}
+
+/// Its owner opened it again from another device. It says so here, whatever does not come.
+#[tokio::test]
+async fn one_that_was_opened_again_is_said_to_be_shared() {
+    let scene = Scene::new("unsaved-again").await;
+    let (id, there, lost) = scene.with_a_lost_picture(OWN).await;
+    scene.told("", &["unshare"], &id).await;
+    scene.org.shares("usr-alice", &there, "org", &[]);
+    scene.heard(&id);
+    scene.stands(&id, "live", 2).await;
+    // Nothing of it was changed here, so nothing goes there. What is written from now on does.
+    settled().await;
+    assert_eq!(scene.org.artifact(&there).unwrap()["revision"], 2);
+    let text = scene.text_of(&id).await;
+    scene.rewrites(&id, &format!("{text} Three.")).await;
+    let now = scene.there(&there, 3).await;
+    let content = now["content"].as_str().unwrap();
+    assert!(
+        content.starts_with(&format!("![a](/v1/media/{lost})")) && content.ends_with(" Three."),
+        "{content}"
+    );
+    assert!(scene.org.files().len() == 2, "no picture went there twice");
+}
+
+/// A whole version of his lies in a file that does not come. It holds back no other.
+#[tokio::test]
+async fn a_version_that_does_not_come_holds_back_no_other() {
+    let scene = Scene::new("unsaved-version").await;
+    let id = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&id).await;
+    let file = scene
+        .org
+        .brings("usr-bob", "text/markdown", b"Two, by bob.");
+    let in_a_file = json!({ "content": "", "media_id": file, "content_type": "text/markdown" });
+    scene.org.changes("usr-bob", &there, in_a_file);
+    scene.org.breaks(&file, Some(Broken::CutOff));
+    let in_words = json!({ "content": "Three, by bob.", "media_id": null });
+    scene.org.changes("usr-bob", &there, in_words);
+
+    let (ended, note) = scene.told("", &["unshare"], &id).await;
+    assert!(ended.exit == 0 && note.contains(LOST), "{ended:?}");
+    assert!(scene.is_read_by_nobody(&there));
+    let (ended, note) = scene.told("", &["sync", "--over"], &id).await;
+    assert!(
+        note.contains("one version could not be saved here") && !note.contains("a chat"),
+        "{ended:?}"
+    );
+    assert!(scene.org.artifact(&there).is_none());
+    assert_eq!(scene.text_of(&id).await, "One.");
+    let mut his = Vec::new();
+    for row in scene.history(&id).await {
+        let path = format!("/artifacts/{id}/revisions?revision={}", row["revision"]);
+        let read = done(scene.host.asks(Method::GET, &path, Value::Null).await);
+        if row["others"] == true {
+            his.push(read["revision"]["payload"]["content"].clone());
+        }
+    }
+    assert_eq!(his, ["Three, by bob."]);
+}
+
+/// This computer belongs to the organization no more: what lies there stays there, and its owner
+/// reads that.
+#[tokio::test]
+async fn what_is_left_stays_there_where_the_organization_is_left() {
+    let scene = Scene::new("unsaved-left").await;
+    let (id, there, _) = scene.with_a_lost_picture(OWN).await;
+    scene.told("", &["unshare"], &id).await;
+    let left = scene
+        .host
+        .asks(Method::DELETE, "/orgs/org-alpha", Value::Null);
+    done(left.await);
+    let way_out = format!("pod-admin org artifact sync {id} --over");
+    let (said, note) = scene.told("", &["sync"], &id).await;
+    assert!(
+        said.out["org_sync"].is_null() && note.contains(&way_out),
+        "{said:?}"
+    );
+    let (said, note) = scene.told("", &["sync", "--over"], &id).await;
+    assert!(
+        said.exit == 0
+            && note.contains("one file could not be saved here")
+            && note.contains("A copy of it stays there, for you alone"),
+        "{said:?}"
+    );
+    scene.is_over(&id).await;
+    assert!(scene.is_read_by_nobody(&there));
+}

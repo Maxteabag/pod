@@ -6,7 +6,7 @@ use crate::usage::Remote;
 use org_core::push::{Address, Kind, Notification, Outcome, Push};
 use org_core::{now_ms, ApiError, AppState};
 use rusqlite::{params, Connection, Row};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
@@ -48,6 +48,14 @@ pub struct Due {
     address: String,
     sandbox: bool,
     push: Notification,
+}
+
+/// Adds what an alert says. By the key the app has it in the language of the phone, and puts the name
+/// into it. An app that does not know the key shows the English words.
+fn say(payload: &mut Value, key: &str, name: &str, english: String) {
+    payload["aps"]["alert"] = json!({"body": english});
+    payload["body_loc_key"] = json!(format!("notify.body.{key}"));
+    payload["body_loc_args"] = json!([name]);
 }
 
 impl Phone {
@@ -96,23 +104,26 @@ impl Phone {
         let shown = self.previews
             && Remote::Chat.check(conn, &self.user_id).is_ok()
             && Remote::Chat.check(conn, &message.from_user_id).is_ok();
-        let alert = if shown {
-            json!({"title": name, "body": message.preview()})
-        } else {
-            json!({"body": format!("New message from {name}")})
-        };
-        let payload = json!({
+        let mut payload = json!({
             "aps": {
-                "alert": alert,
                 "sound": "default",
                 "thread-id": format!("{org_id}/{room_id}"),
+                // The app looks at it before the phone shows it.
+                "mutable-content": 1,
             },
             "kind": "org-message",
             "org_id": org_id,
             "origin": self.origin,
+            "device_id": self.device_id,
             "room_id": room_id,
             "seq": message.seq,
         });
+        if shown {
+            payload["aps"]["alert"] = json!({"title": name, "body": message.preview()});
+        } else {
+            let english = format!("New message from {name}");
+            say(&mut payload, "message_from", name, english);
+        }
         let name = format!("org-message:{room_id}");
         Ok(Some((alert_to, Notification::alert(name, payload))))
     }
@@ -145,11 +156,14 @@ impl Phone {
                 return Ok(None);
             }
             payload["kind"] = json!("org-call-missed");
+            payload["device_id"] = json!(self.device_id);
             payload["aps"] = json!({
-                "alert": {"body": format!("Missed call from {caller}")},
                 "sound": "default",
                 "thread-id": format!("{org_id}/{}", ring.room_id),
+                "mutable-content": 1,
             });
+            let english = format!("Missed call from {caller}");
+            say(&mut payload, "call_missed", caller, english);
             let alert = self.alert.clone();
             return Ok(alert.map(|to| (to, Notification::alert(name, payload))));
         };
@@ -166,11 +180,14 @@ impl Phone {
             return Ok(Some((to, Notification::call(name, expiration, payload))));
         }
         payload["kind"] = json!("org-call-alert");
+        payload["device_id"] = json!(self.device_id);
         payload["aps"] = json!({
-            "alert": {"body": format!("{caller} is calling")},
             "sound": "default",
             "interruption-level": "time-sensitive",
+            "mutable-content": 1,
         });
+        let english = format!("{caller} is calling");
+        say(&mut payload, "call_ringing", caller, english);
         let alert = Notification::alert(name, payload).until(expiration);
         Ok(self.alert.clone().map(|to| (to, alert)))
     }

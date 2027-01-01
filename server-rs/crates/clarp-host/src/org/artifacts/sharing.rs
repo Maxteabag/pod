@@ -15,6 +15,7 @@ use super::{ANY, Shared};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
 use crate::org::routes::{beside, org_of};
+use crate::org::says::{People, Person};
 use crate::org::server::{OrgRefusal, Server};
 use crate::org::who::{Asker, Wants};
 
@@ -78,14 +79,16 @@ pub(super) async fn change(
         let made = written(app, org_id, &meant.id, next).await?;
         return Ok(json!({ "ok": true, "changed": true, "sharing": made }));
     }
+    let title = meant.title().await?;
     let (server, people) = (meant.org.server(), people(&now, &next));
-    let names = beside(move || names(&server, people)).await?;
+    let people = beside(move || known(&server, people)).await?;
     let about = About {
         org_id,
         org_artifact_id: &meant.id,
+        title: &title,
         here: meant.here.as_ref(),
     };
-    cards::ask_sharing_of(app, asker, &about, &now, &next, &names).await
+    cards::ask_sharing_of(app, asker, &about, &now, &next, &people).await
 }
 
 /// Has the organization's server write it, and tells the link of the artifact here, where there is
@@ -251,39 +254,44 @@ fn same(now: &Value, next: &Value) -> bool {
         && named(now) == named(next)
 }
 
+/// A text of the server's that says something.
+fn said(of: &Value, name: &str) -> Option<String> {
+    let said = of[name].as_str().filter(|said| !said.trim().is_empty());
+    said.map(str::to_owned)
+}
+
 /// Everybody named in either, with what they are called where that is known already.
-fn people(now: &Value, next: &Value) -> BTreeMap<String, Option<String>> {
-    let mut people: BTreeMap<String, Option<String>> = BTreeMap::new();
-    for user_id in named(now).into_keys().chain(named(next).into_keys()) {
-        people.insert(user_id, None);
-    }
+fn people(now: &Value, next: &Value) -> People {
+    let all = named(now).into_keys().chain(named(next).into_keys());
+    let mut people: People = all.map(|user_id| (user_id, Person::default())).collect();
     for one in now["members"].as_array().into_iter().flatten() {
-        if let (Some(user_id), Some(name)) = (one["user_id"].as_str(), one["display_name"].as_str())
-            && let Some(known) = people.get_mut(user_id)
-        {
-            *known = Some(name.to_owned());
+        if let Some(person) = one["user_id"].as_str().and_then(|id| people.get_mut(id)) {
+            person.name = said(one, "display_name");
         }
     }
     people
 }
 
-/// Asks what those are called that are not known yet. Somebody who is not there cannot be let in.
-fn names(
-    server: &Server,
-    people: BTreeMap<String, Option<String>>,
-) -> Result<BTreeMap<String, String>, OrgRefusal> {
-    let mut names = BTreeMap::new();
-    for (user_id, known) in people {
-        if let Some(name) = known {
-            names.insert(user_id, name);
-            continue;
+/// Asks who those are, so that the owner knows whom a yes lets in: the address of each, and what
+/// those are called that are not known yet. Somebody who is not there cannot be let in.
+fn known(server: &Server, mut people: People) -> Result<People, OrgRefusal> {
+    if people.is_empty() {
+        return Ok(people);
+    }
+    // A server that does not tell this member of everybody tells no address.
+    let listed = match server.get("/v1/users") {
+        Err(why) if matches!(why.status, 403 | 404) => Value::Null,
+        listed => listed?,
+    };
+    for one in listed["users"].as_array().into_iter().flatten() {
+        if let Some(person) = one["id"].as_str().and_then(|id| people.get_mut(id)) {
+            person.address = said(one, "email");
+            person.name = person.name.take().or_else(|| said(one, "display_name"));
         }
-        match server.member(&user_id) {
-            Ok(person) => {
-                if let Some(name) = person["display_name"].as_str() {
-                    names.insert(user_id, name.to_owned());
-                }
-            }
+    }
+    for (user_id, person) in people.iter_mut().filter(|(_, one)| one.name.is_none()) {
+        match server.member(user_id) {
+            Ok(found) => person.name = said(&found, "display_name"),
             Err(why) if why.code == "member_not_found" => {
                 let why = format!("There is nobody called {user_id} in this organization.");
                 return Err(OrgRefusal::new(400, "unknown_member", why));
@@ -293,7 +301,7 @@ fn names(
             Err(why) => return Err(why),
         }
     }
-    Ok(names)
+    Ok(people)
 }
 
 #[cfg(test)]

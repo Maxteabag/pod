@@ -31,6 +31,10 @@ fn origin(raw: &str, test: bool) -> Result<String> {
     Ok(canonical)
 }
 
+const GOOGLE_LOCALES: &[&str] = &[
+    "nb-NO", "en-US", "en-GB", "da-DK", "sv-SE", "es-ES", "fr-FR", "de-DE", "hi-IN", "cmn-CN",
+];
+
 impl Settings {
     pub fn load() -> Result<Self> {
         Self::read(|name| std::env::var(name).ok())
@@ -46,22 +50,35 @@ impl Settings {
             _ => return Err(Error::Origin),
         };
         let provider = get("CLARP_AUDIO_CENTRAL_PROVIDER").unwrap_or_else(|| "deepgram".into());
-        let model = get("CLARP_AUDIO_CENTRAL_MODEL").unwrap_or_else(|| match provider.as_str() {
-            "deepgram" => clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL.into(),
-            "google" => "nb-NO-Chirp3-HD-Aoede".into(),
-            "azure" => "nb-NO-PernilleNeural".into(),
-            _ => String::new(),
-        });
+        let language = get("CLARP_AUDIO_CENTRAL_LANGUAGE");
+        // Keep existing voice pins and the documented defaults of installations
+        // with no language setting. A language alone selects a matching voice.
+        let model = match (get("CLARP_AUDIO_CENTRAL_MODEL"), provider.as_str()) {
+            (Some(model), _) => model,
+            (None, "deepgram") => clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL.into(),
+            (None, "google") => {
+                let requested = language.as_deref().unwrap_or("nb-NO");
+                let tag = GOOGLE_LOCALES
+                    .iter()
+                    .find(|tag| tag.eq_ignore_ascii_case(requested))
+                    .ok_or(Error::Voice)?;
+                format!("{tag}-Chirp3-HD-Aoede")
+            }
+            (None, "azure")
+                if language
+                    .as_deref()
+                    .is_some_and(|tag| !tag.eq_ignore_ascii_case("nb-NO")) =>
+            {
+                "en-US-AvaMultilingualNeural".into()
+            }
+            (None, "azure") => "nb-NO-PernilleNeural".into(),
+            _ => return Err(Error::Voice),
+        };
         let google_locale;
         let locales: &[&str] = match provider.as_str() {
             "google" => {
                 let tag = model.strip_suffix("-Chirp3-HD-Aoede").ok_or(Error::Voice)?;
-                if ![
-                    "nb-NO", "en-US", "en-GB", "da-DK", "sv-SE", "es-ES", "fr-FR", "de-DE",
-                    "hi-IN", "cmn-CN",
-                ]
-                .contains(&tag)
-                {
+                if !GOOGLE_LOCALES.contains(&tag) {
                     return Err(Error::Voice);
                 }
                 google_locale = [tag];
@@ -87,7 +104,7 @@ impl Settings {
             }
             _ => return Err(Error::Voice),
         };
-        let language = match get("CLARP_AUDIO_CENTRAL_LANGUAGE") {
+        let language = match language {
             Some(tag) if language_tag(&tag) => locales
                 .iter()
                 .find(|valid| valid.eq_ignore_ascii_case(&tag))
@@ -156,6 +173,30 @@ mod tests {
         assert!(origin("http://voice.example", true).is_err());
         assert!(origin("http://127.0.0.1:8080/", true).is_ok());
         assert!(origin("https://voice.example/", false).is_ok());
+    }
+
+    #[test]
+    fn portable_implicit_voice_matches_the_configured_language() {
+        for (provider, language, voice) in [
+            ("google", "fr-FR", "fr-FR-Chirp3-HD-Aoede"),
+            ("azure", "en-GB", "en-US-AvaMultilingualNeural"),
+            ("azure", "nb-NO", "nb-NO-PernilleNeural"),
+        ] {
+            let selected = Settings::read(|key| {
+                Some(
+                    match key {
+                        "CLARP_AUDIO_CENTRAL_URL" => "https://voice.example",
+                        "CLARP_AUDIO_CENTRAL_PROVIDER" => provider,
+                        "CLARP_AUDIO_CENTRAL_LANGUAGE" => language,
+                        _ => return None,
+                    }
+                    .to_owned(),
+                )
+            })
+            .unwrap_or_else(|e| panic!("{}", e.code()));
+            assert_eq!(selected.model, voice);
+            assert_eq!(selected.language, language);
+        }
     }
 
     #[test]

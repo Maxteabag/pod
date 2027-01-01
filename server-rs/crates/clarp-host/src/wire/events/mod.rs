@@ -35,6 +35,18 @@ pub fn transcript_updated(record: &AgentRecord, status: &Status) -> Value {
     })
 }
 
+// State and activity describe either the running turn or the one that just ended.
+fn mark_heartbeat(event: &mut Value, status: &Status) {
+    let origin = status
+        .live
+        .as_ref()
+        .map(|live| &live.origin)
+        .or_else(|| status.last.as_ref().map(|last| &last.origin));
+    if origin.is_some_and(|origin| origin.name() == "heartbeat") {
+        clarp_kernel::heartbeat::mark_live(event);
+    }
+}
+
 /// A message was handed to the agent and its turn began: the answer to a send, for every
 /// client that did not send it.
 pub fn dispatched(
@@ -55,6 +67,9 @@ pub fn dispatched(
         "audience": coordination::USER,
     });
     with.tell(&mut told);
+    if live.origin.name() == "heartbeat" {
+        clarp_kernel::heartbeat::mark_live(&mut told);
+    }
     if with.audience() == coordination::AGENTS {
         // A live dispatch names the prompt's place before the client reads the log row.
         told["view"] = json!(clarp_kernel::chat_view::View::Session);
@@ -254,6 +269,11 @@ fn ending_detail(last: &Settled, backend: &str, model: &str, end: Option<&TurnEn
         .and_then(|end| end.trace_id.clone())
         .unwrap_or_default();
     match &last.outcome {
+        Outcome::Failed { .. } | Outcome::Interrupted { .. }
+            if last.origin.name() == "heartbeat" =>
+        {
+            json!({"trace_id":trace, "origin":"heartbeat", "message":"Heartbeat check interrupted"})
+        }
         Outcome::Stopped { .. } => {
             // Who stopped it and why, as the Stop said it; and the turn it took from the slot,
             // where one ran.
@@ -410,7 +430,7 @@ pub fn state(
         }
         (None, None) => json!({ "session": record.session }),
     };
-    json!({
+    let mut event = json!({
         "type": "agent-state",
         "agent_id": record.agent_id,
         "session": record.session,
@@ -419,7 +439,9 @@ pub fn state(
         "ts": state_stamp(record, status),
         "detail": detail,
         "status_text": status.label,
-    })
+    });
+    mark_heartbeat(&mut event, status);
+    event
 }
 
 /// What is told of an agent that was removed, after the roster's own word that it is gone:
@@ -559,7 +581,12 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
         _ => "",
     };
     // A turn that failed says why, and that the message is kept.
-    let failed = match status.last.as_ref().map(|last| &last.outcome) {
+    // A diagnostic from a provider may repeat the internal heartbeat prompt.
+    let public_end = status
+        .last
+        .as_ref()
+        .filter(|last| last.origin.name() != "heartbeat");
+    let failed = match public_end.map(|last| &last.outcome) {
         Some(Outcome::Failed {
             reason,
             kind: failure_kind,
@@ -586,11 +613,7 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
         .map_or(summary, |told| told.summary.as_str());
     // The same failure as the chat draws it, for a list that shows its sentence (feature
     // `turn_error_explained`). No message is named: a list sends nothing again.
-    let explained = match status
-        .last
-        .as_ref()
-        .map(|last| (&last.outcome, last.ended_at_ms))
-    {
+    let explained = match public_end.map(|last| (&last.outcome, last.ended_at_ms)) {
         Some((
             Outcome::Failed {
                 reason,
@@ -669,6 +692,7 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
     if activity.get("stop_actor").is_some() {
         activity["stop_text"] = json!(control::STOP_TEXT);
     }
+    mark_heartbeat(&mut activity, status);
     activity
 }
 

@@ -64,7 +64,15 @@ fn a_goals_wake_waits_in_the_queue_as_a_check_in() {
     assert_eq!(
         queue_item(&watched, &directory)["text"],
         "poll the queue",
-        "only a goal's wake waits under another name"
+        "an ordinary watcher keeps its text"
+    );
+    let mut check = waiting("u-check", clarp_kernel::heartbeat::PROMPT);
+    check.origin = Origin::Trigger {
+        name: "heartbeat".into(),
+    };
+    assert_eq!(
+        queue_item(&check, &directory)["text"],
+        "Automated heartbeat check"
     );
 }
 
@@ -1636,6 +1644,9 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
             None,
         )
     };
+    let typed = asked(Origin::User, "HEARTBEAT_OK");
+    assert_eq!(row(&typed)["text"], "HEARTBEAT_OK");
+    assert_eq!(preview(&typed), "You: HEARTBEAT_OK");
     let event = row(&asked(from("watcher"), "poll the synthetic queue"));
     assert_eq!(
         (
@@ -1649,6 +1660,8 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
             &json!("watcher")
         )
     );
+    let cut = row(&said(from("heartbeat"), "HEARTBEAT_"));
+    assert_eq!(cut["text"], "");
     let nothing = row(&said(from("heartbeat"), "HEARTBEAT_OK"));
     assert_eq!(nothing["text"], "Heartbeat check: no action needed.");
     let something = row(&said(from("heartbeat"), "The disk is full."));
@@ -1679,6 +1692,28 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
 }
 
 #[test]
+fn a_failed_heartbeat_does_not_echo_the_private_prompt_into_status() {
+    let mut failed = status(
+        None,
+        Some(Outcome::Failed {
+            kind: "unexpected".into(),
+            reason: "Could not answer HEARTBEAT_OK".into(),
+        }),
+    );
+    failed.last.as_mut().unwrap().origin = Origin::Trigger {
+        name: "heartbeat".into(),
+    };
+    let rec = record();
+    for event in [
+        state(&rec, &failed, "codex", None),
+        activity(&rec, &failed),
+        serde_json::to_value(activity_typed(&rec, &failed, None)).unwrap(),
+    ] {
+        assert!(!event.to_string().contains("HEART"), "{event}");
+    }
+}
+
+#[test]
 fn a_notification_says_what_was_said_aloud_or_else_what_was_written() {
     assert_eq!(
         notification_preview(
@@ -1697,6 +1732,8 @@ fn a_notification_says_what_was_said_aloud_or_else_what_was_written() {
         "what the engine acts out is not shown"
     );
     assert_eq!(notification_preview("HEARTBEAT_OK"), None);
+    let explanation = "A quiet turn answers HEARTBEAT_OK here.";
+    assert_eq!(visible_preview(explanation), explanation);
     assert_eq!(
         notification_preview("Heartbeat check: no action needed."),
         None
@@ -2063,6 +2100,47 @@ fn a_stop_a_helper_a_quiet_agent_and_talk_between_agents_tell_no_failure() {
         )
         .is_none()
     );
+    let joined = settled(
+        Outcome::Failed {
+            kind: failures::AUTH.into(),
+            reason: "Account failed while checking HEARTBEAT_OK".into(),
+        },
+        Origin::Trigger {
+            name: "heartbeat".into(),
+        },
+    );
+    let turn = FailedTurn {
+        model: "model",
+        message_id: "m-1",
+        trace_id: "trace",
+    };
+    let told = failed_notification(&record(), &joined, &turn).unwrap();
+    assert_eq!(told["cause_message_id"], "m-1");
+    assert_eq!(told["origin"], "user");
+    assert!(!told.to_string().contains("HEARTBEAT_OK"));
+    for (kind, reason, key) in [
+        (
+            failures::AUTH,
+            "Not logged in · Please run /login".to_string(),
+            "error.auth_not_signed_in",
+        ),
+        (
+            failures::TOOL_MISSING,
+            failures::tool_missing("claude", None),
+            "error.tool_missing",
+        ),
+    ] {
+        let check = settled(
+            Outcome::Failed {
+                kind: kind.into(),
+                reason,
+            },
+            joined.origin.clone(),
+        );
+        let told = failed_notification(&record(), &check, &turn).unwrap();
+        assert_eq!(told["body_loc_key"], key);
+        assert!(!told.to_string().contains("Please run /login"));
+    }
     // A muted agent's failure contributes no new unread mark and pages nobody.
     let muted = AgentRecord {
         muted: true,

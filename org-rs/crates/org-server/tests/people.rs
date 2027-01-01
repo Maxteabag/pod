@@ -22,5 +22,7 @@ mod profile;
 mod renewal;
 #[path = "people/rules.rs"]
 mod rules;
+#[path = "people/settings.rs"]
+mod settings;
 #[path = "people/told.rs"]
 mod told;

@@ -1,0 +1,22 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/messages",
+    "headers": {
+      "Pod-By-Agent": "agent-alice",
+      "Pod-Turn": "owner"
+    },
+    "body": {
+      "body": "I am late, please begin",
+      "written_by_agent": "agent-alice"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "error": "host_may_not",
+      "message": "this Host does not work for its owner in person"
+    }
+  }
+}

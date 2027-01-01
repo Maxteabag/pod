@@ -48,7 +48,7 @@ class Kept:
                     else:
                         shutil.copy(theirs / name, home / name)
             env["HOME"] = str(self.place / "home")
-            command = ["agy", "acp", "--sandbox", "--include-default-customizations=false"]
+            command = ["agy", "acp", "--disable-telemetry", "--sandbox", "--include-default-customizations=false"]
         else:
             told = (f"{system}\n\n{instructions}\n\nReturn only the assistant answer as one JSON object matching this exact "
                     f"schema: {schema}")

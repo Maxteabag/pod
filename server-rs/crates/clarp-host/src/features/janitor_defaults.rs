@@ -9,6 +9,8 @@
 //!   from either place, so that no janitor of this tier can run on something the other does not
 //!   show.
 
+mod ready;
+pub(crate) use ready::{Job, choose, for_job};
 use std::path::Path;
 
 use axum::http::StatusCode;
@@ -93,12 +95,58 @@ pub(crate) fn read_fast(data_dir: &Path) -> JanitorDefaults {
     }
 }
 
+/// Use only the sign-in evidence already kept on this Host. An unavailable
+/// or stale credential must not outrank a current one on another installed tool.
+/// Never probe, sign in, or switch accounts while resolving the default.
+fn login_available(tool: &str, now: i64) -> bool {
+    let home = crate::config::home();
+    if tool == "agy-acp" {
+        return home
+            .join(".gemini/antigravity-cli/antigravity-oauth-token")
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0);
+    }
+    let Some(file) = clarp_backend::by_id(tool).and_then(|driver| driver.login_file(&home)) else {
+        return false;
+    };
+    let (present, expires) = crate::logins::credential(tool, &file);
+    present && (expires == 0 || expires > now)
+}
+
+pub(crate) fn signed_in_default(now: i64) -> Option<&'static str> {
+    proactive::PROVIDERS
+        .into_iter()
+        .find(|tool| there(tool) && login_available(tool, now))
+}
+
+pub(crate) fn missing_login(app: &App, tool: &str) -> Option<&'static str> {
+    if signed_in_default(app.clock.now_ms()).is_some() {
+        return None;
+    }
+    match tool {
+        "claude" => Some("Claude"),
+        "codex" => Some("Codex"),
+        "agy-acp" => Some("Antigravity"),
+        _ => None,
+    }
+}
+
 /// What a tier is set to.
 pub(crate) fn read(app: &App, tier: Tier) -> JanitorDefaults {
     match tier {
         Tier::Fast => read_fast(&app.config.data_dir),
         Tier::Deep => {
-            let set = proactive::Settings::of(&app.fleet.directory());
+            let directory = app.fleet.directory();
+            let set = proactive::Settings::of(&directory);
+            if proactive::Settings::stored_runtime(&directory) == JanitorDefaults::default()
+                && let Some(tool) = signed_in_default(app.clock.now_ms())
+                && tool != set.provider
+            {
+                return JanitorDefaults {
+                    backend: tool.to_owned(),
+                    ..Default::default()
+                };
+            }
             JanitorDefaults {
                 backend: set.provider,
                 model: set.model,
@@ -117,6 +165,24 @@ pub(crate) fn told(app: &App) -> Value {
     told["deep"] = json!(read(app, Tier::Deep));
     told["deep_backends"] = json!(proactive::PROVIDERS);
     told
+}
+
+/// Report the runtime alongside the stored choice. This is an observation,
+/// never an edit to the defaults.
+pub(crate) async fn with_readiness(app: &App) -> Value {
+    let mut result = told(app);
+    let status = async |job, tier| match for_job(app, job, tier, "", "", "").await {
+        Ok(runtime) => json!({"selected":runtime}),
+        Err(reason) => json!({"unavailable":reason}),
+    };
+    result["readiness"] = json!({
+        "fast":status(Job::Agent, Tier::Fast).await,
+        "deep":status(Job::Agent, Tier::Deep).await,
+        "fast_reader":status(Job::Reader, Tier::Fast).await,
+        "deep_reader":status(Job::Reader, Tier::Deep).await,
+        "proactive":status(Job::Proactive, Tier::Deep).await,
+    });
+    result
 }
 
 /// `now` with the fields a request names; `null` and `""` unset one. A model and an effort are a

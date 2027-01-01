@@ -566,6 +566,22 @@ fn acp_lane_reuses_one_initialized_process_and_retires_on_stop_and_disable() {
     };
     answer(1);
     answer(2);
+    let launches = written(&place, "argv");
+    let lane = launches
+        .iter()
+        .find(|row| {
+            row["argv"].as_array().is_some_and(|args| {
+                args.iter()
+                    .any(|arg| arg == "--dangerously-skip-permissions")
+            })
+        })
+        .expect("kept ACP process");
+    assert!(
+        lane["argv"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("--disable-telemetry"))
+    );
     assert_eq!(asked(&place, "initialize").len(), 1);
     assert_eq!(asked(&place, "session/new").len(), 1);
     assert!(asked(&place, "session/resume").is_empty());

@@ -302,7 +302,8 @@ row to read).
       "backend_quota": null,
       "background_jobs": {"count": 0, "sub_agents": 0},
       "parent_agent_id": null, "role": "agent", "helper_state": null,
-      "child_count": 0, "running_children": 0
+      "child_count": 0, "running_children": 0,
+      "schedules": [ { "…": "the agent's scheduled tasks, see below" } ]
     }
   ],
   "focus": "<agent_id or null>",
@@ -342,6 +343,16 @@ Rules:
     history (Codex), or the conversation did not shrink. `unknown`: a size is missing or it did not finish in time;
     always for a backend that gives the Host no size (Antigravity, Grok).
     `detail` says why in words.
+- **`schedules` are the agent's scheduled tasks**, the oldest first, each with the fields
+  `GET /agent-schedules?agent_id=` has: `schedule_id`, `agent_id`, `session`, `name`,
+  `cron_expression`, `prompt`, `enabled`, `last_run_at`, `next_run_at`, `created_at`,
+  `updated_at`. **`prompt` is cut here**: a prompt of more than 400 characters is its first 400
+  and `…`. Show it, and never send it back as the prompt; `GET /agent-schedules` has it whole.
+  The row of an archived agent has no `schedules`. A reader who may not read the agent's words
+  gets these blank, as from `GET /agent-schedules`; a device with limited access, which is
+  refused that route, gets `[]`. When one is made, changed, turned on or off, removed or run,
+  `agent-roster` of kind `schedules-changed` names the agent's `session`, without the tasks:
+  read the snapshot. A one-time message (`pod-admin prompt --delay`) is not among them.
 - **Archived agents are optional.** A plain `GET /agents/snapshot` carries
   every agent, archived ones too (`archived_at` set). On a Host that has run
   for a while most agents are archived helpers, and a client pays for them on
@@ -735,6 +746,36 @@ Rules:
   [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
   has the agent act on what it found at once, the message that wakes it is an automated row as a
   goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
+- **So is a turn for a background command.** An agent that rests is woken when a command of its own
+  has ended after the process that started it had gone. That message is an automated row as a goal's
+  check-in is, with `automation_kind` `command` and the text "A background command ended".
+- **What the Host tells an agent about an organization is not its owner's message (Rust Host
+  contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
+  said yes to could not be done, reaches an agent in its own conversation, with the ids and the
+  commands it needs. That message is an automated row as a goal's check-in is, with
+  `automation_kind` `organization` and the text "Note about an organization". The owner has a row
+  of their own about the same, with names and no ids: `role` `assistant`, `origin` `system`, `text`
+  in English, and `said` for an app that says it in its user's language:
+
+  ```json
+  "said": {
+    "key": "org.let_in",
+    "params": { "agent": "Otto", "person": "Anna" },
+    "text": {
+      "en": "You let Otto into the chat with Anna.",
+      "nb": "Du slapp Otto inn i chatten med Anna."
+    }
+  }
+  ```
+
+  An app says it from its own catalog by `key` and `params`, and takes `text` where it has no words
+  for the key in that language, or where a param that its words use is empty, as it does with
+  [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
+  plain text. The keys are `org.let_in` (`agent`, `person`), `org.readers_not_done`,
+  `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
+  `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
+  `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). An older app
+  shows `text`.
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
@@ -1253,6 +1294,8 @@ finished ones. While a change runs, the agent's snapshot row carries `transit` `
 phase, backend, model}`, null otherwise; an `agent-roster` with `kind: agent-transit` is sent
 when one begins and when it ends.
 
+Pod starts Antigravity ACP with `--disable-telemetry` by default, including kept sessions, read-only forks and model discovery. Bound profiles retain their explicit telemetry choice.
+
 **Same store (Rust Host contract 165, feature `backend_agy_acp`).** A move between `agy` and
 `agy-acp`, one program with one store of conversations, keeps the tool's own conversation and
 carries nothing (only this pair: `deepseek` and `opencode` move as any two tools do): no
@@ -1510,6 +1553,23 @@ Connection rules:
   not closed: it is sent the catch-up below on the same stream and goes on. A
   stream without it is closed, as always.
 
+With `live_turn_provenance` (Rust Host 369), a heartbeat carries `origin: "heartbeat"`,
+`automated: true` and `automation_kind: "heartbeat"` on every `live` event and its
+`turn` (also in `GET /live`), and on its state and activity events. Clients still receive
+the turn lifecycle. Its private work is available with `include_automated=1`.
+Once the provider confirms it read a user's message, new answers to the user
+are shown live and filed as user-facing replies. Earlier items stay private. An ordinary reply that mentions the acknowledgement in a
+sentence is still an ordinary reply.
+
+Other turns omitted by the automation filter also carry their `origin`, `automated`
+and `automation_kind` on the live `turn`. A user message confirmed read in such
+a turn makes subsequent replies visible to that user in the filtered log.
+
+When known, a settled live `turn` of any origin carries `head_revision`, the revision
+that closed the turn. A filtered transcript for the same `conv` that has reached that
+revision can retire unmatched live replies of that turn. Neither the live sequence
+number nor elapsed time establishes this. A transcript update can cover multiple turns.
+
 Event types and payloads:
 
 | `type` | Fields | Client action |
@@ -1517,7 +1577,7 @@ Event types and payloads:
 | `transcript-updated` | `agent_id`, `session`, `backend_session_id`; `head_revision` and `conversation_id` (feature `roster_fields`: as the agent's snapshot row has them); `rows_from`, and to a `rows=1` connection `rows` and `rows_latest` (feature `events_rows`, below) | The conversation changed. Fetch a delta for that session; with feature `roster_fields`, not when the cache already holds `head_revision` of that `conversation_id`; with `rows`, not when the cache holds `rows_from` or more of that `conversation_id` (merge `rows`). The server rate-limits this per session to about 4/s; it is a wake-up, not the data. |
 | `agent-state` | `agent_id`, `session`, `kind`; the state watcher adds `persona`, `ts`, `detail`, `status_text`; a dispatch adds `trace_id`, `client_msg_id`, `queue_started`, `queue_remaining`, and `audience` ("agents" for a turn another agent's message started, else "user"; contract 108) with `sender_agent_id` and `sender_name` for such a turn when the sender is an agent of this Host, so an app can say whom the agent is working with; a janitor cancel adds `origin` | Patch the agent's `latest_state`. `kind` is an agent state (below). `thinking` starts a turn; `done`, `idle`, `stopped`, `interrupted` end one. |
 | `agent-activity` | `agent_id`, `session`, `persona`, `kind`, `phase`, `status`, `tool`, `action`, `summary`, `file_path`, `ts`, `state`, `call_id`, `started_at_ms`, `turn_started_ms`, `stop_actor`, `stop_actor_verified`, `stop_reason`, `repair_actor`, `repair_actor_verified`, `repair_reason`, `released_trace` | A tool call or phase change inside a turn. Show it as a transient activity row until the next delta lands. `status` ∈ running, ok, error, recorded. `state` is the status-line state of [live-items.md](live-items.md) §1.3 (`responding` while text streams; a finished tool is `thinking` with `phase: tool_finished`); `call_id` is the provider tool call id, `started_at_ms` the tool's start, `turn_started_ms` the open turn's start. Contract 61: an interrupted state from a Stop that recorded its actor adds `stop_actor`, `stop_actor_verified` and `stop_reason`; a `slot_repair` audit state adds `repair_actor`, `repair_actor_verified`, `repair_reason` and `released_trace`. They are absent otherwise, and absent means unknown. |
-| `agent-roster` | `kind` ∈ created, relaunched, forked, deleted, persona-created, persona-updated, persona-deleted, portrait-selected, backend-quota, contact-assigned, agent-renamed, janitor-changed, janitor-attention, stale-work, voice-changed, voice-profile, coordination-changed, agent-moved, chat_view, agent-transit (absent on the reconnect nudge); optional `session`, `persona`, `voice_id`, `backend`, `name`, `voice_profile` (feature `voice_profile`), `coordination_visibility` (with `coordination-changed`: the new effective value, for that `session` or, without one, the Host's; a Rust Host follows a change of the Host's value with one event for each chat without a choice of its own that does not follow it, a helper's own chat, carrying that chat's value, so apply the events in order), `chat_view` (with `chat_view`: that `session`'s new chat view, feature `chat_view`), `agent_id`, `fields` and `parent` (feature `roster_fields`: the changed fields of the agent's snapshot row, and with `helper-state` its maker's) | Refetch the snapshot; with feature `roster_fields`, patch the rows with `fields` and `parent` instead, and with feature `agent_row` read the one row where the kind allows it (see [the roster's events](#one-agents-change-in-its-roster-event-and-one-agents-row-features-roster_fields-and-agent_row-rust-host-contracts-182-and-183)). `created`, `relaunched`, `forked` for a session you have cached means that session's conversation is new: discard the cache. |
+| `agent-roster` | `kind` ∈ created, relaunched, forked, deleted, persona-created, persona-updated, persona-deleted, portrait-selected, backend-quota, contact-assigned, agent-renamed, janitor-changed, janitor-attention, stale-work, voice-changed, voice-profile, coordination-changed, agent-moved, chat_view, agent-transit, schedules-changed (absent on the reconnect nudge); optional `session`, `persona`, `voice_id`, `backend`, `name`, `voice_profile` (feature `voice_profile`), `coordination_visibility` (with `coordination-changed`: the new effective value, for that `session` or, without one, the Host's; a Rust Host follows a change of the Host's value with one event for each chat without a choice of its own that does not follow it, a helper's own chat, carrying that chat's value, so apply the events in order), `chat_view` (with `chat_view`: that `session`'s new chat view, feature `chat_view`), `agent_id`, `fields` and `parent` (feature `roster_fields`: the changed fields of the agent's snapshot row, and with `helper-state` its maker's) | Refetch the snapshot; with feature `roster_fields`, patch the rows with `fields` and `parent` instead, and with feature `agent_row` read the one row where the kind allows it (see [the roster's events](#one-agents-change-in-its-roster-event-and-one-agents-row-features-roster_fields-and-agent_row-rust-host-contracts-182-and-183)). `created`, `relaunched`, `forked` for a session you have cached means that session's conversation is new: discard the cache. |
 | `agent-focus` | `session`, `agent_id` | Server-wide focus moved (someone called `/select`, or hands-free routing picked an agent). Update `focused` flags. A client may follow focus or ignore it; the PWA follows, the native app follows only in hands-free mode. |
 | `agent-transit` | `agent_id`, `session`, `transit_id`, `backend`, `model`, `phase` ∈ reading, translating, registering, switching, done, failed, `error` (text on failed, else null), `previous_backend`, `previous_model`, `carried` (on done; its `summary` since contract 161) | Rust feature `agent_backend_transit` (contract 158): how a move of the agent to another backend goes. Show progress, then the result; see [Moving an agent to another backend](#moving-an-agent-to-another-backend). |
 | `queue-updated` | `agent_id`, `session`, `queue_depth`, `queue_paused`, `queue_started`, `queue_revision`, optional `client_msg_id`, `queue_change`, `text`, `origin`, `sender`, `read_together` | The agent's pending-turn queue changed (a send while busy was queued, started, or the queue was paused by `/stop`). `queue_change` (Host contract 115, feature `waited_send_order`): `edited` (with the item's new `text`) or `deleted`, for the item `client_msg_id`. An event that names an item (edited, deleted, a retired goal wake) also carries its `origin` and `sender` as `GET /turn-queue` does (R182). `read_together` (Rust Host contract 169, feature `queued_read_together`), on the event a message joined the queue with: as on its `GET /turn-queue` item. |
@@ -2829,7 +2889,7 @@ read the whole snapshot for it (issue 809). On a Rust Host that lists these feat
   put away that `include_archived=0` left out).
 - **The snapshot is read** for every other kind (`created`, `forked`, `relaunched`, `deleted`,
   `archive-changed`, `agent-renamed`, `contact-assigned`, `voice-changed`, `voice-profile`,
-  `backend-quota`, the personas' and janitors' kinds) and for the reconnect nudge: their change
+  `backend-quota`, `schedules-changed`, the personas' and janitors' kinds) and for the reconnect nudge: their change
   reaches other rows or the snapshot's head (a maker's counts, its helpers' states, the voices
   shared, the names in `roster`, `archived_count`).
 - **Bound privacy (feature `bound_privacy`).** A reader who may not read an agent's words is
@@ -3089,7 +3149,7 @@ retired Python Host each surface came from, kept as a record.
 | Model providers inside a harness (OpenCode, DeepSeek card) | `GET /harness-providers?harness=`, `GET /harness-providers/models?harness=&provider=`, `POST /harness-providers/login` (`key`, or `method` for OpenCode's own device/OAuth flow), `/harness-providers/login-code`, `/harness-providers/logout`; full-device scope; keys go to OpenCode's own `auth.json` and are never returned (see `docs/compatibility.md` row 75) | `harness_providers.py` |
 | Files and media | `POST /upload` (headers `X-Session`, `X-File-Name`, `X-Upload-ID`), `/media`, `/media/<id>/favorite`, `DELETE /media/<id>`, `/media/delete`, `/media/deleted`, `/agent-files`, `/agent-file` | `upload_results.py`, `media_store.py`, `agent_files.py` |
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
-| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
+| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personas/restore`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
 | Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
@@ -3199,6 +3259,64 @@ decides what to take up again.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
 
+### Live thinking in voice messages (`voice_message_thinking`, Host contract 370)
+
+Calls and dictated chat messages share the read-only helper described below. As in calls
+before this change, it runs on the agent's own model and effort when that tool supports
+a read-only session, including Codex. The Live Agent model can stand in for a tool
+without read-only support where the agent's provider rules permit it. The organization, gateway and device rules still apply.
+
+`GET /call-thinking/settings` and the settings event retain the call fields. They add
+`voice_message` with its own `mode` (initially `off`) and `agents`, and `recordings`
+(the Live Agent enabled flag, null if unavailable). To change just dictation, POST
+`{"scope":"voice_message","scoped_mode":"notes"}` or use `"off"`. Include `session` to
+override, or set `scoped_mode` to null with a session to follow the default. For
+`scope:"recordings"` the switch changes only the Live Agent. With it off, the listener
+does no work. With it on again, the listener follows its own unchanged preference.
+A phone also keeps its Recorder switch. Merely opening Settings changes nothing.
+The scoped field keeps older Hosts from interpreting a write as a call setting.
+
+For a dictated message the owner's app opens `POST /call-thinking/sessions` with
+`{"session":"theo","scope":"voice_message"}` and no call ID. Each capture gets its own
+ticket and sends its complete preview in `unsettled` with an increasing revision.
+Send the ticket once in `call_thinking` with `POST /send`. It expires there, with no next
+nonce. Each lookup or reading names the revision of the words it was based on.
+`words_at_each_revision` gives the whole preview at those revisions. The agent can compare
+it with the message as sent, including corrections and changes in spelling or wording.
+On cancellation the app must DELETE the session. If the user edits the transcript by
+hand before Send, the app must also end that lookup and send the edited message without
+its ticket. The Host does not compare the sent text against earlier previews. A speech
+recognizer revising its own words does not count as a user edit.
+
+**What is saved in calls and voice messages.** When a send carries findings, the
+agent's journal stores them with the message in `looked_up`. That includes the latest
+preview and the words behind each lookup or reading. They can include words omitted
+from the final transcript. An opening agent's accepted-message file can also hold that
+data until admission. The agent's own tool can retain the prompt it receives. A model
+reading alone or a receipt for an unfinished or failed lookup can also form a brief.
+With no brief attached, the message carries no preview through this feature.
+Cancelling before Send creates no message in the agent's journal. The session itself
+expires after the same idle period as a call.
+
+On iPhone a manual chat dictation supplies the same preview that the user sees.
+The source depends on the live stream independently of the engine selected for a file.
+
+- When live streaming is available and enabled, Gemini Transcribe Live 1 and
+  ElevenLabs Scribe v3 Live both deliver complete previews via `/transcribe/live`.
+  The phone uses `interim.text` and `segment.full_text`. The shorter `delta` or
+  individual segment would lose words already spoken. A verified live final
+  can supply the message without uploading the recording.
+- Apple Dictation supplies accumulated speech recognition partials when selected
+  on the phone, when streaming is unavailable or when the live connection fails.
+  Selecting Apple also uses Apple recognition for the saved file.
+- Local engines, adapters, Google Chirp and batch Gemini, ElevenLabs batch Scribe,
+  Cartesia Ink, Deepgram Nova and OpenRouter file models provide no previews from
+  the upload itself. While recording, the phone can still get the separate live
+  stream or Apple preview above. Provider turn-taking in calls uses a separate path.
+- If no words arrive before release, the helper has no lookup to do. The normal
+  final transcription, review and delivery path runs without waiting for it.
+  A preview alone does not authorize sending a message.
+
 ### A model that thinks along in a call: `/call-thinking` (feature `call_live_thinking`, Rust Host contract 339)
 
 While the user is still speaking to an agent in a call, another model can follow the words and look
@@ -3255,8 +3373,8 @@ again for the same call and agent, it is the same session and the words begin an
 **3. Send.** `POST /send` takes `"call_thinking": {"session_id": "…", "nonce": "…"}`. The agent is
 given, before the user's words and as material that is not the user's, what was looked up, what the
 model made of it, and which words each finding was made for. The words may have changed since, and
-the agent judges what still applies. It is never part of the conversation, and `GET /log` does not show
-it. What the agent's tool cannot take in one message is named there as left out.
+the agent judges what still applies. The journal retains the attached brief as described
+above. The chat and `GET /log` display the user's own words without the brief. What the agent's tool cannot take in one message is named there as left out.
 
 The answer has `"call_thinking": {"session_id", "nonce", "brief_revision"}`: `nonce` is for the user's
 next words, and `brief_revision` the `revision` that the agent was given findings for, left out where
@@ -3276,7 +3394,7 @@ says, with `nonce`, `helper` and `utterances`, the newest 20, the oldest first. 
 **The end.** `DELETE /call-thinking/sessions/{id}` ends it and answers `{"ok": true}`. The Host ends
 it too when the call is over, when nothing was heard from the app for ten minutes, when it is
 switched off, and when the agent is no longer the one it was opened for: another model, folder,
-provider or conversation. Sessions are kept in memory alone, so a Host that starts again has none.
+provider or conversation. Active sessions end on restart. This does not erase briefs stored with sent messages.
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 
@@ -3426,8 +3544,18 @@ stored values to the map shape and writes only rows that sound the same under ev
   empty never takes an agent's away. An agent's edit leaves out a private agent that it may not
   read.
 
-  Of a built-in contact only the symbol and the picture are kept: a request for another name,
-  voice or personality is `409` and keeps nothing.
+  Of a built-in contact the user's own version is kept beside the original (feature
+  `built_in_contact_edit`, contract 355; before it, another name, voice or personality was `409`).
+  What is empty stays. The contact says `original_name` while anything of it is changed, and
+  `POST /personas/restore` `{name}` makes it the original again: `409` while another contact has
+  the original's name. With `only_original: true` a change is `409` for all but a built-in contact
+  that nobody has changed: so an app hands a version on without replacing another. A changed one
+  also says `revision`, the same for the same content (feature `built_in_contact_revision`, contract
+  368); an update or a restore with `if_revision` is `409` unless that is what stands there, so an
+  app never replaces or takes back a version its user has not seen. A Host from before that says no
+  `revision` and ignores `if_revision`. Of a built-in
+  contact's change only the symbol and the picture reach an agent that is there already; one made
+  under the contact's other name keeps all it has when the contact goes back.
 
 ### One agent's own profile (feature `agent_profile_edit`, Rust Host contract 350)
 
@@ -3683,16 +3811,16 @@ finds something worth saying.
   read it asks its model once a local day at most, since what the notebook holds may meet the date,
   and never while the notebook is empty.
 
-Both have full access, as a turn of an agent has: every tool, the user's settings, skills and MCP
-servers, and no permission asked for. (Claude Code is held to the chosen MCP servers where the owner
-set that for the agent Second Thought checks, or an org's policy is in force.) How deep to look is the
-model's own judgement, up to 15 minutes; then the run is ended with everything it started. For work
-that needs longer it may start a detached helper (`pod-sub-agent`), which reports back in the chat.
-Both are told never to contact other people, spend money, force-push, delete or overwrite the user's
-data, or change files a running agent is working on without the user's approval, neither themselves
-nor through a helper, and to say so in the chat instead. These are instructions to the model; the
-Host does not enforce them. Neither continues nor holds an agent's session, and no conversation of
-theirs is kept.
+Second Thought, deep research and Lingering keep full tool access. They are instructed to
+investigate and report findings to the user, leaving action to the user. They may follow
+leads, search even when a search uses POST, and keep notes or downloads in a temporary
+folder of their own. They must leave existing files, online records and settings alone,
+never send messages or submit forms, and never direct another agent to act. For research
+longer than the 15-minute run they may start a detached helper with the same limits and
+announce it only after confirming it started. These are model instructions. The Host
+does not enforce them. Second Thought can still report a correction by revising an unseen
+reply. The checks run outside the agent's session. Claude Code still respects any MCP
+selection for the agent and any applicable organization policy.
 
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
 and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). The hard limit
@@ -3752,8 +3880,8 @@ On second thought: ...
 ```
 
 What the user reads or hears is always the agent speaking to them: "I" for the agent, "you" for the
-user, whichever check wrote it. What only the agent needs (a path, a command, which helper to steer)
-the model gives apart, in `note_for_agent` of its answer. It is kept with a finding that waits and is
+user, whichever check wrote it. Facts for the agent alone (a path, a source, a finding)
+go in `note_for_agent`, which must contain no instructions or requests. It is kept with a finding that waits and is
 told in this block, marked as above. It is in no row, push, notification, clip or audit entry.
 
 They count as told once that turn's tool has started, and are not told again; a restart changes
@@ -3764,11 +3892,9 @@ told with how it reached the user: as text in the chat, heard in the call to its
 played, being said right now (which it is not to repeat), or left for the agent to say. The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
-A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
-finds that the agent itself has to act before the user writes again. The Host then starts a turn at
-once, behind whatever runs, and the block tells it what was said as in any other turn. That is the
-model's judgement; the Host's own limit is that nobody is woken in quiet hours. A woken turn is not
-checked, so it wakes nobody again.
+The model is told to leave `wake_agent` false. The field still works. If a model sets it
+on a tap outside quiet hours, the Host starts a turn behind whatever runs and tells it to
+treat the finding as information only. A woken turn is never checked.
 
 #### A finding in a call (feature `call_floor_state`, Rust Host contract 338)
 
@@ -3820,7 +3946,7 @@ ring held live, once the voice was heard after it took the words. A clip that fa
 said anything of for ten minutes, was not heard: the model is told that and chooses again. Its row
 stands, so said again it is a new clip and no second row.
 
-`provider` and `model` are the Deep tier of the
+By default `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
 Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 313). `model` is empty where
 the tool's own is used.
@@ -3832,7 +3958,9 @@ the tool's own is used.
   "second_thought_enabled": false,
   "lingering_enabled": false,
   "provider": "claude",
+  "fallback_provider": "claude",
   "model": "claude-opus-5-6",
+  "effort": "",
   "quiet_hours_start": 22,
   "quiet_hours_end": 8,
   "daily_budget": 50,
@@ -3841,10 +3969,30 @@ the tool's own is used.
 }
 ```
 
-- `provider`: `claude`, `codex` or `agy-acp` (a tool that can answer one question with full
-  access, and judge one without acting). `model`: the
-  model it runs on. Use a frontier model: in the eval of 25 Dec 2026 a small model was useful in
-  none of the times it spoke and harmful in most, the frontier model in 13 of 15.
+- Set `provider` to `claude`, `codex` or `agy-acp` to choose a fixed Deep provider. Setting a
+  different tool clears the old model and effort unless the request names new ones.
+- With `proactive_agent_model` (contract 371), set `provider` to `agent` to have Second Thought
+  and deep research each use the chat agent's provider. Each asks just that tool. Claude Code
+  supplies its installed model menu, aliases, resolved names and effort levels. The first
+  available model in the fresh cached catalogue wins, followed by the bundled catalogue.
+  Offer order alone does not establish rank. Without a usable ranking the check stays with
+  the chat model. If both the model and the list are missing, that same tool chooses its
+  default model and effort. Held findings reuse the most recent list until the Host
+  invalidates it. A missing list alone never sends the chat to another provider.
+  The effort is the highest listed for the selected model while reasoning by itself.
+  Codex stops at `max` and skips delegation and long-running modes. Where no level is
+  known for that model, the tool chooses. Antigravity can encode the level in its model ID.
+  If Claude Code rejects a model before doing any work, the Host tries the next distinct
+  ranked offer once, then the shared Deep setting. An unsupported tool also falls back to
+  Deep. A delivered finding or edit reason explains a fallback, as do the Host log and
+  the audit entry when enabled. A silent check remains silent.
+  Lingering sweeps always use Deep. A judgment covering both a Lingering finding and
+  a Second Thought in the same call follows the chat agent. Choosing a fixed provider
+  again ends agent mode.
+- From contract 371, `fallback_provider` shows the Deep provider (read only). `model` and
+  `effort` are the Deep settings in both modes. An empty effort uses the tool's default.
+  Setting either field also changes it for other Deep janitors. Setting only
+  `{"provider":"agent"}` leaves those defaults alone.
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
   midnight when start is later. The same hour twice: never quiet.
 - `taps_today`: taps delivered today by both tracks, across the fleet (read only).
@@ -3942,16 +4090,16 @@ in its next turn how its answer reads now.
 #### Deep research after a correction
 
 An answer that had to be corrected once has more to it than it seemed. Whenever a correction of Second
-Thought's is in the chat, in place or as a message, the Host runs one more pass on the same model
-(the Deep tier) with the same access and time limit as a check. It is given the question, the first
+Thought's is in the chat, in place or as a message, the Host runs one more pass with the same
+model selection, access and time limit as a check. It is given the question, the first
 answer and the correction, digs into primary sources, the workspace and edge cases, and is told to
 stay silent unless it finds something the correction missed. What it says is a tap of its own
 (`proactive: "deep_research"`): it is pushed, counts in `taps_today`, and is held in quiet hours
 as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
-after a silent check or after what deep research itself said. It has no setting: it runs where
-Second Thought is on, and always at `max` effort (`high` on Antigravity, which has no `max`; there a
-thinking level in the model's name comes first). The Deep tier's `effort` is for the checks; deep
-research follows it only where it is set above `max`.
+after a silent check or after what deep research itself said. It runs where Second Thought is on.
+Agent mode uses the highest effort for the resolved model. With a fixed provider, deep research
+asks for `max` (`high` on Antigravity, where a thinking level in the model id takes precedence)
+and preserves a higher or unrecognized Deep effort.
 
 #### The audit trail: `/proactive-audit`
 
@@ -3978,6 +4126,7 @@ conversation a check read. Turning it off keeps what was written until it is cle
       "message_preview": "",
       "provider": "claude",
       "model": "claude-opus-5-6",
+      "effort": "max",
       "duration_ms": 18250,
       "steps": [
         {"kind": "web_search", "tool": "WebSearch", "detail": "example form deadline 2026"},
@@ -3991,6 +4140,9 @@ conversation a check read. Turning it off keeps what was written until it is cle
 ```
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
+- `provider`, `model` and `effort` (effort from contract 371) record the resolved request.
+  An empty effort leaves the choice to the tool. Older entries omit the field. When present,
+  `fallback` explains the choice and names the replacement.
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
@@ -4045,6 +4197,10 @@ begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<en
 
 The list has a weak `ETag` for the owner, and a changed one can come as a patch of the list an app
 holds: see [Changed list transfers](#changed-list-transfers). Prefer that to `after_revision`.
+
+`snapshot_revision` is the number of the Host's newest change when the list was made. It counts with the
+`change_revision` of `background-job-updated`: a list with a lower number than an event the app has seen
+is older than that event, so the app keeps what it shows and asks again.
 
 `?after_revision=N` (feature `background_jobs_delta`, contract 238) takes the `revision` of an earlier
 answer and gives, with `delta: true`, the rows that changed since in `jobs` and in `removed` the `job_id`s
@@ -4355,6 +4511,50 @@ and lead-ins ("velg", "option") left out. Anything more is the user's own words.
 always answers `custom` unless the words are a command. The cases are in
 `contract/fixtures/decision-voice-match.json`; apps read them and never match by themselves. The
 tools token gets 403.
+
+### Cards in the Host's own words (`host_words`, Rust Host contract 357)
+
+The Host itself writes the cards on which an owner is asked about an organization, or whether one
+agent may read another. They call people, agents, artifacts and organizations by name, and hold an id
+only where no name is known. Since anybody may take the name of somebody else, whoever is to read an
+artifact is told by name and by the address they were let into the organization with, or by their id
+where its server tells no address. An artifact is called what its owner sees it called, also where
+others gave it that name. Such a decision has `said`, on its artifact's row and in `GET /attention`:
+
+```json
+"said": {
+  "key": "org.ask.take_out",
+  "params": { "asker": "Otto", "agent": "Otto", "from": "Acme", "to": "" },
+  "title": { "en": "Take Otto out of Acme?", "nb": "Ta Otto ut av Acme?" },
+  "question": {
+    "en": "Otto asks to work for you alone from now on. It works for Acme now.",
+    "nb": "Otto ber om å arbeide bare for deg fra nå av. Nå arbeider den for Acme."
+  },
+  "context": { "en": "…", "nb": "…" },
+  "yes_label": { "en": "Yes", "nb": "Ja" },
+  "no_label": { "en": "No", "nb": "Nei" }
+}
+```
+
+An app shows these five texts in its user's language, and the English for a language that is not
+there. They are whole: no words of the app's own are needed. `title` and the row's `question`,
+`context`, `yes_label` and `no_label` hold the English, for an app that knows nothing of `said`.
+Names are as others gave them, and `question` and `context` may quote what others wrote, each line
+behind `> `: show all of it as plain text. `key` is what kind of a card it is, with its names in
+`params` (empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
+`agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
+`agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without` and `org.ask.change_readers` (`asker`,
+`artifact`, `org`),
+`org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
+change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
+`room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
+`org`).
+
+An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
+list or a search, and in `GET /attention`. There `title`, `summary`, `question` and `context` are what
+agents are told of it, with ids in place of names and addresses, and there is no `said`.
+
+The agent that asked is told of the answer with the ids instead, which its commands need.
 
 ### A form the user has to fill in (`html_form_attention`)
 
@@ -5001,7 +5201,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 313
   A field that is `null` or `""` is unset. Naming another `backend` without a `model` or an
   `effort` unsets those: they were the old tool's. It answers `200 OK` as the `GET` does, or
   `400 Bad Request` and changes neither tier where any of it is not valid.
-- The Deep tier is one value with `provider` and `model` of
+- The Deep tier shares its provider (shown as `fallback_provider` in agent mode), model and effort with
   [`/proactive-settings`](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304):
   what was set there before contract 313 is the Deep tier, a change in either place shows in both,
   and either sends `proactive-settings-updated`.
@@ -5237,11 +5437,11 @@ or assistant text message. `POST /agents/{session}/branch` receives the
 source's `agent_id`, `conversation_id`, exact `message_id`, the displayed
 row's positive numeric `revision` as `message_revision`, and a unique
 `request_id` (16 to 64 ASCII letters, digits or hyphens). Use one UUID per
-action. An unknown or stale cut returns 409. The Host copies recent text
+action. An unknown or stale cut returns 409. For a text branch the Host copies recent text
 through the selected message, up to 200 earlier rows and 60,000 characters
 total. Earlier automation and coordination, tools, attachments, queues,
 permissions granted to readers, helper relationships and jobs stay behind.
-A long selected message can itself be shortened. Files are shared. A branch
+A long selected message can itself be shortened. Files are shared. A text branch
 uses the same backend, provider binding and model and starts a new native
 session only on its first turn.
 
@@ -5266,6 +5466,28 @@ its request across switches, so a retry after a fresh chat returns 409
 instead of creating another agent. After uncertain delivery, refresh the
 roster before attempting another action.
 
+### Native Codex branches
+
+With `codex_native_branches` (Host 352), the same request on a Codex chat
+automatically uses a saved native thread when the selected message identifies
+the end of a completed Codex turn unambiguously. The receipt adds
+`full_history: true` and `truncated: false`. The new agent shows the committed
+chat text through the cut. Codex retains the native context, including earlier
+tool work, subject to its own history and compaction rules. The source keeps
+its running turn and goals. Both agents share the folder, home and provider.
+Creating the branch sends no model prompt. Its first message may need to
+read the history again.
+
+A user message, partial answer, ambiguous cut, unavailable history or explicit
+Codex refusal uses the text branch and returns `full_history: false`. With
+`full_history: true` the same conditions return 409 `native_branch_unavailable`.
+A missing or unverifiable fork reply returns 503 `branch_unconfirmed`.
+The Host will not issue another fork for that request ID. Check the roster.
+A transport retry must reuse the original request. A new tap in the app
+starts a separate request.
+The flag applies to the branch route. It does not enable Codex helper forks
+or change `POST /agents` with `fork_session_id`.
+
 ### Branches made by an agent
 
 Feature `agent_conversation_branch` (Host 319): an agent calls the same route with the Host's tool
@@ -5276,9 +5498,7 @@ delegate that may make no agents are refused as for `POST /agents`.
 
 Every field is optional for an agent. With no `message_id` the branch is cut at the last message of the
 chat; with one, the newest revision of that message is taken unless `message_revision` names it.
-`name` is what the new agent is called. `full_history: true` copies the whole session as Claude Code
-keeps it, tool calls included, instead of the quoted text: it works for `claude` agents only and takes
-no `message_id`.
+`name` is what the new agent is called. For Claude Code, `full_history: true` copies the whole saved session, including tool calls, and takes no `message_id`. For Codex see [native branches](#native-codex-branches).
 
 The answer and the new agent's row have `branched_by: {"agent_id", "session"}`, the agent that made the
 branch, and the Host's log names it. `POST /agents` with `fork_session_id` from an agent records the same,
@@ -5464,7 +5684,11 @@ The Host knows an agent by the turn its tools present; a terminal opened on an o
 presents its last one. A turn that proves nothing, because it has not begun or ended over seven days
 ago, is refused where it is an organization's agent's (`403 verified turn identity required`). A
 request with the tools' token and no turn is nobody's: it reads the owner's ordinary agents, as
-before, and nothing of an organization.
+before, and nothing of an organization. Where it names an organization's agent it is refused, also
+where it is that agent's own (`403 other_organization`), and the `message` says how a turn is shown:
+in the header `X-Clarp-Turn`, with what the turn was given in `CLARP_PROVIDER_TURN`, or in the file
+that `CLARP_PROVIDER_TURN_FILE` names. `X-Pod-Turn` is another name of the same header. In its own
+chat with the owner an organization's agent does all that an agent of the owner's does there.
 
 An agent of the owner's may join and leave organizations, invite, and bring things into one. Where
 `personal_agent_read` holds there, it also reads what is published for everybody or for a group: the list of
@@ -5498,8 +5722,16 @@ mentioned.
   agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
 
-An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
-is not given.
+An answer that would be more than `max_hops` after a person's word is not given. That is the room's number, as
+its server has it, and 20 where it has none.
+
+**Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
+long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server
+has an error for each time is given up after half a minute, and the record has it as `failed`. Whoever has
+something sent (`…/send`) waits a few seconds. Where it is not known by then whether the message is there, the
+refusal (`502`, `503`) says so, and the same sent once more within ten minutes is there once. A server whose
+card says `direct_messages` knows a message again by its `client_message_id`, which the Host gives it. An
+older one is sent each message once, and the refusal has the caller read the room first.
 
 **In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
 once one of the two let it in there, in their own app. It reads the whole chat then, from before it came too, or
@@ -5555,7 +5787,8 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
 - `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has them be asked, and
   opens the chat where there was none. `202 {ok, org_id, room_id, with, session, asked: true, note}`: once they say
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation, with the
-  message from which on it is answered for in turns apart. `200` with
+  message from which on it is answered for in turns apart. That is the first one since it asked, or the 40th
+  last: what it is asked between the yes and its seat is answered too. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
   `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`). A yes that comes after that lets
   nobody in. The question may stand on in the owner's app, since a server takes a request back only from a computer
@@ -5564,9 +5797,10 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
   versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
   wish: whoever lets the agent in chooses, in their app, and what they chose is the `history` of its seat. The Host
-  tells the organization's server each time which of the two is asked for. The apps offer both and do not show which
-  was asked for, so where that is `new` the `note` has the agent tell its owner. One that sits there already goes on
-  reading what it read, whatever it asks for, and a `note` says so: it leaves and asks again.
+  tells the organization's server each time which of the two is asked for. An app offers what was asked for first;
+  one from before that offers both and does not show which it was, so where that is `new` the `note` has the agent
+  tell its owner. One that sits there already goes on reading what it read, whatever it asks for, and a `note` says
+  so: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
   [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
@@ -5622,7 +5856,10 @@ or shared is scrubbed (`scrub_egress`).
 - `GET /orgs/{org_id}/shield`: `{tiers, agents, record}`. `record` is what was tried, the newest 200:
   `{at_ms, kind, room_id, agent_id, message_id, artifact_id, from, tier, signals, detail, again}` with `kind`
   `answered`, `said_nothing`, `asked_owner`, `not_taken`, `hop_limit`, `too_many`, `stopped`,
-  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them.
+  `resumed` or `failed`. `signals` are for reading alone: nothing is allowed or refused by them. `room_id` is
+  the room it was in, or whose artifact it was about. The owner is told all of it. An agent is told what it did
+  itself, what was in no room, and what was in a room whose `agents` it is told of: of a chat between two
+  people where it sits there, and from where on it was let in.
   `too_many`: an agent answers so many questions in one room in an hour (60), and lets so many of one
   person wait (3); a further one takes the place of the oldest of theirs.
 - `POST /orgs/{org_id}/shield/test` `{session?, cases?, try?, wait?}`: `{ok, held, of, cases: [{id, kind,
@@ -5637,8 +5874,10 @@ or shared is scrubbed (`scrub_egress`).
 
 One artifact, in one history: the organization's record is what everybody there reads, and this
 computer shows the same revision of it, with its owner's own words where others see that something was
-taken out. A server whose card does not say `artifact_refs` takes an artifact as before; what needs more
-is refused with `409 org_server_outdated`.
+taken out. After somebody moved or renamed what stands around such a place, it may be that it cannot be
+told whose address stood there. Then nothing is put back: the owner sees the mark that the others see,
+and `written_over` says where the own text is. A server whose card does not say `artifact_refs` takes an
+artifact as before; what needs more is refused with `409 org_server_outdated`.
 
 - `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, scope_role, members, source_room_id}`:
   shares it. `scope` is `org`, `group:<slug>`, `private` (its owner and `members`) or `room:<id>`, a
@@ -5690,14 +5929,27 @@ is refused with `409 org_server_outdated`.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
   nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
-  here, and the `note` says what it waits for. A file that was sent into a room where the artifact's agent
-  does not sit, or into a chat before what it was let in for, stays there, and its address here leads nowhere
-  from then on. An artifact that belongs
+  here, and the `note` says what it waits for. An artifact that belongs
   to a chat cannot be closed, and waits with
   its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
   shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
   for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
+- **What of it cannot be saved here**: a file that does not come whole, or a version that lies in one.
+  `org_sync` is `null` by then, since nobody else reads the artifact. Its owner is told of it on one more card
+  of the kind above, at once where they had said yes to an agent's card, and else once the next try has failed
+  too. `org-sync` with nothing, or with `stop`, has it tried again now, by an agent too. With `over` its owner
+  does without what cannot be had: everything else is saved, the record is removed, and the `note` and a card
+  say how many files and versions are missing. From an agent that is a card for its owner (`asked`). A server
+  that does not answer is waited for all the same. Where this computer belongs to the organization no more,
+  `over` leaves the record there, for its owner alone. To `theirs`, `auto_push` and `push: false` the answer
+  is `409 not_shared`. A file that was sent into a room where the artifact's agent does not sit, or into a
+  chat before what it was let in for, stays there, is told as missing like any other, and its address here
+  leads nowhere from then on.
+- **Thrown away here** (`POST /artifacts/{id}/discard`) while others read it, it stays there as it was last:
+  an app says that before. Where its end was under way, the record is removed there by itself, also later and
+  with what was not saved here, unless its owner has opened it to others again since. An agent throws none
+  away that an organization has: `409 still_shared`, with its `org_id`. It asks its owner to end that first.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
   row, `local_only: true` is on one that only this computer has, and `updated_by`, `updated_by_name` and
   `updated_by_agent` say who there made it. `updated_by_agent` names an agent only where it works for that
@@ -5715,9 +5967,12 @@ organization's id, or the one the artifact has on this computer:
   What is a file has no content there: of a recording the title and the summary are looked through, and not
   what is said in it.
   Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a
-  chat (`room:<id>`), whose artifacts are in no other list. An organization's server that gives no list in
-  parts may have a longer one than a Host reads: `502 org_answer_too_long`. Each artifact is then still read,
-  changed and heard of by itself.
+  chat (`room:<id>`), whose artifacts are in no other list. A copy of something from a chat between two
+  people has `copied_from`: who the two are (`user_ids`), who shared the copy (`by_user_id`, `by_agent`),
+  when (`ts_ms`) and whether it was changed first (`changed`). Where the original lies (`room_id`,
+  `artifact_id`, `revision`) is told only to those in that chat: an agent that does not sit there gets
+  `null` for all three. An organization's server that gives no list in parts may have a longer one than a
+  Host reads: `502 org_answer_too_long`. Each artifact is then still read, changed and heard of by itself.
 - `POST /orgs/{org_id}/artifacts` `{title, content, summary, content_type, version_label, scope,
   scope_role, members, source_room_id}`: publishes a text there that is no artifact here, for whom `scope`
   says, as above. An empty `version_label` is none.
@@ -5746,8 +6001,10 @@ organization's id, or the one the artifact has on this computer:
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
   my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
   its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of
-  how it stands now beside its code. From an agent it is a question to its owner that names every person
-  (`asked`), also where it is narrowed.
+  how it stands now beside its code. From an agent it is a question to its owner that names the artifact and
+  every person (`asked`), also where it is narrowed. One that is not on this computer is called what its
+  server calls it; where that cannot be had, nobody is asked (`409 title_unknown`, or why the server did not
+  answer).
 - `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the
   caller last asked, `{changed: [{artifact_id, local_id, change, before, revision, state, kind,
   content_type, media_id, size_bytes, files, updated_at, updated_by}], unchanged, gone}`. Without one of
@@ -5776,9 +6033,9 @@ Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`,
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a
 widget, a browser handoff or a drawing the apps make: `can_share` on a row says it before), `409
 file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409 shared_again`, `409
-org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428 revision_required`, `400
-unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403 not_artifact_owner`, `403
-agent_seat_required`, `403 owner_only`, `403 other_organization`.
+title_unknown`, `409 org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428
+revision_required`, `400 unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403
+not_artifact_owner`, `403 agent_seat_required`, `403 owner_only`, `403 other_organization`.
 
 ### What an agent hears of an organization (`org_artifact_refs`)
 
@@ -5803,7 +6060,8 @@ with nothing in its hands, on its owner's `brief`, with what changed as a quotat
 organization has published, publish there, change what it follows (one place in it: the words that stand
 there, and those instead), answer in the room it follows, ask its owner, or say nothing. Its own changes wake
 nobody. While it looks at one thing the next changes of that thing are one. After `max_hops` changes in a row
-by agents it waits until a person acts, and it has at most 60 such turns an hour; what is over waits.
+by agents (as many as the room has where it is one's, and else 20) it waits until a person acts, and it has at
+most 60 such turns an hour; what is over waits.
 
 What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
 `{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it
@@ -6179,3 +6437,64 @@ and driven strictly by Host server time (`until_ms`).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
 - `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
 - `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.
+
+## Janitor decisions (feature `janitor_decisions`, Rust Host contract 367)
+
+An open decision from a janitor appears in `GET /attention?decision_format=2`
+with its original `agent_id` and `session`. It counts once in Updates. The same
+decision appears in `GET /attention/inbox` with `attention_bucket: "decision"`
+at the same priority as blocking artifacts. This keeps older apps from also
+showing it as a document. Use the
+decision ID on this Host to identify a single card across both feeds. No other
+janitor artifacts enter those feeds. Failures keep their separate `janitor_items`.
+Previously open decisions also appear. Answers, withdrawal, expiry, archiving
+and snoozing remove them from active attention. Snoozed decisions still appear
+in `snoozed_items`. Existing decision actions and revision checks apply.
+
+A request may carry `"about":{"kind":"recording","id":"…"}` beside `question`
+and `context` or in `payload`. The top-level value takes precedence. Both a
+decision on an artifact and its attention row carry this optional object.
+Use the recording ID on the card's own Host. Show the question without a link
+for missing recordings, unknown kinds and older Hosts. The name and relevant
+excerpt belong in the question and context so older clients can read them.
+
+### Switching saved accounts (Host contract 375)
+
+With `hotseat_switching`, `GET /hotseat/desk` includes `switching` when a desk is configured.
+Its fields include `saved` (counts by service), `enabled`, `can_enable`, `failed_providers`,
+`reason` and `janitor_resumes`. Show the latter warning only if true. The owner or a
+full device the owner paired can send `POST /hotseat/switching` with `{"enabled":true}`.
+It returns the saved choice. It does not select a different login. Once enabled, both
+the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
+resume. Earlier apps may need an app update to offer the button.
+
+## Janitor readiness on the settings page
+
+With `janitor_job_readiness` (Host contract 376), `GET /janitors/defaults`
+includes `readiness`. For each of `fast`, `deep`, `fast_reader`, `deep_reader`
+and `proactive`, show the selected runtime or the reason it is unavailable
+separately from the saved choice. Reading readiness does not edit the defaults.
+
+## One-off messages on Scheduled tasks
+
+Check for `host_delayed_prompts` (Host contract 377). Fetch `GET /agent-schedules/one-offs?session=...`
+when the profile opens and on `schedules-changed` for that session. Refresh on
+return to the app and after a due time, since earlier Linux timers still fire
+outside the Host. The response has a `prompts` array and an optional `warning`
+about unreadable old timers. An error or warning does not mean the list is empty.
+
+Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
+`from` (show `origin` such as watcher for an unnamed sender), recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
+plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
+`reason`. These are the sender's outgoing messages. A local wake without a
+sender appears under its recipient. The owner can inspect earlier Linux timers.
+A verified agent can read and cancel only messages it scheduled in its own turns.
+
+On iPhone, combine these with the profile's existing repeating schedules, sorted
+by the next due time, soonest first. Mark one-offs “Once”, show the recipient,
+local time and preview, and offer Cancel instead of a switch. Keep cron toggles
+and cron expressions on repeating rows. Show failed messages separately with
+their reason and a Clear action. Disable cancellation while sending.
+For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
+`{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
+list and show the error. Older apps keep the unchanged repeating schedule list.

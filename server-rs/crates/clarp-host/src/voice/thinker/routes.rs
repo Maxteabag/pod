@@ -35,7 +35,9 @@ struct Open {
     /// The agent, by its session or its id.
     #[serde(alias = "agent")]
     session: String,
-    call_id: String,
+    #[serde(default)]
+    scope: settings::Scope,
+    call_id: Option<String>,
     /// Left out, it is as the owner set it. An app can ask for less than that, never for more.
     mode: Option<String>,
 }
@@ -108,18 +110,33 @@ async fn open(
         .ok_or_else(|| gone("no such agent"))?;
     open_to(&app, &member.record.session, &principal)?;
     let agent_id = &member.record.agent_id;
-    let call_id = asked.call_id.trim().to_owned();
-    let call = (owner.as_str(), call_id.as_str(), agent_id.as_str());
-    if !app.calls.is_theirs(&app, call).await {
-        return Err(gone("you are in no such call with this agent"));
-    }
-    if wanted == Some(Mode::Off) || settings::mode_of(&app, agent_id) == Mode::Off {
+    let call_id = match (asked.scope, asked.call_id) {
+        (settings::Scope::Call, Some(id)) => {
+            let id = id.trim().to_owned();
+            if !app.calls.is_theirs(&app, (&owner, &id, agent_id)).await {
+                return Err(gone("you are in no such call with this agent"));
+            }
+            Some(id)
+        }
+        (settings::Scope::VoiceMessage, None) => None,
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "call_id belongs to calls only",
+            ));
+        }
+    };
+    let mode = asked.scope.mode_of(&app, agent_id).runs();
+    if wanted == Some(Mode::Off) || mode == Mode::Off {
         return nobody(Mode::Off, OFF);
     }
-    let mode = settings::mode_of(&app, agent_id).runs();
     let whose = Whose { owner, call_id };
     match app.mouth.thinkers.open(&app, &member, whose, mode).await {
         Err(why) => nobody(mode, &why),
+        Ok(call) if asked.scope.mode_of(&app, agent_id) == Mode::Off => {
+            app.mouth.thinkers.end(&call.id, OFF);
+            nobody(Mode::Off, OFF)
+        }
         Ok(call) => Ok(Json(json!({
             "session_id": call.id, "nonce": call.nonce(), "mode": call.mode,
             "helper_available": true, "helper": helper(&call),
@@ -149,6 +166,12 @@ async fn words(
         // Another model, folder, provider or conversation needs another helper.
         app.mouth.thinkers.end(&id, &why);
         return Err(gone(&why));
+    }
+    if call.whose.call_id.is_none() && !said.segments.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "send the full voice message in unsettled",
+        ));
     }
     let revision = said.revision;
     let words = (revision, said.unsettled.as_str());

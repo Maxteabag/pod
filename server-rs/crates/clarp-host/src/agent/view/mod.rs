@@ -523,7 +523,7 @@ impl Worker {
             && (before.is_some() || ended.ended_at_ms >= self.born_ms)
             && let Some(told) = {
                 // The user's own message the turn was for, which a retry sends again.
-                let message = actor.message_of(ended).ok().filter(|message| {
+                let message = actor.failure_cause(ended).ok().filter(|message| {
                     message.origin == clarp_kernel::turn::Origin::User && message.sender.is_none()
                 });
                 let model = actor.turn_model().unwrap_or_default();
@@ -588,6 +588,10 @@ impl Worker {
         {
             self.setup.pusher.refresh_badge();
         }
+        // The view is out before any job in it is told of: an app that asks for the jobs as soon
+        // as it hears of one finds it there.
+        self.told = Some(status);
+        self.publish_view();
         // A job changed: the clients are told the job as it now stands, once for each change.
         for event in job_events {
             if let Some(job) = actor.jobs().get(&event.id) {
@@ -634,8 +638,6 @@ impl Worker {
                 }
             }
         }
-        self.told = Some(status);
-        self.publish_view();
         // The cursor writer can run immediately. Expose the corresponding
         // transcript head first, including failures with no reply row ID.
         for (event, push) in notices {

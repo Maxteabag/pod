@@ -1,5 +1,6 @@
-//! An independent, idle conversation, seeded at a committed text row. No native
-//! thread, queue, helper ownership, calls or jobs move with the quoted history.
+//! Start an independent idle chat at a committed message. A native branch gets
+//! its own thread. The source keeps its writer, queue, calls and jobs.
+mod codex;
 use super::*;
 use crate::controls::MutationCaller;
 use crate::edge::{self, Principal};
@@ -73,6 +74,7 @@ pub(crate) struct Branch {
     pub by: Option<BranchedBy>,
     name: Option<String>,
     messages: Vec<SessionMessage>,
+    native: Option<String>,
     truncated: bool,
 }
 
@@ -99,7 +101,7 @@ impl Branch {
     }
 
     // The same journal primitive that starts a compacted conversation. No
-    // delivery or payment on creation. The first real turn receives the text.
+    // delivery on creation. Only a text branch needs the quoted opening.
     pub(crate) fn install(&self, setup: &crate::agent::Setup) -> Result<(), String> {
         let log = setup
             .engine
@@ -117,8 +119,10 @@ impl Branch {
             opening.push_str("Earlier context was omitted.\n");
         }
         for msg in &self.messages {
-            opening.push_str(&json!([msg.role, msg.text]).to_string());
-            opening.push('\n');
+            if self.native.is_none() {
+                opening.push_str(&json!([msg.role, msg.text]).to_string());
+                opening.push('\n');
+            }
             let row = session_message_to_imported_row(msg);
             let entry = Entry::Imported(Imported {
                 id: row.id,
@@ -134,8 +138,8 @@ impl Branch {
                     from: backend.clone(),
                     backend: backend.clone(),
                     selection: None,
-                    backend_session: None,
-                    opening: Some(opening),
+                    backend_session: self.native.clone(),
+                    opening: self.native.is_none().then_some(opening),
                 },
                 setup.record.created_at_ms,
             )
@@ -293,15 +297,17 @@ pub(super) async fn create(
             member.record.session, caller.actor
         );
         branched_by = by_agent(&app, &caller);
-        if asked.full_history {
+        if asked.full_history && member.record.backend != "codex" {
             return whole(&app, &member, asked.name, branched_by).await;
         }
         resolved(&member, &asked).await?
-    } else {
-        if asked.full_history {
-            let member = app.member(&session).ok_or_else(changed)?;
+    } else if asked.full_history {
+        let member = app.member(&session).ok_or_else(changed)?;
+        if member.record.backend != "codex" {
             return whole(&app, &member, asked.name, None).await;
         }
+        resolved(&member, &asked).await?
+    } else {
         Source {
             agent_id: asked.agent_id.unwrap_or_default(),
             conversation_id: asked.conversation_id.unwrap_or_default(),
@@ -368,14 +374,30 @@ pub(super) async fn create(
         return Err(missing());
     }
     let (messages, truncated) = excerpt(&older.entries, &anchor, older.has_more)?;
-    let branch = Branch {
+    let mut branch = Branch {
         original: member.record.clone(),
         source,
         by: branched_by,
         name: asked.name.filter(|name| !name.trim().is_empty()),
         messages,
+        native: None,
         truncated,
     };
+    let is_codex = member.record.backend == "codex";
+    if is_codex
+        && let Some(previous) =
+            codex::prepare(&app, &member, &mut branch, &anchor, asked.full_history).await?
+    {
+        return receipt(
+            &app,
+            previous,
+            Some(branch.native.is_some()),
+            branch.truncated,
+        )
+        .await;
+    }
+    let full_history = branch.native.is_some();
+    let truncated = branch.truncated;
     let made = app
         .fleet
         .branch(branch, app.mouth.cached_voice_names().0)
@@ -387,6 +409,15 @@ pub(super) async fn create(
             return Ok((status, Json(body)).into_response());
         }
     };
+    receipt(&app, record, is_codex.then_some(full_history), truncated).await
+}
+
+async fn receipt(
+    app: &App,
+    record: AgentRecord,
+    full: Option<bool>,
+    truncated: bool,
+) -> Result<Response, ApiError> {
     // Registration publishes the route before its worker has opened the
     // private log. Wait for that worker's committed view so the very first
     // snapshot following this response can identify the new conversation.
@@ -408,15 +439,18 @@ pub(super) async fn create(
     if opened.agent.view().status.head_revision == 0 {
         return Err(unavailable());
     }
-    Ok(Json(json!({
+    let mut receipt = json!({
         "session": record.session,
         "agent_id": record.agent_id,
         "conversation_id": record.conversation_id,
         "branch_from": record.branch_from.as_ref().map(Source::public),
         "branched_by": record.branched_by,
         "truncated": truncated
-    }))
-    .into_response())
+    });
+    if let Some(native) = full {
+        receipt["full_history"] = json!(native);
+    }
+    Ok(Json(receipt).into_response())
 }
 
 pub(crate) fn by_agent(app: &App, caller: &MutationCaller) -> Option<BranchedBy> {

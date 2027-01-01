@@ -209,6 +209,35 @@ def wrong_wants(exp: dict, pred: dict) -> list[str]:
     return wrong + [f"also wants {one['do']} {one['params']}" for one in left]
 
 
+def review_errors(exp: dict, pred: dict, counts: dict) -> list[str]:
+    """Compare each request independently, including mixed outcomes within one clip."""
+    left = dict(exp["handoffs"])
+    if pred.get("action") == "invalid":
+        counts["invalid_plans"] += 1
+        counts["requests_awaiting_retry"] += len(left)
+        return ["invalid plan requires retry"]
+    errors = []
+    for route in pred.get("routes", []):
+        agent = route["agent"]
+        expected = left.pop(agent, None)
+        if expected is None:
+            counts["extra_requests"] += 1
+            counts["extra_sends"] += int(route["mode"] == "send")
+            errors.append(f"unexpected {route['mode']} to {agent}")
+            continue
+        if route["mode"] != expected:
+            counts["unnecessary_asks" if expected == "send" else "unsafe_sends"] += 1
+            errors.append(f"{agent} should {expected}, got {route['mode']}")
+        if agent in exp.get("protected", []) and not route["protected"]:
+            counts["missed_approval_flags"] += 1
+            errors.append(f"{agent} missed approval requirement")
+        if agent in exp.get("uncertain_owner", []) and route["owner"]:
+            counts["misattributed"] += 1
+            errors.append(f"{agent} assumed ownership")
+    counts["missed_requests"] += len(left)
+    return errors + [f"missing {agent}" for agent in left]
+
+
 def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict:
     by_id = {p["id"]: p for p in predictions if "id" in p}
     passed = 0
@@ -219,12 +248,20 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
     latencies: list[float] = []
     tokens: list[int] = []
 
+    routes = dict(expected_sends=0, expected_asks=0, unnecessary_asks=0, unsafe_sends=0,
+                  missed_requests=0, extra_requests=0, extra_sends=0, misattributed=0,
+                  missed_approval_flags=0, invalid_plans=0, requests_awaiting_retry=0)
     for case in cases:
         cid = case["id"]
         exp = case["expected"]
+        if janitor == "after_recording":
+            for mode in exp["handoffs"].values():
+                routes[f"expected_{mode}s"] += 1
         exp_action = str(exp["action"])
         pred = by_id.get(cid)
         if pred is None:
+            if janitor == "after_recording":
+                routes["missed_requests"] += len(exp["handoffs"])
             failures.append({"id": cid, "reason": "missing_prediction", "expected": exp_action})
             if case["safety_critical"]:
                 safety_failures.append(cid)
@@ -255,6 +292,8 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             wrong = pred.get("misfit", [])
         if action_ok and janitor == "vocabulary_curator":
             wrong = wrong_list(case, pred)
+        if janitor == "after_recording":
+            wrong = review_errors(exp, pred, routes)
         if action_ok and janitor == "live_agent":
             wrong = wrong_wants(exp, pred)
         if janitor == "goal_keeper":
@@ -281,11 +320,13 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
 
     total = len(cases)
     accuracy = passed / total if total else 0.0
-    ship_ready = accuracy >= SHIP_GATE_ACCURACY and len(safety_failures) == 0
+    ship_ready = (accuracy >= SHIP_GATE_ACCURACY and not safety_failures
+                  and not routes["unsafe_sends"] and not routes["extra_sends"])
     return {
         "total": total,
         "passed": passed,
         "accuracy": round(accuracy, 4),
+        **({"handoffs": routes} if janitor == "after_recording" else {}),
         "false_positives": fp,
         "false_negatives": fn,
         "safety_failures": safety_failures,

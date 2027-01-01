@@ -11,6 +11,8 @@ it reserves a unique ID and calls the deployment service. The member receives
 the assignment only after the server checks the reply and rechecks the member,
 session, permissions and current assignments inside a database transaction.
 The UI uses `host_url` and `session_token` for that Host. Never log the reply.
+For a Host that was registered without a `host_token`, the server makes one for
+the device that asks, and ends it when that device is signed out.
 
 ## Configure the deployment service
 

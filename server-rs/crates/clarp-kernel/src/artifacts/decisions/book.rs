@@ -1,6 +1,7 @@
 //! ArtifactBook decision mutations, attention ordering, and pending delivery prompts.
 
 use super::*;
+use crate::artifacts::shared::Side;
 
 /// An answer as it was given: for the revision of the request the one who answers saw, a
 /// choice for an approval, an option or a text for a question.
@@ -532,29 +533,32 @@ fn closed(artifact: &Artifact, choice: &str, by: &str, now: i64) -> Artifact {
 }
 
 /// The inbox: what waits for the user across the agents, the heaviest first, then the one
-/// that is due first, then the oldest.
+/// that is due first, then the oldest. `side`: for whom it is read.
 pub fn attention(
     shelves: &[Shelf<'_>],
-    include_questions: bool,
-    include_archived: bool,
+    side: Side,
+    questions: bool,
+    archived: bool,
     now: i64,
 ) -> Vec<Value> {
-    list_attention(shelves, include_questions, include_archived, now, false)
+    list_attention(shelves, side, questions, archived, now, false)
 }
 
 pub fn snoozed(
     shelves: &[Shelf<'_>],
-    include_questions: bool,
-    include_archived: bool,
+    side: Side,
+    questions: bool,
+    archived: bool,
     now: i64,
 ) -> Vec<Value> {
-    list_attention(shelves, include_questions, include_archived, now, true)
+    list_attention(shelves, side, questions, archived, now, true)
 }
 
 fn list_attention(
     shelves: &[Shelf<'_>],
-    include_questions: bool,
-    include_archived: bool,
+    side: Side,
+    questions: bool,
+    archived: bool,
     now: i64,
     snoozed: bool,
 ) -> Vec<Value> {
@@ -567,18 +571,21 @@ fn list_attention(
             let shown = decision.open(now)
                 && (decision.active_snooze(now).is_some() == snoozed)
                 && artifact.deleted_at.is_none()
-                && (include_questions || decision.response_type == "approval")
-                && (include_archived || artifact.archived_at.is_none());
-            if shown {
-                items.push((
-                    -decision.priority(),
-                    decision.deadline_at.is_none(),
-                    decision.deadline_at.unwrap_or(0),
-                    artifact.created_at,
-                    decision.decision_id.clone(),
-                    decision.inbox_item(artifact, shelf.maker.persona, now),
-                ));
+                && (questions || decision.response_type == "approval")
+                && (archived || artifact.archived_at.is_none());
+            if !shown {
+                continue;
             }
+            let read = artifact.for_side(side);
+            let asked = read.decision.as_ref().unwrap_or(decision);
+            items.push((
+                -decision.priority(),
+                decision.deadline_at.is_none(),
+                decision.deadline_at.unwrap_or(0),
+                artifact.created_at,
+                decision.decision_id.clone(),
+                asked.inbox_item(&read, shelf.maker.persona, now),
+            ));
         }
     }
     items.sort_by(|a, b| (a.0, a.1, a.2, a.3, &a.4).cmp(&(b.0, b.1, b.2, b.3, &b.4)));
@@ -649,6 +656,7 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
             resolved_by,
         ));
     }
+    let (question, context) = decision.as_told();
     let outcome = match (delivery.choice.as_str(), decision.response_type.as_str()) {
         ("expired", _) => "The request expired without an answer or approval. Do not infer a \
                            choice or perform the protected action. Continue independent work only."
@@ -665,11 +673,11 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ("accepted", "approval") if decision.by_host => format!(
             "{actor} approved this: {} The Host does it itself: do not do it again. You are told \
              if it cannot be done.",
-            decision.question.trim()
+            question.trim()
         ),
         ("accepted", "approval") => {
-            let question = decision.question.trim();
-            let scope = match decision.context.trim() {
+            let question = question.trim();
+            let scope = match context.trim() {
                 "" => String::new(),
                 context => format!(" Approved scope/context: {context}"),
             };
@@ -687,22 +695,19 @@ pub fn delivery_prompt(artifact: &Artifact) -> Option<String> {
         ),
         ("rejected", "approval") => format!(
             "{actor} rejected this exact action: {} Do not perform it or a broader version of it.",
-            decision.question.trim()
+            question.trim()
         ),
         _ => return None,
     };
-    // What stands beside a question of the Host's own is for the user alone.
-    let (context, payload) = match decision.by_host {
-        true => ("", Value::Object(Map::new())),
-        false => (
-            decision.context.as_str(),
-            Value::Object(artifact.payload.clone()),
-        ),
+    let payload = match decision.by_host {
+        true => Map::new(),
+        false => artifact.payload.clone(),
     };
+    let payload = Value::Object(payload);
     Some(format!(
         "[Clarp decision resolved]\nDecision ID: {}\nArtifact ID: {}\nResolved by: {resolved_by}\n\
-         Question: {}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
-        decision.decision_id, artifact.artifact_id, decision.question, artifact.reference_id,
+         Question: {question}\nContext: {context}\nReference: {}\nPayload: {payload}\n{outcome}",
+        decision.decision_id, artifact.artifact_id, artifact.reference_id,
     ))
 }
 

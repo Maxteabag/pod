@@ -110,6 +110,7 @@ fn registered_dashboards_and_stories_serve_what_they_served() {
     let (status, _) = host.ask("GET", "/oracle/status", None);
     assert_eq!(status, 200);
     let janitors = host.get("/janitors")["janitors"].as_array().unwrap().len();
+    // Recordings installs its own worker alongside the demand roles.
     assert_eq!(janitors, clarp_kernel::janitors::roles().len() + 1);
 }
 
@@ -121,19 +122,12 @@ fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
         &["--modules-preset", "full"],
         &[(
             "CLARP_MODULES_DISABLE",
-            "dashboards,stories,oracle,goals,janitors,recordings",
+            "dashboards,stories,oracle,goals,janitors",
         )],
     );
 
     let info = host.get("/server-info");
-    let off = [
-        "dashboards",
-        "stories",
-        "oracle",
-        "goals",
-        "janitors",
-        "recordings",
-    ];
+    let off = ["dashboards", "stories", "oracle", "goals", "janitors"];
     let expected: Vec<&str> = clarp_host::modules::Module::ALL
         .iter()
         .map(|module| module.key())

@@ -10,18 +10,27 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use super::Tool;
+
 /// How long `systemctl` is given to end a scope.
 const SYSTEMCTL_WAIT: Duration = Duration::from_secs(5);
 /// How often its end is looked for.
 const SYSTEMCTL_LOOK: Duration = Duration::from_millis(20);
 
-/// The lane scope the process `pid` runs in, if it runs in one of the Host's lane scopes that
-/// is not the unit this Host runs in itself.
-pub(super) fn of_process(pid: u32) -> Option<String> {
+/// The scope by which the lane of `tool` with the process `pid` is ended, if it runs in one of
+/// the Host's lane scopes that is not the unit this Host runs in itself ([`to_end`]).
+pub(super) fn of_process(tool: Tool, pid: u32) -> Option<String> {
     let read = |path: &Path| std::fs::read_to_string(path).ok();
     let lane = read(&Path::new("/proc").join(pid.to_string()).join("cgroup"))?;
     let own = read(Path::new("/proc/self/cgroup")).unwrap_or_default();
-    of(&lane, &own)
+    to_end(tool, &lane, &own)
+}
+
+/// The scope [`of`] finds, where everything in it may end with the lane. A Claude lane's scope
+/// also holds the background commands its agent started, which outlive the lane
+/// ([`crate::followed`]): it is never ended.
+fn to_end(tool: Tool, cgroup: &str, own: &str) -> Option<String> {
+    (tool != Tool::Claude).then(|| of(cgroup, own)).flatten()
 }
 
 /// The lane scope in a process's cgroup text `cgroup`, where its unit is one of the Host's
@@ -85,7 +94,7 @@ pub(super) fn end(unit: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::of;
+    use super::{Tool, of, to_end};
 
     const HOST: &str = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/clarp.service\n";
 
@@ -122,6 +131,18 @@ mod tests {
         // Unreadable or empty text names nothing.
         assert_eq!(of("", HOST), None);
         assert_eq!(of("garbage", HOST), None);
+    }
+
+    #[test]
+    fn a_claude_lanes_scope_is_never_ended_as_the_agents_commands_run_in_it() {
+        let lane = |unit: &str| format!("0::/user.slice/user-1000.slice/{unit}\n");
+        let codex = lane("clarp-codex-goal-3c4d.scope");
+        assert_eq!(
+            to_end(Tool::Codex, &codex, HOST).as_deref(),
+            Some("clarp-codex-goal-3c4d.scope")
+        );
+        let claude = lane("clarp-claude-lane-1a2b.scope");
+        assert_eq!(to_end(Tool::Claude, &claude, HOST), None);
     }
 
     #[test]

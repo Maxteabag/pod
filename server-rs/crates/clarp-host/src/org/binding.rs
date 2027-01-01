@@ -73,7 +73,7 @@ pub(crate) async fn bind(
 }
 
 /// Moves an agent and every helper under it, the agent last: while some have moved and some have
-/// not, none of them reads the other.
+/// not, none of them reads the other. Where that stops halfway the refusal says so (`changed`).
 pub(crate) async fn moved(
     app: &App,
     agent: &AgentRecord,
@@ -94,35 +94,39 @@ pub(crate) async fn moved(
         if record.org_id == to {
             continue;
         }
-        let change = Amend::Org(to.clone());
-        match app.fleet.amend(record.agent_id.clone(), change).await {
-            Ok(Ok(_)) => {
-                moved.push(record.session.clone());
-                // What it answered in the other's rooms ends here, and what it followed there.
-                let not_changed = |why: Unavailable| {
-                    refused(StatusCode::SERVICE_UNAVAILABLE, "not_changed", why.0)
-                };
-                let now = to.as_deref();
-                super::rooms::moved(app, &record.agent_id, now)
-                    .await
-                    .map_err(not_changed)?;
-                super::follow::moved(app, &record.agent_id, now)
-                    .await
-                    .map_err(not_changed)?;
+        if let Err(why) = moves(app, record, &to, &mut moved).await {
+            let (status, mut body) = refused(StatusCode::SERVICE_UNAVAILABLE, "not_changed", why.0);
+            if !moved.is_empty() {
+                body[super::people::CHANGED] = json!(true);
             }
-            // It was removed meanwhile.
-            Ok(Err(_)) => {}
-            Err(why) => {
-                return Err(refused(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "not_changed",
-                    why.0,
-                ));
-            }
+            return Err((status, body));
         }
     }
     moved.reverse();
     Ok(moved)
+}
+
+/// Moves one agent alone, and notes that it did.
+async fn moves(
+    app: &App,
+    agent: &AgentRecord,
+    to: &Option<String>,
+    moved: &mut Vec<String>,
+) -> Result<(), Unavailable> {
+    let change = Amend::Org(to.clone());
+    // It was removed meanwhile.
+    if app
+        .fleet
+        .amend(agent.agent_id.clone(), change)
+        .await?
+        .is_err()
+    {
+        return Ok(());
+    }
+    moved.push(agent.session.clone());
+    // What it answered in the other's rooms ends here, and what it followed there.
+    super::rooms::moved(app, &agent.agent_id, to.as_deref()).await?;
+    super::follow::moved(app, &agent.agent_id, to.as_deref()).await
 }
 
 /// The helpers of an agent, and theirs, each after the one that made it.

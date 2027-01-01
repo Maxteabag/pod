@@ -159,6 +159,10 @@ jobs:
               exit 1
             fi
           done
+      - name: Verify the pinned Hotseat release
+        env:
+          TARGET: ${{ matrix.target }}
+        run: server-rs/tools/bundle-hotseat "server-rs/target/${TARGET:+$TARGET/}release" "${{ matrix.os }}" "${{ matrix.arch }}"
       - name: The tool that signs the Mac programs
         if: matrix.os == 'macos' && vars.HOST_MACOS_UNSIGNED != 'yes'
         env:
@@ -195,10 +199,10 @@ jobs:
           dir="clarp-host-${{ matrix.arch }}-${{ matrix.os }}"
           built="server-rs/target/${TARGET:+$TARGET/}release"
           mkdir -p "$dir"
-          cp "$built/clarp-host" "$built/clarp-shim" "$dir/"
+          cp "$built"/{clarp-host,clarp-shim,pod-hotseat,hotseat.LICENSE,hotseat.NOTICES} "$dir/"
           echo "$GITHUB_SHA" > "$dir/COMMIT"
-          (cd "$dir" && sha256sum clarp-host clarp-shim > SHA256SUMS)
-          tar -czf "$dir.tar.gz" -C "$dir" clarp-host clarp-shim SHA256SUMS COMMIT
+          (cd "$dir" && sha256sum clarp-host clarp-shim pod-hotseat hotseat.LICENSE hotseat.NOTICES > SHA256SUMS)
+          tar -czf "$dir.tar.gz" -C "$dir" clarp-host clarp-shim pod-hotseat hotseat.LICENSE hotseat.NOTICES SHA256SUMS COMMIT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clarp-host-${{ matrix.arch }}-${{ matrix.os }}
@@ -289,18 +293,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir image
-          tar -xzf release/clarp-host-x86_64-linux.tar.gz -C image clarp-host clarp-shim COMMIT SHA256SUMS
+          tar -xzf release/clarp-host-x86_64-linux.tar.gz -C image clarp-host clarp-shim pod-hotseat hotseat.LICENSE hotseat.NOTICES COMMIT SHA256SUMS
           (cd image && sha256sum --check SHA256SUMS && test "$(cat COMMIT)" = "$GITHUB_SHA")
           cat > image/Dockerfile <<'DOCKERFILE'
           FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
           RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git libstdc++6 \
               && rm -rf /var/lib/apt/lists/* \
               && install -d -m 0700 -o 10001 -g 10001 /home/pod
-          COPY --chmod=0755 clarp-host clarp-shim /usr/local/bin/
+          COPY --chmod=0755 clarp-host clarp-shim pod-hotseat /opt/pod/
+          COPY hotseat.LICENSE hotseat.NOTICES /opt/pod/
+          RUN ln -s /opt/pod/clarp-host /usr/local/bin/clarp-host && ln -s /opt/pod/clarp-shim /usr/local/bin/clarp-shim
           ENV HOME=/home/pod
           WORKDIR /home/pod
           USER 10001:10001
-          ENTRYPOINT ["/usr/local/bin/clarp-host"]
+          ENTRYPOINT ["/usr/local/bin/clarp-host", "--bundled-seats-tool", "/opt/pod/pod-hotseat"]
           DOCKERFILE
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}/host" >> "$GITHUB_OUTPUT"
 

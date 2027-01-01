@@ -37,10 +37,15 @@ async fn the_examples_of_people_and_direct_messages() {
     wire.anew();
     dms::two_people_talk(&mut wire).await;
     dms::nobody_else_does(&mut wire).await;
+    dms::all_her_agents_read(&mut wire).await;
     dms::a_phone_is_lost(&mut wire).await;
     wire.anew();
     dms::two_people_talk(&mut wire).await;
     dms::one_of_them_leaves(&mut wire).await;
+    wire.anew();
+    dms::an_agent_does_it_for_her(&mut wire).await;
+    wire.anew();
+    dms::something_is_shared_from_it(&mut wire).await;
     wire.is_complete();
 }
 
@@ -64,6 +69,7 @@ async fn the_examples_of_calls() {
     wire.has_calls(Some(Locality::Local));
     calls::two_people_call(&mut wire).await;
     calls::some_calls_go_another_way(&mut wire).await;
+    calls::somebody_joins_below_the_text(&mut wire).await;
     calls::some_calls_are_not_made(&mut wire).await;
     wire.is_complete();
 }

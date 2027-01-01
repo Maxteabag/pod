@@ -5,7 +5,8 @@
 //! organization's server is told that nobody but its owner reads it, and is asked whether that is
 //! so. Only then is the record there removed. Where one of these cannot be done now, the artifact
 //! says how far it came, and it goes on by itself. That nobody else reads it waits for nothing that
-//! others made: where that cannot be saved here it stays there, closed to everybody else.
+//! others made: where that cannot be saved here it stays there, closed to everybody else. Its owner
+//! is told that, and can do without it. What is not here in the end they are told too.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -34,34 +35,110 @@ const AT_ONCE: usize = 20;
 /// What an end does not change.
 const SEEN: &str = "What somebody has read, saved or quoted before that cannot be taken back.";
 
+/// What others made of an artifact that is not here now that it is over there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Missing {
+    /// Files that a version here shows, and that lead nowhere from now on.
+    pub files: usize,
+    /// Versions that are in no history here.
+    pub versions: usize,
+}
+
+impl Missing {
+    /// The same in words, for its owner. `None`: nothing is missing.
+    pub(super) fn words(self) -> Option<String> {
+        let some = |number: usize, called: &str| match number {
+            0 => None,
+            1 => Some(format!("one {called}")),
+            more => Some(format!("{more} {called}s")),
+        };
+        let all: Vec<String> = [some(self.files, "file"), some(self.versions, "version")]
+            .into_iter()
+            .flatten()
+            .collect();
+        let of_a_chat = match self.files {
+            0 => "",
+            _ => " A file of a chat that its agent is not in stays in that chat.",
+        };
+        (!all.is_empty()).then(|| {
+            let all = all.join(" and ");
+            format!("Of what others made of it, {all} could not be saved here.{of_a_chat}")
+        })
+    }
+}
+
 /// `--stop`, or `org artifact unshare`. The owner in person ends it at once. What an agent asks
-/// for is asked of them: it takes work away from others.
+/// for is asked of them: it takes work away from others. Of one that nobody else can read any more
+/// what is left is done, whoever asks for that. `without`: what of it cannot be had is done
+/// without, which is the owner's to say too.
 pub(super) async fn asked(
     app: &App,
     asker: &Asker,
     shared: &Shared,
     link: &OrgLink,
+    without: bool,
     one: OwnedMutexGuard<()>,
 ) -> Result<Value, OrgRefusal> {
+    let asking = match without {
+        true => Asking::Without,
+        false => Asking::Leaving,
+    };
     if asker.0 == Reader::Owner {
-        return ended(app, shared, link, one).await;
+        return ended(app, shared, link, asking, one).await;
+    }
+    shared.may(asker, &link.org_id)?;
+    if link.is_closed() && !without {
+        return ended(app, shared, link, asking, one).await;
     }
     drop(one);
-    shared.may(asker, &link.org_id)?;
-    cards::ask_end(app, asker, shared, link).await
+    match without {
+        true => cards::ask_without(app, asker, shared, link).await,
+        false => cards::ask_end(app, asker, shared, link).await,
+    }
 }
 
 /// Ends it, as its owner wants, and answers how far that came.
-pub(super) async fn ended(
+async fn ended(
     app: &App,
     shared: &Shared,
     link: &OrgLink,
+    asking: Asking,
     one: OwnedMutexGuard<()>,
 ) -> Result<Value, OrgRefusal> {
+    let work = shared.work(app);
+    let settled = work.on_its_own(one, move |work| work.leave(asking));
+    how_far(app, shared, link, &settled.await?)
+}
+
+/// The same, as its owner said yes to on a card. Nobody reads an answer to that: what is left to be
+/// done they are told at once.
+pub(super) async fn ended_by_a_yes(
+    app: &App,
+    shared: &Shared,
+    link: &OrgLink,
+    asking: Asking,
+    one: OwnedMutexGuard<()>,
+) -> Result<(), OrgRefusal> {
+    let work = shared.work(app);
+    let settled = work.on_its_own(one, move |work| {
+        let settled = work.leave(asking)?;
+        if let Some(why) = &settled.waits {
+            work.tells_of_the_rest(why);
+        }
+        Ok(settled)
+    });
+    how_far(app, shared, link, &settled.await?).map(|_| ())
+}
+
+/// How far the end of one came that had this link before, as whoever asked for it is told.
+fn how_far(
+    app: &App,
+    shared: &Shared,
+    before: &OrgLink,
+    settled: &Settled,
+) -> Result<Value, OrgRefusal> {
     let id = &shared.artifact.artifact_id;
-    let was_there = !link.org_artifact_id.is_empty();
-    let settled = shared.work(app).on_its_own(one, Work::leave).await?;
-    let mut said = by_hand::said(id, &settled);
+    let mut said = by_hand::said(id, settled);
     if let Some(link) = &settled.link {
         app.org.desk().changed(id);
         if !matches!(link.state, State::Stopping { .. } | State::Beginning(_)) {
@@ -77,21 +154,43 @@ pub(super) async fn ended(
             said["note"] = json!(format!("Still shared. {}", waits("Will stop")));
             return Ok(said);
         }
+        // Where its server cannot be reached nothing is known to be in the way.
+        let way_out = match settled.waits.as_ref().is_some_and(OrgRefusal::is_silence) {
+            true => String::new(),
+            false => format!(" {}", do_without(id)),
+        };
         said["note"] = json!(format!(
             "Nobody else can read it any more. What is left of it there is still to be saved here and \
-             removed. {} {SEEN}",
+             removed. {}{way_out} {SEEN}",
             waits("That is done")
         ));
         return Ok(said);
     }
-    if was_there {
-        said["note"] = json!(SEEN);
+    if before.org_artifact_id.is_empty() {
+        return Ok(said);
     }
+    let missing = settled.missing.words();
+    let mut note = missing.map_or_else(String::new, |missing| format!("{missing} "));
+    if before.is_closed() && !app.org.knows(&before.org_id) {
+        let org_id = &before.org_id;
+        note += &format!(
+            "A copy of it stays there, for you alone: this computer belongs to {org_id} no more. "
+        );
+    }
+    said["note"] = json!(note + SEEN);
     Ok(said)
 }
 
+/// How its owner ends it where not all of it can be had.
+pub(super) fn do_without(id: &str) -> String {
+    format!(
+        "To have it removed there without what cannot be saved: pod-admin org artifact sync {id} \
+         --over."
+    )
+}
+
 /// Whether nobody but its owner can read an artifact, as its server tells who can.
-fn nobody_else(sharing: &Value) -> bool {
+pub(super) fn nobody_else(sharing: &Value) -> bool {
     let owner = &sharing["owner_user_id"];
     let others = sharing["members"].as_array();
     sharing["scope"] == "private"
@@ -99,8 +198,13 @@ fn nobody_else(sharing: &Value) -> bool {
 }
 
 impl Work {
+    /// Whether this computer belongs to the organization it is shared with.
+    pub(super) fn knows(&self, now: &Now) -> bool {
+        self.app.org.knows(&now.link.org_id)
+    }
+
     /// Ends that it is shared. Where that cannot be done at all, it is shared as it was.
-    pub(super) fn leave(&self) -> Result<Settled, OrgRefusal> {
+    pub(super) fn leave(&self, asking: Asking) -> Result<Settled, OrgRefusal> {
         let Some(now) = self.now()? else {
             return Err(by_hand::not_shared());
         };
@@ -130,7 +234,7 @@ impl Work {
                 ..now.link.clone()
             })
         })?;
-        let why = match self.settle(Asking::Leaving) {
+        let why = match self.settle(asking) {
             Ok(settled) => return Ok(settled),
             Err(why) => why,
         };
@@ -175,8 +279,21 @@ impl Work {
     }
 
     /// One step on the way to its being shared no more.
-    pub(super) fn stop(&self, now: &Now, private: bool) -> Result<Step, OrgRefusal> {
-        let there = self.reaches(&now.link.org_id)?;
+    pub(super) fn stop(
+        &self,
+        now: &Now,
+        private: bool,
+        asking: Asking,
+    ) -> Result<Step, OrgRefusal> {
+        let there = match self.reaches(&now.link.org_id) {
+            // This computer belongs there no more, and its owner does without what is there.
+            Err(_) if private && asking == Asking::Without && !self.knows(now) => {
+                self.lacks_files(now);
+                self.keep(now, None)?;
+                return Ok(Step::Again);
+            }
+            there => there?,
+        };
         if !private && !there.card.refs {
             return Err(OrgRefusal::outdated());
         }
@@ -188,14 +305,16 @@ impl Work {
         let of_a_room = current["scope"]
             .as_str()
             .is_some_and(|scope| scope.starts_with("room:"));
-        match self.saves(now, &there, &current) {
-            Ok(true) => return Ok(Step::Again),
-            Ok(false) => {}
-            // That nobody else reads it does not wait for that.
-            Err(_) if !private && !of_a_room => return self.closes(now, &there),
-            Err(why) => return Err(why),
+        let saved = self.saves(now, &there, &current, asking == Asking::Without);
+        if matches!(saved, Ok(true)) {
+            return Ok(Step::Again);
         }
+        // Some of it is here since, also where not all of it can be.
+        let Some(now) = &self.now()? else {
+            return Ok(Step::Again);
+        };
         if !of_a_room {
+            // Who reads it does not wait for what others made to be here.
             if !private {
                 return self.closes(now, &there);
             }
@@ -209,6 +328,7 @@ impl Work {
                 return Ok(Step::Again);
             }
         }
+        saved?;
         let path = format!("/v1/artifacts/{}", now.link.org_artifact_id);
         match there.server.delete(&path) {
             Err(why) if why.no_access() => {}
@@ -221,14 +341,27 @@ impl Work {
 
     /// Has more of what is only there be here as well: what others made, as it is there as
     /// `current`, then what this computer never heard of, and the files. `false`: all of it is.
-    fn saves(&self, now: &Now, there: &There, current: &Value) -> Result<bool, OrgRefusal> {
+    /// `without`: what cannot be had is left out, and all of it is here that can be.
+    fn saves(
+        &self,
+        now: &Now,
+        there: &There,
+        current: &Value,
+        without: bool,
+    ) -> Result<bool, OrgRefusal> {
         let latest = current["revision"].as_u64();
         let latest = latest.ok_or_else(|| OrgRefusal::unreadable(there.server.base()))?;
         if latest > now.link.revision {
-            self.news(now, there, current, Asking::Leaving)?;
-            return Ok(true);
+            let news = || self.news(now, there, current, Asking::Leaving);
+            if or_without(without, news)?.is_some() {
+                return Ok(true);
+            }
+            // One of them is in the way of the later ones. They are told one by one.
         }
-        Ok(self.tells_all(now, there)? || self.takes_files(now, there)?)
+        Ok(
+            self.tells_all(now, there, latest, without)?
+                || self.takes_files(now, there, without)?,
+        )
     }
 
     /// From here on nobody but its owner can read it there. That is written down only once the
@@ -267,6 +400,8 @@ impl Work {
 
     /// Nothing of it is there any more, and nothing that was fetched from there stays.
     fn is_over(&self, now: &Now, there: &There) -> Result<Step, OrgRefusal> {
+        self.lacks_files(now);
+        self.tells_missing(now, self.missing.get());
         there.files.forget(&now.link.org_artifact_id)?;
         there.org.shelf.forget(&now.link.org_artifact_id);
         self.keep(now, None)?;
@@ -275,10 +410,41 @@ impl Work {
 
     // ---- what is only there --------------------------------------------------------------------
 
+    /// What a revision here says, as its owner has it. `None`: it is not kept any more.
+    fn said_in(&self, now: &Now, number: u64) -> Option<Said> {
+        let body = |body: &_| library::kept_body(self.app.blobs.as_ref(), body);
+        let books = &now.books.artifacts;
+        let says = books.said_at(&self.artifact_id, number, &body)?;
+        let page = says.page.as_ref();
+        let page = page.and_then(|page| library::kept_page(self.app.blobs.as_ref(), page));
+        Some(sides::said(&says, page))
+    }
+
+    /// Counts the files that others put into it, that a version here shows and that are only there.
+    fn lacks_files(&self, now: &Now) {
+        let of_it = |(org_id, artifact_id, media_id): (String, String, String)| {
+            (org_id == now.link.org_id && artifact_id == now.link.org_artifact_id)
+                .then_some(media_id)
+        };
+        let all = now.rows().filter_map(|row| self.said_in(now, row.number));
+        let files = all.flat_map(|own| incoming::of_others(&own).into_iter().filter_map(of_it));
+        self.missing.set(Missing {
+            files: files.collect::<HashSet<String>>().len(),
+            ..self.missing.get()
+        });
+    }
+
     /// Tells the revisions here that are kept nowhere but there: an older Host wrote over what
     /// others had made and knew nothing of it. Whose hand was in which of them is not known here,
-    /// so they are told as others'. `false`: there is none.
-    fn tells_all(&self, now: &Now, there: &There) -> Result<bool, OrgRefusal> {
+    /// so they are told as others'. `latest` is the last one there. `false`: there is none, or none
+    /// more can be had.
+    fn tells_all(
+        &self,
+        now: &Now,
+        there: &There,
+        latest: u64,
+        without: bool,
+    ) -> Result<bool, OrgRefusal> {
         let source = there.source(&now.link);
         let known: HashSet<u64> = now
             .rows()
@@ -286,18 +452,25 @@ impl Work {
             .filter(|org| org.artifact_id == now.link.org_artifact_id)
             .map(|org| org.revision)
             .collect();
-        let rows: BTreeMap<u64, Value> = source.all_rows()?;
-        let missing = rows.keys().filter(|revision| !known.contains(revision));
-        let missing: Vec<u64> = missing.copied().take(AT_ONCE).collect();
-        if missing.is_empty() {
+        let is_missing = |revision: &u64| !known.contains(revision);
+        let Some(rows) = or_without(without, || source.all_rows())? else {
+            self.lacks_versions((1..=latest).filter(is_missing).count());
             return Ok(false);
-        }
+        };
+        let missing: Vec<u64> = rows.keys().copied().filter(is_missing).collect();
         let rows: HashMap<u64, Value> = rows.into_iter().collect();
         let me = there.org.joined().user_id;
-        let (mut told, mut texts) = (Linked::default(), Vec::new());
+        let (mut told, mut texts, mut lacking) = (Linked::default(), Vec::new(), 0);
         for revision in missing {
-            let made = source.read(&source.earlier(revision)?, &Said::default(), &rows)?;
+            if told.arrivals.len() == AT_ONCE {
+                break;
+            }
             let nothing = Said::default();
+            let made = || source.read(&source.earlier(revision)?, &nothing, &rows);
+            let Some(made) = or_without(without, made)? else {
+                lacking += 1;
+                continue;
+            };
             let own = super::names::inwards(&made.said, &nothing, &nothing, &now.link);
             let (says, page) = incoming::shown(own);
             texts.extend(page);
@@ -309,6 +482,11 @@ impl Work {
                 made_at: made.made_at,
                 restored_from: None,
             });
+        }
+        // The last time round nothing more comes, and these are all that do not.
+        self.lacks_versions(lacking);
+        if told.arrivals.is_empty() {
+            return Ok(false);
         }
         // What was shown until now is what is shown, whatever was found.
         let row = now.row(now.number);
@@ -326,41 +504,54 @@ impl Work {
         Ok(true)
     }
 
+    fn lacks_versions(&self, versions: usize) {
+        self.missing.set(Missing {
+            versions,
+            ..self.missing.get()
+        });
+    }
+
     /// Makes the files others put into it files of its own agent, in every revision that shows
     /// them. One that the server does not have any more keeps its name, and leads nowhere, as it
-    /// did there. So does one of a room that this agent does not sit in: it stays in that room.
-    /// `false`: there is none.
-    fn takes_files(&self, now: &Now, there: &There) -> Result<bool, OrgRefusal> {
+    /// did there. So does one of a room that this agent does not sit in: it stays in that room. One
+    /// that cannot be had now keeps no other from being here. `false`: there is none, or none more
+    /// can be had.
+    fn takes_files(&self, now: &Now, there: &There, without: bool) -> Result<bool, OrgRefusal> {
         let reads = Reads::Inside {
             agent_id: self.holder.record.agent_id.clone(),
         };
-        let rooms = reads.rooms(&self.app, &now.link.org_id);
-        let rooms = self.runtime.block_on(rooms)?;
+        let rooms = || {
+            let rooms = reads.rooms(&self.app, &now.link.org_id);
+            self.runtime.block_on(rooms)
+        };
+        // Where it is not known which rooms it sits in, what was sent into one stays there.
+        let rooms = or_without(without, rooms)?.unwrap_or_else(|| Rooms::These(BTreeMap::new()));
         let mut link = now.link.clone();
         let (mut again, mut texts) = (Vec::new(), Vec::new());
+        let (mut lacking, mut fails) = (HashSet::new(), None::<OrgRefusal>);
         for row in now.rows() {
-            let body = |body: &_| library::kept_body(self.app.blobs.as_ref(), body);
-            let books = &now.books.artifacts;
-            let Some(says) = books.said_at(&self.artifact_id, row.number, &body) else {
+            let Some(own) = self.said_in(now, row.number) else {
                 continue;
             };
-            let page = says.page.as_ref();
-            let page = page.and_then(|page| library::kept_page(self.app.blobs.as_ref(), page));
-            let own = sides::said(&says, page);
             for (org_id, artifact_id, media_id) in incoming::of_others(&own) {
                 let here = org_id == link.org_id && artifact_id == link.org_artifact_id;
                 let known = link
                     .files
                     .values()
                     .any(|upload| upload.media_id == media_id);
-                if here && !known {
-                    let taken = self.takes_file((there, &rooms), &own, &media_id, &mut link);
-                    // What is here already is not kept once more when it goes on.
-                    if taken.is_err() {
-                        self.has_files(&link)?;
-                    }
-                    taken?;
+                // A server that does not answer is not asked for all the others too.
+                let silent = fails.as_ref().is_some_and(OrgRefusal::is_silence);
+                if !here || known || silent || lacking.contains(&media_id) {
+                    continue;
                 }
+                let takes = || self.takes_file((there, &rooms), &own, &media_id, &mut link);
+                match or_without(without, takes) {
+                    Ok(Some(())) => continue,
+                    Ok(None) => {}
+                    Err(why) if fails.is_none() || why.is_silence() => fails = Some(why),
+                    Err(_) => {}
+                }
+                lacking.insert(media_id);
             }
             let taken = own.with_files(&mut |named| match named {
                 Named::Through {
@@ -380,17 +571,20 @@ impl Work {
                 texts.extend(page);
             }
         }
-        if again.is_empty() {
-            return Ok(false);
+        let is_more = !again.is_empty();
+        if is_more {
+            let told = Linked {
+                at: Some(now.number),
+                link: Some(written(&link)?),
+                again,
+                ..Linked::default()
+            };
+            if !self.write(told, texts)? {
+                // Something else is shown by now. What came is not kept once more.
+                self.has_files(&link)?;
+            }
         }
-        let told = Linked {
-            at: Some(now.number),
-            link: Some(written(&link)?),
-            again,
-            ..Linked::default()
-        };
-        self.write(told, texts)?;
-        Ok(true)
+        fails.map_or(Ok(is_more), Err)
     }
 
     /// Makes one of them a file of the artifact's agent, and writes down on the link that it is
@@ -442,6 +636,24 @@ impl Work {
     }
 }
 
+/// Has something be here. `None`: it cannot be had, and its owner does without it. It is gone for
+/// good after that, so it is asked for twice. That its server does not answer now says nothing of
+/// what it has.
+fn or_without<T>(
+    without: bool,
+    mut has: impl FnMut() -> Result<T, OrgRefusal>,
+) -> Result<Option<T>, OrgRefusal> {
+    let does_without = |why: &OrgRefusal| without && !why.is_silence();
+    let had = match has() {
+        Err(why) if does_without(&why) => has(),
+        had => had,
+    };
+    match had {
+        Err(why) if does_without(&why) => Ok(None),
+        had => had.map(Some),
+    }
+}
+
 /// Where its server tells who can read it.
 fn sharing_of(link: &OrgLink) -> String {
     format!("/v1/artifacts/{}/sharing", link.org_artifact_id)
@@ -451,6 +663,21 @@ fn sharing_of(link: &OrgLink) -> String {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_owner_reads_how_much_is_missing_and_nothing_where_nothing_is() {
+        let words = |files: usize, versions: usize| Missing { files, versions }.words();
+        assert_eq!(words(0, 0), None);
+        for (files, versions, said) in [
+            (1, 0, "one file could"),
+            (0, 1, "one version could"),
+            (2, 3, "2 files and 3 versions could"),
+        ] {
+            let words = words(files, versions).unwrap();
+            assert!(words.contains(said), "{words}");
+            assert_eq!(words.contains("A file of a chat"), files > 0, "{words}");
+        }
+    }
 
     #[test]
     fn only_a_server_that_says_so_has_closed_it() {

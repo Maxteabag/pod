@@ -404,11 +404,7 @@ pub(super) async fn get_artifact(
         libraries::load_owners(&app, &reader, "").await?;
     }
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
-    let side = if owner_reader {
-        Side::Owner
-    } else {
-        Side::Agent
-    };
+    let side = read_by(&principal, &headers);
     let mut row = match detail::Source::find(&app, rest, side) {
         Some(source) if source.large_static_body() && owner_reader => {
             let format = if flat {
@@ -445,7 +441,9 @@ pub(super) async fn get_artifact(
                             .by_id(owner)
                             .is_some_and(|m| crate::bound_privacy::may_read(&reader, &m.record))
                         {
-                            found = find(&app, rest)
+                            found = detail::Source::find(&app, rest, side)
+                                .map(|source| source.row(app.clock.now_ms()))
+                                .or_else(|| find_janitor(&app, rest))
                                 .filter(|row| row["agent_id"].as_str() == Some(owner.as_str()));
                         }
                     }
@@ -556,15 +554,10 @@ pub(super) async fn page_for_a_browser(
             "send the credential in a header or cookie, not the URL",
         ));
     }
-    let owner_reader = crate::edge::is_owner_reader(principal, headers);
-    let side = if owner_reader {
-        Side::Owner
-    } else {
-        Side::Agent
-    };
+    let side = read_by(principal, headers);
     let source = detail::Source::find(app, artifact_id, side)
         .filter(|s| s.artifact.kind == "html_form" && s.artifact.page.is_some())
         .ok_or_else(|| refused(StatusCode::NOT_FOUND, "HTML artifact not found"))?;
-    let cacheable = source.large_static_body() && owner_reader;
+    let cacheable = source.large_static_body() && side == Side::Owner;
     source.open(app, detail::Format::Html, cacheable).await
 }

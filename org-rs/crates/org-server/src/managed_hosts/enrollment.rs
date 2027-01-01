@@ -26,7 +26,8 @@ pub(super) async fn issue(
     Json(req): Json<Enrollment>,
 ) -> Result<impl IntoResponse, ApiError> {
     state.db.write(|conn| {
-        let who = session.human(conn)?;
+        // With it somebody reads what the agents of this Host were let into.
+        let who = session.person(conn)?;
         let id = &req.host_id;
         let assigned: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM managed_hosts h

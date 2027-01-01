@@ -27,6 +27,18 @@ impl Worker {
             if let Some(actor) = self.actor.as_mut()
                 && let Some(native) = actor.helper_context().1.map(str::to_owned)
             {
+                // The terminal takes the conversation from an idle lane, which leaves below:
+                // what the transcript gets from here on is the terminal's.
+                let owned = actor
+                    .provider_session(&native)
+                    .is_some_and(|session| session.newest_owner().is_some());
+                if open
+                    && owned
+                    && !actor.helper_context().0
+                    && let Err(why) = self.setup.end_provider_owner(actor, &native, now)
+                {
+                    eprintln!("claudeLaneOwnerEndFail: {why}");
+                }
                 actor.provider_terminal(&native, open, now)?;
                 self.publish_view();
             }
@@ -253,15 +265,20 @@ impl Worker {
 
     /// Where the background tasks of the agent's Claude conversation pass from the process that
     /// ran before to this attempt's: a new process starts. A lane's turns after its first run in
-    /// the same process, and record none.
+    /// the same process (`kept`), and the tasks stay with the first.
+    ///
+    /// Answers what the turn is to be told of commands that outlived the process before, where
+    /// its prompt can be added to (`tells`).
     pub(super) fn provider_turn_boundary(
         &mut self,
         turn: TurnId,
         attempt: u32,
-    ) -> Result<(), String> {
+        kept: Option<u32>,
+        tells: bool,
+    ) -> Result<Option<String>, String> {
         let at = self.now_ms();
         let Some(actor) = self.actor.as_mut() else {
-            return Ok(());
+            return Ok(None);
         };
         let native = actor
             .helper_context()
@@ -269,21 +286,32 @@ impl Worker {
             .unwrap_or(&self.setup.profile.conversation_id)
             .to_owned();
         let root = crate::past::projects(&crate::config::home());
-        crate::helper_source::boundary(&root, &self.setup.record.cwd, &native)
+        let identity = crate::helper_source::boundary(&root, &self.setup.record.cwd, &native)
+            .map_err(|e| e.to_string())?;
+        let next = clarp_kernel::provider_tasks::Attempt {
+            turn: turn.0,
+            attempt,
+        };
+        let revision = |actor: &Actor| actor.provider_session(&native).map(|s| s.revision);
+        let before = revision(actor);
+        actor
+            .provider_boundary(&native, Some(next), kept, identity, at)
+            .map_err(|e| e.to_string())?;
+        if !tells || revision(actor) == before {
+            return Ok(None);
+        }
+        let on: Vec<String> = actor
+            .provider_held(&native)
+            .into_iter()
+            .filter(|(_, task, place)| crate::followed::runs(&native, task, place))
+            .map(|(job, ..)| job)
+            .collect();
+        if on.is_empty() {
+            return Ok(None);
+        }
+        actor
+            .provider_run_alone(&native, &on, turn.0, at)
             .map_err(|e| e.to_string())
-            .and_then(|identity| {
-                actor
-                    .provider_boundary(
-                        &native,
-                        Some(clarp_kernel::provider_tasks::Attempt {
-                            turn: turn.0,
-                            attempt,
-                        }),
-                        identity,
-                        at,
-                    )
-                    .map_err(|e| e.to_string())
-            })
     }
 
     /// Each turn has a thread of its own for as long as its shim lives. It does the waiting, so

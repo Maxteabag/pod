@@ -1,0 +1,15 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/settings",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "error": "empty_patch",
+      "message": "name at least one setting"
+    }
+  }
+}
