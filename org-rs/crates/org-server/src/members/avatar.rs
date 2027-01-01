@@ -16,9 +16,9 @@ use rusqlite::{params, Connection};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
-/// How many pictures are taken apart at a time. Each may need several hundred megabytes for the
-/// moment that it takes.
-static AT_WORK: Semaphore = Semaphore::const_new(2);
+/// One picture is taken apart at a time. It may need a quarter of a gigabyte for that moment, and a
+/// small machine has one gigabyte for everything.
+static AT_WORK: Semaphore = Semaphore::const_new(1);
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
