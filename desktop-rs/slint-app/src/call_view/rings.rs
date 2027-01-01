@@ -107,7 +107,7 @@ fn popups(app: &App, calls: &[Calls]) {
             host: desktop::RINGING.to_owned(),
             choices: vec![
                 // i18n: a notification while a colleague calls, button: you take it (verb)
-                (desktop::ANSWER.to_owned(), tr!("Answer")),
+                (desktop::ANSWER.to_owned(), tr!("verb" => "Answer")),
                 // i18n: a notification while a colleague calls, button: you do not take it (verb)
                 (desktop::DECLINE.to_owned(), tr!("Decline")),
             ],

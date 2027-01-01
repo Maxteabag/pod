@@ -1751,6 +1751,12 @@ msgctxt "transcription"
 msgid "On"
 msgstr "Activada"
 
+#. a colleague calls, button: you take it (verb)
+#. a notification while a colleague calls, button: you take it (verb)
+msgctxt "verb"
+msgid "Answer"
+msgstr "Responder"
+
 #. colleague's profile, button that calls them with sound (verb)
 #. the chat with a colleague, ⋯ menu, item that calls them with sound (verb)
 #. the chat with a colleague, button that calls them with sound (verb)

@@ -331,6 +331,27 @@ fn drawn(id: &str) -> Option<Rect> {
     element(id).map(|e| rect(&e))
 }
 
+/// Each of these is there, whole and with nothing else of them over it, so
+/// that it can be read and pressed in the smallest window too.
+fn can_be_reached(window: &AppWindow, ids: &[&str]) {
+    let shown = slint::ComponentHandle::window(window);
+    let size = shown.size().to_logical(shown.scale_factor());
+    let mut before: Vec<(&str, Rect)> = Vec::new();
+    for id in ids {
+        let Some(at) = drawn(id) else {
+            check(false, &format!("{id} is there"));
+            continue;
+        };
+        let whole = at.0 >= 0.0 && at.1 >= 0.0 && at.0 + at.2 <= size.width - 8.0 && at.1 + at.3 <= size.height;
+        check(whole, &format!("{id} is not cut off: {at:?} in {}x{}", size.width, size.height));
+        let over = before.iter().find(|(_, other)| {
+            at.0 + 1.0 < other.0 + other.2 && other.0 + 1.0 < at.0 + at.2 && at.1 + 1.0 < other.1 + other.3 && other.1 + 1.0 < at.1 + at.3
+        });
+        check(over.is_none(), &format!("{id} lies over nothing: {at:?} {over:?}"));
+        before.push((*id, at));
+    }
+}
+
 /// A message is drawn wholly inside its chat.
 fn in_view(row: &str) -> bool {
     let chat = drawn(&format!("chat:{}", app_now().active_id()));

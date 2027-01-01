@@ -121,7 +121,8 @@ export component PaneHeader inherits Rectangle {
     property <length> pill-limit: Math.max(Grid.u16,
         (self.actions-room - (self.action-count - 1) * Space.tight) / self.action-count);
     // Reserve the actual action bounds, including translated labels and counts.
-    property <bool> show-calls: root.pane.can-call && !root.narrow;
+    // The name comes first: a narrow pane has them in its menu.
+    property <bool> show-calls: root.pane.can-call && self.width >= Grid.u120;
     property <length> readout-end: (root.show-skills-pill ? header-skills.x : header-artifacts.x)
         - (root.show-calls ? 2 * (root.key-width + Space.tight) : 0px);
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
@@ -262,7 +263,6 @@ export component PaneHeader inherits Rectangle {
       accessible-label: @tr("Skills & tools");
       activated => { SkillsInspectorBridge.open-for-session(root.pane.session); }
     }
-    // A narrow pane has them in its menu.
     if root.show-calls: HeaderAction {
       x: header-artifacts.x - 2 * (root.key-width + Space.tight);
       y: (parent.height - self.height) / 2;

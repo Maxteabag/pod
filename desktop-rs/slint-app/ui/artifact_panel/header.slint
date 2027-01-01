@@ -68,6 +68,15 @@ component CanvasUtilities inherits HorizontalLayout {
     }
 }
 
+component PanelNewVersion inherits NewVersion {
+    context: "artifact-viewer";
+    keyboard: true;
+    family: Palette.chrome-family;
+    text-size: ChromeText.note;
+    key-id: "artifact-panel-newer";
+    show => { ArtifactPanelBridge.show-newer(); }
+}
+
 // Canvas Sub-Header (visible on Canvas tab)
 export component ArtifactPanelCanvasHeader inherits Rectangle {
     in-out property <bool> export-menu-open;
@@ -85,6 +94,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     // gets the room that the organization's name leaves.
     property <bool> narrow: root.width < Grid.u280;
     property <bool> names-editor: !root.compact-actions && (!root.names-organization || !root.narrow);
+    // Less than this leaves the title nothing beside the actions. What is new
+    // goes to the line of the tools then.
+    property <bool> tight: root.width < Grid.u150;
+    property <bool> newer-below: root.tight && ArtifactPanelBridge.newer;
+    // Whose it is, and what there is to know about its sharing, take the room
+    // of the action's words.
+    property <bool> short-open: root.compact-actions || (root.narrow
+        && (root.names-organization || ArtifactPanelBridge.newer || ArtifactPanelBridge.shared-words != ""));
     property <bool> has-utilities: root.show-source-view || ArtifactPanelBridge.reader-kind != ""
         || (ArtifactPanelBridge.export-text != "" && (ArtifactPanelBridge.mode == "code"
             || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"));
@@ -128,7 +145,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     spacing: Space.tight;
                     Image { source: @image-url("../icons/chevron-left.svg"); width: ChromeText.detail; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.chrome-text; accessible-role: none; }
                     // i18n: artifact side panel, short back-to-list label
-                    Text { font-family: Palette.chrome-family; text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
+                    if !root.tight || ArtifactPanelBridge.shared == "": Text { font-family: Palette.chrome-family; text: @tr("All"); color: Palette.chrome-text; font-size: ChromeText.note; font-weight: 500; vertical-alignment: center; }
                 }
                 back-touch := TooltipArea {
                     // i18n: Canvas menu or tooltip. Return to the artifact list.
@@ -145,8 +162,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 label: ArtifactPanelBridge.organization-label;
                 letters: ArtifactPanelBridge.organization-letters;
                 tint: ArtifactPanelBridge.organization-color;
-                // Without this the title would have to go for "New version".
-                short: root.narrow && ArtifactPanelBridge.newer;
+                // Without this the title would have to go.
+                short: root.tight || (root.narrow && ArtifactPanelBridge.newer);
                 horizontal-stretch: 0;
                 max-width: root.width * 0.3;
                 padding-right: Space.small;
@@ -163,15 +180,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 vertical-alignment: center;
             }
             // In the line that is there anyway, so that what is read stays put.
-            if ArtifactPanelBridge.newer: NewVersion {
-                short: root.narrow;
-                context: "artifact-viewer";
-                keyboard: true;
-                family: Palette.chrome-family;
-                text-size: ChromeText.note;
-                key-id: "artifact-panel-newer";
-                show => { ArtifactPanelBridge.show-newer(); }
-            }
+            if ArtifactPanelBridge.newer && !root.newer-below: PanelNewVersion { short: root.narrow; }
             // Not beside "New version", which is about the same.
             if root.names-editor && !ArtifactPanelBridge.newer && ArtifactPanelBridge.version-edited != "": EditedBy {
                 limit: root.width * 0.3;
@@ -220,14 +229,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 close-menus => { root.close-menus(); }
             }
             // First-class 1-click Open button (browser for HTML reports, OS default viewer for any other format)
-            if root.external && !root.compact-actions: CanvasActionPill {
+            if root.external && !root.short-open: CanvasActionPill {
                 y: (parent.height - self.height) / 2;
                 // i18n: artifact side panel header, open artifact in system browser or default OS viewer
                 label: @tr("Open externally");
                 key-id: "artifact-panel-open-external";
                 clicked => { root.open-original(); }
             }
-            if root.external && root.compact-actions: BlockIcon {
+            if root.external && root.short-open: BlockIcon {
                 y: (parent.height - self.height) / 2;
                 accessible-id: "artifact-panel-open-external";
                 size: Grid.optical15;
@@ -249,9 +258,14 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
         }
 
-        if root.has-utilities && root.stack-utilities: CanvasUtilities {
-            show-source-view: root.show-source-view;
-            close-menus => { root.close-menus(); }
+        if root.newer-below || (root.has-utilities && root.stack-utilities): HorizontalLayout {
+            spacing: Space.small;
+            if root.newer-below: PanelNewVersion { short: true; }
+            if root.has-utilities && root.stack-utilities: CanvasUtilities {
+                horizontal-stretch: 1;
+                show-source-view: root.show-source-view;
+                close-menus => { root.close-menus(); }
+            }
         }
 
         // Collapsible overflow menu strip (inside header layout so embedded WebView adjusts cleanly)

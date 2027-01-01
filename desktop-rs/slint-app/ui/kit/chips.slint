@@ -207,12 +207,16 @@ export component KeyHint inherits Rectangle {
     in property <bool> on-media;
     // In a chat row: sized with the row's text (ChatText), not the chrome.
     in property <bool> chat;
+    // In a row that has no room for all of its hints, this one goes, so that
+    // the others keep their words.
+    in property <bool> yields;
     property <float> scale: root.chat ? ChatText.scale : 1;
     callback clicked();
 
     height: root.on-media ? Math.max(Grid.u10, row.preferred-height + Space.pin) : Grid.u10 * root.scale;
-    min-width: key-text.preferred-width + Grid.u6 * root.scale;
+    min-width: root.yields ? 0px : key-text.preferred-width + Grid.u6 * root.scale;
     preferred-width: row.preferred-width;
+    visible: !root.yields || root.width >= root.preferred-width - Grid.pixel;
     border-radius: Design.chip;
     background: root.on-media ? Defaults.media-white.with-alpha(area.pressed ? 0.188 : area.has-hover ? 0.102 : 0)
         : area.pressed ? Palette.control : area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;

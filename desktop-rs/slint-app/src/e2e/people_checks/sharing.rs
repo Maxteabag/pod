@@ -133,6 +133,15 @@ pub(super) fn quiet(label: &str) -> [String; 2] {
     [label.to_owned(), String::new()]
 }
 
+/// The keys on its card with how wide each is drawn, but for the one that
+/// shares it: that one goes where a card has no room for all of them.
+fn own_keys(window: &AppWindow, title: &str) -> Vec<(String, i32)> {
+    let Some(card) = card(window, title).and_then(|card| drawn_card(&card)) else { return Vec::new() };
+    let keys = card.query_descendants().match_predicate(|e| e.accessible_id().is_some_and(|id| id == "key-hint")).find_all();
+    let keys = keys.iter().filter_map(|key| Some((key.accessible_label()?.to_string(), key.size().width.round() as i32)));
+    keys.filter(|(told, _)| !told.starts_with("Shift+S ")).collect()
+}
+
 fn height(window: &AppWindow, title: &str) -> f32 {
     card(window, title).and_then(|card| drawn_card(&card)).map_or(0.0, |card| card.size().height)
 }
@@ -453,7 +462,11 @@ fn asks() -> [String; 3] {
 fn apart(out: &str) -> Vec<Stage> {
     let (both, listed) = (out.to_owned(), out.to_owned());
     vec![
-        when("the plan’s card says who changed it too", reach(PLAN), |_, _| check(click("card-shared-words:thing-0"), "the words take the click")),
+        when("the plan’s card says who changed it too", reach(PLAN), |_, _| {
+            let words = drawn("card-shared-words:thing-0").unwrap_or_default();
+            check(words.2 > 90.0, &format!("all of it, beside the card’s keys: {words:?}"));
+            check(click("card-shared-words:thing-0"), "the words take the click");
+        }),
         when("they lead to both texts", |_, window| window.get_artifact_panel_focused() && panel(window).get_version_sides().row_count() > 0, move |_, window| {
             let panel = panel(window);
             let differ: Vec<_> = panel.get_version_sides().iter().filter(|line| line.apart).map(|line| [line.mine, line.theirs].map(String::from)).collect();
@@ -571,10 +584,14 @@ fn recording(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let name = Rc::new(RefCell::new(String::new()));
     let (first, second, third) = (name.clone(), name.clone(), name);
+    let (alone, beside) = { let keys = Rc::new(RefCell::new(Vec::new())); (keys.clone(), keys) };
     let panel = |window: &AppWindow| window.global::<ArtifactPanelBridge>().get_history_open();
     let mut steps = for_bob(TALK);
     steps.extend([
-        when("bob can hear the recording", |_, window| is_down(window) && sign(window, TALK) == quiet("Shared with bob in org-alpha"), move |_, _| {
+        when("bob can hear the recording", |_, window| {
+            is_down(window) && sign(window, TALK) == quiet("Shared with bob in org-alpha") && own_keys(window, TALK).len() == 5
+        }, move |_, window| {
+            *alone.borrow_mut() = own_keys(window, TALK);
             let sent = titled(TALK);
             check(sent["version_label"] == "v1" && chapters_of(&sent) == ["Arrivals", "Nests"] && has_its_files(&sent), &format!("all of it is there: {sent}"));
             *first.borrow_mut() = sent["artifact_id"].as_str().unwrap_or_default().to_owned();
@@ -594,7 +611,10 @@ fn recording(out: &str) -> Vec<Stage> {
             press(Key::Return);
         }),
         when("the first take is looked at", |_, window| line(window)[0].starts_with("v1, version 1,") && line(window)[1] == "Restore", |_, _| type_text("r")),
-        when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, move |_, _| {
+        when("R brings it back", |_, window| line(window)[0].ends_with("restored") && versions(window).len() == 3, move |_, window| {
+            let (before, now) = (beside.borrow(), own_keys(window, TALK));
+            let whole = before.len() == now.len() && before.iter().zip(&now).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() <= 1);
+            check(whole || window.window().size().width < 800, &format!("beside the panel the keys of its card keep their words: {before:?} {now:?}"));
             shot(&out, "sharing-recording");
         }),
         when("the organization has the first take again", |_, _| titled(TALK)["revision"] == 3, move |app, window| {

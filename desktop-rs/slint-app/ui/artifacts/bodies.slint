@@ -38,6 +38,9 @@ export component HintRow inherits Rectangle {
             label: hint.label;
             chosen: hint.chosen;
             emphasised: root.live;
+            // What a narrow row lacks is taken from this one first.
+            yields: hint.action == "share";
+            horizontal-stretch: self.yields ? 1 : 0;
             clicked => {
                 if (!root.measuring) {
                     if (root.artifact.player-key != "" && hint.action != "discard" && hint.action != "share") {

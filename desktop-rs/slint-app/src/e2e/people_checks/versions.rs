@@ -271,9 +271,11 @@ fn read(out: &str) -> Vec<Stage> {
             check(!window.global::<ArtifactPanelBridge>().get_newer(), "it is the newest");
             changed(json!({"content": "# Field notes\n\nThe herons are back."}));
         }),
-        when("a newer one is offered there", |_, window| window.global::<ArtifactPanelBridge>().get_newer(), move |_, window| {
+        when("a newer one is offered there", |_, window| window.global::<ArtifactPanelBridge>().get_newer(), move |app, window| {
             check(text(window).contains("The herons are late."), "nothing changes under the reader’s eyes");
-            check(drawn("artifact-panel-newer").is_some(), "New version stands in the title row");
+            can_be_reached(window, &["artifact-panel-organization", "artifact-panel-newer", "artifact-panel-shared", "artifact-panel-open-external", "artifact-panel-export"]);
+            let name = drawn(&format!("pane-name:{}", app.active_id())).unwrap_or_default();
+            check(name.2 > 20.0, &format!("beside it the chat still says whose it is: {name:?}"));
             shot(&out, "things-newer-text");
             type_text("u");
         }),

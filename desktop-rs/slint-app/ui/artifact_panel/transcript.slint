@@ -27,7 +27,8 @@ export component TranscriptQuestion inherits Rectangle {
             accessible-id: "transcript-question";
             accessible-label: self.text;
         }
-        HorizontalLayout {
+        // A narrow panel has the answers in a line of their own.
+        FlexboxLayout {
             alignment: end;
             spacing: Space.normal;
             cross-axis-alignment: center;
@@ -38,20 +39,27 @@ export component TranscriptQuestion inherits Rectangle {
                 font-size: ChromeText.note;
                 vertical-alignment: center;
                 wrap: word-wrap;
-                horizontal-stretch: 1;
             }
-            TextButton {
-                // i18n: answer to the question whether what was said in a call is deleted (verb)
-                text: @tr("Keep");
-                accessible-id: "transcript-keep";
-                clicked => { ArtifactPanelBridge.asks-delete-transcript = false; }
-            }
-            TextButton {
-                // i18n: answer to the question whether what was said in a call is deleted (verb phrase)
-                text: @tr("Delete transcript");
-                danger: true;
-                accessible-id: "transcript-delete";
-                clicked => { ArtifactPanelBridge.delete-transcript(); }
+            FlexboxLayout {
+                alignment: end;
+                spacing: Space.normal;
+                HorizontalLayout {
+                    TextButton {
+                        // i18n: answer to the question whether what was said in a call is deleted (verb)
+                        text: @tr("Keep");
+                        accessible-id: "transcript-keep";
+                        clicked => { ArtifactPanelBridge.asks-delete-transcript = false; }
+                    }
+                }
+                HorizontalLayout {
+                    TextButton {
+                        // i18n: answer to the question whether what was said in a call is deleted (verb phrase)
+                        text: @tr("Delete transcript");
+                        danger: true;
+                        accessible-id: "transcript-delete";
+                        clicked => { ArtifactPanelBridge.delete-transcript(); }
+                    }
+                }
             }
         }
     }

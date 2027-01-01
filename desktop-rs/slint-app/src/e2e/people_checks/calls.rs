@@ -272,6 +272,7 @@ fn agrees(out: &str) -> Vec<Stage> {
         when("both have agreed, and the sign is in the bar", |_, _| drawn("call-sign:bar").is_some() && signs() == [true], move |_, window| {
             check(!asks(window) && answers() == [json!({"answer": "always", "text_version": 2})], &format!("once for every call: {:?}", answers()));
             check(says("call-sign:bar") == "Transcribing", "it says what happens");
+            can_be_reached(window, &["call-bar-open", "call-bar-mute", "call-bar-end", "call-sign:bar", "call-sign-off:bar"]);
             check(heard().iter().filter(|sound| sound["notice"] == "en").count() == 1, &format!("and it was said aloud, once: {:?}", heard()));
             check(click("call-bar-open"), "Open takes the click");
         }),
@@ -280,6 +281,7 @@ fn agrees(out: &str) -> Vec<Stage> {
             does("bob", "sign");
         }),
         when("it is written down", |_, _| kept()["transcript_state"] == "recording", move |_, window| {
+            can_be_reached(window, &["call-sign:stage", "call-sign-off:stage", "call-mute", "call-camera", "call-speaker", "call-end"]);
             shot(&later, "call-transcribing");
             // The window goes behind another one.
             set_shown(window, false);
@@ -390,6 +392,7 @@ fn ends(out: &str) -> Vec<Stage> {
         }),
         when("Delete asks first", |_, _| drawn("transcript-question").is_some(), move |_, window| {
             check(!gone() && says("transcript-question").contains("for both of you"), &format!("{:?}", says("transcript-question")));
+            can_be_reached(window, &["transcript-question", "transcript-keep", "transcript-delete"]);
             shot(&asks, "call-transcript");
             press(Key::Escape);
             check(is_open(window), "and the panel stays");
@@ -424,8 +427,11 @@ fn takes(out: &str) -> Vec<Stage> {
             type_text("half a ");
             org_does("alpha", "call", json!({"by": "bob", "does": "start", "media": "video"}));
         }),
-        when("bob calls", |app, _| drawn(&rings(app)).is_some(), move |app, _| {
+        when("bob calls", |app, _| drawn(&rings(app)).is_some(), move |app, window| {
             check(says(&rings(app)) == "bob, Video call", &format!("with pictures: {:?}", says(&rings(app))));
+            let chat = rings(app).replace("call-ring:", "");
+            let answers = ["call-decline", "call-answer-unseen", "call-answer"].map(|word| format!("{word}:{chat}"));
+            can_be_reached(window, &answers.each_ref().map(String::as_str));
             check(report().composer_focused, "the keyboard stays where the person writes");
             check(tone() == Some(true), &format!("it rings: {:?}", heard().last()));
             shot(&out, "call-rings");
@@ -572,6 +578,7 @@ fn is_asked(out: &str) -> Vec<Stage> {
         when("the person answers", |_, window| is_on_stage(window) && matches!(&media().asked()[..], [Ask::Join { .. }]), |_, _| enter()),
         when("they talk, and the question is there", move |_, window| talks(window) && asks(window) && is_sharp(window), move |_, window| {
             check(!bridge(window).get_sign() && bridge(window).get_note().is_empty(), &format!("nothing is transcribed: {:?}", bridge(window).get_note()));
+            can_be_reached(window, &["call-question-yes:call", "call-question-no:call", "call-mute", "call-camera", "call-speaker", "call-end"]);
             shot(&out, "call-asks");
             press(Key::Return);
             press(Key::Space);

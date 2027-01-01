@@ -9,29 +9,37 @@ import { CallQuestion } from "question.slint";
 
 // i18n-screen: Call with a colleague
 
+// What does not fit beside the rest goes on in the next line, all through a
+// call: nobody has to look for the button that hangs up.
+
 // The call is written down now. Nobody can put this away: it goes when that
 // ends, and the button beside it ends it.
-export component TranscribingSign inherits HorizontalLayout {
+export component TranscribingSign inherits FlexboxLayout {
     in property <string> place;
+    alignment: space-between;
     spacing: Space.normal;
     cross-axis-alignment: center;
-    Rectangle {
-        width: Grid.u5;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: Palette.danger;
-    }
-    Text {
-        // i18n: call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
-        text: @tr("Transcribing");
-        color: Palette.danger;
-        font-family: Palette.chrome-family;
-        font-size: ChromeText.label;
-        font-weight: 600;
-        vertical-alignment: center;
-        accessible-role: text;
-        accessible-id: "call-sign:" + root.place;
-        accessible-label: self.text;
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        Rectangle {
+            width: Grid.u5;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: Palette.danger;
+        }
+        Text {
+            // i18n: call with a colleague, the red sign that stands for as long as what is said becomes text (verb, progressive)
+            text: @tr("Transcribing");
+            color: Palette.danger;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.label;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: "call-sign:" + root.place;
+            accessible-label: self.text;
+        }
     }
     KeyButton {
         // i18n: call with a colleague, button beside the red sign "Transcribing": what is said does not become text any more in this call (verb phrase)
@@ -41,8 +49,9 @@ export component TranscribingSign inherits HorizontalLayout {
     }
 }
 
-component PersonActions inherits HorizontalLayout {
+component PersonActions inherits FlexboxLayout {
     alignment: center;
+    cross-axis-alignment: center;
     spacing: Grid.u4;
     if !StageBridge.over: KeyButton {
         // i18n: call with a colleague, button: your microphone goes on again (verb)
@@ -101,7 +110,8 @@ export component PersonStage inherits Pane {
     VerticalLayout {
         padding: Grid.u9;
         spacing: Grid.u5;
-        HorizontalLayout {
+        FlexboxLayout {
+            alignment: space-between;
             spacing: Space.room;
             cross-axis-alignment: center;
             Label {
@@ -110,7 +120,6 @@ export component PersonStage inherits Pane {
                 font-size: ChromeText.small;
                 min-width: Grid.u20;
             }
-            Rectangle { horizontal-stretch: 1; }
             if StageBridge.sign: TranscribingSign { place: "stage"; }
         }
         view := Rectangle {
@@ -119,7 +128,8 @@ export component PersonStage inherits Pane {
             init => { StageBridge.face = self.face; }
             changed face => { StageBridge.face = self.face; }
             vertical-stretch: 1;
-            min-height: Grid.u60;
+            // In a low window this gives its room to what can be pressed.
+            min-height: Grid.u30;
             border-radius: Look.r-control;
             clip: true;
             if !root.them.has-video: Rectangle {
@@ -241,55 +251,64 @@ component PersonBar inherits CallCard {
     column := VerticalLayout {
         padding: Grid.optical7;
         spacing: Grid.u3;
-        HorizontalLayout {
+        FlexboxLayout {
+            alignment: space-between;
             spacing: Space.normal;
             cross-axis-alignment: center;
-            AgentAvatar {
-                size: Grid.u15;
-                portrait: StageBridge.small;
-                name: root.them.name;
-                initial: root.them.initial;
-                ringed: root.them.speaking;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                Label { text: root.them.name; font-size: ChromeText.label; font-weight: 500; min-width: Grid.u20; }
-                Label {
-                    text: StageBridge.status != "" ? StageBridge.status : StageBridge.elapsed;
-                    color: StageBridge.warns ? Palette.warning : Palette.muted;
-                    font-size: ChromeText.small;
-                    font-weight: 400;
+            HorizontalLayout {
+                spacing: Space.normal;
+                cross-axis-alignment: center;
+                AgentAvatar {
+                    size: Grid.u15;
+                    portrait: StageBridge.small;
+                    name: root.them.name;
+                    initial: root.them.initial;
+                    ringed: root.them.speaking;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Label { text: root.them.name; font-size: ChromeText.label; font-weight: 500; min-width: Grid.u20; }
+                    Label {
+                        text: StageBridge.status != "" ? StageBridge.status : StageBridge.elapsed;
+                        color: StageBridge.warns ? Palette.warning : Palette.muted;
+                        font-size: ChromeText.small;
+                        font-weight: 400;
+                    }
                 }
             }
-            if !StageBridge.over: KeyButton {
-                // i18n: the bar of a call with a colleague, button that shows the page with the call (verb)
-                text: @tr("Open");
-                button-id: "call-bar-open";
-                clicked => { StageBridge.stage-action("open", ""); }
-            }
-            if !StageBridge.over: KeyButton {
-                // i18n: the bar of a call with a colleague, button: your microphone goes on again (verb)
-                text: StageBridge.muted ? @tr("Unmute")
-                    // i18n: the bar of a call with a colleague, button: your microphone goes off (verb)
-                    : @tr("Mute");
-                button-id: "call-bar-mute";
-                about: Keys.label("mute-call");
-                clicked => { StageBridge.stage-action("mute", ""); }
-            }
-            if !StageBridge.over: KeyButton {
-                // i18n: the bar of a call with a colleague, button that hangs up (verb)
-                text: @tr("End");
-                danger: true;
-                button-id: "call-bar-end";
-                about: Keys.label("end-call");
-                clicked => { StageBridge.stage-action("end", ""); }
-            }
-            if StageBridge.over: KeyButton {
-                // i18n: the bar of a call with a colleague that is over, button that puts it away (verb)
-                text: @tr("Close");
-                button-id: "call-bar-close";
-                clicked => { StageBridge.stage-action("end", ""); }
+            HorizontalLayout {
+                spacing: Space.normal;
+                cross-axis-alignment: center;
+                if !StageBridge.over: KeyButton {
+                    // i18n: the bar of a call with a colleague, button that shows the page with the call (verb)
+                    text: @tr("Open");
+                    button-id: "call-bar-open";
+                    clicked => { StageBridge.stage-action("open", ""); }
+                }
+                if !StageBridge.over: KeyButton {
+                    // i18n: the bar of a call with a colleague, button: your microphone goes on again (verb)
+                    text: StageBridge.muted ? @tr("Unmute")
+                        // i18n: the bar of a call with a colleague, button: your microphone goes off (verb)
+                        : @tr("Mute");
+                    button-id: "call-bar-mute";
+                    about: Keys.label("mute-call");
+                    clicked => { StageBridge.stage-action("mute", ""); }
+                }
+                if !StageBridge.over: KeyButton {
+                    // i18n: the bar of a call with a colleague, button that hangs up (verb)
+                    text: @tr("End");
+                    danger: true;
+                    button-id: "call-bar-end";
+                    about: Keys.label("end-call");
+                    clicked => { StageBridge.stage-action("end", ""); }
+                }
+                if StageBridge.over: KeyButton {
+                    // i18n: the bar of a call with a colleague that is over, button that puts it away (verb)
+                    text: @tr("Close");
+                    button-id: "call-bar-close";
+                    clicked => { StageBridge.stage-action("end", ""); }
+                }
             }
         }
         if StageBridge.sign: TranscribingSign { place: "bar"; }
@@ -353,7 +372,7 @@ component RingCard inherits CallCard {
                 }
             }
         }
-        HorizontalLayout {
+        FlexboxLayout {
             alignment: end;
             spacing: Space.normal;
             cross-axis-alignment: center;
@@ -373,7 +392,7 @@ component RingCard inherits CallCard {
             }
             KeyButton {
                 // i18n: a colleague calls, button: you take it (verb)
-                text: @tr("Answer");
+                text: @tr("verb" => "Answer");
                 primary: true;
                 button-id: "call-answer:" + root.ring.chat;
                 about: Keys.label("answer-call");

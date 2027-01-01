@@ -387,6 +387,8 @@ export component ArtifactCard inherits Rectangle {
                 words-id: root.measuring ? "" : "card-shared-words:" + root.artifact.id;
                 text: root.artifact.shared-words;
                 text-size: ChatText.detail;
+                // They are there when something has to be known, and the keys only remind.
+                limit: root.width * 0.7;
                 leads: root.artifact.shared != "";
                 opened => { ShareBridge.follow(root.artifact.id); }
             }
