@@ -94,7 +94,8 @@ automatic notifications for their work.
 
 - Completed turns receive `notify=0` with reason `janitor-maintenance`.
 - From contract 367, pending decisions appear in `GET /attention`, `GET /attention/inbox`
-  and the Updates badge. They send no push and play no sound. Other artifacts stay out.
+  and the Updates badge. They send no push and play no sound. Oracle leaves
+  them out when it brings up pending questions during a call. Other artifacts stay out.
 - The agents working Live Activity and client working summaries omit Janitors.
 - Clients omit Janitors from unread counts. Desktop Ctrl+J visits one only
   when the user has a decision to answer.

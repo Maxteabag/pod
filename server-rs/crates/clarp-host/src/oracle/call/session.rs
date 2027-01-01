@@ -636,7 +636,15 @@ impl Session<'_> {
                         .as_str()
                         .is_some_and(|id| crate::oracle::managed::permits_result(&directory, id))
             };
-            listed.retain(eligible);
+            // Quiet maintenance questions belong in Updates only. Exclude
+            // them before they can take an ordinary decision's place.
+            listed.retain(|row| {
+                row["agent_id"]
+                    .as_str()
+                    .and_then(|id| directory.by_id(id))
+                    .is_some_and(|member| !member.record.is_janitor)
+                    && eligible(row)
+            });
             let decisions = attention::pending_with_authors(&listed, attention::PENDING_MOST);
             // What each agent last finished for its user, as its own thread has it.
             let views = directory.members.iter().map(|member| member.agent.view());
