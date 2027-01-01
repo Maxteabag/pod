@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::messaging::{delayed_sender, parse_delay, schedule_prompt};
+use super::messaging::{delayed_sender, parse_delay};
 use super::misc::{format_url_answer, paths};
 use super::*;
 
@@ -87,86 +87,12 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
     assert!(help(&["prompt", "--text", "--help"].map(str::to_string)).is_none());
 }
 
-#[tokio::test]
-async fn admin_gap_prompt_delay_schedules_the_managed_wrapper() {
-    let argv = [
-        "--to",
-        "oak",
-        "--text",
-        "words with $HOME and %n",
-        "--delay",
-        "2m",
-        "--from",
-        "sender",
-        "--server",
-        "other",
-    ]
-    .map(str::to_string);
-    let parsed = parse(
-        &argv,
-        &["--to", "--text", "--delay", "--from", "--server"],
-        &[],
-        &[],
-    )
-    .unwrap();
-    let path = Path::new("/owner/.local/share/clarp-host/tools/clarp-admin");
-    // The timer is told the Host and the tools' token by name alone: no value on the line.
-    let told = [
-        ("CLARP_HOST_ADDR".to_string(), "127.0.0.1:7690".to_string()),
-        (
-            "CLARP_TOOL_TOKEN".to_string(),
-            "the-tools-token".to_string(),
-        ),
-    ];
-    let answer = schedule_prompt(&parsed, path, 123, &told, async |args| {
-        assert_eq!(args[0], "--user");
-        assert!(
-            !args
-                .iter()
-                .any(|arg| arg.to_string_lossy().contains("the-tools-token"))
-        );
-        assert_eq!(args[6], "--setenv=CLARP_HOST_ADDR");
-        assert_eq!(args[7], "--setenv=CLARP_TOOL_TOKEN");
-        assert!(args.iter().any(|arg| arg == "--expand-environment=no"));
-        let unit = args[3]
-            .to_str()
-            .unwrap()
-            .strip_prefix("--unit=clarp-prompt-")
-            .unwrap();
-        assert_eq!(unit.len(), 12);
-        assert!(unit.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert_eq!(args[4], "--on-calendar=1970-01-01 00:02:01 UTC");
-        assert_eq!(
-            args[8..],
-            [
-                "--",
-                path.to_str().unwrap(),
-                "prompt",
-                "--to",
-                "oak",
-                "--text",
-                "words with $HOME and %n",
-                "--from",
-                "sender",
-                "--server",
-                "other"
-            ]
-        );
-        Ok(())
-    })
-    .await;
-    assert_eq!(answer.exit, 0);
-    assert_eq!(answer.stdout, "scheduled prompt to oak after 2m\n");
+#[test]
+fn prompt_delay_units_are_preserved() {
     assert_eq!(parse_delay("30s"), Ok(30));
     assert_eq!(parse_delay("2h"), Ok(7_200));
     assert_eq!(parse_delay("1_000s"), Ok(1_000));
     assert!(parse_delay("5d").is_err());
-    let failed = schedule_prompt(&parsed, path, 123, &[], async |_| {
-        Err("scheduler refused".into())
-    })
-    .await;
-    assert_eq!(failed.exit, 1);
-    assert_eq!(failed.stderr, "scheduler refused\n");
 }
 
 #[test]

@@ -1,15 +1,11 @@
 //! Agent-to-agent prompts, delayed timers, user notes, session listing, model tuning, and turn control.
 
-use std::ffi::OsString;
-use std::path::Path;
-use std::time::Duration;
-
 use clarp_kernel::python;
 use clarp_protocol::requests::SendRequest;
 use serde_json::{Value, json};
 
-use super::{python_indented, refused_by_host, share_dir, shown, usage, utc};
-use crate::artifact_tool::parse;
+use super::{python_indented, refused_by_host, shown, usage};
+use crate::artifact_tool::{Parsed, parse};
 use crate::edge::{self, App};
 use crate::ids;
 use crate::peers::{self, Failed};
@@ -106,23 +102,13 @@ pub(crate) async fn prompt(
         if server && let Some(refused) = own.as_ref().and_then(|own| kept_here(&own.record)) {
             return refused;
         }
-        // Nothing crosses the line between organizations that cannot say whose it is, so where
-        // one is concerned the timer is told the turn it was set in.
-        let mut told = delayed_prompt_env(app);
-        let mut concerned = own.iter().chain(to.iter().filter(|_| !server));
-        if concerned.any(|member| member.record.org_id.is_some()) {
-            let Some(token) = token.filter(|_| own.is_some()) else {
-                return ToolAnswer::said(
-                    4,
-                    "pod-admin prompt: a delayed prompt to an agent that works for an \
-                     organization is set by an agent, from a turn of its own; nothing was \
-                     scheduled. pod-admin schedule add wakes it from a terminal.",
-                );
-            };
-            told.push((
-                crate::turn_identity::TURN_ENV.to_string(),
-                token.to_string(),
-            ));
+        if own.is_none() && !server && to.as_ref().is_some_and(|m| m.record.org_id.is_some()) {
+            return ToolAnswer::said(
+                4,
+                "pod-admin prompt: a delayed prompt to an agent that works for an \
+                 organization is set by an agent, from a turn of its own; nothing was \
+                 scheduled. pod-admin schedule add wakes it from a terminal.",
+            );
         }
         let bound_sender = delayed_sender(
             own.as_ref().map(|own| &own.record),
@@ -130,64 +116,38 @@ pub(crate) async fn prompt(
             sender.as_ref().map(|sender| &sender.record),
             server,
         );
-        let stamped;
-        let parsed = match bound_sender {
-            Some(session) => {
-                // Its own arguments, with any `--from` and `--origin` left out (it is neither
-                // another sender's nor an automation's), and itself as the sender.
-                let mut sent: Vec<String> = Vec::with_capacity(args.len() + 2);
-                let mut skip = false;
-                for arg in args {
-                    if std::mem::take(&mut skip) {
-                        continue;
-                    }
-                    if arg == "--origin" || arg == "--from" {
-                        skip = true;
-                        continue;
-                    }
-                    if arg.starts_with("--origin=") || arg.starts_with("--from=") {
-                        continue;
-                    }
-                    sent.push(arg.clone());
-                }
-                sent.extend(["--from".to_string(), session]);
-                stamped = match parse(&sent, &valued, &[PROMPT_TIMER], &[]) {
-                    Ok(parsed) => parsed,
-                    Err(why) => return usage(&why),
-                };
-                &stamped
-            }
-            None => &parsed,
-        };
-        // The delayed prompt is sent by this Host's own tool, which finds the Host by the file
-        // its installer wrote.
-        let pod_exec = share_dir().join("tools/pod-admin");
-        let executable = if pod_exec.is_file() {
-            pod_exec
-        } else {
-            share_dir().join("tools/clarp-admin")
-        };
-        return schedule_prompt(
-            parsed,
-            &executable,
-            app.clock.now_ms(),
-            &told,
-            async |args| {
-                if !tokio::fs::metadata(&executable)
-                    .await
-                    .is_ok_and(|file| file.is_file())
-                {
-                    return Err(
-                        "could not schedule prompt: this Host's pod-admin tool is missing".into(),
-                    );
-                }
-                launch_prompt(args, &told).await
-            },
-        )
-        .await;
+        let mut parsed = parsed;
+        if let Some(session) = bound_sender {
+            parsed.options.remove("--origin");
+            parsed.options.insert("--from".into(), session);
+        }
+        return super::delayed::schedule(app, &parsed, token).await;
     }
+    deliver(
+        app,
+        call,
+        &parsed,
+        owner_token,
+        format!("clarp-admin-{}", ids::hex(8)),
+        None,
+    )
+    .await
+}
+
+/// Both immediate and delayed messages go through the same admission path. The
+/// timer carries the original message ID and the local identity it was meant for.
+pub(super) async fn deliver(
+    app: &App,
+    call: &ToolCall,
+    parsed: &Parsed,
+    owner_token: bool,
+    message_id: String,
+    target: Option<String>,
+) -> ToolAnswer {
     let to = parsed.option("--to").unwrap_or_default();
-    // The delayed tool runs without its original turn token. Unattributed wakeups and
+    let from = parsed.option("--from").filter(|from| !from.is_empty());
+    let origin = parsed.option("--origin");
+    // A legacy timer may have no turn token. Unattributed wakeups and
     // self-prompts are background work, including when the command names its own sender.
     let waits_for_resume = from.is_none_or(|from| {
         let (from, to) = (python::strip(from), python::strip(to));
@@ -202,7 +162,8 @@ pub(crate) async fn prompt(
         text: parsed.option("--text").unwrap_or_default().to_string(),
         queue_if_busy: waits_for_resume.then_some(true),
         // One id for the message, however often the tool has to ask.
-        client_msg_id: Some(format!("clarp-admin-{}", ids::hex(8))),
+        client_msg_id: Some(message_id),
+        if_agent_id: target,
         synthesize_audio: Some(false),
         hands_free: Some(false),
         origin: Some(if from.is_some() {
@@ -376,105 +337,6 @@ pub(super) fn parse_delay(value: &str) -> Result<i64, String> {
         .and_then(|seconds| i64::try_from(seconds).ok())
         .ok_or("delay is out of range")?;
     Ok(seconds)
-}
-
-/// What a delayed prompt's timer is told of this Host: where it listens and the token of the
-/// agents' tools, by the names a tool reads (`CLARP_HOST_ADDR`, `CLARP_TOOL_TOKEN`), as a turn
-/// is. It never finds the administrator's in the installer's file (#795). None on a Host without
-/// a token, whose tools present none.
-fn delayed_prompt_env(app: &App) -> Vec<(String, String)> {
-    crate::tool_env(&app.config.listen.to_string(), &app.config.auth_token)
-        .into_iter()
-        .filter(|(name, _)| name == crate::TOOL_ADDR_ENV || name == crate::TOOL_TOKEN_ENV)
-        .collect()
-}
-
-/// Schedules a delayed prompt as a timer of the user's. `told`: what the timer's tool is told,
-/// each named to the scheduler by its name alone (`--setenv=NAME`, its value taken from the
-/// scheduler's own environment, which [`launch_prompt`] sets), so that no value is on a
-/// command line.
-pub(super) async fn schedule_prompt(
-    parsed: &crate::artifact_tool::Parsed,
-    executable: &Path,
-    now_ms: i64,
-    told: &[(String, String)],
-    launch: impl AsyncFnOnce(Vec<OsString>) -> Result<(), String>,
-) -> ToolAnswer {
-    let delay = parsed.option("--delay").unwrap_or_default();
-    let to = parsed.option("--to").unwrap_or_default();
-    let text = parsed.option("--text").unwrap_or_default();
-    let args = (|| {
-        let seconds = parse_delay(delay)?;
-        let mut args = vec![
-            OsString::from("--user"),
-            OsString::from("--collect"),
-            OsString::from("--expand-environment=no"),
-            OsString::from(format!("--unit=clarp-prompt-{}", ids::hex(6))),
-        ];
-        if seconds == 0 {
-            args.push("--property=Type=exec".into());
-        } else {
-            let due = seconds
-                .checked_mul(1_000)
-                .and_then(|ms| now_ms.checked_add(ms))
-                .and_then(|at| at.checked_add(999))
-                .ok_or("delay is out of range")?;
-            jiff::Timestamp::from_millisecond(due).map_err(|e| e.to_string())?;
-            args.push(format!("--on-calendar={}", utc(due)).into());
-            args.push("--timer-property=AccuracySec=1s".into());
-        }
-        for (name, _) in told {
-            args.push(format!("--setenv={name}").into());
-        }
-        args.push("--".into());
-        args.push(executable.into());
-        args.extend(["prompt", "--to", to, "--text", text].map(OsString::from));
-        if ["--from", "--server"]
-            .into_iter()
-            .all(|name| parsed.option(name).is_none_or(str::is_empty))
-        {
-            // The timer re-enters the tool without the original call's provenance.
-            args.push(PROMPT_TIMER.into());
-        }
-        for name in ["--from", "--origin", "--server"] {
-            if let Some(value) = parsed.option(name).filter(|value| !value.is_empty()) {
-                args.extend([name, value].map(OsString::from));
-            }
-        }
-        Ok::<_, String>(args)
-    })();
-    let result = match args {
-        Ok(args) => launch(args).await,
-        Err(why) => Err(why),
-    };
-    match result {
-        Ok(()) => ToolAnswer::printed(0, format!("scheduled prompt to {to} after {delay}")),
-        Err(why) => ToolAnswer::said(1, why),
-    }
-}
-
-async fn launch_prompt(args: Vec<OsString>, told: &[(String, String)]) -> Result<(), String> {
-    // Through the shared constructor: no turn's identity rides along into the scheduler. What
-    // the timer is told is set here, and named alone in `args`.
-    let mut scheduler = tokio::process::Command::from(crate::child::command("systemd-run"));
-    scheduler.envs(told.iter().map(|(name, value)| (name, value)));
-    let output = tokio::time::timeout(
-        Duration::from_secs(10),
-        scheduler.args(args).kill_on_drop(true).output(),
-    )
-    .await
-    .map_err(|_| "could not confirm the scheduled prompt".to_string())?
-    .map_err(|error| format!("could not schedule prompt: {error}"))?;
-    if output.status.success() {
-        return Ok(());
-    }
-    let error = String::from_utf8_lossy(&output.stderr);
-    let error = error.trim();
-    Err(if error.is_empty() {
-        "could not schedule prompt".into()
-    } else {
-        error.into()
-    })
 }
 
 /// `pod-admin tell-user --from SESSION --text TEXT`: a note for the user in the agent's own

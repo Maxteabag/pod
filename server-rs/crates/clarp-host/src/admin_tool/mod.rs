@@ -40,6 +40,7 @@ mod agent;
 mod browser_handoff;
 mod capabilities;
 mod comms;
+pub(crate) mod delayed;
 mod janitor;
 mod messaging;
 mod misc;
