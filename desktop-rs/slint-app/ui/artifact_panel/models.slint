@@ -219,6 +219,8 @@ export global ArtifactPanelBridge {
     in property <int> diffs-count: 0;
     in property <int> jobs-count: 0;
     in property <int> terminal-count: 0;
+    // False beside a teammate's chat, which has no shell.
+    in property <bool> terminal-offered: true;
     in property <int> sources-count: 0;
     in property <string> sources-title;
     in property <[PanelFileDiffItem]> file-diffs;

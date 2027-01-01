@@ -392,6 +392,7 @@ fn opened(side: Side, title: &'static str, called: [String; 2], kind: &str, open
                     is_open(window) && called.iter().any(|name| window.global::<ArtifactPanelBridge>().get_title() == name) && seen(panel(window))
                 }, move |_, window| {
                     same(&format!("what {title} shows beside the chat"), panel(window));
+                    check(drawn("aux-tab-terminal").is_some() == (side == Side::Agent), "a terminal is an agent's alone");
                     // One's own agent can be asked to change what it made.
                     if side == Side::Person && !matches!(kind.as_str(), "document" | "research" | "html_form") {
                         check(window.global::<ArtifactPanelBridge>().get_read_only(), "what is no text of bob's can only be looked at");

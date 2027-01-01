@@ -12,7 +12,7 @@ const CHAT: &str = "/v1/rooms/room_alice_bob";
 pub(super) fn walk(out: &str) -> Vec<Stage> {
     let mut steps = vec![everybody(|_, _| {})];
     steps.extend(go("bob", "org-alpha", || person("org-alpha", "bob")));
-    for part in [nothing_of_an_agent(), two_organizations(out), new_chat(out), quieter(), seated(out), asks(out), invited(out), shared(out), only_the_person(), away()] {
+    for part in [nothing_of_an_agent(), two_organizations(out), new_chat(out), quieter(), seated(out), asks(out), invited(out), shared(out), tabs_of_an_agent(), only_the_person(), away()] {
         steps.extend(part);
     }
     steps
@@ -310,14 +310,16 @@ fn shared(out: &str) -> Vec<Stage> {
         when("bob shares a plan", |_, _| report().composer_focused, |_, _| {
             let made = org_does("alpha", "artifact", json!({"title": "Lake plan", "content": "# Lake plan\n\nNorth first.", "content_type": "text/markdown", "scope": "room:room_alice_bob", "source_room_id": "room_alice_bob"}));
             org_does("alpha", "say", json!({"from": "bob", "body": "here is the plan", "artifacts": [made["id"]]}));
+            runs(&[json!({"job_id": "lakes", "agent_id": "a2", "session": "mike", "status": "running", "kind": "watch", "title": "Watch the lakes"})]);
         }),
-        when("it has a card", |_, window| saying(window, "here is the plan").is_some_and(|row| row.artifacts.iter().any(|card| card.title == "Lake plan")), |_, window| {
+        when("it has a card", |app, window| !app.engine.borrow().background_jobs().is_empty() && saying(window, "here is the plan").is_some_and(|row| row.artifacts.iter().any(|card| card.title == "Lake plan")), |_, window| {
             let card = saying(window, "here is the plan").and_then(|row| row.artifacts.row_data(0)).unwrap_or_default();
             window.global::<crate::ArtifactBridge>().invoke_open(card.id);
         }),
         when("it opens beside the chat", move |_, window| panel(window) == (true, "Lake plan".to_owned(), true), move |app, window| {
             shot(&out, "people-shared-plan");
             check(crate::control::composer_chat(app) == Some(person("org-alpha", "bob")), "the chat stays beside it");
+            check(tabs() == [true, false, false, false], &format!("what Mike runs is not there, nor a terminal: {:?}", tabs()));
             let open: Vec<_> = window.get_chats().iter().filter(|row| row.selected).map(|row| row.name.to_string()).collect();
             check(window.get_selected_name() == "bob" && open == ["bob"], &format!("and is still the one that is open: {:?} {open:?}", window.get_selected_name()));
             ctrl("i");
@@ -334,6 +336,44 @@ fn shared(out: &str) -> Vec<Stage> {
             window.global::<ArtifactPanelBridge>().invoke_close();
         }),
         when("the panel is closed", move |_, window| !panel(window).0, |app, _| app.focus_composer()),
+    ]
+}
+
+/// What the agents of this computer run from now on.
+fn runs(jobs: &[Value]) {
+    let told = control("/__control/jobs", &json!({"jobs": jobs, "event": {"type": "background-job-updated", "job": jobs.first()}}));
+    check(told.is_ok(), &format!("the computer says what runs: {told:?}"));
+}
+
+/// The tabs of the side panel: what is read, and an agent's three.
+fn tabs() -> [bool; 4] {
+    ["aux-tab-canvas", "aux-tab-diffs", "aux-tab-jobs", "aux-tab-terminal"].map(|tab| drawn(tab).is_some())
+}
+
+/// A person has no jobs and no terminal. Their tabs go when a person's chat
+/// takes the place of an agent's, also while one of them is open.
+fn tabs_of_an_agent() -> Vec<Stage> {
+    let chosen = |window: &AppWindow| window.global::<ArtifactPanelBridge>().get_aux_tab();
+    let bob = || person("org-alpha", "bob");
+    vec![
+        when("back in the chat", |_, _| report().composer_focused, |_, _| click_row("sidebar-row:mike")),
+        when("Mike’s chat is open", |app, _| app.active_chat() == Some(ChatKey::Agent(Session::new("mike"))) && report().composer_focused, |_, _| ctrl_alt("a")),
+        when("what Mike runs is beside it, and a terminal", |_, _| tabs()[2] && tabs()[3], |_, _| {
+            check(click("aux-tab-terminal"), "Terminal takes the click");
+        }),
+        when("the terminal is there", move |_, window| chosen(window) == "terminal" && drawn("aux-open-terminal").is_some(), |app, window| {
+            // From the panel, as its own pane, to the chat beside it.
+            crate::commands::run(app, window, "focus-composer");
+        }),
+        when("the chat beside it has the keyboard", |app, _| report().composer_focused && app.active_session() == "mike", move |_, _| click_row(&row_of(&bob()))),
+        when("bob’s chat takes its place, and the terminal is gone", move |app, _| app.active_chat() == Some(bob()) && drawn("aux-open-terminal").is_none(), move |_, window| {
+            let panel = window.global::<ArtifactPanelBridge>();
+            check(panel.get_open() && chosen(window) == "canvas", &format!("the panel stays, with what was read in it: {:?}", chosen(window)));
+            check(tabs() == [true, false, false, false], &format!("and nothing of what Mike runs: {:?}", tabs()));
+            runs(&[]);
+            panel.invoke_close();
+        }),
+        when("and it is closed", |app, window| !window.global::<ArtifactPanelBridge>().get_open() && app.engine.borrow().background_jobs().is_empty(), |app, _| app.focus_composer()),
     ]
 }
 

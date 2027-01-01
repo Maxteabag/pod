@@ -211,6 +211,17 @@ fn tool_output_string(tool: &Value) -> String {
 /// incur zero work).
 pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
+    // Changed files, jobs and a shell are an agent's. Beside a teammate's chat
+    // their tabs are not there, and one that was open goes back to the canvas.
+    let with_a_person = app.active_teammate().is_some();
+    if bridge.get_terminal_offered() == with_a_person {
+        bridge.set_terminal_offered(!with_a_person);
+    }
+    if with_a_person && matches!(bridge.get_aux_tab().as_str(), "diffs" | "jobs" | "terminal") {
+        bridge.set_aux_tab("canvas".into());
+        bridge.invoke_aux_tab_changed("canvas".into());
+        return;
+    }
     let session = app.active_session();
     let engine = app.engine.borrow();
 
@@ -323,8 +334,10 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
         });
     }
 
-    // 2. Jobs tab: background jobs & subagents for this session.
-    let (jobs, helpers, jobs_total) = crate::processes_view::snapshot_for_session(&engine, &session);
+    // 2. Jobs tab: background jobs & subagents for this session. Without one
+    // it holds everything that this computer runs.
+    let (jobs, helpers, jobs_total) =
+        if with_a_person { Default::default() } else { crate::processes_view::snapshot_for_session(&engine, &session) };
     let jobs_count = jobs_total as i32;
     if bridge.get_jobs_count() != jobs_count {
         bridge.set_jobs_count(jobs_count);

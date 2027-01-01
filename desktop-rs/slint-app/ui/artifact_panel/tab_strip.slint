@@ -6,7 +6,8 @@ import { ArtifactPanelBridge } from "models.slint";
 import { ToolGroup, AuxTabPill } from "pills.slint";
 
 // The side panel's tabs. Diffs and Jobs show once they hold something, or
-// while they are open. Terminal stays: a shell can be opened from it.
+// while they are open. Terminal stays beside an agent's chat: a shell can be
+// opened from it.
 export component ArtifactPanelAuxTabs inherits Rectangle {
     in-out property <bool> export-menu-open;
     vertical-stretch: 0;
@@ -93,7 +94,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             shared-height: strip.line;
             gap: root.stack ? Space.pin : Space.small;
             after: jobs.end-position;
-            AuxTabPill {
+            if ArtifactPanelBridge.terminal-offered: AuxTabPill {
                 // i18n: auxiliary side panel tab for recent shell command outputs
                 label: @tr("Terminal");
                 count: ArtifactPanelBridge.terminal-count;

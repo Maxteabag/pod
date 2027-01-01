@@ -378,6 +378,27 @@ fn menu(side: Side, out: &str) -> Vec<Stage> {
     ]
 }
 
+/// Where a part of a control is, and how large: left, top, width, height.
+fn place(part: &str) -> Option<[f32; 4]> {
+    let (what, at) = part.rsplit_once(" at ")?;
+    let (width, height) = what.rsplit(' ').next()?.split_once('x')?;
+    let (left, top) = at.split_once(',')?;
+    Some([left.parse().ok()?, top.parse().ok()?, width.parse().ok()?, height.parse().ok()?])
+}
+
+/// The parts of a row in the list without the badge that only a person's has,
+/// and with the preview as wide as it is where it makes no room for one.
+fn without_badge(parts: Vec<String>) -> Vec<String> {
+    let badge = parts.iter().find(|part| part.starts_with("Badge ")).and_then(|part| place(part));
+    let Some([start, top, width, height]) = badge else { return parts };
+    let (end, bottom) = (start + width, top + height);
+    parts.into_iter().filter_map(|part| match place(&part) {
+        Some([x, y, wide, high]) if x >= start - 1.0 && x + wide <= end + 1.0 && y >= top - 1.0 && y + high <= bottom + 1.0 => None,
+        Some([x, y, wide, high]) if part.starts_with("Text ") && x + wide <= start => Some(format!("Text {:.0}x{high:.0} at {x:.0},{y:.0}", end - x)),
+        _ => Some(part),
+    }).collect()
+}
+
 /// While another chat is open, the list counts what is new, a shortcut goes
 /// there, and what was read is told.
 fn away(side: Side) -> Vec<Stage> {
@@ -387,12 +408,13 @@ fn away(side: Side) -> Vec<Stage> {
         when(format!("{side:?}: Mike's chat is open again"), |_, _| drawn("sidebar-row:mike").is_some(), |_, _| click_row("sidebar-row:mike")),
         when(format!("{side:?}: something new is written"), |app, _| app.active_chat() == Some(ChatKey::Agent(Session::new("mike"))), move |_, _| side.tells("news", "are you there?")),
         when(format!("{side:?}: the list says so, with the newest chat on top"), move |_, window| count().is_some_and(|(unread, preview)| unread && preview.contains("are you there?")) && first(window), move |_, _| {
-            // The line with the name has the badge of a teammate, and a dot
-            // where nobody counts: only its time and its height are alike.
+            // The line with the name has a dot where nobody counts: only its
+            // time and its height are alike.
             let (named, rest): (Vec<_>, Vec<_>) = parts(&side.row()).into_iter().partition(|part| {
-                part.rsplit(',').next().and_then(|top| top.parse::<f32>().ok()).is_some_and(|top| (16.0..30.0).contains(&top))
+                place(part).is_some_and(|[_, top, ..]| (16.0..30.0).contains(&top))
             });
-            same("the row of an unread chat", rest);
+            check(rest.iter().any(|part| part.starts_with("Badge ")) == (side == Side::Person), &format!("the line under it says whether it is a person: {rest:?}"));
+            same("the row of an unread chat", without_badge(rest));
             // Not every minute is as wide as another.
             let high = |part: &String| part.split(" at ").next().and_then(|size| size.rsplit('x').next()).map(str::to_owned);
             same("how high the time in the row is", json!(named.iter().find(|part| part.starts_with("Text ")).and_then(high)));
