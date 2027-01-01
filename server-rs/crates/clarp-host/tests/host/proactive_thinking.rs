@@ -36,6 +36,11 @@ if "--print" in sys.argv and "--input-format" in sys.argv and "--disable-slash-c
     request = json.loads(sys.stdin.readline())
     if request.get("request", {}).get("subtype") == "initialize":
         offers = root / "installed-models"
+        login = root / "test-login" / ".credentials.json"
+        if login.is_file():
+            auth = json.loads(login.read_text())
+            auth["claudeAiOauth"]["accessToken"] = str(uuid.uuid4())
+            login.write_text(json.dumps(auth))
         print(json.dumps({"type":"control_response","response":{"subtype":"success",
           "request_id":request["request_id"],"response":{"models":json.loads(offers.read_text()) if offers.exists() else []}}}))
         raise SystemExit(0)
@@ -775,7 +780,27 @@ fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entrie
         {"value":"fable","resolvedModel":"claude-fable-5-2","disabled":true},
         {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["high","max"]}
     ]).to_string()).unwrap();
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    // Both menu requests refresh the same account while the Host is
+    // discovering offers. Neither should fall back to the chat model.
+    let login = place.root.join("test-login");
+    std::fs::create_dir(&login).unwrap();
+    let credentials = login.join(".credentials.json");
+    std::fs::write(
+        &credentials,
+        r#"{"claudeAiOauth":{"accessToken":"before","subscriptionType":"plus"}}"#,
+    )
+    .unwrap();
+    let identity = login.join(".claude.json");
+    std::fs::write(
+        &identity,
+        r#"{"oauthAccount":{"accountUuid":"one","organizationUuid":"org"}}"#,
+    )
+    .unwrap();
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLAUDE_CONFIG_DIR", login.to_str().unwrap()),
+        ("CLAUDE_CONFIG_FILE", identity.to_str().unwrap()),
+    ];
     let host = place.start_in("proactive-agent-owner", &[], &world);
     let made = host.post(
         "/agents",
@@ -800,6 +825,11 @@ fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entrie
     wait_for("both proactive checks", || {
         entries().as_array().unwrap().len() == 2
     });
+    assert!(
+        !std::fs::read_to_string(&credentials)
+            .unwrap()
+            .contains("before")
+    );
     for (track, file) in [
         ("second_thought", "checks.jsonl"),
         ("deep_research", "research.jsonl"),

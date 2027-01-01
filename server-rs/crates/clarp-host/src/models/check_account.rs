@@ -16,27 +16,13 @@ pub(super) async fn login(tool: &str) -> Option<Identity> {
             "codex" => crate::logins::codex_membership(),
             "claude" => {
                 let file = clarp_backend::by_id("claude")?.login_file(&home)?;
-                let config = file.parent()?;
-                let named = std::env::var_os("CLAUDE_CONFIG_FILE").filter(|name| !name.is_empty());
-                let account = if let Some(name) = named {
-                    read(Path::new(&name))
-                } else if config.join(".claude.json").is_file() {
-                    read(&config.join(".claude.json"))
-                } else {
-                    read(&home.join(".claude.json"))
-                };
+                let account = read(&crate::lane::claude::login_file(&home));
                 claude(&account["oauthAccount"], &read(&file)["claudeAiOauth"])
             }
             clarp_backend::agy_acp::ID => {
                 let root =
                     clarp_backend::agy_acp::profile().unwrap_or_else(|| home.join(".gemini"));
-                let nested = root.join("antigravity-cli/google_accounts.json");
-                let file = if nested.is_file() {
-                    nested
-                } else {
-                    root.join("google_accounts.json")
-                };
-                active(&read(&file))
+                agy(&root)
             }
             _ => None,
         }
@@ -71,8 +57,28 @@ fn claude(account: &Value, credentials: &Value) -> Option<Identity> {
     Some(Sha256::digest(json!([member, organization, plan]).to_string()).into())
 }
 
-fn active(accounts: &Value) -> Option<Identity> {
-    Some(Sha256::digest(word(&accounts["active"])?).into())
+/// An installed older CLI may share the legacy Google sign-in. Once a
+/// native login exists its absence of identity cannot be filled by that file.
+pub(super) fn agy(root: &Path) -> Option<Identity> {
+    let profile = root.join("antigravity-cli");
+    let token = profile.join("antigravity-oauth-token");
+    let account = match std::fs::read(token) {
+        Ok(bytes) => {
+            let login: Value = serde_json::from_slice(&bytes).ok()?;
+            word(&login["id_token_email"])?.to_ascii_lowercase()
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let nested = profile.join("google_accounts.json");
+            let file = if nested.is_file() {
+                nested
+            } else {
+                root.join("google_accounts.json")
+            };
+            word(&read(&file)["active"])?.to_ascii_lowercase()
+        }
+        Err(_) => return None,
+    };
+    Some(Sha256::digest(account.as_bytes()).into())
 }
 
 #[cfg(test)]
@@ -107,13 +113,40 @@ mod tests {
         );
         assert_eq!(claude(&account, &json!({"accountUuid":"b"})), None);
         assert_eq!(claude(&Value::Null, &rotated), None);
-        assert_eq!(
-            active(&json!({"active":"one"})),
-            active(&json!({"active":"one","old":["two"]}))
-        );
-        assert_ne!(
-            active(&json!({"active":"one"})),
-            active(&json!({"active":"two"}))
-        );
+    }
+
+    #[test]
+    fn native_antigravity_login_takes_precedence_and_must_name_an_account() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("offer-login-{}", crate::ids::hex(12)));
+        let profile = root.join("antigravity-cli");
+        std::fs::create_dir(&root)?;
+        std::fs::create_dir(&profile)?;
+        let token = profile.join("antigravity-oauth-token");
+        let write = |id: &str, access: &str| {
+            std::fs::write(
+                &token,
+                json!({"id_token_email":id,"token":access}).to_string(),
+            )
+        };
+        write("one@example.invalid", "first")?;
+        let first = agy(&root);
+        assert!(first.is_some());
+        std::fs::write(
+            root.join("google_accounts.json"),
+            r#"{"active":"other@example.invalid"}"#,
+        )?;
+        write("one@example.invalid", "rotated")?;
+        assert_eq!(agy(&root), first);
+        write("two@example.invalid", "changed")?;
+        let second = agy(&root);
+        assert!(second.is_some() && second != first);
+        write("", "unknown")?;
+        assert_eq!(agy(&root), None);
+        std::fs::write(&token, "{")?;
+        assert_eq!(agy(&root), None);
+        std::fs::remove_file(token)?;
+        let legacy = agy(&root);
+        assert!(legacy.is_some() && legacy != first && legacy != second);
+        std::fs::remove_dir_all(root)
     }
 }
