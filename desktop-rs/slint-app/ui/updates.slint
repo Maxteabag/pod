@@ -19,55 +19,9 @@ import { AgentAvatar } from "avatar.slint";
 import { ProcessSpinner } from "processes.slint";
 import { StoryBubble } from "story_viewer.slint";
 
-// A decision waiting on the user (UpdatesPanel.qml's attention cards).
-export struct AttentionView {
-    id: string,
-    artifact-id: string,
-    session: string,
-    can-snooze: bool,
-    title: string,
-    question: string,
-    context: string,
-    meta: string,
-    no-label: string,
-    yes-label: string,
-    revision: int,
-    pending: bool,
-}
-
-export struct JobView {
-    id: string,
-    title: string,
-    detail: string,
-    status: string,
-    active: bool,
-    failed: bool,
-    cancelled: bool,
-    // 0..1, or negative when the job reports no progress.
-    progress: float,
-    can-cancel: bool,
-    pending: bool,
-}
-
-// ArtifactSummaryCard.qml.
-export struct ArtifactView {
-    id: string,
-    kind: string,
-    raw-kind: string,
-    agent: string,
-    outcome: string,
-    failed: bool,
-    title: string,
-    summary: string,
-    progress: string,
-    countdown: string,
-    readable: bool,
-    session: string,
-    form: bool,
-    can-delete: bool,
-    confirm-delete: bool,
-    deleting: bool,
-}
+import { UpdatesBridge, AttentionView, JobView, ArtifactView } from "features/updates_bridge.slint";
+import { OptionRow } from "artifacts/bodies.slint";
+import { Field } from "fields.slint";
 
 // Keep the field visible between cards. Opaque materials and Studio's
 // full-opacity setting bypass the backdrop pass entirely.
@@ -83,6 +37,124 @@ component UpdateCard inherits CardFrame {
         width: Math.max(0px, parent.width - 2 * self.x);
         height: Grid.pixel;
         background: @linear-gradient(90deg, transparent, Palette.chrome-text.with-alpha(0.32), transparent);
+    }
+}
+
+// One card in Updates and at the foot of the janitor's read-only chat.
+export component AttentionCard inherits DecisionActions {
+    in property <AttentionView> item;
+    in property <bool> first;
+    in property <bool> multiple;
+    function answer(kind: string, value: string) {
+        UpdatesBridge.answer-card(root.item.session, root.item.id, root.item.revision, kind, value);
+    }
+    can-snooze: root.item.can-snooze;
+    can-discard: root.item.id != "";
+    discard => { root.answer("dismiss", ""); }
+    reserve: true;
+    busy: root.item.pending;
+    pick(seconds) => { UpdatesBridge.snooze-decision(root.item.session, root.item.artifact-id, root.item.id, root.item.revision, seconds); }
+    UpdateCard {
+        accessible-role: groupbox;
+        accessible-id: "updates-decision:" + root.item.id;
+        accessible-label: root.item.title;
+        VerticalLayout {
+            padding-left: Look.card-x;
+            padding-right: Look.card-x;
+            padding-top: Look.card-y;
+            padding-bottom: Look.card-y;
+            spacing: Space.normal;
+            HorizontalLayout {
+                spacing: Space.normal;
+                if root.item.janitor: Rectangle {
+                    width: Grid.u16;
+                    height: self.width;
+                    accessible-role: button;
+                    accessible-label: root.item.meta;
+                    accessible-action-default => { UpdatesBridge.open-chat(root.item.session); }
+                    AgentAvatar {
+                        size: parent.width;
+                        portrait: root.item.portrait;
+                        name: root.item.meta;
+                        initial: root.item.initial;
+                        initial-color: Palette.chrome-text;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { UpdatesBridge.open-chat(root.item.session); }
+                    }
+                }
+                Text { font-family: Palette.chrome-family; text: root.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
+                if root.item.meta != "": Text {
+                    text: root.item.meta;
+                    color: Palette.chrome-text;
+                    font-size: ChromeText.hint;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            if root.item.question != "": Text { text: root.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
+            if root.item.context != "": Text {
+                text: root.item.context;
+                color: Palette.chrome-text;
+                font-size: ChromeText.hint;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: Grid.u30;
+            }
+            if root.item.recording != "": TextButton {
+                text: root.item.recording;
+                width-limit: parent.width;
+                clicked => { UpdatesBridge.open-recording(root.item.session, root.item.id); }
+            }
+            if !root.item.approval: VerticalLayout {
+                spacing: Space.small;
+                for option in root.item.options: OptionRow {
+                    decision: true;
+                    enabled: !root.item.pending;
+                    label: option.label;
+                    detail: option.detail;
+                    recommended: option.recommended;
+                    clicked => { root.answer("option", option.id); }
+                }
+                if root.item.allow-custom: HorizontalLayout {
+                    spacing: Space.normal;
+                    reply := Field {
+                        horizontal-stretch: 1;
+                        enabled: !root.item.pending;
+                        // i18n: Updates, a question with an answer in the user's own words.
+                        placeholder-text: @tr("Answer");
+                        accepted => { root.answer("text", self.text); }
+                    }
+                    TextButton {
+                        // i18n: Updates, send the answer to a question.
+                        text: @tr("Send");
+                        enabled: !root.item.pending && reply.text != "";
+                        clicked => { root.answer("text", reply.text); }
+                    }
+                }
+            }
+            if root.multiple: Rectangle { vertical-stretch: 1; }
+            if root.item.approval: HorizontalLayout {
+                alignment: end;
+                spacing: Space.normal;
+                TextButton {
+                    width-limit: Math.max(0px, (root.card-width - 2 * Look.card-x - parent.spacing) / 2);
+                    text: root.item.no-label;
+                    enabled: !root.item.pending;
+                    clicked => { root.answer("choice", "rejected"); }
+                }
+                TextButton {
+                    width-limit: Math.max(0px, (root.card-width - 2 * Look.card-x - parent.spacing) / 2);
+                    // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
+                    text: root.item.pending ? @tr("Resolving…") : root.item.yes-label;
+                    // One answer stands out: the decision waiting first.
+                    primary: root.first;
+                    enabled: !root.item.pending;
+                    clicked => { root.answer("choice", "accepted"); }
+                }
+            }
+        }
     }
 }
 
@@ -505,67 +577,11 @@ export component Updates inherits GlassPage {
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
                             spacing: feed.spacing;
-                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := DecisionActions {
-                                property <AttentionView> item: root.attention[line * root.columns + column];
+                            for column in Math.min(root.columns, root.attention.length - line * root.columns): AttentionCard {
                                 width: root.attention.length == 1 ? root.feed-span : root.column-width;
-                                can-snooze: decision.item.can-snooze;
-                                can-discard: decision.item.id != "";
-                                discard => { root.resolve(decision.item.id, "dismiss", decision.item.revision); }
-                                reserve: true;
-                                busy: decision.item.pending;
-                                pick(seconds) => { root.snooze(decision.item.session, decision.item.artifact-id, decision.item.id, decision.item.revision, seconds); }
-                                UpdateCard {
-                                    accessible-role: groupbox;
-                                    accessible-id: "updates-decision:" + decision.item.id;
-                                    accessible-label: decision.item.title;
-                                    VerticalLayout {
-                                        padding-left: Look.card-x;
-                                        padding-right: Look.card-x;
-                                        padding-top: Look.card-y;
-                                        padding-bottom: Look.card-y;
-                                        spacing: Space.normal;
-                                        HorizontalLayout {
-                                            spacing: Space.normal;
-                                            Text { font-family: Palette.chrome-family; text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
-                                            if decision.item.meta != "": Text {
-                                                text: decision.item.meta;
-                                                color: Palette.chrome-text;
-                                                font-size: ChromeText.hint;
-                                                overflow: elide;
-                                                vertical-alignment: center;
-                                            }
-                                        }
-                                        if decision.item.question != "": Text { text: decision.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
-                                        if decision.item.context != "": Text {
-                                            text: decision.item.context;
-                                            color: Palette.chrome-text;
-                                            font-size: ChromeText.hint;
-                                            wrap: word-wrap;
-                                            overflow: elide;
-                                            max-height: Grid.u30;
-                                        }
-                                        if root.columns > 1: Rectangle { vertical-stretch: 1; }
-                                        HorizontalLayout {
-                                            alignment: end;
-                                            spacing: Space.normal;
-                                            TextButton {
-                                                width-limit: Math.max(0px, (decision.card-width - 2 * Look.card-x - parent.spacing) / 2);
-                                                text: decision.item.no-label;
-                                                enabled: !decision.item.pending;
-                                                clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
-                                            }
-                                            TextButton {
-                                                width-limit: Math.max(0px, (decision.card-width - 2 * Look.card-x - parent.spacing) / 2);
-                                                // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
-                                                text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
-                                                // One answer stands out: the decision waiting first.
-                                                primary: line == 0 && column == 0;
-                                                enabled: !decision.item.pending;
-                                                clicked => { root.resolve(decision.item.id, "yes", decision.item.revision); }
-                                            }
-                                        }
-                                    }
-                                }
+                                item: root.attention[line * root.columns + column];
+                                multiple: root.columns > 1;
+                                first: line == 0 && column == 0;
                             }
                         }
                         if root.show-attention && root.snoozed.length > 0: HorizontalLayout {

@@ -1,3 +1,4 @@
+import { AttentionView } from "../features/updates_bridge.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
@@ -188,6 +189,8 @@ export struct PaneView {
     live-busy: bool,
     live-stop-key: string,
     pair: bool,
+    janitor: bool,
+    questions: [AttentionView],
     x: float,
     y: float,
     width: float,
