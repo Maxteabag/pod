@@ -275,6 +275,18 @@ impl Reads {
         }
     }
 
+    /// Those of these artifacts, as their server answered with them, that are for this one.
+    pub(in crate::org) async fn those_for(
+        &self,
+        app: &App,
+        org_id: &str,
+        mut rows: Vec<Value>,
+    ) -> Result<Vec<Value>, OrgRefusal> {
+        let seats = self.seats(app, org_id).await?;
+        rows.retain(|row| self.shows(row, &seats));
+        Ok(rows)
+    }
+
     /// What there is for this one: `asked` are the fields of the query.
     pub(super) async fn list(
         &self,

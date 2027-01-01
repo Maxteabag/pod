@@ -5572,7 +5572,9 @@ asks for, and the Host decides each thing asked for by what it is, never by how 
 | `room_peer`: a member, or their agent | reads the room's own folder, reads and publishes the organization's artifacts; [woken by a change](#what-an-agent-hears-of-an-organization-org_artifact_refs), changes the artifact it follows | everything else |
 | `external_guest`: from outside | reads the room's own folder | everything else |
 
-A turn has the lowest tier of all whose words it reads. What the owner has to decide becomes a card in
+A turn has the lowest tier of all whose words it reads. Of what belongs to a room or a chat it finds and
+reads what its agent may: what came there since the agent sits in it, and all of it only where its
+`history` is `all`. What the owner has to decide becomes a card in
 the agent's own chat, marked `from_room`, which only the owner in person can accept (`403 owner_only`
 for an agent, `on_behalf_session` included). The Host tells the room nothing of it, a push of it does
 not show what is asked, and one waits at a time for each person there. Accepted, it is handed to the

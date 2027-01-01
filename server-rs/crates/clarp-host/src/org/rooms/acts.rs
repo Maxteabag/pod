@@ -76,6 +76,7 @@ pub(in crate::org) struct Hands<'a> {
     pub member: Arc<Membership>,
     /// The name the agent's own work carries.
     pub agent: &'a str,
+    pub agent_id: &'a str,
     pub among: Among,
     pub about: Option<About>,
     /// What went out in this turn, as it went out, each with the artifact it is in.
@@ -145,9 +146,19 @@ impl Hands<'_> {
         read.map_err(|why| why.message)?.map(|text| given(&text))
     }
 
-    fn open_here(&self, artifact: &Value) -> bool {
-        self.among
-            .reads(artifact["scope"].as_str().unwrap_or_default())
+    /// Those of these artifacts, as their server answered with them, that everybody here reads and
+    /// the agent does too: of a chat that is what came since it sits there, whatever this computer's
+    /// own sign-in reads of it.
+    async fn open_here(&self, mut found: Vec<Value>) -> Result<Vec<Value>, String> {
+        let scope = |artifact: &Value| artifact["scope"].as_str().unwrap_or_default().to_owned();
+        found.retain(|artifact| self.among.reads(&scope(artifact)));
+        let reads = artifacts::Reads::Inside {
+            agent_id: self.agent_id.to_owned(),
+        };
+        let open = reads
+            .those_for(self.app, &self.member.org_id(), found)
+            .await;
+        open.map_err(|why| why.message)
     }
 
     async fn asked<T: Send + 'static>(
@@ -187,10 +198,9 @@ impl Hands<'_> {
             }
             Ok(found.concat())
         });
-        let found = found.await?;
+        let found = self.open_here(found.await?).await?;
         let lines: Vec<String> = found
             .iter()
-            .filter(|artifact| self.open_here(artifact))
             .take(FOUND_MOST)
             .map(|artifact| {
                 let text = |key: &str| artifact[key].as_str().unwrap_or_default().to_string();
@@ -209,7 +219,7 @@ impl Hands<'_> {
         let found = self.asked(move |server| server.get(&path)).await;
         let artifact = found.map_err(|_| none())?;
         let is_shown = self.about.as_ref().is_some_and(|about| about.id == id);
-        if !is_shown && !self.open_here(&artifact) {
+        if !is_shown && self.open_here(vec![artifact.clone()]).await?.is_empty() {
             return Err(none());
         }
         let rooms = artifacts::Rooms::only(self.among.room_id.as_deref());

@@ -235,6 +235,66 @@ async fn each_agent_sees_a_chat_from_where_it_was_let_in() {
     assert_eq!(scene.here("").await.unwrap().len(), 2, "her owner is");
 }
 
+/// What an agent has looked up in a turn is no older than what it reads there otherwise, be it
+/// something that one of the two sent or what they said in a call. Another one of this computer's
+/// may have been let in for all of it.
+#[tokio::test]
+async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
+    let scene = between_two("two-looks-up").await;
+    let org = &scene.org;
+    let kept = format!("room:{CHAT}");
+    let before = org.publish("usr-bob", &kept, "The plan", "canary-before");
+    let two = ["usr-alice", "usr-bob"];
+    let (_, call) = org.transcribed(CHAT, &two, "canary-said of the plan", "ready");
+    org.lets_in_from(CHAT, "usr-alice", HERS, &org.host_of("usr-alice"), "all");
+    done(scene.sits_between(HERS).await);
+    scene.is_let_in(LATE).await;
+    let after = org.publish("usr-bob", &kept, "The plan", "canary-after");
+
+    let looks_it_up = || {
+        let ids = [&before, &call, &after].map(Clone::clone);
+        scene.answers(move |_, nth| match nth {
+            0 => wants("search_org_artifacts", "plan", "", ""),
+            1 => {
+                let read = |id: &String| wants("read_org_artifact", id, "", "").actions;
+                RoomAnswer {
+                    reply: String::new(),
+                    actions: ids.iter().flat_map(read).collect(),
+                }
+            }
+            _ => says("I read it."),
+        });
+    };
+    let found = |name: &str, all: bool| {
+        let read = scene.read();
+        let (listed, told) = (&read[1].asked, &read[2].asked);
+        for (id, words, is_for_it) in [
+            (&before, "canary-before", all),
+            (&call, "canary-said", all),
+            (&after, "canary-after", true),
+        ] {
+            let listed_it = listed.contains(id.as_str());
+            assert_eq!(listed_it, is_for_it, "{name}, {words}: {listed}");
+            assert_eq!(told.contains(words), is_for_it, "{name}: {told}");
+        }
+    };
+    for (name, all) in [(HERS, true), (LATE, false)] {
+        looks_it_up();
+        org.say(CHAT, to(&[name], &format!("@{name} what is the plan?")));
+        until("its answer", async || scene.between(name).len() == 1).await;
+        found(name, all);
+    }
+
+    // Nor does it in a turn about something of the chat that it follows by itself.
+    let follows = json!({ "artifact_id": after, "session": LATE, "brief": "Watch the plan." });
+    let path = "/orgs/org-alpha/subscriptions";
+    done(scene.host.asks(Method::POST, path, follows).await);
+    looks_it_up();
+    org.revise("usr-bob", &after, "canary-after, and more");
+    until("it to look", async || scene.read().len() == 3).await;
+    found(LATE, false);
+}
+
 #[tokio::test]
 async fn an_agent_that_is_sent_away_ends_what_it_was_at_and_the_other_goes_on() {
     let scene = between_two("two-sent-away").await;

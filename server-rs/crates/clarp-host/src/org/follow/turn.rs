@@ -489,6 +489,7 @@ impl Now {
             app,
             member: self.org.clone(),
             agent: self.persona(),
+            agent_id: &self.agent.record.agent_id,
             among: news.among.clone(),
             about: news.about.take(),
             done: Vec::new(),

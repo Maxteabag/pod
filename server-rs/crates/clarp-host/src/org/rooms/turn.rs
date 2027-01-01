@@ -156,6 +156,7 @@ async fn said_in(app: &App, now: &Now, turn: &ToAnswer, from: Outside) -> Result
             app,
             member: now.member.clone(),
             agent: &now.agent.record.persona,
+            agent_id: &now.agent.record.agent_id,
             among: Among::of_seat(&now.seat),
             about: None,
             done: Vec::new(),
