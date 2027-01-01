@@ -717,7 +717,7 @@ time the user reads the answer.
   group, and the lane leaves.
 
 **While a background command runs, the lane stays** (issue 1043). The command is a child of the
-kept process and ends with it. Claude Code says which ones run each time one starts or ends
+kept process. It may outlive it, but then nobody hears of its end. Claude Code says which ones run each time one starts or ends
 (`background_tasks_changed`, the whole list; one it calls `ambient` is no work, and neither is a
 watcher, below), and while there is one:
 - the lane's idle time does not run, and its status says `working`, so it is never asked to make

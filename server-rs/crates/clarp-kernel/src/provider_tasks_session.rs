@@ -122,8 +122,9 @@ impl Session {
     pub fn forget_early(&mut self, now: i64) {
         self.early.retain(|kept| !stale(kept.seen_at, now));
     }
-    /// Whether the newest owner has ended, while `current` is the attempt that runs now. That of
-    /// a kept process ends with the process, which `runs` says of its id.
+    /// Whether the newest owner has ended, while `current` is the attempt that runs now. An
+    /// owner in a kept process is over once that process is gone, which `runs` says of its id;
+    /// its commands may still run.
     pub fn owner_ended(&self, current: Option<Attempt>, runs: impl FnOnce(u32) -> bool) -> bool {
         let owner = self.newest_owner();
         owner.is_some() && owner != current && !self.kept.is_some_and(runs)

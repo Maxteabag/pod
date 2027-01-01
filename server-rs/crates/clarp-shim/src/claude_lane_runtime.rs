@@ -21,8 +21,8 @@
 //! ended in an error (a usage limit among them: the pool takes it from there as today) and after
 //! a compaction (the next turn starts a new process on the shortened conversation).
 //!
-//! A background command ends with the process that runs it. So while one runs the lane is not
-//! idle, and of those reasons only a retirement, another login and Claude Code's exit still end
+//! A background command may outlive the process that runs it, but then nobody hears of its end.
+//! So while one runs the lane is not idle, and of those reasons only a retirement, another login and Claude Code's exit still end
 //! it: the others wait for the last command, and turns go on running on it meanwhile. A watcher,
 //! which has the model asked at each line it reads, keeps nothing: it is ended at Claude Code's
 //! first answer of its own, and when the lane leaves.
