@@ -81,8 +81,9 @@ call, opens the microphone or the camera in a call, agrees to a call being turne
 into text, deletes what was written down of one (`ui.artifactpanel.delete_transcript`),
 starts a dictation to a teammate, keeps a teammate's message as an artifact, invites an agent or lets it
 answer again, answers an agent that asks to join, allows a new device, leaves an
-organization and decides what their own computer does in one
-(`ui.computers.choose`). The callbacks behind those buttons are in the catalog
+organization and decides what their own computer does in one, and whether keys
+and paths are taken out of what they share there (`ui.computers.choose`). The
+callbacks behind those buttons are in the catalog
 like all others. A command that reaches one, also by a key or a click it sends,
 fails and says that only the person can do that.
 

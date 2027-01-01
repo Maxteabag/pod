@@ -99,7 +99,7 @@ fn an_older_organization_signs_the_computers_out_too() {
 #[test]
 fn a_computer_is_signed_out_by_itself() {
     let laptop = row(&rows(&mine(), &[computer("laptop", Some("phone"))]), "laptop");
-    assert_eq!(laptop.question, "Sign out laptop? Its agents then can’t read or write in org-alpha any more.");
+    assert_eq!(laptop.question, "Sign out laptop? This signs the computer out of org-alpha completely. To use it there again, connect it again.");
     assert!(!laptop.can_be_stolen);
     assert_eq!(laptop.sign_out(false), SignOut::Computer("hst_laptop".into()));
     let run_there = ActingHost { managed: true, ..computer("shop", None) };
@@ -119,7 +119,7 @@ fn a_computer_that_joined_by_itself_is_listed_once() {
     let own = row(&listed, "workstation");
     assert_eq!(own.sign_out(false), SignOut::Device { id: "dev_workstation".into(), stolen: false }, "the organization ends the other one with it");
     assert_eq!(own.note, "Runs your agents");
-    assert_eq!(own.question, "Sign out workstation? Its agents then can’t read or write in org-alpha any more. What was allowed on it is signed out too: laptop.");
+    assert_eq!(own.question, "Sign out workstation? This signs the computer out of org-alpha completely. To use it there again, connect it again. What was allowed on it is signed out too: laptop.");
     assert_eq!(row(&listed, "laptop").sign_out(false), SignOut::Computer("hst_laptop".into()));
     let older = own_devices("org-alpha", &devices, &[], false);
     assert_eq!(older[1].note, "Runs your agents", "there it is known as a device alone");

@@ -249,7 +249,9 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
     let open = page.key.as_ref().and_then(|key| people.own_settings(key)).and_then(|own| own.new_devices);
     bridge.set_devices_offered(open.is_some());
     bridge.set_devices_open(open == Some(true));
-    bridge.set_devices_problem(page.key.as_ref().and_then(|key| people.decided_problem(key)).unwrap_or_default().into());
+    let refused = page.key.as_ref().and_then(|key| people.decided_problem(key));
+    let about_devices = refused.filter(|(wish, _)| matches!(wish, OwnWish::Setting(OwnSetting::NewDevices(_))));
+    bridge.set_devices_problem(about_devices.map(|(_, why)| why).unwrap_or_default().into());
 
     let waits = known.filter(|known| known.waits);
     bridge.set_waiting(waits.map(|known| presenter::waiting(&known.devices)).unwrap_or_default().into());

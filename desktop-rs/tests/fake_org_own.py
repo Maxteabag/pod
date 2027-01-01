@@ -1,9 +1,9 @@
 """What the fake organization keeps of what its members decide about their own devices, agents and computers."""
 from urllib.parse import unquote
 
-FIRST = dict(new_devices="ask", agents_read_chats="invited",
+FIRST = dict(new_devices="ask", agents_read_chats="invited", before_sharing="clean",
              agents_may=dict(write="never", seat="asked", share="asked", call="asked", decide="never"))
-WORDS = dict(new_devices=("ask", "open"), agents_read_chats=("invited", "all"))
+WORDS = dict(new_devices=("ask", "open"), agents_read_chats=("invited", "all"), before_sharing=("clean", "keep"))
 
 
 class Own:

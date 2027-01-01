@@ -49,6 +49,17 @@ fn picks(window: &AppWindow, label: &str, answer: i32) {
     window.global::<ComputersBridge>().invoke_answer(0, at.unwrap_or(-1), answer);
 }
 
+/// What stands at `row` under the heading at `section`.
+fn choice(window: &AppWindow, section: usize, row: usize) -> crate::ComputerChoice {
+    let sections = window.global::<ComputersBridge>().get_computers();
+    sections.row_data(section).and_then(|section| section.choices.row_data(row)).unwrap_or_default()
+}
+
+/// Why something under that heading did not hold.
+fn refusal(window: &AppWindow, section: usize) -> String {
+    window.global::<ComputersBridge>().get_computers().row_data(section).unwrap_or_default().problem.into()
+}
+
 /// What was sent to bob, and by whom it says it was written.
 fn sent() -> Vec<(String, Value)> {
     posted("alpha", "/v1/rooms/room_alice_bob/messages").iter().map(|entry| (entry["body"]["body"].as_str().unwrap_or_default().to_owned(), entry["body"]["written_by_agent"].clone())).collect()
@@ -114,9 +125,10 @@ fn closed() -> Vec<Stage> {
     ]
 }
 
-/// The member lets their agents do something.
+/// The member lets their agents do something, and wants nothing taken out of
+/// what they share.
 fn opens(out: &str) -> Vec<Stage> {
-    let out = out.to_owned();
+    let (out, shared) = (out.to_owned(), out.to_owned());
     vec![
         when("the page says what agents may do", |_, window| lines(window).len() == 6, |_, window| {
             let wanted = [
@@ -137,8 +149,25 @@ fn opens(out: &str) -> Vec<Stage> {
             shot(&out, "agents-may");
             picks(window, "Send messages for you", 2);
         }),
-        when("they may write by themselves", |_, window| answer_to(window, "Send messages for you") == "Always" && kept().len() == 2, |_, _| {
+        when("they may write by themselves", |_, window| answer_to(window, "Send messages for you") == "Always" && kept().len() == 2, |_, window| {
             check(kept().last() == Some(&json!({"agents_may": {"write": "always"}})), &format!("{:?}", kept().last()));
+            let sharing = choice(window, 1, 0);
+            check(sharing.label == "Take nothing out of what you share" && !sharing.on && sharing.free, &format!("something is taken out at first: {:?} {}", sharing.label, sharing.on));
+            org_does("alpha", "fail", json!({"method": "PATCH", "path": "/v1/me/settings", "status": 403, "error": "person_required"}));
+        }),
+        when("Tab goes to what is taken out", tab_to(at("org-choice:1:0")), |_, _| press(Key::Space)),
+        when("what the organization refuses goes back", |_, window| kept().len() == 3 && !refusal(window, 1).is_empty(), |_, window| {
+            check(!choice(window, 1, 0).on && refusal(window, 0).is_empty(), &format!("and says so there, not above: {:?}", refusal(window, 0)));
+            check(at("org-choice:1:0")(window, focused(window)), "the keyboard stays");
+            press(Key::Space);
+        }),
+        when("Space leaves everything in", |_, window| choice(window, 1, 0).on && kept().len() == 4, move |_, window| {
+            check(kept().last() == Some(&json!({"before_sharing": "keep"})) && refusal(window, 1).is_empty(), &format!("{:?} {:?}", kept().last(), refusal(window, 1)));
+            shot(&shared, "shared-as-it-is");
+            press(Key::Space);
+        }),
+        when("and takes it out again", |_, window| !choice(window, 1, 0).on && kept().len() == 5, |_, _| {
+            check(kept().last() == Some(&json!({"before_sharing": "clean"})), &format!("{:?}", kept().last()));
             ctrl("1");
         }),
     ]
@@ -200,15 +229,15 @@ fn writes(out: &str) -> Vec<Stage> {
 fn reaches() -> Vec<Stage> {
     vec![
         when("the page is there again", |_, window| window.get_surface() == "organization" && lines(window).len() == 6, |_, window| picks(window, "Use this app for you", 1)),
-        when("an agent that was asked may use the app", |_, window| answer_to(window, "Use this app for you") == "When you ask" && kept().len() == 3, |app, window| {
+        when("an agent that was asked may use the app", |_, window| answer_to(window, "Use this app for you") == "When you ask" && kept().len() == 6, |app, window| {
             let done = agent(false, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
-            check(is_refused(&done) && kept().len() == 3, &format!("and not by itself: {done:?}"));
+            check(is_refused(&done) && kept().len() == 6, &format!("and not by itself: {done:?}"));
             let done = agent(true, "ui.computers.choose", json!({"arg0": 0, "arg1": 0, "arg2": false}));
             check(done.is_ok(), &format!("it presses what the member can: {done:?}"));
             check(told(app, window)["active_person"].is_null(), "no other agent is told of bob");
         }),
-        when("it has changed this very page", |_, window| answer_to(window, "Read all your chats") == "off" && kept().len() == 4, |_, window| picks(window, "Use this app for you", 2)),
-        when("now every agent may", |_, window| answer_to(window, "Use this app for you") == "Always" && kept().len() == 5, |_, _| ctrl("1")),
+        when("it has changed this very page", |_, window| answer_to(window, "Read all your chats") == "off" && kept().len() == 7, |_, window| picks(window, "Use this app for you", 2)),
+        when("now every agent may", |_, window| answer_to(window, "Use this app for you") == "Always" && kept().len() == 8, |_, _| ctrl("1")),
         when("nobody reads along any more", |_, window| window.get_surface() == "chats" && report().composer_focused && !says_who_reads(window), |app, window| {
             let told = told(app, window);
             check(told["active_person"]["user_id"] == "usr_bob" && told["composer_text"] == "Who is this?", &format!("with whom, and what is written: {} {}", told["active_person"], told["composer_text"]));
@@ -220,14 +249,10 @@ fn reaches() -> Vec<Stage> {
 /// This computer does not act for the member any more, and another one that
 /// the organization runs does.
 fn ends() -> Vec<Stage> {
-    fn of(window: &AppWindow, section: usize) -> crate::ComputerChoice {
-        let sections = window.global::<ComputersBridge>().get_computers();
-        sections.row_data(section).and_then(|section| section.choices.row_data(0)).unwrap_or_default()
-    }
-    let (computer, shop) = (|window: &AppWindow| of(window, 1), |window: &AppWindow| of(window, 2));
+    let (computer, shop) = (|window: &AppWindow| choice(window, 2, 0), |window: &AppWindow| choice(window, 3, 0));
     vec![
         when("its own computer is listed", move |_, window| computer(window).label == "Let its agents act for you" && computer(window).on, |_, window| {
-            window.global::<ComputersBridge>().invoke_choose(1, 0, false);
+            window.global::<ComputersBridge>().invoke_choose(2, 0, false);
         }),
         when("it acts no more", move |_, window| !computer(window).on && !with_method("alpha", "PATCH", "/v1/me/hosts/hst_alice").is_empty(), |app, window| {
             check(told(app, window)["active_person"].is_null(), "and is told of nobody");
@@ -241,7 +266,7 @@ fn ends() -> Vec<Stage> {
             let shop = shop(window);
             check(!shop.on && shop.free, "it does not act for them by itself");
             check(shop.note.ends_with("org-alpha runs this computer, so its administrators can read what it reads."), &format!("{:?}", shop.note));
-            window.global::<ComputersBridge>().invoke_choose(2, 0, true);
+            window.global::<ComputersBridge>().invoke_choose(3, 0, true);
         }),
         when("it acts for them once they say so", move |_, window| shop(window).on && !with_method("alpha", "PATCH", "/v1/me/hosts/hst_shop").is_empty(), |_, _| {
             // On their phone.
@@ -266,12 +291,12 @@ fn devices(out: &str) -> Vec<Stage> {
             check(!window.global::<AccountBridge>().get_devices_open(), "new devices ask first");
             shot(&out, "account-new-devices");
             let done = commanded("ui.account.open_devices", json!({"arg0": true}));
-            check(is_refused(&done) && kept().len() == 5, &format!("no agent opens it: {done:?}"));
+            check(is_refused(&done) && kept().len() == 8, &format!("no agent opens it: {done:?}"));
             let done = commanded("ui.account.start_fresh", json!({}));
             check(is_refused(&done) && posted("alpha", "/v1/me/devices/start-fresh").is_empty(), &format!("nor does one decide from when on this computer reads: {done:?}"));
         }),
         when("Tab goes to it", tab_to(at("account-devices-open")), |_, _| press(Key::Space)),
-        when("Space opens it", |_, window| window.global::<AccountBridge>().get_devices_open() && kept().len() == 6, |_, window| {
+        when("Space opens it", |_, window| window.global::<AccountBridge>().get_devices_open() && kept().len() == 9, |_, window| {
             check(kept().last() == Some(&json!({"new_devices": "open"})), &format!("{:?}", kept().last()));
             check(window.global::<AccountBridge>().get_devices_problem().is_empty(), "nothing went wrong");
             press(Key::Escape);

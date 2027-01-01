@@ -298,6 +298,10 @@ fn response_parsers_handle_bundle_rooms_agents_approvals_and_audit() {
     assert_eq!(transfer.agent_id, "agt_1");
     assert_eq!(transfer.redactions_count, 3);
     assert_eq!(transfer.redacted_fields.len(), 2);
+    for (said, left_in) in [(json!({}), false), (json!({"checked": true}), false), (json!({"checked": false}), true)] {
+        let said = said.as_object().unwrap();
+        assert_eq!((parse_agent_transfer_result(said).left_in, parse_shared_agent(said).left_in), (left_in, left_in), "{said:?}");
+    }
 
     let audit_json = json!({
         "entries": [{

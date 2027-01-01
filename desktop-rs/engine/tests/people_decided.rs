@@ -89,12 +89,13 @@ fn the_last_choice_holds() {
         desk.people.decide(&key, setting(OwnSetting::AgentsMay(Act::Call, may)));
     }
     desk.people.decide(&key, setting(OwnSetting::AgentsRead(true)));
-    desk.until("all of it is there", |_| sent(&org).len() == 3);
+    desk.people.decide(&key, setting(OwnSetting::SharesAsItIs(true)));
+    desk.until("all of it is there", |_| sent(&org).len() == 4);
     desk.settle(Duration::from_millis(200));
-    let wanted = [json!({"agents_may": {"call": "always"}}), json!({"agents_may": {"call": "asked"}}), json!({"agents_read_chats": "all"})];
+    let wanted = [json!({"agents_may": {"call": "always"}}), json!({"agents_may": {"call": "asked"}}), json!({"agents_read_chats": "all"}), json!({"before_sharing": "keep"})];
     assert_eq!(sent(&org), wanted, "what was regretted before it went is not sent");
     let mine = desk.people.own_settings(&key).unwrap();
-    assert_eq!((mine.may(Act::Call), mine.agents_read), (Some(May::Asked), Some(true)));
+    assert_eq!((mine.may(Act::Call), mine.agents_read, mine.shares_as_it_is), (Some(May::Asked), Some(true), Some(true)));
 }
 
 #[test]
@@ -104,6 +105,8 @@ fn what_is_refused_goes_back_and_says_why() {
     desk.people.decide(&key, setting(OwnSetting::NewDevices(true)));
     assert_eq!(desk.people.own_settings(&key).unwrap().new_devices, Some(true));
     desk.until("it is refused", |people| people.decided_problem(&key).is_some());
+    let (wish, why) = desk.people.decided_problem(&key).unwrap();
+    assert!(*wish == setting(OwnSetting::NewDevices(true)) && !why.is_empty(), "the page shows it beside that one: {wish:?} {why:?}");
     assert_eq!(desk.people.own_settings(&key).unwrap().new_devices, Some(false));
     desk.people.decide(&key, setting(OwnSetting::NewDevices(true)));
     assert!(desk.people.decided_problem(&key).is_none(), "the next try begins anew");

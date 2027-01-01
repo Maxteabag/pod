@@ -32,6 +32,7 @@ fn show(w: &AppWindow, selected: &str, turns: Vec<OrgAgentTurnResult>) {
             agent_id: "desk".into(),
             name: "Help desk".into(),
             mode: "clean_handoff".into(),
+            left_in: true,
             ..Default::default()
         },
     ];

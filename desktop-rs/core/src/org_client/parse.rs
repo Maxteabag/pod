@@ -542,6 +542,11 @@ fn parse_transcript(obj: &Object) -> Vec<OrgTranscriptEntry> {
         .collect()
 }
 
+/// An older organization does not say it, and leaves nothing in.
+fn is_left_in(obj: &Object) -> bool {
+    obj.get("checked") == Some(&Value::Bool(false))
+}
+
 pub fn parse_shared_agent(obj: &Object) -> OrgSharedAgent {
     OrgSharedAgent {
         agent_id: string(obj, "agent_id"),
@@ -554,6 +559,7 @@ pub fn parse_shared_agent(obj: &Object) -> OrgSharedAgent {
         transcript: parse_transcript(obj),
         redactions_count: integer(obj, "redactions_count").max(0) as usize,
         redacted_fields: string_vec(obj, "redacted_fields"),
+        left_in: is_left_in(obj),
         created_by: string(obj, "created_by"),
         created_at: integer(obj, "created_at"),
     }
@@ -575,6 +581,7 @@ pub fn parse_agent_transfer_result(obj: &Object) -> OrgAgentTransferResult {
         summary: string(obj, "summary"),
         redactions_count: integer(obj, "redactions_count").max(0) as usize,
         redacted_fields: string_vec(obj, "redacted_fields"),
+        left_in: is_left_in(obj),
         created_at: integer(obj, "created_at"),
     }
 }

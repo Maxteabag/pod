@@ -124,8 +124,8 @@ fn of_device(device: &OrgDevice, computers: &[ActingHost], spares: bool) -> OwnD
 }
 
 fn of_computer(organization: &str, computer: &ActingHost, joined: Option<&LetInBy>, computers: &[ActingHost]) -> OwnDevice {
-    // i18n: Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
-    let mut question = vec![asks(&computer.name), tr!("Its agents then can’t read or write in {} any more.", organization)];
+    // i18n: Account page, added to the question whether one of your computers is to be signed out; {} is the organization's name
+    let mut question = vec![asks(&computer.name), tr!("This signs the computer out of {} completely. To use it there again, connect it again.", organization)];
     let along = joined.map(|by| names(computers.iter().filter(|other| other.id != computer.id && is_by(other, &by.device)))).unwrap_or_default();
     if !along.is_empty() {
         question.push(goes_too(&along));

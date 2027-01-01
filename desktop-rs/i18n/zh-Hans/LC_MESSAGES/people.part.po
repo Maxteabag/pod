@@ -383,10 +383,6 @@ msgstr "邀请你的一个智能体"
 msgid "It needs an update before you can have a profile there."
 msgstr "它需要更新后，你才能在那里拥有个人资料。"
 
-#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
-msgid "Its agents then can’t read or write in {} any more."
-msgstr "之后，其中的智能体将无法再在 {} 中读取或写入。"
-
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
 msgstr "所有者已离开。你可以收回访问权限，但不能授予。"
@@ -406,6 +402,11 @@ msgstr "保留"
 #. button when two people changed the same words at once: saves your text over theirs (verb phrase)
 msgid "Keep mine"
 msgstr "保留我的"
+
+#. Organization, under the switch "Take nothing out of what you share"; "it" is what you share. The second sentence: another setting or the organization decides about those
+msgid ""
+"Keys, passwords and paths on your computer then stay in it. Email addresses and phone numbers are decided separately."
+msgstr "开启后，密钥、密码和你电脑上的路径会保留在其中。电子邮件地址和电话号码另行决定。"
 
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
@@ -556,6 +557,10 @@ msgstr "尚未回答"
 msgid "Not available in this app"
 msgstr "此应用不支持"
 
+#. Shared agents, detail: private text that whoever shared the agent chose to leave in it
+msgid "Not removed"
+msgstr "未移除"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "未保存"
@@ -591,6 +596,10 @@ msgstr "此聊天中没有这种类型的内容"
 #. over the differences between a text and what the person wrote in it, where there are none
 msgid "Nothing was changed"
 msgstr "没有任何更改"
+
+#. Shared agents, status after sharing one: the member has chosen that nothing is taken out, and something was found
+msgid "Nothing was removed, though something in it looks private, such as a key."
+msgstr "未移除任何内容，但其中有些内容看起来涉及隐私，例如密钥。"
 
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
@@ -959,6 +968,10 @@ msgstr "还有人也更改了此内容。其他人读到的是对方的版本。
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "你选择的人中有人已不在组织中。"
 
+#. Shared agents, beside "Not removed"
+msgid "Something that looks private, such as a key"
+msgstr "看起来涉及隐私的内容，例如密钥"
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "仍在共享，连接后将停止"
@@ -974,6 +987,10 @@ msgstr "停止共享"
 #. sharing an artifact, above some people that could be added, before anything was typed (noun)
 msgid "Suggestions"
 msgstr "建议"
+
+#. Organization, switch: what looks like a key, or like a path on your computer, is not removed before others get what you share (verb phrase)
+msgid "Take nothing out of what you share"
+msgstr "不从你共享的内容中移除任何信息"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
 msgid "Take theirs"
@@ -1162,6 +1179,11 @@ msgstr "图片太大。请选择较小的图片。"
 #. sharing one's own artifact, it shows a file that belongs to another agent
 msgid "This shows a file of another agent, so it can’t be shared."
 msgstr "此内容显示了另一个智能体的文件，因此无法共享。"
+
+#. Account page, added to the question whether one of your computers is to be signed out; {} is the organization's name
+msgid ""
+"This signs the computer out of {} completely. To use it there again, connect it again."
+msgstr "这会让这台电脑完全退出 {}。要在那里再次使用它，请重新连接。"
 
 #. Account page, before you leave an organization on this computer; {} is its name
 msgid ""
@@ -1361,6 +1383,10 @@ msgstr "你的智能体可以做什么"
 #. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
 msgid "What {} can do"
 msgstr "{} 可以做什么"
+
+#. Organization, heading over a switch about what you share with others in this organization
+msgid "When you share"
+msgstr "当你共享内容时"
 
 #. menu of an artifact that somebody else shares: opens the list of people who can read it
 msgid "Who can read this"

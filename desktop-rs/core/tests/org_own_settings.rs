@@ -45,7 +45,7 @@ fn read(settings: Value) -> OwnSettings {
 #[test]
 fn everybody_begins_with_what_is_closed() {
     let mine = parse_profile(&example("me")).unwrap().settings.unwrap();
-    assert_eq!((mine.new_devices, mine.agents_read), (Some(false), Some(false)));
+    assert_eq!((mine.new_devices, mine.agents_read, mine.shares_as_it_is), (Some(false), Some(false), Some(false)));
     assert_eq!(Act::ALL.map(|act| mine.may(act)), [May::Never, May::Asked, May::Asked, May::Asked, May::Never].map(Some));
     assert!(mine.allows(Act::Share, true) && !mine.allows(Act::Share, false), "only where the member asked for it");
     assert!(!mine.allows(Act::Write, true) && !mine.allows(Act::Decide, true));
@@ -83,10 +83,10 @@ fn asks(request: &OrgApiRequest, wanted: &Value) -> bool {
 /// what it does not know is not offered for change.
 #[test]
 fn a_word_that_nobody_knows_opens_nothing() {
-    let mine = read(json!({"new_devices": "open", "agents_read_chats": "all", "agents_may": {"seat": "always", "call": "always", "share": "always", "write": "always"}}));
-    assert_eq!((mine.new_devices, mine.agents_read, mine.may(Act::Write)), (Some(true), Some(true), Some(May::Always)));
+    let mine = read(json!({"new_devices": "open", "agents_read_chats": "all", "before_sharing": "keep", "agents_may": {"seat": "always", "call": "always", "share": "always", "write": "always"}}));
+    assert_eq!((mine.new_devices, mine.agents_read, mine.shares_as_it_is, mine.may(Act::Write)), (Some(true), Some(true), Some(true), Some(May::Always)));
     assert!(mine.allows(Act::Write, false) && mine.reaches_app());
-    for odd in [json!({}), json!({"new_devices": "sometimes", "agents_read_chats": "some", "agents_may": {"seat": "maybe", "write": true}}), json!({"new_devices": true, "agents_may": "always"})] {
+    for odd in [json!({}), json!({"new_devices": "sometimes", "agents_read_chats": "some", "before_sharing": "most", "agents_may": {"seat": "maybe", "write": true}}), json!({"new_devices": true, "agents_may": "always"})] {
         let mine = read(odd.clone());
         assert_eq!(mine, OwnSettings::default(), "{odd}");
         assert!(Act::ALL.iter().all(|act| !mine.allows(*act, true)), "{odd}");
@@ -130,6 +130,8 @@ fn a_change_names_only_what_changes() {
     assert_eq!(sent(OwnSetting::NewDevices(false)), json!({"new_devices": "ask"}));
     assert_eq!(sent(OwnSetting::AgentsRead(true)), json!({"agents_read_chats": "all"}));
     assert_eq!(sent(OwnSetting::AgentsRead(false)), json!({"agents_read_chats": "invited"}));
+    assert_eq!(sent(OwnSetting::SharesAsItIs(true)), json!({"before_sharing": "keep"}));
+    assert_eq!(sent(OwnSetting::SharesAsItIs(false)), json!({"before_sharing": "clean"}));
     for (act, name) in [(Act::Seat, "seat"), (Act::Call, "call"), (Act::Share, "share"), (Act::Write, "write"), (Act::Decide, "decide")] {
         for (may, word) in [(May::Never, "never"), (May::Asked, "asked"), (May::Always, "always")] {
             let change = OwnSetting::AgentsMay(act, may);
@@ -137,8 +139,8 @@ fn a_change_names_only_what_changes() {
             assert_eq!(OwnSettings::default().with(change), read(json!({"agents_may": {name: word}})));
         }
     }
-    let all = OwnSettings::default().with(OwnSetting::NewDevices(true)).with(OwnSetting::AgentsRead(true));
-    assert_eq!((all.new_devices, all.agents_read), (Some(true), Some(true)));
+    let all = [OwnSetting::NewDevices(true), OwnSetting::AgentsRead(true), OwnSetting::SharesAsItIs(true)].into_iter().fold(OwnSettings::default(), OwnSettings::with);
+    assert_eq!((all.new_devices, all.agents_read, all.shares_as_it_is), (Some(true), Some(true), Some(true)));
 }
 
 #[test]

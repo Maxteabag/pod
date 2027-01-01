@@ -1,5 +1,5 @@
 //! What the person's agents and computers may do for them in an organization,
-//! as they choose it.
+//! and whether something is taken out of what they share, as they choose it.
 
 use clarp_core::org_client::{Act, May, ActingHost, OwnSetting, OwnSettings};
 use clarp_core::tr;
@@ -13,6 +13,8 @@ pub enum About {
     /// All their agents read the chats they are in.
     Readers,
     Act(Act),
+    /// Nothing is taken out of what they share.
+    Sharing,
     /// The agents on this computer act for them.
     Host(String),
 }
@@ -30,6 +32,7 @@ impl About {
         match (self, value) {
             (Self::Readers, Value::On(all)) => Some(OwnWish::Setting(OwnSetting::AgentsRead(all))),
             (Self::Act(act), Value::OneOf(may)) => Some(OwnWish::Setting(OwnSetting::AgentsMay(*act, may))),
+            (Self::Sharing, Value::On(all)) => Some(OwnWish::Setting(OwnSetting::SharesAsItIs(all))),
             (Self::Host(host), Value::On(acts)) => Some(OwnWish::Host(host.clone(), acts)),
             _ => None,
         }
@@ -42,6 +45,13 @@ pub struct Row {
     pub label: String,
     pub note: String,
     pub value: Value,
+}
+
+impl Row {
+    /// Whether `wish` was about this.
+    pub fn is_of(&self, wish: &OwnWish) -> bool {
+        self.about.wish(self.value).is_some_and(|own| own.is_about(wish))
+    }
 }
 
 /// Over the choices about all of the person's agents.
@@ -124,6 +134,26 @@ fn words(act: Act) -> (String, String) {
             tr!("They then see its screen and can press what you can, these settings included."),
         ),
     }
+}
+
+/// Over the choice about what the person shares.
+pub fn sharing_heading() -> String {
+    // i18n: Organization, heading over a switch about what you share with others in this organization
+    tr!("When you share")
+}
+
+/// Whether what looks like a key or a path stays in what the person shares,
+/// whichever computer shares it. None where the organization keeps no such
+/// choice. That a password would be found is said nowhere, because it isn't.
+pub fn sharing(own: &OwnSettings) -> Option<Row> {
+    Some(Row {
+        about: About::Sharing,
+        // i18n: Organization, switch: what looks like a key, or like a path on your computer, is not removed before others get what you share (verb phrase)
+        label: tr!("Take nothing out of what you share"),
+        // i18n: Organization, under the switch "Take nothing out of what you share"; "it" is what you share. The second sentence: another setting or the organization decides about those
+        note: tr!("Keys, passwords and paths on your computer then stay in it. Email addresses and phone numbers are decided separately."),
+        value: Value::On(own.shares_as_it_is?),
+    })
 }
 
 /// Whether the agents on one of the person's computers act for them.

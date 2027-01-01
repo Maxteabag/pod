@@ -64,6 +64,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
         bridge.set_selected_agent_history(mode.into());
         bridge.set_selected_agent_skills(super::picks::skill_names(window, &ag.skills).into());
         bridge.set_selected_agent_removed(removed.into());
+        bridge.set_selected_agent_left_in(ag.left_in);
     } else {
         bridge.set_selected_agent_id(SharedString::new());
         bridge.set_selected_agent_name(SharedString::new());
@@ -72,6 +73,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
         bridge.set_selected_agent_history(SharedString::new());
         bridge.set_selected_agent_skills(SharedString::new());
         bridge.set_selected_agent_removed(SharedString::new());
+        bridge.set_selected_agent_left_in(false);
     }
 }
 
@@ -132,9 +134,15 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
     });
 }
 
-pub(super) fn show_redactions(bridge: &OrgBridge<'_>, count: usize, fields: &[String]) {
-    bridge.set_dlp_redacted(count > 0);
-    bridge.set_dlp_report(org_client::format_dlp_redaction_summary(count, fields).into());
+pub(super) fn show_redactions(bridge: &OrgBridge<'_>, count: usize, fields: &[String], left_in: bool) {
+    bridge.set_dlp_redacted(count > 0 || left_in);
+    let report = if left_in {
+        // i18n: Shared agents, status after sharing one: the member has chosen that nothing is taken out, and something was found
+        tr!("Nothing was removed, though something in it looks private, such as a key.")
+    } else {
+        org_client::format_dlp_redaction_summary(count, fields)
+    };
+    bridge.set_dlp_report(report.into());
 }
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
@@ -260,7 +268,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 match res {
                     Ok(tr) => {
                         let b = window.global::<OrgBridge>();
-                        show_redactions(&b, tr.redactions_count, &tr.redacted_fields);
+                        show_redactions(&b, tr.redactions_count, &tr.redacted_fields, tr.left_in);
                         b.set_share_form(false);
                         b.set_grad_name(SharedString::new());
                         b.set_grad_skills(SharedString::new());

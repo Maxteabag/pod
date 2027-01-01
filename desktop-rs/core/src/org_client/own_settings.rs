@@ -68,6 +68,8 @@ pub struct OwnSettings {
     pub new_devices: Option<bool>,
     /// All their agents read the chats that they are in.
     pub agents_read: Option<bool>,
+    /// What looks like a key or a path stays in what they share.
+    pub shares_as_it_is: Option<bool>,
     may: [Option<May>; Act::ALL.len()],
 }
 
@@ -76,6 +78,7 @@ pub struct OwnSettings {
 pub enum OwnSetting {
     NewDevices(bool),
     AgentsRead(bool),
+    SharesAsItIs(bool),
     AgentsMay(Act, May),
 }
 
@@ -130,6 +133,7 @@ impl OwnSettings {
         match change {
             OwnSetting::NewDevices(open) => self.new_devices = Some(open),
             OwnSetting::AgentsRead(all) => self.agents_read = Some(all),
+            OwnSetting::SharesAsItIs(all) => self.shares_as_it_is = Some(all),
             OwnSetting::AgentsMay(act, may) => self.may[act as usize] = Some(may),
         }
         self
@@ -146,6 +150,7 @@ pub fn parse_own_settings(obj: &Object) -> Option<OwnSettings> {
     Some(OwnSettings {
         new_devices: one_of(&string(settings, "new_devices"), "ask", "open"),
         agents_read: one_of(&string(settings, "agents_read_chats"), "invited", "all"),
+        shares_as_it_is: one_of(&string(settings, "before_sharing"), "clean", "keep"),
         may: Act::ALL.map(|act| {
             let word = string(&agents, act.word());
             May::ALL.into_iter().find(|may| may.word() == word)
@@ -157,6 +162,7 @@ fn body(change: OwnSetting) -> Value {
     match change {
         OwnSetting::NewDevices(open) => json!({"new_devices": if open { "open" } else { "ask" }}),
         OwnSetting::AgentsRead(all) => json!({"agents_read_chats": if all { "all" } else { "invited" }}),
+        OwnSetting::SharesAsItIs(all) => json!({"before_sharing": if all { "keep" } else { "clean" }}),
         OwnSetting::AgentsMay(act, may) => json!({"agents_may": {act.word(): may.word()}}),
     }
 }

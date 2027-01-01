@@ -394,10 +394,6 @@ msgstr "Inviter l’un de vos agents"
 msgid "It needs an update before you can have a profile there."
 msgstr "Elle doit être mise à jour avant que vous puissiez y avoir un profil."
 
-#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
-msgid "Its agents then can’t read or write in {} any more."
-msgstr "Ses agents ne pourront alors plus lire ni écrire dans {}."
-
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
 msgstr "Son propriétaire est parti. Vous pouvez retirer l’accès, mais pas le donner."
@@ -417,6 +413,12 @@ msgstr "Conserver"
 #. button when two people changed the same words at once: saves your text over theirs (verb phrase)
 msgid "Keep mine"
 msgstr "Garder la mienne"
+
+#. Organization, under the switch "Take nothing out of what you share"; "it" is what you share. The second sentence: another setting or the organization decides about those
+msgid ""
+"Keys, passwords and paths on your computer then stay in it. Email addresses and phone numbers are decided separately."
+msgstr ""
+"Les clés, les mots de passe et les chemins de votre ordinateur y restent alors. Les adresses e-mail et les numéros de téléphone se décident séparément."
 
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
@@ -571,6 +573,10 @@ msgstr "Pas encore répondu"
 msgid "Not available in this app"
 msgstr "Non disponibles dans cette application"
 
+#. Shared agents, detail: private text that whoever shared the agent chose to leave in it
+msgid "Not removed"
+msgstr "Non retiré"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "Non enregistré"
@@ -606,6 +612,10 @@ msgstr "Rien de ce type dans cette discussion"
 #. over the differences between a text and what the person wrote in it, where there are none
 msgid "Nothing was changed"
 msgstr "Rien n’a été modifié"
+
+#. Shared agents, status after sharing one: the member has chosen that nothing is taken out, and something was found
+msgid "Nothing was removed, though something in it looks private, such as a key."
+msgstr "Rien n’a été retiré, même si quelque chose y semble privé, comme une clé."
 
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
@@ -981,6 +991,10 @@ msgstr "Quelqu’un d’autre a aussi modifié ceci. Les autres lisent sa versio
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "L’une des personnes choisies ne fait plus partie de l’organisation."
 
+#. Shared agents, beside "Not removed"
+msgid "Something that looks private, such as a key"
+msgstr "Quelque chose qui semble privé, comme une clé"
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "Toujours partagé, s’arrêtera à la reconnexion"
@@ -996,6 +1010,10 @@ msgstr "Arrêter le partage"
 #. sharing an artifact, above some people that could be added, before anything was typed (noun)
 msgid "Suggestions"
 msgstr "Suggestions"
+
+#. Organization, switch: what looks like a key, or like a path on your computer, is not removed before others get what you share (verb phrase)
+msgid "Take nothing out of what you share"
+msgstr "Ne rien retirer de ce que vous partagez"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
 msgid "Take theirs"
@@ -1198,6 +1216,12 @@ msgstr "Cette image est trop grande. Choisissez-en une plus petite."
 msgid "This shows a file of another agent, so it can’t be shared."
 msgstr "Ceci affiche un fichier d’un autre agent, il ne peut donc pas être partagé."
 
+#. Account page, added to the question whether one of your computers is to be signed out; {} is the organization's name
+msgid ""
+"This signs the computer out of {} completely. To use it there again, connect it again."
+msgstr ""
+"Cet ordinateur sera entièrement déconnecté de {}. Pour l’y utiliser à nouveau, reconnectez-le."
+
 #. Account page, before you leave an organization on this computer; {} is its name
 msgid ""
 "This signs you out of {} on this computer and removes your chats and drafts there from it. You stay a member."
@@ -1397,6 +1421,10 @@ msgstr "Ce que vos agents peuvent faire"
 #. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
 msgid "What {} can do"
 msgstr "Ce que {} peut faire"
+
+#. Organization, heading over a switch about what you share with others in this organization
+msgid "When you share"
+msgstr "Quand vous partagez"
 
 #. menu of an artifact that somebody else shares: opens the list of people who can read it
 msgid "Who can read this"

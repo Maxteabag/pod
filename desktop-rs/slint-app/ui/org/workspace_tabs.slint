@@ -579,6 +579,12 @@ export component OrgAgentsTab inherits VerticalLayout {
                     if OrgBridge.selected-agent-skills != "": OrgFact { label: @tr("Skills"); value: OrgBridge.selected-agent-skills; }
                     // i18n: Shared agents, detail: how much private text was taken out before sharing
                     if OrgBridge.selected-agent-removed != "": OrgFact { label: @tr("Removed for privacy"); value: OrgBridge.selected-agent-removed; }
+                    if OrgBridge.selected-agent-left-in: OrgFact {
+                        // i18n: Shared agents, detail: private text that whoever shared the agent chose to leave in it
+                        label: @tr("Not removed");
+                        // i18n: Shared agents, beside "Not removed"
+                        value: @tr("Something that looks private, such as a key");
+                    }
                     for turn in OrgBridge.agent-turns: Rectangle {
                         border-radius: Look.r-control;
                         background: Palette.sunken;

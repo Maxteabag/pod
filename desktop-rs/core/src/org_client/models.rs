@@ -424,6 +424,8 @@ pub struct OrgSharedAgent {
     pub transcript: Vec<OrgTranscriptEntry>,
     pub redactions_count: usize,
     pub redacted_fields: Vec<String>,
+    /// Something in it looks private, and whoever shared it left it there.
+    pub left_in: bool,
     pub created_by: String,
     pub created_at: i64,
 }
@@ -437,6 +439,8 @@ pub struct OrgAgentTransferResult {
     pub summary: String,
     pub redactions_count: usize,
     pub redacted_fields: Vec<String>,
+    /// Something in it looks private and is still there, as the member wants it.
+    pub left_in: bool,
     pub created_at: i64,
 }
 

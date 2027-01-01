@@ -43,7 +43,7 @@ pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::Org
 }
 
 pub(crate) fn gallery_redactions(w: &AppWindow, count: usize, fields: &[String]) {
-    super::super::agents::show_redactions(&w.global::<OrgBridge>(), count, fields);
+    super::super::agents::show_redactions(&w.global::<OrgBridge>(), count, fields, false);
 }
 
 pub(crate) fn gallery_agents(

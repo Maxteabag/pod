@@ -13,6 +13,7 @@
       "settings": {
         "new_devices": "open",
         "agents_read_chats": "invited",
+        "before_sharing": "clean",
         "agents_may": {
           "seat": "asked",
           "call": "asked",

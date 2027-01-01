@@ -1,7 +1,8 @@
-//! What the member's agents may do for them in the organization on screen, and
-//! what each of their own computers does there: whether its agents act for the
-//! member, whether it leaves out contact details of what the member shares,
-//! and whether all of its agents read what everybody there can.
+//! What the member's agents may do for them in the organization on screen,
+//! whether something is taken out of what the member shares, and what each of
+//! their own computers does there: whether its agents act for the member,
+//! whether it leaves out contact details of what the member shares, and
+//! whether all of its agents read what everybody there can.
 
 use std::cell::RefCell;
 
@@ -140,35 +141,54 @@ fn draw(app: &App, window: &AppWindow) {
     sync_model_rc_with(&bridge.get_computers(), rows.collect(), same, |model| bridge.set_computers(model));
 }
 
-/// The agents first, then each computer, also one that is not connected.
+/// The agents first, then what is shared, then each computer, also one that
+/// is not connected.
 fn sections(people: &People, org: &OrgKey, organization: &str) -> Vec<Section> {
     let mut sections = Vec::new();
+    // It stands under the choice that did not hold.
+    let problem = |rows: &[own_agents::Row]| {
+        let here = people.decided_problem(org).filter(|(wish, _)| rows.iter().any(|row| row.is_of(wish)));
+        here.map(|(_, why)| why.to_owned()).unwrap_or_default()
+    };
     let calls = people.organization(org).is_some_and(|org| org.abilities.calls);
-    let agents = people.own_settings(org).map(|own| own_agents::agents(&own, calls)).unwrap_or_default();
+    let own = people.own_settings(org);
+    let agents = own.map(|own| own_agents::agents(&own, calls)).unwrap_or_default();
     if !agents.is_empty() {
         sections.push(Section {
             heading: own_agents::agents_heading(),
             footer: own_agents::agents_footer(&agents),
-            problem: people.decided_problem(org).unwrap_or_default().to_owned(),
+            problem: problem(&agents),
             rows: agents.into_iter().map(own_row).collect(),
+        });
+    }
+    if let Some(sharing) = own.as_ref().and_then(own_agents::sharing) {
+        sections.push(Section {
+            heading: own_agents::sharing_heading(),
+            problem: problem(std::slice::from_ref(&sharing)),
+            rows: vec![own_row(sharing)],
+            ..Section::default()
         });
     }
     let (near, mut hosts) = (people.choices(org), people.acting_hosts(org));
     let several = near.len().max(hosts.len()) > 1;
     for computer in near {
         let host = computer.host_id().and_then(|id| hosts.iter().position(|host| host.id == id)).map(|at| hosts.remove(at));
-        let acts = host.map(|host| own_row(own_agents::host(&host, organization)));
+        let acts: Vec<_> = host.map(|host| own_agents::host(&host, organization)).into_iter().collect();
         sections.push(Section {
             heading: heading(&computer.name, several),
-            rows: acts.into_iter().chain(rows(computer, organization)).collect(),
-            problem: computer.problem.clone().unwrap_or_default(),
+            problem: computer.problem.clone().unwrap_or_else(|| problem(&acts)),
+            rows: acts.into_iter().map(own_row).chain(rows(computer, organization)).collect(),
             ..Section::default()
         });
     }
-    sections.extend(hosts.iter().map(|host| Section {
-        heading: heading(&host.name, several),
-        rows: vec![own_row(own_agents::host(host, organization))],
-        ..Section::default()
+    sections.extend(hosts.iter().map(|host| {
+        let acts = own_agents::host(host, organization);
+        Section {
+            heading: heading(&host.name, several),
+            problem: problem(std::slice::from_ref(&acts)),
+            rows: vec![own_row(acts)],
+            ..Section::default()
+        }
     }));
     sections
 }

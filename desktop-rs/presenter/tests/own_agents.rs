@@ -2,7 +2,7 @@
 
 use clarp_core::org_client::{Act, May, ActingHost, OwnSetting, OwnSettings};
 use clarp_engine::people::OwnWish;
-use clarp_presenter::own_agents::{About, Value, agents, agents_footer, answers, host};
+use clarp_presenter::own_agents::{About, Value, agents, agents_footer, answers, host, sharing};
 
 fn settings() -> OwnSettings {
     Act::ALL.into_iter().fold(OwnSettings::default().with(OwnSetting::AgentsRead(false)), |own, act| own.with(OwnSetting::AgentsMay(act, May::Asked)))
@@ -33,6 +33,27 @@ fn each_choice_asks_for_what_it_says() {
     assert_eq!(answers(), ["Never", "When you ask", "Always"]);
     assert_eq!(rows[1].about.wish(Value::OneOf(May::ALL[2])), Some(OwnWish::Setting(OwnSetting::AgentsMay(Act::Write, May::Always))));
     assert_eq!(rows[1].about.wish(Value::On(true)), None, "a switch answers no such question");
+}
+
+#[test]
+fn what_is_shared_stays_as_it_is_only_where_they_say_so() {
+    assert_eq!(sharing(&OwnSettings::default()), None, "an older organization knows no such choice");
+    let of = |all| sharing(&settings().with(OwnSetting::SharesAsItIs(all))).unwrap();
+    assert_eq!((of(false).value, of(true).value), (Value::On(false), Value::On(true)));
+    assert_eq!(of(false).about.wish(Value::On(true)), Some(OwnWish::Setting(OwnSetting::SharesAsItIs(true))));
+    assert!(of(false).note.starts_with("Keys, passwords and paths on your computer then stay in it."), "what it means stands beside it: {:?}", of(false).note);
+    assert!(agents(&settings().with(OwnSetting::SharesAsItIs(true)), true).iter().all(|row| row.about != About::Sharing), "that is nothing that agents may do");
+}
+
+#[test]
+fn a_refusal_stands_beside_the_choice_it_is_about() {
+    let rows = agents(&settings(), true);
+    let concerned = |wish: OwnWish| rows.iter().filter(|row| row.is_of(&wish)).map(|row| row.label.clone()).collect::<Vec<_>>();
+    assert_eq!(concerned(OwnWish::Setting(OwnSetting::AgentsMay(Act::Write, May::Never))), ["Send messages for you"]);
+    assert_eq!(concerned(OwnWish::Setting(OwnSetting::AgentsRead(true))), ["Read all your chats"]);
+    for other in [OwnWish::Setting(OwnSetting::NewDevices(true)), OwnWish::Setting(OwnSetting::SharesAsItIs(true)), OwnWish::Host("hst_alice".into(), true)] {
+        assert!(concerned(other.clone()).is_empty(), "{other:?}");
+    }
 }
 
 /// That is the person's to say of each of their computers. Of one that the

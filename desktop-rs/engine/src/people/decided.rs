@@ -24,7 +24,7 @@ pub enum OwnWish {
 
 impl OwnWish {
     /// Both say something about the same thing.
-    fn is_about(&self, other: &Self) -> bool {
+    pub fn is_about(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Setting(OwnSetting::AgentsMay(one, _)), Self::Setting(OwnSetting::AgentsMay(other, _))) => one == other,
             (Self::Setting(one), Self::Setting(other)) => std::mem::discriminant(one) == std::mem::discriminant(other),
@@ -58,7 +58,8 @@ pub(super) struct Decided {
     /// What the organization does not have yet, and who decided it if it was
     /// an agent. The first one is on its way.
     wished: Vec<(OwnWish, Option<Remote>)>,
-    problem: Option<String>,
+    /// What did not hold, and why.
+    problem: Option<(OwnWish, String)>,
 }
 
 impl Organization {
@@ -145,9 +146,9 @@ impl People {
         self.decides(org).map(Organization::wanted_hosts).unwrap_or_default()
     }
 
-    /// Why the last choice did not hold.
-    pub fn decided_problem(&self, org: &OrgKey) -> Option<&str> {
-        self.organization(org)?.decided.problem.as_deref()
+    /// The last choice that did not hold, and why.
+    pub fn decided_problem(&self, org: &OrgKey) -> Option<(&OwnWish, &str)> {
+        self.organization(org)?.decided.problem.as_ref().map(|(wish, why)| (wish, why.as_str()))
     }
 
     // ---- who else may act here
@@ -241,7 +242,7 @@ impl People {
     fn tell_wish(&mut self, at: usize) {
         let Some((wish, by)) = self.orgs[at].decided.wished.first().cloned() else { return };
         let before = self.acts_for(by);
-        let sent = match wish {
+        let sent = match wish.clone() {
             OwnWish::Setting(change) => self.ask(at, move |client| async move { client.change_own_settings(change).await }, |people, at, answer| {
                 let done = answer.map(|now| {
                     if let Some(profile) = &mut people.orgs[at].profile {
@@ -258,7 +259,7 @@ impl People {
         if !sent {
             let decided = &mut self.orgs[at].decided;
             decided.wished.clear();
-            decided.problem = Some(OrgFailure::SignedOut.sentence());
+            decided.problem = Some((wish, OrgFailure::SignedOut.sentence()));
         }
     }
 
@@ -266,7 +267,7 @@ impl People {
         let decided = &mut self.orgs[at].decided;
         let wish = (!decided.wished.is_empty()).then(|| decided.wished.remove(0).0);
         match (done, wish) {
-            (Err(failure), _) => decided.problem = Some(failure.sentence()),
+            (Err(failure), wish) => decided.problem = wish.map(|wish| (wish, failure.sentence())),
             (Ok(()), Some(OwnWish::Host(id, acts))) => {
                 let hosts = decided.hosts.iter_mut().flatten();
                 hosts.filter(|host| host.id == id).for_each(|host| host.for_owner = acts);

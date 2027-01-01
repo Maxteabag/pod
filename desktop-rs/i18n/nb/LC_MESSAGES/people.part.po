@@ -390,10 +390,6 @@ msgstr "Inviter en av agentene dine"
 msgid "It needs an update before you can have a profile there."
 msgstr "Den må oppdateres før du kan ha en profil der."
 
-#. Account page, added to the question whether one of your computers is to be signed out; "its" is the computer's, {} the organization's name
-msgid "Its agents then can’t read or write in {} any more."
-msgstr "Agentene der kan da ikke lenger lese eller skrive i {}."
-
 #. sharing an artifact, to an administrator, where nobody knows who it belonged to
 msgid "Its owner has left. You can take access away, but you can’t give it."
 msgstr "Eieren har sluttet. Du kan ta bort tilgang, men ikke gi den."
@@ -413,6 +409,12 @@ msgstr "Behold"
 #. button when two people changed the same words at once: saves your text over theirs (verb phrase)
 msgid "Keep mine"
 msgstr "Behold min"
+
+#. Organization, under the switch "Take nothing out of what you share"; "it" is what you share. The second sentence: another setting or the organization decides about those
+msgid ""
+"Keys, passwords and paths on your computer then stay in it. Email addresses and phone numbers are decided separately."
+msgstr ""
+"Nøkler, passord og stier på datamaskinen din blir da stående i det. E-postadresser og telefonnumre avgjøres for seg."
 
 #. Account page, button that answers the question about leaving an organization (verb)
 msgid "Leave"
@@ -565,6 +567,10 @@ msgstr "Ikke besvart ennå"
 msgid "Not available in this app"
 msgstr "Ikke tilgjengelig i denne appen"
 
+#. Shared agents, detail: private text that whoever shared the agent chose to leave in it
+msgid "Not removed"
+msgstr "Ikke fjernet"
+
 #. over the differences between a text and what the person wrote in it: it is not saved yet
 msgid "Not saved"
 msgstr "Ikke lagret"
@@ -600,6 +606,11 @@ msgstr "Ingenting av denne typen i denne chatten"
 #. over the differences between a text and what the person wrote in it, where there are none
 msgid "Nothing was changed"
 msgstr "Ingenting er endret"
+
+#. Shared agents, status after sharing one: the member has chosen that nothing is taken out, and something was found
+msgid "Nothing was removed, though something in it looks private, such as a key."
+msgstr ""
+"Ingenting ble fjernet, selv om noe i den ser privat ut, for eksempel en nøkkel."
 
 #. colleague's profile, under "Shared in this chat" while there is nothing (sentence)
 msgid "Nothing yet."
@@ -972,6 +983,10 @@ msgstr "Noen andre har også endret dette. Andre leser den versjonen."
 msgid "Somebody you chose isn’t in the organization any more."
 msgstr "En av dem du valgte, er ikke lenger med i organisasjonen."
 
+#. Shared agents, beside "Not removed"
+msgid "Something that looks private, such as a key"
+msgstr "Noe som ser privat ut, for eksempel en nøkkel"
+
 #. of an artifact that was to be shared no more while the organization could not be reached
 msgid "Still shared, will stop when connected"
 msgstr "Fortsatt delt, stopper ved tilkobling"
@@ -987,6 +1002,10 @@ msgstr "Slutt å dele"
 #. sharing an artifact, above some people that could be added, before anything was typed (noun)
 msgid "Suggestions"
 msgstr "Forslag"
+
+#. Organization, switch: what looks like a key, or like a path on your computer, is not removed before others get what you share (verb phrase)
+msgid "Take nothing out of what you share"
+msgstr "Ikke fjern noe fra det du deler"
 
 #. button when two people changed the same words at once: drops your text, for theirs (verb phrase)
 msgid "Take theirs"
@@ -1183,6 +1202,12 @@ msgstr "Bildet er for stort. Velg et mindre."
 #. sharing one's own artifact, it shows a file that belongs to another agent
 msgid "This shows a file of another agent, so it can’t be shared."
 msgstr "Dette viser en fil fra en annen agent, så det kan ikke deles."
+
+#. Account page, added to the question whether one of your computers is to be signed out; {} is the organization's name
+msgid ""
+"This signs the computer out of {} completely. To use it there again, connect it again."
+msgstr ""
+"Datamaskinen logges da helt ut av {}. Koble den til på nytt hvis du vil bruke den der igjen."
 
 #. Account page, before you leave an organization on this computer; {} is its name
 msgid ""
@@ -1383,6 +1408,10 @@ msgstr "Hva agentene dine får gjøre"
 #. sharing an artifact, accessibility label of the menu beside a person, for what they can do with it; {} is the person
 msgid "What {} can do"
 msgstr "Hva {} kan gjøre"
+
+#. Organization, heading over a switch about what you share with others in this organization
+msgid "When you share"
+msgstr "Når du deler"
 
 #. menu of an artifact that somebody else shares: opens the list of people who can read it
 msgid "Who can read this"

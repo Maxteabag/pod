@@ -95,6 +95,7 @@ impl OrgState {
         b.set_selected_agent_history("".into());
         b.set_selected_agent_skills("".into());
         b.set_selected_agent_removed("".into());
+        b.set_selected_agent_left_in(false);
         b.set_agent_turns(Default::default());
         b.set_agent_turn_body("".into());
         b.set_agents_group_filter("".into());

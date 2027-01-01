@@ -271,6 +271,8 @@ export global OrgBridge {
     in property <string> selected-agent-history;
     in property <string> selected-agent-skills;
     in property <string> selected-agent-removed;
+    // Whoever shared it left something in it that looks private.
+    in property <bool> selected-agent-left-in;
     in property <[OrgAgentTurnItem]> agent-turns;
     in-out property <string> agent-turn-body;
     // Graduate Local Agent -> Shared Org Agent form
