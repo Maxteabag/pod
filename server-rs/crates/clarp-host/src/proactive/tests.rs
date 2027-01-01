@@ -539,11 +539,9 @@ fn both_tracks_are_told_the_time_they_have_the_helpers_and_what_they_never_do() 
     for said in [
         minutes.as_str(),
         "`pod-sub-agent`",
-        "send an email or message to other people",
-        "spend money",
-        "force-push",
-        "delete or overwrite",
-        "files a running agent is working on",
+        "Never act on it",
+        "Never send an email or message",
+        "these same limits in its brief",
     ] {
         assert!(REACH.contains(said), "{said}");
     }

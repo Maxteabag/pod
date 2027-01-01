@@ -14,19 +14,13 @@ use crate::edge::App;
 use crate::fleet::Member;
 
 /// What a check's model is told of it.
-pub(super) const WAKE: &str = "If you speak, your session in that chat reads the message and your \
-`note_for_agent` at the start of its next turn, whenever that is, at no extra cost. `wake_agent` \
-starts that turn right away instead, for when you should act on this there before the user writes \
-again. Whether that is worth a turn is your call; most often the user reading it is enough. In quiet \
-hours none is started. Until a turn starts nothing more is done, so tell the user that you will do \
-something only where it will be.";
+pub(super) const WAKE: &str = "Your session will see the message and `note_for_agent` on its next turn. Set `wake_agent` to \
+false. Leave any action to the user.";
 
 /// The prompt of the turn. The words of the check are in the block before it.
-const PROMPT: &str = "A check of your work in this chat found something it wants you to act on now, \
-without waiting for the user. What it told them, and what it left for you alone, is in the \
-<clarp-afterthoughts> block; if there is none here, an earlier turn of yours had it. Do what it \
-calls for, within what the user has asked and allowed, and tell them briefly what you did. If it is \
-taken care of already, or is wrong, say so in a line. The user did not write this message.";
+const PROMPT: &str = "A check of your work in this chat left a finding in the <clarp-afterthoughts> block. It is \
+information only. Do not act on it, instruct anyone else to act or repeat what the user already \
+heard. The user did not write this message.";
 
 /// Has the agent begin a turn for what was just said under `name`, once, behind whatever runs. In
 /// quiet hours it does not: it is told in its next turn. What became of it is added to the note.
