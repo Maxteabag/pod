@@ -371,18 +371,18 @@ async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Re
     if let Some(id) = dashboard_id {
         dashboard::release(&app, &id);
     }
-    if let Some(page) = page {
-        if page.previous_timer {
-            let restored =
-                tokio::task::spawn_blocking(move || crate::pulse_lab::restore_timer(&page.id))
-                    .await
-                    .unwrap_or(false);
-            result["timer_restored"] = json!(restored);
-            if !restored {
-                result["warning"] = json!(
-                    "The old dashboard is back, but its refresh timer did not start. Check Pulse settings."
-                );
-            }
+    if let Some(page) = page
+        && page.previous_timer
+    {
+        let restored =
+            tokio::task::spawn_blocking(move || crate::pulse_lab::restore_timer(&page.id))
+                .await
+                .unwrap_or(false);
+        result["timer_restored"] = json!(restored);
+        if !restored {
+            result["warning"] = json!(
+                "The old dashboard is back, but its refresh timer did not start. Check Pulse settings."
+            );
         }
     }
     if let Some(m) = app.anyone(&session)

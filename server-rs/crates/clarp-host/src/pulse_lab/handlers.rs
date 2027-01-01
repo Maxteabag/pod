@@ -28,14 +28,15 @@ pub(super) async fn get_pulse_lab(
 
 pub(super) async fn patch_pulse_lab(
     State(app): State<App>,
-    axum::Extension(principal): axum::Extension<crate::edge::Principal>,
+    principal: Option<axum::Extension<crate::edge::Principal>>,
     headers: axum::http::HeaderMap,
     Json(req): Json<PatchPulseLabRequest>,
 ) -> Result<Json<PulseLabResponse>, ApiError> {
     let _guard = app.schedules.plugin_gate.lock().await;
     let mut req = req;
     let had_updates = req.tier.is_some() || !req.tiers.is_empty();
-    let owner = crate::features::plugins::owner(&app, &principal, &headers);
+    let owner = principal
+        .is_some_and(|axum::Extension(who)| crate::features::plugins::owner(&app, &who, &headers));
     installed::patch(&app, &mut req, owner).await?;
     if !had_updates || req.tier.is_some() || !req.tiers.is_empty() {
         let host = app.clone();

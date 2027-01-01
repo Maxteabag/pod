@@ -24,8 +24,8 @@ for message in data["messages"]:
     if message["text"]=="Bring the score":
         past.write_text(message["reference"])
 fresh=any(m["text"]=="Lighting ready" for m in data["messages"])
-note=json.dumps([{"reference":ref,"summary":"Plan the lighting","urgency":"Today","group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four."},
-                 {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Lighting ready" if fresh else "Waiting"}])
+note=json.dumps([{"reference":ref,"summary":"Plan the lighting","urgency":"Today","group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four. Lighting ready" if fresh else "Studio B at four."},
+                 {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Waiting"}])
 plan={"notebook":note,"schedule":[],"cancel":[]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
