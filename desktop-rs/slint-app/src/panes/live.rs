@@ -377,6 +377,19 @@ impl App {
                 view.portrait = self.header_portrait(&session);
                 pane.view = view;
             }
+            if fresh || everything || changes.iter().any(|c| matches!(c, Change::Updates | Change::Roster | Change::Avatars | Change::Publications)) {
+                let engine = self.engine.borrow();
+                let janitor = engine.roster().find(&session).is_some_and(|row| row.janitor);
+                if janitor || pane.view.janitor {
+                    pane.view.janitor = janitor;
+                    let questions = engine.janitor_questions(&session).iter()
+                        .filter_map(serde_json::Value::as_object)
+                        .map(|item| crate::updates_view::attention_view(&engine,
+                            clarp_presenter::updates::project_attention(&*engine, item), true, pane.view.portrait.clone()))
+                        .collect();
+                    crate::model_sync::sync_nested_model_rc(&mut pane.view.questions, questions);
+                }
+            }
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
             if full_conv || history_read || live_only || composer || changes.contains(&Change::Connection) {
                 let engine = self.engine.borrow();

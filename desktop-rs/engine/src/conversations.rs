@@ -98,6 +98,9 @@ impl Engine {
         let janitor = self.roster.find(session).is_some_and(|a| a.janitor);
         if janitor {
             self.cancel_pending_focus();
+            if !self.janitor_decisions {
+                self.load_publications(session);
+            }
         } else {
             self.focus_chat(session, !restoring);
         }

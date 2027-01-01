@@ -266,3 +266,24 @@ use super::book::*;
         engine.publication_image_read("s", "gone".into(), true);
         assert!(!engine.publication_image_failed("s", "gone"), "a later page asked again and got it");
     }
+
+#[test]
+fn an_older_hosts_scoped_decision_stays_in_the_janitor_conversation_only() {
+    let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
+    engine.roster.apply_snapshot(json!({"agents":[
+        {"session":"s", "agent_id":"a", "is_janitor":true, "quiet":true}
+    ]}).as_object().unwrap());
+    let mut book = Book::default();
+    book.artifacts.rows = vec![
+        artifact("card", "question", 1, json!({"agent_id":"a","decision":{"decision_id":"q","revision":1,"status":"pending"}})),
+        artifact("other", "question", 2, json!({"agent_id":"replaced","decision":{"decision_id":"old","status":"pending"}})),
+        artifact("done", "decision", 3, json!({"agent_id":"a","decision":{"decision_id":"done","status":"accepted"}})),
+    ];
+    engine.publications.books.insert("s".to_owned(), book);
+    let questions = engine.janitor_questions("s");
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0]["decision_id"], "q");
+    assert!(engine.attention_items().is_empty());
+    engine.janitor_decisions = true;
+    assert!(engine.janitor_questions("s").is_empty());
+}

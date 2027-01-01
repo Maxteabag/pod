@@ -92,6 +92,27 @@ fn text(object: &json::Object, key: &str) -> String {
 /// Wires `UpdatesBridge` callbacks to the engine and surface actions.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<UpdatesBridge>();
+    bridge.bind_answer_card(|session, id, revision, kind, answer| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().answer_attention(&session, &id, i64::from(revision), &kind, &answer);
+            pump_now(&app);
+        }
+    });
+    bridge.bind_open_recording(|session, decision| {
+        let Some(app) = crate::app() else { return };
+        let Some((id, title)) = app.engine.borrow().decision_recording(&session, &decision) else { return };
+        crate::playback::open(&app, crate::playback::Request {
+            key: format!("recording:{session}:{id}"),
+            session: session.to_string(),
+            kind: crate::playback::Kind::Audio,
+            path: format!("/recordings/{id}/audio"),
+            title,
+            filename: format!("{id}.m4a"),
+            poster: None,
+            duration_ms: 0,
+            autoplay: false,
+        });
+    });
     bridge.bind_refresh(|| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().load_updates();
@@ -163,6 +184,34 @@ pub fn clear_if_hidden(window: &AppWindow) {
     crate::model_sync::clear_model_rc(&bridge.get_artifacts(), |m| bridge.set_artifacts(m));
 }
 
+pub(crate) fn attention_view(engine: &clarp_engine::Engine, a: presenter::AttentionVm, janitor: bool, portrait: slint::Image) -> AttentionView {
+    let recording = engine.decision_recording(&a.session, &a.id).map(|(_, title)| title).unwrap_or_default();
+    let options = a.options.into_iter().map(|(id, label, detail, recommended)| crate::ArtifactOption {
+        id: id.into(), label: label.into(), detail: detail.into(), recommended,
+    }).collect::<Vec<_>>();
+    AttentionView {
+        janitor,
+        portrait,
+        initial: crate::view::initial(&a.meta),
+        recording: recording.into(),
+        approval: a.approval,
+        allow_custom: a.allow_custom,
+        options: ModelRc::new(slint::VecModel::from(options)),
+        pending: a.pending,
+        title: a.title.into(),
+        question: a.question.into(),
+        context: a.context.into(),
+        meta: a.meta.into(),
+        no_label: a.no_label.into(),
+        yes_label: a.yes_label.into(),
+        revision: a.revision,
+        id: a.id.into(),
+        artifact_id: a.artifact_id.into(),
+        session: a.session.into(),
+        can_snooze: a.can_snooze,
+    }
+}
+
 pub fn show(app: &App, window: &AppWindow) {
     let attention_count = app.engine.borrow().attention_count() as i32;
     let jobs = app.engine.borrow().background_jobs().iter().filter(|j| {
@@ -203,19 +252,10 @@ pub fn show(app: &App, window: &AppWindow) {
             count: s.count,
         })
         .collect();
-    let attention_row = |a: presenter::AttentionVm| AttentionView {
-        pending: a.pending,
-        title: a.title.into(),
-        question: a.question.into(),
-        context: a.context.into(),
-        meta: a.meta.into(),
-        no_label: a.no_label.into(),
-        yes_label: a.yes_label.into(),
-        revision: a.revision,
-        id: a.id.into(),
-        artifact_id: a.artifact_id.into(),
-        session: a.session.into(),
-        can_snooze: a.can_snooze,
+    let attention_row = |a: presenter::AttentionVm| {
+        let janitor = app.engine.borrow().roster().find(&a.session).is_some_and(|row| row.janitor);
+        let portrait = if janitor { crate::avatar_view::portrait(app, &a.session, 32.0) } else { Default::default() };
+        attention_view(&app.engine.borrow(), a, janitor, portrait)
     };
     let attention: Vec<_> = vm.attention.into_iter().map(attention_row).collect();
     let snoozed: Vec<_> = vm.snoozed.into_iter().map(attention_row).collect();

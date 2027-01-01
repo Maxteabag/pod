@@ -33,6 +33,9 @@ impl Engine {
 
     pub(crate) fn updates_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
+        if self.finish_decision_recording(tag, Some(object)) {
+            return true;
+        }
         if let Some(n) = tag.strip_prefix("media-check:") {
             self.finish_media_check(n, object.get("artifact"), false);
         } else if let Some(current) = self.current_list(tag) {
@@ -41,6 +44,7 @@ impl Engine {
             match feed {
                 Feed::Attention => {
                     self.updates.read_attention(object);
+                    self.refresh_decision_recordings(false);
                 }
                 Feed::Jobs => self.apply_job_list(object),
                 Feed::Artifacts => {
@@ -93,6 +97,19 @@ impl Engine {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             self.updates.remove_artifact_status(artifact);
+            if let Some(receipt) = object.get("artifact").filter(|row| row["artifact_id"] == artifact)
+                && receipt["decision"]["decision_id"] == decision
+                && receipt["decision"]["status"].as_str().is_some_and(|status| status != "pending")
+                && let Some(revision) = receipt["decision"]["revision"].as_i64()
+            {
+                self.updates.attention_items.retain(|row| row["decision_id"] != decision
+                    || row["artifact_id"] != artifact || row["revision"].as_i64().is_some_and(|r| r > revision));
+                self.updates.data_version += 1;
+                if !self.janitor_decisions && let Some(session) = receipt["session"].as_str()
+                    && self.roster.find(session).is_some_and(|a| a.janitor) {
+                    self.load_publications(session);
+                }
+            }
             self.changes.push(Change::Updates);
             self.load_updates();
         } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {
@@ -180,6 +197,9 @@ impl Engine {
 
     pub(crate) fn updates_failure(&mut self, tag: &str, message: &str, status: u16, detail: &str) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
+        if self.finish_decision_recording(tag, None) {
+            return true;
+        }
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.transcript_images.get_mut(tag) {
                 *reply = Some(Err((detail.to_owned(), status)));
@@ -250,6 +270,10 @@ impl Engine {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
+            // A different device may have answered while this card was on screen.
+            if status == 409 {
+                self.request_list(Feed::Attention, true);
+            }
             self.changes.push(Change::Updates);
         } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {
             self.updates.pending_actions.remove(&format!("handoff:{artifact}"));

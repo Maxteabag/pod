@@ -496,8 +496,14 @@ impl App {
         let stamps = self.prefs.borrow().timestamps;
         let (session_artifacts, has_more) = {
             let engine = self.engine.borrow();
+            let mut items = engine.artifacts_for_session(&pane.session);
+            // A scoped item fetched after a live event can include the same
+            // decision already shown below the janitor transcript.
+            if engine.roster().find(&pane.session).is_some_and(|a| a.janitor) {
+                items.retain(|item| !matches!(item["type"].as_str(), Some("question" | "decision")));
+            }
             (
-                engine.artifacts_for_session(&pane.session),
+                items,
                 engine.conversation(&pane.session).is_some_and(|c| c.has_more()),
             )
         };
