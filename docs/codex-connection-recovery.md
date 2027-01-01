@@ -58,10 +58,11 @@ failure rules apply.
 
 On a Host managing its accounts, an actual usage limit can stop the other Codex turns and
 release their shared login locks. A pending switch can then acquire the exclusive lock if no
-other holder remains and its wait has not ended. The switch prompts another selector check.
-The pool resumes the turns whose models the selector confirms. A switch by itself does not
-confirm that an account serves a model. Without a configured selector, or without an answer
-qualifying the model, a turn can remain parked until its normal retry or reset.
+other holder remains and its wait has not ended. With an owner selector the switch prompts another selector
+check. Otherwise the Host asks Hotseat for fresh quota on the newly active login. A turn
+resumes when that reading confirms the selected account has room for its model. Without
+a free account the Host checks again at the reset of the last exhausted window. A failed
+switch or an unreadable quota cannot by itself release waiting turns.
 
 Two Codex processes can also try to renew the same login at once. If one gets a sign-in
 refusal after the other has saved a newer generation, Pod first retries the affected turn

@@ -303,11 +303,17 @@ impl Worker {
             matches!(
                 record.lane,
                 Ownership::AccountHold | Ownership::SchedulerHold
-            ) || (retry_login
-                && !stopping
-                && record.goal.as_ref().is_some_and(|goal| {
-                    matches!(goal.status, GoalStatus::Blocked | GoalStatus::Active)
-                }))
+            ) || (!stopping
+                && order.attempt > 1
+                && record
+                    .goal
+                    .as_ref()
+                    .is_some_and(|goal| goal.status == GoalStatus::UsageLimited))
+                || (retry_login
+                    && !stopping
+                    && record.goal.as_ref().is_some_and(|goal| {
+                        matches!(goal.status, GoalStatus::Blocked | GoalStatus::Active)
+                    }))
         });
         let private = self
             .actor

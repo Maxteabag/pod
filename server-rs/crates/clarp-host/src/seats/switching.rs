@@ -247,7 +247,7 @@ pub(super) async fn perform(
         crate::quota::look_again(app).await;
     }
     if state == "switched" && (tool == "codex" || expected.is_none()) {
-        pool.available(true, |_| true);
+        pool.switched_to(target);
     }
     answer
 }

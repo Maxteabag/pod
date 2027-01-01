@@ -1,3 +1,4 @@
+mod hotseat;
 mod scheduling;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,6 +106,7 @@ pub struct Starting<'a> {
 /// The account pool of one tool.
 #[derive(Debug, Clone, Default)]
 pub struct Pool {
+    hotseat: hotseat::Hotseat,
     /// The turns the pool knows, in the order their agents came to it.
     attempts: Vec<Attempt>,
     recovering: bool,
@@ -369,6 +371,7 @@ impl Pool {
     /// the model that still wait (an answer for some of the models holds the others), and is
     /// no word on the next recovery.
     fn recovered(&mut self, now_ms: i64) {
+        self.hotseat = Default::default();
         self.recovering = false;
         self.quiet_checks = 0;
         self.forget_resets(now_ms);

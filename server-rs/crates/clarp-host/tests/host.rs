@@ -121,6 +121,8 @@ mod codex_chat_lane;
 mod codex_counts;
 #[path = "host/codex_login_recovery.rs"]
 mod codex_login_recovery;
+#[path = "host/codex_seat_wake.rs"]
+mod codex_seat_wake;
 #[path = "host/codex_own_provider.rs"]
 mod codex_own_provider;
 #[path = "host/compact_resume.rs"]

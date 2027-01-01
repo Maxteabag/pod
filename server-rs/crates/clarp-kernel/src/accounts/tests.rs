@@ -650,3 +650,55 @@ fn an_answer_nobody_asked_for_changes_nothing() {
     assert!(pool.checking() && pool.recovering());
     assert_eq!(pool.parked_since_ms(), Some(0));
 }
+
+#[test]
+fn codex_seat_wake_requires_the_confirmed_active_login_and_model() {
+    let mut pool = Pool::for_codex();
+    for (id, model) in [("a", "m1"), ("b", "m2"), ("c", "m1")] {
+        pool.carry_turn(of_model(id, "1", model), 0, false, None, 1);
+    }
+    let first = pool.fired(Timer::Recovery, 2);
+    assert!(matches!(first.as_slice(), [Effect::Ask { .. }]));
+    let answer = |alias: &str, used: f64| {
+        json!({"accounts":[{"alias":alias,"is_active":true,
+        "usage":{"worst_used":used,"blocked_models":["m2"]}}]})
+    };
+    // A positive reading of the old login cannot overrule the refusal.
+    pool.hotseat_answer(Some(&answer("old", 0.1)), 3);
+    assert_eq!(pool.waiting().len(), 3);
+    assert_eq!(pool.hotseat_switched("new", 4), first);
+    pool.hotseat_answer(Some(&answer("old", 0.1)), 5);
+    assert_eq!(pool.waiting().len(), 3);
+    pool.hotseat_switched("new", 6);
+    pool.hotseat_answer(Some(&answer("new", 1.0)), 7);
+    assert_eq!(pool.waiting().len(), 3);
+    pool.hotseat_switched("new", 8);
+    pool.disown("c", 9);
+    let effects = pool.hotseat_answer(Some(&answer("new", 0.1)), 10);
+    assert!(effects.contains(&resume("a")));
+    assert!(!effects.contains(&resume("b")) && !effects.contains(&resume("c")));
+    assert_eq!(pool.waiting(), ["b"]);
+}
+
+#[test]
+fn codex_seat_wake_rechecks_at_the_last_exhausted_window_reset() {
+    let mut pool = Pool::for_codex();
+    pool.carry_turn(starting("a", "1"), 0, false, None, 1);
+    let ask = pool.fired(Timer::Recovery, 2);
+    let full = json!({"accounts":[{"alias":"current","is_active":true,
+    "usage":{"worst_used":1.0,"usable":false,"windows":[
+        {"used":1.0,"reset":12},{"used":1.0,"reset":21},{"used":0.5,"reset":35}
+    ]}}]});
+    let more = pool.hotseat_answer(Some(&full), 3);
+    assert_eq!(
+        more,
+        [Effect::Timer {
+            timer: Timer::Recovery,
+            after_ms: 20997
+        }]
+    );
+    assert_eq!(pool.fired(Timer::Recovery, 21000), ask);
+    let fresh =
+        json!({"accounts":[{"alias":"current","is_active":true,"usage":{"worst_used":0.2}}]});
+    assert_eq!(pool.hotseat_answer(Some(&fresh), 21001), [resume("a")]);
+}

@@ -4,6 +4,20 @@ use super::*;
 use tokio::io::AsyncReadExt as _;
 
 impl Desk {
+    pub(crate) async fn codex_for_waiters(&self, answer: impl FnOnce(Option<&Value>)) {
+        // A queued switch may still own the login. Read only after it has
+        // published its result and dropped the lock, on the same command queue.
+        let _queue = self.switches[1].lock().await;
+        if !self.selected() || !self.supports("codex") || !self.available() {
+            return answer(None);
+        }
+        let body = self
+            .command(&["codex", "--json"], reading_seconds(), None, false)
+            .await
+            .ok();
+        answer(body.as_ref());
+    }
+
     /// One asking of the tool: run without a shell, in a group of its own, given nothing,
     /// and read for at most its time; then it is ended, with what it started. The Host's
     /// own secrets stay with the Host.
