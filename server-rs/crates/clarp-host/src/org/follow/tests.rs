@@ -595,7 +595,8 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         1 => wants("change_org_artifact", &elsewhere, "One.", "Two."),
         2 => wants("change_org_artifact", &about, "Nowhere", "Two."),
         3 => wants("publish_org_artifact", "", "What changed", "The day did."),
-        _ => says("I corrected a word."),
+        4 => says("I corrected a word."),
+        _ => says(""),
     });
     scene.follows(json!({ "artifact_id": id })).await;
     org.revise(
@@ -611,6 +612,10 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         "What we do.\n\nWe shipp on Monday.\n\nThen we rest a week.",
     );
     go.send(()).unwrap();
+    // The correction gets a note. Bob's second edit gets another look, this time silent.
+    // Wait for both before counting notes.
+    let read = scene.reads(6).await;
+    assert!(read[5].asked.contains("[Revision 3 | Bob (human)]"));
     let note = scene.noted(1).await;
     let now = org.artifact(&id).unwrap();
     let text = format!("What we do.\n\nWe ship on Monday. {TAKEN_OUT}\n\nThen we rest a week.");
@@ -619,7 +624,7 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         (&json!(text), &json!(HERS))
     );
     assert_eq!(org.artifact(&other).unwrap()["revision"], 1);
-    let asked = scene.read()[4].asked.clone();
+    let asked = &read[4].asked;
     for told in [
         "Changed. Everybody who reads it sees it like that now.",
         "only the artifact you were told of can be changed from here",
@@ -651,8 +656,6 @@ async fn it_can_change_what_changed_and_publish_and_nothing_else() {
         assert!(note.contains(part), "{part}: {note}");
     }
     assert!(!note.contains(KEY));
-    // His last words in it are looked at too, and its own are no reason to look again.
-    scene.reads(6).await;
 }
 
 /// It puts a line right in which somebody left how to reach them. That stays, nothing new of the

@@ -860,7 +860,7 @@ fn codex_branch_uses_the_selected_completed_turn_once_and_resumes_the_child() {
     program(
         &codex,
         r#"#!/usr/bin/env python3
-import json, pathlib, sys
+import fcntl, json, os, pathlib, sys
 home = pathlib.Path(__file__).parent
 parent = "0199c0de-1111-7222-8333-444455556666"
 child = "0199c0de-1111-7222-8333-444455557777"
@@ -880,9 +880,21 @@ if 'exec' in sys.argv:
     say(type='turn.completed', usage=dict(input_tokens=5,cached_input_tokens=0,output_tokens=2))
     sys.exit()
 if 'app-server' not in sys.argv: sys.exit()
+def check_login():
+    # A second reader can enter, but a switch cannot.
+    with (home / 'data' / 'account-codex.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        else:
+            raise AssertionError('login can be switched under the branch')
+check_login()
+assert 'CLARP_HOST_TOKEN' not in os.environ
 for line in sys.stdin:
     req = json.loads(line)
     if 'id' not in req: continue
+    check_login()
     p = req['params']
     method = req['method']
     result = {}
@@ -921,7 +933,7 @@ for line in sys.stdin:
     let start = || {
         place.start_in(
             "owner",
-            &[],
+            &["--accounts", "select", "--seats-tool", "/bin/false"],
             &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
         )
     };
@@ -944,6 +956,10 @@ for line in sys.stdin:
     });
     let answer = host.post(&path, request.clone());
     assert_eq!(answer["full_history"], true, "{answer}");
+    // The branch has closed its app server. A switch is possible again.
+    let login = std::fs::File::open(place.root.join("data/account-codex.lock")).unwrap();
+    wait_for("the login to be free", || login.try_lock().is_ok());
+    drop(login);
     let child = answer["session"].as_str().unwrap();
     let history = host.turns(child);
     assert_eq!(history.len(), 2, "{history:?}");

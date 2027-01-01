@@ -3118,7 +3118,7 @@ retired Python Host each surface came from, kept as a record.
 | Model providers inside a harness (OpenCode, DeepSeek card) | `GET /harness-providers?harness=`, `GET /harness-providers/models?harness=&provider=`, `POST /harness-providers/login` (`key`, or `method` for OpenCode's own device/OAuth flow), `/harness-providers/login-code`, `/harness-providers/logout`; full-device scope; keys go to OpenCode's own `auth.json` and are never returned (see `docs/compatibility.md` row 75) | `harness_providers.py` |
 | Files and media | `POST /upload` (headers `X-Session`, `X-File-Name`, `X-Upload-ID`), `/media`, `/media/<id>/favorite`, `DELETE /media/<id>`, `/media/delete`, `/media/deleted`, `/agent-files`, `/agent-file` | `upload_results.py`, `media_store.py`, `agent_files.py` |
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
-| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
+| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personas/restore`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
 | Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
@@ -3455,8 +3455,14 @@ stored values to the map shape and writes only rows that sound the same under ev
   empty never takes an agent's away. An agent's edit leaves out a private agent that it may not
   read.
 
-  Of a built-in contact only the symbol and the picture are kept: a request for another name,
-  voice or personality is `409` and keeps nothing.
+  Of a built-in contact the user's own version is kept beside the original (feature
+  `built_in_contact_edit`, contract 355; before it, another name, voice or personality was `409`).
+  What is empty stays. The contact says `original_name` while anything of it is changed, and
+  `POST /personas/restore` `{name}` makes it the original again: `409` while another contact has
+  the original's name. With `only_original: true` a change is `409` for all but a built-in contact
+  that nobody has changed: so an app hands a version on without replacing another. Of a built-in
+  contact's change only the symbol and the picture reach an agent that is there already; one made
+  under the contact's other name keeps all it has when the contact goes back.
 
 ### One agent's own profile (feature `agent_profile_edit`, Rust Host contract 350)
 
