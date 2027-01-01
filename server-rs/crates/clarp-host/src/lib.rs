@@ -119,6 +119,7 @@ pub mod packed;
 pub mod pairing;
 pub mod pairs;
 pub mod past;
+mod peer_waits;
 pub mod peers;
 pub mod personas;
 pub mod pictures;

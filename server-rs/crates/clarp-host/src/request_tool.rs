@@ -10,19 +10,17 @@ use std::sync::Arc;
 
 use clarp_actor::conversation::Which;
 use clarp_kernel::conversation::Entry;
-use clarp_kernel::requests::{
-    self, DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_UPDATES, NOT_DELIVERED, Who,
-};
+use clarp_kernel::requests::{self, DEFAULT_DEADLINE_S, KINDS, MAX_DEADLINE_S, MAX_UPDATES, Who};
 use clarp_protocol::requests::SendRequest;
 use serde_json::{Value, json};
 
-use crate::agent::GoalCaller;
 use crate::artifact_tool::parse;
 use crate::bound_privacy::{OTHER_ORG, Reader, may_prompt, other_org_words};
 use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
 use crate::ids;
+use crate::peer_waits::abandon_wait;
 use crate::tools::ToolAnswer;
 
 /// How far back a conversation is read to count the updates a request has brought.
@@ -58,7 +56,7 @@ fn agent(app: &App, session: &str, role: &str) -> Result<Arc<Member>, String> {
 }
 
 /// A plan as anyone may read it, with the agent it belongs to.
-fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
+pub(crate) fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
     let owner = goaltool::owner_of(plan_id);
     let directory = app.fleet.directory();
     let member = directory
@@ -77,7 +75,7 @@ fn plan_of(app: &App, plan_id: &str) -> Option<(Arc<Member>, Value)> {
 
 /// Does something to a goal as its owner would, and says what the rules said when they
 /// refused.
-async fn act(
+pub(crate) async fn act(
     member: &Member,
     plan: &Value,
     action: &str,
@@ -185,77 +183,6 @@ async fn wait_on(
     act(&owner, &plan, "checkpoint", data, caller)
         .await
         .map_err(|why| format!("goal {plan_id} changed while arming the wait ({why}); try again"))
-}
-
-/// The Host refused the request: the wait is settled truthfully, not left to its deadline.
-/// Answers whether a goal was told.
-async fn abandon_wait(
-    app: &App,
-    plan_id: &str,
-    request_id: &str,
-    why: &str,
-    caller: GoalCaller,
-) -> bool {
-    let key = requests::dependency_key(request_id);
-    for _ in 0..3 {
-        let Some((owner, plan)) = plan_of(app, plan_id) else {
-            return false;
-        };
-        let wake = &plan["goal"]["continuation"];
-        if plan["status"] != "active"
-            || wake["state"] != "waiting"
-            || wake["dependency_key"] != key.as_str()
-        {
-            return false;
-        }
-        let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
-        let data = json!({ "key": key, "outcome": "failed", "evidence": evidence });
-        if act(&owner, &plan, "dependency", data, caller.clone())
-            .await
-            .is_ok()
-        {
-            return true;
-        }
-    }
-    false
-}
-
-/// The scheduler settles a peer wait only from the recipient's own terminal evidence.
-pub(crate) async fn settle_failed_waits(app: &App) -> bool {
-    let mut waits = false;
-    let directory = app.fleet.directory();
-    for requester in &directory.members {
-        let view = requester.agent.view();
-        for plan in view.books.goals.watched() {
-            let Some(wake) = plan.goal.as_ref().map(|goal| &goal.continuation) else {
-                continue;
-            };
-            let Some(request_id) = wake
-                .get("dependency_key")
-                .and_then(Value::as_str)
-                .and_then(|key| key.strip_prefix("peer:"))
-                .filter(|id| requests::is_request_id(id))
-            else {
-                continue;
-            };
-            if wake.get("state").and_then(Value::as_str) != Some("waiting") {
-                continue;
-            }
-            waits = true;
-            let message_id = format!("u-{}", requests::request_client_id(request_id));
-            for recipient in &directory.members {
-                if let Ok(Some(why)) = recipient
-                    .agent
-                    .unrun_request(&message_id, &requester.record.agent_id)
-                    .await
-                {
-                    abandon_wait(app, &plan.plan_id, request_id, &why, GoalCaller::System).await;
-                    break;
-                }
-            }
-        }
-    }
-    waits
 }
 
 /// `pod-admin request --to SESSION --from ME --text TEXT [--goal PLAN] [--deadline S]`.

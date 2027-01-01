@@ -301,7 +301,7 @@ pub fn run(app: &App) {
                 () = tokio::time::sleep(wait) => {}
                 () = desk.wake.notified() => {}
             }
-            let waits = crate::request_tool::settle_failed_waits(&app).await;
+            let waits = crate::peer_waits::settle_failed_waits(&app).await;
             desk.run(&app).await;
             crate::turn_retry::run_due(&app).await;
             let (schedule, retry) = (desk.next_due().await, desk.retries.at());
