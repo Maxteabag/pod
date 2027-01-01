@@ -6222,3 +6222,21 @@ and driven strictly by Host server time (`until_ms`).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
 - `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
 - `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.
+
+## Janitor decisions (feature `janitor_decisions`, Rust Host contract 367)
+
+An open decision from a janitor appears in `GET /attention?decision_format=2`
+with its original `agent_id` and `session`. It counts once in Updates. The same
+decision appears as a blocking artifact in `GET /attention/inbox`. Use the
+decision ID on this Host to identify a single card across both feeds. No other
+janitor artifacts enter those feeds. Failures keep their separate `janitor_items`.
+Previously open decisions also appear. Answers, withdrawal, expiry, archiving
+and snoozing remove them from active attention. Snoozed decisions still appear
+in `snoozed_items`. Existing decision actions and revision checks apply.
+
+A request may carry `"about":{"kind":"recording","id":"…"}` beside `question`
+and `context` or in `payload`. The top-level value takes precedence. Both a
+decision on an artifact and its attention row carry this optional object.
+Use the recording ID on the card's own Host. Show the question without a link
+for missing recordings, unknown kinds and older Hosts. The name and relevant
+excerpt belong in the question and context so older clients can read them.

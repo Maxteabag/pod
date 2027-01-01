@@ -93,11 +93,11 @@ The Host identifies Janitors with `quiet` in snapshot rows. It suppresses
 automatic notifications for their work.
 
 - Completed turns receive `notify=0` with reason `janitor-maintenance`.
-- Decisions stay quiet. The Host omits them and the agent’s other
-  artifacts from `GET /attention`, `GET /attention/inbox` and the Updates badge.
+- From contract 367, pending decisions appear in `GET /attention`, `GET /attention/inbox`
+  and the Updates badge. They send no push and play no sound. Other artifacts stay out.
 - The agents working Live Activity and client working summaries omit Janitors.
-- Clients omit Janitors from unread counts and the attention queue, including
-  desktop Ctrl+J.
+- Clients omit Janitors from unread counts. Desktop Ctrl+J visits one only
+  when the user has a decision to answer.
 
 The chat stays readable when opened directly. A [Janitor failure](janitor-attention.md)
 can still appear quietly in Updates as a `janitor_failure` item.

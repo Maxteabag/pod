@@ -488,6 +488,13 @@ impl Decision {
             "response_effort": self.response_effort,
             "deadline_at": self.deadline_at,
         });
+        if let Some(about) = artifact.payload.get("about")
+            && let (Some(kind), Some(id)) = (about["kind"].as_str(), about["id"].as_str())
+            && !kind.trim().is_empty()
+            && !id.trim().is_empty()
+        {
+            item["about"] = json!({"kind": kind, "id": id});
+        }
         if let Some(until) = self.active_snooze(now) {
             item["snoozed_until"] = json!(until);
         }

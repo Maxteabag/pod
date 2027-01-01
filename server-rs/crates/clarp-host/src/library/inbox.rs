@@ -142,6 +142,7 @@ pub(super) struct SelectedInboxPage {
     pub(super) next_cursor: Option<String>,
     pub(super) snapshot_revision: String,
     pub(super) total: usize,
+    pub(super) next_change: Option<i64>,
 }
 
 /// An artifact that asks for something, as whoever looks is shown it: whose it is, and how much
@@ -164,9 +165,11 @@ pub(super) fn select_inbox_page(
     if cursor.chars().count() > 2048 {
         return Err(InboxCursorError::Invalid);
     }
+    let mut next_change = None;
     let mut shown: Vec<Asking<'_>> = fleet
         .0
         .iter()
+        .filter(|(member, _)| !member.record.is_janitor)
         .flat_map(|(member, view)| {
             let book = &view.books.artifacts;
             let asked = book.forms_asked(now_ms);
@@ -177,6 +180,31 @@ pub(super) fn select_inbox_page(
             })
         })
         .collect();
+    // The ordinary artifact feed deliberately excludes decisions. A janitor
+    // contributes only its open cards, never its other artifacts or forms.
+    for (member, view) in &fleet.0 {
+        if !member.record.is_janitor {
+            continue;
+        }
+        for artifact in view.books.artifacts.artifacts() {
+            let Some(decision) = &artifact.decision else {
+                continue;
+            };
+            if artifact.deleted_at.is_some()
+                || artifact.archived_at.is_some()
+                || !decision.open(now_ms)
+            {
+                continue;
+            }
+            let snooze = decision.active_snooze(now_ms);
+            for at in decision.expires_at.into_iter().chain(snooze) {
+                next_change = Some(next_change.map_or(at, |old: i64| old.min(at)));
+            }
+            if snooze.is_none() {
+                shown.push((member, view, artifact.for_side(side), "blocking"));
+            }
+        }
+    }
     let rank = |bucket: &str| match bucket {
         "blocking" => 0_u8,
         "review" => 1_u8,
@@ -221,5 +249,6 @@ pub(super) fn select_inbox_page(
         next_cursor,
         snapshot_revision,
         total,
+        next_change,
     })
 }

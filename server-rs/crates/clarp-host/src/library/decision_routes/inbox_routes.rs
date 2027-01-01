@@ -95,10 +95,10 @@ pub(in crate::library) async fn updates_page(
         }
     }
     let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
-        let (fleet, books) = Fleet::with_books(directory);
+        let (fleet, books) = Fleet::watched(directory, true);
         (fleet, Some(books))
     } else {
-        (Fleet::of(&app), None)
+        (Fleet::for_decisions(&app.fleet.directory()), None)
     };
     let side = if owner_reader {
         Side::Owner
@@ -111,7 +111,13 @@ pub(in crate::library) async fn updates_page(
     })?;
     drop(fleet);
     let selected = load_pages_for_selected(&app, page.items, representation, false).await;
-    let ttl = library_ttl_for_selected(&selected, now_ms);
+    let mut ttl = library_ttl_for_selected(&selected, now_ms);
+    // A snoozed question can enter a previously empty page, or shift a later cursor.
+    if let Some(at) = page.next_change {
+        let remaining = at.saturating_sub(now_ms);
+        ttl.body_ms = ttl.body_ms.min(remaining);
+        ttl.etag_ms = ttl.etag_ms.min(remaining);
+    }
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
     let next_cursor = page.next_cursor;
