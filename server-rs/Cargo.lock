@@ -610,6 +610,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-share"
+version = "0.0.1"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "clarp-shim"
 version = "0.0.1"
 dependencies = [
