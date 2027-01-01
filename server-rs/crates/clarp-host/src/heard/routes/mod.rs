@@ -665,9 +665,9 @@ pub(crate) async fn transcribe_for_janitor(
         .filter(|m| m.record.agent_id == agent_id && m.record.archived_at_ms.is_none())
         .ok_or("janitor_unavailable")?;
     let route = app.mouth.speech_route(Some(&member.record));
-    let upload = upload::destination(app, &directory, Some(member), route, "", false)
+    let destination = upload::destination(app, &directory, Some(member), route, "", false)
         .map_err(|_| "speech_policy_unavailable")?;
-    if let Some(managed) = upload {
+    if let Some(managed) = destination {
         let (said, report) = managed
             .hear(app, &audio, kind)
             .await
