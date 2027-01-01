@@ -469,12 +469,13 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
             .await;
         assert_eq!(attention["count"], expected);
         assert_eq!(
-            library::badge(&f.app)
+            library::badge(&f.app, true)
                 .iter()
                 .filter(|agent| *agent == owner)
                 .count(),
             expected
         );
+        assert!(!library::badge(&f.app, false).contains(owner));
         let rows = inbox["artifacts"]
             .as_array()
             .unwrap()
