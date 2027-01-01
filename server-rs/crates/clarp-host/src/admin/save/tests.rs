@@ -120,6 +120,7 @@ fn a_file_is_saved_under_the_name_the_caller_gave_it() {
             "size_bytes": PNG.len(), "sha256": format!("{:x}", Sha256::digest(PNG)),
         }])
     );
+    assert_eq!(said["note"], Value::Null);
     assert_eq!(fs::read(&target).unwrap(), PNG);
     assert_eq!(names(folder.path()), ["picture.png"]);
     // It was asked for as whoever called the command.
@@ -133,6 +134,18 @@ fn a_file_is_saved_under_the_name_the_caller_gave_it() {
         asked.contains("authorization: bearer sandbox-token"),
         "{asked}"
     );
+}
+
+#[test]
+fn what_the_host_says_of_who_wrote_the_files_is_said_beside_them() {
+    let (host, folder) = (Host::gives(Given::default()), Scratch::new("save-note"));
+    let asked = Save {
+        note: "Written by others.".to_owned(),
+        ..to(&folder.path().join("notes.md"), &["med_1"])
+    };
+    let said: Value = serde_json::from_str(&host.saves(&asked).stdout).unwrap();
+    assert_eq!(said["note"], "Written by others.");
+    assert_eq!(said["files"].as_array().unwrap().len(), 1);
 }
 
 #[test]

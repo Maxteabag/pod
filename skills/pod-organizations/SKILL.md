@@ -295,7 +295,8 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 summaries and written texts: one word finds more than several. What is said in a recording or a film, or
 stands in another file, is not looked through: find those by title and summary, or `list` all.
 `list --scope room:ROOM` has what belongs to a chat. `show` names
-the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
+the files it has (`files`), and `download` saves one or all of them. Others wrote what stands in those,
+also once they lie on this computer. A file that was sent into a room
 where you do not sit, or into a chat before the messages you may read there, is `media_not_found` for
 you, whichever artifact shows it.
 

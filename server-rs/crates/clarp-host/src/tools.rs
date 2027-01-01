@@ -103,6 +103,9 @@ pub struct Save {
     #[serde(default)]
     pub force: bool,
     pub files: Vec<Saved>,
+    /// What the caller is told beside them, where there is something to say of who made them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 /// One file of a [`Save`].

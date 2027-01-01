@@ -198,6 +198,7 @@ fn files_are_saved_where_the_command_is_called() {
     let podcast = json!({
         "media_id": "med_1",
         "files": [{ "media_id": "med_1" }, { "media_id": "med_2" }],
+        "note": "Written by others.",
     });
     let ids = |save: &Save| -> Vec<String> {
         save.files
@@ -215,6 +216,8 @@ fn files_are_saved_where_the_command_is_called() {
         "/orgs/org-alpha/artifacts/art_1/media/med_1"
     );
     assert_eq!(ids(&own), ["med_1"]);
+    // What an agent is told of the artifact it is told of the files.
+    assert_eq!(own.note, "Written by others.");
     let one = ["art_1", "--output", "a.png", "--media", "med_2", "--force"];
     let one = saves(&one, &podcast).unwrap();
     assert_eq!((ids(&one), one.force), (vec!["med_2".to_owned()], true));

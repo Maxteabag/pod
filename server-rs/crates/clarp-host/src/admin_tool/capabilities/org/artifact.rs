@@ -149,6 +149,8 @@ pub(super) fn to_save(rest: &[String], address: &str, artifact: &Value) -> ToolA
             folder: all,
             force: parsed.flags.contains("--force"),
             files: files.into_iter().map(file).collect(),
+            // An agent is told of the artifact that others wrote it. That holds for its files.
+            note: artifact["note"].as_str().unwrap_or_default().to_owned(),
         })),
         ..refused("this tool is older than its Host and cannot save files. Nothing was saved.")
     }
