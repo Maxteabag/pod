@@ -37,7 +37,7 @@ fn ms(value: &Value) -> Option<i64> {
 }
 
 /// The windows of one account of a hotseat read, each as (used fraction, reset in ms).
-fn windows(tool: &str, row: &Value) -> Option<Vec<(f64, Option<i64>)>> {
+fn windows(tool: &str, row: &Value, model: Option<&str>) -> Option<Vec<(f64, Option<i64>)>> {
     let usage = &row["usage"];
     if !usage.is_object()
         || crate::python::truthy(&row["error"])
@@ -49,32 +49,64 @@ fn windows(tool: &str, row: &Value) -> Option<Vec<(f64, Option<i64>)>> {
     let mut out = Vec::new();
     if tool == "codex" {
         for window in usage["windows"].as_array()? {
-            out.push((window["used"].as_f64()?, ms(&window["reset"])));
+            if window["label"]
+                .as_str()
+                .and_then(|label| crate::seats::codex_kind("codex", label))
+                .is_some_and(|(kind, _)| kind == "7d")
+            {
+                out.push((window["used"].as_f64()?, ms(&window["reset"])));
+            }
         }
     } else {
         for (used, reset) in [("used_5h", "reset_5h"), ("used_7d", "reset_7d")] {
             out.push((usage[used].as_f64()?, ms(&usage[reset])));
         }
         for scoped in usage["scoped"].as_array().into_iter().flatten() {
-            if let Some(used) = scoped["used"].as_f64() {
-                out.push((used, ms(&scoped["reset"])));
+            if let Some((wanted, _)) = model.and_then(crate::seat_switch::spec)
+                && scoped["model"]
+                    .as_str()
+                    .and_then(crate::seat_switch::spec)
+                    .is_some_and(|(name, _)| name == wanted)
+            {
+                out.push((scoped["used"].as_f64()?, ms(&scoped["reset"])));
             }
         }
     }
-    (!out.is_empty()).then_some(out)
+    (!out.is_empty() && out.iter().all(|(used, _)| (0.0..=1.0).contains(used))).then_some(out)
 }
 
 /// When each account of a hotseat read gets room back by itself: the latest reset of the
 /// windows that block it. `None` for the whole read when an account cannot be read, has room
 /// now (no reset is due at all), or has a blocking window whose reset is unknown or past.
 pub fn natural_resets(tool: &str, body: &Value, now_ms: i64) -> Option<BTreeMap<String, i64>> {
+    natural_resets_for(tool, body, now_ms, None)
+}
+
+/// A separate model limit can only block a request for that same model.
+/// Codex grants reset the main weekly window alone.
+pub fn natural_resets_for(
+    tool: &str,
+    body: &Value,
+    now_ms: i64,
+    model: Option<&str>,
+) -> Option<BTreeMap<String, i64>> {
+    if body["quota_read"] == false || crate::python::truthy(&body["error"]) {
+        return None;
+    }
     let rows = body["accounts"]
         .as_array()
         .filter(|rows| !rows.is_empty())?;
     let mut back = BTreeMap::new();
     for row in rows {
         let alias = row["alias"].as_str()?.to_string();
-        let blocked: Vec<Option<i64>> = windows(tool, row)?
+        if alias.is_empty() || back.contains_key(&alias) {
+            return None;
+        }
+        let limits = windows(tool, row, model)?;
+        if tool == "codex" && limits.iter().any(|(used, _)| *used < SPENT) {
+            return None;
+        }
+        let blocked: Vec<Option<i64>> = limits
             .into_iter()
             .filter(|(used, _)| *used >= SPENT)
             .map(|(_, reset)| reset)
@@ -323,8 +355,8 @@ mod tests {
         json!({"accounts": accounts.iter().map(|(alias, used, back)| json!({
             "alias": alias,
             "usage": {"windows": [
-                {"label": "weekly", "used": used, "reset": (NOW + back) as f64 / 1000.0},
-                {"label": "5h", "used": 0.1, "reset": (NOW + H) as f64 / 1000.0},
+                {"label": "codex secondary weekly", "used": used, "reset": (NOW + back) as f64 / 1000.0},
+                {"label": "codex primary 5-hour", "used": 0.1, "reset": (NOW + H) as f64 / 1000.0},
             ]},
         })).collect::<Vec<_>>()})
     }
@@ -357,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_counts_every_blocking_window_of_every_seat() {
+    fn claude_counts_only_windows_blocking_the_requested_model() {
         let seat = |alias: &str, week: f64, back: i64| {
             json!({"alias": alias, "usage": {
                 "used_5h": 0.2, "reset_5h": (NOW + H) / 1000,
@@ -365,11 +397,25 @@ mod tests {
                 "scoped": [{"model": "Fable", "used": 1.0, "reset": (NOW + back) / 1000}]}})
         };
         let body = json!({"accounts": [seat("ai1", 1.0, 72 * H), seat("ai2", 1.0, 60 * H)]});
-        assert!(due("claude", &body, NOW));
-        let back = natural_resets("claude", &body, NOW).unwrap();
+        assert!(!due("claude", &body, NOW));
+        assert!(natural_resets_for("claude", &body, NOW, Some("opus")).is_none());
+        let back = natural_resets_for("claude", &body, NOW, Some("claude-fable-5-2")).unwrap();
         assert_eq!(back["ai2"], NOW + 60 * H);
         let soon = json!({"accounts": [seat("ai1", 1.0, 72 * H), seat("ai2", 1.0, 40 * H)]});
         assert!(!due("claude", &soon, NOW));
+    }
+
+    #[test]
+    fn other_models_and_short_windows_cannot_authorize_a_codex_reset() {
+        let mut body = codex(&[("first", 0.2, 120 * H), ("second", 1.0, 120 * H)]);
+        let windows = &mut body["accounts"][0]["usage"]["windows"];
+        windows[1]["used"] = json!(1.0);
+        windows.as_array_mut().unwrap().push(
+            json!({"label":"codex_other primary weekly","used":1.0,"reset":(NOW+120*H)/1000}),
+        );
+        assert!(!due("codex", &body, NOW));
+        body["accounts"][0]["usage"]["windows"][0]["label"] = json!("unknown");
+        assert!(!due("codex", &body, NOW));
     }
 
     #[test]

@@ -137,13 +137,13 @@ async fn keep(app: &App, tool: &str, ledger: Ledger) {
 }
 
 /// After a check of the switcher: whether to ask the tool's reset command, and if so, ask it
-/// on a task of its own. `exhausted`: the switcher found no account with room. `body`: the
+/// on a task of its own. `decision`: the model the switcher found blocked. `body`: the
 /// read it decided on. `models`: the models the agents need.
 pub(super) async fn consider(
     app: &App,
     janitor: &str,
     tool: &str,
-    exhausted: bool,
+    decision: &Value,
     body: &Value,
     accounts: Vec<String>,
     models: Vec<String>,
@@ -163,8 +163,15 @@ pub(super) async fn consider(
         return;
     };
     let reconcile_only = banked_reset::reconcile_due(&ledger, now);
+    let natural = banked_reset::natural_resets_for(tool, body, now, decision["model"].as_str())
+        .unwrap_or_default();
     if !reconcile_only {
-        if !exhausted || !banked_reset::due(tool, body, now) {
+        if decision["action"] != "exhausted"
+            || natural
+                .values()
+                .min()
+                .is_none_or(|at| *at <= now + banked_reset::LEAD_MS)
+        {
             return;
         }
         if banked_reset::refused(&ledger, cap, now).is_some() {
@@ -172,7 +179,6 @@ pub(super) async fn consider(
         }
     }
     let told = told_sessions(&file);
-    let natural = banked_reset::natural_resets(tool, body, now).unwrap_or_default();
     let app = app.clone();
     let tool = tool.to_string();
     let janitor = janitor.to_string();
