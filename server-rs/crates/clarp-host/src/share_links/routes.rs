@@ -83,6 +83,7 @@ pub(crate) async fn share_artifact(
         one_person: asked.one_person,
         from_name: asked.from_name,
         says: None,
+        asked: String::new(),
     };
     let (row, told) = making::make(app, artifact_id, wish, "").await?;
     let place = app.share_links.place()?;

@@ -283,6 +283,7 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
         change: Change::Reader {
             reader_id: "r1".into(),
         },
+        agreed_at: None,
     };
     let encoded = serde_json::to_string(&asked).unwrap();
     let decoded: Asked = serde_json::from_str(&encoded).unwrap();

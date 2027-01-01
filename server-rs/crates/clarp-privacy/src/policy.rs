@@ -24,6 +24,10 @@ pub struct Asked {
     pub asker_id: String,
     pub bound_id: String,
     pub change: Change,
+    /// When the owner said yes, in milliseconds, where what follows is still to be done: a Host
+    /// that stops in between does it at its next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreed_at: Option<i64>,
 }
 
 /// The specific privacy mutation the owner is asked to approve.

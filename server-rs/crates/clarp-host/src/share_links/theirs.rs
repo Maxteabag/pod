@@ -6,6 +6,8 @@
 //! through here on its way to an agent, and every file that came, and whatever a search finds for
 //! a model or an agent's command.
 
+use std::borrow::Cow;
+
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::{Method, header};
@@ -99,6 +101,36 @@ fn named<'a>(app: &App, path: &'a str) -> Option<(Artifact, &'a str)> {
     Some((artifact, what))
 }
 
+/// The bytes as words, in whichever way they are written. `None`: they are not words.
+pub(super) fn as_words(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    if let Ok(text) = str::from_utf8(bytes) {
+        return Some(text.into());
+    }
+    let wide = |of: &[u8], read: fn([u8; 2]) -> u16| -> Vec<u16> {
+        of.as_chunks().0.iter().map(|two| read(*two)).collect()
+    };
+    let (little, big) = (u16::from_le_bytes, u16::from_be_bytes);
+    // Two letters at the start say so, and then a broken one further on does not make it less.
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => {
+            return Some(String::from_utf16_lossy(&wide(rest, little)).into());
+        }
+        [0xfe, 0xff, rest @ ..] => return Some(String::from_utf16_lossy(&wide(rest, big)).into()),
+        _ => {}
+    }
+    let shown = |ch: char| !ch.is_ascii_control() || ch.is_ascii_whitespace();
+    if bytes.contains(&0) {
+        let mut ways = [little, big].into_iter();
+        let text = ways.find_map(|read| {
+            let text = String::from_utf16(&wide(bytes, read)).ok()?;
+            text.chars().all(shown).then_some(text)
+        });
+        return text.map(Cow::from);
+    }
+    let text: String = bytes.iter().map(|byte| char::from(*byte)).collect();
+    text.chars().all(shown).then(|| text.into())
+}
+
 /// A file that came by a link, as an agent is given it. What can be read as text comes in the
 /// frame, whatever its sender calls it.
 pub(crate) async fn files_for_agents(
@@ -131,13 +163,13 @@ pub(crate) async fn files_for_agents(
     let Ok(bytes) = to_bytes(body, MAX_BYTES).await else {
         return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let Ok(text) = std::str::from_utf8(&bytes) else {
+    let Some(text) = as_words(&bytes) else {
         return (parts, Body::from(bytes)).into_response();
     };
     for stale in [header::CONTENT_LENGTH, header::CONTENT_TYPE, header::ETAG] {
         parts.headers.remove(stale);
     }
-    (parts, in_frame(text)).into_response()
+    (parts, in_frame(&text)).into_response()
 }
 
 /// What a tool of an agent's prints, where it was asked with these words.

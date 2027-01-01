@@ -79,6 +79,11 @@ fn boxes(of: &(impl Bytes + ?Sized), mut at: u64, within: u64) -> Result<Vec<Box
     Ok(all)
 }
 
+fn within(all: &[Box], name: &[u8; 4]) -> Result<Box, Unread> {
+    let one = all.iter().find(|one| one.is(name)).copied();
+    one.ok_or(Unread::Unknown)
+}
+
 struct Film<'a, B: ?Sized> {
     of: &'a B,
     len: u64,
@@ -102,6 +107,14 @@ pub(super) fn look(of: &(impl Bytes + ?Sized), len: u64, sound: bool) -> Result<
         .unwrap_or_default();
     let mut brands = kind.as_chunks().0.iter();
     let still = brands.any(|brand| STILL.contains(&brand));
+    // It is a film as soon as it has one, whatever it is called.
+    let mut sound = sound;
+    for moov in top.iter().filter(|one| one.is(b"moov")) {
+        let tracks = boxes(of, moov.inside, moov.end)?;
+        for track in tracks.into_iter().filter(|one| one.is(b"trak")) {
+            sound = sound && !film.is_filmed(track)?;
+        }
+    }
     for one in top {
         match &one.name {
             b"ftyp" | b"styp" | b"mdat" | b"wide" | b"moof" | b"mfra" | b"sidx" | b"ssix" => {}
@@ -109,7 +122,7 @@ pub(super) fn look(of: &(impl Bytes + ?Sized), len: u64, sound: bool) -> Result<
             b"meta" if still => film.still(one)?,
             // The short form of a photo, with its notes and its picture in one.
             b"mini" => return Err(Unread::Unknown),
-            _ if sound => {}
+            _ if sound => film.only_places(one)?,
             _ => film.goes(one)?,
         }
     }
@@ -135,37 +148,84 @@ impl<B: Bytes + ?Sized> Film<'_, B> {
     }
 
     fn moov(&mut self, moov: Box, pieces: bool, sound: bool) -> Result<(), Unread> {
-        for one in boxes(self.of, moov.inside, moov.end)? {
+        let parts = boxes(self.of, moov.inside, moov.end)?;
+        for one in parts {
             match &one.name {
-                b"trak" if !sound => self.track(one, pieces)?,
-                b"udta" if sound => self.only_places(one)?,
+                b"trak" => self.track(one, pieces)?,
                 b"mvhd" | b"mvex" | b"iods" | b"pssh" => {}
                 // The chapters and the cover of a book stand there.
-                _ if sound => {}
+                b"udta" if sound => {
+                    for note in boxes(self.of, one.inside, one.end)? {
+                        self.only_places(note)?;
+                    }
+                }
+                _ if sound => self.only_places(one)?,
                 _ => self.goes(one)?,
             }
         }
         Ok(())
     }
 
-    fn only_places(&mut self, notes: Box) -> Result<(), Unread> {
-        for one in boxes(self.of, notes.inside, notes.end)? {
-            if says_where(&one.name) {
-                self.goes(one)?;
+    /// A note of a recording stays, unless it says where. So does its cover.
+    fn only_places(&mut self, note: Box) -> Result<(), Unread> {
+        let said = note.read(self.of)?;
+        if says_where(&note.name) || says_where(&said) {
+            return self.goes(note);
+        }
+        let covers = said.windows(4).enumerate();
+        for (at, _) in covers.filter(|(_, name)| *name == b"covr") {
+            let Some(from) = at.checked_sub(4) else {
+                continue;
+            };
+            let end = from as u64 + number(&said[from..at]);
+            // The picture stands in a box of its own in it, after a word of what kind it is.
+            let picture = usize::try_from(end).ok();
+            let Some(picture) = picture.and_then(|end| said.get(at + 20..end)) else {
+                continue;
+            };
+            if super::look(picture, picture.len() as u64, "").is_ok_and(|found| found.place) {
+                self.place = true;
+                self.goes(Box {
+                    name: *b"covr",
+                    at: note.inside + from as u64,
+                    inside: note.inside + at as u64 + 4,
+                    end: note.inside + end,
+                })?;
             }
         }
         Ok(())
     }
 
+    /// What is in a track, and of what kind it is.
+    fn media(&self, parts: &[Box]) -> Result<(Vec<Box>, Vec<u8>), Unread> {
+        let media = within(parts, b"mdia")?;
+        let media = boxes(self.of, media.inside, media.end)?;
+        let handler = within(&media, b"hdlr")?.read(self.of)?;
+        let kind = handler.get(8..12).ok_or(Unread::Unknown)?.to_vec();
+        Ok((media, kind))
+    }
+
+    fn tables(&self, media: &[Box]) -> Result<Vec<Box>, Unread> {
+        let minf = within(media, b"minf")?;
+        let stbl = within(&boxes(self.of, minf.inside, minf.end)?, b"stbl")?;
+        boxes(self.of, stbl.inside, stbl.end)
+    }
+
+    /// Whether the track is moving pictures, and not the ones that go with a book's chapters.
+    fn is_filmed(&self, track: Box) -> Result<bool, Unread> {
+        let (media, kind) = self.media(&boxes(self.of, track.inside, track.end)?)?;
+        if kind != b"vide" {
+            return Ok(false);
+        }
+        let written = within(&self.tables(&media)?, b"stsd")?.read(self.of)?;
+        let still = [&b"jpeg"[..], b"png "];
+        Ok(!written.get(12..16).is_some_and(|how| still.contains(&how)))
+    }
+
     fn track(&mut self, track: Box, pieces: bool) -> Result<(), Unread> {
         let parts = boxes(self.of, track.inside, track.end)?;
-        let media = parts.iter().find(|one| one.is(b"mdia"));
-        let media = *media.ok_or(Unread::Unknown)?;
-        let media = boxes(self.of, media.inside, media.end)?;
-        let handler = media.iter().find(|one| one.is(b"hdlr"));
-        let handler = handler.ok_or(Unread::Unknown)?.read(self.of)?;
-        let handler = handler.get(8..12).ok_or(Unread::Unknown)?;
-        let is_one = |names: &[&[u8; 4]]| names.iter().any(|name| name[..] == *handler);
+        let (media, kind) = self.media(&parts)?;
+        let is_one = |names: &[&[u8; 4]]| names.iter().any(|name| name[..] == kind);
         let (shown, written) = (is_one(&SHOWN), is_one(&WRITTEN));
         if !shown || written {
             // Where the film is written piece by piece, its notes stand in every one of them.
@@ -215,13 +275,7 @@ impl<B: Bytes + ?Sized> Film<'_, B> {
 
     /// Where what a track has stands among the pictures of the film, and how much it is.
     fn samples(&self, media: &[Box]) -> Result<Vec<(u64, u64)>, Unread> {
-        let within = |all: &[Box], name: &[u8; 4]| {
-            let one = all.iter().find(|one| one.is(name)).copied();
-            one.ok_or(Unread::Unknown)
-        };
-        let minf = within(media, b"minf")?;
-        let stbl = within(&boxes(self.of, minf.inside, minf.end)?, b"stbl")?;
-        let tables = boxes(self.of, stbl.inside, stbl.end)?;
+        let tables = self.tables(media)?;
         let sizes = Sizes::read(&within(&tables, b"stsz")?.read(self.of)?)?;
         let (wide, starts) = match within(&tables, b"stco") {
             Ok(starts) => (4, starts),

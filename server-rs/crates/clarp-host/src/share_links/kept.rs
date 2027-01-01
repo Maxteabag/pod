@@ -108,6 +108,9 @@ pub(super) struct Sent {
     /// The session of the agent that made it; empty where the user did.
     #[serde(default)]
     pub made_by: String,
+    /// The question of an agent's that the user said yes to with it.
+    #[serde(default)]
+    pub asked: String,
     pub from_name: String,
     pub created_at: i64,
     pub expires_at: i64,

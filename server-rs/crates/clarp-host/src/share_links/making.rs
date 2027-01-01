@@ -33,6 +33,8 @@ pub(super) struct Wish {
     pub from_name: String,
     /// What the artifact said when its user was asked ([`Outgoing::says`]), where they were.
     pub says: Option<String>,
+    /// The question they said yes to, where they were asked.
+    pub asked: String,
 }
 
 /// An artifact as it would go out.
@@ -335,6 +337,7 @@ pub(super) async fn make(
         artifact_id: artifact_id.to_owned(),
         agent_id: out.agent_id,
         made_by: made_by.to_owned(),
+        asked: wish.asked,
         from_name: name(&wish.from_name),
         created_at: now,
         expires_at: wish.expires_at,

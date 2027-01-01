@@ -300,6 +300,37 @@ fn a_recording_keeps_its_chapters_and_loses_its_place() {
     assert!(place && has(&out, b"One") && !has(&out, CANARY) && out.len() == whole.len());
 }
 
+/// A recording of a telephone has its place beside its notes, and a cover is a photo.
+#[test]
+fn a_recording_loses_a_place_wherever_it_stands() {
+    let began = boxed(b"ftyp", &[b"M4A ".to_vec()]);
+    let whole = |more: Vec<u8>| {
+        let sound = track(b"soun", [0, 0], &[4, 4, 4, 4], Vec::new());
+        [began.clone(), boxed(b"moov", &[sound, more])].concat()
+    };
+    let named = b"mdtacom.apple.quicktime.location.ISO6709".to_vec();
+    let notes = boxed(b"meta", &[boxed(b"keys", &[named]), CANARY.to_vec()]);
+    let (out, place) = goes_out(&whole(notes), "audio/mp4");
+    assert!(place && !has(&out, CANARY));
+    let cover = |place| {
+        let camera = [b"Exif\0\0", &note(1, place)[..]].concat();
+        let photo = [b"\xff\xd8", &segment(0xe1, &camera)[..], b"\xff\xd9"].concat();
+        let data = boxed(b"data", &[vec![0; 8], photo]);
+        let items = [boxed(b"covr", &[data]), b"A title".to_vec()];
+        whole(boxed(b"udta", &[boxed(b"meta", &[boxed(b"ilst", &items)])]))
+    };
+    let (out, place) = goes_out(&cover(true), "audio/mp4");
+    assert!(place && !has(&out, b"covr") && has(&out, b"A title"));
+    let (out, place) = goes_out(&cover(false), "audio/mp4");
+    assert!(!place && has(&out, b"covr"));
+}
+
+#[test]
+fn a_film_is_one_whatever_it_is_called() {
+    let (out, place) = goes_out(&film(false), "audio/mp4");
+    assert!(place && !has(&out, b"canary") && has(&out, b"PICT"));
+}
+
 #[test]
 fn a_heic_photo_keeps_its_picture_where_it_was() {
     let begins = boxed(b"ftyp", &[b"heic\0\0\0\0mif1heic".to_vec()]);

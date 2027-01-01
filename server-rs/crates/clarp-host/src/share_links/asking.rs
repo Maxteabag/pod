@@ -93,16 +93,27 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
     let Some(asker) = app.fleet.directory().anyone(&asked.asker_id).cloned() else {
         return;
     };
+    let agreed = asked.agreed_at.unwrap_or_else(|| app.clock.now_ms());
     let wish = Wish {
-        expires_at: app.clock.now_ms().saturating_add(*life),
+        expires_at: agreed.saturating_add(*life),
         one_person: *one_person,
         from_name: from_name.clone(),
         says: Some(says.clone()),
+        asked: asked.decision_id.clone(),
     };
-    let made = making::make(app, artifact_id, wish, &asker.record.session).await;
+    // It may have been made already, where this Host stopped before its agent heard of it.
+    let before = app.share_links.place().map(super::Place::all_sent);
+    let mut before = before.unwrap_or_default().into_iter();
+    let made = match before.find(|row| row.asked == asked.decision_id) {
+        Some(row) => Ok(row),
+        None => {
+            let made = making::make(app, artifact_id, wish, &asker.record.session).await;
+            made.map(|(row, _)| row)
+        }
+    };
     let line = words::became(title, made.is_ok());
     let text = match made {
-        Ok((row, _)) => format!(
+        Ok(row) => format!(
             "Your user said yes to your request for a link to the artifact {artifact_id}. Here is \
              that one link, which works for {}: {}",
             words::long(*life).en,

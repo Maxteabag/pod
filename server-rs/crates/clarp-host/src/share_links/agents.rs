@@ -138,6 +138,7 @@ pub(crate) async fn link(app: &App, call: &ToolCall, args: &[String]) -> Result<
         one_person,
         from_name,
         says: None,
+        asked: String::new(),
     };
     let made = making::make(app, artifact_id, wish, &member.record.session).await;
     let (row, said) = made.map_err(told)?;

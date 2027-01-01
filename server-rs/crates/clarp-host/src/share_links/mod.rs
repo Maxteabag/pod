@@ -154,6 +154,7 @@ pub fn start(app: &App, data_dir: &Path) {
     tokio::spawn(async move {
         // The Host may have stopped between the end of a link and its artifact saying so.
         mark_all(&app, rows).await;
+        crate::bound_privacy::links_agreed_to(&app).await;
         loop {
             of_deleted_agents(&app);
             look_at_open(&app).await;
