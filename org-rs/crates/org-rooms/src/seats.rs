@@ -384,7 +384,6 @@ pub(crate) fn let_in(
             &start,
         )?,
     };
-    hosts::leave_waiting(conn, &who.user_id, host_id)?;
     let seat = Seat::load(conn, room_id, &id)?.ok_or_else(not_found)?;
     seat.log(conn, who, "room.agent_invite")?;
     record_dm_updated(conn, org_id, room_id, "agents", None)?;
@@ -566,7 +565,6 @@ async fn answer(
                 return Err(hosts::not_found());
             }
             activate(conn, &seat.id, &start)?;
-            hosts::leave_waiting(conn, &who.user_id, &seat.host_id)?;
         } else {
             conn.execute(
                 "UPDATE room_agents SET state = 'declined' WHERE id = ?1",
@@ -659,7 +657,15 @@ async fn remove(
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
         let seat = found.filter(seen).ok_or_else(not_found)?;
         if !seat.is_active() && !seat.is_requested() {
-            return Ok(seat);
+            // A Host learns that it is over, and not who ended it or when.
+            return Ok(match who.host_id {
+                Some(_) => Seat {
+                    removed_at: None,
+                    removed_by: None,
+                    ..seat
+                },
+                None => seat,
+            });
         }
         let who = match who.host_id {
             Some(_) => who,

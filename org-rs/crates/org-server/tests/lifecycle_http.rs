@@ -68,7 +68,7 @@ impl Server {
             Method::POST,
             "/v1/auth/join",
             "",
-            json!({"code":invite["code"],"device_name":"test-device"}),
+            json!({"code":invite["code"],"device_name":"test-device","device_kind":"app"}),
             status,
         )
         .await

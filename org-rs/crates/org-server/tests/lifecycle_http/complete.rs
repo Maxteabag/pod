@@ -58,6 +58,31 @@ async fn malformed_scim_deactivation_is_rejected_atomically() {
     );
 }
 
+/// Somebody signed in with a code for this member, who has not said yet that it was them. No Host is
+/// made for whoever that is.
+#[tokio::test]
+async fn no_host_is_made_for_a_device_that_waits() {
+    let hooks = Hooks::new().await;
+    let s = hooks.serve().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let phone = s.join(&s.invite(&owner, "member", &[]).await, 200).await;
+    let tablet = s.join(&s.invite(&owner, "member", &[]).await, 200).await;
+    let (own, waiting) = (
+        string(&phone, "access_token"),
+        string(&tablet, "access_token"),
+    );
+    let refused = s.provision(waiting, 403).await;
+    assert_eq!(refused["error"], "device_not_approved");
+    assert!(hooks.calls().is_empty());
+    assert_eq!(s.count("SELECT count(*) FROM host_jobs"), 0);
+
+    let approve = format!("/v1/me/devices/{}/approve", string(&tablet, "device_id"));
+    s.call(Method::POST, &approve, own, json!({}), 200).await;
+    let made = s.provision(waiting, 200).await;
+    assert!(made == s.provision(own, 200).await);
+    assert_eq!(hooks.calls().len(), 1);
+}
+
 #[tokio::test]
 async fn inactive_member_cannot_use_a_cached_bundle_or_create_another_host() {
     let hooks = Hooks::new().await;

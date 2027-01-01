@@ -96,6 +96,7 @@ pub async fn two_people_talk(wire: &mut Wire) {
             "agents",
             "media-in-room",
             "agent-remove",
+            "agent-remove-over",
             "dms-list-agent-left",
             "dms-list-host",
         ],

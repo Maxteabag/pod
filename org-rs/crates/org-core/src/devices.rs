@@ -235,6 +235,15 @@ fn not_found() -> ApiError {
     ApiError::not_found("device_not_found", "device not found")
 }
 
+/// Whether the device that the caller is on waits for the member to let it in. A computer that is a
+/// Host reads no direct messages by its device, and may have been let in all the same.
+pub fn waits(conn: &Connection, who: &Principal) -> Result<bool, ApiError> {
+    let waits = conn
+        .prepare_cached("SELECT private_from_ms IS NULL FROM devices WHERE id = ?1")?
+        .query_row([&who.device_id], |row| row.get(0))?;
+    Ok(waits)
+}
+
 /// Lets a device of the caller read what the one they are on reads. What is closed to that one it
 /// cannot open, and what is open already it does not close.
 pub fn approve(conn: &Connection, person: &Principal, id: &str) -> Result<Value, ApiError> {

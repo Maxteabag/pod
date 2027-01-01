@@ -332,66 +332,96 @@ async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
     org.get(&history, &other).await;
 }
 
-/// Whoever has the token of such a Host gets at what its agents read. A device that waits is given
-/// none while they read direct messages, and what it was given before is over then.
+/// Whoever uses a Host that the organization runs for a member gets at what its agents read, and
+/// hears what becomes of what they ask for. A device that waits is given none until it is let in.
 #[tokio::test]
-async fn a_device_that_waits_gets_no_managed_host_that_reads_chats() {
-    for has_key in [false, true] {
+async fn a_device_that_waits_gets_no_host_of_its_member() {
+    for key in [json!(null), json!("test-owner-key")] {
         let two = Two::new().await;
         let Two {
             org, carol, alice, ..
         } = &two;
         let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
-        let host = if has_key {
-            two.managed(alice).await
-        } else {
-            let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
-                "host_url":"https://host.example.test"});
-            org.post("/v1/managed-hosts", carol, made).await.is(201);
-            let given = asks(alice).await.is(200);
-            Person {
-                device: text(&given["host_id"]),
-                token: text(&given["session_token"]),
-                ..alice.clone()
-            }
-        };
-        let phone = org.again(carol, "alice", "alice tablet", "app").await;
-        let given = asks(&phone).await.is(200);
-
-        let seat = two.seat(alice, &host, "agent-alice", "all").await;
-        asks(&phone).await.refused(403, "device_not_approved");
+        let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+            "host_url":"https://host.example.test","host_token":key});
+        org.post("/v1/managed-hosts", carol, made).await.is(201);
+        let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+        let waits = asks(&tablet).await;
+        waits.refused(403, "device_not_approved");
+        // An app that does not know the code shows what is said, if that is a sentence.
+        let said = text(&waits.json()["message"]);
+        assert!(said.starts_with(char::is_uppercase), "{said}");
         asks(alice).await.is(200);
-        if !has_key {
-            let given = Person {
-                token: text(&given["session_token"]),
-                ..host.clone()
-            };
-            let gone = org.read(ME, &given).await;
-            gone.refused(401, "token_revoked_or_expired");
-            org.get(ME, &host).await;
-        }
-        let seat = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
-        org.ask("DELETE", &seat, alice).send("").await.is(200);
-        asks(&phone).await.is(200);
 
-        employ(org, alice, &host, true).await.is(200);
-        asks(&phone).await.refused(403, "device_not_approved");
-        org.approve(alice, &phone).await.is(200);
-        asks(&phone).await.is(200);
+        org.approve(alice, &tablet).await.is(200);
+        asks(&tablet).await.is(200);
     }
 }
 
-/// The version before left a waiting device what it had been given of such a Host.
+/// An app from before there was a difference does not say what it is, and a computer that is a Host
+/// reads nothing by its device. Both may have been let in.
 #[tokio::test]
-async fn what_a_waiting_device_had_of_such_a_host_ends_at_the_upgrade() {
+async fn whoever_was_let_in_gets_the_host_of_the_member() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+    let managed = two.managed(alice).await;
+    let open = json!({"new_devices":"open"});
+    let said = org.ask("PATCH", "/v1/me/settings", alice).json(open);
+    said.await.is(200);
+    let computer = org.again(carol, "alice", "alice computer", "host").await;
+    let phone = org.again(carol, "alice", "alice old phone", "").await;
+    for device in [&computer, &phone] {
+        asks(device).await.is(200);
+    }
+    // What the agents of one Host read is not for another.
+    two.seat(alice, &managed, "agent-alice", "all").await;
+    asks(&computer).await.refused(403, "device_not_approved");
+    asks(&phone).await.is(200);
+}
+
+/// No agent of a Host that several people use is in a direct message. This one was alice's alone,
+/// and what its agent asked for then is not answered yet.
+#[tokio::test]
+async fn a_device_that_waits_gets_a_host_that_is_shared() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+    let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+    let managed = two.managed(alice).await;
+    let wish = json!({"agent_name":"agent-alice"});
+    let request = two.path("/agents/request");
+    let request = org.post(&request, &managed, wish).await.is(201);
+    let shared = json!({"id":"hst_managed","host_name":"host-managed",
+        "host_url":"https://host.example.test","host_token":"test-shared-key"});
+    org.post("/v1/managed-hosts", carol, shared).await.is(201);
+    asks(&tablet).await.refused(403, "device_not_approved");
+
+    let answer = two.path(&format!("/agents/{}/answer", text(&request["seat_id"])));
+    org.post(&answer, alice, json!({"answer":"no"}))
+        .await
+        .is(200);
+    asks(&tablet).await.is(200);
+}
+
+/// Before, a device that waits got a token of such a Host, and for some time nobody noted whose it
+/// was. What it may have ends at the upgrade, and everybody else goes on.
+#[tokio::test]
+async fn what_a_waiting_device_was_given_ends_at_the_upgrade() {
     let disk = Disk::new();
     let two = Two::of(disk.open()).await;
     let Two {
         org, carol, alice, ..
     } = &two;
-    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
-        "host_url":"https://host.example.test"});
-    org.post("/v1/managed-hosts", carol, made).await.is(201);
+    let made = async |id: &str, user: Value| {
+        let made = json!({"id":id,"user_id":user,"host_name":id,
+            "host_url":"https://host.example.test"});
+        org.post("/v1/managed-hosts", carol, made).await.is(201);
+    };
     let given = async |who: &Person| {
         let given = org.post("/v1/me/host", who, json!({})).await.is(200);
         Person {
@@ -400,24 +430,39 @@ async fn what_a_waiting_device_had_of_such_a_host_ends_at_the_upgrade() {
             ..alice.clone()
         }
     };
-    let tablet = org.again(carol, "alice", "alice tablet", "app").await;
+    let change = |host: &Person, to: &str| {
+        let hash = org_core::sha256_hex(host.token.as_bytes());
+        let change = format!("UPDATE tokens SET {to} WHERE token_hash = '{hash}'");
+        org.sql(&change);
+    };
+    let tablet = org.second(carol, alice, "alice").await;
+    made("hst_shared", json!(null)).await;
+    let shared = given(&tablet).await;
+    made("hst_alice", json!(alice.id)).await;
     let (hers, waiting) = (given(alice).await, given(&tablet).await);
-    // One of its own reads as little as the tablet.
+    let (unknown, older) = (given(alice).await, given(alice).await);
+    change(&unknown, "approved_by_device_id = NULL");
+    change(&older, "approved_by_device_id = NULL, created_at = 1");
+    // One that runs has its own, which no device asked for.
+    let running = two.managed(alice).await;
+    change(&running, "approved_by_device_id = NULL");
+    // One of the tablet's own reads as little as the tablet.
     let own = org.host(&tablet).await;
-    // The Host reads nothing yet.
-    disk.open().get(ME, &waiting).await;
+    let waits = format!(
+        "UPDATE devices SET private_from_ms = NULL WHERE id = '{}'",
+        tablet.device
+    );
+    org.sql(&waits);
 
-    two.seat(alice, &hers, "agent-alice", "all").await;
-    org.sql("UPDATE tokens SET revoked = 0 WHERE kind = 'host'");
-    org.get(&two.path("/history"), &waiting).await;
     let org = disk.open();
-    let gone = org.read(ME, &waiting).await;
-    gone.refused(401, "token_revoked_or_expired");
-    for host in [&hers, &own] {
+    for host in [&waiting, &unknown] {
+        let gone = org.read(ME, host).await;
+        gone.refused(401, "token_revoked_or_expired");
+    }
+    for host in [&hers, &older, &running, &own, &shared] {
         org.get(ME, host).await;
     }
 }
-
 /// One that they do not know, or do not want any more, goes by itself.
 #[tokio::test]
 async fn a_member_signs_out_one_of_their_hosts() {

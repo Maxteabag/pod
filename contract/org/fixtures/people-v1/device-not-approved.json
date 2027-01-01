@@ -8,7 +8,7 @@
     "status": 403,
     "body": {
       "error": "device_not_approved",
-      "message": "allow this device on one that you already use"
+      "message": "Allow this device on one that you already use, then try again."
     }
   }
 }
