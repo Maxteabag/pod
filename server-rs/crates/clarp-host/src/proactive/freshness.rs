@@ -16,6 +16,7 @@
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::ArtifactBook;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::spoken::Aloud;
 
 use super::call::{self, When};
@@ -135,10 +136,12 @@ impl ReadNow {
     }
 }
 
-/// What the agent made for the user since, or the user decided, the oldest first.
+/// What the agent made for the user since, or the user decided, the oldest first, as agents read
+/// it: one may read what is made of this.
 pub(super) fn made(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<String> {
     let mut found: Vec<(i64, String)> = Vec::new();
     for item in book.artifacts().filter(|item| item.deleted_at.is_none()) {
+        let item = item.for_side(Side::Agent);
         let at = item
             .decision
             .as_ref()
