@@ -13,8 +13,7 @@ use clarp_kernel::artifacts::history::InOrg;
 use clarp_kernel::turn_error::Said as InBoth;
 use clarp_org::follow::{By, Placed, Span, To, Wakes};
 use clarp_org::{
-    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, plain_name, scrub_egress,
-    sha256_hex,
+    DEFAULT_MAX_HOPS, Outside, RoomAction, audit_signals, made_by, scrub_egress, sha256_hex,
 };
 use serde_json::{Value, json};
 
@@ -34,7 +33,7 @@ use crate::org::rooms::mind::Mind;
 use crate::org::rooms::turn::{At, Behind, Part, mentioned, talk};
 use crate::org::rooms::{self, Post, Seat};
 use crate::org::routes::beside;
-use crate::org::says::{Came, LOOK_TWICE};
+use crate::org::says::{Came, LOOK_TWICE, in_quotes};
 use crate::org::server::{OrgRefusal, SIGN_IN_REFUSED};
 
 /// What the organization calls the transcript of a call.
@@ -152,7 +151,7 @@ impl Of {
     fn words(&self) -> String {
         match self {
             Self::Artifact(called, revision, _) => {
-                format!("“{}”, revision {revision}", plain_name(called))
+                format!("{}, revision {revision}", in_quotes(called).en)
             }
             Self::Call => "the transcript of a call".to_owned(),
         }

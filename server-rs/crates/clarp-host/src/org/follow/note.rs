@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::fleet::Member;
 use crate::org::card::Card;
 use crate::org::rooms::approval;
+use crate::org::says::in_quotes;
 
 /// What a turn answered in the end.
 pub(super) enum Said {
@@ -79,7 +80,7 @@ impl Note<'_> {
         for (id, done) in self.done {
             match done {
                 RoomAction::Publish { title, content } => {
-                    parts.push(format!("It published “{}”:", plain_name(title)));
+                    parts.push(format!("It published {}:", in_quotes(title).en));
                     parts.push(quoted(content.trim()));
                 }
                 RoomAction::Change { was, now, .. } => {
