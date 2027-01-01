@@ -249,7 +249,7 @@ class Org(Artifacts, Calls, Own):
         if headers.get("Authorization") != f"Bearer {self.access}" or "dev_desktop" not in self.devices:
             raise Refused(401, "unauthorized", "sign in again")
         me, device = self.me, self.devices["dev_desktop"]
-        agent = self.agent_of(headers)
+        agent = self.asked_by(headers)
         if (method, parts[:2], parts[3:]) == ("POST", ["v1", "rooms"], ["messages"]) and body.get("written_by_agent"):
             self.leaves("write", agent)
             if self.room_for(parts[2], me)["stopped"]:

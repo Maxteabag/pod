@@ -318,8 +318,8 @@ def outside(args):
         for name, text in box.logs().items():
             (out / f"{name}.log").write_text(text)
         failed = app.poll() != 0 or "E2E_PASS" not in log
-        # A way into a call, and the code of an invitation, are secrets.
-        for secret in ("pod_at_", "pod_rt_", invite.rpartition("=")[2]):
+        # The sign-in, a way into a call, and the code of an invitation are secrets.
+        for secret in ("pod_at_", "pod_rt_", "eyJ", invite.rpartition("=")[2]):
             fine = secret not in log
             failed |= not fine
             print("ok  " if fine else "FAIL", f"{secret[:7]}… is not in what the app wrote out")

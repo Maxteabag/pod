@@ -21,7 +21,7 @@ impl Audio {
             return;
         }
         if let Some(app) = crate::app() {
-            app.engine.borrow().warm_on_intent(&session);
+            app.engine.borrow().warm_on_intent(&clarp_core::chat_key::Session::new(&session));
         }
         self.quiet();
         let live_pipe = match (self.base.clone(), self.live_path.clone()) {

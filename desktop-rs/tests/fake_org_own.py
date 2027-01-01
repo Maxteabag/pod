@@ -41,7 +41,7 @@ class Own:
             if user in room["people"] and not room["name"]:
                 self.tell("dm_updated", dict(room_id=room_id, change="agents"), room["people"])
 
-    def agent_of(self, headers):
+    def asked_by(self, headers):
         """The agent that makes a request in the member's place, and whether they asked it to."""
         name, turn = headers.get("Pod-By-Agent"), headers.get("Pod-Turn", "other")
         if name is None:

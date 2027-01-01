@@ -1,10 +1,11 @@
 //! Give the selection to exactly one owner. Never republish a paste.
 //! Checks use only a private file, even when a real display is available.
 
+use clarp_core::chat_key::Session;
+
 #[cfg(target_os = "linux")]
 mod backend;
 #[cfg(target_os = "linux")]
-use clarp_core::chat_key::Session;
 pub use backend::install;
 #[cfg(all(test, target_os = "linux"))]
 mod display_test;

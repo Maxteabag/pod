@@ -9,6 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use clarp_core::chat_key::Session;
 use clarp_core::json::Object;
 use serde_json::{Value, json};
 
@@ -42,8 +43,9 @@ impl WarmOnIntent {
 }
 
 impl Engine {
-    /// The user began to write or dictate to `session`.
-    pub fn warm_on_intent(&self, session: &str) {
+    /// The user began to write or dictate to `session`. Nothing for a
+    /// teammate's chat, which no Host hears of.
+    pub fn warm_on_intent(&self, session: &Session) {
         on_peer!(self.peer_ref(session), |engine, local| engine.warm_on_intent(local));
         if self.connected && self.lanes.warming.asks(session, Instant::now()) {
             let path = format!("/agents/{}/warm", clarp_core::endpoint::percent_encode_segment(session));
@@ -63,7 +65,14 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use clarp_core::chat_key::{ChatKey, UserId};
+    use clarp_core::org_client::OrgKey;
+
     use super::*;
+
+    fn agent(session: &str) -> ChatKey {
+        ChatKey::Agent(Session::new(session))
+    }
 
     #[test]
     fn a_host_is_asked_once_a_minute_for_each_agent_and_only_where_it_offers_it() {
@@ -102,13 +111,17 @@ mod tests {
         .unwrap();
         engine.api.set_endpoint(url::Url::parse(&base_url).unwrap(), "");
         engine.connected = true;
-        engine.set_draft("bella", "typed-to-an-older-host");
+        engine.set_draft(&agent("bella"), "typed-to-an-older-host");
         let info = json!({"capabilities": {"features": [FEATURE]}});
         engine.warm_on_intent_server_info(info.as_object().unwrap());
         for text in ["s", "secret-dr", "secret-draft", "", "secret-again"] {
-            engine.set_draft("ada", text);
+            engine.set_draft(&agent("ada"), text);
         }
-        engine.warm_on_intent("ada");
+        engine.warm_on_intent(&Session::new("ada"));
+        let bob = ChatKey::Teammate { org: OrgKey::new("org-alpha", "https://org-alpha.example.test"), user: UserId::new("usr_bob").unwrap() };
+        engine.set_draft(&bob, "secret-to-bob");
+        // How the window names the chat with bob, where somebody dictates.
+        engine.warm_on_intent(&Session::new("teammate:1"));
 
         let mut heard = Vec::new();
         let until = Instant::now() + Duration::from_secs(1);
