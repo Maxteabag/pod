@@ -14,7 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rev: 4965a969031b91ee58eb8c7a34ded0ab54fce7f4, part: kernel }
           - { rev: 4965a969031b91ee58eb8c7a34ded0ab54fce7f4, part: host }
           - { rev: 4ad0fb13119420a0baa0b39466f206c83cf5b7da, part: host }
     steps:

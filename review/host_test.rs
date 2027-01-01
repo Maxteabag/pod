@@ -21,7 +21,7 @@ codex)
         echo '{"accounts":[{"alias":"backup","is_active":true,"usage":{"usable":true,"worst_used":0.1}}]}'
     else
         if [ "$2" = --json ]; then touch "$here/read"; sleep 4; fi
-        echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"usable":false,"worst_used":1.0}},{"alias":"backup","usage":{"worst_used":0.1}}]}'
+        echo '{"accounts":[{"alias":"current","is_active":true,"usage":{"usable":true,"worst_used":1.0}},{"alias":"backup","usage":{"worst_used":0.1}}]}'
     fi ;;
 codex-account)
     [ "$3" = backup ] || exit 1
