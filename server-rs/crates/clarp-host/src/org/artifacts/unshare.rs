@@ -4,7 +4,8 @@
 //! history here, and the files they put into it are files of the artifact's own agent. Then the
 //! organization's server is told that nobody but its owner reads it, and is asked whether that is
 //! so. Only then is the record there removed. Where one of these cannot be done now, the artifact
-//! says how far it came, and it goes on by itself.
+//! says how far it came, and it goes on by itself. That nobody else reads it waits for nothing that
+//! others made: where that cannot be saved here it stays there, closed to everybody else.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -29,6 +30,8 @@ use crate::org::who::Asker;
 const TRIES: usize = 4;
 /// So many revisions are fetched and written down in one go.
 const AT_ONCE: usize = 20;
+/// What an end does not change.
+const SEEN: &str = "What somebody has read, saved or quoted before that cannot be taken back.";
 
 /// `--stop`, or `org artifact unshare`. The owner in person ends it at once. What an agent asks
 /// for is asked of them: it takes work away from others.
@@ -66,16 +69,22 @@ pub(super) async fn ended(
                        no more.";
             return Err(OrgRefusal::new(409, "shared_again", why));
         }
+        let waits = settled.waits.as_ref();
+        let waits =
+            |it_is: &str| waits.map_or_else(String::new, |why| why.later(&link.org_id, it_is));
         if link.is_shared() {
-            let waits = settled.waits.as_ref();
-            let waits = waits.map(|why| why.later(&link.org_id, "Will stop"));
-            said["note"] = json!(format!("Still shared. {}", waits.unwrap_or_default()));
+            said["note"] = json!(format!("Still shared. {}", waits("Will stop")));
             return Ok(said);
         }
+        said["note"] = json!(format!(
+            "Nobody else can read it any more. What is left of it there is still to be saved here and \
+             removed. {} {SEEN}",
+            waits("That is done")
+        ));
+        return Ok(said);
     }
     if was_there {
-        said["note"] =
-            json!("What somebody has read, saved or quoted before that cannot be taken back.");
+        said["note"] = json!(SEEN);
     }
     Ok(said)
 }
@@ -173,18 +182,17 @@ impl Work {
             Err(why) if why.no_access() => return self.is_over(now, &there),
             current => current?,
         };
-        let latest = current["revision"].as_u64();
-        let latest = latest.ok_or_else(|| OrgRefusal::unreadable(there.server.base()))?;
-        if latest > now.link.revision {
-            return self.news(now, &there, &current, Asking::Leaving);
-        }
-        if self.tells_all(now, &there)? || self.takes_files(now, &there)? {
-            return Ok(Step::Again);
-        }
         // What is a chat's has two readers and cannot be closed: it is removed at once.
         let of_a_room = current["scope"]
             .as_str()
             .is_some_and(|scope| scope.starts_with("room:"));
+        match self.saves(now, &there, &current) {
+            Ok(true) => return Ok(Step::Again),
+            Ok(false) => {}
+            // That nobody else reads it does not wait for that.
+            Err(_) if !private && !of_a_room => return self.closes(now, &there),
+            Err(why) => return Err(why),
+        }
         if !of_a_room {
             if !private {
                 return self.closes(now, &there);
@@ -194,7 +202,7 @@ impl Work {
                 // Its owner has shared it again since, from another device.
                 let mut link = now.link.clone();
                 let since = now.is_changed().then(|| now.author().to_string());
-                link.accepted(latest, since.as_deref(), self.clock());
+                link.accepted(now.link.revision, since.as_deref(), self.clock());
                 self.keep(now, Some(&link))?;
                 return Ok(Step::Again);
             }
@@ -207,6 +215,18 @@ impl Work {
             }
         }
         self.is_over(now, &there)
+    }
+
+    /// Has more of what is only there be here as well: what others made, as it is there as
+    /// `current`, then what this computer never heard of, and the files. `false`: all of it is.
+    fn saves(&self, now: &Now, there: &There, current: &Value) -> Result<bool, OrgRefusal> {
+        let latest = current["revision"].as_u64();
+        let latest = latest.ok_or_else(|| OrgRefusal::unreadable(there.server.base()))?;
+        if latest > now.link.revision {
+            self.news(now, there, current, Asking::Leaving)?;
+            return Ok(true);
+        }
+        Ok(self.tells_all(now, there)? || self.takes_files(now, there)?)
     }
 
     /// From here on nobody but its owner can read it there. That is written down only once the
@@ -375,7 +395,7 @@ impl Work {
         link: &mut OrgLink,
     ) -> Result<(), OrgRefusal> {
         let (path, came) = match there.files.get(&there.server, media_id) {
-            Err(why) if matches!(why.status, 403 | 404) => return Ok(()),
+            Err(why) if why.about_the_file() => return Ok(()),
             fetched => fetched?,
         };
         let not_kept = |why: String| {

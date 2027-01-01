@@ -124,7 +124,13 @@ impl Source<'_> {
         let shows: Vec<String> = named(&said).chain(text_in.clone()).collect();
         self.files.shown_by(self.artifact_id, shows)?;
         if let Some(media_id) = text_in {
-            said.text = Some(self.files.text(self.server, &media_id)?);
+            match self.files.text(self.server, &media_id) {
+                Ok(text) => said.text = Some(text),
+                // It is too long to be shown, or not there any more. Whatever others made of an
+                // artifact, it is in the way of nothing that its owner does with it.
+                Err(why) if why.about_the_file() => said = said.as_the_file(&media_id, there),
+                Err(why) => return Err(why),
+            }
         }
         let row = rows.get(&number);
         let field = |name: &str| {

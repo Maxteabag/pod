@@ -5619,13 +5619,18 @@ is refused with `409 org_server_outdated`.
 
 - **Two changes at once** are put together, by the line for text and by the field for the rest; a
   recording, a film or another file is one thing with its payload, and the later one shows. Nothing is
-  lost: what does not show is a revision of its own. No agent is told and none is asked.
+  lost: what does not show is a revision of its own. No agent is told and none is asked. A text of theirs
+  that is longer than a Host shows (16 MiB), or whose file is not there any more, is shown as the file it
+  lies in, and keeps nobody from changing the artifact or ending that it is shared.
 - `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends it now, changes
   `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the others'.
   `stop` ends the sharing.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
-  and then removes it. The artifact goes on as its owner's own. What cannot be done yet is `stopping`,
-  with a `note` that it is still shared and why, and is done by itself later. Where its owner opens it to
+  and then removes it. The artifact goes on as its owner's own. What cannot be kept here yet holds up
+  nothing of that but the last: the record is closed, lies there for its owner alone until all of it is
+  here, and the `note` says what it waits for. One that belongs to a chat cannot be closed, and waits with
+  its end for that. Where the others can still read it, it is `stopping`, with a `note` that it is still
+  shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
   for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a

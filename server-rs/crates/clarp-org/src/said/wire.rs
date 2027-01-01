@@ -7,6 +7,8 @@ use super::{HTML, Incoming, MARKDOWN, PAGE, Said, words};
 
 /// A file nobody said the type of.
 const BYTES: &str = "application/octet-stream";
+/// The kind of what is a file and nothing that is played or shown.
+const FILE: &str = "file";
 
 impl Said {
     /// The fields an organization's server takes. Whoever does not know the kind reads
@@ -90,6 +92,24 @@ impl Said {
         })
     }
 
+    /// The same where its text lies in a file that cannot be read here: it is that file, with
+    /// everything else that it says. `there` is what was read.
+    #[must_use]
+    pub fn as_the_file(mut self, media_id: &str, there: &Value) -> Self {
+        let mut give = |name: &str, value: Value| self.payload.insert(name.to_owned(), value);
+        give("url", json!(format!("{}{media_id}", files::THERE)));
+        let content_type = there["content_type"].as_str().unwrap_or(BYTES);
+        give("mime_type", json!(plain(content_type)));
+        if there["size_bytes"].is_u64() {
+            give("size_bytes", there["size_bytes"].clone());
+        }
+        Self {
+            kind: FILE.to_owned(),
+            text: None,
+            ..self
+        }
+    }
+
     /// The file this artifact is, where it is one: what it is called at the organization.
     fn file_there(&self) -> Option<&str> {
         match self.is_file()? {
@@ -141,7 +161,7 @@ impl Said {
             _ if !is_file => "document",
             Some("audio") => "audio",
             Some("video") => "video",
-            _ => "file",
+            _ => FILE,
         };
         if let Some(content) = content.filter(|_| is_file) {
             give("content", json!(content));

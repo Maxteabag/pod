@@ -161,6 +161,40 @@ fn a_text_that_went_as_a_file_says_which_file_it_is_in() {
     );
 }
 
+/// Where nobody can read that file here, it is what there is of it. What else the artifact says
+/// stays, and nothing of it goes back as something that was changed.
+#[test]
+fn a_text_that_cannot_be_read_is_the_file_it_lies_in() {
+    let mut sent = document("long").to_wire();
+    sent.insert("content".to_owned(), json!(""));
+    sent.insert("media_id".to_owned(), json!("med_text"));
+    let mut there = answered(&sent);
+    there["size_bytes"] = json!(17_000_000);
+    there["content_type"] = json!("text/markdown; charset=utf-8");
+    let back = Said::from_wire(&there).unwrap();
+    let it = back.said.as_the_file("med_text", &there);
+    assert_eq!(
+        it,
+        Said {
+            kind: "file".to_owned(),
+            text: None,
+            payload: json!({
+                "format": "markdown", "url": "/v1/media/med_text", "mime_type": "text/markdown",
+                "size_bytes": 17_000_000,
+            })
+            .as_object()
+            .cloned()
+            .unwrap(),
+            ..document("")
+        }
+    );
+    let wire = it.to_wire();
+    assert_eq!(
+        (&wire["media_id"], &wire["content"], &wire["content_type"]),
+        (&json!("med_text"), &json!(""), &json!("text/markdown"))
+    );
+}
+
 #[test]
 fn a_version_that_is_called_nothing_has_no_label_there() {
     let sent = Said {

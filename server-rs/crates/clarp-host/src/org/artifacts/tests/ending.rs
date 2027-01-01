@@ -1,6 +1,7 @@
 //! How an artifact's being shared ends, who may end it, and what is left of it on each side.
 
 use super::*;
+use crate::org::testing::Broken;
 
 impl Scene {
     /// The cards that wait for the owner in this agent's chat.
@@ -349,4 +350,109 @@ async fn one_that_is_gone_there_stays_here_as_it_was() {
         (0, &Value::Null),
         "{ended:?}"
     );
+}
+
+/// Somebody there made a text of it that is longer than anything that is shown. It is kept as the
+/// file it is, and is in the way of nothing: neither of what the owner writes, nor of the end.
+#[tokio::test]
+async fn a_text_too_long_to_be_shown_keeps_its_owner_from_nothing() {
+    let scene = Scene::new("ending-long").await;
+    let long = vec![b'x'; 17 * 1024 * 1024];
+    let bob_makes_it_long = |there: &str| {
+        let file = scene.org.brings("usr-bob", "text/markdown", &long);
+        let text = json!({ "content": "", "media_id": file, "content_type": "text/markdown" });
+        scene.org.changes("usr-bob", there, text);
+    };
+    for words in [&["unshare"][..], &["sync", "--stop"]] {
+        let id = scene.writes(OWN, "One.").await;
+        let there = scene.shares(&id).await;
+        bob_makes_it_long(&there);
+        let words = [&words[..1], &[id.as_str()], &words[1..]].concat();
+        let ended = scene.artifact("", &words).await;
+        assert_eq!(
+            (ended.exit, &ended.out["org_sync"]),
+            (0, &Value::Null),
+            "{ended:?}"
+        );
+        assert!(scene.org.artifact(&there).is_none());
+        // What he made of it is here all the same.
+        let rows = scene.history(&id).await;
+        assert_eq!((rows.len(), &rows[0]["others"]), (2, &json!(true)));
+        let url = scene.shown(&id).await["payload"]["url"].clone();
+        let url = url.as_str().unwrap_or_else(|| panic!("{rows:?}"));
+        assert_eq!(scene.host.asks(Method::GET, url, Value::Null).await.0, 200);
+        assert!(!scene.keeps_a_file());
+    }
+
+    let id = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&id).await;
+    bob_makes_it_long(&there);
+    scene.heard(&id);
+    scene.stands(&id, "live", 2).await;
+    scene
+        .changes("", &id, json!({ "title": "The better plan" }))
+        .await;
+    assert_eq!(scene.there(&there, 3).await["title"], "The better plan");
+    let words = |words: &str| json!({ "payload_patch": { "content": words } });
+    scene.changes(OWN, &id, words("Two.")).await;
+    let copy = scene.there(&there, 4).await;
+    assert_eq!(
+        (&copy["content"], &copy["title"]),
+        (&json!("Two."), &json!("The better plan"))
+    );
+    // The same where nobody here has heard of it before.
+    bob_makes_it_long(&there);
+    scene.changes(OWN, &id, words("Three.")).await;
+    assert_eq!(scene.there(&there, 6).await["content"], "Three.");
+    scene.stands(&id, "live", 6).await;
+
+    // A shorter one is shown as the text it is, also where nobody here could write one so long.
+    let text = "y".repeat(3 * 1024 * 1024);
+    let file = scene
+        .org
+        .brings("usr-bob", "text/markdown", text.as_bytes());
+    let long = json!({ "content": "", "media_id": file, "content_type": "text/markdown" });
+    scene.org.changes("usr-bob", &there, long);
+    scene.heard(&id);
+    scene.stands(&id, "live", 7).await;
+    scene.changes("", &id, json!({ "title": "The best" })).await;
+    assert_eq!(scene.there(&there, 8).await["title"], "The best");
+    scene.stands(&id, "live", 8).await;
+    assert_eq!(scene.artifact("", &["unshare", &id]).await.exit, 0);
+    assert!(scene.org.artifact(&there).is_none() && scene.text_of(&id).await == text);
+}
+
+/// That nobody else reads it waits for nothing that others made. What cannot be saved here now
+/// stays there until it can, closed to everybody but its owner.
+#[tokio::test]
+async fn it_is_closed_to_others_also_while_not_all_of_it_can_be_saved_here() {
+    let scene = Scene::new("ending-broken").await;
+    let id = scene.writes(OWN, "One.").await;
+    let there = scene.shares(&id).await;
+    let picture = scene.org.brings("usr-bob", "image/png", &png(b"of bob's"));
+    scene
+        .org
+        .revise("usr-bob", &there, &format!("![a](/v1/media/{picture})"));
+    scene.org.breaks(&picture, Some(Broken::Other));
+    let ended = scene.artifact("", &["unshare", &id]).await;
+    let note = ended.out["note"].as_str().unwrap_or_default();
+    assert!(
+        ended.exit == 0
+            && ended.out["org_sync"].is_null()
+            && note.starts_with("Nobody else can read it any more.")
+            && note.contains("did not come whole"),
+        "{ended:?}"
+    );
+    let sharing = scene.org.shared(&there);
+    assert_eq!(
+        (&sharing["scope"], &sharing["members"]),
+        (&json!("private"), &json!([]))
+    );
+    assert!(scene.org.artifact(&there).is_some());
+
+    scene.org.breaks(&picture, None);
+    scene.is_over(&id).await;
+    assert!(scene.org.artifact(&there).is_none());
+    let text = scene.text_of(&id).await;
+    assert!(text.starts_with("![a](/media/asset_"), "{text}");
 }

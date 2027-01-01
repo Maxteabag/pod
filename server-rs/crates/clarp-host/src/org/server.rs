@@ -126,6 +126,11 @@ impl OrgRefusal {
         self.status == 429 || self.status >= 500
     }
 
+    /// Whether a file is refused for what it is: nobody here can have it, now or later.
+    pub(crate) fn about_the_file(&self) -> bool {
+        matches!(self.status, 403 | 404 | 413)
+    }
+
     /// Whether nothing at all can be done there now, and not only this.
     pub(crate) fn away(&self) -> bool {
         matches!(self.status, 429 | 503) || self.code == UNREACHABLE
