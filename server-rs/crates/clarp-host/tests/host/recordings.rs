@@ -3022,6 +3022,35 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
              "session":target,"text":text,"excerpt":text,"status":"verify","confirmed":false,
              "requires_approval":true,"owner_certain":false}]
     });
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    let model = place.root.join("comparison");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+row,=clip["earlier"]["requests"]
+assert row["status"]=="ask"
+answer=dict(mended=clip["raw"],requests=[],settled=[dict(id=row["id"],correction="")])
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(answer)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let (url, calls) = scripted_speech(
+        vec![
+            ("503 Service Unavailable", "{}"),
+            ("200 OK", r#"{"text":"Send the itinerary tomorrow."}"#),
+        ],
+        Duration::ZERO,
+    );
     host.kill();
     let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
     db.execute(
@@ -3030,7 +3059,15 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
     )
     .unwrap();
     drop(db);
-    let host = place.start_with_token(OWNER);
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "elevenlabs:scribe_v3"],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &url),
+        ],
+    );
     let who = host.get(JANITOR)["janitor"]["session"]
         .as_str()
         .unwrap()
@@ -3055,6 +3092,33 @@ fn recording_review_stale_backup_turns_into_a_warning_and_owner_question_after_r
             .contains("ask separately")
     );
     assert_eq!(host.get(&path)["backup"]["phase"], "overdue");
+    assert_eq!(
+        calls.lock().unwrap().len(),
+        1,
+        "try before asking after a sleep"
+    );
+    assert!(host.get(&path)["retry_at_ms"].is_number());
+    host.post(&format!("{path}/retry"), json!({}));
+    wait_for("chosen service returns while the question is open", || {
+        host.get(&path)["backup"]["phase"] == "checked"
+    });
+    assert_eq!(host.get(&path)["raw"], "Send the itinerary tomorrow.");
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    let card = question["decision_id"].as_str().unwrap();
+    host.post(
+        &format!("/decisions/{card}/resolve"),
+        json!({"expected_revision":1,"answer":{"option_id":"skip"}}),
+    );
+    let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+    wait_for("original card still answers the same request", || {
+        db.query_row(
+            "SELECT json_extract(body,'$.requests[0].status') FROM recording_reviews WHERE id=?",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+            == "dismissed"
+    });
     assert!(host.conversation(&target).is_empty());
 }
 

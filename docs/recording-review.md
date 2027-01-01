@@ -103,9 +103,11 @@ the local pieces. Label the local text as provisional
 while waiting. The top-level text becomes the chosen service's version after
 it returns. Keep the backup available with the original text.
 
-The activity note counts requests waiting for verification. If the service
-has not recovered after an hour, each deferred request becomes an ordinary
-question about the unverified reading. When the source may be another
+The activity note counts requests waiting for verification. After an hour,
+try the chosen service once more before turning each deferred request into
+an ordinary question about the unverified reading. Keep retrying the
+transcript while the service is unavailable. A successful recheck leaves
+open questions answerable under their original IDs. When the source may be another
 speaker, the question says so. Approving the handoff never authorizes an
 outside message, purchase or deletion.
 

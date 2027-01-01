@@ -56,20 +56,6 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     if due > now {
         return Ok(Some((due - now) as u64));
     }
-    if job
-        .verification_deadline()
-        .is_some_and(|deadline| deadline <= now)
-    {
-        job.cannot_verify(backup::Phase::Overdue, "verification_overdue");
-        job.retry_at_ms = None;
-        store::access(app, move |app, db| {
-            save(db, &job)?;
-            changed(app, &job);
-            Ok(())
-        })
-        .await?;
-        return Ok(Some(0));
-    }
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
         let state = if job.status == UNSUPPORTED {
@@ -108,10 +94,16 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         deliver(app, &job.id, row).await?;
         return Ok(Some(0));
     }
-    let rechecking = job.needs_recheck()
-        && job.announced
-        && !job.requests.iter().any(|r| r.status == Delivery::Ask);
-    if job.mended.is_some() && !rechecking {
+    // Sleeping past the deadline isn't a failed hearing. Give the primary
+    // one chance after waking, even when another card is still open.
+    let overdue = job
+        .verification_deadline()
+        .is_some_and(|deadline| deadline <= now);
+    let retry_due = job.retry_at_ms.is_none_or(|at| at <= now);
+    let rechecking =
+        job.needs_recheck() && job.announced && job.mended.is_some() && (retry_due || overdue);
+    let comparing_later = !retry_due && job.requests.iter().any(|r| r.status == Delivery::Ask);
+    if !rechecking && (job.mended.is_some() || comparing_later) {
         let id = job.id.clone();
         let advanced = cards::advance(app, job, &recording.title, &prefs).await;
         if advanced.is_err() {
@@ -165,6 +157,9 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         }
         .into();
         job.retry_at_ms = Some(app.clock.now_ms() + (30_000i64 << job.attempts.min(7)));
+        if rechecking && overdue {
+            job.cannot_verify(backup::Phase::Overdue, "waiting_primary");
+        }
     } else {
         job.attempts = 0;
         job.retry_at_ms =
@@ -309,7 +304,10 @@ async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
         let Some(mut job) = load(db, &source)? else {
             return Ok(false);
         };
-        let provisional = job.needs_recheck();
+        let provisional = job
+            .backup
+            .as_ref()
+            .is_some_and(|b| b.phase == backup::Phase::Waiting);
         let Some(request) = job
             .requests
             .iter_mut()

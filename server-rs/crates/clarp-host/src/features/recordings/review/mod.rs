@@ -105,7 +105,9 @@ pub(super) fn install(db: &Connection) -> Answer<()> {
             recording_id TEXT NOT NULL,request_id TEXT NOT NULL,agent_id TEXT NOT NULL,
             status TEXT NOT NULL,sent_at_ms INTEGER,PRIMARY KEY(recording_id,request_id));
         UPDATE recording_reviews SET due=0 WHERE json_extract(body,'$.status')='transcription_interrupted'
-          AND json_extract(body,'$.raw') IS NULL;")?;
+          AND json_extract(body,'$.raw') IS NULL;
+        UPDATE recording_reviews SET due=0 WHERE due IS NULL
+          AND json_extract(body,'$.backup.phase')='overdue';")?;
     Ok(())
 }
 
@@ -217,7 +219,16 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
     } else {
         None
     };
-    let due = due.into_iter().chain(job.verification_deadline()).min();
+    let due = due
+        .into_iter()
+        .chain(job.verification_deadline())
+        .chain(
+            job.requests
+                .iter()
+                .filter(|r| r.status == Delivery::Ask)
+                .filter_map(|r| r.deliver_after),
+        )
+        .min();
     db.execute(
         "UPDATE recording_reviews SET due=?,body=? WHERE id=?",
         params![due, serde_json::to_string(job).map_err(disk)?, job.id],
@@ -289,7 +300,7 @@ async fn speech_changed(app: &App) {
         // After a permanent refusal with no transcript, only a settings
         // change can make progress. Never reopen an existing owner decision.
         db.execute(
-            "UPDATE recording_reviews SET due=0 WHERE
+            "UPDATE recording_reviews SET due=0, body=json_set(body,'$.retry_at_ms',NULL) WHERE
             (due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary'))
             OR (json_extract(body,'$.status')=? AND json_extract(body,'$.raw') IS NULL)",
             [UNSUPPORTED],
