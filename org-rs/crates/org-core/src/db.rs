@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS rooms (
     name TEXT NOT NULL,
     kind TEXT NOT NULL,
     group_slug TEXT,
-    max_hops INTEGER NOT NULL DEFAULT 2,
+    max_hops INTEGER NOT NULL DEFAULT 20,
     stopped INTEGER NOT NULL DEFAULT 0,
     created_by TEXT,
     created_at INTEGER NOT NULL

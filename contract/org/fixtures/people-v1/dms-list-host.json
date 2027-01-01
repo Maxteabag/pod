@@ -31,7 +31,7 @@
           "unread": null,
           "writable": true,
           "stopped": false,
-          "max_hops": 2,
+          "max_hops": 20,
           "settings": null,
           "agents": [
             {

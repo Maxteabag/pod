@@ -92,7 +92,7 @@
           "name": "Engineering",
           "kind": "group",
           "group_slug": "engineering",
-          "max_hops": 2,
+          "max_hops": 20,
           "stopped": false,
           "created_at": 1767225600000,
           "messages": [],
@@ -104,7 +104,7 @@
           "name": "bob",
           "kind": "dm",
           "group_slug": null,
-          "max_hops": 2,
+          "max_hops": 20,
           "stopped": false,
           "created_at": 1767225600000,
           "messages": [

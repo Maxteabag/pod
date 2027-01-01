@@ -652,7 +652,7 @@ async fn agents_talk_in_a_room_until_somebody_stops_them() {
     let mut events = host.listen(&format!("{path}/events"), &bob, "").await;
     let key = host.public_key().await;
 
-    // A question to an agent, its answer, and one more: two hops are allowed.
+    // A question to an agent, its answer, and one more.
     let mut last = Value::Null;
     for (who, agent, body, mentions, hop) in [
         (
@@ -704,8 +704,11 @@ async fn agents_talk_in_a_room_until_somebody_stops_them() {
         }
         last = said["id"].clone();
     }
-    let endless = json!({"body":"@agent-alice and so on","from_agent":"agent-bob","hop_count":3});
-    let refused = host.post(&messages, &bob, endless, 409).await;
+    // They go on among themselves twenty times, and then it is for a person to say something.
+    let on = |hop: i64| json!({"body":"and so on","from_agent":"agent-bob","hop_count":hop});
+    host.post(&messages, &bob, on(20), 201).await;
+    assert_eq!(events.next("message").await.data["hop_count"], 20);
+    let refused = host.post(&messages, &bob, on(21), 409).await;
     assert_eq!(refused["error"], "hop_limit_exceeded");
 
     host.post(&format!("{path}/stop"), &bob, Value::Null, 200)

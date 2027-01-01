@@ -31,7 +31,7 @@
           "unread": 1,
           "writable": false,
           "stopped": false,
-          "max_hops": 2,
+          "max_hops": 20,
           "settings": {
             "muted_until": null,
             "notify": "all",
