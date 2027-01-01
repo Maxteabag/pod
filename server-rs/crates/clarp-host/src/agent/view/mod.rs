@@ -523,7 +523,7 @@ impl Worker {
             && (before.is_some() || ended.ended_at_ms >= self.born_ms)
             && let Some(told) = {
                 // The user's own message the turn was for, which a retry sends again.
-                let message = actor.message_of(ended).ok().filter(|message| {
+                let message = actor.failure_cause(ended).ok().filter(|message| {
                     message.origin == clarp_kernel::turn::Origin::User && message.sender.is_none()
                 });
                 let model = actor.turn_model().unwrap_or_default();

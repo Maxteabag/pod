@@ -220,6 +220,11 @@ impl Actor {
             return Ok(Outputs::default());
         };
         let told = failure_marker(Failure {
+            joined: crate::turn_failures::user_steer(
+                self.recorder.agent(),
+                self.recorder.log(),
+                turn,
+            )?,
             turn,
             message_id: &live.message_id,
             origin: &live.origin,
@@ -360,6 +365,11 @@ impl Actor {
         };
         // What is said of the end, as of an attempt that failed and is not tried again.
         let told = failure_marker(Failure {
+            joined: crate::turn_failures::user_steer(
+                self.recorder.agent(),
+                self.recorder.log(),
+                turn,
+            )?,
             turn,
             message_id: &live.message_id,
             origin: &live.origin,

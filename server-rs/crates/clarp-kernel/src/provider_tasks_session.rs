@@ -45,6 +45,10 @@ pub struct Session {
     pub links: std::collections::BTreeMap<String, TurnLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub early: Vec<EarlyNotice>,
+    /// The id of the kept process that runs the newest owner's tasks, where one does: they are
+    /// that attempt's until this process ends, whatever turns it runs after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<u32>,
 }
 /// An end notice that stands in the transcript before the receipt of its task, as that of a
 /// command that fails at once can. It waits here for the receipt, across a restart too: the
@@ -117,6 +121,13 @@ impl Session {
     /// transcript can say so: after a restart the receipt may still be unread.
     pub fn forget_early(&mut self, now: i64) {
         self.early.retain(|kept| !stale(kept.seen_at, now));
+    }
+    /// Whether the newest owner has ended, while `current` is the attempt that runs now. An
+    /// owner in a kept process is over once that process is gone, which `runs` says of its id;
+    /// its commands may still run.
+    pub fn owner_ended(&self, current: Option<Attempt>, runs: impl FnOnce(u32) -> bool) -> bool {
+        let owner = self.newest_owner();
+        owner.is_some() && owner != current && !self.kept.is_some_and(runs)
     }
     pub fn newest_owner(&self) -> Option<Attempt> {
         self.following

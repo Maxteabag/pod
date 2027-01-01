@@ -60,7 +60,7 @@ import json, os, pathlib, subprocess, sys
 settings=json.loads(sys.argv[sys.argv.index('--settings')+1])
 hook=settings['hooks']['PreToolUse'][0]
 assert set(settings)=={'hooks'} and set(settings['hooks'])=={'PreToolUse'}
-assert hook['matcher']=='Bash' and len(hook['hooks'])==1
+assert hook['matcher']=='Bash|Monitor' and len(hook['hooks'])==1
 command=hook['hooks'][0]['command']
 def invoke(data):
     result=subprocess.run(command,shell=True,input=data,stdout=subprocess.PIPE,timeout=4)

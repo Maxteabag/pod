@@ -183,6 +183,8 @@ of them is not done.
       it runs a claim, or for Codex a turn its tool began or a goal that may continue). A lane
       that works, or does not say (an older shim), or is slow to answer, is asked to leave and
       waited for, and never ended: a busy Codex lane can take 25 s to load a long conversation.
+      A Claude lane without a turn counts as idle here even while it says `working`: that is
+      only the agent's background commands, which outlive it.
       A lane answers a retirement only once it has gone, so a lane that said it was idle and
       has neither answered nor let go by the bound is on its way out. So is one whose socket
       nobody listens on any more: a lane removes its socket as soon as it stops serving, before
@@ -196,8 +198,10 @@ of them is not done.
         --user kill --signal=SIGKILL` on it ends the lane and every process it started,
         whatever their groups, with no window in which a name means another process. The unit
         is read from the lane's process (`/proc/<pid>/cgroup`), so it is known after a Host
-        restart too; only a lane scope that is not the Host's own unit is ended;
-      - **where it has no scope** (a lane started outside systemd, as in tests): its tool's
+        restart too; only a lane scope that is not the Host's own unit is ended. **A Claude
+        lane's scope is never ended:** the agent's background commands run in it too, and they
+        outlive the lane;
+      - **a Claude lane, and where it has no scope** (started outside systemd, as in tests): its tool's
         process group, which the lane writes into its owner lock beside its own id
         (`<pid> <group>`), signalled only while that group's leader is still the lane's child,
         then the lane's process;
@@ -648,7 +652,10 @@ Checked on 24 Nov 2026 against the Rust Host (the Python Host noted where it dif
 - **The provider boundary** (`helper_source::boundary`, `provider_boundary`). It is recorded
   per launch, and the earlier attempt's background tasks are stopped as
   `provider_turn_exited_without_result`. In a lane those tasks still run. The driver must record
-  the boundary for ownership only, and the exit only when the lane's process exits.
+  the boundary for ownership only, and the exit only when the lane's process exits. Built in
+  issue 1040: the session keeps the lane's process id beside its owner (`Session::kept`), later
+  turns in that process leave the owner as it is, and the exit is recorded once the lane has let
+  go of its owner lock (`lane::claude::Lane::runs`).
 - **A read-only turn's edit guard** (`--settings` with the fork's edit guard and `CLARP_FORK=1`,
   as for the transit summary). A kept process cannot take a guard for one turn, so such a turn
   runs per turn.
@@ -704,8 +711,44 @@ time the user reads the answer.
   next launch go on it. A message read after a `result` is a turn of its own in the same process
   (the follow-up turn above);
 - Stop writes the interrupt `control_request`. Its `result` ends the turn (`exited` with SIGINT)
-  and the process is kept. One that does not answer within the Stop's grace is ended with its
+  and the process is kept. Before it, each message of the turn is taken back
+  (`cancel_async_message`): one that waits while Claude Code answers the end of a background
+  command by itself would else run after the interrupt (issue 1043). One that does not answer within the Stop's grace is ended with its
   group, and the lane leaves.
+
+**While a background command runs, the lane stays** (issue 1043). The command is a child of the
+kept process. It may outlive it, but then nobody hears of its end. Claude Code says which ones run each time one starts or ends
+(`background_tasks_changed`, the whole list; one it calls `ambient` is no work, and neither is a
+watcher, below), and while there is one:
+- the lane's idle time does not run, and its status says `working`, so it is never asked to make
+  room;
+- it stays after an answer Claude Code gave by itself, after a turn that ended in an error and
+  after a compaction, takes the next turns as before, and leaves for these only once the last
+  command has ended. There is no time limit on that: a server left running keeps its process;
+- a change of the login file ends it only when the login is another one (`Request::CheckLogin`).
+
+What still ends it (its commands may run on, but nobody follows them): another login, a terminal on the conversation, a
+move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
+MCP servers changed, or it asks for the tool's own model or effort again after another).
+
+**Another model or effort needs no new process.** Before the turn is given to the lane, the Host
+asks it for the turn's (`Request::Choose`); the lane gives them to Claude Code (`set_model`,
+`apply_flag_settings`) and answers once Claude Code took them. Where it does not, the lane is
+retired and the turn starts a new one. Neither is in the digest of the start options.
+
+**A watcher keeps nothing.** A task of Claude Code's `Monitor` tool reports each line its command
+prints, and each report is a request to the model with the whole conversation. Between turns
+nobody sees those. So at the first answer Claude Code gives with no turn, and when the lane leaves,
+the lane ends its watchers (`stop_task`; Claude Code writes their end where the agent reads it),
+and no command. The list of tasks does not tell the two apart: `task_started`, which follows it,
+names the tool call. The agent is told before the watcher starts (`WATCHER_CONTEXT`). Each request
+to the model between two turns is one line in the Host's log: the agent, which task ended just
+before it or which watchers run, and the tokens read. What ran between turns is not in the chat yet
+(issue 1046).
+
+What waiting costs: 92 MiB of PSS for the lane with Claude Code 2.1.358 on a short conversation, 95 MiB
+65 s later; nine kept processes in daily use held 68 to 128 MiB each (1 Jan 2027). What the
+commands themselves hold comes on top.
 
 **When the lane leaves.** Retired, idle, or Claude Code gone; when the login changed, whatever
 wrote the change: the Host's own login watcher (`.credentials.json`) ends the lane once idle,

@@ -302,7 +302,8 @@ row to read).
       "backend_quota": null,
       "background_jobs": {"count": 0, "sub_agents": 0},
       "parent_agent_id": null, "role": "agent", "helper_state": null,
-      "child_count": 0, "running_children": 0
+      "child_count": 0, "running_children": 0,
+      "schedules": [ { "…": "the agent's scheduled tasks, see below" } ]
     }
   ],
   "focus": "<agent_id or null>",
@@ -342,6 +343,16 @@ Rules:
     history (Codex), or the conversation did not shrink. `unknown`: a size is missing or it did not finish in time;
     always for a backend that gives the Host no size (Antigravity, Grok).
     `detail` says why in words.
+- **`schedules` are the agent's scheduled tasks**, the oldest first, each with the fields
+  `GET /agent-schedules?agent_id=` has: `schedule_id`, `agent_id`, `session`, `name`,
+  `cron_expression`, `prompt`, `enabled`, `last_run_at`, `next_run_at`, `created_at`,
+  `updated_at`. **`prompt` is cut here**: a prompt of more than 400 characters is its first 400
+  and `…`. Show it, and never send it back as the prompt; `GET /agent-schedules` has it whole.
+  The row of an archived agent has no `schedules`. A reader who may not read the agent's words
+  gets these blank, as from `GET /agent-schedules`; a device with limited access, which is
+  refused that route, gets `[]`. When one is made, changed, turned on or off, removed or run,
+  `agent-roster` of kind `schedules-changed` names the agent's `session`, without the tasks:
+  read the snapshot. A one-time message (`pod-admin prompt --delay`) is not among them.
 - **Archived agents are optional.** A plain `GET /agents/snapshot` carries
   every agent, archived ones too (`archived_at` set). On a Host that has run
   for a while most agents are archived helpers, and a client pays for them on
@@ -1541,6 +1552,23 @@ Connection rules:
   not closed: it is sent the catch-up below on the same stream and goes on. A
   stream without it is closed, as always.
 
+With `live_turn_provenance` (Rust Host 369), a heartbeat carries `origin: "heartbeat"`,
+`automated: true` and `automation_kind: "heartbeat"` on every `live` event and its
+`turn` (also in `GET /live`), and on its state and activity events. Clients still receive
+the turn lifecycle. Its private work is available with `include_automated=1`.
+Once the provider confirms it read a user's message, new answers to the user
+are shown live and filed as user-facing replies. Earlier items stay private. An ordinary reply that mentions the acknowledgement in a
+sentence is still an ordinary reply.
+
+Other turns omitted by the automation filter also carry their `origin`, `automated`
+and `automation_kind` on the live `turn`. A user message confirmed read in such
+a turn makes subsequent replies visible to that user in the filtered log.
+
+When known, a settled live `turn` of any origin carries `head_revision`, the revision
+that closed the turn. A filtered transcript for the same `conv` that has reached that
+revision can retire unmatched live replies of that turn. Neither the live sequence
+number nor elapsed time establishes this. A transcript update can cover multiple turns.
+
 Event types and payloads:
 
 | `type` | Fields | Client action |
@@ -1548,7 +1576,7 @@ Event types and payloads:
 | `transcript-updated` | `agent_id`, `session`, `backend_session_id`; `head_revision` and `conversation_id` (feature `roster_fields`: as the agent's snapshot row has them); `rows_from`, and to a `rows=1` connection `rows` and `rows_latest` (feature `events_rows`, below) | The conversation changed. Fetch a delta for that session; with feature `roster_fields`, not when the cache already holds `head_revision` of that `conversation_id`; with `rows`, not when the cache holds `rows_from` or more of that `conversation_id` (merge `rows`). The server rate-limits this per session to about 4/s; it is a wake-up, not the data. |
 | `agent-state` | `agent_id`, `session`, `kind`; the state watcher adds `persona`, `ts`, `detail`, `status_text`; a dispatch adds `trace_id`, `client_msg_id`, `queue_started`, `queue_remaining`, and `audience` ("agents" for a turn another agent's message started, else "user"; contract 108) with `sender_agent_id` and `sender_name` for such a turn when the sender is an agent of this Host, so an app can say whom the agent is working with; a janitor cancel adds `origin` | Patch the agent's `latest_state`. `kind` is an agent state (below). `thinking` starts a turn; `done`, `idle`, `stopped`, `interrupted` end one. |
 | `agent-activity` | `agent_id`, `session`, `persona`, `kind`, `phase`, `status`, `tool`, `action`, `summary`, `file_path`, `ts`, `state`, `call_id`, `started_at_ms`, `turn_started_ms`, `stop_actor`, `stop_actor_verified`, `stop_reason`, `repair_actor`, `repair_actor_verified`, `repair_reason`, `released_trace` | A tool call or phase change inside a turn. Show it as a transient activity row until the next delta lands. `status` ∈ running, ok, error, recorded. `state` is the status-line state of [live-items.md](live-items.md) §1.3 (`responding` while text streams; a finished tool is `thinking` with `phase: tool_finished`); `call_id` is the provider tool call id, `started_at_ms` the tool's start, `turn_started_ms` the open turn's start. Contract 61: an interrupted state from a Stop that recorded its actor adds `stop_actor`, `stop_actor_verified` and `stop_reason`; a `slot_repair` audit state adds `repair_actor`, `repair_actor_verified`, `repair_reason` and `released_trace`. They are absent otherwise, and absent means unknown. |
-| `agent-roster` | `kind` ∈ created, relaunched, forked, deleted, persona-created, persona-updated, persona-deleted, portrait-selected, backend-quota, contact-assigned, agent-renamed, janitor-changed, janitor-attention, stale-work, voice-changed, voice-profile, coordination-changed, agent-moved, chat_view, agent-transit (absent on the reconnect nudge); optional `session`, `persona`, `voice_id`, `backend`, `name`, `voice_profile` (feature `voice_profile`), `coordination_visibility` (with `coordination-changed`: the new effective value, for that `session` or, without one, the Host's; a Rust Host follows a change of the Host's value with one event for each chat without a choice of its own that does not follow it, a helper's own chat, carrying that chat's value, so apply the events in order), `chat_view` (with `chat_view`: that `session`'s new chat view, feature `chat_view`), `agent_id`, `fields` and `parent` (feature `roster_fields`: the changed fields of the agent's snapshot row, and with `helper-state` its maker's) | Refetch the snapshot; with feature `roster_fields`, patch the rows with `fields` and `parent` instead, and with feature `agent_row` read the one row where the kind allows it (see [the roster's events](#one-agents-change-in-its-roster-event-and-one-agents-row-features-roster_fields-and-agent_row-rust-host-contracts-182-and-183)). `created`, `relaunched`, `forked` for a session you have cached means that session's conversation is new: discard the cache. |
+| `agent-roster` | `kind` ∈ created, relaunched, forked, deleted, persona-created, persona-updated, persona-deleted, portrait-selected, backend-quota, contact-assigned, agent-renamed, janitor-changed, janitor-attention, stale-work, voice-changed, voice-profile, coordination-changed, agent-moved, chat_view, agent-transit, schedules-changed (absent on the reconnect nudge); optional `session`, `persona`, `voice_id`, `backend`, `name`, `voice_profile` (feature `voice_profile`), `coordination_visibility` (with `coordination-changed`: the new effective value, for that `session` or, without one, the Host's; a Rust Host follows a change of the Host's value with one event for each chat without a choice of its own that does not follow it, a helper's own chat, carrying that chat's value, so apply the events in order), `chat_view` (with `chat_view`: that `session`'s new chat view, feature `chat_view`), `agent_id`, `fields` and `parent` (feature `roster_fields`: the changed fields of the agent's snapshot row, and with `helper-state` its maker's) | Refetch the snapshot; with feature `roster_fields`, patch the rows with `fields` and `parent` instead, and with feature `agent_row` read the one row where the kind allows it (see [the roster's events](#one-agents-change-in-its-roster-event-and-one-agents-row-features-roster_fields-and-agent_row-rust-host-contracts-182-and-183)). `created`, `relaunched`, `forked` for a session you have cached means that session's conversation is new: discard the cache. |
 | `agent-focus` | `session`, `agent_id` | Server-wide focus moved (someone called `/select`, or hands-free routing picked an agent). Update `focused` flags. A client may follow focus or ignore it; the PWA follows, the native app follows only in hands-free mode. |
 | `agent-transit` | `agent_id`, `session`, `transit_id`, `backend`, `model`, `phase` ∈ reading, translating, registering, switching, done, failed, `error` (text on failed, else null), `previous_backend`, `previous_model`, `carried` (on done; its `summary` since contract 161) | Rust feature `agent_backend_transit` (contract 158): how a move of the agent to another backend goes. Show progress, then the result; see [Moving an agent to another backend](#moving-an-agent-to-another-backend). |
 | `queue-updated` | `agent_id`, `session`, `queue_depth`, `queue_paused`, `queue_started`, `queue_revision`, optional `client_msg_id`, `queue_change`, `text`, `origin`, `sender`, `read_together` | The agent's pending-turn queue changed (a send while busy was queued, started, or the queue was paused by `/stop`). `queue_change` (Host contract 115, feature `waited_send_order`): `edited` (with the item's new `text`) or `deleted`, for the item `client_msg_id`. An event that names an item (edited, deleted, a retired goal wake) also carries its `origin` and `sender` as `GET /turn-queue` does (R182). `read_together` (Rust Host contract 169, feature `queued_read_together`), on the event a message joined the queue with: as on its `GET /turn-queue` item. |
@@ -2860,7 +2888,7 @@ read the whole snapshot for it (issue 809). On a Rust Host that lists these feat
   put away that `include_archived=0` left out).
 - **The snapshot is read** for every other kind (`created`, `forked`, `relaunched`, `deleted`,
   `archive-changed`, `agent-renamed`, `contact-assigned`, `voice-changed`, `voice-profile`,
-  `backend-quota`, the personas' and janitors' kinds) and for the reconnect nudge: their change
+  `backend-quota`, `schedules-changed`, the personas' and janitors' kinds) and for the reconnect nudge: their change
   reaches other rows or the snapshot's head (a maker's counts, its helpers' states, the voices
   shared, the names in `roster`, `archived_count`).
 - **Bound privacy (feature `bound_privacy`).** A reader who may not read an agent's words is
@@ -3230,6 +3258,64 @@ decides what to take up again.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
 
+### Live thinking in voice messages (`voice_message_thinking`, Host contract 370)
+
+Calls and dictated chat messages share the read-only helper described below. As in calls
+before this change, it runs on the agent's own model and effort when that tool supports
+a read-only session, including Codex. The Live Agent model can stand in for a tool
+without read-only support where the agent's provider rules permit it. The organization, gateway and device rules still apply.
+
+`GET /call-thinking/settings` and the settings event retain the call fields. They add
+`voice_message` with its own `mode` (initially `off`) and `agents`, and `recordings`
+(the Live Agent enabled flag, null if unavailable). To change just dictation, POST
+`{"scope":"voice_message","scoped_mode":"notes"}` or use `"off"`. Include `session` to
+override, or set `scoped_mode` to null with a session to follow the default. For
+`scope:"recordings"` the switch changes only the Live Agent. With it off, the listener
+does no work. With it on again, the listener follows its own unchanged preference.
+A phone also keeps its Recorder switch. Merely opening Settings changes nothing.
+The scoped field keeps older Hosts from interpreting a write as a call setting.
+
+For a dictated message the owner's app opens `POST /call-thinking/sessions` with
+`{"session":"theo","scope":"voice_message"}` and no call ID. Each capture gets its own
+ticket and sends its complete preview in `unsettled` with an increasing revision.
+Send the ticket once in `call_thinking` with `POST /send`. It expires there, with no next
+nonce. Each lookup or reading names the revision of the words it was based on.
+`words_at_each_revision` gives the whole preview at those revisions. The agent can compare
+it with the message as sent, including corrections and changes in spelling or wording.
+On cancellation the app must DELETE the session. If the user edits the transcript by
+hand before Send, the app must also end that lookup and send the edited message without
+its ticket. The Host does not compare the sent text against earlier previews. A speech
+recognizer revising its own words does not count as a user edit.
+
+**What is saved in calls and voice messages.** When a send carries findings, the
+agent's journal stores them with the message in `looked_up`. That includes the latest
+preview and the words behind each lookup or reading. They can include words omitted
+from the final transcript. An opening agent's accepted-message file can also hold that
+data until admission. The agent's own tool can retain the prompt it receives. A model
+reading alone or a receipt for an unfinished or failed lookup can also form a brief.
+With no brief attached, the message carries no preview through this feature.
+Cancelling before Send creates no message in the agent's journal. The session itself
+expires after the same idle period as a call.
+
+On iPhone a manual chat dictation supplies the same preview that the user sees.
+The source depends on the live stream independently of the engine selected for a file.
+
+- When live streaming is available and enabled, Gemini Transcribe Live 1 and
+  ElevenLabs Scribe v3 Live both deliver complete previews via `/transcribe/live`.
+  The phone uses `interim.text` and `segment.full_text`. The shorter `delta` or
+  individual segment would lose words already spoken. A verified live final
+  can supply the message without uploading the recording.
+- Apple Dictation supplies accumulated speech recognition partials when selected
+  on the phone, when streaming is unavailable or when the live connection fails.
+  Selecting Apple also uses Apple recognition for the saved file.
+- Local engines, adapters, Google Chirp and batch Gemini, ElevenLabs batch Scribe,
+  Cartesia Ink, Deepgram Nova and OpenRouter file models provide no previews from
+  the upload itself. While recording, the phone can still get the separate live
+  stream or Apple preview above. Provider turn-taking in calls uses a separate path.
+- If no words arrive before release, the helper has no lookup to do. The normal
+  final transcription, review and delivery path runs without waiting for it.
+  A preview alone does not authorize sending a message.
+
 ### A model that thinks along in a call: `/call-thinking` (feature `call_live_thinking`, Rust Host contract 339)
 
 While the user is still speaking to an agent in a call, another model can follow the words and look
@@ -3286,8 +3372,8 @@ again for the same call and agent, it is the same session and the words begin an
 **3. Send.** `POST /send` takes `"call_thinking": {"session_id": "…", "nonce": "…"}`. The agent is
 given, before the user's words and as material that is not the user's, what was looked up, what the
 model made of it, and which words each finding was made for. The words may have changed since, and
-the agent judges what still applies. It is never part of the conversation, and `GET /log` does not show
-it. What the agent's tool cannot take in one message is named there as left out.
+the agent judges what still applies. The journal retains the attached brief as described
+above. The chat and `GET /log` display the user's own words without the brief. What the agent's tool cannot take in one message is named there as left out.
 
 The answer has `"call_thinking": {"session_id", "nonce", "brief_revision"}`: `nonce` is for the user's
 next words, and `brief_revision` the `revision` that the agent was given findings for, left out where
@@ -3307,7 +3393,7 @@ says, with `nonce`, `helper` and `utterances`, the newest 20, the oldest first. 
 **The end.** `DELETE /call-thinking/sessions/{id}` ends it and answers `{"ok": true}`. The Host ends
 it too when the call is over, when nothing was heard from the app for ten minutes, when it is
 switched off, and when the agent is no longer the one it was opened for: another model, folder,
-provider or conversation. Sessions are kept in memory alone, so a Host that starts again has none.
+provider or conversation. Active sessions end on restart. This does not erase briefs stored with sent messages.
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 
@@ -3462,7 +3548,11 @@ stored values to the map shape and writes only rows that sound the same under ev
   What is empty stays. The contact says `original_name` while anything of it is changed, and
   `POST /personas/restore` `{name}` makes it the original again: `409` while another contact has
   the original's name. With `only_original: true` a change is `409` for all but a built-in contact
-  that nobody has changed: so an app hands a version on without replacing another. Of a built-in
+  that nobody has changed: so an app hands a version on without replacing another. A changed one
+  also says `revision`, the same for the same content (feature `built_in_contact_revision`, contract
+  368); an update or a restore with `if_revision` is `409` unless that is what stands there, so an
+  app never replaces or takes back a version its user has not seen. A Host from before that says no
+  `revision` and ignores `if_revision`. Of a built-in
   contact's change only the symbol and the picture reach an agent that is there already; one made
   under the contact's other name keeps all it has when the contact goes back.
 
@@ -3857,7 +3947,7 @@ ring held live, once the voice was heard after it took the words. A clip that fa
 said anything of for ten minutes, was not heard: the model is told that and chooses again. Its row
 stands, so said again it is a new clip and no second row.
 
-`provider` and `model` are the Deep tier of the
+By default `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
 Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 313). `model` is empty where
 the tool's own is used.
@@ -3869,7 +3959,9 @@ the tool's own is used.
   "second_thought_enabled": false,
   "lingering_enabled": false,
   "provider": "claude",
+  "fallback_provider": "claude",
   "model": "claude-opus-5-6",
+  "effort": "",
   "quiet_hours_start": 22,
   "quiet_hours_end": 8,
   "daily_budget": 50,
@@ -3878,10 +3970,30 @@ the tool's own is used.
 }
 ```
 
-- `provider`: `claude`, `codex` or `agy-acp` (a tool that can answer one question with full
-  access, and judge one without acting). `model`: the
-  model it runs on. Use a frontier model: in the eval of 25 Dec 2026 a small model was useful in
-  none of the times it spoke and harmful in most, the frontier model in 13 of 15.
+- Set `provider` to `claude`, `codex` or `agy-acp` to choose a fixed Deep provider. Setting a
+  different tool clears the old model and effort unless the request names new ones.
+- With `proactive_agent_model` (contract 371), set `provider` to `agent` to have Second Thought
+  and deep research each use the chat agent's provider. Each asks just that tool. Claude Code
+  supplies its installed model menu, aliases, resolved names and effort levels. The first
+  available model in the fresh cached catalogue wins, followed by the bundled catalogue.
+  Offer order alone does not establish rank. Without a usable ranking the check stays with
+  the chat model. If both the model and the list are missing, that same tool chooses its
+  default model and effort. Held findings reuse the most recent list until the Host
+  invalidates it. A missing list alone never sends the chat to another provider.
+  The effort is the highest listed for the selected model while reasoning by itself.
+  Codex stops at `max` and skips delegation and long-running modes. Where no level is
+  known for that model, the tool chooses. Antigravity can encode the level in its model ID.
+  If Claude Code rejects a model before doing any work, the Host tries the next distinct
+  ranked offer once, then the shared Deep setting. An unsupported tool also falls back to
+  Deep. A delivered finding or edit reason explains a fallback, as do the Host log and
+  the audit entry when enabled. A silent check remains silent.
+  Lingering sweeps always use Deep. A judgment covering both a Lingering finding and
+  a Second Thought in the same call follows the chat agent. Choosing a fixed provider
+  again ends agent mode.
+- From contract 371, `fallback_provider` shows the Deep provider (read only). `model` and
+  `effort` are the Deep settings in both modes. An empty effort uses the tool's default.
+  Setting either field also changes it for other Deep janitors. Setting only
+  `{"provider":"agent"}` leaves those defaults alone.
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
   midnight when start is later. The same hour twice: never quiet.
 - `taps_today`: taps delivered today by both tracks, across the fleet (read only).
@@ -3979,16 +4091,16 @@ in its next turn how its answer reads now.
 #### Deep research after a correction
 
 An answer that had to be corrected once has more to it than it seemed. Whenever a correction of Second
-Thought's is in the chat, in place or as a message, the Host runs one more pass on the same model
-(the Deep tier) with the same access and time limit as a check. It is given the question, the first
+Thought's is in the chat, in place or as a message, the Host runs one more pass with the same
+model selection, access and time limit as a check. It is given the question, the first
 answer and the correction, digs into primary sources, the workspace and edge cases, and is told to
 stay silent unless it finds something the correction missed. What it says is a tap of its own
 (`proactive: "deep_research"`): it is pushed, counts in `taps_today`, and is held in quiet hours
 as a Second Thought's is. There is one for each corrected turn at most, also over a restart, and none
-after a silent check or after what deep research itself said. It has no setting: it runs where
-Second Thought is on, and always at `max` effort (`high` on Antigravity, which has no `max`; there a
-thinking level in the model's name comes first). The Deep tier's `effort` is for the checks; deep
-research follows it only where it is set above `max`.
+after a silent check or after what deep research itself said. It runs where Second Thought is on.
+Agent mode uses the highest effort for the resolved model. With a fixed provider, deep research
+asks for `max` (`high` on Antigravity, where a thinking level in the model id takes precedence)
+and preserves a higher or unrecognized Deep effort.
 
 #### The audit trail: `/proactive-audit`
 
@@ -4015,6 +4127,7 @@ conversation a check read. Turning it off keeps what was written until it is cle
       "message_preview": "",
       "provider": "claude",
       "model": "claude-opus-5-6",
+      "effort": "max",
       "duration_ms": 18250,
       "steps": [
         {"kind": "web_search", "tool": "WebSearch", "detail": "example form deadline 2026"},
@@ -4028,6 +4141,9 @@ conversation a check read. Turning it off keeps what was written until it is cle
 ```
 
 - `track`: `second_thought`, `lingering` or `deep_research` (contract 314).
+- `provider`, `model` and `effort` (effort from contract 371) record the resolved request.
+  An empty effort leaves the choice to the tool. Older entries omit the field. When present,
+  `fallback` explains the choice and names the replacement.
 - `outcome`: `spoke`, `silent`, `edited_unseen` (contract 314: the answer was corrected in place,
   and nobody was notified), or `held`, `skipped`, `dropped` or `error` followed by a colon and the
   reason (`held: quiet hours`, `held: the agent is answering`, `held: not written`, `held: for another day`, `dropped: turned off`,
@@ -5169,7 +5285,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 313
   A field that is `null` or `""` is unset. Naming another `backend` without a `model` or an
   `effort` unsets those: they were the old tool's. It answers `200 OK` as the `GET` does, or
   `400 Bad Request` and changes neither tier where any of it is not valid.
-- The Deep tier is one value with `provider` and `model` of
+- The Deep tier shares its provider (shown as `fallback_provider` in agent mode), model and effort with
   [`/proactive-settings`](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304):
   what was set there before contract 313 is the Deep tier, a change in either place shows in both,
   and either sends `proactive-settings-updated`.
@@ -6405,3 +6521,33 @@ and driven strictly by Host server time (`until_ms`).
 - `POST /lockdown/schedules`: owner or full device. Body: `{"name"?, "enabled"?, "days": [1..7], "start_time": "HH:MM", "end_time": "HH:MM", "timezone"?: "<IANA or empty>"}`. `days` uses ISO weekdays (`1`=Mon..`7`=Sun). Overnight windows (`end_time < start_time`) wrap into the following day.
 - `PATCH /lockdown/schedules/{id}` / `DELETE /lockdown/schedules/{id}`: owner or full device. Freely editable at any time; editing, disabling, or deleting a schedule never weakens or cancels an already active lock.
 - `GET /lockdown/notes`, `POST /lockdown/notes` (`{"text"}`), `PATCH /lockdown/notes/{id}` (`{"text"?, "processed"?}`), `DELETE /lockdown/notes/{id}`: always open during Lockdown.
+
+## Janitor decisions (feature `janitor_decisions`, Rust Host contract 367)
+
+An open decision from a janitor appears in `GET /attention?decision_format=2`
+with its original `agent_id` and `session`. It counts once in Updates. The same
+decision appears in `GET /attention/inbox` with `attention_bucket: "decision"`
+at the same priority as blocking artifacts. This keeps older apps from also
+showing it as a document. Use the
+decision ID on this Host to identify a single card across both feeds. No other
+janitor artifacts enter those feeds. Failures keep their separate `janitor_items`.
+Previously open decisions also appear. Answers, withdrawal, expiry, archiving
+and snoozing remove them from active attention. Snoozed decisions still appear
+in `snoozed_items`. Existing decision actions and revision checks apply.
+
+A request may carry `"about":{"kind":"recording","id":"…"}` beside `question`
+and `context` or in `payload`. The top-level value takes precedence. Both a
+decision on an artifact and its attention row carry this optional object.
+Use the recording ID on the card's own Host. Show the question without a link
+for missing recordings, unknown kinds and older Hosts. The name and relevant
+excerpt belong in the question and context so older clients can read them.
+
+### Switching saved accounts (Host contract 375)
+
+With `hotseat_switching`, `GET /hotseat/desk` includes `switching` when a desk is configured.
+Its fields include `saved` (counts by service), `enabled`, `can_enable`, `failed_providers`,
+`reason` and `janitor_resumes`. Show the latter warning only if true. The owner or a
+full device the owner paired can send `POST /hotseat/switching` with `{"enabled":true}`.
+It returns the saved choice. It does not select a different login. Once enabled, both
+the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
+resume. Earlier apps may need an app update to offer the button.

@@ -7,6 +7,7 @@
 //! Host sends by itself: nobody is waited for, and nothing is said aloud.
 
 use std::collections::HashMap;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -23,6 +24,9 @@ use crate::agent::Unavailable;
 use crate::edge::{self, ApiError, App};
 use crate::ids;
 
+mod told;
+pub(crate) use told::{Shown, Told};
+
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] =
     &[crate::kept::Kind::book(KIND, crate::kept::Key::Plain, fits_book).by_entries(unfit_entries)];
@@ -34,12 +38,14 @@ const ALL: &str = "all";
 /// The schedules of this Host. `None` until they were read where they are kept.
 #[derive(Default)]
 pub struct Desk {
-    schedules: tokio::sync::Mutex<Option<Schedules>>,
+    schedules: Arc<tokio::sync::Mutex<Option<Schedules>>>,
     /// The schedules kept that are not schedules of this Host's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
     /// Wakes the runner when a schedule is created, updated, toggled, or removed, and when a
     /// message is planned to be sent again.
     wake: tokio::sync::Notify,
+    /// What the agents' rows say of them, changed only while `schedules` is held.
+    told: std::sync::RwLock<Arc<Told>>,
     /// When the next message is to be sent again (`crate::turn_retry`).
     pub(crate) retries: crate::turn_retry::Next,
 }
@@ -81,13 +87,14 @@ fn unfit_entries(stored: &[u8]) -> Vec<String> {
 }
 
 impl Desk {
-    /// One request on the schedules. What it changed is kept before this answers.
-    pub async fn ask<T>(
+    /// The schedules, read where they are kept if they were not yet. `aloud`: the apps may have
+    /// been given rows without them.
+    async fn read<'a>(
         &self,
         app: &App,
-        ask: impl FnOnce(&mut Schedules, i64) -> T,
-    ) -> Result<T, Unavailable> {
-        let mut held = self.schedules.lock().await;
+        held: &'a mut Option<Schedules>,
+        aloud: bool,
+    ) -> Result<&'a mut Schedules, Unavailable> {
         if held.is_none() {
             // Through the loader: what cannot be read is no schedule, and nothing is sent on a
             // guess; a schedule that is not one of this Host's is carried through (`kept.rs`).
@@ -98,23 +105,77 @@ impl Desk {
             if let Ok(mut kept) = self.carried.lock() {
                 *kept = carried;
             }
-            *held = Some(Schedules::kept(rows));
+            let schedules = Schedules::kept(rows);
+            self.tell(app, &schedules, aloud);
+            *held = Some(schedules);
         }
-        let Some(schedules) = held.as_mut() else {
-            return Err(Unavailable::new(
-                "the schedules could not be read".to_string(),
-            ));
-        };
+        held.as_mut()
+            .ok_or_else(|| Unavailable::new("the schedules could not be read".to_string()))
+    }
+
+    /// What the agents' rows say of their schedules now. It waits for nothing.
+    pub(crate) fn told(&self) -> Arc<Told> {
+        let told = self.told.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&told)
+    }
+
+    /// The schedules are these now: the rows say so, and the apps are told whose rows moved. The
+    /// event has no word of a schedule: each app reads what its reader may.
+    fn tell(&self, app: &App, schedules: &Schedules, aloud: bool) {
+        let (now, moved) = self.told().after(schedules);
+        if moved.is_empty() {
+            return;
+        }
+        *self.told.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(now);
+        if !aloud {
+            return;
+        }
+        let directory = app.fleet.directory();
+        for member in moved.iter().filter_map(|id| directory.by_id(id)) {
+            // The row of one put away has none.
+            if member.record.archived_at_ms.is_none() {
+                let event = crate::wire::roster("schedules-changed", &member.record.session);
+                app.hub.publish(event, app.clock.now_ms());
+            }
+        }
+    }
+
+    /// One request on the schedules. What it changed is kept before this answers, and what was
+    /// kept is then held and told also when whoever asked has hung up.
+    pub async fn ask<T>(
+        self: &Arc<Self>,
+        app: &App,
+        ask: impl FnOnce(&mut Schedules, i64) -> T,
+    ) -> Result<T, Unavailable> {
+        let mut held = Arc::clone(&self.schedules).lock_owned().await;
+        let schedules = self.read(app, &mut held, true).await?;
         let mut next = schedules.clone();
         let answer = ask(&mut next, app.clock.now_ms());
         if next != *schedules {
-            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
-            let kept = crate::kept::saved(&next.rows(), &carried);
-            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
-            *schedules = next;
-            self.wake.notify_one();
+            let (desk, app) = (Arc::clone(self), app.clone());
+            let kept = tokio::spawn(async move {
+                desk.keep(&app, &mut held, next).await?;
+                desk.wake.notify_one();
+                Ok::<(), Unavailable>(())
+            });
+            kept.await
+                .unwrap_or_else(|why| Err(Unavailable::new(why.to_string())))?;
         }
         Ok(answer)
+    }
+
+    /// The schedules are to be these: kept first, then held and told.
+    async fn keep(
+        &self,
+        app: &App,
+        held: &mut Option<Schedules>,
+        next: Schedules,
+    ) -> Result<(), Unavailable> {
+        let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
+        let kept = crate::kept::saved(&next.rows(), &carried);
+        app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
+        self.tell(app, held.insert(next), true);
+        Ok(())
     }
 
     /// Wakes the runner: something is due at another time than it knew.
@@ -131,21 +192,7 @@ impl Desk {
     /// Takes any due schedules without cloning or saving when nothing is due.
     async fn take_due(&self, app: &App) -> Result<Vec<(String, String, String)>, Unavailable> {
         let mut held = self.schedules.lock().await;
-        if held.is_none() {
-            let (rows, carried) = app
-                .fleet
-                .read_book::<Vec<Schedule>, Schedule>(KIND, ALL, &[])
-                .await?;
-            if let Ok(mut kept) = self.carried.lock() {
-                *kept = carried;
-            }
-            *held = Some(Schedules::kept(rows));
-        }
-        let Some(schedules) = held.as_mut() else {
-            return Err(Unavailable::new(
-                "the schedules could not be read".to_string(),
-            ));
-        };
+        let schedules = self.read(app, &mut held, true).await?;
         let now = app.clock.now_ms();
         if !schedules.has_due(now) {
             return Ok(Vec::new());
@@ -153,10 +200,7 @@ impl Desk {
         let mut next = schedules.clone();
         let due = next.run(now);
         if next != *schedules {
-            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
-            let kept = crate::kept::saved(&next.rows(), &carried);
-            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
-            *schedules = next;
+            self.keep(app, &mut held, next).await?;
         }
         Ok(due)
     }
@@ -164,7 +208,7 @@ impl Desk {
     /// A schedule is made for the agent a request names by its session or its id. `Err`:
     /// why not, in words.
     pub async fn create(
-        &self,
+        self: &Arc<Self>,
         app: &App,
         (named, name, cron, prompt): (&str, &str, &str, &str),
         enabled: bool,
@@ -228,6 +272,16 @@ impl Desk {
                 );
             }
         }
+    }
+}
+
+/// Reads the schedules before the first row is told, so that no row is told without them. Where
+/// they cannot be read, the runner tries again, and tells the apps.
+pub async fn at_start(app: &App) {
+    let desk = app.schedules.clone();
+    let mut held = desk.schedules.lock().await;
+    if let Err(why) = desk.read(app, &mut held, false).await {
+        eprintln!("clarp-host: the schedules could not be read: {}", why.0);
     }
 }
 
@@ -531,10 +585,52 @@ mod due_work_tests {
         let refused = desk.ask(&app, |rows, _| rows.delete(&id)).await;
         assert!(refused.unwrap_err().0.contains("refused here"));
         assert!(desk.ask(&app, read).await.unwrap());
-        assert!(Desk::default().ask(&app, read).await.unwrap());
+        // The rows say what was kept, and not what was refused.
+        let shown = || json!(desk.told().of("agent-id"));
+        assert_eq!(shown()[0]["schedule_id"], json!(id));
+        assert!(Arc::new(Desk::default()).ask(&app, read).await.unwrap());
         place.refuse_writes(None);
         assert!(desk.ask(&app, |rows, _| rows.delete(&id)).await.unwrap());
         assert!(!desk.ask(&app, read).await.unwrap());
-        assert!(!Desk::default().ask(&app, read).await.unwrap());
+        assert_eq!(shown(), json!([]));
+        assert!(!Arc::new(Desk::default()).ask(&app, read).await.unwrap());
+    }
+
+    /// Whoever asked may hang up while the store is at it: the change is then kept, and it is
+    /// what the desk and the rows say.
+    #[tokio::test]
+    async fn a_change_whose_asker_hung_up_is_held_as_it_is_kept() {
+        use futures_util::FutureExt;
+
+        let place = crate::unkept::at_the_port::place("schedules-hung-up");
+        let app = place.app().await;
+        let desk = &app.schedules;
+        let made = Made {
+            agent: Some(("agent-id", "agent")),
+            named: "agent",
+            name: "weekly",
+            cron: "0 12 * * 1",
+            prompt: "weekly report",
+            enabled: true,
+        };
+        let make = |rows: &mut Schedules, now| {
+            let row = rows.create(&made, "schedule-id", now);
+            row.map(|row| row.schedule_id.clone())
+        };
+        let id = desk.ask(&app, make).await.unwrap().unwrap();
+
+        {
+            let _store = place.hold_store();
+            let asked = std::pin::pin!(desk.ask(&app, |rows, _| rows.delete(&id)));
+            assert!(asked.now_or_never().is_none());
+        }
+
+        let read = |rows: &mut Schedules, _now| rows.get(&id).is_some();
+        let held = desk.ask(&app, read).await.unwrap();
+        // The store has done all that was asked of it before this.
+        app.fleet.maintain().await.unwrap();
+        let kept = Arc::new(Desk::default()).ask(&app, read).await.unwrap();
+        assert_eq!((held, kept), (false, false), "held, kept");
+        assert_eq!(json!(desk.told().of("agent-id")), json!([]));
     }
 }

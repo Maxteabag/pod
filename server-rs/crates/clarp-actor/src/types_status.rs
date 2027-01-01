@@ -240,6 +240,11 @@ pub struct Kept<'a> {
 /// the pool wants done with this agent's turn comes back to the agent from outside
 /// ([`Actor::stop_for_an_account`], [`Actor::login_changed`]).
 pub trait Pooled: Send + Sync {
+    /// Whether the owner enabled selection since this actor started.
+    fn selects(&self) -> bool {
+        false
+    }
+
     fn login_changed_since_dispatch(&self, _turn: TurnId, _attempt: u32) -> bool {
         false
     }

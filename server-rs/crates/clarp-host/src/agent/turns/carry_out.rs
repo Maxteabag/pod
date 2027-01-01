@@ -190,7 +190,7 @@ impl Worker {
                         // that only reads), as a fork's are.
                         crate::conversation_forks::add_settings(&mut order.args, &settings);
                     }
-                    if let Err(why) = self.provider_turn_boundary(order.turn, order.attempt) {
+                    if let Err(why) = self.provider_turn_boundary(order.turn, order.attempt, None) {
                         tell(
                             &tx,
                             order.turn,

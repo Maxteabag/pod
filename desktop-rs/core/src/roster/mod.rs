@@ -678,8 +678,8 @@ impl Roster {
 
     /// Every agent that wants the reader, in the order Ctrl+J (next
     /// attention) visits them from `current`: the roster order, starting
-    /// after it and wrapping around. A quiet agent (a janitor) never does,
-    /// and neither does a helper: its parent is where the work is read.
+    /// after it and wrapping around. A janitor appears only for a decision.
+    /// A helper's parent is where the work is read.
     pub fn attention_queue(&self, current: &str, pending: &[String]) -> Vec<String> {
         let count = self.agents.len();
         if count == 0 {
@@ -691,13 +691,13 @@ impl Roster {
         (1..=count)
             .map(|offset| &self.agents[(start + offset) % count])
             .filter(|agent| {
-                let wants = agent.unread || agent.latest_state == "waiting" || pending.contains(agent.session.as_str());
-                agent.session != current
-                    && !agent.archived
-                    && !agent.quiet
-                    && !agent.janitor
-                    && !agent.is_helper()
-                    && wants
+                let decision = pending.contains(agent.session.as_str());
+                let wants = if agent.janitor {
+                    decision
+                } else {
+                    !agent.quiet && (agent.unread || agent.latest_state == "waiting" || decision)
+                };
+                agent.session != current && !agent.archived && !agent.is_helper() && wants
             })
             .map(|agent| agent.session.clone())
             .collect()

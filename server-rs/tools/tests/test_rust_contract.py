@@ -76,6 +76,7 @@ def test_numbered_releases_are_unique_across_the_whole_history():
 def test_optional_features_keep_their_introduction_contract():
     # Older clients use the introduction number for diagnostics even on a newer Host.
     expected = {
+        372: {"pulse_lab_installed_tiers", "janitor_provider_catalog"},
         246: {"org_front_desk", "org_skill_content"},
         247: {"pod_ui_v1"},
         248: {"oauth_connectors"},
@@ -129,11 +130,16 @@ def test_optional_features_keep_their_introduction_contract():
         347: {"agent_warm_on_intent"},
         345: {"browser_handoff_parent_chat"},
         346: {"multi_org", "org_rooms", "org_artifact_share", "org_shield"},
+        371: {"proactive_agent_model"},
         366: {"transcribe_for_janitor"},
         357: {"host_words"},
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
         355: {"built_in_contact_edit"},
+        370: {"voice_message_thinking"},
+        369: {"live_turn_provenance"},
+        368: {"built_in_contact_revision"},
+        367: {"janitor_decisions"},
         349: {
             "artifact_history",
             "org_artifact_refs",

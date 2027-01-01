@@ -93,11 +93,15 @@ impl Hub {
         }
         let lseq = self.view.lseq.unwrap_or(0) + 1;
         self.view.lseq = Some(lseq);
-        out.push(json!({
+        let mut event = json!({
             "type": "live", "agent_id": self.agent_id, "session": self.session,
             "conv": self.conv, "epoch": self.epoch, "lseq": lseq, "server_now_ms": now,
             "ops": ops,
-        }));
+        });
+        if self.heartbeat() {
+            crate::heartbeat::mark_live(&mut event);
+        }
+        out.push(event);
     }
 
     /// The status line that follows from the current view: what the turn does now.

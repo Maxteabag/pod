@@ -418,6 +418,10 @@ msgid ""
 msgstr ""
 "Une autre fenêtre a enregistré une disposition plus récente. La disposition de cette fenêtre est conservée dans la récupération."
 
+#. Updates, placeholder for the answer to a question (noun)
+msgid "Answer"
+msgstr "Réponse"
+
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"

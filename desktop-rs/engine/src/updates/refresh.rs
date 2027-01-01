@@ -160,7 +160,7 @@ impl Engine {
         state.throttle.get_or_insert_with(|| Throttle::new(interval)).started(now);
         let tag = format!("updates:{}:{}:{epoch}", feed.name(), state.generation);
         let path = match feed {
-            Feed::Attention => "/attention".to_owned(),
+            Feed::Attention => "/attention?decision_format=2".to_owned(),
             Feed::Jobs => "/background-jobs".to_owned(),
             Feed::Artifacts => {
                 self.refresh_artifact_libraries();

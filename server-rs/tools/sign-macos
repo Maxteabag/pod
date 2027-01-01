@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs the Host's Mac programs with Developer ID, on Linux:
 #   MACOS_CERT_P12_BASE64=... MACOS_CERT_PASSWORD=... server-rs/tools/sign-macos DIR
-# DIR holds clarp-host and clarp-shim; they are signed in place. Needs rcodesign on the PATH.
+# DIR holds clarp-host, clarp-shim and pod-hotseat; they are signed in place. Needs rcodesign on the PATH.
 # host-release.yml calls it before it writes the programs' SHA256SUMS: signing changes the files.
 #
 # macOS remembers an approved folder by the program's designated requirement. Here that is the
@@ -41,13 +41,18 @@ if [ "$(grep -c 'BEGIN CERTIFICATE' "$secrets/certificate.pem")" != 1 ]; then
     exit 1
 fi
 
-for program in clarp-host clarp-shim; do
+for program in clarp-host clarp-shim pod-hotseat; do
     identifier="com.maxteabag.$program"
+    options=(--entitlements-xml-file "$entitlements")
+    if [ "$program" = pod-hotseat ]; then
+        identifier="com.maxteabag.hotseat"
+        options=()
+    fi
     # Apple's timestamp server is asked for each signature, and now and then does not answer.
     for try in 1 2 3; do
         cp "$dir/$program" "$secrets/$program"
         if rcodesign sign --pem-file "$secrets/certificate.pem" --pem-file "$secrets/key.pem" \
-            --code-signature-flags runtime --entitlements-xml-file "$entitlements" \
+            --code-signature-flags runtime "${options[@]}" \
             --binary-identifier "$identifier" "$secrets/$program"; then
             break
         fi

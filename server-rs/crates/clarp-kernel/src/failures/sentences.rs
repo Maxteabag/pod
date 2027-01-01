@@ -19,6 +19,18 @@ pub struct Told {
     pub row: String,
 }
 
+impl Told {
+    /// Keep the Host's diagnosis and instructions, without the provider's
+    /// diagnostic text. Classify first, since two failures of the same kind
+    /// can need different actions (first sign-in versus an expired sign-in).
+    pub fn without_provider(mut self) -> Self {
+        self.error.clear();
+        self.provider_message.clear();
+        self.row = format!("{}.", self.message.trim_end_matches('.'));
+        self
+    }
+}
+
 /// What only some callers know of a failure.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Known {

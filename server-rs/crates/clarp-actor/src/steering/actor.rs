@@ -285,6 +285,13 @@ impl Actor {
         // A lane takes steered words; a tool that steers on its input takes the message
         // there.
         let lane = self.backend.steers() == Steers::Words;
+        // A tool that keeps a record of what it read skips an id it has: each time it is given
+        // the message, that has an id of its own.
+        let uuid = if self.backend.records_reads() {
+            takeover::steered_uuid(&uuid, (live.turn.0, live.attempt))
+        } else {
+            uuid
+        };
         // A tool that keeps its own record of what it read (Claude): the process that reads
         // it, and where it says it did, for a restart. Any other (agy-acp, a lane's turn
         // that said it takes steered words): its reading is in the spool alone.

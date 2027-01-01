@@ -482,10 +482,16 @@ impl FleetHandle {
     pub(crate) async fn persona_restore(
         &self,
         name: String,
+        if_revision: Option<String>,
         by: crate::bound_privacy::Reader,
     ) -> Result<Result<serde_json::Value, String>, Unavailable> {
-        self.ask(|answer| Ask::PersonaRestore { name, by, answer })
-            .await
+        self.ask(|answer| Ask::PersonaRestore {
+            name,
+            if_revision,
+            by,
+            answer,
+        })
+        .await
     }
 
     /// Makes a persona minted as an agent's contact (`contact_minting.mint_contact`): as

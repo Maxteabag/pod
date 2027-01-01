@@ -14,6 +14,10 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
+With `janitor_provider_catalog` (contract 372), `pod-admin janitor list` includes
+the Host's tool IDs and their installation status. For a new demand job, check
+its supported providers against that list. Installation alone does not confirm sign-in.
+
 ## Host Janitor Defaults (contract 313, `janitor_default_tiers`)
 
 A janitor runs on the default of its tier unless it was given a model of its own.
@@ -21,8 +25,11 @@ A janitor runs on the default of its tier unless it was given a model of its own
 - **Fast** (asked often, somebody waits): Attention Arbiter, Decision Catcher,
   Intentions, Storyteller, call routing, the Stream of Thought listener.
 - **Deep** (asked rarely, judgment matters most): Second Thought, Lingering, Goal
-  Keeper, the speech vocabulary curator, Stream of Thought. It is the same value as `provider` and
-  `model` of `/proactive-settings`.
+  Keeper, the speech vocabulary curator, Stream of Thought. These defaults also appear in
+  `/proactive-settings`. From contract 371 (`proactive_agent_model`), `provider: "agent"` there
+  makes Second Thought and deep research use the strongest model the account offers on
+  the chat agent's provider at its highest individual reasoning effort (up to `max` on Codex). The Deep backend remains
+  `fallback_provider`. Changing the defaults leaves this mode in place.
 
 Read or change them on the local Host:
 - `GET /janitors/defaults` → `{"fast": {"backend", "model", "effort"}, "deep": {...}, "deep_backends": [...]}`,
@@ -231,10 +238,6 @@ consistent recognition. Preserve explicitly configured custom portraits.
 pod-admin janitor list
 pod-admin janitor templates
 pod-admin trigger list
-pod-admin janitor create --agent SESSION --template task-labels --paused --dry-run
-pod-admin janitor create --agent SESSION --template task-labels --paused
-pod-admin janitor attach SESSION --trigger agent-work-completed@1 --dry-run
-pod-admin janitor attach SESSION --trigger agent-work-completed@1
 pod-admin janitor inspect SESSION
 pod-admin janitor enable SESSION --expected-revision REVISION
 pod-admin janitor runs SESSION --limit 30
@@ -265,7 +268,7 @@ Both configurations must be paused and idle with equal watched scope. The
 handoff preserves original label receipts and user-edited text. Read the new
 successor revision before separately enabling it within existing authorization.
 
-New identity creation requires `--name NAME --backend BACKEND --cwd PATH`.
+Choose a runnable job with `--template TEMPLATE` or `template_id`. Omitting the template retains the legacy Task labels default. A new identity requires `--name NAME --backend BACKEND --cwd PATH`.
 The CLI generates one UUID request ID and prints it before sending. If delivery
 is ambiguous, repeat the identical creation input with `--request-id THAT_UUID`;
 never retry without the original ID or reuse it for changed settings. Supply an
@@ -350,31 +353,23 @@ captures from before enabling. On older Hosts keep the existing schedule.
 
 ## Built-in demand workers
 
-Message delegation and tool explanation are persisted Janitor identities. Their
-model, provider, enabled state and typed job options belong to that identity.
-Pause the Janitor to disable its feature; do not maintain another enable flag
-or independent model/policy configuration in the calling feature.
+Configure the built-in Message Delegator. Pause it to disable routing.
+`routing-requested@1` invokes that built-in on demand.
 
-The catalog provides each job's supported providers, versioned triggers and
-typed options. Use these descriptors rather than a hardcoded settings screen.
-`routing-requested@1` and `tool-explanation-requested@1` are demand triggers:
-the relevant request invokes the selected compatible subscriber. A custom
-Janitor can replace a paused built-in, including a non-overlapping watched scope.
-These workers do not enter ordinary chat or the task-label scheduling loop.
+For new jobs use templates marked `creatable: true`. The Rust Host keeps Task labels
+for reading older configurations but cannot run it. For recurring work choose
+`scheduled-prompt` and supply the instructions and schedule as above.
 
 The Hotseat switcher (`account-hotseat`) is an optional catalog template, not an
-installed built-in: create it only on a Host with the `hotseat` CLI. Enabled, it reads
+installed built-in: create it only where the Host offers the template. With
+`hotseat_switching` (contract 375), a private Hotseat may be installed with Pod.
+Only the owner enables switching in Accounts. A failed provider reading is retried
+on the next scheduled check. Enabled, it reads
 every saved Claude and Codex account through the local `hotseat` CLI and moves
 the machine-wide default account when the one in use drops under its floor
 (`claude_min_remaining` on the 5-hour window, `codex_min_remaining` on the
 weekly window; the ladder then drops to 10% and 0%). Set `mode` to `notify` to
 see what it would do without switching. Details in `docs/janitor-autonomy.md`.
-
-The Label checker (`label-auditor`) is an installed built-in that stays idle
-until the `labels` judgment site is on. Hourly (`interval_seconds`) it asks Jev
-whether each working agent's label still matches its activity and lists the
-wrong ones in one report in its own chat (Janitors are quiet: not in Updates). It is report only; `autocorrect` is reserved
-and does nothing yet. Do not change a label because it was reported.
 
 For the developer adapter contract, read the Host's
 `docs/janitor-demand-workers.md`. Do not ask task agents for bookkeeping or

@@ -251,6 +251,10 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     // the start reads of its stores before it answers is read before the agents' logs keep the
     // disk busy.
     let (fleet, unopened) = fleet::read(works, store)?;
+    let seats = Arc::new(
+        clarp_host::seats::Desk::configured(&config, &fleet)
+            .with_scope((config.launcher == "systemd").then(|| config.shim.clone())),
+    );
     steps.mark("fleet");
     for pool in &pools {
         pool.attach(fleet.clone());
@@ -381,10 +385,7 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         limits,
         // A Host that keeps the logins itself lets the owner's tool renew one as it reads.
         pools: pools.clone(),
-        seats: Arc::new(clarp_host::seats::Desk::new(
-            &config.seats_tool,
-            config.accounts == clarp_kernel::recovery::Accounts::Select,
-        )),
+        seats,
         models: Arc::new(clarp_host::models::Shelf::new(config.data_dir.clone())),
         sign_ins: Arc::default(),
         door: Arc::default(),
@@ -503,6 +504,8 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         // (issue 935).
         app.features.at_start(&app).await;
         steps.mark("janitors");
+        clarp_host::schedules::at_start(&app).await;
+        steps.mark("schedules");
         // The roster answers once every agent's row is its own: read from what its log
         // committed, or open (issue 935). Said once, with when, from beside the start.
         {

@@ -150,11 +150,13 @@ impl Fleet {
             cartesia: &cartesia,
             gemini: &gemini,
         };
-        if said.only_original
-            && let Some(now) = original.and_then(|original| self.book.named(&owner, original))
-            && (now["builtin"] != true || now["original_name"].is_string())
-        {
-            return Ok(Err(personas::NOT_THE_ORIGINAL.to_string()));
+        if let Some(now) = original.and_then(|original| self.book.named(&owner, original)) {
+            if said.only_original && (now["builtin"] != true || now["original_name"].is_string()) {
+                return Ok(Err(personas::NOT_THE_ORIGINAL.to_string()));
+            }
+            if unseen(&now, said.if_revision.as_deref()) {
+                return Ok(Err(personas::CHANGED_SINCE.to_string()));
+            }
         }
         let name = personas::named(&said.name).unwrap_or_else(|| said.name.clone());
         let fill = |voice: &str| self.assigned_voice(&file, &owner, &name, voice, fetched, None);
@@ -256,6 +258,7 @@ impl Fleet {
     pub(super) fn persona_restore(
         &mut self,
         name: &str,
+        if_revision: Option<&str>,
         by: &Reader,
     ) -> Result<Result<serde_json::Value, String>, Unavailable> {
         let [roster, cartesia, gemini] = self.works.telling.owner_tables();
@@ -264,6 +267,10 @@ impl Fleet {
             cartesia: &cartesia,
             gemini: &gemini,
         };
+        let now = self.book.named(&owner, name);
+        if now.is_some_and(|now| unseen(&now, if_revision)) {
+            return Ok(Err(personas::CHANGED_SINCE.to_string()));
+        }
         let mut book = (*self.book).clone();
         let id = match book.restore(&owner, name) {
             Ok(id) => id,
@@ -652,4 +659,9 @@ impl Fleet {
             held.next().cloned()
         })
     }
+}
+
+/// The persona is not the version an app says it has seen. One that says none is not asked.
+fn unseen(now: &serde_json::Value, seen: Option<&str>) -> bool {
+    seen.is_some_and(|seen| now["revision"] != seen)
 }

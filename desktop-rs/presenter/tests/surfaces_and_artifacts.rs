@@ -56,6 +56,8 @@ impl UpdatesDataPort for FakeUpdatesPort {
 
     fn can_snooze_decision(&self, _: &str) -> bool { false }
 
+    fn is_janitor_session(&self, session: &str) -> bool { session == "keeper" }
+
     fn decision_agent(&self, session: &str) -> String {
         if session == "rachel" { "Rachel".into() } else { String::new() }
     }
@@ -93,6 +95,29 @@ impl UpdatesDataPort for FakeUpdatesPort {
     fn updates_error(&self) -> &str {
         ""
     }
+}
+
+#[test]
+fn only_the_janitors_pending_decision_is_an_update_even_after_live_artifact_patches() {
+    let mut port = FakeUpdatesPort {
+        attention: vec![json!({"session":"keeper","agent_name":"Maple","decision_id":"d","artifact_id":"a"})],
+        jobs: vec![json!({"session":"keeper","status":"running"})],
+        artifacts: vec![
+            json!({"session":"keeper","type":"question","artifact_id":"a"}),
+            json!({"session":"keeper","type":"document","artifact_id":"report"}),
+            json!({"session":"someone-else","type":"document","artifact_id":"other"}),
+        ],
+        pending_keys: vec![],
+    };
+    let vm = UpdatesPresenter.project((&port, None));
+    assert_eq!(vm.attention.len(), 1);
+    assert!(vm.jobs.is_empty());
+    assert_eq!(vm.artifacts.len(), 1);
+    assert_eq!(vm.artifacts[0].id, "other");
+    port.attention.clear();
+    let done = UpdatesPresenter.project((&port, None));
+    assert!(done.attention.is_empty());
+    assert_eq!(done.artifacts, vm.artifacts);
 }
 
 #[test]

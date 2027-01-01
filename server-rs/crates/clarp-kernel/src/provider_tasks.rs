@@ -35,8 +35,9 @@ fn field<'a>(body: &'a str, tag: &str) -> &'a str {
         .map_or("", |(s, _)| python::strip(s))
 }
 
-/// Typed evidence is transient. Its serialization is the reference action,
-/// not a journal record. Notice and Finished share outcome words but only a
+/// Typed evidence. Its serialization is the reference action, and since a notice may wait for
+/// its receipt (`Session::early`) part of the journal too: a field renamed here must still read
+/// what was written under the old name. Notice and Finished share outcome words but only a
 /// queue notice must prove a prior receipt for its task.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
@@ -96,6 +97,9 @@ pub enum Outcome {
     Completed,
     Failed,
     Stopped,
+    /// The agent ended it itself. A notice that says "stopped" is no such word: Claude Code
+    /// writes one for a command it knows no end of.
+    Cancelled,
 }
 impl Outcome {
     fn word(self) -> &'static str {
@@ -103,6 +107,7 @@ impl Outcome {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Stopped => "stopped",
+            Self::Cancelled => "cancelled",
         }
     }
 }
@@ -188,6 +193,20 @@ pub fn parse_actions(native: &str, project: &str, record: &Value, now: i64) -> V
                     event: Event::Receipt {
                         state: Running::Running,
                         task: task.into(),
+                    },
+                });
+            } else if meta["task_type"] == "local_bash"
+                && let Some(task) = meta["task_id"].as_str().filter(|id| valid_id(id))
+            {
+                // The agent ended the command itself (`TaskStop`). No end notice follows, and
+                // the record names its own call, not the one that launched the command.
+                actions.push(Evidence {
+                    tool: String::new(),
+                    at,
+                    event: Event::Finished {
+                        state: Outcome::Cancelled,
+                        task: task.into(),
+                        exit_code: None,
                     },
                 });
             } else if meta["exitCode"].is_i64() || meta["exitCode"].is_u64() {
@@ -379,6 +398,11 @@ pub fn observe(
             "Provider task failed",
             "provider_failed",
         ),
+        "cancelled" => (
+            crate::jobs::JobStatus::Cancelled,
+            "The agent ended it",
+            "provider_ended_by_agent",
+        ),
         _ => (
             crate::jobs::JobStatus::Failed,
             "Session ended without a completion record; outcome unknown",
@@ -423,7 +447,11 @@ impl Task {
         self.metadata["stop_basis"] = json!("turn_exit");
         self.metadata["stop_turn"] = json!(token);
         self.metadata["turn_exited_at"] = json!(at);
-        self.stop(at,"provider_turn_exited_without_result","Its Claude turn ended, and the task ended with it. No completion record; outcome unknown")
+        self.stop(
+            at,
+            crate::jobs::UNFOLLOWED,
+            "Its Claude process ended without a completion record. The task may still run",
+        )
     }
     pub fn expire(&mut self, protected: bool, now: i64) -> bool {
         if protected
@@ -630,7 +658,9 @@ impl crate::jobs::JobBook {
             worker: Worker::none(),
             terminal_at_ms: task.terminal_at,
             terminal_reason: task.terminal_reason,
-            cancelled_at_ms: None,
+            cancelled_at_ms: task
+                .terminal_at
+                .filter(|_| task.status == crate::jobs::JobStatus::Cancelled),
             progress_text: task.progress_text,
             progress_at_ms: Some(at),
             log_path: String::new(),

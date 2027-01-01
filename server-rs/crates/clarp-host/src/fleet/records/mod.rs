@@ -674,6 +674,8 @@ pub struct PersonaSaid {
     pub picture: String,
     /// Only a built-in persona that nobody has changed takes it.
     pub only_original: bool,
+    /// The version of a changed built-in persona that the app has seen: another does not take it.
+    pub if_revision: Option<String>,
 }
 
 /// A janitor that is made as one: who it is, and where it works.

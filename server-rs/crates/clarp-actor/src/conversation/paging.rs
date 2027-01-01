@@ -234,7 +234,7 @@ pub(super) fn gaps(
         };
         let mut counted = adjacent(reader, floor, start, true, which, false)?;
         counted.run.capped |= cut;
-        for draft in drafts {
+        for draft in drafts.iter().filter(|draft| draft.published()) {
             let visible = draft.versioned();
             if let Some(sender) = reader.draft_mark(draft)? {
                 counted.push(&visible.entry, Some(draft.turn), sender);
@@ -403,7 +403,7 @@ pub(crate) fn older(
     // A reply being written belongs at the tail, not on an older filtered page.
     let mut live = Vec::new();
     if !which.hides() || before == Seq::MAX {
-        for draft in drafts {
+        for draft in drafts.iter().filter(|draft| draft.published()) {
             let mut shown = draft.versioned();
             shown.coordination = reader.draft_mark(draft)?;
             if which.keeps_row(&shown) {
@@ -525,7 +525,7 @@ pub(crate) fn after(
         let (items, has_more, cursor) = items_after(&mut reader, from, limit, which)?;
         let mut entries = rows_with(&mut reader, &items, Place::Newest, which)?;
         if !has_more {
-            for draft in drafts {
+            for draft in drafts.iter().filter(|draft| draft.published()) {
                 let mut shown = draft.versioned();
                 shown.coordination = reader.draft_mark(draft)?;
                 if draft.revision > revision && which.keeps_row(&shown) {
@@ -583,7 +583,7 @@ pub(crate) fn delegation_baseline(
 ) -> Result<i64, ActorError> {
     let mut before = Seq::MAX;
     let mut revisions = std::collections::HashMap::new();
-    for draft in drafts {
+    for draft in drafts.iter().filter(|draft| draft.published()) {
         revisions.insert(draft.id.clone(), draft.revision);
     }
     loop {

@@ -19,8 +19,10 @@ Set these environment variables for the Host process at startup.
 - `CLARP_AUDIO_CENTRAL_MODEL` selects a Deepgram `flux-*` voice (default
   `flux-haley-en`), Google `nb-NO-Chirp3-HD-Aoede`, Azure
   `nb-NO-PernilleNeural` or the explicit Cartesia voice ID configured on
-  the Worker. Cartesia requires an ID. The other providers default to the
-  indicated voice.
+  the Worker. Cartesia requires an ID. With neither a model nor a language set, the other providers keep the
+  indicated voice. A language alone selects the matching Google locale or the
+  multilingual Azure voice for supported non-Norwegian locales. An explicit
+  model must agree with the language.
 - `CLARP_AUDIO_CENTRAL_LANGUAGE` is a BCP 47 language tag with optional
   script and region. Match the voice and Worker configuration. The default
   locale follows the model. Google supports the `-Chirp3-HD-Aoede` suffix

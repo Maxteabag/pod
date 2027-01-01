@@ -232,6 +232,11 @@ impl Chip {
 
     /// What an agent's turn shows changed.
     async fn observed(&self, app: &App, event: &Value) {
+        // A continuity check does not start a Live Activity. Its end can still
+        // clear a prior activity if that turn's last status was missed.
+        if event["origin"] == "heartbeat" && event["ops"][0]["activity"]["state"] != "idle" {
+            return;
+        }
         let mut guard = self.held.lock().await;
         let Ok(held) = Self::read(&mut guard, app).await else {
             return;

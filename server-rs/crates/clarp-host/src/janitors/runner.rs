@@ -238,11 +238,13 @@ fn idle_sessions(directory: &Directory, now: i64) -> Vec<IdleSession> {
         }
         let current = view.status.backend_session.as_deref();
         let unfinished = view.jobs.iter().any(unfinished);
+        let last_turn = view.status.last.as_ref().map(|turn| turn.ended_at_ms);
         let mut idle = |native: &str, ended_at_ms: Option<i64>| {
             if visit_binding(ended_at_ms, unfinished, now) {
                 sessions.push(IdleSession {
                     id: (member.record.agent_id.clone(), native.to_owned()),
-                    ended_at_ms,
+                    // A kept process has not ended, but its last turn has.
+                    ended_at_ms: ended_at_ms.or(last_turn.filter(|_| current == Some(native))),
                     unfinished,
                 });
             }
@@ -261,10 +263,7 @@ fn idle_sessions(directory: &Directory, now: i64) -> Vec<IdleSession> {
             && let Some(native) = current
             && !view.provider_bindings.iter().any(|(id, _, _)| id == native)
         {
-            idle(
-                native,
-                view.status.last.as_ref().map(|turn| turn.ended_at_ms),
-            );
+            idle(native, last_turn);
         }
     }
     sessions

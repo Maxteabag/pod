@@ -44,7 +44,7 @@ pub(crate) async fn set(
         .apply(&asked)
         .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, &why))?;
     app.fleet.set(settings.changed_since(&before)).await?;
-    let runtime = |set: &Settings| (set.provider.clone(), set.model.clone());
+    let runtime = |set: &Settings| (set.provider.clone(), set.model.clone(), set.effort.clone());
     if runtime(&settings) != runtime(&before) {
         crate::janitors::changed(&app);
     }

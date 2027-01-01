@@ -267,6 +267,13 @@ pub struct Hub {
     /// The user's message was read into the running turn and nothing was said since: the next
     /// words answer it ([`Hub::owe_an_answer`]).
     owes: bool,
+    /// A confirmed user steer makes subsequent answers public. Items already
+    /// in flight at the boundary still belong to the private check.
+    user_joined: bool,
+    private_items: HashSet<String>,
+    private_rows: HashSet<String>,
+    /// Some providers name the row only on the first piece, even when withheld.
+    prefix_rows: HashMap<String, String>,
     /// Every row the running turn read, also those its `read_rows` no longer holds: a row is
     /// added once, however often the rows read are told again (issue 808).
     read_seen: HashSet<String>,

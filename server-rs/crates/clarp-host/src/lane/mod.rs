@@ -527,6 +527,13 @@ fn make_way_within(run: &Path, agent_id: &str, bound: Duration) -> bool {
     for tool in Tool::ALL {
         made_way &= Endpoint::of(tool, run, agent_id)
             .retire_for_a_turn_within(bound, TURN_LEAVE_WAIT.min(bound))
+            .inspect_err(|error| {
+                eprintln!(
+                    "clarp-host: the {} lane of {agent_id} did not make way: {error} ({:?})",
+                    tool.name(),
+                    error.kind()
+                );
+            })
             .is_ok();
     }
     made_way

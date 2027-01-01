@@ -329,7 +329,7 @@ pub(crate) async fn discover_anthropic(
     .unwrap_or_default()
 }
 
-fn agy_cache_digest(home: &Path, version_text: &str) -> String {
+pub(super) fn agy_cache_digest(home: &Path, version_text: &str) -> String {
     let mut h = Sha256::new();
     h.update(version_text.trim().as_bytes());
     h.update(b"\0");

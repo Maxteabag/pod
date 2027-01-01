@@ -60,14 +60,18 @@ impl Actor {
             }
         }
     }
+    /// The attempt whose process runs: the live turn's, or that of the turn before, which can
+    /// outlast its turn with the background commands it started.
     pub fn provider_attempt(&self) -> Option<Attempt> {
-        self.live
+        let live = self
+            .live
             .as_ref()
             .filter(|_| self.recorder.agent().live().is_some_and(Turn::has_process))
             .map(|live| Attempt {
                 turn: live.turn.0,
                 attempt: live.attempt,
-            })
+            });
+        live.or_else(|| self.lingering_attempt())
     }
     pub fn expire_provider_links(&mut self, native: &str, now: i64) -> Result<bool, ActorError> {
         let Some(saved) = self.provider_sessions.get(native) else {
@@ -137,10 +141,13 @@ impl Actor {
     }
     /// Pin the end of the previous attempt before its successor's shim
     /// may append. Unread older records keep their original turn ownership.
+    /// `kept` is the kept process the successor runs in, if it does: each
+    /// later turn in that process leaves the owner as it is.
     pub fn provider_boundary(
         &mut self,
         native: &str,
         successor: Option<Attempt>,
+        kept: Option<u32>,
         identity: (u64, u64, u64),
         now: i64,
     ) -> Result<(), ActorError> {
@@ -150,26 +157,33 @@ impl Actor {
             .cloned()
             .unwrap_or_default();
         let previous = session.newest_owner();
-        if previous == successor {
+        let same_process = kept.is_some() && session.kept == kept && previous.is_some();
+        if same_process || previous == successor && session.kept == kept {
             return Ok(());
         }
-        let (device, inode, end) = identity;
-        if session.bound_at == 0 {
-            session.bound_at = now;
-        }
-        session.cwd = self.profile.cwd.to_string_lossy().into_owned();
-        let boundary = FinalRead {
-            attempt: previous,
-            successor,
-            exited_at: now,
-            device,
-            inode,
-            end,
-        };
-        if session.final_read.is_some() {
-            session.following.push_back(boundary);
-        } else {
-            session.final_read = Some(boundary);
+        session.kept = kept;
+        if previous != successor {
+            let (device, inode, end) = identity;
+            if session.bound_at == 0 {
+                session.bound_at = now;
+            }
+            // An end alone says nothing of where the next attempt runs.
+            if successor.is_some() || session.cwd.is_empty() {
+                session.cwd = self.profile.cwd.to_string_lossy().into_owned();
+            }
+            let boundary = FinalRead {
+                attempt: previous,
+                successor,
+                exited_at: now,
+                device,
+                inode,
+                end,
+            };
+            if session.final_read.is_some() {
+                session.following.push_back(boundary);
+            } else {
+                session.final_read = Some(boundary);
+            }
         }
         session.revision += 1;
         self.commit_provider(
@@ -209,6 +223,8 @@ impl Actor {
 
         let mut records = Vec::new();
         for seen in &visit.actions {
+            let named = self.end_by_task(&visit.native, seen, &records);
+            let seen = named.as_ref().unwrap_or(seen);
             let id = rules::job_id(&self.profile.agent_id, &visit.native, &seen.tool);
             let waited = next.take_early(seen);
             for action in std::iter::once(seen).chain(&waited) {
@@ -289,6 +305,11 @@ impl Actor {
                     records.push(r);
                 }
                 continue;
+            } else if next.kept.is_some()
+                && link.is_some_and(|link| Some(link.attempt) == next.newest_owner())
+            {
+                // The process that runs it lives: silence says nothing, however long.
+                continue;
             } else {
                 Observation::Age {
                     protected: link.is_some_and(|l| Some(l.attempt) == next.owner),
@@ -337,6 +358,30 @@ impl Actor {
             records,
         };
         self.commit_provider(entry, now)
+    }
+    /// An end that names its task alone, with the tool call of the job that has the task.
+    fn end_by_task(
+        &self,
+        native: &str,
+        seen: &rules::Evidence,
+        records: &[clarp_kernel::jobs::JobRecord],
+    ) -> Option<rules::Evidence> {
+        let Event::Finished { task, .. } = &seen.event else {
+            return None;
+        };
+        if !seen.tool.is_empty() || task.is_empty() {
+            return None;
+        }
+        let pending = records.iter().rev().map(|record| &record.job);
+        let job = pending.chain(self.jobs.active()).find(|job| {
+            job.provider_owned()
+                && job.metadata["native_session_id"] == native
+                && job.metadata["provider_task_id"] == *task
+        })?;
+        Some(rules::Evidence {
+            tool: job.metadata["tool_use_id"].as_str()?.to_owned(),
+            ..seen.clone()
+        })
     }
     fn commit_provider(&mut self, entry: JournalEntry, now: i64) -> Result<Outputs, ActorError> {
         let bytes =

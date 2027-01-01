@@ -93,6 +93,9 @@ pub(crate) fn automated_reply(kind: &str, said: &str) -> Option<&'static str> {
         "heartbeat" if clarp_kernel::heartbeat::only_the_word(said) => {
             Some("Heartbeat check: no action needed.")
         }
+        // A driver may close a truncated message at exit. Keep the original
+        // evidence in the journal without sending a fragment in a carried row.
+        "heartbeat" if clarp_kernel::heartbeat::could_be_acknowledgement(said) => Some(""),
         "leader_tick" if said.contains("LEADER_NOOP") => Some("Leader check: no action needed."),
         _ => None,
     }

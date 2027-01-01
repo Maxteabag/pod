@@ -6,8 +6,14 @@ use serde_json::{Value, json};
 const NOW: i64 = 1_800_000_000_000;
 const SESSION: &str = "fixture-session";
 const TURN: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
+/// The recorded Host had one process for each turn. Here a process can run several.
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/provider-background-tasks.json")).unwrap()
+    let recorded = include_str!("fixtures/provider-background-tasks.json");
+    serde_json::from_str(&recorded.replace(
+        "Its Claude turn ended, and the task ended with it. No completion record; outcome unknown",
+        "Its Claude process ended without a completion record. The task may still run",
+    ))
+    .unwrap()
 }
 #[test]
 fn the_parent_transcript_reveals_only_matching_background_bash_evidence() {
@@ -130,6 +136,11 @@ fn the_hook_returns_only_the_scoped_origin_and_background_turn_advice() {
     let rust=reference.replace("A process you detach with setsid or nohup outlives the turn but still belongs to the Clarp runtime service, so a runtime restart can kill it, and nothing reports its result to you.","A process you detach with setsid can outlive the turn and a Host restart; nothing reports its result to you.");
     let mut count = 0;
     for row in data["cases"].as_array().unwrap() {
+        count += 1;
+        // The reference told a watcher nothing: what it is told is below.
+        if row[0]["tool_name"] == "Monitor" {
+            continue;
+        }
         let answer =
             native::background_hook(row[1].as_str().unwrap(), row[2].as_bool().unwrap(), &row[0]);
         let mut expected = json!({"hookEventName":"PreToolUse"});
@@ -142,9 +153,15 @@ fn the_hook_returns_only_the_scoped_origin_and_background_turn_advice() {
         let expected = (!row[3].is_null() || !row[4].is_null())
             .then(|| json!({"hookSpecificOutput":expected}));
         assert_eq!(answer, expected, "{}", row[0]);
-        count += 1;
     }
     assert_eq!(count, 117);
+    // A watcher is told its own limits in a turn, and nothing elsewhere.
+    let watcher = json!({"tool_name": "Monitor", "tool_input": {"command": "tail -f log"}});
+    let told = native::background_hook("agent", true, &watcher).unwrap();
+    let words = told["hookSpecificOutput"]["additionalContext"].as_str();
+    assert!(words.unwrap().contains("run_detached_job.sh --goal"));
+    assert!(told["hookSpecificOutput"].get("updatedInput").is_none());
+    assert_eq!(native::background_hook("agent", false, &watcher), None);
 }
 
 #[test]

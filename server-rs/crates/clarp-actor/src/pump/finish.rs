@@ -103,7 +103,9 @@ pub(super) fn apply_reply_signal(
 ) -> Result<Entry, ActorError> {
     live.drafts.retain(|draft| draft.id != reply.id);
     reply.trace_id = live.trace_id.clone();
-    reply.origin = live.origin.clone();
+    reply.origin = shown
+        .reply_origin(&live.origin, &reply.id, &reply.text)
+        .clone();
     reply.backend_session = batch.agent().backend_session().map(str::to_owned);
     let (speak, in_call) = if let Some(separate) = &live.steering.separate {
         reply.turn = separate.turn.0;

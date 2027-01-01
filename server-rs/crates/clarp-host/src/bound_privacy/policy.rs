@@ -215,7 +215,7 @@ pub async fn ask_binding(
     to: &Binding,
 ) -> Result<Value, (StatusCode, Value)> {
     let why = "Only the owner changes the binding of an agent bound to a provider of its own; \
-        an agent asks him from its own turn.";
+        an agent asks the owner from its own turn.";
     let asker = asker_of(app, reader, why)?;
     let card = clarp_privacy::binding_card(
         &asker.record.session,
@@ -355,7 +355,7 @@ pub async fn answered(
         match on_behalf.map(str::trim).filter(|acting| !acting.is_empty()) {
             Some(acting) => eprintln!(
                 "clarp-host: a card of the owner's about a bound agent was answered by {acting} \
-                 on his behalf; it is not taken"
+                 on the owner’s behalf; it is not taken"
             ),
             None => apply(app, &asked).await,
         }

@@ -15,6 +15,7 @@ mod calls;
 mod corrections;
 mod freshness;
 mod limits;
+mod models;
 mod trail;
 
 #[test]

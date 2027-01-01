@@ -40,6 +40,7 @@ impl Agent {
                 self.selected_takeover = None;
                 self.joins.clear();
                 self.carried_joins.clear();
+                self.background_user = None;
                 self.mailbox.push_front(held);
                 self.waited.insert(*turn);
                 self.queue_revision += 1;
@@ -84,6 +85,14 @@ impl Agent {
                     .filter(|join| join.stage == Stage::Pending)
                     .ok_or(invalid)?;
                 join.stage = Stage::Read(*at_ms);
+                if self.mailbox[position].origin.is_user_send()
+                    && self.live.as_ref().is_some_and(|live| {
+                        live.id() == join.join.into
+                            && crate::turn::left_out_of_chats(live.origin().name())
+                    })
+                {
+                    self.background_user = Some(join.message_seq);
+                }
                 if join.join.together {
                     let waiting = &self.mailbox[position];
                     self.gathered
@@ -486,6 +495,7 @@ impl Agent {
                     }
                     self.joins.clear();
                     self.carried_joins.clear();
+                    self.last_background_user = self.background_user.take();
                     let gathered = self.gathered.remove(&turn).unwrap_or_default();
                     let returns = if self.live_shares {
                         gives_back_to_agents(&ended.outcome)

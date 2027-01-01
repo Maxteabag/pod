@@ -51,7 +51,7 @@ pub(crate) const DELEGATOR_SCHEMA: &str = r#"{"type":"object","additionalPropert
 
 const DELEGATOR_INSTRUCTIONS: &str = "\
 You are Pod's Stateless Frontier Message Delegator.
-A user dictated a hands-free voice message (English, Norwegian, or mixed, possibly with STT misspellings) without locking a target agent.
+A user dictated a hands-free voice message (any language or mix of languages, possibly with transcription errors) without locking a target agent.
 You are given the user's message and the live roster of active Pod agents (with session id, persona name, working directory, and recent conversation previews).
 
 Choose EXACTLY ONE action:
@@ -231,7 +231,7 @@ pub(crate) fn resolve_frontier_runtime(
 
     let configured_provider = rules::provider(Some(&settings.provider));
     if !configured_provider.is_empty()
-        && TOOLS.iter().any(|(t, _)| *t == configured_provider)
+        && chain::known_tool(&configured_provider)
         && supports_read_only(&configured_provider)
     {
         let backend = clarp_backend::canonical_id(&configured_provider).to_string();
@@ -512,6 +512,7 @@ mod decided;
 mod routes;
 mod verdict;
 use decided::Decided;
+pub(crate) use routes::providers;
 pub use routes::routes;
 use verdict::{Told, Verdict, invalid, parse_verdict};
 

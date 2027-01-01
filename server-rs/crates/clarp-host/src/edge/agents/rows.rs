@@ -194,7 +194,7 @@ pub(super) fn agent_row_from(
         helper_state: helpers::shown_above(own_state, around.works_below).map(str::to_owned),
         child_count: keep_usize(child_count),
         running_children: keep_usize(running_children),
-        schedules: (!archived).then_some(&[]),
+        schedules: around.schedules.clone(),
         goal: view
             .native_goal
             .as_ref()
@@ -325,6 +325,7 @@ pub(in crate::edge) async fn agent_rows_typed(
         at: &at,
         mcp_strict: app.config.mcp_strict,
         codex_window: wire::codex_configured_context_window(),
+        schedules: &app.schedules.told(),
     };
     let jobs = if directory.janitors.is_empty() {
         BTreeMap::new()
@@ -522,6 +523,7 @@ pub(in crate::edge) async fn agent_rows(
         at: &at,
         mcp_strict: app.config.mcp_strict,
         codex_window: wire::codex_configured_context_window(),
+        schedules: &app.schedules.told(),
     };
     let mut agents: Vec<Value> = if let Some(target) = single {
         if target.record.is_janitor {
@@ -637,6 +639,10 @@ pub(in crate::edge) async fn agent_rows(
         }
     ) {
         clarp_kernel::devices::limit_snapshot_cwd(&mut agents);
+        // It is refused `GET /agent-schedules` too.
+        for row in agents.iter_mut().filter(|row| row["schedules"].is_array()) {
+            row["schedules"] = json!([]);
+        }
     }
     AgentRows {
         agents,

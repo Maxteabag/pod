@@ -48,7 +48,7 @@ See `pod-organizations`.
 
 ## Sharing with a link
 
-On a Host with `share_links` (contract 376) an artifact can be sent to anybody, also outside the user's
+On a Host with `share_links` (contract 380) an artifact can be sent to anybody, also outside the user's
 computers, with a link. Whoever has the link has the artifact.
 
 ```bash
