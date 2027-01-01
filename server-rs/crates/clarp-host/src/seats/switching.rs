@@ -84,10 +84,9 @@ async fn reserve<'a>(
             Err(std::fs::TryLockError::Error(e)) => return Err(e.kind()),
             Err(std::fs::TryLockError::WouldBlock) => drop(command),
         }
-        if !manual {
-            return Err(ErrorKind::WouldBlock);
+        if manual {
+            waiting(desk, pool.tool(), record, Some("login")).await;
         }
-        waiting(desk, pool.tool(), record, Some("login")).await;
         file = tokio::task::spawn_blocking(move || file.lock().map(|()| file))
             .await
             .map_err(|_| ErrorKind::Other)?
@@ -125,6 +124,9 @@ pub(super) async fn perform(
     let reservation = tokio::select! {
         biased;
         _ = stop.wait_for(|stopped| *stopped) => Err(std::io::ErrorKind::Interrupted),
+        // A scheduled switch can wait for a gap in back-to-back turns.
+        // Keep ten seconds of the claim's three-minute allowance in reserve.
+        () = tokio::time::sleep(Duration::from_secs(170)), if expected.is_some() => return busy(),
         result = reserve(desk, pool, expected.is_none(), &record) => result,
     };
     let (command, lock) = match reservation {
