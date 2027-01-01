@@ -229,19 +229,19 @@ pub(crate) async fn enable(
 mod tests {
     use super::*;
     #[test]
-    fn only_independent_saved_profile_files_count() {
+    fn only_independent_saved_profile_files_count() -> std::io::Result<()> {
         let root = std::env::temp_dir().join(format!("hotseat-count-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for name in ["first", ".staging", "second"] {
             let profile = root.join("profiles").join(name);
-            std::fs::create_dir_all(&profile).unwrap();
-            std::fs::write(profile.join("auth.json"), b"synthetic").unwrap();
+            std::fs::create_dir_all(&profile)?;
+            std::fs::write(profile.join("auth.json"), b"synthetic")?;
         }
-        std::os::unix::fs::symlink("first", root.join("profiles/link")).unwrap();
+        std::os::unix::fs::symlink("first", root.join("profiles/link"))?;
         assert_eq!(count(&root, "auth.json"), 2);
         assert_eq!(count(&root, "credentials.json"), 0);
-        std::fs::remove_file(root.join("profiles/second/auth.json")).unwrap();
+        std::fs::remove_file(root.join("profiles/second/auth.json"))?;
         assert_eq!(count(&root, "auth.json"), 1);
-        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(root)
     }
 }
