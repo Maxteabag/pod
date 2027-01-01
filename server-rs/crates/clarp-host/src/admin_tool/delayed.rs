@@ -73,6 +73,7 @@ pub(super) async fn schedule(
     parsed: &Parsed,
     token: Option<&str>,
     owner_token: bool,
+    key: String,
 ) -> ToolAnswer {
     let delay = parsed.option("--delay").unwrap_or_default();
     let to = parsed.option("--to").unwrap_or_default();
@@ -110,8 +111,9 @@ pub(super) async fn schedule(
         notified: false,
         owner_scheduled: owner_token,
     };
-    let key = format!("clarp-admin-{}", crate::ids::hex(16));
-    if !pending.keep(app, &key).await {
+    // Asked for again: what is kept stands as it is, and may be on its way.
+    let there = matches!(app.fleet.kept(KIND, key.clone()).await, Ok(Some(_)));
+    if !there && !pending.keep(app, &key).await {
         return ToolAnswer::said(1, "The Host could not save the delayed prompt");
     }
     pending.changed(app);

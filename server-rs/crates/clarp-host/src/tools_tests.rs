@@ -167,3 +167,34 @@ async fn call_ledger_replays_completed_and_coalesces_inflight_writes() {
     assert_eq!(poll2, ToolAnswer::printed(0, "settled"));
     assert_eq!(runs.load(Ordering::SeqCst), 4);
 }
+
+#[test]
+fn what_a_call_makes_has_one_name_each_time_it_is_asked_again_and_shares_it_with_no_other() {
+    let call = |id: Option<&str>, turn: &str| ToolCall {
+        call_id: id.map(str::to_string),
+        env: [(crate::turn_identity::TURN_ENV.to_string(), turn.to_string())].into(),
+        ..ToolCall::default()
+    };
+    let named = call(Some("call-1"), "turn-1").name_of("message", "ada", 16);
+    assert_eq!(named.len(), 32);
+    assert_eq!(
+        named,
+        call(Some("call-1"), "turn-1").name_of("message", "ada", 16)
+    );
+    for other in [
+        call(Some("call-2"), "turn-1").name_of("message", "ada", 16),
+        call(Some("call-1"), "turn-2").name_of("message", "ada", 16),
+        call(Some("call-1"), "turn-1").name_of("message", "ben", 16),
+        call(Some("call-1"), "turn-1").name_of("agent", "ada", 16),
+    ] {
+        assert_ne!(other, named);
+    }
+    // A call without an id of its own, or with one no tool makes, is another one each time.
+    for id in [None, Some("not an id")] {
+        let call = call(id, "turn-1");
+        assert_ne!(
+            call.name_of("message", "ada", 16),
+            call.name_of("message", "ada", 16)
+        );
+    }
+}

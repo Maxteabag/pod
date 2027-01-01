@@ -130,17 +130,22 @@ pub(crate) async fn prompt(
             parsed.options.remove("--origin");
             parsed.options.insert("--from".into(), session);
         }
-        return super::delayed::schedule(app, &parsed, token, owner_token).await;
+        let key = message_id(call, &parsed);
+        return super::delayed::schedule(app, &parsed, token, owner_token, key).await;
     }
-    deliver(
-        app,
-        call,
-        &parsed,
-        owner_token,
-        format!("clarp-admin-{}", ids::hex(8)),
-        None,
+    let id = message_id(call, &parsed);
+    deliver(app, call, &parsed, owner_token, id, None).await
+}
+
+/// The id of the message this call sends, now or later. The recipient's log knows every id it
+/// has for as long as the agent is there, so a message asked for again is not another one.
+fn message_id(call: &ToolCall, parsed: &Parsed) -> String {
+    let named = |option| parsed.option(option).filter(|said| !said.is_empty());
+    let sender = named("--from").or(named("--origin")).unwrap_or_default();
+    format!(
+        "clarp-admin-{}",
+        call.name_of("message", python::strip(sender), 16)
     )
-    .await
 }
 
 /// Both immediate and delayed messages go through the same admission path. The

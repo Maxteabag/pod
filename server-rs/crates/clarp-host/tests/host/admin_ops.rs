@@ -370,13 +370,72 @@ fn a_prompt_asked_again_after_the_host_died_unanswering_is_delivered_once() {
     host.kill();
 
     let host = place.start();
-    assert_eq!(host.post("/tools/run", call)["exit"], 0);
+    assert_eq!(host.post("/tools/run", call.clone())["exit"], 0);
     // A message sent after it: once that is in the chat, so is a second copy of the first.
     host.send(&session, "the next message", "next");
     wait_for("the next message to be kept", || {
         host.turns(&session)
             .iter()
             .any(|row| row["text"] == "the next message")
+    });
+    assert_eq!(given(&host), 1, "{:?}", host.turns(&session));
+
+    // The same words in another call are another message.
+    let mut again = call;
+    again["call_id"] = json!("call-said-once-more");
+    assert_eq!(host.post("/tools/run", again)["exit"], 0);
+    wait_for("the same words said again", || given(&host) == 2);
+}
+
+#[test]
+fn a_delayed_prompt_asked_again_after_the_host_died_unanswering_is_delivered_once() {
+    let place = Place::new("delayed-prompt-across-a-restart");
+    let host = place.start();
+    let session = host.new_agent("Ada");
+    let call = json!({
+        "tool": "clarp-admin",
+        "argv": ["prompt", "--to", &session, "--delay", "1s", "--text", "look again"],
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": "call-delayed-across-a-restart",
+    });
+    let given = |host: &Host| {
+        host.turns(&session)
+            .iter()
+            .filter(|row| row["role"] == "user" && row["text"] == "look again")
+            .count()
+    };
+    let first = host.post("/tools/run", call.clone());
+    assert_eq!(first["exit"], 0, "{first}");
+    host.kill();
+
+    let host = place.start();
+    assert_eq!(host.post("/tools/run", call.clone()), first);
+    wait_for("the delayed prompt", || given(&host) >= 1);
+    // Asked for once more when it has been delivered, and then another one behind it.
+    host.kill();
+    let host = place.start();
+    assert_eq!(host.post("/tools/run", call), first);
+    let (exit, _, why) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "pod-admin",
+            "prompt",
+            "--to",
+            &session,
+            "--delay",
+            "2s",
+            "--text",
+            "the last",
+        ],
+    );
+    assert_eq!(exit, 0, "{why}");
+    wait_for("the prompt behind it", || {
+        host.turns(&session)
+            .iter()
+            .any(|row| row["text"] == "the last")
     });
     assert_eq!(given(&host), 1, "{:?}", host.turns(&session));
 }

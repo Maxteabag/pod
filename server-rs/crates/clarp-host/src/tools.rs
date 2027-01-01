@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use clarp_kernel::jobs::{JobChange, JobCommand, JobRefusal, JobStatus, Worker, parse_handle};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -54,6 +55,30 @@ pub struct ToolCall {
     /// reply never execute the write twice (issue 884).
     #[serde(default)]
     pub call_id: Option<String>,
+}
+
+impl ToolCall {
+    /// The name, `bytes` bytes as hex digits, of the `what` this call makes for `sender`. It is
+    /// the same each time the tool asks again, also of a Host that started anew and remembers
+    /// no call ([`CallLedger`] is in memory only): what bears the name already is not made
+    /// twice. The sender and the turn it calls from are in it, so no two agents share one. A
+    /// call without an id of its own gets a name nobody has.
+    pub fn name_of(&self, what: &str, sender: &str, bytes: usize) -> String {
+        let id = self
+            .call_id
+            .as_deref()
+            .filter(|id| ledger::valid_call_id(id));
+        let Some(call_id) = id else {
+            return ids::hex(bytes);
+        };
+        let turn = self.env.get(crate::turn_identity::TURN_ENV);
+        let turn = turn.map_or("", String::as_str);
+        Sha256::digest(json!([what, sender, turn, call_id]).to_string())
+            .iter()
+            .take(bytes)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
 }
 
 #[path = "tools_ledger.rs"]
