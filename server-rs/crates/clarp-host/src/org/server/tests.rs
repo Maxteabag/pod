@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
+use axum::http::{HeaderName, HeaderValue};
+
 use super::*;
 use crate::org::routes::beside;
 use crate::org::testing::{Host, OrgServer, records};
@@ -31,6 +33,38 @@ fn a_refusal_keeps_its_code_and_everything_that_is_told_with_it() {
         let shut = matches!(read.code.as_str(), "forbidden" | "artifact_not_found");
         assert_eq!(read.no_access(), shut, "{name}");
         assert!(!read.passing(), "{name}: asking again changes nothing");
+    }
+}
+
+#[test]
+fn a_file_says_which_room_it_was_sent_into_and_when() {
+    let read = |fields: &[(&str, &str)]| {
+        let field = |(name, value): &(&str, &str)| {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            (name, HeaderValue::from_str(value).unwrap())
+        };
+        let about = Told::of(&fields.iter().map(field).collect()).about(1);
+        (about.room, about.sent_ms)
+    };
+    let room = Some("room-two".to_owned());
+    for (sent, read_as) in [
+        ("1767225600000", 1_767_225_600_000),
+        // It is as old as its room, then.
+        ("soon", 0),
+    ] {
+        let of_a_room = read(&[(ROOM, "room-two"), (SENT, sent)]);
+        assert_eq!(of_a_room, (room.clone(), Some(read_as)));
+    }
+    assert_eq!(read(&[(ROOM, "room-two")]), (room, None));
+    assert_eq!(read(&[]), (None, None));
+
+    // The contract has no other field of its own that would have to be read.
+    for (name, record) in records("people-v1") {
+        let fields = record["response"]["headers"].as_object();
+        for field in fields.into_iter().flat_map(|fields| fields.keys()) {
+            let is_known = !field.starts_with("Pod-") || [ROOM, SENT].contains(&field.as_str());
+            assert!(is_known, "{name}: {field}");
+        }
     }
 }
 

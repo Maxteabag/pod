@@ -204,8 +204,7 @@ impl Files {
             let (_one, mut index) = self.index();
             index.remove(media_id).unwrap_or_default()
         };
-        let is_theirs = |about: &About| rooms.open(about.room.as_deref());
-        if known.about().is_some_and(|about| !is_theirs(about)) {
+        if known.about().is_some_and(|about| !rooms.open(about)) {
             return Err(no_such_file());
         }
         let bytes = |came: &Came| came.about.bytes;
@@ -228,7 +227,7 @@ impl Files {
         fs::rename(&part.path, &path).map_err(not_kept)?;
         entry.fetched = Some(came.clone());
         self.write(&index)?;
-        match is_theirs(&came.about) {
+        match rooms.open(&came.about) {
             true => Ok((path, came)),
             false => Err(no_such_file()),
         }

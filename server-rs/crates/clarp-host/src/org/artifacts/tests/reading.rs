@@ -414,6 +414,58 @@ async fn a_chats_file_is_given_to_nobody_without_a_seat_there() {
     assert_eq!(gets(HERS, &in_the_chat).await.0, 404);
 }
 
+/// A chat's file is for an agent from when on it reads that chat. One that was let in for what is
+/// new gets none from before, also where another one here has it already.
+#[tokio::test]
+async fn an_agent_gets_no_file_of_a_chat_from_before_it_was_let_in() {
+    const CHAT: &str = "room-two";
+    const LATE: &str = "agent-alice-two";
+    let scene = Scene::new("reading-older-file").await;
+    let org = &scene.org;
+    org.chat(CHAT, ["usr-alice", "usr-bob"]);
+    scene.host.agent(LATE, Some("org-alpha")).await;
+    let sits_down = async |name: &str, history: &'static str| {
+        org.lets_in_from(CHAT, "usr-alice", name, &org.host_of("usr-alice"), history);
+        let join = format!("/orgs/org-alpha/rooms/{CHAT}/join");
+        let seat = json!({ "session": name });
+        done(scene.host.asks(Method::POST, &join, seat).await);
+    };
+    sits_down(HERS, "all").await;
+    let older = org.brings_to("usr-bob", "image/png", &png(b"older"), CHAT);
+    sits_down(LATE, "new").await;
+    let newer = org.brings_to("usr-bob", "image/png", &png(b"newer"), CHAT);
+
+    // It names both in something of its own there: an id may be known from anywhere.
+    let text = format!("![a](/v1/media/{older}) ![b](/v1/media/{newer})");
+    let own = json!({ "title": "Both", "content": text, "scope": format!("room:{CHAT}") });
+    let path = "/orgs/org-alpha/artifacts";
+    let own = scene.host.agent_asks(LATE, Method::POST, path, own).await;
+    let own = at(done(own)["artifact"]["id"].as_str().unwrap());
+    let gets = async |by: &str, path: &str| match by {
+        "" => scene.host.asks(Method::GET, path, Value::Null).await,
+        by => {
+            let asked = scene.host.agent_asks(by, Method::GET, path, Value::Null);
+            asked.await
+        }
+    };
+    let (old, new) = (
+        format!("{own}/media/{older}"),
+        format!("{own}/media/{newer}"),
+    );
+    for (by, expected) in [(LATE, 404), (HERS, 200), ("", 200), (LATE, 404)] {
+        assert_eq!(gets(by, &old).await.0, expected, "{by}");
+        assert_eq!(gets(by, &new).await.0, 200, "{by}");
+    }
+    let bytes = png(b"newer").len();
+    assert_eq!(
+        done(gets(LATE, &own).await)["files"],
+        json!([
+            { "media_id": older, "content_type": null, "size_bytes": null },
+            { "media_id": newer, "content_type": "image/png", "size_bytes": bytes },
+        ])
+    );
+}
+
 /// A file may still be on its way when its artifact is closed to this member. It does not stay
 /// then either, and one that a Host was stopped over is gone at the next start.
 #[tokio::test]

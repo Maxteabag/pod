@@ -132,6 +132,12 @@ impl Seat {
             .map_or(self.seated_at_ms, |let_in| let_in.since_ms)
     }
 
+    /// From when on its agent has the files that are sent there. Where nobody had to let it in, it
+    /// reads what was said before it came, and has what went with that.
+    pub(super) fn has_files_since(&self) -> i64 {
+        self.let_in.as_ref().map_or(0, |let_in| let_in.since_ms)
+    }
+
     /// What the agent is mentioned by: its name, its name as one word, its session, and what it
     /// was given for this room.
     fn mentioned_by(&self, agent: &AgentRecord) -> Vec<String> {

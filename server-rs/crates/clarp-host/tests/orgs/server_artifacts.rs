@@ -54,6 +54,8 @@ pub(super) struct File {
     by: String,
     /// The room it was brought to: nobody else opens it.
     pub(super) room: Option<String>,
+    /// When it was.
+    pub(super) at: i64,
 }
 
 /// How a file is answered that something is wrong with.
@@ -190,10 +192,11 @@ impl State {
         let file = self.media.get(media_id);
         let file = file.ok_or_else(|| refused(404, "media_not_found"))?;
         if let Some(room) = &file.room {
-            let there = self.since(by, room);
+            let there = self.since(by, room).ok();
             return there
+                .filter(|since| file.at >= since.ms)
                 .map(|_| file)
-                .map_err(|_| refused(403, "media_forbidden"));
+                .ok_or_else(|| refused(403, "media_forbidden"));
         }
         let shown = |(id, kept): (&String, &Kept)| {
             let mut all = kept.revisions.iter();
@@ -603,6 +606,7 @@ impl State {
             bytes: bytes.to_vec(),
             by: person.to_owned(),
             room: room.map(str::to_owned),
+            at: now_ms(),
         });
         let mut said = json!({
             "media_id": id, "size_bytes": bytes.len(), "content_type": kind,

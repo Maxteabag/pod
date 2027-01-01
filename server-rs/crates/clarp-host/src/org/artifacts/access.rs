@@ -8,7 +8,7 @@
 //! the organization and the owner let it, and then what is published for everybody there or for a
 //! group.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use clarp_org::follow::{Placed, To};
@@ -20,7 +20,7 @@ use crate::edge::App;
 use crate::org::members::Membership;
 use crate::org::rooms::{self, Seat};
 use crate::org::routes::beside;
-use crate::org::server::OrgRefusal;
+use crate::org::server::{About, OrgRefusal};
 use crate::org::who::{Asker, Wants};
 
 /// Where an artifact is kept. That it is a chat's, and which one's, never changes; under which
@@ -106,26 +106,31 @@ pub(in crate::org) enum Reads {
 }
 
 /// The rooms whose files somebody may have. What was sent into a room stays that room's, whichever
-/// artifact shows it, and this computer's own sign-in opens more rooms than any one agent sits in.
+/// artifact shows it, and this computer's own sign-in opens more rooms than any one agent sits in,
+/// and more of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::org) enum Rooms {
     /// Every one the sign-in opens.
     All,
-    These(BTreeSet<String>),
+    /// These, each from when on.
+    These(BTreeMap<String, i64>),
 }
 
 impl Rooms {
-    /// For what is said in one room, or in none.
-    pub(in crate::org) fn only(room: Option<&str>) -> Self {
-        Self::These(room.into_iter().map(str::to_owned).collect())
+    /// Those of an agent with these seats.
+    pub(in crate::org) fn of<'a>(seats: impl IntoIterator<Item = &'a Seat>) -> Self {
+        let from = |seat: &Seat| (seat.room_id.clone(), seat.has_files_since());
+        Self::These(seats.into_iter().map(from).collect())
     }
 
-    /// Whether they may have a file that was sent into this room. `None`: it was sent into none.
-    pub(super) fn open(&self, room: Option<&str>) -> bool {
-        match (self, room) {
-            (Self::All, _) | (_, None) => true,
-            (Self::These(rooms), Some(room)) => rooms.contains(room),
-        }
+    /// Whether they may have this file: it was sent into no room, or into one of these since then.
+    /// Where its server does not say when that was, the room decides alone.
+    pub(super) fn open(&self, file: &About) -> bool {
+        let (Self::These(rooms), Some(room)) = (self, &file.room) else {
+            return true;
+        };
+        let from = rooms.get(room);
+        from.is_some_and(|from| file.sent_ms.is_none_or(|sent| sent >= *from))
     }
 }
 
@@ -191,9 +196,7 @@ impl Reads {
         if *self == Self::Everything {
             return Ok(Rooms::All);
         }
-        let seats = self.seats(app, org_id).await?;
-        let rooms = seats.into_iter().map(|seat| seat.room_id);
-        Ok(Rooms::These(rooms.collect()))
+        Ok(Rooms::of(&self.seats(app, org_id).await?))
     }
 
     /// Whether this one may read an artifact there, by the id it has there. The server is asked
@@ -247,8 +250,8 @@ impl Reads {
         org: &Membership,
         room_id: &str,
     ) -> Result<bool, OrgRefusal> {
-        let rooms = self.rooms(app, &org.org_id()).await?;
-        Ok(rooms.open(Some(room_id)))
+        let seats = self.seats(app, &org.org_id()).await?;
+        Ok(*self == Self::Everything || seats.iter().any(|seat| seat.room_id == room_id))
     }
 
     /// Whether this one could read what was kept here, for as long as it was.
@@ -338,6 +341,37 @@ mod tests {
             "agent_id": "id-agent-alice", "seated_at_ms": seated_at_ms,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_chats_file_is_for_whoever_was_let_in_for_it() {
+        let file = |room: Option<&str>, sent_ms: Option<i64>| About {
+            bytes: 1,
+            content_type: "image/png".into(),
+            room: room.map(str::to_owned),
+            sent_ms,
+        };
+        let let_in = json!({ "seat_id": "seat-1", "after_seq": 0, "since_ms": 100 });
+        let chat = Seat {
+            let_in: Some(serde_json::from_value(let_in).unwrap()),
+            ..seat("r1", 500)
+        };
+        let sits = Rooms::of(&[chat, seat("r3", 500)]);
+        for (file, is_theirs) in [
+            (file(Some("r1"), Some(100)), true),
+            (file(Some("r1"), Some(99)), false),
+            (file(Some("r2"), Some(100)), false),
+            (file(None, None), true),
+            // Where nobody had to let it in, it reads what was said there before, too.
+            (file(Some("r3"), Some(1)), true),
+            // A server from before does not say when it was.
+            (file(Some("r1"), None), true),
+            (file(Some("r2"), None), false),
+        ] {
+            assert_eq!(sits.open(&file), is_theirs, "{file:?}");
+            assert!(Rooms::All.open(&file), "{file:?}");
+            assert_eq!(Rooms::of(&[]).open(&file), file.room.is_none(), "{file:?}");
+        }
     }
 
     #[test]

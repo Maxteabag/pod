@@ -173,6 +173,23 @@ impl App {
         let said = json!({ "body": body, "mentions": named, "client_message_id": body });
         self.posts(&format!("/v1/rooms/{room}/messages"), said);
     }
+
+    /// Sends a picture into a room. Answers what it is called there.
+    fn brings(&self, room: &str, picture: &[u8]) -> String {
+        let path = format!("/v1/media?room_id={room}");
+        let kind = [("Content-Type", "image/png")];
+        let said = fetch_at(&self.address, &self.token, "POST", &path, &kind, picture);
+        let told: Value = serde_json::from_slice(&said.body).unwrap();
+        assert!(matches!(said.status, 200 | 201), "{told}");
+        text(&told["media_id"])
+    }
+
+    fn opens(&self, media_id: &str) -> Fetched {
+        let path = format!("/v1/media/{media_id}");
+        let opened = fetch_at(&self.address, &self.token, "GET", &path, &[], b"");
+        assert_eq!(opened.status, 200, "{media_id}");
+        opened
+    }
 }
 
 /// Two that Carol let into the organization she founded: each with an app, and with a computer that
@@ -227,6 +244,29 @@ impl Both {
     /// What the owner of a computer types there about the organization.
     fn types(&self, computer: &Computer, words: &[&str]) -> Came {
         computer.org(&[words, &["--org", &self.org.org_id]].concat())
+    }
+
+    /// Whether this agent of Alice's sits in her chat with Bob.
+    fn sits_there(&self, agent: &str) -> bool {
+        let told = self.types(&self.alice, &["dm", "list"]).done();
+        let here = told["dms"][0]["agents_here"].as_array();
+        here.is_some_and(|here| here.iter().any(|seat| seat["session"] == agent))
+    }
+
+    /// Her app shows that this agent asks to come into a room, and she says from when on it reads
+    /// there. Answers where its seat is.
+    fn lets_in(&self, room: &str, agent: &str, history: &str) -> String {
+        let seats = format!("/v1/rooms/{room}/agents");
+        let there = self.alices.gets(&seats);
+        let mut asking = there["agents"].as_array().unwrap().iter();
+        let asking = asking.find(|seat| seat["state"] == "requested");
+        let asking = asking.unwrap_or_else(|| panic!("{there}"));
+        assert_eq!(asking["agent_name"], agent, "{there}");
+        let seat = format!("{seats}/{}", text(&asking["seat_id"]));
+        let yes = json!({ "answer": "yes", "history": history });
+        self.alices.posts(&format!("{seat}/answer"), yes);
+        wait_for("its seat", || self.sits_there(agent));
+        seat
     }
 
     /// One of the organization's as Bob's own app shows it, as it is or as it was.
@@ -578,30 +618,8 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     };
     let too_early = writes(&[]);
     assert!(too_early.refused("agent_seat_required"), "{too_early:?}");
-    let sits = || {
-        let told = both.types(alice, &["dm", "list"]).done();
-        !told["dms"][0]["agents_here"]
-            .as_array()
-            .is_none_or(Vec::is_empty)
-    };
-    // Her app shows that it asks, and she says from when on it reads. Answers where its seat is.
-    let seats = format!("/v1/rooms/{room}/agents");
-    let lets_in = |history: &str| {
-        let there = both.alices.gets(&seats);
-        let mut asking = there["agents"].as_array().unwrap().iter();
-        let asking = asking.find(|seat| seat["state"] == "requested");
-        let asking = asking.unwrap_or_else(|| panic!("{there}"));
-        assert_eq!(asking["agent_name"], "agent-alice", "{there}");
-        let seat = format!("{seats}/{}", text(&asking["seat_id"]));
-        both.alices.posts(
-            &format!("{seat}/answer"),
-            json!({ "answer": "yes", "history": history }),
-        );
-        wait_for("its seat", sits);
-        seat
-    };
     both.bobs.says(&room, "canary-before");
-    let seat = lets_in("new");
+    let seat = both.lets_in(&room, "agent-alice", "new");
 
     // It answers him, writes to him, and reads what came after it was let in.
     both.bobs.says(&room, "When is it?");
@@ -632,7 +650,7 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     // Bob sends it away.
     let (status, gone) = both.bobs.asks("DELETE", &seat, &Value::Null);
     assert_eq!(status, 200, "{gone}");
-    wait_for("its seat to be gone", || !sits());
+    wait_for("its seat to be gone", || !both.sits_there("agent-alice"));
     assert!(writes(&[]).refused("agent_seat_required"));
     let read = asks(&["dm", "history", "--room", &room]);
     assert!(
@@ -643,9 +661,59 @@ fn an_agent_comes_into_a_chat_once_its_owner_says_so_in_an_app() {
     // It asks once more, for all that was written there, and she lets it read that.
     let invite = ["dm", "invite", "--room", &room, "--history", "all"];
     assert_eq!(asks(&invite).done()["asked"], true);
-    lets_in("all");
+    both.lets_in(&room, "agent-alice", "all");
     let read = asks(&["dm", "history", "--room", &room]).done();
     assert!(read.to_string().contains("canary-before"), "{read}");
+}
+
+/// This computer's own sign-in has every file of a chat that one of its agents was let in for. What
+/// another one of them may have of it only the Host can say: by the room that the server names with
+/// a file, and by when it says that it was sent there.
+#[test]
+#[ignore = "runs an organization's own server: needs CLARP_TEST_ORG_HOST"]
+fn an_agent_gets_no_file_of_a_chat_from_before_it_was_let_in() {
+    let Some(both) = Both::new("real-files") else {
+        return;
+    };
+    let (alice, bob_id) = (&both.alice, both.bobs.user_id.as_str());
+    alice.agent("agent-alice-two", Some(&both.org.org_id));
+    let comes = |agent: &str, history: &str| {
+        let asks = ["pod-admin", "org", "dm", "open", "--with", bob_id];
+        let room = text(&alice.run(agent, &asks).done()["room_id"]);
+        both.lets_in(&room, agent, history);
+        room
+    };
+    let room = comes("agent-alice", "all");
+    let older = both.bobs.brings(&room, &png("older"));
+    let head = both.bobs.opens(&older);
+    if head.header("pod-sent-ms").is_empty() {
+        eprintln!("not run: this server does not say when a file was sent");
+        return;
+    }
+    comes("agent-alice-two", "new");
+    let newer = both.bobs.brings(&room, &png("newer"));
+
+    // It names both in something of its own there: an id may be known from anywhere.
+    let shows = format!("![a](/v1/media/{older}) ![b](/v1/media/{newer})");
+    let made = ["create", "--title", "Both", "--content", &shows];
+    let made = org(&[&made[..], &["--room", &room]].concat());
+    let made = alice.run("agent-alice-two", &made).done();
+    let id = text(&made["artifact"]["id"]);
+    for (agent, has_older) in [("agent-alice-two", false), ("agent-alice", true)] {
+        let told = alice.reads(agent, &id)["files"].clone();
+        for (file, is_its) in [(&older, has_older), (&newer, true)] {
+            let mut rows = told.as_array().unwrap().iter();
+            let row = rows.find(|row| row["media_id"] == **file).unwrap();
+            let is_told_of = row["content_type"] == "image/png";
+            assert_eq!(is_told_of, is_its, "{agent}: {told}");
+            let to = alice.place.root.join(format!("work/{agent}-{file}.png"));
+            let saves = ["download", &id, "--media", file, "--output"];
+            let saves = org(&[&saves[..], &[to.to_str().unwrap()]].concat());
+            let saved = alice.run(agent, &saves);
+            assert_eq!(saved.exit == 0, is_its, "{agent}: {saved:?}");
+            assert!(is_its || saved.refused("media_not_found"), "{saved:?}");
+        }
+    }
 }
 
 #[test]

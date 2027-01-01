@@ -65,7 +65,7 @@ pub(super) fn rows(
         .cloned()
         .collect();
     let mut known = files.about(server, &others);
-    known.retain(|_, about| rooms.open(about.room.as_deref()));
+    known.retain(|_, about| rooms.open(about));
     let row = |id: String| {
         let known = known.get(&id);
         let mut row = json!({

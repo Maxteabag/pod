@@ -214,8 +214,9 @@ impl Card {
     }
 }
 
-/// The field a server names the room of a file in.
+/// The field a server names the room of a file in, and the one that says when it was sent there.
 const ROOM: &str = "Pod-Room-Id";
+const SENT: &str = "Pod-Sent-Ms";
 
 /// What a server says of a file before it is fetched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +226,9 @@ pub(crate) struct About {
     /// The room it was sent into, where it was into one. It stays that room's, whatever shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room: Option<String>,
+    /// When it was sent there, by the server's clock. Not set: that server does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_ms: Option<i64>,
 }
 
 /// A file that was fetched whole.
@@ -375,11 +379,7 @@ impl Server {
                     .unwrap_or_else(|| self.not_read()));
             }
         };
-        Ok(About {
-            bytes: bytes.ok_or_else(|| self.not_read())?,
-            content_type: told.content_type,
-            room: told.room,
-        })
+        Ok(told.about(bytes.ok_or_else(|| self.not_read())?))
     }
 
     fn not_read(&self) -> OrgRefusal {
@@ -423,16 +423,12 @@ impl Server {
             return Err(too_large());
         }
         if told.bytes.is_some_and(|told| told != bytes)
-            || told.sha256.is_some_and(|told| told != sha256)
+            || told.sha256.as_ref().is_some_and(|told| *told != sha256)
         {
             return Err(self.broke_off(media_id));
         }
         to.sync_all().map_err(not_written)?;
-        let about = About {
-            bytes,
-            content_type: told.content_type,
-            room: told.room,
-        };
+        let about = told.about(bytes);
         Ok(Fetched { sha256, about })
     }
 
@@ -571,6 +567,7 @@ struct Told {
     sha256: Option<String>,
     content_type: String,
     room: Option<String>,
+    sent_ms: Option<i64>,
 }
 
 impl Told {
@@ -590,6 +587,20 @@ impl Told {
             room: headers
                 .get(ROOM)
                 .map(|room| room.to_str().unwrap_or_default().trim().to_owned()),
+            // One whose time cannot be read is as old as the room.
+            sent_ms: headers.get(SENT).map(|sent| {
+                let sent = sent.to_str().ok().and_then(|sent| sent.trim().parse().ok());
+                sent.unwrap_or(0)
+            }),
+        }
+    }
+
+    fn about(self, bytes: u64) -> About {
+        About {
+            bytes,
+            content_type: self.content_type,
+            room: self.room,
+            sent_ms: self.sent_ms,
         }
     }
 }

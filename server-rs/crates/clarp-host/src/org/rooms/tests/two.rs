@@ -246,13 +246,21 @@ async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
     let before = org.publish("usr-bob", &kept, "The plan", "canary-before");
     let two = ["usr-alice", "usr-bob"];
     let (_, call) = org.transcribed(CHAT, &two, "canary-said of the plan", "ready");
+    let long = org.brings_to("usr-bob", "text/markdown", b"canary-in-a-file", CHAT);
     org.lets_in_from(CHAT, "usr-alice", HERS, &org.host_of("usr-alice"), "all");
     done(scene.sits_between(HERS).await);
     scene.is_let_in(LATE).await;
     let after = org.publish("usr-bob", &kept, "The plan", "canary-after");
+    // This one came since, and what it says lies in a file that is older.
+    let whole = json!({
+        "title": "The whole plan", "content": "", "media_id": long,
+        "content_type": "text/markdown", "scope": kept,
+    });
+    let whole = org.publishes("usr-bob", whole)["id"].clone();
+    let whole = whole.as_str().unwrap().to_owned();
 
     let looks_it_up = || {
-        let ids = [&before, &call, &after].map(Clone::clone);
+        let ids = [&before, &call, &after, &whole].map(Clone::clone);
         scene.answers(move |_, nth| match nth {
             0 => wants("search_org_artifacts", "plan", "", ""),
             1 => {
@@ -277,6 +285,8 @@ async fn in_its_turns_too_an_agent_finds_what_came_since_it_was_let_in() {
             assert_eq!(listed_it, is_for_it, "{name}, {words}: {listed}");
             assert_eq!(told.contains(words), is_for_it, "{name}: {told}");
         }
+        assert!(listed.contains(&whole), "{name}: {listed}");
+        assert_eq!(told.contains("canary-in-a-file"), all, "{name}: {told}");
     };
     for (name, all) in [(HERS, true), (LATE, false)] {
         looks_it_up();

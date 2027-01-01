@@ -8,7 +8,7 @@ use std::sync::Arc;
 use clarp_org::{RoomAction, Scrub, TakenOut, quoted};
 use serde_json::{Value, json};
 
-use super::{Seat, files};
+use super::{Seat, files, seat_in};
 use crate::edge::App;
 use crate::org::artifacts;
 use crate::org::members::Membership;
@@ -161,6 +161,17 @@ impl Hands<'_> {
         open.map_err(|why| why.message)
     }
 
+    /// The room whose files are told of here, as far as the agent reads it.
+    async fn rooms(&self) -> Result<artifacts::Rooms, String> {
+        let org_id = self.member.org_id();
+        let seat = match &self.among.room_id {
+            Some(room_id) => seat_in(self.app, &org_id, room_id, self.agent_id).await,
+            None => Ok(None),
+        };
+        seat.map(|seat| artifacts::Rooms::of(&seat))
+            .map_err(|why| why.0)
+    }
+
     async fn asked<T: Send + 'static>(
         &self,
         ask: impl FnOnce(&crate::org::server::Server) -> Result<T, OrgRefusal> + Send + 'static,
@@ -222,7 +233,7 @@ impl Hands<'_> {
         if !is_shown && self.open_here(vec![artifact.clone()]).await?.is_empty() {
             return Err(none());
         }
-        let rooms = artifacts::Rooms::only(self.among.room_id.as_deref());
+        let rooms = self.rooms().await?;
         let words = artifacts::in_words(self.app, &self.member, rooms, id, &artifact).await;
         words.map(|words| given(&words)).map_err(|why| why.message)
     }

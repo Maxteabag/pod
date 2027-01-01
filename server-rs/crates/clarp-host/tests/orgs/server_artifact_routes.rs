@@ -6,8 +6,9 @@ use super::*;
 /// At most so many rows stand on a page of a list, and it ends where it has come to so many bytes.
 const ROWS_MOST: usize = 200;
 const FULL: usize = 4 * 1024 * 1024;
-/// Names the room a file belongs to.
+/// Names the room a file belongs to, and says when it was sent there.
 const ROOM: &str = "pod-room-id";
+const SENT: &str = "pod-sent-ms";
 
 pub(super) fn routes() -> Router<Arc<World>> {
     Router::new()
@@ -392,7 +393,11 @@ async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Header
     let who = asks(&world, &headers)?;
     let (file, broken) = world.state().opened_file(who.by(), &id)?;
     let File {
-        kind, bytes, room, ..
+        kind,
+        bytes,
+        room,
+        at,
+        ..
     } = file;
     let etag = format!("\"{}\"", clarp_org::sha256_hex(&bytes));
     let named = [
@@ -400,7 +405,8 @@ async fn file(In(world): In<Arc<World>>, Path(id): Path<String>, headers: Header
         (header::ETAG, etag.clone()),
         (header::ACCEPT_RANGES, "bytes".to_owned()),
     ];
-    let named = (named, AppendHeaders(room.map(|room| (ROOM, room))));
+    let sent = room.map(|room| [(ROOM, room), (SENT, at.to_string())]);
+    let named = (named, AppendHeaders(sent.into_iter().flatten()));
     match broken {
         Some(Broken::Other) => {
             let other: Vec<u8> = bytes.iter().map(|byte| byte ^ 1).collect();

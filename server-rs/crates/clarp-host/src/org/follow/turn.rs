@@ -201,9 +201,9 @@ impl Now {
         audit::note(app, &self.of.org_id, entry).await;
     }
 
-    /// What was sent into this room may be told of in this turn.
+    /// What was sent into this room may be told of in this turn, as far as the agent reads it.
     fn rooms(&self) -> Rooms {
-        Rooms::only(self.seat.as_ref().map(|seat| seat.room_id.as_str()))
+        Rooms::of(&self.seat)
     }
 
     /// Among whom a turn about something under this scope is. In a room that is whoever is there.
