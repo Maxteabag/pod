@@ -111,10 +111,10 @@ pub const AFTERTHOUGHT_WAKE: &str = "afterthought";
 pub const AFTERTHOUGHT_WAKE_PREFIX: &str = "afterthought-wake-";
 
 /// What a chat files the words under that the Host tells an agent in its own conversation about an
-/// organization: that its owner let it into a chat, or that something they had said yes to could not
-/// be done. They are for the agent alone, with the ids and the commands that it needs; what the owner
-/// is told of it is a quiet line of its own, [`crate::conversation::Notice::SYSTEM`]. What the agent
-/// answers is shown as ever.
+/// organization: that its owner let it into a chat or did not, or that something they had said yes
+/// to could not be done. They are for the agent alone, with the ids and the commands that it needs;
+/// what the owner is told of it is a quiet line of its own, [`crate::conversation::Notice::SYSTEM`].
+/// What the agent answers is shown as ever.
 pub const ORG_NOTE: &str = "organization";
 /// What the id of a note begins with that says the agent was let into a chat.
 pub const ORG_LET_IN_PREFIX: &str = "org-let-in-";

@@ -11,6 +11,7 @@ use clarp_org::{StoppedBy, Verified, envelope, verify_message, who};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::chats::Whom;
 use super::places::{self, Held};
 use super::say::Saying;
 use super::sit::{self, Terms, may_sit, sit};
@@ -168,14 +169,16 @@ async fn history(
     };
     let (is_agent, sits) = (asker.0.agent_id().is_some(), seat.is_some());
     // A chat that no agent of this computer is in is not known to it. One that asked to come in
-    // hears what it waits for, and not that there is no such chat.
+    // hears what became of that, and not that there is no such chat.
     if let Some(agent) = asker.0.agent_id()
         && !sits
-        && sit::is_waiting(&app, (&org_id, &room_id), agent)
+        && let Some(how) = chats::asked_for(&app, &org_id, &Whom::Room(room_id.clone()), agent)
             .await
             .map_err(OrgRefusal::from)?
     {
-        return Err(two::not_let_in().into());
+        let mut why = two::not_let_in();
+        why.message = format!("This agent is not in that chat. {how}");
+        return Err(why.into());
     }
     let from = seat.as_ref().map_or(0, Seat::reads_after);
     let (server, id) = (member.server(), room_id.clone());

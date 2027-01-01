@@ -27,6 +27,9 @@ pub(super) const SERVED: &[Feature] = &[
     // `/orgs/{org_id}/dms*`: an agent asks to come into a chat of its owner's with somebody, and
     // writes there as itself.
     ("org_dm", 349),
+    // What such a request came to is told the agent once, a no as well, and stands in `refused`
+    // beside what still waits.
+    ("org_dm_refused", 378),
     // `/orgs/{org_id}/rooms/{room_id}/calls` and `/calls/{call_id}*`: the calls of such a chat, and
     // what was said in them.
     ("org_call_transcripts", 349),

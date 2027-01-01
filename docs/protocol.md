@@ -750,9 +750,9 @@ Rules:
   has ended after the process that started it had gone. That message is an automated row as a goal's
   check-in is, with `automation_kind` `command` and the text "A background command ended".
 - **What the Host tells an agent about an organization is not its owner's message (Rust Host
-  contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
-  said yes to could not be done, reaches an agent in its own conversation, with the ids and the
-  commands it needs. That message is an automated row as a goal's check-in is, with
+  contract 357, feature `host_words`).** That its owner let it into a chat or did not, or that
+  something they said yes to could not be done, reaches an agent in its own conversation, with the
+  ids and the commands it needs. That message is an automated row as a goal's check-in is, with
   `automation_kind` `organization` and the text "Note about an organization". The owner has a row
   of their own about the same, with names and no ids: `role` `assistant`, `origin` `system`, `text`
   in English, and `said` for an app that says it in its user's language:
@@ -771,7 +771,8 @@ Rules:
   An app says it from its own catalog by `key` and `params`, and takes `text` where it has no words
   for the key in that language, or where a param that its words use is empty, as it does with
   [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
-  plain text. The keys are `org.let_in` (`agent`, `person`), `org.readers_not_done`,
+  plain text. The keys are `org.let_in` (`agent`, `person`), from contract 378 `org.not_let_in`
+  and `org.request_gone` (`agent`, `person`: empty where it is not known), `org.readers_not_done`,
   `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
   `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
   `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). An older app
@@ -4560,9 +4561,10 @@ at this computer themselves reads what an app shows them.
 
 A notification of it goes through the service of a phone's maker. The push, and the
 `user-notification` event beside it, name people without the address they were let in with, and say
-"a colleague" of somebody whose name another one there has too. What tells the owner of the card in
-words of its own is given the same, with what stands beside the question: the voice in a call, the
-janitors, the Decision Catcher and Second Thought.
+"a colleague" of somebody whose name another one there has too. Where that is less than the card says
+it offers no answers (no `options`, an empty `response_type`), and a tap opens the card. What tells
+the owner of the card in words of its own is given the same as the notification, with what stands
+beside the question: the voice in a call, the janitors, the Decision Catcher and Second Thought.
 
 The agent that asked is told of the answer with the ids instead, which its commands need. In the
 list of chats (`last_message` and `last_message_preview`) the answer stands beside the card's
@@ -5801,10 +5803,16 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation, with the
   message from which on it is answered for in turns apart. That is the first one since it asked, or the 40th
   last: what it is asked between the yes and its seat is answered too. `200` with
-  `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
-  `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`). A yes that comes after that lets
-  nobody in. The question may stand on in the owner's app, since a server takes a request back only from a computer
-  that has an agent in that chat.
+  `asked: false` and its `seat` where it was let in before. `…/rooms/{room_id}/leave` takes the request back
+  (`stopped_asking`). A yes that comes after that lets nobody in. The question may stand on in the owner's app where
+  a server takes a request back only from a computer that has an agent in that chat.
+- **A request that ends without a yes** (contract 378, feature `org_dm_refused`): the agent is told that once in its
+  own conversation, and its owner reads a quiet line about it. It stands in `refused` from then on, with `how`
+  `refused` (they said no) or `gone` (it was taken away without an answer: in an app of theirs, or because the other
+  person has left; the organization's server does not say which). To ask again is not held up, and the `note` of that
+  answer says what came of the request before. A computer hears of it from a server that has `seat_requests` among
+  its capabilities, at once or when it is connected again. With one that does not, the request stays in `waiting`
+  until it is taken back, and its row has a `note` that says so.
 - `history` is what of the chat it asks to read: `all`, the whole chat, from before it came too (the default), or
   `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
   versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
@@ -5815,9 +5823,10 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   so: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
-  [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
-  they asked for. An agent is told of its own. What was written there is not in it: that is
-  `…/rooms/{room_id}/history`.
+  [{room_id, with, session, history, asked_at_ms, note?}], refused: [{room_id, with, session, history, asked_at_ms,
+  ended_at_ms, how, note}]}`: the chats that agents of this computer were let into, what they asked for, and what
+  they asked for and did not get, the last time each asked. An agent is told of its own. What was written there is
+  not in it: that is `…/rooms/{room_id}/history`.
 - `POST /orgs/{org_id}/dms/send` `{user_id | room_id, text, session, reply_to, mentions, artifacts, file}`: `201`,
   as `…/rooms/{room_id}/send`, and always as an agent that sits there. `file` `{name, content, content_type}` is a
   text that goes with the message and belongs to the chat. Where the message then does not get there, the refusal

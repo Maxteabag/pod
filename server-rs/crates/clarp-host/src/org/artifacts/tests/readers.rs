@@ -219,6 +219,9 @@ async fn a_notification_names_people_and_tells_no_address() {
         let whom = format!(" is for: {called} (can read and change it).");
         assert!(asked.ends_with(&whom), "{told}");
         assert!(!told.to_string().contains("example.test"), "{told}");
+        // Who that is for sure stands on the card alone, so nobody says yes without opening it.
+        let answers = (&told["options"], &told["response_type"]);
+        assert_eq!(answers, (&Value::Null, &json!("")), "{told}");
         let kept = scene.kept_by_name(&card).unwrap();
         assert_eq!(kept.question.en, asked);
         assert!(!card.to_string().contains("by_name"), "{card}");
@@ -228,6 +231,14 @@ async fn a_notification_names_people_and_tells_no_address() {
         assert_eq!(stays["title"], card["decision"]["said"]["title"]);
         assert!(!stays.to_string().contains("example.test"), "{stays}");
     }
+
+    // One that says there all that its card asks is answered there.
+    let ends = scene.artifact(HERS, &["unshare", &id]).await;
+    assert_eq!(ends.exit, 0, "{ends:?}");
+    let told = scene.notified(&scene.cards(HERS).pop().unwrap());
+    let answers = told["options"].as_array().unwrap().iter();
+    let answers: Vec<&Value> = answers.map(|answer| &answer["label"]).collect();
+    assert_eq!(answers, ["Stop sharing", "Keep sharing"], "{told}");
 }
 
 /// Whoever does something with a card is answered with the card as they read it: its owner with the
