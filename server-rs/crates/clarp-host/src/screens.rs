@@ -64,11 +64,7 @@ async fn hotseat_desk(
     let refresh = matches!(refresh.as_deref(), Some("1" | "true" | "yes"));
     let mut desk = crate::seats::asked(&app, refresh).await;
     let details = crate::seats::bundled::details(&app);
-    if !details["saved"]
-        .as_object()
-        .is_none_or(|saved| saved.is_empty())
-        || app.seats.told()
-    {
+    if app.seats.told() {
         desk["switching"] = details;
     }
     Ok(Json(desk))

@@ -481,3 +481,31 @@ def test_truncated_or_unlisted_hotseat_cannot_replace_a_running_release(machine)
     sums.write_text("".join(line for line in sums.read_text().splitlines(True) if "hotseat" not in line))
     assert install_default(machine, "b", check=False).returncode != 0
     assert "echo a" in (machine.share / "bin/pod-hotseat").read_text()
+
+
+def test_private_hotseat_launchd_pair_and_rollback(machine):
+    # Run the real installer with the platform tools replaced inside the fake home.
+    for name, text in {
+        "uname": '#!/bin/sh\nif [ "$1" = -s ]; then echo Darwin; else /usr/bin/uname "$@"; fi\n',
+        "launchctl": """#!/bin/sh
+case "$1" in
+    bootstrap) touch "$STANDIN/loaded" ;;
+    bootout) rm -f "$STANDIN/loaded" ;;
+    print) test -f "$STANDIN/loaded" || exit 1; printf 'runs = 1\\nstate = running\\n' ;;
+esac
+""",
+        "shasum": '#!/bin/sh\nsha256sum --quiet -c "$5"\n',
+    }.items():
+        (machine.standin / name).write_text(text)
+        (machine.standin / name).chmod(0o755)
+    first = bundled(machine, "a")
+    bundled(machine, "b")
+    install_default(machine, "a")
+    machine.backdate(45)
+    install_default(machine, "b")
+    assert machine.steady() == first
+    machine.run("--rollback")
+    binaries = machine.share / "bin"
+    assert "echo a" in (binaries / "pod-hotseat").read_text()
+    assert (binaries / "hotseat.LICENSE").read_text() == "MIT a\n"
+    assert "--bundled-seats-tool" in (binaries / "clarp-host-launch").read_text()

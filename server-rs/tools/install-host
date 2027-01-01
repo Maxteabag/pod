@@ -991,8 +991,7 @@ elif [ -z "$seats_tool" ] && [ -x "$from/pod-hotseat" ]; then
     seats_flag=--bundled-seats-tool
     seats_tool="$share/bin/pod-hotseat"
 elif [ -n "$seats_tool" ] && [ ! -x "$seats_tool" ]; then
-    echo "install-host: --seats-tool $seats_tool: not a program" >&2
-    exit 2
+    echo "install-host: the selected Hotseat is unavailable. Keeping its path for repair." >&2
 fi
 # What a turn inherits from its Host's unit besides the path, as the Python Host's unit has it:
 # how many files a process may hold open, and how glibc keeps its memory. Without a Python Host,
@@ -1037,6 +1036,20 @@ if [ "$accounts" = select ]; then
         exit 2
     fi
     ask_usage=" --ask-usage"
+fi
+# Quote the program for the generated unit or launcher, including spaces in
+# the owner's path. Quotes inside a here-document's ${x:+...} are stripped.
+seats_args=""
+if [ -n "$seats_tool" ]; then
+    if [ "$is_macos" = 1 ]; then
+        printf -v seats_args ' %s %q' "$seats_flag" "$seats_tool"
+    else
+        quoted="${seats_tool//\\/\\\\}"
+        quoted="${quoted//\"/\\\"}"
+        quoted="${quoted//%/%%}"
+        quoted="${quoted//\$/\$\$}"
+        seats_args=" $seats_flag \"$quoted\""
+    fi
 fi
 # Speech in. The Host's own engine is a worker run by a Python that has faster-whisper: the one
 # it ran before, else the Python Host's own interpreter on this machine (this Host's copy of it),
@@ -1815,7 +1828,7 @@ Environment="MALLOC_MMAP_THRESHOLD_=131072"
 # The Hosts this one is paired with are read only from the file --peers names, and the owner's
 # settings only from the folder --config names: a Host started without them has no peers, the
 # default of every setting, and no account reset command (issues 741 and 780).
-ExecStart=$share/bin/clarp-host --data $share/data --listen $listen --launcher systemd --name "$name" --accounts $accounts$ask_usage${seats_tool:+ $seats_flag "$seats_tool"}$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
+ExecStart=$share/bin/clarp-host --data $share/data --listen $listen --launcher systemd --name "$name" --accounts $accounts$ask_usage$seats_args$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
 Restart=on-failure
 RestartSec=2
 
@@ -2142,7 +2155,7 @@ export CLARP_SHARE_DIR="$share"
 export CLARP_CACHE_DIR="$share/cache"
 export CLAUDE_PWA_LOG_DIR="$share/logs"
 export CLAUDE_PWA_DB="$share/data/no-python-state.sqlite"
-exec "$share/bin/clarp-host" --data "$share/data" --listen "$listen" --launcher direct --name "$name" --accounts $accounts$ask_usage${seats_tool:+ $seats_flag "$seats_tool"}$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
+exec "$share/bin/clarp-host" --data "$share/data" --listen "$listen" --launcher direct --name "$name" --accounts $accounts$ask_usage$seats_args$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
 EOF
     chmod 0700 "$share/bin/.clarp-host-launch.new"
     mv -f "$share/bin/.clarp-host-launch.new" "$share/bin/clarp-host-launch"
@@ -2168,6 +2181,9 @@ EOF
 </dict>
 </plist>
 EOF
+    cp -p "$launchd_plist.new" "$releases/$version/$host_unit"
+    cp -p "$share/bin/clarp-host-launch" "$releases/$version/"
+    printf '%s\n' "$listen" > "$releases/$version/listen"
     # Keep the previous launch definition until the replacement answers. This
     # restores service registration only. It does not roll back binaries or data.
     previous_plist=""
@@ -2176,8 +2192,6 @@ EOF
         cp -p "$launchd_plist" "$previous_plist"
     fi
     mv -f "$launchd_plist.new" "$launchd_plist"
-    cp -p "$launchd_plist" "$share/bin/clarp-host-launch" "$releases/$version/"
-    printf '%s\n' "$listen" > "$releases/$version/listen"
     if [ "$files_only" = 1 ]; then
         echo "files only: launchd was not asked"
         exit 0

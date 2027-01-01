@@ -159,3 +159,73 @@ fn bundled_hotseat_only_reads_multi_profile_services_on_request_and_needs_owner_
         409
     );
 }
+
+#[test]
+fn bundled_hotseat_does_not_resume_a_previously_enabled_janitor_until_the_owner_chooses() {
+    let place = Place::new("bundled-hotseat-janitor");
+    let tool = place.root.join("synthetic-tool");
+    program(
+        &tool,
+        r#"#!/bin/sh
+echo "$1 ${HOTSEAT_SNAPSHOT_PROVIDERS:-all}" >> "$(dirname "$0")/calls"
+printf '%s\n' '{"accounts":[]}'
+"#,
+    );
+    let root = place.root.join("synthetic-codex");
+    for p in ["first", "other"] {
+        let dir = root.join("profiles").join(p);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("auth.json"), b"synthetic").unwrap();
+    }
+    let launch = |flag, interval| {
+        place.start_in(
+            "owner",
+            &[
+                "--accounts",
+                "select",
+                flag,
+                tool.to_str().unwrap(),
+                "--janitors-checked-every-ms",
+                interval,
+            ],
+            &[("CODEX_HOME", root.to_str().unwrap())],
+        )
+    };
+    let seed = launch("--seats-tool", "600000");
+    let owner = seed.post("/agents", json!({"name":"Scanner","backend":"codex"}))["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let job = seed.post(
+        "/janitors",
+        json!({"session":owner,"template_id":"account-hotseat"}),
+    );
+    let path = format!("/janitors/{owner}");
+    seed.post(
+        &format!("{path}/enabled"),
+        json!({"enabled":true,"expected_revision":job["janitor"]["revision"]}),
+    );
+    drop(seed);
+    let host = launch("--bundled-seats-tool", "50");
+    std::thread::sleep(Duration::from_millis(350));
+    let job = host.get(&path);
+    assert_eq!(job["janitor"]["health"], "needs_attention");
+    assert!(
+        job["janitor"]["last_error"]
+            .as_str()
+            .unwrap()
+            .contains("Accounts")
+    );
+    let calls = place.root.join("calls");
+    assert!(!calls.exists());
+    assert_eq!(
+        host.post("/hotseat/switching", json!({"enabled":true}))["enabled"],
+        true
+    );
+    wait_for("the enabled switcher to read Codex", || calls.exists());
+    let asked = std::fs::read_to_string(calls).unwrap();
+    assert!(
+        !asked.is_empty() && asked.lines().all(|line| line == "codex codex"),
+        "{asked}"
+    );
+}

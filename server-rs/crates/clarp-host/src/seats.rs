@@ -199,7 +199,7 @@ impl Desk {
         }
         if self.bundled {
             let providers = bundled::multiple().into_keys().collect::<Vec<_>>();
-            if providers.is_empty() {
+            if providers.is_empty() || self.conflict() {
                 return Err(Failed::DidNotRun);
             }
             tool.env("HOTSEAT_SNAPSHOT_PROVIDERS", providers.join(","));
@@ -288,8 +288,16 @@ impl Desk {
             self.asking(desk::LIST_ASKED),
             self.asking(desk::WORK_ASKED),
         );
-        self.failed
-            .store(of_desk.is_err() || list.is_err(), Ordering::Release);
+        let failed = of_desk.is_err()
+            || list.is_err()
+            || (self.bundled
+                && of_desk.as_ref().is_ok_and(|body| {
+                    !body["accounts"].is_array()
+                        || body["errors"]
+                            .as_array()
+                            .is_some_and(|errors| !errors.is_empty())
+                }));
+        self.failed.store(failed, Ordering::Release);
         // Of agents this Host says its own word, as they are at the end of the read.
         let agents = match &of_desk {
             Ok(of_desk) => Some(own_word(app, of_desk, list.as_ref().ok())),
@@ -322,10 +330,12 @@ impl Desk {
         state.under_way = None;
         drop(state);
         let _ = done.send(Some(made));
+        if !failed {
+            self.wake();
+        }
         if made {
             // Whether another seat would take a turn of a tool near its limit.
             crate::quota::look_again(app).await;
-            self.wake();
         }
         if made { Outcome::Read } else { Outcome::Failed }
     }

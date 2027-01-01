@@ -13,7 +13,9 @@ case "$3" in
     *) echo "Hotseat is not bundled for $3" >&2; exit 1 ;;
 esac
 version=0.3.2
-digest="$(cat "$(dirname "$0")/hotseat.sha256")"
+pin="$(dirname "$0")/hotseat.sha256"
+[ -s "$pin" ] || { echo "Hotseat $version has no approved checksum" >&2; exit 1; }
+digest="$(cat "$pin")"
 [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "Hotseat $version has no approved checksum" >&2; exit 1; }
 url="https://github.com/Maxteabag/hotseat/releases/download/v$version"
 archive="hotseat_${version}_${os}_${arch}.tar.gz"
