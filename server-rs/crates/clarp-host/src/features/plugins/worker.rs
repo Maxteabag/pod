@@ -356,16 +356,19 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 let Some((prompt, sent)) = row.prompt else {
                     continue;
                 };
-                if prompt <= floor
-                    || sent < since
-                    || s.memory
-                        .import_pause
-                        .is_some_and(|(start, end)| (start..end).contains(&sent))
+                let hidden = |(position, at): (u64, i64)| {
+                    position <= floor
+                        || at < since
+                        || s.memory
+                            .import_pause
+                            .is_some_and(|(start, end)| (start..end).contains(&at))
+                        || periods.iter().any(|w| w.blocks(&r.session, at))
+                };
+                if hidden((prompt, sent))
+                    || row.joined_prompts.iter().copied().any(hidden)
                     || row.ts_ms < since
                     || row.coordination.is_some()
-                    || periods
-                        .iter()
-                        .any(|w| w.blocks(&r.session, sent) || w.blocks(&r.session, row.ts_ms))
+                    || periods.iter().any(|w| w.blocks(&r.session, row.ts_ms))
                 {
                     continue;
                 }

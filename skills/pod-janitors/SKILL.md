@@ -470,7 +470,7 @@ asks: the item's history names you, and a follow-up is sent as your message.
 For your own work use the evidence workflow (`pod-admin intention complete`).
 On earlier Hosts only the user can take them.
 
-## Owner-installed functions (Host contract 378)
+## Owner-installed functions (Host contract 382)
 
 On a Host advertising `function_plugins`, owners can review local janitor packages
 with `pod-admin plugin preview PATH`, inspect all files with `source DIGEST`, and

@@ -385,10 +385,11 @@ fn owner_only_export_and_compatible_inspection_include_install_history() {
     assert!(preview["disclosures"].as_array().unwrap().iter().any(|s| s
         == "Can read your chats and open web pages, so it could send what it reads to others."));
     for copy in [
-        "1.0.0 · Unverified · Starts off",
-        "Your Claude or Codex reads your messages and the replies, but not private, organization or excluded chats.",
+        "1.0.0 · Unverified",
+        "Stays off until you turn it on.",
+        "Claude or Codex reads your messages and the replies, except in private, organization and excluded chats.",
         "Every 30 minutes it looks for new messages and updates its private notes.",
-        "It can search the web and open pages. What they say can influence its notes.",
+        "It searches the web and opens public pages.",
         "It can write to one of your agents, and that agent can use all its tools. Web pages and other chats can influence what it writes.",
     ] {
         assert!(

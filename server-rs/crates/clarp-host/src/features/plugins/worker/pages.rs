@@ -181,40 +181,27 @@ pub(super) async fn complete(
                 research.finish(&mut input, &mut reading);
                 continue;
             }
-            if !research.asking && !mixed {
-                // A non-conforming reader continued to request pages under the
-                // plan-only schema. Preserve existing notes and all pending wakes.
-                let previous = std::mem::take(&mut s.memory.notebook);
-                apply(
-                    app,
-                    s,
-                    b,
-                    Plan {
-                        notebook: previous,
-                        schedule: vec![],
-                        cancel: vec![],
-                    },
-                )?;
-                s.memory.refusals.push(json!({"reason":"The reader kept asking for pages instead of a plan. Previous notes and reminders were kept."}));
-                s.memory.retry_refusals = false;
-                return Ok(());
+            if !research.asking {
+                // No complete plan was committed. The dispatcher keeps the
+                // previous cursors and will read the messages again next time.
+                return Err(bad(
+                    "Reader returned no plan. Messages will be reviewed again.",
+                ));
             }
-            if research.asking {
-                let id = b.package.id.clone();
-                let current = access(app, move |_, db| load(db, &id)).await?;
-                if !current.enabled || current.revision != s.revision || !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                if let Some(url) = page.as_str() {
-                    research.add(&mut input, &mut reading, url).await;
-                } else {
-                    research.finish(&mut input, &mut reading);
-                }
-                if !allowed(app, s) {
-                    return Err(bad("Chat access changed"));
-                }
-                continue;
+            let id = b.package.id.clone();
+            let current = access(app, move |_, db| load(db, &id)).await?;
+            if !current.enabled || current.revision != s.revision || !allowed(app, s) {
+                return Err(bad("Chat access changed"));
             }
+            if let Some(url) = page.as_str() {
+                research.add(&mut input, &mut reading, url).await;
+            } else {
+                research.finish(&mut input, &mut reading);
+            }
+            if !allowed(app, s) {
+                return Err(bad("Chat access changed"));
+            }
+            continue;
         }
         let mut plan: Plan = match serde_json::from_value(Value::Object(object)) {
             Ok(plan) => plan,

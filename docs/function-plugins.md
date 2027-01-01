@@ -1,4 +1,4 @@
-# Installed functions · contract 378
+# Installed functions · contract 382
 
 The owner can preview a local folder or zipped .podplugin with
 `pod-admin plugin preview PATH`. `pack FOLDER OUT.podplugin` makes the file.
@@ -63,8 +63,8 @@ prefixes. Pod extracts HTML text and marks a shortened page. Reading stops at th
 raw memory budget or network timeout. The Host fits the result to the remaining
 review input. Page requests share the review's time and input budgets. A repeat
 uses the same result and asks for the final plan. If the reader still only asks
-for pages, Pod records a refusal and advances the cursor while keeping notes
-and wakes. Reminders list the sites of pages Pod supplied in that review.
+for pages, Pod reports that the review could not finish. The next interval
+reads the same messages again. Notes, reminders and cursors stay unchanged. Reminders list the sites of pages Pod supplied in that review.
 
 Installation leaves the janitor off. Each enable starts at the current chat
 positions, so messages sent while off and their late replies stay out. An explicit
@@ -143,11 +143,16 @@ Only move an authorized installation. Pause and drain the old reviewer and keep
 the original notebook and state intact. Install off. Check the text for excluded
 material. Earlier Hosts did not record past private intervals. Only import
 cursors for history whose access you can confirm. Otherwise start from the new
-installation boundary and leave those older messages out. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
+activation boundary and leave those older messages out. Use `import ID REVISION NOTEBOOK STATE --paused --allowed-only` with
 committed since_ms and cursors. Inspect the private `export ID` response before
 enabling. This is GET /plugins/{id}/export. It contains notebook Markdown,
 session cursors, a separate conversation cursor map, still-waiting original timers,
 plugin-owned wakes and withheld notes. Keep it private. Export never arms a timer.
+
+**Keep the plugin on until the first review succeeds.** Confirm a reviewed
+entry in the run history and check the exported positions before switching it
+off. Stopping earlier preserves the notebook but permanently skips the
+unprocessed backlog. A second import into that installation is refused.
 
 The first prompt and subsequent reviews receive original timers until due.
 The Host reserves original keys and rejects a new key targeting the same chat

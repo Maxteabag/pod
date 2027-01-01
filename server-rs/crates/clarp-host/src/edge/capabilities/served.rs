@@ -5,7 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
-    ("function_plugins", 378),
+    ("function_plugins", 382),
     ("host_delayed_prompts", 362),
     ("recording_janitor", 358),
     ("recording_upload_options", 358),

@@ -118,7 +118,10 @@ import json,sys
 data=json.load(sys.stdin)
 address="http://127.0.0.1/fixture"
 plan={"notebook":"","schedule":[],"cancel":[],"read_page":address}
-if "CASE"=="mixed" and "pages" in data:
+import pathlib
+if (pathlib.Path(__file__).parent/"ready").exists():
+    plan={"notebook":data["messages"][0]["text"],"schedule":[],"cancel":[],"read_page":None}
+elif "CASE"=="mixed" and "pages" in data:
     plan={"notebook":"The partial plan caused a fetch","schedule":[],"cancel":[]}
 elif data.get("pages_closed"):
     if "CASE"=="mixed":
@@ -153,11 +156,24 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             &format!("{ROOT}/enable"),
             json!({"revision":edited["revision"]}),
         );
+        let original = host.get(&format!("{ROOT}/export"))["state"]["cursors"][&session].clone();
         host.send(&session, "Check the list", "public-demo");
         wait_for("reply", || {
             host.state(&session) == "done" && host.turns(&session).len() >= 2
         });
         let state = || host.get(&format!("{ROOT}/export"));
+        if scenario == "endless" {
+            let outcome = || {
+                host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"].clone()
+            };
+            wait_for("incomplete review recorded", || outcome().is_string());
+            assert!(outcome().as_str().unwrap().contains("no plan"));
+            assert_eq!(state()["state"]["cursors"][&session], original);
+            std::fs::write(place.root.join("ready"), "").unwrap();
+            wait_for("retry with the same messages", || {
+                state()["notebook"] == "Check the list"
+            });
+        }
         wait_for("cursor saved", || {
             state()["state"]["cursors"][&session]
                 .as_u64()
@@ -166,10 +182,129 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         if scenario == "mixed" {
             assert_eq!(state()["pending_wakes"]["booking"]["note"], "Booking");
         }
-        if scenario == "endless" {
-            assert!(!state()["refusals"].as_array().unwrap().is_empty());
-        } else {
+        if scenario != "endless" {
             assert_eq!(state()["notebook"], "Finished with the repeated page");
         }
     }
+}
+
+#[test]
+fn a_second_mixed_request_preserves_the_notebook_and_is_reported() {
+    let place = Place::new("plugin-no-plan");
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+data=json.load(sys.stdin)
+plan={"notebook":"","schedule":[{"key":"invalid"}],"cancel":[],"read_page":"http://127.0.0.1/fixture"}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[("CLARP_CODEX_PROGRAM", model.to_str().unwrap())],
+    );
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Review the notebook."));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","revision":installed["revision"]})),
+    );
+    assert_eq!(code, 200);
+    let imported=host.post(&format!("{ROOT}/import"),json!({"revision":edited["revision"],"state":{"since_ms":1,"cursors":{},"timers":{}},"notebook":"Remember the concert","paused":true,"allowed_only":true}));
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":imported["revision"]}),
+    );
+    let result =
+        || host.get("/functions/pod.follow-up")["janitors"][0]["run_log"][0]["outcome"].clone();
+    wait_for("reported review", || result().is_string());
+    assert_eq!(
+        host.get(&format!("{ROOT}/export"))["notebook"],
+        "Remember the concert"
+    );
+    assert!(result().as_str().unwrap().contains("no plan"));
+}
+
+#[test]
+fn a_reply_to_a_message_steered_during_lockdown_stays_private() {
+    let place = Place::new("review-steer");
+    let claude = place.root.join("claude");
+    program(&claude, super::super::queue_steer::CLAUDE);
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+data=json.load(sys.stdin)
+plan={"notebook":json.dumps(data["messages"]),"schedule":[],"cancel":[],"read_page":None}
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    let m = host.post("/agents", json!({"name":"Steer","backend":"claude"}));
+    let session = m["session"].as_str().unwrap();
+    host.send(session, "work", "work");
+    wait_for("started", || place.root.join("started").exists());
+    host.send(session, "more", "more");
+    std::fs::write(place.root.join("go"), "").unwrap();
+    wait_for("ready to steer", || {
+        host.get(&format!("/turn-queue?session={session}"))["steerable"] == true
+    });
+    assert_eq!(host.ask("POST", "/turn-queue/more/steer", None).0, 202);
+    wait_for("answer", || {
+        host.state(session) == "done"
+            && host
+                .turns(session)
+                .iter()
+                .any(|r| r["text"] == "answered both")
+    });
+    let rows = host.turns(session);
+    let steer = rows.iter().find(|r| r["text"] == "more").unwrap();
+    let at = steer["sent_at"]
+        .as_str()
+        .unwrap_or_else(|| steer["timestamp"].as_str().unwrap())
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    // Reproduce a completed lock enclosing the extra message only.
+    let db = rusqlite::Connection::open(place.root.join("data/lockdown.sqlite")).unwrap();
+    db.execute("INSERT INTO review_periods VALUES(?,?,'[]')", [at, at + 1])
+        .unwrap();
+    drop(db);
+    let preview = host.post("/plugins/preview", folder("1.0.0", "Review"));
+    let installed = approve(&host, "/plugins/install", &preview);
+    let (code, edited) = host.ask(
+        "PATCH",
+        &format!("{ROOT}/settings"),
+        Some(&json!({"backend":"codex","revision":installed["revision"]})),
+    );
+    assert_eq!(code, 200);
+    let mut history = json!({"since_ms":1,"cursors":{},"timers":{}});
+    history["cursors"][session] = json!(0);
+    let imported=host.post(&format!("{ROOT}/import"),json!({"revision":edited["revision"],"state":history,"notebook":"","paused":true,"allowed_only":true}));
+    host.post(
+        &format!("{ROOT}/enable"),
+        json!({"revision":imported["revision"]}),
+    );
+    let note = || {
+        host.get(&format!("{ROOT}/export"))["notebook"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    wait_for("initial message included", || note().contains("work"));
+    assert!(!note().contains("answered both"), "{}", note());
 }

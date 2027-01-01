@@ -49,6 +49,7 @@ pub(super) struct TurnAnchors {
     /// message read into the turn carries it as `read_into` (issue 845).
     pub(super) turn_id: Option<String>,
     pub(super) prompt: Option<(Seq, i64)>,
+    pub(super) joined_prompts: Vec<(Seq, i64)>,
 }
 
 impl TurnAnchors {
@@ -203,7 +204,15 @@ impl Walk {
             {
                 // A join no longer found is taken as a steer: the turn's work splits there, as
                 // it did before reads were told apart.
-                let at = read_into_turn(log, item)?.map_or(ReadAt::Steer, |(_, at)| at);
+                let join = read_into_turn(log, item)?;
+                if join.is_some_and(|(into, _)| into == turn)
+                    && let Entry::Message(m) = &entry
+                {
+                    self.decided
+                        .joined_prompts
+                        .push((item.seq, m.sent_at_ms.unwrap_or(item.ts_ms)));
+                }
+                let at = join.map_or(ReadAt::Steer, |(_, at)| at);
                 self.call = None;
                 self.decided.read_rows.push((entry.id().to_owned(), at));
                 self.decide(log, item.seq, entry.id())?;

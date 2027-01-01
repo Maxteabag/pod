@@ -952,3 +952,28 @@ fn a_review_attributes_a_late_reply_to_the_original_prompt_even_on_another_page(
     assert_eq!(reply.ts_ms, 200);
     assert_eq!(reply.prompt, first.prompt);
 }
+
+#[test]
+fn a_review_knows_when_a_steer_was_sent_and_keeps_standalone_replies() {
+    let mut recorder = open();
+    let turn = start(&mut recorder);
+    read_in(&mut recorder, turn, "u-more");
+    say(&mut recorder, turn, "late", &[], &[]);
+    say(&mut recorder, TurnId(0), "desk", &[], &[]);
+    let page = tail(recorder.log(), &[], span(&recorder), 10, Which::Review).unwrap();
+    let row = |id: &str| {
+        page.entries
+            .iter()
+            .find(|row| row.entry.id() == id)
+            .unwrap()
+    };
+    assert_eq!(row("late").prompt.unwrap().1, 100);
+    assert_eq!(
+        row("late").joined_prompts,
+        vec![row("u-more").prompt.unwrap()]
+    );
+    assert_eq!(
+        row("desk").prompt,
+        Some((row("desk").revision, row("desk").ts_ms))
+    );
+}

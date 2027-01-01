@@ -102,7 +102,7 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
     Ok(())
 }
 
-/// Called only by 362's dispatcher. Cancellation, replacement and admission
+/// Called only by the Host's delayed prompt dispatcher. Cancellation, replacement and admission
 /// serialize on its gate. A restart retries the same journal message ID.
 pub(crate) async fn due(app: &App) -> Result<Option<i64>> {
     let _guard = app.schedules.plugin_gate.lock().await;
