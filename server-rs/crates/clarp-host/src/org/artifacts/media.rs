@@ -197,6 +197,8 @@ impl Files {
         if !valid(media_id) {
             return Err(no_such_file());
         }
+        // What is here was fetched for somebody who belongs there.
+        server.lets_in()?;
         let path = self.dir.join(media_id);
         let known = {
             let (_one, mut index) = self.index();

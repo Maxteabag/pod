@@ -111,7 +111,8 @@ async fn follow_on(app: &App, org_id: &str, again: &Notify) {
                     (waits * 2).min(AGAIN_LATEST)
                 };
             }
-            // It is tried again when somebody signs in anew, and not before.
+            // It is tried again when somebody signs in anew, or its server takes this sign-in
+            // after all, and not before.
             Err(why) if why.code == SIGN_IN_REFUSED => {
                 eprintln!(
                     "clarp-host: {org_id} is not listened to any more: {}",

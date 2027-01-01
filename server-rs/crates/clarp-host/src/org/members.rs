@@ -25,9 +25,11 @@ use super::settings::{self, Settings};
 use super::{OrgState, PolicyBundle, artifacts, policy};
 use crate::config::{EffectiveGateway, GatewayConfig, HostMode};
 
+mod entrance;
 mod known;
 mod sign_in;
 
+pub(super) use entrance::Entrance;
 pub(crate) use sign_in::DeviceSession;
 pub(super) use sign_in::{DEVICE_KIND, no_member_sign_in};
 
@@ -89,11 +91,19 @@ pub(crate) struct Membership {
     pub(super) shelf: Shelf,
     /// What was heard of it lately. Whoever waits for more is told when there is.
     pub(super) lately: watch::Sender<Lately>,
+    /// Whether its server lets this computer in.
+    pub(super) entrance: Arc<Entrance>,
 }
 
 impl Membership {
     /// `heard` is how far its stream was read before.
-    fn new(joined: Joined, state: OrgState, settings: Settings, heard: u64) -> Self {
+    fn new(
+        joined: Joined,
+        state: OrgState,
+        settings: Settings,
+        heard: u64,
+        entrance: Entrance,
+    ) -> Self {
         Self {
             joined: RwLock::new(joined),
             renewing: Mutex::default(),
@@ -105,6 +115,7 @@ impl Membership {
             settings: RwLock::new(settings),
             shelf: Shelf::default(),
             lately: watch::Sender::new(Lately::from(heard)),
+            entrance: Arc::new(entrance),
         }
     }
 
@@ -134,7 +145,7 @@ impl Membership {
     /// The way to its server, signed in as this Host.
     pub(crate) fn server(&self) -> Server {
         let joined = self.joined();
-        Server::new(&joined.url, &joined.host_token)
+        Server::new(&joined.url, &joined.host_token).entered_by(self.entrance.clone())
     }
 
     fn joined_as(&self, joined: Joined) {
@@ -423,16 +434,31 @@ impl Orgs {
     }
 
     /// The organization the Host was started for is this one: its policy was read with this
-    /// sign-in. It is no membership that is kept: it goes with how the Host is started.
+    /// sign-in just now. It is no membership that is kept: it goes with how the Host is started.
     pub(super) fn started_for(&self, joined: Joined) {
-        if self.0.started_for.get().is_some() {
-            return;
+        if let Some(own) = self.0.started_for.get() {
+            return self.is_let_in(own, &joined.host_token);
         }
-        let (org_id, settings) = (joined.org_id.clone(), self.settings_of(&joined.org_id));
-        let heard = self.heard_of(&org_id);
-        let member = Membership::new(joined, self.0.host.clone(), settings, heard);
+        let (org_id, sign_in) = (joined.org_id.clone(), joined.host_token.clone());
+        let member = self.known_here(joined, self.0.host.clone());
+        member.entrance.is_given(&sign_in);
         if self.0.started_for.set(Arc::new(member)).is_ok() {
             self.0.listeners.reached(&org_id);
+        }
+    }
+
+    /// The server of the organization the Host was started for refused this sign-in.
+    pub(super) fn own_is_refused(&self, sign_in: &str, code: &str) {
+        if let Some(own) = self.0.started_for.get() {
+            own.entrance.refuses(sign_in, code);
+        }
+    }
+
+    /// An organization's server took this sign-in just now. Where it had refused it, nothing was
+    /// heard of it since: it is listened to again.
+    pub(super) fn is_let_in(&self, member: &Membership, sign_in: &str) {
+        if member.entrance.is_given(sign_in) {
+            self.0.listeners.reached(&member.org_id());
         }
     }
 
@@ -528,20 +554,19 @@ impl Orgs {
     fn membership(&self, joined: Joined) -> Arc<Membership> {
         let state = self.0.host.beside();
         state.require_bundle();
-        let settings = self.settings_of(&joined.org_id);
-        let heard = self.heard_of(&joined.org_id);
-        Arc::new(Membership::new(joined, state, settings, heard))
+        Arc::new(self.known_here(joined, state))
     }
 
-    /// How far an organization's stream was read before.
-    fn heard_of(&self, org_id: &str) -> u64 {
-        let folder = self.folder(org_id);
-        folder.map_or(0, |folder| super::listener::heard_before(&folder))
-    }
-
-    fn settings_of(&self, org_id: &str) -> Settings {
-        let folder = self.folder(org_id);
-        folder.map_or_else(Settings::default, |folder| settings::read(&folder))
+    /// A membership with what the organization's folder says of it: what the owner decided, how
+    /// far its stream was read, and whether its server refused this sign-in.
+    fn known_here(&self, joined: Joined, state: OrgState) -> Membership {
+        let folder = self.folder(&joined.org_id);
+        let at = folder.as_deref();
+        let settings = at.map_or_else(Settings::default, settings::read);
+        let heard = at.map_or(0, super::listener::heard_before);
+        let fetched = self.0.desk.fetched();
+        let entrance = Entrance::of(folder, fetched, &joined.host_token);
+        Membership::new(joined, state, settings, heard, entrance)
     }
 
     /// Whether an organization that calls itself this may be joined. An id that is taken by
@@ -583,6 +608,7 @@ impl Orgs {
             file.orgs.insert(org_id.clone(), joined.clone());
         })?;
         if let Some(before) = before {
+            before.entrance.signs_in(&joined.host_token);
             before.joined_as(joined);
             before.look_now();
             self.0.listeners.reached(&org_id);
@@ -619,6 +645,7 @@ impl Orgs {
             // What others there wrote was here for as long as this computer belonged to it.
             artifacts::forget(&folder);
             super::listener::forget(&folder);
+            entrance::forget(&folder);
         }
         Ok(Some(member))
     }
@@ -654,7 +681,8 @@ impl Orgs {
     /// Has its policy read from now on, until it is left.
     fn watch_policy(&self, member: Arc<Membership>) {
         let folder = self.folder(&member.org_id());
-        policy::watch(member, folder.map(|folder| folder.join(policy::KEPT)));
+        let file = folder.map(|folder| folder.join(policy::KEPT));
+        policy::watch(self.clone(), member, file);
     }
 }
 

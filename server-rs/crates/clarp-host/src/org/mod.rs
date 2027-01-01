@@ -332,10 +332,7 @@ impl OrgBundleClient {
             self.cached_bundle = None;
             self.cached_raw = None;
             self.cached_etag = None;
-            return Err(OrgError::HttpStatus(
-                status,
-                "organization access denied".into(),
-            ));
+            return Err(OrgError::HttpStatus(status, refusal_of(&mut response)));
         }
         if status == 304 {
             let Some(cached) = self.cached_bundle.clone() else {
@@ -367,6 +364,17 @@ impl OrgBundleClient {
         self.cached_raw = Some(raw_json);
         Ok(BundleFetchOutcome::Updated(bundle))
     }
+}
+
+/// The code of the reason for which a server gives its policy to nobody with this sign-in.
+fn refusal_of(response: &mut axum::http::Response<ureq::Body>) -> String {
+    let body = response.body_mut().with_config().limit(64 * 1024);
+    let body: Option<Value> = body
+        .read_to_vec()
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let code = body.as_ref().and_then(|body| body["error"].as_str());
+    code.unwrap_or("organization access denied").to_owned()
 }
 
 /// Discovers `org_public_key` from `GET <org_url>/.well-known/pod-org.json` when no pinned
@@ -520,7 +528,12 @@ pub fn maybe_spawn_bundle_poller(org_url: Option<&str>, orgs: Orgs) {
                                 orgs.started_for(own_membership(&c.config, bundle));
                             }
                         }
-                        Err(_) => eprintln!("clarp-host: org bundle poll failed"),
+                        Err(why) => {
+                            if let OrgError::HttpStatus(401, why) = &why {
+                                orgs.own_is_refused(&c.config.host_token, why);
+                            }
+                            eprintln!("clarp-host: org bundle poll failed");
+                        }
                     }
                 }
                 std::thread::sleep(Duration::from_secs(60));

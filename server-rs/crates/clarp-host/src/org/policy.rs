@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::members::{Joined, Membership, held, write_private};
-use super::{BundleFetchOutcome, OrgBundleClient, OrgConfig, OrgError};
+use super::{BundleFetchOutcome, OrgBundleClient, OrgConfig, OrgError, Orgs};
 
 /// How often an organization is asked whether its policy changed.
 const EVERY: Duration = Duration::from_secs(60);
@@ -21,19 +21,19 @@ pub(super) const KEPT: &str = "bundle.json";
 
 /// Reads the organization's policy now and every minute, until it is left. `file` is where the
 /// last verified one is kept.
-pub(super) fn watch(member: Arc<Membership>, file: Option<PathBuf>) {
+pub(super) fn watch(orgs: Orgs, member: Arc<Membership>, file: Option<PathBuf>) {
     let begun = std::thread::Builder::new()
         .name("org-policy".into())
         .spawn(move || {
             member.policy_thread.get_or_init(std::thread::current);
-            read(&member, file.as_deref());
+            read(&orgs, &member, file.as_deref());
         });
     if let Err(why) = begun {
         eprintln!("clarp-host: an organization's policy cannot be read: {why}");
     }
 }
 
-fn read(member: &Membership, file: Option<&Path>) {
+fn read(orgs: &Orgs, member: &Membership, file: Option<&Path>) {
     let joined = member.joined();
     let mut signed_in = joined.host_token.clone();
     let mut client = OrgBundleClient::new(config_of(&joined));
@@ -56,6 +56,11 @@ fn read(member: &Membership, file: Option<&Path>) {
         let said = client.fetch_bundle();
         if member.has_left() {
             return;
+        }
+        match &said {
+            Ok(_) => orgs.is_let_in(member, &signed_in),
+            Err(OrgError::HttpStatus(401, why)) => member.entrance.refuses(&signed_in, why),
+            Err(_) => {}
         }
         let trouble = taken(member, &joined.org_id, &client, said, file);
         let waits = if trouble.is_some() && member.state.still_verified(None) {

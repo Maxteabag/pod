@@ -329,15 +329,23 @@ async fn a_policy_ends_when_the_organization_takes_the_sign_in_back() {
     until("the sign-in to be refused", async || refused().is_some()).await;
     let why = refused().unwrap();
     assert!(why.starts_with("org_policy_unverified"), "{why}");
-    // After a restart too.
-    assert!(
-        !host
-            .data
-            .path()
-            .join("orgs/org-alpha")
-            .join(policy::KEPT)
-            .exists()
-    );
+    // After a restart too, until somebody signs in anew.
+    let folder = host.data.path().join("orgs/org-alpha");
+    assert!(!folder.join(policy::KEPT).exists());
+    let lets_in = |orgs: &Orgs| orgs.member("org-alpha").unwrap().server().lets_in();
+    let after_a_restart = || {
+        let orgs = Orgs::new();
+        orgs.open(host.data.path()).unwrap();
+        orgs
+    };
+    for orgs in [&host.app.org, &after_a_restart()] {
+        let why = lets_in(orgs).unwrap_err();
+        assert_eq!(why.code, "org_sign_in_refused");
+    }
+    host.joins(&alpha, "usr-alice").await;
+    for orgs in [&host.app.org, &after_a_restart()] {
+        assert!(lets_in(orgs).is_ok());
+    }
 }
 
 #[tokio::test]

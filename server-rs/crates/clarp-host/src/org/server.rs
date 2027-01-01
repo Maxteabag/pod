@@ -6,6 +6,7 @@
 use std::fmt;
 use std::fs::File;
 use std::io::{Read, Write as _};
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode, header};
@@ -14,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
+use super::members::Entrance;
 use crate::edge::ApiError;
 
 /// The largest answer read: a room's history, or an artifact with its content.
@@ -238,6 +240,8 @@ pub(crate) struct Server {
     base: String,
     token: String,
     http: ureq::Agent,
+    /// Is told where the sign-in is refused. Not set: it is not the one this computer has there.
+    entrance: Option<Arc<Entrance>>,
 }
 
 impl Server {
@@ -247,6 +251,22 @@ impl Server {
             base: base.trim_end_matches('/').to_string(),
             token: token.to_string(),
             http: http(Some(Duration::from_secs(30))),
+            entrance: None,
+        }
+    }
+
+    /// The same, signed in as this computer is there.
+    pub(super) fn entered_by(mut self, entrance: Arc<Entrance>) -> Self {
+        self.entrance = Some(entrance);
+        self
+    }
+
+    /// Whether it lets this computer in, as far as is known without asking it.
+    pub(crate) fn lets_in(&self) -> Result<(), OrgRefusal> {
+        let refused = self.entrance.as_ref().is_some_and(|all| all.is_refused());
+        match refused {
+            true => Err(OrgRefusal::signed_out(&self.base)),
+            false => Ok(()),
         }
     }
 
@@ -532,6 +552,10 @@ impl Server {
             return body.ok_or_else(|| OrgRefusal::unreadable(&self.base));
         }
         if status == 401 {
+            let why = body.as_ref().and_then(|body| body["error"].as_str());
+            if let Some(entrance) = &self.entrance {
+                entrance.refuses(&self.token, why.unwrap_or_default());
+            }
             return Err(OrgRefusal::signed_out(&self.base));
         }
         Err(refused(&self.base, status, body))

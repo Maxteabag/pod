@@ -103,6 +103,11 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Desk {
+    /// Is held while what was fetched of an organization is changed.
+    pub(super) fn fetched(&self) -> Arc<Mutex<()>> {
+        self.files.clone()
+    }
+
     /// A shared artifact says something else than before.
     pub(crate) fn changed(&self, artifact_id: &str) {
         if let Some(news) = self.news.get() {
@@ -439,7 +444,11 @@ impl Shared {
 
 /// What others in an organization made is gone from this computer with the membership.
 pub(super) fn forget(folder: &Path) {
-    for kept in [media::FOLDER, theirs::FOLDER] {
-        let _ = std::fs::remove_dir_all(folder.join(kept));
-    }
+    forget_fetched(folder);
+    let _ = std::fs::remove_dir_all(folder.join(theirs::FOLDER));
+}
+
+/// The files that were fetched of what others there made are gone. What waits to go there stays.
+pub(super) fn forget_fetched(folder: &Path) {
+    let _ = std::fs::remove_dir_all(folder.join(media::FOLDER));
 }

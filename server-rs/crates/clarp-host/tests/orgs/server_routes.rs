@@ -122,11 +122,15 @@ fn signed_in(world: &World, headers: &HeaderMap) -> Result<(SignIn, bool), Refus
         .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "));
     let token = token.ok_or_else(|| refused(401, "unauthorized"))?;
     let state = world.state();
-    if let Some(who) = state.access.get(token) {
-        return Ok((who.clone(), true));
+    let in_person = state.access.get(token).cloned().map(|who| (who, true));
+    let signed_in = in_person.or_else(|| Some((state.hosts.get(token).cloned()?, false)));
+    let why = signed_in
+        .as_ref()
+        .and_then(|(who, _)| state.turned_away.get(&who.person));
+    if let Some(why) = why {
+        return Err(refused(401, why));
     }
-    let host = state.hosts.get(token).cloned();
-    host.map(|who| (who, false)).ok_or_else(|| {
+    signed_in.ok_or_else(|| {
         let was_good = state.taken_back.contains(token);
         let why = if was_good {
             "token_revoked_or_expired"

@@ -5391,6 +5391,11 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   agents stay bound and run nothing until it is joined again or they are unbound; their seats in its
   rooms are gone. What they wrote into others' artifacts and was not sent yet is its owner's from then on, as an
   artifact here. Where that cannot be kept, it is `503 not_kept`, and nothing is left.
+- An organization's server may refuse this computer's sign-in. Whatever asks it is then `409
+  org_sign_in_refused`, and it is not listened to. From then on nobody is given a file that was fetched from
+  there, also after a restart. Where the server says that the sign-in was taken back or ran out, or that the
+  member or this computer is gone there, those files are removed. What was written here and not sent yet stays.
+  All of it goes on once the organization is joined again, or its server takes the same sign-in after all.
 - `POST /orgs/{org_id}/invites` `{email, display_name, role, groups, room_ids, ttl_seconds}`: `201`
   with what the server answers and a `join_url` that also says where the organization is. Needs a
   computer that joined with an invitation or a renewable sign-in (`can_invite`).
@@ -5697,7 +5702,8 @@ the one the artifact has on this computer:
   them it is about what is shared from here and what the caller asked about before. It wakes nobody.
 
 An agent's answer has a `note` that others wrote it. When somebody else's artifact is closed to this
-member, or gone, everything of it leaves this computer; `gone` in a pull and `403` or `404` say so. An
+member, or gone, everything of it leaves this computer, also a file that was still on its way; `gone` in a
+pull and `403` or `404` say so. An
 agent's own change that had not got through becomes an artifact of its own. Where that agent is archived,
 deleted or works for the organization no more, it becomes its owner's: an artifact whose `reference_id` begins
 with `org-kept:`, in a chat they see, which no agent reads.

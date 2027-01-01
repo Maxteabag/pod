@@ -31,6 +31,37 @@ impl Scene {
     pub(super) async fn comes(&self, id: &str, words: &str) {
         until(words, async || self.text_of(id).await.contains(words)).await;
     }
+
+    /// Where this Host gives out the one file that it has, for this artifact.
+    fn file_of(&self, id: &str) -> String {
+        let file = self.kept_in("media").remove(0);
+        format!("/orgs/org-alpha/artifacts/{id}/media/{file}")
+    }
+
+    /// What the owner (`""`) or an agent is answered that asks for a file.
+    async fn opens(&self, by: &str, path: &str) -> u16 {
+        let asked = match by {
+            "" => self.host.asks(Method::GET, path, Value::Null).await,
+            by => {
+                self.host
+                    .agent_asks(by, Method::GET, path, Value::Null)
+                    .await
+            }
+        };
+        let (status, said) = asked;
+        assert!(
+            (status == 409) == (said["error"] == "org_sign_in_refused"),
+            "{said}"
+        );
+        status
+    }
+
+    /// Waits until the server was heard to refuse the sign-in: the file is for nobody then.
+    async fn is_shut_out(&self, path: &str) {
+        for by in [HERS, ""] {
+            until("the refusal", async || self.opens(by, path).await == 409).await;
+        }
+    }
 }
 
 #[tokio::test]
@@ -221,6 +252,69 @@ async fn a_refused_sign_in_ends_it_until_there_is_another() {
     scene.host.joins(&scene.org, "usr-alice").await;
     scene.comes(&id, "Two, by bob.").await;
     until("the stream again", async || scene.opened() == 3).await;
+}
+
+/// What others made was here for one who belongs there. Once the server does not take this
+/// computer's sign-in any more nobody is given any of it, and where it says that the member or the
+/// device is gone, nothing of it stays.
+#[tokio::test]
+async fn nothing_others_made_is_given_out_once_the_sign_in_is_refused() {
+    for (name, why, is_gone) in [
+        ("heard-taken-back", None, true),
+        ("heard-inactive", Some("user_inactive"), true),
+        ("heard-unknown", Some("invalid_token"), false),
+    ] {
+        let scene = Scene::new(name).await;
+        let picture = scene.has_a_picture().await;
+        let path = scene.file_of(&picture);
+        scene.listens().await;
+        match why {
+            None => scene.org.sign_out("usr-alice"),
+            why => scene.org.turns_away("usr-alice", why),
+        }
+        scene.org.cut();
+        scene.is_shut_out(&path).await;
+        settled().await;
+        assert_eq!(scene.kept_in("media").is_empty(), is_gone, "{name}");
+
+        // Signed in anew, it is opened again.
+        scene.org.turns_away("usr-alice", None);
+        scene.host.joins(&scene.org, "usr-alice").await;
+        assert_eq!(scene.opens(HERS, &path).await, 200, "{name}");
+    }
+}
+
+/// Where the server takes the same sign-in again after a while, all goes on: what was closed
+/// meanwhile is found out, and what an agent wrote before is sent.
+#[tokio::test]
+async fn one_that_is_let_in_again_is_as_it_was() {
+    let scene = Scene::new("heard-let-in-again").await;
+    let picture = scene.has_a_picture().await;
+    let path = scene.file_of(&picture);
+    scene.listens().await;
+    let waits = scene.writes_into_one_of_bobs("By alice.").await;
+    scene.org.turns_away("usr-alice", Some("invalid_token"));
+    scene.org.away(false);
+    scene.org.cut();
+    scene.is_shut_out(&path).await;
+    scene.org.shares("usr-bob", &picture, "private", &[]);
+    settled().await;
+    assert_eq!(
+        (scene.kept_in("media").len(), scene.kept_in("shared").len()),
+        (1, 1)
+    );
+
+    scene.org.turns_away("usr-alice", None);
+    scene.host.app.org.member("org-alpha").unwrap().look_now();
+    until("the picture to be gone", async || {
+        scene.kept_in("media").is_empty()
+    })
+    .await;
+    assert_eq!(scene.opens(HERS, &path).await, 404);
+    until("what waited", async || {
+        scene.org.artifact(&waits).unwrap()["content"] == "By alice."
+    })
+    .await;
 }
 
 /// One from before there was anything to listen to is asked once, and is not lost to this

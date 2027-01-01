@@ -14,7 +14,8 @@ other screens for organizations unless you have seen them in their app.
 What is marked **349** needs that contract (features `org_artifact_refs`, `org_people`, `org_dm` and
 `org_call_transcripts`). The organization's own server has to be able to do it as well:
 `org_server_outdated` means that whoever runs that server has to update it first. Say so, and use
-what works without it.
+what works without it. `org_sign_in_refused` means that it takes this computer's sign-in no more: tell
+the user, who can join again with a new invitation.
 
 Commands answer JSON. Exit 0: done. Exit 1: refused, with the reason and its code on standard
 error, or not wholly done. Exit 2: the command line was misread. Exit 77: not yours to do.

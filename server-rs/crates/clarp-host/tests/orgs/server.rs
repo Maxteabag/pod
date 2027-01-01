@@ -98,6 +98,8 @@ struct State {
     hosts: HashMap<String, SignIn>,
     /// The sign-ins that were good once and were taken back.
     taken_back: BTreeSet<String>,
+    /// Those whose sign-ins are not taken for now, and why not.
+    turned_away: BTreeMap<String, String>,
     /// What the Host of each person is known by. It is the last one they signed in.
     host_ids: BTreeMap<String, String>,
     policy: Map<String, Value>,
@@ -236,6 +238,7 @@ impl OrgServer {
             asking: HashMap::new(),
             hosts: HashMap::new(),
             taken_back: BTreeSet::new(),
+            turned_away: BTreeMap::new(),
             host_ids: BTreeMap::new(),
             policy: first_policy(org_id),
             rooms: BTreeMap::new(),
@@ -334,6 +337,16 @@ impl OrgServer {
     /// Takes back every sign-in of this person's.
     pub fn sign_out(&self, person: &str) {
         self.state().takes_back(|who| who.person == person);
+    }
+
+    /// Takes no sign-in of this person's for now, and says this for a reason; without one it takes
+    /// them again.
+    pub fn turns_away(&self, person: &str, why: Option<&str>) {
+        let mut state = self.state();
+        match why {
+            Some(why) => state.turned_away.insert(person.to_owned(), why.to_owned()),
+            None => state.turned_away.remove(person),
+        };
     }
 
     /// Has it know nothing of any sign-in of this person's, as one does that was set up anew.

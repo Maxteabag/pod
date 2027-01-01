@@ -67,7 +67,7 @@ impl Scene {
     }
 
     /// An agent changes what bob wrote while the server is away.
-    async fn writes_into_one_of_bobs(&self, text: &str) -> String {
+    pub(super) async fn writes_into_one_of_bobs(&self, text: &str) -> String {
         let id = self.org.publish("usr-bob", "org", "Bob's plan", "By bob.");
         let read = self.artifact(HERS, &["show", &id]).await;
         assert_eq!(read.exit, 0, "{read:?}");
