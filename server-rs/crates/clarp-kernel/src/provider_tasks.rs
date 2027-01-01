@@ -35,8 +35,9 @@ fn field<'a>(body: &'a str, tag: &str) -> &'a str {
         .map_or("", |(s, _)| python::strip(s))
 }
 
-/// Typed evidence is transient. Its serialization is the reference action,
-/// not a journal record. Notice and Finished share outcome words but only a
+/// Typed evidence. Its serialization is the reference action, and since a notice may wait for
+/// its receipt (`Session::early`) part of the journal too: a field renamed here must still read
+/// what was written under the old name. Notice and Finished share outcome words but only a
 /// queue notice must prove a prior receipt for its task.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
