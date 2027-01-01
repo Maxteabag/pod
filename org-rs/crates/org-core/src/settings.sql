@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS member_hosts (
     name TEXT,
     -- NULL: they said nothing of it, and it goes by the device on which they approved it.
     for_owner INTEGER,
-    -- From when on the app reads on which they said that it does.
+    -- Since when they say so, and from when on the app reads on which they did.
+    said_at INTEGER,
     from_ms INTEGER
 );
 

@@ -86,6 +86,19 @@ pub fn serves_from(conn: &Connection, host: &Principal) -> Result<Option<i64>, A
     Ok(OwnHost::load(conn, &host.user_id, id)?.and_then(|host| host.serves_from))
 }
 
+/// Since when one that the organization runs works for this member in person, by what the member
+/// said. `None`: none does.
+pub(crate) fn managed_since(conn: &Connection, user_id: &str) -> Result<Option<i64>, ApiError> {
+    let since = conn
+        .prepare_cached(
+            "SELECT min(h.said_at) FROM member_hosts h
+             JOIN managed_hosts m ON m.id = h.host_id AND m.user_id = h.user_id
+             WHERE h.user_id = ?1 AND h.for_owner != 0 AND m.disabled = 0",
+        )?
+        .query_row([user_id], |row| row.get(0))?;
+    Ok(since)
+}
+
 pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
     let sql = format!(
         "SELECT {} {OWN} GROUP BY t.host_id ORDER BY min(t.created_at), t.host_id",
@@ -137,10 +150,18 @@ pub fn employ(
         return Err(not_found());
     }
     conn.execute(
-        "INSERT INTO member_hosts (host_id, user_id, for_owner, from_ms) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO member_hosts (host_id, user_id, for_owner, said_at, from_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (host_id) DO UPDATE SET user_id = excluded.user_id,
+             said_at = iif(for_owner IS excluded.for_owner, said_at, excluded.said_at),
              for_owner = excluded.for_owner, from_ms = excluded.from_ms",
-        params![host_id, person.user_id, yes, person.private_from_ms],
+        params![
+            host_id,
+            person.user_id,
+            yes,
+            now_ms(),
+            person.private_from_ms
+        ],
     )?;
     let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
     Ok(host.described())

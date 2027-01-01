@@ -6,6 +6,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::record_me_updated;
 use org_core::{hosts, record_audit, ApiError, AppState};
+use org_rooms::telling_of_agents;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -36,7 +37,9 @@ async fn change(
 ) -> Result<Json<Value>, ApiError> {
     let host = state.db.write(|conn| {
         let person = session.person(conn)?;
-        let host = hosts::employ(conn, &person, &id, patch.for_owner)?;
+        let host = telling_of_agents(conn, &state.org_id, &person.user_id, || {
+            hosts::employ(conn, &person, &id, patch.for_owner)
+        })?;
         record_me_updated(conn, &state.org_id, &person.user_id, "hosts")?;
         record_audit(
             conn,
@@ -59,7 +62,9 @@ async fn sign_out(
 ) -> Result<StatusCode, ApiError> {
     state.db.write(|conn| {
         let person = session.person(conn)?;
-        hosts::sign_out(conn, &person.user_id, &id)?;
+        telling_of_agents(conn, &state.org_id, &person.user_id, || {
+            hosts::sign_out(conn, &person.user_id, &id)
+        })?;
         record_audit(
             conn,
             Some(&person.user_id),

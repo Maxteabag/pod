@@ -6,6 +6,7 @@ use org_core::auth::Session;
 use org_core::events::record_me_updated;
 use org_core::settings::{self, Setting, ACTS, AGENTS_READ_CHATS, NEW_DEVICES};
 use org_core::{devices, record_audit, ApiError, AppState};
+use org_rooms::telling_of_agents;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -61,18 +62,18 @@ async fn change(
 ) -> Result<Json<Value>, ApiError> {
     let settings = state.db.write(|conn| {
         let person = session.person(conn)?;
-        let mut changed = Vec::new();
-        for (setting, word) in patch.named()? {
-            if setting.decide(conn, &person, word)? {
-                changed.push(setting.name());
+        let changed = telling_of_agents(conn, &state.org_id, &person.user_id, || {
+            let mut changed = Vec::new();
+            for (setting, word) in patch.named()? {
+                if setting.decide(conn, &person, word)? {
+                    changed.push(setting.name());
+                }
             }
-        }
+            Ok(changed)
+        })?;
         // Those that wait at this moment are new devices too.
         if let Some(from) = settings::new_device_reads_from(conn, &person.user_id)? {
             devices::let_in_waiting(conn, &person.user_id, from)?;
-        }
-        if changed.contains(&AGENTS_READ_CHATS.name()) {
-            org_rooms::tell_of_agents(conn, &state.org_id, &person.user_id)?;
         }
         if !changed.is_empty() {
             record_me_updated(conn, &state.org_id, &person.user_id, "settings")?;

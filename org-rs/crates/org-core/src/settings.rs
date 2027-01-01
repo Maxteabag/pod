@@ -42,6 +42,7 @@ struct Decided {
     word: String,
     /// From when on the device read their messages on which they decided it.
     from_ms: i64,
+    at: i64,
 }
 
 impl Setting {
@@ -58,12 +59,14 @@ impl Setting {
     fn decided(&self, conn: &Connection, user_id: &str) -> Result<Option<Decided>, ApiError> {
         let found = conn
             .prepare_cached(
-                "SELECT word, from_ms FROM member_settings WHERE user_id = ?1 AND name = ?2",
+                "SELECT word, from_ms, decided_at FROM member_settings
+                 WHERE user_id = ?1 AND name = ?2",
             )?
             .query_row([user_id, self.name], |row| {
                 Ok(Decided {
                     word: row.get(0)?,
                     from_ms: row.get(1)?,
+                    at: row.get(2)?,
                 })
             })
             .optional()?;
@@ -75,16 +78,15 @@ impl Setting {
         Ok(decided.map_or_else(|| self.words[0].to_string(), |decided| decided.word))
     }
 
-    /// From when on the member opened something with this word. `None`: they did not.
+    /// What the member decided, if it is this word.
     fn opened(
         &self,
         conn: &Connection,
         user_id: &str,
         word: &str,
-    ) -> Result<Option<i64>, ApiError> {
+    ) -> Result<Option<Decided>, ApiError> {
         let decided = self.decided(conn, user_id)?;
-        let opened = decided.filter(|decided| decided.word == word);
-        Ok(opened.map(|decided| decided.from_ms))
+        Ok(decided.filter(|decided| decided.word == word))
     }
 
     pub fn check(&self, word: &str) -> Result<(), ApiError> {
@@ -131,7 +133,8 @@ impl Setting {
 /// From when on a device reads the direct messages of this member that signs in now. `None`: it
 /// waits until they allow it.
 pub fn new_device_reads_from(conn: &Connection, user_id: &str) -> Result<Option<i64>, ApiError> {
-    NEW_DEVICES.opened(conn, user_id, "open")
+    let opened = NEW_DEVICES.opened(conn, user_id, "open")?;
+    Ok(opened.map(|opened| opened.from_ms))
 }
 
 /// From when on this Host reads the direct messages of its owner without a seat. `None`: it needs
@@ -141,18 +144,32 @@ pub fn host_reads_from(conn: &Connection, host: &Principal) -> Result<Option<i64
         return Ok(None);
     };
     let serves = hosts::serves_from(conn, host)?;
-    Ok(serves.map(|from| from.max(opened)))
+    Ok(serves.map(|from| from.max(opened.from_ms)))
 }
 
-/// Those in this room who opened their direct messages to all of their agents, and when.
-pub fn open_to_agents(conn: &Connection, room_id: &str) -> Result<Vec<(String, i64)>, ApiError> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT m.user_id, s.decided_at FROM room_members m
-         JOIN member_settings s ON s.user_id = m.user_id AND s.name = ?2 AND s.word = 'all'
-         WHERE m.room_id = ?1 ORDER BY m.user_id",
-    )?;
-    let found = stmt.query_map([room_id, AGENTS_READ_CHATS.name], |row| row.try_into())?;
-    Ok(found.collect::<Result<_, _>>()?)
+/// A member whose agents may all read their direct messages, in the words in which the other
+/// person is told of it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct OpenToAgents {
+    pub user_id: String,
+    /// Since when it is as it is now.
+    pub since_ms: i64,
+    /// Whether the organization runs one of the Hosts that read along, for then its administrators
+    /// can read what that one reads.
+    pub on_managed_host: bool,
+}
+
+/// `None`: only those of their agents read a conversation that were let into it.
+pub fn open_to_agents(conn: &Connection, user_id: &str) -> Result<Option<OpenToAgents>, ApiError> {
+    let Some(opened) = AGENTS_READ_CHATS.opened(conn, user_id, "all")? else {
+        return Ok(None);
+    };
+    let managed = hosts::managed_since(conn, user_id)?;
+    Ok(Some(OpenToAgents {
+        user_id: user_id.to_string(),
+        since_ms: managed.map_or(opened.at, |since| since.max(opened.at)),
+        on_managed_host: managed.is_some(),
+    }))
 }
 
 /// All of them, as the member is told and a Host of theirs.

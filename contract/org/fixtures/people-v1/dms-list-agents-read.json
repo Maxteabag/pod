@@ -47,6 +47,7 @@
             {
               "type": "agents_read",
               "user_id": "usr_alice",
+              "host_managed": false,
               "ts_ms": 1767225600000
             }
           ],

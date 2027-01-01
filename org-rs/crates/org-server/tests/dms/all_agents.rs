@@ -168,11 +168,10 @@ async fn only_a_host_that_works_for_its_owner_reads_them_all() {
         let changed = employ(org, alice, host, !works).await.is(200);
         assert_eq!(changed["host"]["for_owner"], !works);
         assert_eq!(org.read(&history, host).await.status, status(!works));
-        let told = events.event().await.unwrap();
-        assert_eq!(
-            (&*told.event, &told.data["change"]),
-            ("me_updated", &json!("hosts"))
-        );
+        if is_managed {
+            assert_eq!(events.next("dm_updated").await.data["change"], "agents");
+        }
+        assert_eq!(events.next("me_updated").await.data["change"], "hosts");
     }
     assert_eq!(org.get(ME, alice).await["for_owner"], Value::Null);
 
@@ -243,6 +242,57 @@ async fn a_member_signs_out_one_of_their_hosts() {
     gone.refused(401, "token_revoked_or_expired");
     org.get(ME, &other).await;
     out(alice).await.refused(404, "host_not_found");
+}
+
+/// Its administrators can read what it reads. That is for its member to allow, and for both people
+/// to know.
+#[tokio::test]
+async fn both_are_told_where_a_host_of_the_organization_reads_along() {
+    let two = Two::new().await;
+    let Two {
+        org, alice, bob, ..
+    } = &two;
+    two.say(bob, "hello").await;
+    let managed = two.managed(alice).await;
+    decide(org, alice, "all").await;
+    let notices = async || {
+        let (own, other) = (two.listed(alice).await, two.listed(bob).await);
+        assert_eq!(own["notices"], other["notices"]);
+        own["notices"].clone()
+    };
+    let without = notices().await;
+    assert_eq!(without[0]["host_managed"], false);
+
+    let mut bobs = org.listen(EVENTS, bob, "").await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    // They see it where it began, which is later than that alice's agents read along.
+    let with = notices().await;
+    assert_eq!(with[0]["host_managed"], true);
+    assert!(with[0]["ts_ms"].as_i64() > without[0]["ts_ms"].as_i64());
+    // To say it once more changes nothing.
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(notices().await, with);
+
+    decide(org, alice, "invited").await;
+    assert_eq!(notices().await, json!([]));
+    decide(org, alice, "all").await;
+    assert_eq!(notices().await[0]["host_managed"], true);
+    for _ in 0..2 {
+        assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    }
+    employ(org, alice, &managed, false).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(notices().await[0]["host_managed"], false);
+
+    // It is signed out with the phone on which alice signed it in.
+    employ(org, alice, &managed, true).await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    let phone = format!("/v1/devices/{}", alice.device);
+    org.ask("DELETE", &phone, alice).send("").await.is(200);
+    assert_eq!(bobs.next("dm_updated").await.data["change"], "agents");
+    assert_eq!(two.listed(bob).await["notices"][0]["host_managed"], false);
 }
 
 /// That somebody else opened a room and wrote nothing is not for its other member to know, and so

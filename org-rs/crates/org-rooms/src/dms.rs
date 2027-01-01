@@ -10,7 +10,7 @@ use org_core::auth::Session;
 use org_core::events::{record_dm_updated, record_room_notice};
 use org_core::people::Profile;
 use org_core::rooms::{self, last_seq, person_in, room_access, Kind, RoomAccess, Since};
-use org_core::settings::{self, SEAT};
+use org_core::settings::{self, OpenToAgents, SEAT};
 use org_core::{acts, now_ms, record_audit, ApiError, AppState, Principal, Role};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Deserializer};
@@ -283,7 +283,7 @@ fn notices(
     room_id: &str,
     reader: &str,
     since: Since,
-    open: &[(String, i64)],
+    open: &[OpenToAgents],
 ) -> Result<Vec<Value>, ApiError> {
     let mut stmt = conn.prepare_cached(
         "SELECT type, user_id, ts_ms FROM dm_notices
@@ -298,9 +298,13 @@ fn notices(
     })?;
     let mut notices = notices.collect::<Result<Vec<_>, _>>()?;
     // This holds now, also for whoever sees only what came after it was decided.
-    notices.extend(open.iter().map(|(user_id, decided_at)| {
-        let at = (*decided_at).max(since.ms);
-        json!({"type": "agents_read", "user_id": user_id, "ts_ms": at})
+    notices.extend(open.iter().map(|one| {
+        json!({
+            "type": "agents_read",
+            "user_id": one.user_id,
+            "host_managed": one.on_managed_host,
+            "ts_ms": one.since_ms.max(since.ms),
+        })
     }));
     notices.sort_by_key(|notice| notice["ts_ms"].as_i64());
     Ok(notices)
@@ -344,14 +348,23 @@ pub fn tell_of_new_device(
     Ok(())
 }
 
-/// All agents of this member read their direct messages from now on, or only those let in do. Both
-/// people of each are told.
-pub fn tell_of_agents(conn: &Connection, org_id: &str, user_id: &str) -> Result<(), ApiError> {
-    for (room_id, _, known) in with_others(conn, user_id)? {
-        let audience = (!known).then_some(user_id);
-        record_dm_updated(conn, org_id, &room_id, "agents", audience)?;
+/// Does what this member decides. Where other agents of theirs read all of their direct messages
+/// after it, or on the Hosts of somebody else, both people of each are told.
+pub fn telling_of_agents<T>(
+    conn: &Connection,
+    org_id: &str,
+    user_id: &str,
+    decide: impl FnOnce() -> Result<T, ApiError>,
+) -> Result<T, ApiError> {
+    let before = settings::open_to_agents(conn, user_id)?;
+    let decided = decide()?;
+    if settings::open_to_agents(conn, user_id)? != before {
+        for (room_id, _, known) in with_others(conn, user_id)? {
+            let audience = (!known).then_some(user_id);
+            record_dm_updated(conn, org_id, &room_id, "agents", audience)?;
+        }
     }
-    Ok(())
+    Ok(decided)
 }
 
 /// A direct message, as it is to the caller.
@@ -374,7 +387,10 @@ fn described(
     let called_at = org_calls::last_at(conn, who, room_id, access.since)?;
     let happened = last.as_ref().map(|message| message.ts_ms).max(called_at);
     let last_activity = happened.or(prefs.opened_at).unwrap_or(created_at);
-    let open = settings::open_to_agents(conn, room_id)?;
+    let mut open = Vec::new();
+    for user_id in [&who.user_id, &peer.user_id] {
+        open.extend(settings::open_to_agents(conn, user_id)?);
+    }
     let read = prefs.last_read_seq;
     Ok(json!({
         "room_id": room_id,
@@ -389,7 +405,7 @@ fn described(
         "max_hops": access.max_hops,
         "settings": person.then(|| prefs.settings()),
         "agents": seats::shown_to(conn, room_id, who)?,
-        "agents_of": open.iter().map(|(user_id, _)| user_id).collect::<Vec<_>>(),
+        "agents_of": open.iter().map(|one| &one.user_id).collect::<Vec<_>>(),
         "active_call": org_calls::active(conn, state, who, room_id, access.since)?,
         "notices": if person {
             notices(conn, room_id, &who.user_id, access.since, &open)?

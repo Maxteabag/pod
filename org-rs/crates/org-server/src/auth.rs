@@ -12,6 +12,7 @@ use org_core::{
     random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind,
     NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS,
 };
+use org_rooms::telling_of_agents;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -183,7 +184,9 @@ async fn refresh_token(
             }
             Renewal::UsedTwice => {
                 // Nobody can tell which of the two is the member, so the device is signed out.
-                let out = devices::sign_out(conn, uid, device)?;
+                let out = telling_of_agents(conn, &state.org_id, uid, || {
+                    devices::sign_out(conn, uid, device)
+                })?;
                 // The log is kept for good, and whoever has the token may show it without end.
                 if out.was_in {
                     record_audit(
@@ -249,7 +252,10 @@ async fn revoke_device(
             ));
         }
 
-        let hosts = devices::sign_out(conn, &owner_user_id, &device_id)?.hosts;
+        let out = telling_of_agents(conn, &state.org_id, &owner_user_id, || {
+            devices::sign_out(conn, &owner_user_id, &device_id)
+        })?;
+        let hosts = out.hosts;
         record_audit(
             conn,
             Some(&principal.user_id),
