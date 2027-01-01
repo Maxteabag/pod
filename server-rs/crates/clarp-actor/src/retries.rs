@@ -20,7 +20,11 @@ impl Actor {
             Some(Turn::Parked(parked)) if parked.wait.is_for_the_network() => {
                 self.network_of(parked).map(|watch| watch.next.at())
             }
-            Some(Turn::Parked(parked)) => Some(parked.wait.until_ms()),
+            Some(Turn::Parked(parked)) => Some(
+                self.login_recheck
+                    .filter(|(turn, attempt, _)| (*turn, *attempt) == (parked.id, parked.attempts))
+                    .map_or(parked.wait.until_ms(), |(_, _, at)| at),
+            ),
             _ => None,
         }
     }
@@ -54,6 +58,28 @@ impl Actor {
     pub fn retry_due(&mut self, now_ms: i64) -> Result<Outputs, ActorError> {
         if self.retry_at().is_none_or(|at| at > now_ms) {
             return Ok(Outputs::default());
+        }
+        if let Some((turn, attempt, _)) = self.login_recheck.take()
+            && let Some(Turn::Parked(parked)) = self.recorder.agent().live()
+            && (turn, attempt) == (parked.id, parked.attempts)
+            && parked.wait.is_for_an_account()
+        {
+            if self
+                .login_check
+                .as_ref()
+                .is_some_and(|check| check(turn, attempt, &parked.kind, &parked.reason, now_ms))
+            {
+                self.login_retry = Some((turn, attempt + 1));
+                return self.retry(now_ms);
+            }
+            if self
+                .pool
+                .as_ref()
+                .is_some_and(|pool| pool.failed(turn, false, None, now_ms))
+            {
+                return Ok(Outputs::default());
+            }
+            return self.end_waiting(now_ms);
         }
         let (watch, until_ms) = match self.recorder.agent().live() {
             Some(Turn::Parked(parked)) => (self.network_of(parked), parked.wait.until_ms()),

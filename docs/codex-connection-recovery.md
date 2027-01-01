@@ -69,4 +69,6 @@ refusal after the other has saved a newer generation, Pod first retries the affe
 once on that generation. This requires the same workspace and user, a later refresh time,
 a changed renewal token and a different access token that has not expired. Only fingerprints
 and times are compared in memory. A quota limit still requires a different membership.
-If the new generation is not yet on disk, normal account recovery still applies.
+If Codex reports an already-used refresh token and the replacement is missing, a Host
+managing accounts waits three seconds for the winning process to save it. Only the affected
+turn waits. If no replacement appears, ordinary account recovery applies.

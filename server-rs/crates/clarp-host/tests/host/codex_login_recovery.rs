@@ -64,8 +64,23 @@ fn a_refusal_from_a_previous_login_retries_only_its_own_thread() {
         wait_for("the old login to start the attempt", || {
             place.root.join(format!("holding-case{i}")).exists()
         });
-        login(&place, member, i as u8 + 2);
-        std::fs::write(place.root.join(format!("release-case{i}")), "").unwrap();
+        let release = place.root.join(format!("release-case{i}"));
+        if i == 0 {
+            std::fs::write(release, "").unwrap();
+            wait_for("the losing lane to wait for the write", || {
+                host.get("/agents/snapshot")["agents"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|agent| {
+                        agent["session"] == "retry" && agent["live_activity"]["state"] == "limited"
+                    })
+            });
+            login(&place, member, i as u8 + 2);
+        } else {
+            login(&place, member, i as u8 + 2);
+            std::fs::write(release, "").unwrap();
+        }
         wait_for("the same turn to answer", || {
             assert!(noted(&place, "interrupts").is_empty(), "{reason}");
             host.state("retry") == "done" && noted(&place, "answered").lines().any(|s| s == word)
