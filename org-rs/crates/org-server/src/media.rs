@@ -23,8 +23,9 @@ use std::io::SeekFrom;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const READ_BYTES: usize = 256 * 1024;
-/// Names the room that a file was sent to.
+/// Names the room that a file was sent to, and says when that was.
 const ROOM_ID: &str = "pod-room-id";
+const SENT_MS: &str = "pod-sent-ms";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -401,7 +402,9 @@ async fn download(
         .read(&state.db, |conn, principal| readable(conn, &principal, &id))?
         .ok_or_else(not_found)?;
     // A Host has one token for all its agents, and has to know which of them may have the file.
-    let room = media.room_id.clone().map(|room| [(ROOM_ID, room)]);
+    let sent_ms = media.created_at.to_string();
+    let room = media.room_id.clone();
+    let room = room.map(|room| [(ROOM_ID, room), (SENT_MS, sent_ms)]);
     let file = serve(&state, media, &method, &headers, "private, immutable").await?;
     Ok((room, file).into_response())
 }

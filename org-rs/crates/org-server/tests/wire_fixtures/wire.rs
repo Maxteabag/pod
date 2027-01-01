@@ -219,7 +219,8 @@ impl Wire {
             let value = self.filled(value.as_str().unwrap());
             let got = reply.header(name);
             let made = value.contains("etag_") && got.starts_with('"') && got.len() > 2;
-            if !made && got != value {
+            let is_time = |text: &str| text.parse().is_ok_and(|ms: i64| ms >= TIME);
+            if !made && got != value && !(is_time(&value) && is_time(got)) {
                 return Err(format!("expected {name}: {value}, got {got:?}"));
             }
         }

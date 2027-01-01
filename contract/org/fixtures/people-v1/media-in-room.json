@@ -12,7 +12,8 @@
     "headers": {
       "Content-Type": "text/plain",
       "Content-Range": "bytes 0-0/18",
-      "Pod-Room-Id": "room_alice_bob"
+      "Pod-Room-Id": "room_alice_bob",
+      "Pod-Sent-Ms": "1767225660000"
     },
     "bytes": 1
   }
