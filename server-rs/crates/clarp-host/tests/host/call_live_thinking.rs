@@ -649,7 +649,11 @@ fn dictation_keeps_evidence_for_reworded_speech_and_forgets_cancelled_words() {
         assert_eq!(status, 200, "{sent}");
         at.answered(id);
         let handed = at.handed();
-        assert_eq!(handed.contains(FOLLOWED), expected);
+        assert_eq!(
+            handed.contains(FOLLOWED),
+            expected,
+            "case {id}, handed to the agent: {handed:?}"
+        );
         if expected {
             assert!(handed.contains("Is the lamp on the pier"));
             assert!(handed.contains("The lamp on the pier is out."));

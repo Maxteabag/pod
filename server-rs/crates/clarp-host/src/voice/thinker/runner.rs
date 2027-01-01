@@ -226,12 +226,19 @@ async fn look_up(
                 Err(why) => Err(why),
             };
             let now = app.clock.now_ms();
-            lock(&utterance.heard).brief.finish(now, &id, found);
+            {
+                let mut heard = lock(&utterance.heard);
+                heard.brief.finish(now, &id, found);
+                utterance.publish(&heard);
+            }
             thinker.changed();
         }
     });
     // The receipts are all written before the first is looked up.
     let looking: Vec<_> = looking.collect();
+    if !looking.is_empty() {
+        utterance.publish(&lock(&utterance.heard));
+    }
     thinker.changed();
     futures_util::future::join_all(looking).await;
 }
