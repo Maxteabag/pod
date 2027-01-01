@@ -443,6 +443,7 @@ pub(super) async fn get_artifact(
                         {
                             found = detail::Source::find(&app, rest, side)
                                 .map(|source| source.row(app.clock.now_ms()))
+                                .or_else(|| find_janitor(&app, rest))
                                 .filter(|row| row["agent_id"].as_str() == Some(owner.as_str()));
                         }
                     }
