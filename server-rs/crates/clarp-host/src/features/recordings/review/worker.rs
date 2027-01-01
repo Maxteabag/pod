@@ -159,7 +159,8 @@ async fn listen(app: &App, job: &mut Review, recording: &Recording) -> Result<()
         .await
         .map_err(|_| "audio_unavailable")?;
     let (engine, text, speakers) =
-        crate::heard::recording(app, audio.into(), &recording.mime_type).await?;
+        crate::heard::transcribe_for_janitor(app, identity(), audio.into(), &recording.mime_type)
+            .await?;
     job.raw = Some(text);
     job.engine = Some(engine);
     job.speakers = if speakers.is_empty() {

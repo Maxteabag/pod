@@ -1933,3 +1933,64 @@ fn recording_review_host_delivery_is_not_settable_in_a_request_body() {
             .any(|(_, text)| text.contains(id) && text.contains("Look up high tide?"))
     });
 }
+
+#[test]
+fn recording_review_borrows_the_janitors_speech_policy_without_a_second_cloud_attempt() {
+    let place = Place::new("review-janitor-hearing");
+    let (primary, first) = scribe_stand_in(r#"{"error":"outage"}"#);
+    let (secondary, second) = scribe_stand_in(r#"{"text":"not authorized as a fallback"}"#);
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLARP_OPENROUTER_STT_ENDPOINT", &primary),
+            ("OPENROUTER_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &secondary),
+            ("ELEVEN_API_KEY", "test"),
+        ],
+    );
+    assert_eq!(host.get("/peers"), json!([]));
+    let agent = host.get(JANITOR)["janitor"].clone();
+    let session = agent["session"].as_str().unwrap();
+    let (code, out, err) = tool(
+        &host,
+        &place.root,
+        None,
+        &[
+            "clarp-admin",
+            "transcription",
+            "agent",
+            "--session",
+            session,
+            "--engines",
+            "openrouter:microsoft/mai-transcribe-2.5,elevenlabs:scribe_v3",
+        ],
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let path = save_for_review(&host, "shared-hearing", false);
+    wait_for("chosen service failed", || {
+        host.get(&path)["status"] == "waiting_transcription"
+    });
+    assert_eq!(first.lock().unwrap().len(), 1);
+    let response = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[
+            ("Content-Type", "audio/mp4"),
+            ("X-Transcription-Session", session),
+        ],
+        b"synthetic clip",
+    );
+    assert!(response.status >= 400, "{}", response.text());
+    assert_eq!(first.lock().unwrap().len(), 2);
+    assert!(second.lock().unwrap().is_empty());
+    assert!(!host.get("/voice-events").to_string().contains(session));
+    assert_eq!(
+        std::fs::read_dir(place.root.join("data/heard"))
+            .map(|rows| rows.count())
+            .unwrap_or_default(),
+        0
+    );
+}

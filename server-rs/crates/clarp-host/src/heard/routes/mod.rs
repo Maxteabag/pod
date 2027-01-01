@@ -343,32 +343,17 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                 .map_err(failed)?;
         (said, Some(report), id, None)
     } else {
-        let (own, language) = spoken_to(&directory, recorded_for, &ears.language);
-        let long = if own.is_empty() {
-            ears.long_model(&directory, &audio, &content_type).await
-        } else {
-            ""
-        };
-        let plan = ears.order(&requested, &own, &directory, long);
-        let selected = &plan.order.model;
-        // What others say on a recording is no word of the user's to learn from.
-        let learnt_from = (!written_down).then_some(trace.as_str());
-        let (audit, id) = crate::vocabulary::compile(app, session, selected, learnt_from)
-            .await
-            .unwrap_or_default();
-        let local_only = recorded_for.is_some_and(|member| !member.record.speaks_to_cloud());
-        let (said, fallback) = hear_chat(
+        let (result, id) = hear_session(
             app,
-            &ears,
-            (&plan, local_only),
-            session,
-            &language,
-            audit["payload"].as_str().unwrap_or(""),
+            &directory,
+            recorded_for,
+            &requested,
+            Some(&trace),
             (&audio, &content_type),
         )
         .await
         .map_err(failed)?;
-        (said, None, id, fallback)
+        (result.said, None, id, result.fallback)
     };
     let model_used = engine_fallback
         .as_ref()
@@ -512,17 +497,120 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     Ok(answer)
 }
 
-/// Use one upload and the ordinary kernel plan. R152 only takes over after the last
-/// planned attempt refuses the language set, including when a prior provider failed.
+struct SessionResult {
+    said: Heard,
+    engine: String,
+    speakers: Vec<(usize, String)>,
+    fallback: Option<Value>,
+}
+
+/// The same session hearing service backs POST /transcribe and the Host's
+/// Janitors. A Janitor borrows its vocabulary without learning a user's words.
+async fn hear_session(
+    app: &App,
+    directory: &Directory,
+    member: Option<&Arc<crate::fleet::Member>>,
+    requested: &str,
+    trace: Option<&str>,
+    clip: (&axum::body::Bytes, &str),
+) -> Result<(SessionResult, i64), Told> {
+    let ears = &app.ears;
+    let session = member.map_or("", |m| m.record.session.as_str());
+    let janitor = member.is_some_and(|m| m.record.is_janitor);
+    let (own, language) = spoken_to(directory, member, &ears.language);
+    let long = if own.is_empty() {
+        ears.long_model(directory, clip.0, clip.1).await
+    } else {
+        ""
+    };
+    let mut plan = ears.order(requested, &own, directory, long);
+    if janitor {
+        // A Janitor's audio can reach the selected service once. Fallbacks
+        // must be on this machine, even after a language-set refusal.
+        plan.order
+            .fallbacks
+            .retain(|id| clarp_kernel::voice_profile::local_input(id));
+        if let Some(local) = ears.own_id() {
+            plan.order.fallbacks.push(local)
+        }
+        plan.order.fallbacks.extend(
+            ears.inventory
+                .models()
+                .iter()
+                .filter_map(|m| m["id"].as_str())
+                .filter(|id| clarp_kernel::voice_profile::local_input(id))
+                .map(str::to_owned),
+        );
+    }
+    let learnt_from = if janitor { None } else { trace };
+    let (audit, id) = crate::vocabulary::compile(app, session, &plan.order.model, learnt_from)
+        .await
+        .unwrap_or_default();
+    let local_only = member.is_some_and(|m| !m.record.speaks_to_cloud());
+    let result = hear_chat(
+        app,
+        ears,
+        (&plan, local_only, janitor),
+        session,
+        &language,
+        audit["payload"].as_str().unwrap_or(""),
+        clip,
+    )
+    .await?;
+    Ok((result, id))
+}
+
+/// A stored file already belongs to a specific Janitor. It has no request
+/// body, client retry cache, current chat, or voice timeline.
+pub(crate) async fn transcribe_for_janitor(
+    app: &App,
+    agent_id: &str,
+    audio: axum::body::Bytes,
+    kind: &str,
+) -> Result<(String, String, Vec<(usize, String)>), &'static str> {
+    let directory = app.fleet.directory();
+    let member = directory
+        .janitor(agent_id)
+        .filter(|m| m.record.agent_id == agent_id && m.record.archived_at_ms.is_none())
+        .ok_or("janitor_unavailable")?;
+    let route = app.mouth.speech_route(Some(&member.record));
+    let upload = upload::destination(app, &directory, Some(member), route, "", false)
+        .map_err(|_| "speech_policy_unavailable")?;
+    if let Some(managed) = upload {
+        let (said, report) = managed
+            .hear(app, &audio, kind)
+            .await
+            .map_err(|_| "managed_speech_unavailable")?;
+        return Ok((
+            report["effective_engine"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            heard::joined(&said.segments),
+            vec![],
+        ));
+    }
+    let (result, _) = hear_session(app, &directory, Some(member), "", None, (&audio, kind))
+        .await
+        .map_err(|_| "speech_unavailable")?;
+    Ok((
+        result.engine,
+        heard::joined(&result.said.segments),
+        result.speakers,
+    ))
+}
+
+/// Use one upload and the ordinary kernel plan. Language-set recovery is
+/// available to chat after the last planned attempt refuses the language set.
 async fn hear_chat(
     app: &App,
     ears: &Arc<Ears>,
-    (plan, local_only): (&ChatPlan, bool),
+    (plan, local_only, janitor): (&ChatPlan, bool, bool),
     session: &str,
     language: &str,
     listen_for: &str,
     clip: (&axum::body::Bytes, &str),
-) -> Result<(Heard, Option<Value>), Told> {
+) -> Result<SessionResult, Told> {
     let own = ears.own_id();
     let (mut order, repeats) = plan.order.chat_order(own.as_deref());
     // A recording for an agent whose conversation stays off cloud speech is heard by this
@@ -543,7 +631,19 @@ async fn hear_chat(
         let (result, observed) =
             chat_attempt(app, ears, model, language, listen_for, clip, has_fallback).await;
         let error = match result {
-            Ok(heard) => return Ok((heard, None)),
+            Ok(said) => {
+                let engine = if model.is_empty() {
+                    own.as_deref().unwrap_or("local")
+                } else {
+                    model
+                };
+                return Ok(SessionResult {
+                    said,
+                    engine: engine.to_owned(),
+                    speakers: observed.speaker_segments,
+                    fallback: None,
+                });
+            }
             Err(error) => error,
         };
         let failure = order.failed(model, observed.sent());
@@ -555,14 +655,26 @@ async fn hear_chat(
         }
         let more = failure.has_fallback;
         match error {
-            AttemptError::LanguageSet if !more => {
+            AttemptError::LanguageSet if !more && !janitor => {
                 let fallback = SetFallback {
                     from: model,
                     selected: &plan.selected,
                     attempted: &attempted,
                     own: own.as_deref(),
                 };
-                return hear_language_set(app, ears, fallback, language, listen_for, clip).await;
+                let (said, fallback) =
+                    hear_language_set(app, ears, fallback, language, listen_for, clip).await?;
+                let engine = fallback
+                    .as_ref()
+                    .and_then(|r| r["to"].as_str())
+                    .unwrap_or(model)
+                    .to_owned();
+                return Ok(SessionResult {
+                    said,
+                    engine,
+                    speakers: Vec::new(),
+                    fallback,
+                });
             }
             error => {
                 if !more {
@@ -732,76 +844,4 @@ pub fn routes() -> Router<App> {
             post(inventory::remove_model),
         )
         .merge(super::port::settings_routes_for::<App>())
-}
-
-/// A saved clip has no chat, active speaker, call, retention job or herald answer.
-/// Use the same engines and repeat suppression as dictation, without those effects.
-pub(crate) async fn recording(
-    app: &App,
-    audio: axum::body::Bytes,
-    kind: &str,
-) -> Result<(String, String, Vec<(usize, String)>), &'static str> {
-    use crate::voice::organization::{self, Route};
-    let ears = &app.ears;
-    let directory = app.fleet.directory();
-    let (_, language) = spoken_to(&directory, None, &ears.language);
-    let selected = directory
-        .setting(ENGINE_KEY)
-        .is_some_and(clarp_kernel::voice_profile::local_input);
-    let local_only = match app.mouth.speech_route(None) {
-        Route::Unavailable => return Err("speech_policy_unavailable"),
-        Route::Managed(endpoint) if !selected => {
-            let heard = endpoint
-                .transcribe(audio, kind.to_owned())
-                .await
-                .map_err(|_| "managed_speech_unavailable")?;
-            return Ok((
-                organization::ENGINE.into(),
-                heard::joined(&heard.segments),
-                vec![],
-            ));
-        }
-        Route::Managed(_) | Route::LocalOnly => true,
-        Route::Personal => false,
-    };
-    let long = ears.long_model(&directory, &audio, kind).await;
-    let mut plan = ears.order("", &[], &directory, long);
-    // Only the selected engine may receive the audio remotely. Even the
-    // short-clip default is not a fallback for a different long-form service.
-    if let Some(local) = ears.own_id() {
-        plan.order.fallbacks.push(local);
-    }
-    plan.order.fallbacks.extend(
-        ears.inventory
-            .models()
-            .iter()
-            .filter_map(|m| m["id"].as_str())
-            .filter(|id| !heard::is_cloud(id))
-            .map(str::to_owned),
-    );
-    let own = ears.own_id();
-    let (mut order, _) = plan.order.chat_order(own.as_deref());
-    if local_only {
-        clarp_heard::filter_local_only_order(&mut order, own.is_some(), heard::is_cloud)
-            .map_err(|_| "local_speech_unavailable")?;
-    }
-    let mut order = engine_order::ChatOrder::new(order);
-    while let Some((engine, more)) = order.attempt() {
-        let (result, observation) =
-            chat_attempt(app, ears, engine, &language, "", (&audio, kind), more).await;
-        if let Ok(said) = result {
-            let name = if engine.is_empty() {
-                own.as_deref().unwrap_or("local")
-            } else {
-                engine
-            };
-            return Ok((
-                name.to_owned(),
-                heard::joined(&said.segments),
-                observation.speaker_segments,
-            ));
-        }
-        order.failed(engine, observation.sent());
-    }
-    Err("speech_unavailable")
 }
