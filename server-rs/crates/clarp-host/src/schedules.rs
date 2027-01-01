@@ -38,7 +38,7 @@ const ALL: &str = "all";
 /// The schedules of this Host. `None` until they were read where they are kept.
 #[derive(Default)]
 pub struct Desk {
-    schedules: tokio::sync::Mutex<Option<Schedules>>,
+    schedules: Arc<tokio::sync::Mutex<Option<Schedules>>>,
     /// The schedules kept that are not schedules of this Host's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
     /// Wakes the runner when a schedule is created, updated, toggled, or removed, and when a
@@ -140,25 +140,42 @@ impl Desk {
         }
     }
 
-    /// One request on the schedules. What it changed is kept before this answers.
+    /// One request on the schedules. What it changed is kept before this answers, and what was
+    /// kept is then held and told also when whoever asked has hung up.
     pub async fn ask<T>(
-        &self,
+        self: &Arc<Self>,
         app: &App,
         ask: impl FnOnce(&mut Schedules, i64) -> T,
     ) -> Result<T, Unavailable> {
-        let mut held = self.schedules.lock().await;
+        let mut held = Arc::clone(&self.schedules).lock_owned().await;
         let schedules = self.read(app, &mut held, true).await?;
         let mut next = schedules.clone();
         let answer = ask(&mut next, app.clock.now_ms());
         if next != *schedules {
-            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
-            let kept = crate::kept::saved(&next.rows(), &carried);
-            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
-            *schedules = next;
-            self.tell(app, schedules, true);
-            self.wake.notify_one();
+            let (desk, app) = (Arc::clone(self), app.clone());
+            let kept = tokio::spawn(async move {
+                desk.keep(&app, &mut held, next).await?;
+                desk.wake.notify_one();
+                Ok::<(), Unavailable>(())
+            });
+            kept.await
+                .unwrap_or_else(|why| Err(Unavailable::new(why.to_string())))?;
         }
         Ok(answer)
+    }
+
+    /// The schedules are to be these: kept first, then held and told.
+    async fn keep(
+        &self,
+        app: &App,
+        held: &mut Option<Schedules>,
+        next: Schedules,
+    ) -> Result<(), Unavailable> {
+        let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
+        let kept = crate::kept::saved(&next.rows(), &carried);
+        app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
+        self.tell(app, held.insert(next), true);
+        Ok(())
     }
 
     /// Wakes the runner: something is due at another time than it knew.
@@ -183,11 +200,7 @@ impl Desk {
         let mut next = schedules.clone();
         let due = next.run(now);
         if next != *schedules {
-            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
-            let kept = crate::kept::saved(&next.rows(), &carried);
-            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
-            *schedules = next;
-            self.tell(app, schedules, true);
+            self.keep(app, &mut held, next).await?;
         }
         Ok(due)
     }
@@ -195,7 +208,7 @@ impl Desk {
     /// A schedule is made for the agent a request names by its session or its id. `Err`:
     /// why not, in words.
     pub async fn create(
-        &self,
+        self: &Arc<Self>,
         app: &App,
         (named, name, cron, prompt): (&str, &str, &str, &str),
         enabled: bool,
@@ -575,11 +588,49 @@ mod due_work_tests {
         // The rows say what was kept, and not what was refused.
         let shown = || json!(desk.told().of("agent-id"));
         assert_eq!(shown()[0]["schedule_id"], json!(id));
-        assert!(Desk::default().ask(&app, read).await.unwrap());
+        assert!(Arc::new(Desk::default()).ask(&app, read).await.unwrap());
         place.refuse_writes(None);
         assert!(desk.ask(&app, |rows, _| rows.delete(&id)).await.unwrap());
         assert!(!desk.ask(&app, read).await.unwrap());
         assert_eq!(shown(), json!([]));
-        assert!(!Desk::default().ask(&app, read).await.unwrap());
+        assert!(!Arc::new(Desk::default()).ask(&app, read).await.unwrap());
+    }
+
+    /// Whoever asked may hang up while the store is at it: the change is then kept, and it is
+    /// what the desk and the rows say.
+    #[tokio::test]
+    async fn a_change_whose_asker_hung_up_is_held_as_it_is_kept() {
+        use futures_util::FutureExt;
+
+        let place = crate::unkept::at_the_port::place("schedules-hung-up");
+        let app = place.app().await;
+        let desk = &app.schedules;
+        let made = Made {
+            agent: Some(("agent-id", "agent")),
+            named: "agent",
+            name: "weekly",
+            cron: "0 12 * * 1",
+            prompt: "weekly report",
+            enabled: true,
+        };
+        let make = |rows: &mut Schedules, now| {
+            let row = rows.create(&made, "schedule-id", now);
+            row.map(|row| row.schedule_id.clone())
+        };
+        let id = desk.ask(&app, make).await.unwrap().unwrap();
+
+        {
+            let _store = place.hold_store();
+            let asked = std::pin::pin!(desk.ask(&app, |rows, _| rows.delete(&id)));
+            assert!(asked.now_or_never().is_none());
+        }
+
+        let read = |rows: &mut Schedules, _now| rows.get(&id).is_some();
+        let held = desk.ask(&app, read).await.unwrap();
+        // The store has done all that was asked of it before this.
+        app.fleet.maintain().await.unwrap();
+        let kept = Arc::new(Desk::default()).ask(&app, read).await.unwrap();
+        assert_eq!((held, kept), (false, false), "held, kept");
+        assert_eq!(json!(desk.told().of("agent-id")), json!([]));
     }
 }
