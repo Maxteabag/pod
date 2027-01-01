@@ -87,8 +87,7 @@ impl Scene {
 
     /// What was said to this agent in its own conversation.
     async fn told(&self, agent: &str) -> String {
-        let log = format!("/log?session={agent}");
-        done(self.host.asks(Method::GET, &log, Value::Null).await)["turns"].to_string()
+        self.host.told(agent).await
     }
 }
 
@@ -308,9 +307,13 @@ async fn an_agent_asks_and_the_owner_alone_says_yes() {
         assert_eq!(asked["asked"]["decision_id"], decision["decision_id"]);
         let (question, beside) = (&decision["question"], &decision["context"]);
         let (question, beside) = (question.as_str().unwrap(), beside.as_str().unwrap());
-        assert!(
-            question.contains(by) && question.contains("org-alpha"),
-            "{question}"
+        assert_eq!(
+            question,
+            format!("{by} asks to change what the others in Organization alpha see of you.")
+        );
+        assert_eq!(
+            decision["said"]["title"]["nb"],
+            "Endre profilen din i Organization alpha?"
         );
         for part in [
             "Alice",
@@ -361,6 +364,20 @@ async fn what_the_owner_wrote_meanwhile_stays_and_the_agent_hears_of_it() {
     })
     .await;
     assert_eq!(scene.alice().1, "On leave until March.");
+    let (line, said) = scene.host.lines(HERS).await.pop().unwrap();
+    assert_eq!(
+        line,
+        "You said yes to changing your profile in Organization alpha, but it was not done."
+    );
+    assert_eq!(
+        (&said["key"], &said["text"]["nb"]),
+        (
+            &json!("org.profile_not_done"),
+            &json!(
+                "Du sa ja til å endre profilen din i Organization alpha, men det ble ikke gjort."
+            )
+        )
+    );
     // Not in the words of the organization's server.
     assert!(
         !scene.told(HERS).await.contains("refused:"),

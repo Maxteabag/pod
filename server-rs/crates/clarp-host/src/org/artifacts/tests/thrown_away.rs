@@ -36,7 +36,7 @@ async fn one_whose_sharing_was_being_ended_is_removed_there_too() {
     assert!(scene.is_read_by_nobody(&there));
     scene.is_thrown_away("", &id).await;
     scene.is_gone_there(&there).await;
-    assert!(!scene.keeps_a_file());
+    until("its files to be gone here", async || !scene.keeps_a_file()).await;
 
     // Its server does not know yet that nobody else is to read it.
     let id = scene.writes(OWN, "One.").await;

@@ -593,7 +593,7 @@ impl Fleet {
                     offset: given("offset").and_then(Value::as_i64).unwrap_or(0),
                     by_creation: args["order"] == "created",
                 };
-                let rows = artifacts::list(&self.shelves(), &listing, now);
+                let rows = artifacts::list(&self.shelves(), Side::Owner, &listing, now);
                 let rows: Vec<Value> = rows.into_iter().map(|row| self.answered(row)).collect();
                 Ok(json!(rows))
             }
@@ -729,6 +729,7 @@ impl Fleet {
                 let flag = |name: &str| args[name].as_bool().unwrap_or(false);
                 let items = decisions::attention(
                     &self.shelves(),
+                    Side::Owner,
                     flag("include_questions"),
                     flag("include_archived"),
                     now,

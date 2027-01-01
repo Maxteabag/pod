@@ -4,7 +4,8 @@
 //! picture. A Host has many built in; the owner makes more (`POST /personas`), changes them
 //! (`POST /personas/update`) and removes them (`DELETE /personas/<name>`), and an app shows
 //! a persona's own picture (`GET /persona-avatars/<id>`). Of a persona that is built in
-//! only the look can be changed; a request for more is refused, and nothing of it is kept.
+//! the owner's own version is kept beside the original, which it can be again
+//! (`POST /personas/restore`).
 //! What is one agent's own is changed by [`crate::agent_profile`].
 //!
 //! The rules are in [`clarp_kernel::personas`]. The change itself is the fleet's
@@ -65,6 +66,7 @@ fn said(fields: &Map<String, Value>, voice_id: String) -> PersonaSaid {
         avatar_symbol: text(fields, "avatar_symbol"),
         personality: text(fields, "personality"),
         picture: text(fields, "avatar_base64"),
+        only_original: fields.get("only_original") == Some(&Value::Bool(true)),
     }
 }
 
@@ -117,7 +119,8 @@ pub(crate) async fn made(app: &App, asked: &Map<String, Value>) -> Result<Value,
 /// `POST /personas/update` with `{original_name, name, voice_id, ...}`. A signed agent may
 /// change an entry in this shared catalog under the same rules as the owner. The agents that
 /// go by the persona's name change with it, but for what they were given themselves; an
-/// agent's change leaves out one whose words it may not read.
+/// agent's change leaves out one whose words it may not read. With `only_original: true` it is
+/// refused (409) for all but a built-in persona that nobody has changed.
 async fn update(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -136,6 +139,22 @@ async fn update(
         by.into_reader(),
     );
     let persona = changed.await?.map_err(refused)?;
+    Ok(Json(json!({ "persona": persona })))
+}
+
+/// `POST /personas/restore` with `{name}`, the name it has now: a built-in persona is the
+/// original again. Who may ask is as for a change. Refused (409) where the original's name is
+/// another persona's by now, and for a persona that is not built in.
+async fn restore(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
+    let name = text(&object(&body)?, "name");
+    let restored = app.fleet.persona_restore(name, by.into_reader()).await?;
+    let persona = restored.map_err(refused)?;
     Ok(Json(json!({ "persona": persona })))
 }
 
@@ -558,6 +577,7 @@ pub fn routes() -> Router<App> {
         .route("/notification-avatars/{agent}", get(pushed_face))
         .route("/personas", post(create))
         .route("/personas/update", post(update))
+        .route("/personas/restore", post(restore))
         .route("/personas/{name}", delete(remove))
         .route("/persona-avatars/{id}", get(avatar))
         .route("/avatars/{agent}", get(agent_avatar))

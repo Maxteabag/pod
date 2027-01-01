@@ -64,6 +64,7 @@ pub(crate) fn automated_prompt(kind: &str) -> Option<&'static str> {
         "watcher" => Some("Automated watcher event"),
         clarp_kernel::turn::GOAL_WAKE => Some("Goal check-in"),
         clarp_kernel::turn::AFTERTHOUGHT_WAKE => Some("Acting on an afterthought"),
+        clarp_kernel::turn::ORG_NOTE => Some("Note about an organization"),
         _ => None,
     }
 }
@@ -71,12 +72,10 @@ pub(crate) fn automated_prompt(kind: &str) -> Option<&'static str> {
 /// The kind of wake a row the other Host served is, where it is one: by its id, as this Host files
 /// them.
 fn imported_wake(row: &Value) -> Option<&'static str> {
-    use clarp_kernel::turn::{AFTERTHOUGHT_WAKE, GOAL_WAKE, message_automation_kind};
+    use clarp_kernel::turn::{WAKE_KINDS, message_automation_kind};
     let id = row["id"].as_str().filter(|_| row["role"] == "user")?;
     let kind = message_automation_kind(row["origin"].as_str().unwrap_or(""), id);
-    [GOAL_WAKE, AFTERTHOUGHT_WAKE]
-        .into_iter()
-        .find(|wake| *wake == kind)
+    WAKE_KINDS.into_iter().find(|wake| *wake == kind)
 }
 
 /// A wake as a chat shows it: automated, filed as one, the prompt left out.
@@ -346,6 +345,10 @@ pub fn row(version: &Versioned) -> Value {
             // A tap of proactive thinking says which track delivered it (contract 304).
             if let Some(track) = crate::proactive::delivered_kind(&notice.id) {
                 row["proactive"] = json!(track);
+            }
+            // The same in both languages that the Host speaks (feature `host_words`).
+            if let Some(said) = &notice.said {
+                row["said"] = said.clone();
             }
             if let Some(trace_id) = notice.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);

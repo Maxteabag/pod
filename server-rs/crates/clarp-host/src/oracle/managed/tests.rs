@@ -10,6 +10,7 @@ use crate::oracle::upstream::{Dial, Upstream};
 use crate::pairing::Scope;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::oracle::attention;
 use clarp_kernel::oracle::conversation::{
     Begin, Conversation, Hook, Ids, Now, ReadoutWrite, Strategy, Thread, Waiting, Wire,
@@ -444,7 +445,7 @@ async fn background_quotes() {
         ready.unwrap();
     }
     let question = decision(&app, &b, "B-QUESTION").await;
-    let inbox = crate::library::inbox(&app, true, false);
+    let inbox = crate::library::inbox(&app, Side::Owner, true, false);
     let decisions = attention::pending_with_authors(
         inbox["items"].as_array().unwrap(),
         attention::PENDING_MOST,

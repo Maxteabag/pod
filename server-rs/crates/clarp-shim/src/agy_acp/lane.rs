@@ -15,6 +15,8 @@ use std::sync::mpsc::SyncSender;
 
 const LEASE: &str = "CLARP_AGY_LANE";
 const TOKEN: &str = "CLARP_PROVIDER_TURN";
+/// The token of a start that is ahead of any turn.
+const NO_TURN: &str = "none";
 const RELEASE: &str = "_pod_release";
 
 pub(super) struct Lease {
@@ -218,7 +220,11 @@ impl Runtime {
             .filter(|token| !token.is_empty())
             .ok_or("missing turn identity")?;
         let path = self.own.turn_file.as_ref().ok_or("missing turn file")?;
-        lane_own::write_whole(path, token)?;
+        // The file stays when the turn is over: what it left running, such as a detached job, shows
+        // the Host by it whose it is. So a start ahead of a turn leaves the last turn's there.
+        if token != NO_TURN {
+            lane_own::write_whole(path, token)?;
+        }
         if self.child.is_none() {
             let mut child = command(&self.program, &std::env::current_dir()?, false, None)
                 .env_remove(TOKEN)
@@ -263,9 +269,6 @@ impl Runtime {
             return Ok(false);
         }
         self.initialized = Some(frame["initialized"].clone());
-        if let Some(path) = &self.own.turn_file {
-            fs::remove_file(path)?;
-        }
         self.login.release();
         self.idle.reset();
         if let Some(agent) = &self.child {
@@ -372,9 +375,6 @@ impl Runtime {
     fn shutdown(&mut self) {
         if let Some(running) = self.current.take() {
             let _ = running.stream.shutdown(Shutdown::Both);
-        }
-        if let Some(path) = &self.own.turn_file {
-            let _ = fs::remove_file(path);
         }
         drop(self.input.take());
         if let Some(agent) = &mut self.child {

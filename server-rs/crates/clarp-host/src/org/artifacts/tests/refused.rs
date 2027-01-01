@@ -129,10 +129,10 @@ async fn a_share_that_is_refused_later_stays_and_is_told_once() {
     let turns = scene.turns(HERS).await;
     let id = scene.shares_with_nobody(HERS).await;
     let (card, told) = scene.is_told(HERS).await;
-    assert!(
-        told.contains("The plan") && told.contains("org-alpha") && told.contains("usr-nobody"),
-        "{told}"
-    );
+    let wanted = "“The plan” was to be shared with Organization alpha, for one person by name. That \
+                  was refused:";
+    assert!(told.contains(wanted), "{told}");
+    assert!(!told.contains("org-alpha") && !told.contains(&id), "{told}");
     // Its agent reads that there is such a card, and nothing of what the server said.
     let read = scene.read_by(HERS, &card).await.to_string();
     assert!(
@@ -264,9 +264,14 @@ async fn a_change_of_somebody_elses_that_is_refused_is_told_once() {
         .shares("usr-bob", &id, "private", &[("usr-alice", "view")]);
     scene.org.away(false);
     let (card, told) = scene.is_told(HERS).await;
-    assert!(told.contains(&id) && told.contains("Hers."), "{told}");
+    let into = "What agent-alice wrote into “Bob's plan” in Organization alpha is not there.";
+    assert!(told.contains(into) && told.contains("Hers."), "{told}");
+    assert!(!told.contains(&id) && !told.contains("pod-admin"), "{told}");
     let read = scene.read_by(HERS, &card).await.to_string();
-    assert!(read.contains("artifact_read_only"), "{read}");
+    assert!(
+        read.contains("artifact_read_only") && read.contains(&id) && read.contains("--theirs"),
+        "{read}"
+    );
     // Neither another look nor what bob does meanwhile has it told again.
     scene.listens().await;
     scene.org.revise("usr-bob", &id, "By bob, again.");
@@ -329,9 +334,10 @@ async fn no_agent_of_another_organization_is_told() {
     amends(HERS, Amend::Archive(true)).await;
     scene.host.tells(OTHER, "Go on.").await;
     scene.org.away(false);
+    let about = "What agent-alice wrote into “Bob's plan” in Organization alpha is not there.";
     until("the word to the owner", async || {
         let cards = scene.told_of(OWN).await;
-        cards.iter().any(|card| card.to_string().contains(&id))
+        cards.iter().any(|card| card.to_string().contains(about))
     })
     .await;
     for of_refusals in [true, false] {

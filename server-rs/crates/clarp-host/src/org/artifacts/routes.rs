@@ -138,7 +138,9 @@ async fn read(
     };
     let mut artifact = meant.read(&app, &which).await?;
     let (server, files) = (meant.org.server(), Files::of(&app.org, &org_id)?);
-    let (asked, rooms) = (artifact.clone(), reads.rooms(&app, &org_id).await?);
+    let rooms = reads.rooms(&app, &org_id).await?;
+    rooms.keep_to(&mut artifact);
+    let asked = artifact.clone();
     let of_it = beside(move || Ok(serve::rows(&files, Some(&server), &asked, &rooms))).await?;
     shown_here(&mut artifact, &org_id, &meant.id);
     if let Some(fields) = artifact.as_object_mut() {
@@ -412,7 +414,11 @@ async fn change(
         return Err(OrgRefusal::new(400, "empty_update", why).into());
     }
     let meant = Meant::of(&app, &org_id, &id)?;
-    meant.opens(&app, &asker).await?;
+    let rooms = meant
+        .opens(&app, &asker)
+        .await?
+        .rooms(&app, &org_id)
+        .await?;
     if let Some(Value::String(content)) = fields.get_mut("content") {
         *content = sent_back(content, &org_id, &meant.id);
     }
@@ -420,8 +426,9 @@ async fn change(
     if let Some(agent) = agent.as_ref().filter(|_| meant.here.is_none()) {
         let written = theirs::write(&app, &meant, agent, fields, expected).await?;
         return Ok(Json(match written {
-            Written::There(made, details) => {
+            Written::There(mut made, details) => {
                 taken_out.and(&details);
+                rooms.keep_to(&mut made);
                 done(made, &taken_out)
             }
             Written::Waits(edit, why) => {
@@ -456,8 +463,9 @@ async fn change(
     });
     let made = made.await;
     meant.changed(&app);
-    let (made, details) = made?;
+    let (mut made, details) = made?;
     taken_out.and(&details);
+    rooms.keep_to(&mut made);
     Ok(Json(done(made, &taken_out)))
 }
 
@@ -482,7 +490,11 @@ async fn restore(
         return Err(OrgRefusal::new(400, "invalid_revision", why).into());
     };
     let meant = Meant::of(&app, &org_id, &id)?;
-    meant.opens(&app, &asker).await?;
+    let rooms = meant
+        .opens(&app, &asker)
+        .await?
+        .rooms(&app, &org_id)
+        .await?;
     let expected = match number("expected_revision") {
         Some(expected) => json!(expected),
         None => meant.read(&app, "").await?["revision"].clone(),
@@ -502,7 +514,9 @@ async fn restore(
     });
     let made = made.await;
     meant.changed(&app);
-    Ok(Json(done(made?, &TakenOut::default())))
+    let mut made = made?;
+    rooms.keep_to(&mut made);
+    Ok(Json(done(made, &TakenOut::default())))
 }
 
 /// `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new

@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use clarp_kernel::personas::{
-    Book, Owner, Wanted, archetype, built_in_keeps, builtins, named, personality, tier,
+    Book, Owner, Wanted, archetype, builtins, named, other_voices, personality, tier,
 };
 use clarp_kernel::{
     said::{self, Voices},
@@ -104,6 +104,12 @@ fn the_personas_built_in_are_the_python_hosts_under_every_owners_file() {
     }
 }
 
+/// A persona without what this Host alone says of it: the name of the original it can go back to.
+fn without_original(mut persona: Value) -> Value {
+    persona.as_object_mut().unwrap().remove("original_name");
+    persona
+}
+
 #[test]
 fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
     let vectors = vectors();
@@ -169,6 +175,15 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
                 .unwrap_or("");
             let voice = match what.as_str() {
                 "create" => assigned(&book, &name, plain),
+                // As the Host does: a built-in one's voices sent back as they were are no choice.
+                "update"
+                    if current
+                        .as_ref()
+                        .is_some_and(|contact| contact["builtin"] == true)
+                        && !other_voices(stored, plain) =>
+                {
+                    String::new()
+                }
                 "update" => clarp_kernel::voice_pool::contact_voice_edit(
                     stored,
                     plain,
@@ -185,7 +200,7 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
                 picture: said("avatar_base64"),
             };
             let about = format!("{room_name}, step {at}: {what} {given}");
-            let before = book.listed(&owner);
+            let before = book.clone();
             let changed = match what.as_str() {
                 // The id is the Python Host's own draw: taken from what it answered.
                 "create" => {
@@ -197,32 +212,56 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
                 _ => None,
             };
             // The Python Host answered a built-in persona as changed and kept no more than its look.
-            // This Host refuses such a change whole (contract 350), and keeps the look asked alone.
+            // This Host keeps the rest too, and refuses a name another persona has; from there on
+            // the two are compared with the look alone.
+            let look = Wanted {
+                name: "",
+                voice_id: "",
+                personality: "",
+                ..wanted
+            };
             let changed = match changed {
-                Some(Err(why)) if refused.is_none() => {
-                    let held = answered["name"].as_str().unwrap();
-                    let mut whats = ["name", "voice", "personality"].iter();
-                    assert!(
-                        answered["builtin"] == true
-                            && whats.any(|what| why == built_in_keeps(held, what)),
-                        "{about}: {why}"
-                    );
-                    assert_eq!(book.listed(&owner), before, "{about}: nothing is kept");
+                Some(Err(why)) if refused.is_none() && answered["builtin"] == true => {
+                    assert_eq!(why, format!("{name} already exists."), "{about}");
+                    assert!(book.named(&owner, &name).is_some(), "{about}");
                     corrected += 1;
-                    let look = Wanted {
-                        name: "",
-                        voice_id: "",
-                        personality: "",
-                        ..wanted
-                    };
                     Some(book.update(&owner, original, &look, ""))
+                }
+                Some(Ok(change)) if answered["builtin"] == true => {
+                    let told = book.told(&owner, &change.kept);
+                    let other = |key: &&str| told[*key] != answered[*key];
+                    let kept: Vec<&str> = ["name", "voice_id", "personality"]
+                        .into_iter()
+                        .filter(other)
+                        .collect();
+                    for key in &kept {
+                        if *key == "voice_id" {
+                            assert!(
+                                !other_voices(told[*key].as_str().unwrap(), &voice),
+                                "{about}"
+                            );
+                        } else {
+                            assert_eq!(told[*key], given[*key], "{about}");
+                        }
+                    }
+                    if kept.is_empty() {
+                        Some(Ok(change))
+                    } else {
+                        corrected += 1;
+                        book = before;
+                        Some(book.update(&owner, original, &look, ""))
+                    }
                 }
                 changed => changed,
             };
             match changed {
                 Some(Ok(change)) => {
                     assert_eq!(refused, None, "{about}");
-                    assert_eq!(book.told(&owner, &change.kept), *answered, "{about}");
+                    assert_eq!(
+                        without_original(book.told(&owner, &change.kept)),
+                        *answered,
+                        "{about}"
+                    );
                     assert_eq!(
                         change.picture.is_some(),
                         !wanted.picture.is_empty(),
@@ -242,7 +281,8 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
             }
             // What the owner made or changed, as the Python Host then lists it. Each is
             // found by its id: the order of the list is each Host's own.
-            let listed = book.listed(&owner);
+            let whole = book.listed(&owner);
+            let listed: Vec<Value> = whole.into_iter().map(without_original).collect();
             let touched = |persona: &&Value| {
                 persona["builtin"] == false
                     || persona["avatar_symbol"] != ""
@@ -257,10 +297,8 @@ fn the_owner_makes_changes_and_removes_personas_as_on_the_python_host() {
             // And every one of them is found by its name, whatever the case of its letters.
             for persona in &here {
                 let name = persona["name"].as_str().unwrap();
-                assert_eq!(
-                    book.named(&owner, &name.to_ascii_uppercase()).as_ref(),
-                    Some(*persona)
-                );
+                let found = book.named(&owner, &name.to_ascii_uppercase());
+                assert_eq!(found.map(without_original).as_ref(), Some(*persona));
             }
             // The voice the next persona would be given.
             assert_eq!(
@@ -305,4 +343,73 @@ fn a_long_personality_is_kept_whole_and_one_over_the_bound_is_refused() {
         long.as_str(),
         "a refusal changes nothing"
     );
+}
+
+#[test]
+fn a_built_in_persona_is_the_owners_own_version_until_it_is_the_original_again() {
+    use clarp_kernel::personas::NO_ORIGINAL;
+    let owner = Owner::default();
+    let mut book = Book::default();
+    let original = book.named(&owner, "Mike").unwrap();
+    let wanted = |name, voice_id, personality| Wanted {
+        name,
+        voice_id,
+        avatar_symbol: "",
+        personality,
+        picture: "",
+    };
+    let (voices, words) = (
+        original["voice_id"].as_str(),
+        original["personality"].as_str(),
+    );
+    let same = wanted("Mike", voices.unwrap(), words.unwrap());
+    book.update(&owner, "Mike", &same, "").unwrap();
+    let now = book.named(&owner, "Mike").unwrap();
+    assert_eq!(now, original, "saved without a change, it is the original");
+
+    let voice = r#"{"cartesia":"a-voice-of-the-test"}"#;
+    let change = book
+        .update(
+            &owner,
+            "Mike",
+            &wanted("Mikkel", voice, "Speaks briefly."),
+            "",
+        )
+        .unwrap();
+    let told = book.told(&owner, &change.kept);
+    assert_eq!(told["name"], "Mikkel");
+    assert_eq!(told["voice_id"], voice);
+    assert_eq!(told["personality"], "Speaks briefly.");
+    assert_eq!(told["original_name"], "Mike");
+    for same in ["id", "tier", "builtin"] {
+        assert_eq!(told[same], original[same], "{same}");
+    }
+    assert_eq!(book.named(&owner, "mikkel"), Some(told.clone()));
+    assert_eq!(book.named(&owner, "Mike"), None, "its own name is free");
+    assert_eq!(book.worn(&owner, "Mikkel").unwrap().voice_id, voice);
+    assert!(book.voices(&owner).contains("a-voice-of-the-test"));
+    assert_eq!(
+        book.listed(&owner).len(),
+        Book::default().listed(&owner).len()
+    );
+
+    // What is left empty stays, and a name that is another persona's is refused.
+    book.update(&owner, "Mikkel", &wanted("", "", ""), "")
+        .unwrap();
+    assert_eq!(book.named(&owner, "Mikkel"), Some(told));
+    let refused = book.update(&owner, "Mikkel", &wanted("Rachel", "", ""), "");
+    assert_eq!(refused.unwrap_err(), "Rachel already exists.");
+
+    // The way back is closed only while another persona has the original's name.
+    book.create(&owner, &wanted("Mike", voice, ""), ("p1", ""), 1)
+        .unwrap();
+    assert_eq!(
+        book.restore(&owner, "Mikkel").unwrap_err(),
+        "Mike already exists."
+    );
+    assert_eq!(book.restore(&owner, "Mike").unwrap_err(), NO_ORIGINAL);
+    book.delete(&owner, "Mike").unwrap();
+    book.restore(&owner, "Mikkel").unwrap();
+    assert_eq!(book.named(&owner, "Mike"), Some(original));
+    assert_eq!(book, Book::default());
 }

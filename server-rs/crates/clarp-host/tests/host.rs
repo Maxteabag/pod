@@ -87,6 +87,8 @@ mod bounded_close;
 mod browser_handoff;
 #[path = "host/browser_handoff_cancel.rs"]
 mod browser_handoff_cancel;
+#[path = "host/built_in_contacts.rs"]
+mod built_in_contacts;
 #[path = "host/call_hangup_drain.rs"]
 mod call_hangup_drain;
 #[path = "host/call_live_thinking.rs"]
@@ -24089,7 +24091,7 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
             "{body}"
         );
     }
-    // Of a persona that is built in only the look is changed. More than that is refused.
+    // Of a persona that is built in the look alone is changed here (the rest: `built_in_contacts`).
     let before = listed(&host);
     let mike = before
         .iter()
@@ -24105,6 +24107,7 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
     assert_eq!(status, 200, "{changed}");
     let mut dressed = mike.clone();
     dressed["avatar_symbol"] = json!("bolt");
+    dressed["original_name"] = json!("Mike");
     dressed["avatar_url"] = json!("/persona-avatars/builtin-mike?v=b2917681b4f4fee3");
     assert_eq!(changed["persona"], dressed);
     let picture = fetch(

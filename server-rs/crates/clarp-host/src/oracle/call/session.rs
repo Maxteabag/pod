@@ -3,6 +3,7 @@
 use super::super::upstream::ReadoutReceipt;
 use super::input::{Disconnected, PendingInput, RetiredInput, connected, connected_by};
 use super::*;
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::oracle::conversation::{Fragment, ReadoutWrite};
 use std::collections::BTreeSet;
 use tokio::sync::oneshot;
@@ -624,7 +625,7 @@ impl Session<'_> {
             self.said.phone(webrtc::work(&rows));
         }
         let waits = looks.then(|| {
-            let listed = library::inbox(self.app, true, false);
+            let listed = library::inbox(self.app, Side::Owner, true, false);
             let mut listed = listed["items"].as_array().cloned().unwrap_or_default();
             let directory = self.app.fleet.directory();
             // Dial::router_key is present on every personal call. Skip

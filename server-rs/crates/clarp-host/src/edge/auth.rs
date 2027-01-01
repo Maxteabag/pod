@@ -339,11 +339,20 @@ pub(super) fn owner_token_seen(
     crate::owner_token_log::seen(headers, in_header)
 }
 
+/// A request shows the turn it comes from in `X-Clarp-Turn`, or under that header's other name. All
+/// that is behind the door reads the first.
+fn named_by_its_turn(headers: &mut HeaderMap) {
+    if let Some(turn) = headers.remove(crate::turn_identity::POD_HEADER) {
+        headers.entry(crate::turn_identity::HEADER).or_insert(turn);
+    }
+}
+
 pub(super) async fn authorize(
     State(app): State<App>,
     mut request: Request,
     next: Next,
 ) -> Response {
+    named_by_its_turn(request.headers_mut());
     // Scope is decided on the raw path before route parameters are decoded.
     let path = request.uri().path().to_string();
     let origins = &app.config.web_read_origins;
@@ -454,13 +463,7 @@ pub(super) async fn authorize(
                         });
                     }
                 }
-                let turn = turn_of(request.headers()).or_else(|| {
-                    request
-                        .headers()
-                        .get("x-pod-turn")
-                        .filter(|_| writes_update)
-                        .and_then(|value| value.to_str().ok())
-                });
+                let turn = turn_of(request.headers());
                 let caller = if principal == Principal::Tools || turn.is_some() {
                     let verified = crate::coordination::token_of(&app, turn)
                         .await
@@ -515,4 +518,28 @@ pub(super) async fn authorize(
         crate::cross_origin::allow(response.headers_mut(), origin);
     }
     response
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_shows_its_turn_under_either_name_of_the_header() {
+        let seen = |sent: &[(&'static str, &'static str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in sent {
+                headers.insert(*name, HeaderValue::from_static(value));
+            }
+            named_by_its_turn(&mut headers);
+            assert!(!headers.contains_key("x-pod-turn"), "{sent:?}");
+            turn_of(&headers).map(str::to_owned)
+        };
+        assert_eq!(seen(&[("x-clarp-turn", "1.a")]).as_deref(), Some("1.a"));
+        assert_eq!(seen(&[("x-pod-turn", "1.b")]).as_deref(), Some("1.b"));
+        let both = [("x-pod-turn", "1.b"), ("x-clarp-turn", "1.a")];
+        assert_eq!(seen(&both).as_deref(), Some("1.a"));
+        assert_eq!(seen(&[]), None);
+    }
 }

@@ -108,6 +108,8 @@ def _publish_one(
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if turn := _turn():
+        headers["X-Clarp-Turn"] = turn
     req = urllib.request.Request(
         base_url.rstrip("/") + "/media",
         data=data,
@@ -126,6 +128,23 @@ def _publish_one(
         return None
 
     return json.loads(body)
+
+
+def _turn() -> str:
+    """The proof of the agent's turn this runs in, where it runs in one.
+
+    The Host knows by it whose file this is. The token of the agents' tools says only that it is
+    some agent's, and that is not enough where an agent works for an organization.
+    """
+    token = os.environ.get("CLARP_PROVIDER_TURN", "").strip()
+    if not token and (path := os.environ.get("CLARP_PROVIDER_TURN_FILE")):
+        # The program that runs the agent's turns keeps the newest one's proof there.
+        try:
+            token = pathlib.Path(path).read_text()[:4096].strip()
+        except (OSError, ValueError):
+            token = ""
+    return token if token and not any(c.isspace() for c in token) else ""
+
 
 def _caption_for(captions: list[str], path: pathlib.Path, index: int, multi: bool) -> str:
     if index < len(captions):

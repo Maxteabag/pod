@@ -534,6 +534,11 @@ impl Actor {
             {
                 "a check's wake".to_owned()
             }
+            None if clarp_kernel::turn::message_automation_kind(cut.name(), &message.id)
+                == clarp_kernel::turn::ORG_NOTE =>
+            {
+                "Pod's note about an organization".to_owned()
+            }
             None => format!("the {} message", cut.name()),
         };
         let answer = whom.map_or_else(String::new, |whom| {

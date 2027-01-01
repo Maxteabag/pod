@@ -375,6 +375,39 @@ fn a_list_that_is_numbered_anew_has_its_addresses_back() {
     assert_eq!(back(own, &now), (now, true));
 }
 
+/// Alice Ames has no word here that nobody else has: only the numbers tell whose her address is, and
+/// they do not once somebody new has given the rest others.
+#[test]
+fn who_is_new_in_a_numbered_list_has_nobodys_address() {
+    let names = [
+        "Alice Ames (sales)",
+        "Bob Ames (support)",
+        "Alice Bell (sales)",
+        "Carol Cole (support)",
+    ];
+    let numbered = |lines: &[String]| {
+        let lines = (1..).zip(lines).map(|(nth, line)| format!("{nth}. {line}"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    let own: Vec<String> = (1..)
+        .zip(names)
+        .map(|(desk, name)| format!("{name}, desk{desk}@example.test"))
+        .collect();
+    for (at, role) in (0..=own.len()).flat_map(|at| ["sales", "support"].map(|role| (at, role))) {
+        let mut now: Vec<String> = own.iter().map(|line| seen(line)).collect();
+        now.insert(at, format!("Gina Gray ({role}), {MARK}"));
+        let (came, gave_way) = back(&numbered(&own), &numbered(&now));
+        for (nth, line) in came.lines().enumerate() {
+            let (_, line) = line.split_once(". ").unwrap();
+            let is_own = own.iter().any(|it| it == line);
+            assert!(is_own || line.ends_with(MARK), "at {nth} of\n{came}");
+        }
+        // Hers was never the owner's. Of any other that stays away the owner hears.
+        let marks = came.matches(MARK).count();
+        assert_eq!(gave_way, marks > 1, "{came}");
+    }
+}
+
 /// Ann stands where Bert stood, and he where she did.
 fn exchanged(text: &str) -> String {
     let text = text.replace("Ann", "\u{1}").replace("Bert", "Ann");

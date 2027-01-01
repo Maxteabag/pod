@@ -209,7 +209,8 @@ On a Rust Host that lists feature `agent_availability` in `GET /server-info`
 until when:
 
 ```bash
-curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" \
+pod_turn="${CLARP_PROVIDER_TURN:-$(cat "${CLARP_PROVIDER_TURN_FILE:-/dev/null}")}"
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "X-Clarp-Turn: $pod_turn" \
   "$CLARP_SERVER_URL/agents/ada-1a2b" | jq .availability
 ```
 

@@ -173,6 +173,7 @@ notifications show		usage: pod-admin notifications show [-h]
 notifications set	--session	usage: pod-admin notifications set [-h] [--session SESSION] event {on,off,default}
 persona list		usage: pod-admin persona list [-h]
 persona edit	--name --voice-id --personality --avatar-symbol	usage: pod-admin persona edit [-h] [--name NAME] [--voice-id VOICE_ID] [--personality PERSONALITY] [--avatar-symbol AVATAR_SYMBOL] name
+persona restore		usage: pod-admin persona restore [-h] name
 persona delete		usage: pod-admin persona delete [-h] name
 picture		usage: pod-admin picture [-h] {delete} ...
 picture delete		usage: pod-admin picture delete [-h] asset_id

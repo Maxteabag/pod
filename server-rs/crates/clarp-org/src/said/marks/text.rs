@@ -37,7 +37,7 @@ pub(super) struct Names {
     /// The addresses that have a word in them, as most have the name of whoever is reached there.
     addresses: HashMap<u32, Vec<u32>>,
     /// The number of a line says whose it is, where nothing else in it does.
-    numbers_tell: bool,
+    pub(super) numbers_tell: bool,
 }
 
 impl Names {

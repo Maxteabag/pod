@@ -5,9 +5,9 @@ use serde_json::json;
 use crate::routes::writes_rows;
 use crate::{
     About, AgentPrivacy, Asked, Binding, CLASSES, Change, Class, Names, OrgMove, Reader, Withheld,
-    apply_reader_list, binding_card, class_of, effective_class, evaluate_named, may_be_let_in,
-    may_prompt, may_read, must_ask, org_card, org_move, path_segments, percent_decode_segment,
-    read_with, reader_card, reads_about, withheld_message,
+    across_words, apply_reader_list, binding_card, class_of, effective_class, evaluate_named,
+    may_be_let_in, may_prompt, may_read, must_ask, org_move, other_org_words, path_segments,
+    percent_decode_segment, read_with, reads_about, withheld_message,
 };
 
 fn bound_agent<'a>(
@@ -265,22 +265,11 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
     assert!(must_ask(&Reader::Unknown, true, &current, &unbind));
     assert!(!must_ask(&Reader::Unknown, true, &current, &current));
 
-    let vault = bound_agent("b1", "vault", "Vault", "/home-of-its-own", "own", &[]);
     let guest = unbound_agent("g1", "guest", "Guest");
-    let rc = reader_card("ask", "Asker", &vault, &guest);
-    assert_eq!(rc["title"], "Let Guest read Vault's conversation?");
-    let question = rc["question"].as_str().unwrap();
-    assert!(question.contains("machine's own provider"));
-    assert!(!question.contains("organization"));
-    // For an organization's agent the card says whose it is, and nothing of a provider.
     let of_alpha = AgentPrivacy {
         org_id: Some("org-alpha"),
         ..unbound_agent("o1", "alpha-one", "Alpha One")
     };
-    let rc = reader_card("ask", "Asker", &of_alpha, &guest);
-    let question = rc["question"].as_str().unwrap();
-    assert!(question.contains("works for the organization org-alpha"));
-    assert!(!question.contains("provider"));
     assert!(may_be_let_in(&guest, &of_alpha));
     assert!(!may_be_let_in(&of_alpha, &guest));
 
@@ -521,10 +510,6 @@ fn who_puts_an_agent_in_an_organization_and_takes_it_out() {
         let said = org_move(&reader, agent, to);
         assert_eq!(said, expected, "{reader:?} {} to {to:?}", agent.agent_id);
     }
-    let card = org_card("p1", "Personal", "Alpha", Some("org-alpha"), None);
-    assert_eq!(card["session"], "p1");
-    let question = card["question"].as_str().unwrap_or_default();
-    assert!(question.contains("org-alpha"), "{question}");
 }
 
 #[test]
@@ -537,4 +522,23 @@ fn a_message_over_the_line_is_not_given_with_its_words() {
         withheld_message(&alpha, &org_agent("alpha-too", "org-alpha", &[])),
         None
     );
+}
+
+/// A request that shows no turn may well be the agent's own, and hears how to show that it is. Of
+/// everybody else it is known that they are somebody else.
+#[test]
+fn who_shows_no_turn_is_told_how_to_show_one() {
+    let words = across_words(&Reader::Unknown, "Otto");
+    for named in [
+        "Otto works for an organization",
+        "X-Clarp-Turn",
+        "CLARP_PROVIDER_TURN,",
+        "CLARP_PROVIDER_TURN_FILE",
+    ] {
+        assert!(words.contains(named), "{named}: {words}");
+    }
+    let beta = Reader::from_agent(&org_agent("beta", "org-beta", &[]));
+    for other in [Reader::Owner, Reader::Elsewhere, beta] {
+        assert_eq!(across_words(&other, "Otto"), other_org_words("Otto"));
+    }
 }

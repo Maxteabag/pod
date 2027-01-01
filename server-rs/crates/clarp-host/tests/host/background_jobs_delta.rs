@@ -412,7 +412,13 @@ fn only_the_first_page_is_patched() {
 #[test]
 fn a_patch_is_sent_only_where_it_is_smaller_than_the_packed_answer() {
     let place = Place::new("jobs-patch-smaller");
-    let host = start_with_jobs(&place, &many(30));
+    // Give the unchanged jobs distinct details. Thirty copies of the same words can gzip
+    // so well that even the first new job costs more as a patch, including the headers.
+    let mut jobs = many(30);
+    for job in &mut jobs {
+        job.detail = format!("{:x}", Sha256::digest(job.id.as_bytes()));
+    }
+    let host = start_with_jobs(&place, &jobs);
     let (phone, _) = pair(&host, "Phone", "full");
     let session = host.new_agent("Builder");
     // Handed on by a proxy of this machine, an answer is packed as it is for a phone.
@@ -431,6 +437,10 @@ fn a_patch_is_sent_only_where_it_is_smaller_than_the_packed_answer() {
     let held = Held::of(&offer(&host, &phone));
     bg(&host, &place, &[&session, "job-upsert", "a", "k", "A"]);
     let (small, packed) = (ask(Some(&held)), ask(None));
+    // The uncompressed patch has to win before the Host considers packing it too.
+    let raw = held.ask(&host, &phone, JOBS);
+    assert_eq!(raw.status, 226);
+    assert!(raw.body.len() + 192 < packed.body.len());
     assert_eq!((small.status, packed.status), (226, 200));
     assert_eq!(packed.header("content-encoding"), "gzip");
     assert!(small.body.len() + 192 < packed.body.len());
@@ -450,6 +460,9 @@ fn a_patch_is_sent_only_where_it_is_smaller_than_the_packed_answer() {
         );
     }
     let whole = ask(Some(&held));
+    let raw = held.ask(&host, &phone, JOBS);
+    assert_eq!(raw.status, 226);
+    assert!(raw.body.len() > whole.body.len());
     assert_eq!((whole.status, whole.header("im")), (200, ""));
     assert_eq!(whole.header("content-encoding"), "gzip");
     // A short list is always sent whole.

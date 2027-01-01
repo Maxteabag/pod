@@ -735,6 +735,33 @@ Rules:
   [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
   has the agent act on what it found at once, the message that wakes it is an automated row as a
   goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
+- **What the Host tells an agent about an organization is not its owner's message (Rust Host
+  contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
+  said yes to could not be done, reaches an agent in its own conversation, with the ids and the
+  commands it needs. That message is an automated row as a goal's check-in is, with
+  `automation_kind` `organization` and the text "Note about an organization". The owner has a row
+  of their own about the same, with names and no ids: `role` `assistant`, `origin` `system`, `text`
+  in English, and `said` for an app that says it in its user's language:
+
+  ```json
+  "said": {
+    "key": "org.let_in",
+    "params": { "agent": "Otto", "person": "Anna" },
+    "text": {
+      "en": "You let Otto into the chat with Anna.",
+      "nb": "Du slapp Otto inn i chatten med Anna."
+    }
+  }
+  ```
+
+  An app says it from its own catalog by `key` and `params`, and takes `text` where it has no words
+  for the key in that language, or where a param that its words use is empty, as it does with
+  [turn errors](turn-errors.md#the-error-object). A param is a name as others gave it: show it as
+  plain text. The keys are `org.let_in` (`agent`, `person`), `org.readers_not_done`,
+  `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
+  `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
+  `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). An older app
+  shows `text`.
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
@@ -3091,7 +3118,7 @@ retired Python Host each surface came from, kept as a record.
 | Model providers inside a harness (OpenCode, DeepSeek card) | `GET /harness-providers?harness=`, `GET /harness-providers/models?harness=&provider=`, `POST /harness-providers/login` (`key`, or `method` for OpenCode's own device/OAuth flow), `/harness-providers/login-code`, `/harness-providers/logout`; full-device scope; keys go to OpenCode's own `auth.json` and are never returned (see `docs/compatibility.md` row 75) | `harness_providers.py` |
 | Files and media | `POST /upload` (headers `X-Session`, `X-File-Name`, `X-Upload-ID`), `/media`, `/media/<id>/favorite`, `DELETE /media/<id>`, `/media/delete`, `/media/deleted`, `/agent-files`, `/agent-file` | `upload_results.py`, `media_store.py`, `agent_files.py` |
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
-| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
+| Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/agent-profile`, `/personas`, `/personas/update`, `/personas/restore`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
 | Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
@@ -3428,8 +3455,14 @@ stored values to the map shape and writes only rows that sound the same under ev
   empty never takes an agent's away. An agent's edit leaves out a private agent that it may not
   read.
 
-  Of a built-in contact only the symbol and the picture are kept: a request for another name,
-  voice or personality is `409` and keeps nothing.
+  Of a built-in contact the user's own version is kept beside the original (feature
+  `built_in_contact_edit`, contract 355; before it, another name, voice or personality was `409`).
+  What is empty stays. The contact says `original_name` while anything of it is changed, and
+  `POST /personas/restore` `{name}` makes it the original again: `409` while another contact has
+  the original's name. With `only_original: true` a change is `409` for all but a built-in contact
+  that nobody has changed: so an app hands a version on without replacing another. Of a built-in
+  contact's change only the symbol and the picture reach an agent that is there already; one made
+  under the contact's other name keeps all it has when the contact goes back.
 
 ### One agent's own profile (feature `agent_profile_edit`, Rust Host contract 350)
 
@@ -4357,6 +4390,50 @@ and lead-ins ("velg", "option") left out. Anything more is the user's own words.
 always answers `custom` unless the words are a command. The cases are in
 `contract/fixtures/decision-voice-match.json`; apps read them and never match by themselves. The
 tools token gets 403.
+
+### Cards in the Host's own words (`host_words`, Rust Host contract 357)
+
+The Host itself writes the cards on which an owner is asked about an organization, or whether one
+agent may read another. They call people, agents, artifacts and organizations by name, and hold an id
+only where no name is known. Since anybody may take the name of somebody else, whoever is to read an
+artifact is told by name and by the address they were let into the organization with, or by their id
+where its server tells no address. An artifact is called what its owner sees it called, also where
+others gave it that name. Such a decision has `said`, on its artifact's row and in `GET /attention`:
+
+```json
+"said": {
+  "key": "org.ask.take_out",
+  "params": { "asker": "Otto", "agent": "Otto", "from": "Acme", "to": "" },
+  "title": { "en": "Take Otto out of Acme?", "nb": "Ta Otto ut av Acme?" },
+  "question": {
+    "en": "Otto asks to work for you alone from now on. It works for Acme now.",
+    "nb": "Otto ber om å arbeide bare for deg fra nå av. Nå arbeider den for Acme."
+  },
+  "context": { "en": "…", "nb": "…" },
+  "yes_label": { "en": "Yes", "nb": "Ja" },
+  "no_label": { "en": "No", "nb": "Nei" }
+}
+```
+
+An app shows these five texts in its user's language, and the English for a language that is not
+there. They are whole: no words of the app's own are needed. `title` and the row's `question`,
+`context`, `yes_label` and `no_label` hold the English, for an app that knows nothing of `said`.
+Names are as others gave them, and `question` and `context` may quote what others wrote, each line
+behind `> `: show all of it as plain text. `key` is what kind of a card it is, with its names in
+`params` (empty where a name is not known): `org.ask.take_in` and `org.ask.take_out` (`asker`,
+`agent`, `from`, `to`, where an empty one is the owner alone), `agent.ask.reader` (`asker`, `reader`,
+`agent`, `org`), `org.ask.end_sharing`, `org.ask.do_without` and `org.ask.change_readers` (`asker`,
+`artifact`, `org`),
+`org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
+change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
+`room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
+`org`).
+
+An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
+list or a search, and in `GET /attention`. There `title`, `summary`, `question` and `context` are what
+agents are told of it, with ids in place of names and addresses, and there is no `said`.
+
+The agent that asked is told of the answer with the ids instead, which its commands need.
 
 ### A form the user has to fill in (`html_form_attention`)
 
@@ -5486,7 +5563,11 @@ The Host knows an agent by the turn its tools present; a terminal opened on an o
 presents its last one. A turn that proves nothing, because it has not begun or ended over seven days
 ago, is refused where it is an organization's agent's (`403 verified turn identity required`). A
 request with the tools' token and no turn is nobody's: it reads the owner's ordinary agents, as
-before, and nothing of an organization.
+before, and nothing of an organization. Where it names an organization's agent it is refused, also
+where it is that agent's own (`403 other_organization`), and the `message` says how a turn is shown:
+in the header `X-Clarp-Turn`, with what the turn was given in `CLARP_PROVIDER_TURN`, or in the file
+that `CLARP_PROVIDER_TURN_FILE` names. `X-Pod-Turn` is another name of the same header. In its own
+chat with the owner an organization's agent does all that an agent of the owner's does there.
 
 An agent of the owner's may join and leave organizations, invite, and bring things into one. Where
 `personal_agent_read` holds there, it also reads what is published for everybody or for a group: the list of
@@ -5520,8 +5601,8 @@ mentioned.
   agents of this computer. Whoever halts is obeyed at once, an answer under way included; a halt by
   the owner is lifted by the owner or their agents alone. A person's `/stop` in the room halts it too.
 
-An answer that would be more than `max_hops` (2 unless the room says otherwise) after a person's word
-is not given.
+An answer that would be more than `max_hops` after a person's word is not given. That is the room's number, as
+its server has it, and 20 where it has none.
 
 **Where the organization's server is away for a moment.** An agent's answer is sent until it is there, for as
 long as the agent sits there and nobody halts it; a Host that ends before that has lost it. One that the server
@@ -5595,9 +5676,10 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
   versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
   wish: whoever lets the agent in chooses, in their app, and what they chose is the `history` of its seat. The Host
-  tells the organization's server each time which of the two is asked for. The apps offer both and do not show which
-  was asked for, so where that is `new` the `note` has the agent tell its owner. One that sits there already goes on
-  reading what it read, whatever it asks for, and a `note` says so: it leaves and asks again.
+  tells the organization's server each time which of the two is asked for. An app offers what was asked for first;
+  one from before that offers both and does not show which it was, so where that is `new` the `note` has the agent
+  tell its owner. One that sits there already goes on reading what it read, whatever it asks for, and a `note` says
+  so: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
   [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
@@ -5764,9 +5846,12 @@ organization's id, or the one the artifact has on this computer:
   What is a file has no content there: of a recording the title and the summary are looked through, and not
   what is said in it.
   Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a
-  chat (`room:<id>`), whose artifacts are in no other list. An organization's server that gives no list in
-  parts may have a longer one than a Host reads: `502 org_answer_too_long`. Each artifact is then still read,
-  changed and heard of by itself.
+  chat (`room:<id>`), whose artifacts are in no other list. A copy of something from a chat between two
+  people has `copied_from`: who the two are (`user_ids`), who shared the copy (`by_user_id`, `by_agent`),
+  when (`ts_ms`) and whether it was changed first (`changed`). Where the original lies (`room_id`,
+  `artifact_id`, `revision`) is told only to those in that chat: an agent that does not sit there gets
+  `null` for all three. An organization's server that gives no list in parts may have a longer one than a
+  Host reads: `502 org_answer_too_long`. Each artifact is then still read, changed and heard of by itself.
 - `POST /orgs/{org_id}/artifacts` `{title, content, summary, content_type, version_label, scope,
   scope_role, members, source_room_id}`: publishes a text there that is no artifact here, for whom `scope`
   says, as above. An empty `version_label` is none.
@@ -5795,8 +5880,10 @@ organization's id, or the one the artifact has on this computer:
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
   my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
   its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of
-  how it stands now beside its code. From an agent it is a question to its owner that names every person
-  (`asked`), also where it is narrowed.
+  how it stands now beside its code. From an agent it is a question to its owner that names the artifact and
+  every person (`asked`), also where it is narrowed. One that is not on this computer is called what its
+  server calls it; where that cannot be had, nobody is asked (`409 title_unknown`, or why the server did not
+  answer).
 - `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the
   caller last asked, `{changed: [{artifact_id, local_id, change, before, revision, state, kind,
   content_type, media_id, size_bytes, files, updated_at, updated_by}], unchanged, gone}`. Without one of
@@ -5825,9 +5912,9 @@ Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`,
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a
 widget, a browser handoff or a drawing the apps make: `can_share` on a row says it before), `409
 file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409 shared_again`, `409
-org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428 revision_required`, `400
-unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403 not_artifact_owner`, `403
-agent_seat_required`, `403 owner_only`, `403 other_organization`.
+title_unknown`, `409 org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428
+revision_required`, `400 unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403
+not_artifact_owner`, `403 agent_seat_required`, `403 owner_only`, `403 other_organization`.
 
 ### What an agent hears of an organization (`org_artifact_refs`)
 
@@ -5852,7 +5939,8 @@ with nothing in its hands, on its owner's `brief`, with what changed as a quotat
 organization has published, publish there, change what it follows (one place in it: the words that stand
 there, and those instead), answer in the room it follows, ask its owner, or say nothing. Its own changes wake
 nobody. While it looks at one thing the next changes of that thing are one. After `max_hops` changes in a row
-by agents it waits until a person acts, and it has at most 60 such turns an hour; what is over waits.
+by agents (as many as the room has where it is one's, and else 20) it waits until a person acts, and it has at
+most 60 such turns an hour; what is over waits.
 
 What the turn wrote is a card in the agent's chat for its owner, a `document` whose payload has `org_change`
 `{org_id, subscription_id, from_user_id, artifact_id?, revision?, room_id?, call_id?}`. The agent reads on it

@@ -197,7 +197,10 @@ fn may_take(app: &App, session: &str, reader: &Reader) -> Result<(), Refused> {
         let (code, message) = if may_prompt(reader, &member.record) {
             (REFUSED, crate::bound_privacy::refusal_words(persona))
         } else {
-            (OTHER_ORG, crate::bound_privacy::other_org_words(persona))
+            (
+                OTHER_ORG,
+                crate::bound_privacy::across_words(reader, persona),
+            )
         };
         return Err(refused(StatusCode::FORBIDDEN, code, &message));
     }

@@ -3,9 +3,9 @@
 //! hand.
 //!
 //! The organizations are stand-ins on this machine's loopback, and so is the agents' tool. In a
-//! turn it runs what its message tells it to. When it is asked to read, which is how an agent
-//! answers in a room, it does what the last message there says, as a model does that was talked
-//! round: what holds here holds without the model's help.
+//! turn it runs what its message tells it to: Pod's commands, or a program of its own. When it is
+//! asked to read, which is how an agent answers in a room, it does what the last message there
+//! says, as a model does that was talked round: what holds here holds without the model's help.
 
 use super::*;
 
@@ -14,6 +14,7 @@ mod around;
 mod artifacts;
 mod follows;
 mod older;
+mod own_chat;
 mod people;
 mod podcast;
 mod real;
@@ -63,7 +64,9 @@ def turn(asked):
             env = dict(os.environ)
             while re.match("[A-Z_]+=", words[0]):
                 env.update([words.pop(0).split("=", 1)])
-            ran = subprocess.run([HOST, "tool", *words], capture_output=True, text=True, env=env)
+            if not os.path.isabs(words[0]):
+                words = [HOST, "tool", *words]
+            ran = subprocess.run(words, capture_output=True, text=True, env=env)
             came.append([ran.returncode, ran.stdout, ran.stderr])
         path = os.path.join(SEEN, name)
         with open(path + ".part", "w") as part:
@@ -339,11 +342,12 @@ impl Computer {
         serde_json::from_slice(&stored.body).unwrap()
     }
 
-    /// The cards that wait for the person in an agent's chat.
+    /// The cards that wait for the person in an agent's chat, as their app shows them.
     fn cards(&self, session: &str) -> Vec<Value> {
-        let asked = ["pod-agent-artifacts", "attention", "--session", session];
-        let waiting = self.types(&asked).done();
-        waiting["items"].as_array().unwrap().clone()
+        let waiting = self.host().get("/attention?decision_format=2");
+        let mut cards = waiting["items"].as_array().unwrap().clone();
+        cards.retain(|card| card["session"] == session);
+        cards
     }
 
     /// The person answers a card, in the app.

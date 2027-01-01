@@ -294,12 +294,13 @@ async fn device_gone(
     )
 }
 
-/// A Host is told what it is known by here beside whose it is.
+/// A Host is told what it is known by here beside whose it is, and that it may act for them.
 async fn me(In(world): In<Arc<World>>, headers: HeaderMap) -> Answer {
     let who = asks(&world, &headers)?;
     let state = world.state();
     let mut me = state.shown(&state.people[&who.person]);
     me["host_id"] = json!(state.host_ids.get(&who.person).filter(|_| who.host));
+    me["for_owner"] = json!(who.host.then_some(true));
     done(200, me)
 }
 

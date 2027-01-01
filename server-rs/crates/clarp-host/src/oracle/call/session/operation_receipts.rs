@@ -692,7 +692,7 @@ async fn personal_call_leaves_janitor_questions_in_updates_but_announces_ordinar
         .await
         .unwrap();
     assert_eq!(
-        library::inbox(&app, true, false)["items"][0]["question"],
+        library::inbox(&app, Side::Owner, true, false)["items"][0]["question"],
         "QUIET-QUESTION"
     );
 

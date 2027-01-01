@@ -834,7 +834,12 @@ impl ArtifactsPort for MockArtifactsPort {
         Box::pin(async move { Ok(Json(json!({"resolved": true, "path": rest}))) })
     }
 
-    fn attention(&self, _query: HashMap<String, String>) -> BoxFuture<'_, Json<Value>> {
+    fn attention(
+        &self,
+        _principal: Principal,
+        _query: HashMap<String, String>,
+        _headers: HeaderMap,
+    ) -> BoxFuture<'_, Json<Value>> {
         Box::pin(async move { Json(json!({"decisions": [], "pending_count": 0})) })
     }
 

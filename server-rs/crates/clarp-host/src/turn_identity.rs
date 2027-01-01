@@ -44,6 +44,8 @@ pub const KIND: &str = "turn-identity";
 pub const KEY: &str = "key";
 /// The header a request presents its turn's token in.
 pub const HEADER: &str = "x-clarp-turn";
+/// The same header's other name, which the skills of an agent's own voice and profile give it.
+pub const POD_HEADER: &str = "x-pod-turn";
 /// What a caller is answered when this Host cannot say whose turn a token is.
 pub const UNAVAILABLE: &str = "turn identity unavailable";
 /// And when a token it presents proves nothing.

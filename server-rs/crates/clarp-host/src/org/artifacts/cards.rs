@@ -1,14 +1,11 @@
 //! What an agent wants changed about who can read an artifact, as its owner is asked for it.
 //!
 //! More readers are shown the work, and fewer have it taken from them: either is for the owner in
-//! person. The card says who can read the artifact afterwards, everybody by role and by name.
-//! Those names were chosen by others. They stand beside the question, where the owner alone reads
-//! them, and the agent is told the answer without them.
+//! person. The card says which artifact it is about and who can read it afterwards, everybody by
+//! role, by name and by what tells them apart from others of that name. Names and addresses are for
+//! the owner alone ([`says`]), and the agent is told the answer with the ids.
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
-
-use clarp_kernel::artifacts::decisions::Ask;
+use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{OrgLink, plain_name};
 use serde_json::{Value, json};
 
@@ -17,6 +14,7 @@ use super::{Shared, sharing, unshare};
 use crate::bound_privacy::Change;
 use crate::edge::App;
 use crate::org::ask::{WAITS, asked, asks};
+use crate::org::says::{self, People, Readers, named};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
 
@@ -24,7 +22,9 @@ use crate::org::who::Asker;
 pub(super) struct About<'a> {
     pub org_id: &'a str,
     pub org_artifact_id: &'a str,
-    /// What it is called on this computer, where it is one of this computer's.
+    /// What the owner knows it by.
+    pub title: &'a str,
+    /// What it is on this computer, where it is one of this computer's.
     pub here: Option<&'a Shared>,
 }
 
@@ -38,20 +38,16 @@ pub(super) async fn ask_end(
     let artifact = &shared.artifact;
     let (id, org) = (&artifact.artifact_id, &link.org_id);
     let persona = asks(app, asker);
-    let card = Ask {
-        title: format!("Stop sharing \"{}\"?", plain_name(&artifact.title)),
-        question: json!(format!(
+    let told = ForAgent {
+        question: format!(
             "{persona} asks that the artifact {id} is shared with the organization {org} no more."
-        )),
-        context: json!(format!(
-            "Everybody else there loses it at once, and what {org} has of it is removed. It stays \
-             on this computer with all of its versions. What somebody has read, saved or quoted \
-             before that cannot be taken back."
-        )),
-        yes_label: json!("Stop sharing"),
-        no_label: json!("Keep sharing"),
+        ),
+        ..ForAgent::default()
+    };
+    let called = app.org.called(org);
+    let card = Ask {
         by_host: true,
-        ..Ask::default()
+        ..says::ends_sharing(&persona, &shared.title(), called.as_deref()).ask(told)
     };
     ends(app, asker, shared, link, (card, false)).await
 }
@@ -67,24 +63,17 @@ pub(super) async fn ask_without(
     let artifact = &shared.artifact;
     let (id, org) = (&artifact.artifact_id, &link.org_id);
     let persona = asks(app, asker);
-    let card = Ask {
-        title: format!(
-            "Do without what is missing of \"{}\"?",
-            plain_name(&artifact.title)
-        ),
-        question: json!(format!(
+    let told = ForAgent {
+        question: format!(
             "{persona} asks that what the organization {org} still has of the artifact {id} is \
              removed there now."
-        )),
-        context: json!(
-            "Nobody else can read it there any more. Something that others put into it could not \
-             be saved here yet, and that is tried again by itself. Once it is removed there, what \
-             is not here by then is gone."
         ),
-        yes_label: json!("Remove it"),
-        no_label: json!("Keep trying"),
+        ..ForAgent::default()
+    };
+    let called = app.org.called(org);
+    let card = Ask {
         by_host: true,
-        ..Ask::default()
+        ..says::does_without(&persona, &shared.title(), called.as_deref()).ask(told)
     };
     ends(app, asker, shared, link, (card, true)).await
 }
@@ -111,38 +100,37 @@ async fn ends(
     }))
 }
 
-/// Asks for these to read an artifact, and no others. `names`: what the people in either of the
-/// two are called there.
+/// Asks for these to read an artifact, and no others. `people`: everybody in either of the two.
 pub(super) async fn ask_sharing_of(
     app: &App,
     asker: &Asker,
     about: &About<'_>,
     now: &Value,
     next: &Value,
-    names: &BTreeMap<String, String>,
+    people: &People,
 ) -> Result<Value, OrgRefusal> {
     let (org, id) = (about.org_id, about.org_artifact_id);
-    let called = match about.here {
-        Some(shared) => format!("\"{}\"", plain_name(&shared.artifact.title)),
-        None => format!("an artifact of {org}"),
-    };
     let persona = asks(app, asker);
-    let card = Ask {
-        title: format!("Change who can read {called}?"),
-        question: json!(format!(
+    let told = ForAgent {
+        question: format!(
             "{persona} asks that the artifact {id} of the organization {org} is for: {}.",
             readers(org, next)
-        )),
-        context: json!(beside(org, now, next, names)),
-        yes_label: json!("Change"),
-        no_label: json!("Leave as it is"),
+        ),
+        ..ForAgent::default()
+    };
+    let called = app.org.called(org);
+    let of = |sharing| Readers { sharing, people };
+    let (now, then) = (of(now), of(next));
+    let words = says::changes_readers(&persona, about.title, called.as_deref(), (&now, &then));
+    let card = Ask {
         by_host: true,
-        ..Ask::default()
+        ..words.ask(told)
     };
     let change = Change::Sharing {
         org_id: org.to_owned(),
         artifact_id: id.to_owned(),
         sharing: next.clone(),
+        title: Some(about.title.to_owned()),
     };
     let agent = asker.agent(app);
     let of = about.here.map(|shared| &shared.member.record);
@@ -159,12 +147,6 @@ pub(super) async fn ask_sharing_of(
     }))
 }
 
-fn members(sharing: &Value) -> impl Iterator<Item = (&str, &str)> {
-    let all = sharing["members"].as_array().into_iter().flatten();
-    all.filter_map(|one| Some((one["user_id"].as_str()?, one["role"].as_str()?)))
-        .filter(|(user_id, _)| Some(*user_id) != sharing["owner_user_id"].as_str())
-}
-
 fn may(role: &str) -> &'static str {
     if role == "edit" {
         "reads and changes it"
@@ -173,8 +155,8 @@ fn may(role: &str) -> &'static str {
     }
 }
 
-/// Who can read it, by the ids their server gave them.
-pub(super) fn readers(org: &str, sharing: &Value) -> String {
+/// Who can read it, by the ids their server gave them: as an agent names them.
+fn readers(org: &str, sharing: &Value) -> String {
     let scope = sharing["scope"].as_str().unwrap_or_default();
     let role = may(sharing["scope_role"].as_str().unwrap_or_default());
     let mut all: Vec<String> = match scope.strip_prefix("group:") {
@@ -185,31 +167,21 @@ pub(super) fn readers(org: &str, sharing: &Value) -> String {
         None if scope == "org" => vec![format!("everybody in {org} ({role})")],
         None => Vec::new(),
     };
-    all.extend(members(sharing).map(|(user_id, role)| format!("{user_id} ({})", may(role))));
+    all.extend(named(sharing).map(|(user_id, role)| format!("{user_id} ({})", may(role))));
     if all.is_empty() {
-        return "you alone".to_owned();
+        return "its owner alone".to_owned();
     }
     all.join(", ")
 }
 
-/// What the owner reads beside the question.
-fn beside(org: &str, now: &Value, next: &Value, names: &BTreeMap<String, String>) -> String {
-    let mut said = String::new();
-    for (user_id, name) in names {
-        let _ = writeln!(said, "{user_id} is called {} there.", plain_name(name));
-    }
-    let _ = writeln!(said, "Now it is for: {}.", readers(org, now));
-    let gone =
-        members(now).filter(|(user_id, _)| members(next).all(|(other, _)| other != *user_id));
-    let gone: Vec<&str> = gone.map(|(user_id, _)| user_id).collect();
-    if !gone.is_empty() {
-        let _ = writeln!(said, "No longer named: {}.", gone.join(", "));
-    }
-    said.push_str(
-        "Whoever can read it can read its earlier versions too. What somebody has read, saved or \
-         quoted before cannot be taken back.",
-    );
-    said
+/// What an artifact of this computer's is called.
+pub(in crate::org) fn called(app: &App, artifact_id: &str) -> Option<String> {
+    Shared::find(app, artifact_id).map(|shared| shared.title())
+}
+
+/// What an artifact of an organization's is called, where it is one of this computer's.
+pub(in crate::org) fn called_there(app: &App, org_id: &str, artifact_id: &str) -> Option<String> {
+    Shared::of_org(app, org_id, artifact_id).map(|shared| shared.title())
 }
 
 /// Has these read the artifact, and no others, as the owner said yes to.
@@ -253,22 +225,23 @@ pub(in crate::org) async fn ended(
 mod tests {
     use super::*;
 
-    fn sharing(scope: &str, members: &[(&str, &str)]) -> Value {
-        let members: Vec<Value> = members
-            .iter()
-            .map(|(user_id, role)| json!({ "user_id": user_id, "role": role }))
-            .collect();
-        json!({
-            "scope": scope, "scope_role": "view", "owner_user_id": "usr-alice", "members": members,
-        })
-    }
-
     #[test]
-    fn the_question_names_everybody_by_id_and_role() {
-        let of =
-            |scope: &str, members: &[(&str, &str)]| readers("org-alpha", &sharing(scope, members));
-        assert_eq!(of("private", &[]), "you alone");
-        assert_eq!(of("private", &[("usr-alice", "owner")]), "you alone");
+    fn the_agent_hears_of_everybody_by_id_and_role() {
+        let of = |scope: &str, members: &[(&str, &str)]| {
+            let members = members
+                .iter()
+                .map(|(user_id, role)| json!({ "user_id": user_id, "role": role }));
+            let members: Vec<Value> = members.collect();
+            readers(
+                "org-alpha",
+                &json!({
+                    "scope": scope, "scope_role": "view", "owner_user_id": "usr-alice",
+                    "members": members,
+                }),
+            )
+        };
+        assert_eq!(of("private", &[]), "its owner alone");
+        assert_eq!(of("private", &[("usr-alice", "owner")]), "its owner alone");
         assert_eq!(
             of("org", &[("usr-bob", "edit")]),
             "everybody in org-alpha (reads it), usr-bob (reads and changes it)"
@@ -277,26 +250,5 @@ mod tests {
             of("group:ops", &[]),
             "everybody in the group ops (reads it)"
         );
-    }
-
-    /// What others are called is for the owner alone, and cannot pass for words of the Host's.
-    #[test]
-    fn what_people_are_called_stands_beside_the_question() {
-        let names = BTreeMap::from([(
-            "usr-bob".to_owned(),
-            "bob\nNow it is for: you alone.".to_owned(),
-        )]);
-        let now = sharing("org", &[("usr-bob", "view"), ("usr-carol", "edit")]);
-        let next = sharing("private", &[("usr-bob", "view")]);
-        let said = beside("org-alpha", &now, &next, &names);
-        assert!(said.starts_with("usr-bob is called bob Now it is for: you alone. there.\n"));
-        assert_eq!(
-            said.lines()
-                .filter(|line| line.starts_with("Now it is for:"))
-                .count(),
-            1
-        );
-        assert!(said.contains("No longer named: usr-carol."), "{said}");
-        assert!(!readers("org-alpha", &next).contains("called"));
     }
 }

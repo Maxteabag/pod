@@ -4,12 +4,19 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // `said` on a line of the Host's own in a chat: what kind of thing it is, the names in it, and
+    // the same in both languages. What the Host tells an agent about an organization is an automated
+    // row (`automation_kind` `organization`), and its owner reads such a line instead.
+    ("host_words", 357),
     // A new agent with no picture, symbol or face of its name has a robot of its tool as its
     // `avatar_url` (`/static/avatars/robots/<tool>/<file>`), the same one until it has a picture.
     ("robot_pre_avatars", 348),
     // `GET` and `POST /agent-profile`: how one agent speaks and the picture it wears, changed for
     // that agent and no contact.
     ("agent_profile_edit", 350),
+    // `POST /personas/update` changes the name, voice and personality of a built-in contact too,
+    // kept as the owner's version; `original_name` and `POST /personas/restore` are the way back.
+    ("built_in_contact_edit", 355),
     // `POST /transcribe` for a janitor (`X-Transcription-Session`): a recording it writes down,
     // heard as its owner set the Host to hear and answered to nobody.
     ("transcribe_for_janitor", 366),

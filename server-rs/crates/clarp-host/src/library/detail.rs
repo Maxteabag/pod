@@ -1,6 +1,8 @@
 //! A detail response belongs to one immutable publication. Resolve its current owner and
 //! live record on every read, even on a hit. Only the expensive representation is shared.
 
+use std::borrow::Cow;
+
 use super::*;
 use crate::packed::DeferredDigest;
 use axum::body::Bytes;
@@ -191,7 +193,7 @@ impl DetailCache {
 /// submission, archive, pin or discard replaces the artifact even if its timestamp repeats.
 pub(super) struct Source {
     pub(super) artifact: Arc<Artifact>,
-    /// It is what others in an organization made of it, put together for this one read.
+    /// It is not the artifact as it is kept: it was put together for this one read.
     apart: bool,
     books: Arc<Books>,
     persona: String,
@@ -205,10 +207,9 @@ impl Source {
         directory.members.iter().find_map(|member| {
             let view = member.agent.view();
             let artifact = view.books.artifacts.shared(id)?;
-            let apart = side == Side::Owner && artifact.there.is_some();
-            let artifact = match apart {
-                true => Arc::new(artifact.as_shown().into_owned()),
-                false => Arc::clone(artifact),
+            let (apart, artifact) = match artifact.for_side(side) {
+                Cow::Owned(read) => (true, Arc::new(read)),
+                Cow::Borrowed(_) => (false, Arc::clone(artifact)),
             };
             Some(Self {
                 apart,
@@ -235,7 +236,7 @@ impl Source {
 
     // Include both display names in the representation identity. A library
     // rename can leave the underlying immutable artifact unchanged.
-    fn names_key(&self) -> std::borrow::Cow<'_, str> {
+    fn names_key(&self) -> Cow<'_, str> {
         if self.artifact.in_custom_library() {
             format!(
                 "{}:{}{}",
