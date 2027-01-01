@@ -36,7 +36,7 @@ pub(crate) struct Wake {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
-    notebook: String,
+    pub(super) notebook: String,
     #[serde(default)]
     withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
