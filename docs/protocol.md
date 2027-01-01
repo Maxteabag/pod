@@ -5617,8 +5617,10 @@ or shared is scrubbed (`scrub_egress`).
 
 One artifact, in one history: the organization's record is what everybody there reads, and this
 computer shows the same revision of it, with its owner's own words where others see that something was
-taken out. A server whose card does not say `artifact_refs` takes an artifact as before; what needs more
-is refused with `409 org_server_outdated`.
+taken out. After somebody moved or renamed what stands around such a place, it may be that it cannot be
+told whose address stood there. Then nothing is put back: the owner sees the mark that the others see,
+and `written_over` says where the own text is. A server whose card does not say `artifact_refs` takes an
+artifact as before; what needs more is refused with `409 org_server_outdated`.
 
 - `POST /artifacts/{id}/share-to-org` `{org_id, auto_push, scope, scope_role, members, source_room_id}`:
   shares it. `scope` is `org`, `group:<slug>`, `private` (its owner and `members`) or `room:<id>`, a

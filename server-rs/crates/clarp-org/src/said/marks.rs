@@ -10,34 +10,58 @@
 //! What could be either of two is neither. Its mark stays, and the owner hears that something of
 //! theirs gave way. That somebody else's address stands in its place would be told to nobody.
 
+mod around;
 mod parts;
 mod text;
 
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
 
-use parts::Parts;
-use text::{Apart, Names, Text, Word, beside, counted, find_what_repeats};
+use parts::{Change, Part, Parts};
+use text::{
+    Apart, Names, Text, Word, beside, counted, find_what_repeats, looks, once_in_both,
+    stands_around,
+};
 
 /// What stands where something was taken out.
 pub(super) static MARK: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?:Bearer )?\[REDACTED:[A-Z_]+\]").ok());
 
-/// Which entry of a list each entry was, after somebody else changed the list.
-pub(super) fn entries(before: &[Value], after: &[Value]) -> Vec<Option<usize>> {
-    fn slices(entries: &[Vec<Word>]) -> Vec<&[Word]> {
-        entries.iter().map(Vec::as_slice).collect()
-    }
+/// Which entry of a list each entry was, after somebody else changed the list. `taken_out`: what
+/// stood at the marks of each, if that is one's, as in a list of people.
+pub(super) fn entries(
+    before: &[Value],
+    after: &[Value],
+    taken_out: &[Vec<&str>],
+) -> Vec<Option<usize>> {
     let mut names = Names::default();
-    let mut words = |list: &[Value]| -> Vec<Vec<Word>> {
-        list.iter().map(|entry| names.words_in(entry)).collect()
+    let mut read = |list: &[Value]| -> Vec<(Vec<Word>, u64)> {
+        let each = list.iter();
+        each.map(|entry| (names.words_in(entry), looks(&entry.to_string())))
+            .collect()
     };
-    let (old, new) = (words(before), words(after));
-    let mut parts = Parts::read(slices(&old), slices(&new), |_| true);
+    let (old, new) = (read(before), read(after));
+    let whose = taken_out
+        .iter()
+        .map(|it| it.iter().map(|it| names.taken_out(it)).collect());
+    let whose: Vec<Vec<u32>> = whose.collect();
+    let whose = whose.into_iter().chain(iter::repeat_with(Vec::new));
+    let old = old.iter().zip(whose).map(|((words, looks), whose)| Part {
+        words,
+        looks: *looks,
+        whose,
+    });
+    let new = new.iter().map(|(words, looks)| Part {
+        words,
+        looks: *looks,
+        whose: Vec::new(),
+    });
+    let mut parts = Parts::read(old.collect(), new.collect(), &names, |_| true);
     parts.know_again();
     parts.from
 }
@@ -46,14 +70,25 @@ pub(super) fn entries(before: &[Value], after: &[Value]) -> Vec<Option<usize>> {
 struct Lines<'a> {
     old: &'a Text,
     new: &'a Text,
+    names: &'a Names,
     each: Parts<'a>,
 }
 
 impl<'a> Lines<'a> {
-    fn read(old: &'a Text, new: &'a Text) -> Self {
-        let each = |text: &'a Text| (0..text.lines.len()).map(|at| text.line(at)).collect();
-        let each = Parts::read(each(old), each(new), |_| true);
-        let mut lines = Self { old, new, each };
+    fn read(old: &'a Text, new: &'a Text, names: &'a Names) -> Self {
+        let each = |text: &'a Text| {
+            let lines = (0..text.lines.len()).map(|at| (at..at + 1, &text.lines[at].whose));
+            lines
+                .map(|(at, whose)| text.part(&at, whose.clone()))
+                .collect()
+        };
+        let each = Parts::read(each(old), each(new), names, |_| true);
+        let mut lines = Self {
+            old,
+            new,
+            names,
+            each,
+        };
         // What can be told of the whole text comes first: in a part of it a line may look like
         // another only because its own went elsewhere.
         lines.each.know_again();
@@ -75,13 +110,44 @@ impl<'a> Lines<'a> {
             let mut lines = self.old.lines[was[at].clone()].iter();
             lines.any(|line| !line.repeats)
         };
-        let mut parts = Parts::read(self.old.said(&was), self.new.said(&is), tells);
+        let old = was.iter().map(|it| self.old.part(it, self.whose(it)));
+        let new = is.iter().map(|it| self.new.part(it, Vec::new()));
+        let mut parts = Parts::read(old.collect(), new.collect(), self.names, tells);
         parts.know_again();
         for (part, known) in is.into_iter().zip(parts.from) {
             if let Some(known) = known {
                 self.look(was[known].clone(), part, apart.next());
             }
         }
+    }
+
+    /// What was taken out of this part, if it is what stands under one name: each of its lines
+    /// with a mark stands under others as well, and none stands here twice.
+    fn whose(&self, part: &Range<usize>) -> Vec<u32> {
+        let marked = part.clone().filter(|at| self.old.lines[*at].is_marked);
+        let (mut marked, mut seen) = (marked, HashSet::new());
+        if marked.all(|at| self.old.lines[at].repeats && seen.insert(self.each.said[at])) {
+            let lines = self.old.lines[part.clone()].iter();
+            lines.flat_map(|line| line.whose.iter().copied()).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether this mark of a line that was changed came with the words of another one, which
+    /// stands as it did: what was copied there has the mark that it had.
+    fn is_of_a_copy(&self, (was, mark): (usize, usize), (at, now): (usize, usize)) -> bool {
+        let (own, new) = (self.old.line(was), self.new.line(at));
+        let is_copied = |says: usize| {
+            let other = &self.each.all[says];
+            let line = self.old.line(other.places[0]);
+            let mut marks = (0..line.len()).filter(|at| line[*at].is_mark);
+            other.now > 0
+                && marks.any(|it| {
+                    stands_around(line, it, new, now) && !stands_around(line, it, own, mark)
+                })
+        };
+        !stands_around(own, mark, new, now) && self.each.made_of(at).any(is_copied)
     }
 }
 
@@ -90,19 +156,22 @@ impl<'a> Lines<'a> {
 /// Where a mark stood in one text, and where it stands in the other.
 pub(super) type Pair = (Range<usize>, Range<usize>);
 
-/// The marks of `before` that still stand in `after`, in the order they have there.
-pub(super) fn still_there(before: &str, after: &str) -> Vec<Pair> {
-    let mut names = Names::default();
-    let mut old = Text::read(before, &mut names);
-    let mut new = Text::read(after, &mut names);
+/// The marks of `before` that still stand in `after`, in the order they have there. `taken_out`:
+/// what stood at each of them.
+pub(super) fn still_there(before: &str, after: &str, taken_out: &[&str]) -> Vec<Pair> {
+    let mut names = Names::of(before, after);
+    let mut old = Text::read(before, taken_out, &mut names);
+    let mut new = Text::read(after, &[], &mut names);
     find_what_repeats(&mut old, &mut new);
-    let lines = Lines::read(&old, &new);
+    let lines = Lines::read(&old, &new, &names);
     let mut found = Found::default();
     for (at, was) in lines.each.from.iter().enumerate() {
-        if let Some(was) = was {
-            let (was, is) = (old.line(*was), new.line(at));
-            for (mark, now) in between(was, is, false) {
-                found.add(&was[mark], &is[now]);
+        if let Some(was) = was.filter(|was| !lines.is_beside_another(*was, at)) {
+            let pairs = between(old.line(was), new.line(at), false).into_iter();
+            for (mark, now) in
+                pairs.filter(|(mark, now)| !lines.is_of_a_copy((was, *mark), (at, *now)))
+            {
+                found.add(&old.line(was)[mark], &new.line(at)[now]);
             }
         }
     }
@@ -115,31 +184,23 @@ pub(super) fn still_there(before: &str, after: &str) -> Vec<Pair> {
 /// and something came, or there are several and something was copied.
 fn is_rewritten(old: &[Word], new: &[Word], several: bool) -> bool {
     let (was, is) = (counted(old), counted(new));
-    let times = |words: &HashMap<u32, (usize, bool)>, name: &u32| {
-        words.get(name).map_or(0, |(times, _)| *times)
+    let times = |words: &HashMap<u32, (usize, &Word)>, word: &Word| {
+        words.get(&word.name).map_or(0, |(times, _)| *times)
     };
-    let more = |name: &&u32| times(&is, name) > times(&was, name);
-    let went = was.keys().any(|name| times(&is, name) < times(&was, name));
-    (several && was.keys().any(|name| more(&name))) || (went && is.keys().any(|name| more(&name)))
+    let counts = |(_, word): &(usize, &Word)| !word.is_number;
+    let more = |(_, word): &(usize, &Word)| times(&is, word) > times(&was, word);
+    let less = |(_, word): &(usize, &Word)| times(&is, word) < times(&was, word);
+    let went = was.values().filter(|it| counts(it)).any(less);
+    (several && was.values().filter(|it| counts(it)).any(more))
+        || (went && is.values().filter(|it| counts(it)).any(more))
 }
 
 /// The marks that stand between the same two words as they did, as many of a kind as there were.
 /// `all`: only if that is so for every mark there is, no word stands on another side of another,
 /// and nobody else can have come to stand beside one of them.
 fn between(old: &[Word], new: &[Word], all: bool) -> Vec<(usize, usize)> {
-    let once = |words: &[Word]| {
-        let mut once: HashMap<u32, Option<usize>> = HashMap::new();
-        for (at, word) in words.iter().enumerate().filter(|(_, word)| !word.is_mark) {
-            let place = once.entry(word.name).or_insert(Some(at));
-            *place = place.filter(|first| *first == at);
-        }
-        once
-    };
-    let (was, is) = (once(old), once(new));
-    let in_both = new.iter().enumerate().filter_map(|(at, word)| {
-        is.get(&word.name).copied().flatten()?;
-        Some((was.get(&word.name).copied().flatten()?, at))
-    });
+    let in_both = once_in_both(old, new).into_iter();
+    let in_both = in_both.filter(|(_, at)| new[*at].is_said());
     let mut pairs = Vec::new();
     let (mut first, mut first_new) = (0, 0);
     for (end, end_new) in in_both.chain([(old.len(), new.len())]) {
@@ -188,8 +249,8 @@ impl Found {
 
     /// Lines that somebody put together or took apart: what stands between two lines that are as
     /// they were goes by its words alone. Most of those that stand nowhere else have to be there
-    /// still, no line with marks may be there twice, every mark has to be one that can be told, and
-    /// each has to stand beside a word it stood beside.
+    /// still, no line with marks may be there twice, every mark has to be one that can be told,
+    /// each has to stand beside a word it stood beside, and nobody else may have come there.
     fn rest(&mut self, lines: &Lines<'_>) {
         let (old, new, from) = (lines.old, lines.new, &lines.each.from);
         let has_all = |words: &[Word], found: &HashSet<usize>| {
@@ -229,7 +290,7 @@ impl Found {
                 let (was, is): (Vec<Word>, Vec<Word>) =
                     (was.cloned().collect(), is.cloned().collect());
                 let there = counted(&is);
-                let tells = |word: &&Word| !word.is_mark && in_all[&word.name].0 == 1;
+                let tells = |word: &&Word| word.is_said() && in_all[&word.name].0 == 1;
                 let (stays, gone): (Vec<&Word>, Vec<&Word>) =
                     (was.iter().filter(tells)).partition(|word| there.contains_key(&word.name));
                 let pairs = between(&was, &is, true);
@@ -238,10 +299,30 @@ impl Found {
                     let same = |side: usize| was[side].is_some() && was[side] == is_now[side];
                     self.is.contains(&is[*now].at.start) || same(0) || same(1)
                 };
-                if stays.len() > gone.len() && pairs.iter().all(is_right) {
-                    for (mark, now) in pairs {
-                        self.add(&was[mark], &is[now]);
-                    }
+                let whose = (first..until).filter(is_one);
+                let whose = whose.flat_map(|at| old.lines[at].whose.iter().copied());
+                let whose: Vec<u32> = whose.collect();
+                let (each, is_said) = (&lines.each, parts::said(&is));
+                let in_all = parts::changed(&was, &is);
+                // Whoever stood in the line of a mark is gone, and who stands in it now may have
+                // stood in the line before. Or somebody was put in there who stands elsewhere too.
+                let is_anothers = |(mark, now): &(usize, usize)| {
+                    let before = old.line_at(was[*mark].at.start);
+                    let after = new.line_at(is[*now].at.start);
+                    let whose = &old.lines[before].whose;
+                    let change = Change::new(old.line(before), new.line(after), &is_said);
+                    let put_in = &in_all.among & &parts::said(new.line(after));
+                    lines.is_beside_another(before, after)
+                        || each.names_another(whose, &put_in)
+                        || (!parts::said(old.line(before)).is_subset(&is_said)
+                            && each.is_anothers(whose, &change))
+                };
+                let is_told = stays.len() > gone.len()
+                    && pairs.iter().all(is_right)
+                    && !each.is_anothers(&whose, &in_all);
+                let told = pairs.into_iter().filter(|_| is_told);
+                for (mark, now) in told.filter(|pair| !is_anothers(pair)) {
+                    self.add(&was[mark], &is[now]);
                 }
             }
             (begins, first) = (end + 1, until + 1);
