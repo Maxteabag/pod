@@ -15,7 +15,7 @@ use super::{ANY, Shared};
 use crate::bound_privacy::Reader;
 use crate::edge::App;
 use crate::org::routes::{beside, org_of};
-use crate::org::says::{People, Person};
+use crate::org::says::{People, Person, alike};
 use crate::org::server::{OrgRefusal, Server};
 use crate::org::who::{Asker, Wants};
 
@@ -283,7 +283,8 @@ fn known(server: &Server, mut people: People) -> Result<People, OrgRefusal> {
         Err(why) if matches!(why.status, 403 | 404) => Value::Null,
         listed => listed?,
     };
-    for one in listed["users"].as_array().into_iter().flatten() {
+    let everybody: Vec<&Value> = listed["users"].as_array().into_iter().flatten().collect();
+    for one in &everybody {
         if let Some(person) = one["id"].as_str().and_then(|id| people.get_mut(id)) {
             person.address = said(one, "email");
             person.name = person.name.take().or_else(|| said(one, "display_name"));
@@ -300,6 +301,14 @@ fn known(server: &Server, mut people: People) -> Result<People, OrgRefusal> {
             Err(why) if why.status == 404 || why.status == 403 => {}
             Err(why) => return Err(why),
         }
+    }
+    for (user_id, person) in &mut people {
+        let called = person.name.as_deref().map(alike);
+        let mut others = everybody.iter().filter(|one| one["id"] != **user_id);
+        person.namesake = others.any(|one| {
+            let other = said(one, "display_name").map(|name| alike(&name));
+            other.is_some() && other == called
+        });
     }
     Ok(people)
 }

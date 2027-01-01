@@ -1,5 +1,7 @@
 //! What is asked of one agent's artifacts, and what came of it.
 
+use std::borrow::Cow;
+
 use clarp_actor::Outputs;
 use clarp_kernel::artifacts::browser_handoffs;
 use clarp_kernel::artifacts::decisions::Ask;
@@ -163,13 +165,16 @@ pub enum Want {
     },
 }
 
-/// What was done: the artifact as it says itself, whether anything changed, and whether how a
-/// request ended still waits to be told to its agent.
+/// What was done: the artifact, whether anything changed, and whether how a request ended still
+/// waits to be told to its agent.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Done {
+    /// The artifact as it is kept.
     pub artifact: Value,
-    /// The artifact as its owner is shown it, where others in an organization had a part in it.
+    /// As its owner is shown it, where others in an organization had a part in it.
     pub shown: Option<Value>,
+    /// As agents read it, where it asks its owner something in the Host's own words.
+    pub told: Option<Value>,
     pub changed: bool,
     pub delivery_pending: bool,
     /// What the one who sent answers to a form is answered.
@@ -185,19 +190,25 @@ impl Done {
         now: i64,
     ) -> Self {
         let row = |artifact: &Artifact| artifact.public(&record.persona, goals, now);
+        let read = |side: Side| match artifact.for_side(side) {
+            Cow::Owned(read) => Some(row(&read)),
+            Cow::Borrowed(_) => None,
+        };
         Self {
             artifact: row(artifact),
-            shown: artifact.there.is_some().then(|| row(&artifact.as_shown())),
+            shown: read(Side::Owner),
+            told: read(Side::Agent),
             ..Self::default()
         }
     }
 
     /// The artifact as this one may read it.
     pub(crate) fn row(self, side: Side) -> Value {
-        match self.shown {
-            Some(shown) if side == Side::Owner => shown,
-            _ => self.artifact,
-        }
+        let read = match side {
+            Side::Owner => self.shown,
+            Side::Agent | Side::Narrator => self.told,
+        };
+        read.unwrap_or(self.artifact)
     }
 }
 

@@ -348,7 +348,7 @@ struct Past<'a> {
 impl Past<'_> {
     /// Whether it is told to an agent, and no more than that.
     fn is_closed_to(&self, side: Side) -> bool {
-        self.revision.others && side == Side::Agent
+        self.revision.others && side != Side::Owner
     }
 
     /// What a client that knows no numbers names it by.

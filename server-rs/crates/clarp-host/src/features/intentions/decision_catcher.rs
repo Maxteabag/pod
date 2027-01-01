@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::artifacts::form_cards::{FORM, unanswered};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_protocol::module_policy::{Hook, JanitorConfig};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -335,7 +336,8 @@ impl Chat {
         };
         let mut body = Map::new();
         body.insert("session".into(), json!(card.session));
-        let done = library::decide(app, &format!("{id}/withdraw"), None, None, &body).await;
+        let path = format!("{id}/withdraw");
+        let done = library::decide(app, &path, (None, Side::Agent), None, &body).await;
         if done.is_err() {
             let view = look.member.agent.view();
             let open = open_cards::open_in(&view.books.artifacts, app.clock.now_ms());

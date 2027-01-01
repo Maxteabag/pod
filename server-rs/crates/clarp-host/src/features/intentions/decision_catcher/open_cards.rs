@@ -92,13 +92,14 @@ pub(super) fn cards(
     words: &[(String, i64)],
 ) -> Vec<Value> {
     reading::cards(book, begins_ms, now)
-        .map(|(item, d, status)| {
+        .filter_map(|(item, status)| {
+            let d = item.decision.as_ref()?;
             let mut card = json!({"title": item.title, "question": d.question, "status": status});
             if let Some(form) = item.form_asked() {
                 card["form_id"] = json!(form);
             }
             if !d.open(now) {
-                return card;
+                return Some(card);
             }
             let since = words.iter().filter(|(_, sent)| *sent >= item.created_at);
             card["decision_id"] = json!(d.decision_id);
@@ -113,7 +114,7 @@ pub(super) fn cards(
             if let Some(until) = d.active_snooze(now) {
                 card["snoozed_until"] = json!(iso(until));
             }
-            card
+            Some(card)
         })
         .collect()
 }

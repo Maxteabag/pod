@@ -15,7 +15,7 @@ pub use book::{
     Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes,
     snoozed, withdrawn,
 };
-pub use said::{CardSaid, ForAgent};
+pub use said::{ByName, CardSaid, ForAgent, WasAsked};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -86,6 +86,9 @@ pub struct Decision {
     /// What the agent is told that the card said, where that is something else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_agent: Option<ForAgent>,
+    /// What it says where it is told elsewhere, for a card that says itself how people are reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<ByName>,
 }
 
 /// How a request ended, on its way to the agent that asked.
@@ -153,6 +156,8 @@ pub struct Ask {
     pub said: Option<CardSaid>,
     /// Set by the Host alone, for the same card.
     pub for_agent: Option<ForAgent>,
+    /// The same ([`Decision::by_name`]).
+    pub by_name: Option<ByName>,
 }
 
 impl Default for Ask {
@@ -180,6 +185,7 @@ impl Default for Ask {
             by_host: false,
             said: None,
             for_agent: None,
+            by_name: None,
         }
     }
 }
@@ -398,6 +404,7 @@ fn asked(ask: &Ask, now: i64) -> Result<(Decision, Option<Value>), Refused> {
         by_host: ask.by_host,
         said: ask.said.as_ref().map(CardSaid::checked).transpose()?,
         for_agent: ask.for_agent.clone(),
+        by_name: ask.by_name.clone(),
     };
     Ok((decision, payload))
 }
@@ -437,31 +444,6 @@ impl Decision {
     /// ran out, stay between the user and the card: the agent never asked for it.
     fn told_of(&self, choice: &str) -> bool {
         !self.from_room || matches!(choice, "accepted" | "answered")
-    }
-
-    /// The question and what stood beside it, as the agent is told of them. What stands beside a
-    /// question of the Host's own is for the user alone.
-    fn as_told(&self) -> (&str, &str) {
-        match &self.for_agent {
-            Some(told) => (&told.question, &told.context),
-            None if self.by_host => (&self.question, ""),
-            None => (&self.question, &self.context),
-        }
-    }
-
-    /// The request as agents read it, where its user reads it in the Host's own words: those name
-    /// people, and how each of them is reached. `None`: both read the same.
-    pub(super) fn for_agents(&self) -> Option<Self> {
-        if self.for_agent.is_none() && !self.by_host {
-            return None;
-        }
-        let (question, context) = self.as_told();
-        Some(Self {
-            question: question.to_string(),
-            context: context.to_string(),
-            said: None,
-            ..self.clone()
-        })
     }
 
     /// Not answered and not run out at `now`.
