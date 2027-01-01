@@ -15,6 +15,17 @@ use super::{
     mark_owners_view, once_more, replied, said_it_goes, shed, start_once_more,
 };
 
+/// Two of the Host's threads ask a lane to leave as a terminal opens. It goes for the first and
+/// closes on the second, which finds it on its way out, not at work: the terminal opens.
+#[test]
+fn a_lane_that_closes_while_it_is_asked_is_on_its_way_out() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    drop(theirs);
+    let second = std::time::Duration::from_secs(1);
+    let refused = Endpoint::send(ours, &json!({"op": "retire"}), second).unwrap_err();
+    assert!(super::endpoint::gone(&refused), "{refused:?}");
+}
+
 #[test]
 fn guard_exec_resolves_both_the_lock_and_the_served_driver() {
     let locks = std::env::temp_dir().join(format!("lane-lock-{}", std::process::id()));

@@ -620,15 +620,16 @@ impl Endpoint {
         Self::send(UnixStream::connect(&self.socket)?, request, wait)
     }
 
-    /// One request sent on a connection made, its answer to be read within `wait`.
-    fn send(
+    /// One request sent on a connection made, its answer to be read within `wait`. An error keeps
+    /// its kind: one from a lane that closed meanwhile says that the lane is going ([`gone`]).
+    pub(super) fn send(
         mut stream: UnixStream,
         request: &impl Serialize,
         wait: Duration,
     ) -> io::Result<UnixStream> {
         stream.set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
         stream.set_write_timeout(Some(RPC_TIMEOUT))?;
-        serde_json::to_writer(&mut stream, request).map_err(io::Error::other)?;
+        serde_json::to_writer(&mut stream, request).map_err(io::Error::from)?;
         stream.write_all(b"\n")?;
         Ok(stream)
     }
