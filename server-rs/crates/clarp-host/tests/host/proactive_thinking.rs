@@ -746,11 +746,22 @@ fn proactive_settings_in_the_admin_tool_round_trip_without_replacing_the_deep_ba
 }
 
 #[test]
-fn the_agents_model_and_effort_reach_both_launches_and_their_audit_entries() {
+fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entries() {
     let place = Place::new("proactive-agent-model");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
-    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    // This account has two models, with the smaller one first. The catalogue's
+    // top alias is absent. Neither that alias nor the agent's model should win.
+    let cache = place.root.join(".claude.json");
+    std::fs::write(
+        &cache,
+        json!({"modelAccessCache": ["claude-sonnet-5-6", "claude-opus-5-6"]}).to_string(),
+    )
+    .unwrap();
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLAUDE_CONFIG_FILE", cache.to_str().unwrap()),
+    ];
     let host = place.start_in("proactive-agent-owner", &[], &world);
     let made = host.post(
         "/agents",
@@ -787,13 +798,12 @@ fn the_agents_model_and_effort_reach_both_launches_and_their_audit_entries() {
             .find(|e| e["track"] == track)
             .unwrap();
         assert_eq!(entry["provider"], "claude");
-        assert_eq!(entry["model"], "claude-sonnet-5-6");
+        assert_eq!(entry["model"], "claude-opus-5-6");
         assert_eq!(entry["effort"], "max");
         let launches = kept(&place, file);
         let args = words(&launches[0]["argv"]);
         assert!(
-            args.windows(2)
-                .any(|a| a == ["--model", "claude-sonnet-5-6"]),
+            args.windows(2).any(|a| a == ["--model", "claude-opus-5-6"]),
             "{args:?}"
         );
         assert!(

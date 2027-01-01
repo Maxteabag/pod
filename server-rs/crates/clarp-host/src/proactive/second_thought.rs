@@ -230,7 +230,7 @@ pub(super) async fn workspace(app: &App, member: &Member, turn: u64) -> Option<o
 async fn check(app: App, member: Arc<Member>, turn: Settled) {
     tokio::time::sleep(SETTLE).await;
     let began = Instant::now();
-    let settings = Settings::for_tap(&app, &member.record.agent_id);
+    let settings = Settings::for_check(&app, &member.record.agent_id).await;
     let verdict = run(&app, &settings, &member, &turn).await;
     eprintln!(
         "clarp-host: second thought for {} turn {}: {}",

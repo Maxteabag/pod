@@ -114,7 +114,7 @@ pub(super) fn follow(app: &App, member: &Arc<Member>, corrected: Corrected) {
 
 async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     let began = Instant::now();
-    let settings = Settings::for_tap(&app, &member.record.agent_id);
+    let settings = Settings::for_check(&app, &member.record.agent_id).await;
     let verdict = run(&app, &settings, &member, &corrected).await;
     eprintln!(
         "clarp-host: deep research for {} turn {} at {} effort: {}",
@@ -125,7 +125,7 @@ async fn research(app: App, member: Arc<Member>, corrected: Corrected) {
     );
     let about = Some(&member.record);
     let mut entry = Entry::of(&app, &settings, Track::DeepResearch, about, began, &verdict);
-    entry.effort = effort(&settings);
+    entry.effort = Some(effort(&settings).unwrap_or_default());
     entry.turn_id = Some(corrected.turn);
     audit::record(&app, &entry);
 }

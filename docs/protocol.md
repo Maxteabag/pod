@@ -3840,12 +3840,14 @@ the tool's own is used.
 - Set `provider` to `claude`, `codex` or `agy-acp` to choose a fixed Deep provider. Setting a
   different tool clears the old model and effort unless the request names new ones.
 - With `proactive_agent_model` (contract 360), set `provider` to `agent` to have Second Thought
-  and deep research each use the chat agent's current model at its highest supported effort.
-  The Host uses the model picker's last list or the bundled catalogue before discovery.
-  Codex limits vary by model. A thinking level in an Antigravity model id changes to the
-  highest offered for that model. If the tool cannot run checks or the model is missing or
-  unknown, the Host uses the Deep provider and model at maximum effort. Shared Lingering sweeps
-  always use the Deep settings. Choosing a fixed provider again ends agent mode.
+  and deep research each use the chat agent's provider. The Host picks the first model in
+  catalogue order that the account offers, using a fresh remote catalogue before the bundled
+  one. Compatibility entries alone never establish account access. If the offers cannot be
+  ranked, the Host keeps the agent's model. It requests the highest supported effort for that
+  model, including thinking levels in Antigravity model IDs. If the tool cannot run checks or
+  no usable model can be identified, it uses the Deep provider and model at maximum effort.
+  Shared Lingering sweeps always use the Deep settings. Choosing a fixed provider again ends
+  agent mode.
 - From contract 360, `fallback_provider` shows the Deep provider (read only). `model` and
   `effort` are the Deep settings in both modes. An empty effort uses the tool's default.
   Setting either field also changes it for other Deep janitors. Setting only

@@ -210,7 +210,7 @@ pub(super) async fn look(app: &App, member: &Arc<Member>, call: &InCall) {
     if !ripe(app.clock.now_ms(), &moment, &findings) {
         return;
     }
-    // A judgement shared with a Second Thought uses that agent's model too.
+    // A judgement shared with a Second Thought follows that agent's provider too.
     let settings = &if findings
         .iter()
         .any(|one| one.track() != super::Track::Lingering)

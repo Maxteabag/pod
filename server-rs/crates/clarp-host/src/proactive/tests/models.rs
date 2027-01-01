@@ -10,7 +10,7 @@ fn agent(backend: &str, model: &str) -> AgentRecord {
 }
 
 #[test]
-fn both_checks_use_the_highest_level_of_the_agents_model() {
+fn without_account_offers_both_checks_stay_on_the_agents_model_at_its_highest_effort() {
     let models = crate::models::Shelf::default();
     let mut settings = Settings::default();
     settings

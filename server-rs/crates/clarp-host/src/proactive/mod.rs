@@ -51,6 +51,7 @@ mod moment;
 mod release;
 mod routes;
 mod second_thought;
+mod selection;
 mod steps;
 mod together;
 mod unseen;
@@ -275,44 +276,6 @@ impl Settings {
 
     pub(crate) fn of(directory: &Directory) -> Self {
         Self::read(|key| directory.setting(key), default_provider)
-    }
-
-    /// Read the current row, since the agent may have changed models while the check waited.
-    fn for_tap(app: &App, agent_id: &str) -> Self {
-        let directory = app.fleet.directory();
-        let settings = Self::of(&directory);
-        match directory.by_id(agent_id) {
-            Some(member) => settings.resolved(&app.models, &member.record),
-            None => settings,
-        }
-    }
-
-    fn for_finding(app: &App, finding: &held::Held) -> Self {
-        if finding.track() == Track::Lingering {
-            Self::of(&app.fleet.directory())
-        } else {
-            Self::for_tap(app, &finding.agent_id)
-        }
-    }
-
-    fn resolved(mut self, models: &crate::models::Shelf, agent: &AgentRecord) -> Self {
-        if self.follow_agent {
-            let provider = clarp_backend::canonical_id(&agent.backend);
-            if PROVIDERS.contains(&provider)
-                && let Some((model, effort)) = models.highest_effort(provider, &agent.model)
-            {
-                self.provider = provider.to_owned();
-                self.model = model;
-                self.effort = effort;
-            } else if let Some((model, effort)) = models.highest_effort(&self.provider, &self.model)
-            {
-                self.model = model;
-                self.effort = effort;
-            } else if let Some(level) = clarp_backend::efforts(&self.provider).last() {
-                self.effort = (*level).to_owned();
-            }
-        }
-        self
     }
 
     /// What the owner set the Deep janitors to, empty where they set nothing.

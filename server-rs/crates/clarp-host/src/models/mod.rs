@@ -10,6 +10,7 @@
 
 pub(crate) mod discovery;
 pub(crate) mod remote_catalogue;
+mod selection;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -88,6 +89,8 @@ struct Kept {
     at: Instant,
     logins: [u8; 32],
     told: Value,
+    // Preserve catalogue order separately from the picker’s merged offer list.
+    remote: Option<LoadedCatalogue>,
 }
 
 /// What was last found of the tools, kept for a while.
@@ -338,59 +341,6 @@ impl Shelf {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Use the picker’s last list, or its bundled defaults before discovery. Starting every
-    /// provider to probe its capabilities would delay a check and every call waiting on one.
-    pub(crate) fn highest_effort(&self, tool: &str, model: &str) -> Option<(String, String)> {
-        let model = model.trim();
-        if model.is_empty() {
-            return None;
-        }
-        let kept = self
-            .kept
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let bundled;
-        let rows = match kept
-            .as_ref()
-            .and_then(|k| k.told["providers"][tool]["models"].as_array())
-        {
-            Some(rows) if !rows.is_empty() => rows,
-            _ => {
-                bundled = catalogue::declared(tool);
-                bundled["models"].as_array()?
-            }
-        };
-        let levels = clarp_backend::efforts(tool);
-        if tool == clarp_backend::agy_acp::ID {
-            // ACP gives a level folded into the model id precedence over a separate effort.
-            // Some lists advertise more levels for a given model than the generic flag takes.
-            let base = model
-                .rsplit_once('-')
-                .filter(|(_, level)| ACP_EFFORTS.contains(level))
-                .map_or(model, |(base, _)| base);
-            let ids = rows
-                .iter()
-                .filter_map(|row| row["id"].as_str())
-                .collect::<Vec<_>>();
-            for level in ACP_EFFORTS.iter().rev() {
-                let folded = format!("{base}-{level}");
-                if ids.contains(&folded.as_str()) {
-                    return Some((folded, (*level).to_owned()));
-                }
-            }
-            let highest = levels.last()?;
-            return ids
-                .contains(&base)
-                .then(|| (base.to_owned(), (*highest).to_owned()));
-        }
-        let row = rows.iter().find(|row| row["id"] == model)?;
-        let supported = row["supported_efforts"].as_array();
-        let highest = levels.iter().rev().find(|level| {
-            supported.is_none_or(|list| list.iter().any(|value| value.as_str() == Some(**level)))
-        })?;
-        Some((model.to_owned(), (*highest).to_owned()))
-    }
-
     /// Why a tool has no model of this name, checked against its observed list.
     pub fn policy_model_error(&self, tool: &str, model: &str) -> Option<String> {
         let tool = clarp_backend::canonical_id(tool);
@@ -493,6 +443,7 @@ impl Shelf {
             at: Instant::now(),
             logins,
             told: told.clone(),
+            remote,
         });
         told
     }
