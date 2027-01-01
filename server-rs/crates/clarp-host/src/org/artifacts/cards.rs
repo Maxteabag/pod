@@ -1,9 +1,9 @@
 //! What an agent wants changed about who can read an artifact, as its owner is asked for it.
 //!
 //! More readers are shown the work, and fewer have it taken from them: either is for the owner in
-//! person. The card says who can read the artifact afterwards, everybody by role and by name.
-//! Those names were chosen by others. The owner alone reads them ([`says`]), and the agent is told
-//! the answer with the ids.
+//! person. The card says which artifact it is about and who can read it afterwards, everybody by
+//! role, by name and by what tells them apart from others of that name. Names and addresses are for
+//! the owner alone ([`says`]), and the agent is told the answer with the ids.
 
 use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
 use clarp_org::{OrgLink, plain_name};
@@ -14,7 +14,7 @@ use super::{Shared, sharing, unshare};
 use crate::bound_privacy::Change;
 use crate::edge::App;
 use crate::org::ask::{WAITS, asked, asks};
-use crate::org::says::{self, Names, Readers, named};
+use crate::org::says::{self, People, Readers, named};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
 
@@ -22,7 +22,9 @@ use crate::org::who::Asker;
 pub(super) struct About<'a> {
     pub org_id: &'a str,
     pub org_artifact_id: &'a str,
-    /// What it is called on this computer, where it is one of this computer's.
+    /// What the owner knows it by.
+    pub title: &'a str,
+    /// What it is on this computer, where it is one of this computer's.
     pub here: Option<&'a Shared>,
 }
 
@@ -98,15 +100,14 @@ async fn ends(
     }))
 }
 
-/// Asks for these to read an artifact, and no others. `names`: what the people in either of the
-/// two are called there.
+/// Asks for these to read an artifact, and no others. `people`: everybody in either of the two.
 pub(super) async fn ask_sharing_of(
     app: &App,
     asker: &Asker,
     about: &About<'_>,
     now: &Value,
     next: &Value,
-    names: &Names,
+    people: &People,
 ) -> Result<Value, OrgRefusal> {
     let (org, id) = (about.org_id, about.org_artifact_id);
     let persona = asks(app, asker);
@@ -117,10 +118,10 @@ pub(super) async fn ask_sharing_of(
         ),
         ..ForAgent::default()
     };
-    let artifact = about.here.map(|shared| shared.artifact.title.as_str());
     let called = app.org.called(org);
-    let of = |sharing| Readers { sharing, names };
-    let words = says::changes_readers(&persona, artifact, called.as_deref(), (&of(now), &of(next)));
+    let of = |sharing| Readers { sharing, people };
+    let (now, then) = (of(now), of(next));
+    let words = says::changes_readers(&persona, about.title, called.as_deref(), (&now, &then));
     let card = Ask {
         by_host: true,
         ..words.ask(told)
@@ -129,6 +130,7 @@ pub(super) async fn ask_sharing_of(
         org_id: org.to_owned(),
         artifact_id: id.to_owned(),
         sharing: next.clone(),
+        title: Some(about.title.to_owned()),
     };
     let agent = asker.agent(app);
     let of = about.here.map(|shared| &shared.member.record);

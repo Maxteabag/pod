@@ -327,13 +327,22 @@ pub(crate) fn does_without(asker: &str, artifact: &str, org: Option<&str>) -> Ca
     }
 }
 
-/// What others are called at an organization, by their ids there.
-pub(crate) type Names = BTreeMap<String, String>;
+/// Somebody at an organization, as its server tells of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Person {
+    /// What they call themselves there.
+    pub name: Option<String>,
+    /// The address they were let in by. No two there have the same one, and they cannot change it.
+    pub address: Option<String>,
+}
 
-/// Who can read an artifact: how it is kept there, and who is called what.
+/// People at an organization, by their ids there.
+pub(crate) type People = BTreeMap<String, Person>;
+
+/// Who can read an artifact: how it is kept there, and who they are.
 pub(crate) struct Readers<'a> {
     pub sharing: &'a Value,
-    pub names: &'a Names,
+    pub people: &'a People,
 }
 
 /// Whoever is named in a sharing beside the artifact's owner, with what they may do.
@@ -345,18 +354,17 @@ pub(crate) fn named(sharing: &Value) -> impl Iterator<Item = (&str, &str)> {
 
 impl Readers<'_> {
     /// Somebody as the others there see them, marked as a name: it is theirs to choose, and stands
-    /// among the Host's own words. One of whom no name is known, or who has somebody else's, is told
-    /// by the id as well: nothing else tells them apart.
+    /// among the Host's own words. Whoever goes by somebody else's is told apart by what stands
+    /// behind it: their address, or their id where no address is known that stands there whole.
     fn person(&self, user_id: &str) -> Said {
-        let Some(called) = self.names.get(user_id) else {
-            return Said::new(user_id, user_id);
-        };
-        let same = |other: &&String| plain_name(other) == plain_name(called);
-        let and = match self.names.values().filter(same).count() {
-            0 | 1 => String::new(),
-            _ => format!(" {user_id}"),
-        };
-        both(&in_quotes(called), |called, _| format!("{called}{and}"))
+        let person = self.people.get(user_id);
+        let address = person.and_then(|person| person.address.as_deref());
+        let sure = address.filter(|address| plain_name(address) == **address);
+        let sure = sure.unwrap_or(user_id);
+        match person.and_then(|person| person.name.as_deref()) {
+            Some(called) => both(&in_quotes(called), |called, _| format!("{called} {sure}")),
+            None => Said::new(sure, sure),
+        }
     }
 
     fn said(&self, org: &Said) -> Said {
@@ -392,16 +400,15 @@ impl Readers<'_> {
     }
 }
 
-/// Other people are to read an artifact, or to do something else with it. `artifact`: `None` where
-/// it is not one of this computer's.
+/// Other people are to read an artifact, or to do something else with it.
 pub(crate) fn changes_readers(
     asker: &str,
-    artifact: Option<&str>,
+    artifact: &str,
     org: Option<&str>,
     (now, next): (&Readers<'_>, &Readers<'_>),
 ) -> CardSaid {
     let asker = plain_name(asker);
-    let (plan, there) = (an_artifact(artifact), an_org(org));
+    let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
     let (is, will_be) = (now.said(&there), next.said(&there));
     let gone = named(now.sharing)
         .filter(|(id, _)| named(next.sharing).all(|(other, _)| other != *id))
@@ -425,7 +432,7 @@ pub(crate) fn changes_readers(
     let (yes_label, no_label) = change_or_leave();
     CardSaid {
         key: "org.ask.change_readers".to_owned(),
-        params: json!({ "asker": asker, "artifact": name(artifact), "org": name(org) }),
+        params: json!({ "asker": asker, "artifact": name(Some(artifact)), "org": name(org) }),
         title: Said::new(
             format!("Change who can read {}?", plan.en),
             format!("Endre hvem som kan lese {}?", plan.nb),

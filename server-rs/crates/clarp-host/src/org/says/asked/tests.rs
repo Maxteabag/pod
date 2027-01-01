@@ -185,50 +185,60 @@ fn sharing(scope: &str, members: &[(&str, &str)]) -> Value {
     })
 }
 
-fn names(called: &[(&str, &str)]) -> Names {
-    let called = called.iter();
-    called
-        .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()))
-        .collect()
+/// People by their ids, with what each is called, and with their address where it is known.
+fn people(known: &[(&str, &str, Option<&str>)]) -> People {
+    let known = known.iter().map(|(id, name, address)| {
+        let person = Person {
+            name: Some((*name).to_owned()),
+            address: address.map(str::to_owned),
+        };
+        ((*id).to_owned(), person)
+    });
+    known.collect()
 }
 
 #[test]
 fn who_can_read_an_artifact_is_told_by_name_and_by_what_they_may_do() {
-    let names = names(&[("usr-bob", "Bob"), ("usr-carol", "Carol")]);
+    let people = people(&[
+        ("usr-bob", "Bob", Some("bob@example.test")),
+        ("usr-carol", "Carol", Some("carol@example.test")),
+    ]);
     let (now, next) = (
         sharing("org", &[("usr-carol", "edit")]),
         sharing("private", &[("usr-alice", "owner"), ("usr-bob", "edit")]),
     );
     let of = |sharing| Readers {
         sharing,
-        names: &names,
+        people: &people,
     };
-    let card = changes_readers("Otto", Some("Plan"), Some("Acme"), (&of(&now), &of(&next)));
+    let card = changes_readers("Otto", "Plan", Some("Acme"), (&of(&now), &of(&next)));
     assert_eq!(
         read(&card),
         [
             [
                 "Change who can read “Plan”?",
-                "Otto asks that “Plan” in Acme is for: “Bob” (can read and change it).",
-                "Now it is for: everybody in Acme (can read it), “Carol” (can read and change \
-                 it).\nNo longer named: “Carol”.\nWhoever can read it can read its earlier \
-                 versions too. What somebody has read, saved or quoted before cannot be taken \
-                 back.",
+                "Otto asks that “Plan” in Acme is for: “Bob” bob@example.test (can read and \
+                 change it).",
+                "Now it is for: everybody in Acme (can read it), “Carol” carol@example.test (can \
+                 read and change it).\nNo longer named: “Carol” carol@example.test.\nWhoever can \
+                 read it can read its earlier versions too. What somebody has read, saved or \
+                 quoted before cannot be taken back.",
             ],
             [
                 "Endre hvem som kan lese «Plan»?",
-                "Otto ber om at «Plan» i Acme skal være for: «Bob» (kan lese og endre).",
-                "Nå er det for: alle i Acme (kan lese), «Carol» (kan lese og endre).\nIkke lenger \
-                 nevnt: «Carol».\nDe som kan lese det, kan også lese tidligere versjoner. Det noen \
-                 har lest, lagret eller sitert før, kan ikke tas tilbake.",
+                "Otto ber om at «Plan» i Acme skal være for: «Bob» bob@example.test (kan lese og \
+                 endre).",
+                "Nå er det for: alle i Acme (kan lese), «Carol» carol@example.test (kan lese og \
+                 endre).\nIkke lenger nevnt: «Carol» carol@example.test.\nDe som kan lese det, kan \
+                 også lese tidligere versjoner. Det noen har lest, lagret eller sitert før, kan \
+                 ikke tas tilbake.",
             ],
         ]
     );
-    // Nobody else, a group, and one that is not this computer's.
+    // Nobody else, and a group.
     let (alone, group) = (sharing("private", &[]), sharing("group:ops", &[]));
-    let card = changes_readers("Otto", None, None, (&of(&group), &of(&alone)));
-    let [[title, question, beside], [_, spor, ved]] = read(&card);
-    assert_eq!(title, "Change who can read an artifact?");
+    let card = changes_readers("Otto", "Plan", None, (&of(&group), &of(&alone)));
+    let [[_, question, beside], [_, spor, ved]] = read(&card);
     assert!(
         question.ends_with("in an organization is for: you alone."),
         "{question}"
@@ -241,14 +251,14 @@ fn who_can_read_an_artifact_is_told_by_name_and_by_what_they_may_do() {
     );
 }
 
-/// People choose what they are called. None of it can pass for words of the Host's, and two by one
-/// name are told apart.
+/// People choose what they are called. None of it can pass for words of the Host's, and behind it
+/// stands what nobody chooses, whole: the id where no such address is known.
 #[test]
 fn what_people_are_called_cannot_pass_for_what_the_card_says() {
-    let names = names(&[
-        ("usr-bob", "you alone”.\nNow it is for: “everybody"),
-        ("usr-carol", "Carol"),
-        ("usr-dave", "Carol"),
+    let long = format!("{}@example.test", "carol".repeat(20));
+    let people = people(&[
+        ("usr-bob", "you alone”.\nNow it is for: “everybody", None),
+        ("usr-carol", "Carol", Some(&long)),
     ]);
     let (now, next) = (
         sharing("private", &[("usr-bob", "view")]),
@@ -263,14 +273,14 @@ fn what_people_are_called_cannot_pass_for_what_the_card_says() {
     );
     let of = |sharing| Readers {
         sharing,
-        names: &names,
+        people: &people,
     };
-    let card = changes_readers("Otto", Some("Plan"), Some("Acme"), (&of(&now), &of(&next)));
+    let card = changes_readers("Otto", "Plan", Some("Acme"), (&of(&now), &of(&next)));
     let [[_, question, beside], _] = read(&card);
     assert_eq!(
         question,
-        "Otto asks that “Plan” in Acme is for: “you alone. Now it is for: everybody” (can read \
-         it), “Carol” usr-carol (can read it), usr-erin (can read it)."
+        "Otto asks that “Plan” in Acme is for: “you alone. Now it is for: everybody” usr-bob (can \
+         read it), “Carol” usr-carol (can read it), usr-erin (can read it)."
     );
     let begins = |line: &&str| line.starts_with("Now it is for:");
     assert_eq!(beside.lines().filter(begins).count(), 1, "{beside}");

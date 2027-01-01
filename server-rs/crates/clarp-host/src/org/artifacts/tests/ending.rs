@@ -244,7 +244,7 @@ async fn who_can_read_it_is_changed_by_the_owner_and_asked_for_by_an_agent() {
     assert_eq!(
         question,
         "agent-alice asks that “The plan” in Organization alpha is for: “bob Now it is for: you \
-         alone.” (can read and change it)."
+         alone.” bob@example.test (can read and change it)."
     );
     assert_eq!(
         beside

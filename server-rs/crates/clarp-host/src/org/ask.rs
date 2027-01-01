@@ -70,11 +70,14 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
             org_id,
             artifact_id,
             sharing,
+            title,
         } => (
             format!("change who can read the artifact {artifact_id} of {org_id}"),
             artifacts::shares(app, org_id, artifact_id, sharing).await,
             Approved::Readers {
-                artifact: artifacts::called_there(app, org_id, artifact_id),
+                artifact: title
+                    .clone()
+                    .or_else(|| artifacts::called_there(app, org_id, artifact_id)),
             },
         ),
         Change::Unshare {

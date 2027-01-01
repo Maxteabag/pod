@@ -4389,8 +4389,10 @@ tools token gets 403.
 
 The Host itself writes the cards on which an owner is asked about an organization, or whether one
 agent may read another. They call people, agents, artifacts and organizations by name, and hold an id
-only where no name is known or two people have the same one. Such a decision has `said`, on its
-artifact's row and in `GET /attention`:
+only where no name is known. Since anybody may take the name of somebody else, whoever is to read an
+artifact is told by name and by the address they were let into the organization with, or by their id
+where its server tells no address. Such a decision has `said`, on its artifact's row and in
+`GET /attention`:
 
 ```json
 "said": {
@@ -5868,8 +5870,10 @@ organization's id, or the one the artifact has on this computer:
 - `GET …/{id}/sharing`: `{scope, scope_role, members, owner_user_id, sharing_revision, can_manage,
   my_role}`. `PUT` `{scope, scope_role, members, with, without, expected_sharing_revision}` changes it, for
   its owner alone; `with` and `without` add to and take from who is there. `409 sharing_conflict` has all of
-  how it stands now beside its code. From an agent it is a question to its owner that names every person
-  (`asked`), also where it is narrowed.
+  how it stands now beside its code. From an agent it is a question to its owner that names the artifact and
+  every person (`asked`), also where it is narrowed. One that is not on this computer is called what its
+  server calls it; where that cannot be had, nobody is asked (`409 title_unknown`, or why the server did not
+  answer).
 - `POST /orgs/{org_id}/pull` `{artifact_id}`, `{room_id}`, `{all: true}` or nothing: what is new since the
   caller last asked, `{changed: [{artifact_id, local_id, change, before, revision, state, kind,
   content_type, media_id, size_bytes, files, updated_at, updated_by}], unchanged, gone}`. Without one of
@@ -5898,9 +5902,9 @@ Refusals: `404 artifact_not_found`, `404 media_not_found`, `404 org_not_joined`,
 organization for each artifact), `409 not_shared`, `409 not_shareable` (a decision, a question, a plan, a
 widget, a browser handoff or a drawing the apps make: `can_share` on a row says it before), `409
 file_gone`, `409 file_of_another`, `409 revision_conflict`, `409 sharing_conflict`, `409 shared_again`, `409
-org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428 revision_required`, `400
-unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403 not_artifact_owner`, `403
-agent_seat_required`, `403 owner_only`, `403 other_organization`.
+title_unknown`, `409 org_server_outdated`, `413 media_too_large`, `413 content_too_long`, `428
+revision_required`, `400 unknown_member`, `400 dm_scope_fixed`, `403 artifact_read_only`, `403
+not_artifact_owner`, `403 agent_seat_required`, `403 owner_only`, `403 other_organization`.
 
 ### What an agent hears of an organization (`org_artifact_refs`)
 

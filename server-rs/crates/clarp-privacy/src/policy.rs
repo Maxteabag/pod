@@ -48,10 +48,13 @@ pub enum Change {
     Org { org_id: Option<String> },
     /// Have these people read an artifact of an organization, and no others. `sharing` is all of
     /// what its server is told, with the state it is to be written on top of.
+    /// `title` is what the card called it: it need not be on this computer.
     Sharing {
         org_id: String,
         artifact_id: String,
         sharing: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
     },
     /// Have an artifact of this computer be shared no more. `without`: nobody else can read it any
     /// more, and its owner does without what others made of it that cannot be had.

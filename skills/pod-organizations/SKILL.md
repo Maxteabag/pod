@@ -272,12 +272,14 @@ pod-admin org artifact unshare ARTIFACT_ID               # 349
 ```
 
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
-for them (`asked`) that names everybody it is about. `unshare` saves the whole history here, closes
-it to everybody else and then removes it there. Where not all of it can be saved yet it is closed all
-the same, and the `note` says what is left to do. `stopping` means that it is **still shared**: the
-`note` says what keeps it, and it is tried again by itself. `shared_again` means that it was opened
-again meanwhile from another device and stays shared. Tell the user that, and not that it is done.
-What somebody has read or saved before cannot be taken back.
+for them (`asked`) that names the artifact and everybody it is about, each person with the address
+they were let in with. `title_unknown` means that nobody can say what the artifact is called, so the
+user was not asked. `unshare` saves the whole history here, closes it to everybody else and then
+removes it there. Where not all of it can be saved yet it is closed all the same, and the `note` says
+what is left to do. `stopping` means that it is **still shared**: the `note` says what keeps it, and it
+is tried again by itself. `shared_again` means that it was opened again meanwhile from another device
+and stays shared. Tell the user that, and not that it is done. What somebody has read or saved before
+cannot be taken back.
 
 Something that others put into it may not come whole, so that it cannot be saved here. Nobody else
 reads the artifact by then, and the user has a card about what is left. `sync` tries it again.
