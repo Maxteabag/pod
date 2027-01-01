@@ -717,7 +717,7 @@ time the user reads the answer.
   group, and the lane leaves.
 
 **While a background command runs, the lane stays** (issue 1043). The command is a child of the
-kept process. It may outlive it, but then nobody hears of its end. Claude Code says which ones run each time one starts or ends
+kept process, which alone hears how it ends. Claude Code says which ones run each time one starts or ends
 (`background_tasks_changed`, the whole list; one it calls `ambient` is no work, and neither is a
 watcher, below), and while there is one:
 - the lane's idle time does not run, and its status says `working`, so it is never asked to make
@@ -727,9 +727,39 @@ watcher, below), and while there is one:
   command has ended. There is no time limit on that: a server left running keeps its process;
 - a change of the login file ends it only when the login is another one (`Request::CheckLogin`).
 
-What still ends it (its commands may run on, but nobody follows them): another login, a terminal on the conversation, a
-move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
-MCP servers changed, or it asks for the tool's own model or effort again after another).
+What still ends the process: another login, a terminal on the conversation, a move, a Host
+`/compact`, the setting turned off, and a turn that needs other start options (its MCP servers
+changed, or it asks for the tool's own model or effort again after another).
+
+**A command outlives its process, and the Host follows it** (issue 1040, `clarp-host`'s
+`followed.rs`). No swap and no crash ends a command. Claude Code starts each in a session of its
+own (`setsid`), with its output in `.../<conversation>/tasks/<task>.output` and the conversation's
+id in its environment (measured with 2.1.321 and 2.1.358).
+- While the process lives, the Host finds the session through the process that writes to that file,
+  and keeps its number, its leader's start time, the boot and the file (`Session::followed`).
+- Once the process has gone, each visit to the conversation looks at `/proc`. The command runs as
+  long as a process of that session does: also one whose shell has ended. A session number counts
+  only with the same boot, and with its leader's start time, or a member that writes to the file or
+  names the conversation. Its job says it ended only when nothing is left, with outcome and exit
+  code unknown. Where nothing is certain the job says "can't be followed"; where `/proc` cannot be
+  read, nothing is said.
+- Claude Code, resumed, writes "stopped" for every command it knows no end of, though it runs. For a
+  command whose process has gone such a notice ends nothing.
+- The turn that gets the new process is told which commands run on. When one has ended the agent is
+  told once: in its next turn, or, where it rests, by a wake of its own (`automation_kind`
+  `command`), one turn for all that ended by then. It gets the output file and the last lines. The
+  wake notifies nobody, and none comes for a command someone ended, nor to an agent that is
+  paused, archived or open in a terminal.
+- A Stop on the job ends the command: by Claude Code (`stop_task`) where it runs it, else the
+  processes of its session get SIGTERM, and SIGKILL after 5 s. `stop_task` ends everything under
+  the command, what it detached too, and says "killed" while a command that ignores SIGTERM runs
+  on (measured): so it is not used where something detached hangs on the command, and a job that
+  Claude Code says was stopped ends only when the command is gone. The leader's start and the boot are
+  read again right before each signal; without a leader only processes that prove to be the
+  command's are signalled. Archiving, deleting and moving the agent end its commands the same way.
+  What a command detached into a session of its own is left alone.
+- macOS has no `/proc`: nothing is followed there. The lane asks Claude Code with SIGTERM to end
+  its commands before it goes, and after a crash the job says "can't be followed".
 
 **Another model or effort needs no new process.** Before the turn is given to the lane, the Host
 asks it for the turn's (`Request::Choose`); the lane gives them to Claude Code (`set_model`,
@@ -774,11 +804,11 @@ at once.
 
 **What the list above asked, and where it is held.**
 - The hook reads `CLARP_PROVIDER_TURN_FILE` where the variable is not set, and says
-  `LANE_TURN_CONTEXT`: a kept process outlives the turn, and ends when the lane leaves.
+  `LANE_TURN_CONTEXT`: a kept process outlives the turn, and the command outlives that too.
 - The turn's identity is the lane's turn file, rewritten at each claim; the lane's Claude Code
   has no `CLARP_PROVIDER_TURN`.
 - The provider boundary is recorded for a lane's first attempt only; its later turns run in the
-  same process, and its tasks are closed when a per-turn process next starts.
+  same process. Once it has gone, its commands are the Host's to follow.
 - A read-only turn (edit guard, `CLARP_FORK`), a takeover or rewind, an opening, a compaction and
   a Claude Code too old to replay what it read run per turn.
 - No `guard_turn`: the lane holds the pool's login lock shared only while it owns a claim.

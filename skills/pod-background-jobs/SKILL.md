@@ -87,10 +87,12 @@ boundary across restarts so items arriving during downtime remain eligible.
 
 ## Completion that must wake you
 
-A Claude background `Bash` task belongs to the turn that started it. Pod runs
-one Claude process per turn; when your reply ends, that process exits and the
+A Claude background `Bash` task belongs to the process that started it. Where Pod
+runs one Claude process per turn, that process exits when your reply ends and the
 task stops with it, so "you will be notified when it completes" does not hold
-here. On an `agy` or `agy-acp` agent, Antigravity itself ends what its command tool starts
+there. Where Pod keeps the process (`claude_chat_lane`; the hint at launch says so), you are
+told when the task ends, as "Provider-native tasks" below says, but not its exit code in every
+case. On an `agy` or `agy-acp` agent, Antigravity itself ends what its command tool starts
 in the background, within a moment and before the turn ends, even with `setsid` or `nohup`
 and both streams redirected (seen on agy 1.5.15, 23 Nov 2026): such an agent cannot keep a
 server running that way, and no other way is verified yet. On other backends, a process you detach with `setsid` or `nohup` outlives the turn, but it
@@ -183,16 +185,23 @@ native task receipts from transcripts bound to Pod runtimes. Check the job's
 `metadata.provider_state`: launching is only a request, running means the provider
 reported a task ID, and unknown means evidence is missing or stale. A stopped
 session without a completion record has unknown outcome, and cancelled means the agent
-ended the command itself. When the Claude process that
-launched a task exits, the task is shown stopped right away
-(`provider_turn_exited_without_result`), though it may still run, fenced to that exact process: a
-later turn on the same conversation is not affected. That process exits with its turn,
-unless the Host keeps it between turns (`claude_chat_lane`): then a task runs on across
-later turns until it ends, and the process stays for as long as one runs, so end a server
-you no longer need. A watcher (the `Monitor` tool) does not keep it: it is heard during the turn
-and ended shortly after, so a watcher that must go on belongs in a durable Pod job. Another login, a terminal on the conversation, a move or `/compact`
-still ends the process. Its tasks may run on, but nobody follows them any more: work whose end
-you must hear of belongs in a durable Pod job. A task with no provider
+ended the command itself. When a Claude process that served one turn exits, its tasks end
+with it. Where the Host keeps the process between turns (`claude_chat_lane`), a task runs on
+across later turns until it ends, and the process stays for as long as one runs, so end a
+server you no longer need. Another model or effort does not touch it. A watcher (the
+`Monitor` tool) does not keep the process: it is heard during the turn and ended shortly after,
+so a watcher that must go on belongs in a durable Pod job.
+
+A command outlives its process on a Linux Host: another login, other MCP servers, a terminal on
+the conversation, `/compact` or a crash end the process and not the command. Pod follows it
+(`metadata.followed`), tells you in your next turn that it runs on, and wakes you once when it has
+ended, with its output file and the last lines. Its outcome and exit code are then unknown: read
+the output. If Claude Code says such a command "was stopped" and Pod says it runs, Pod is right: do
+not start it again. `provider_task_not_followed` means Pod could not find it for certain: it may
+still run. No wake comes for a command that you or the user ended, or while your queue is paused.
+Archiving, deleting or moving you to another computer ends your commands, and on a Mac so does
+every change of the process: work that must survive those belongs in
+a durable Pod job. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by
 a CLI session Pod did not start) is shown stopped too
 (`provider_task_evidence_lost`), outcome unknown. Both stops are provisional;
@@ -200,9 +209,11 @@ the provider's own completion record, if it arrives later, replaces them. These 
 PID ownership or heartbeats. A successful watcher task does not establish that a
 remote deployment succeeded; inspect the actual deployment result.
 
-Provider jobs have `can_cancel:false`: this Host cannot safely invoke Claude's
-native task cancellation outside its owning provider. Do not cancel the watched
-CI/deployment to stop its watcher, or signal a PID inferred from task text.
+A provider job has `can_cancel:true` once the Host has found its processes. `DELETE
+/background-jobs/<id>` then ends the command and what it started, but nothing it detached with
+`setsid`; the job ends when the command is gone. Otherwise the answer is `409
+provider_task_cancel_unsupported`. Do not cancel the watched CI/deployment to stop its watcher, or
+signal a PID inferred from task text.
 Inspect output through the job detail API; it derives the exact task output path,
 limits its tail, and redacts common credential forms.
 
