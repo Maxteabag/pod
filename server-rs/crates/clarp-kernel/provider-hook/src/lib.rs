@@ -19,7 +19,7 @@ pub const TURN_CONTEXT: &str = concat!(
 pub const LANE_TURN_CONTEXT: &str = concat!(
     "Pod: this background command belongs to the current turn. Pod keeps this ",
     "Claude process between turns, so the task may run on after your reply ends, but ",
-    "it stops whenever Pod ends the process (after an idle while, a change of model, ",
+    "it stops whenever Pod ends the process (after an idle while, a change of ",
     "login or settings, a compaction, or a restart), and you will not be notified when it ",
     "finishes. A process you detach with setsid can outlive the process and a Host ",
     "restart; nothing reports its result to you. When the result must reach you, launch ",

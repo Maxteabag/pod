@@ -190,8 +190,8 @@ later turn on the same conversation is not affected. That process exits with its
 unless the Host keeps it between turns (`claude_chat_lane`): then a task runs on across
 later turns until it ends, and the process stays for as long as one runs, so end a server
 you no longer need. A watcher (the `Monitor` tool) does not keep it: it is heard during the turn
-and ended shortly after, so a watcher that must go on belongs in a durable Pod job. Another login, a terminal on the conversation, a move, `/compact` or a turn
-with another model still ends the process and its tasks: work that must survive those belongs in
+and ended shortly after, so a watcher that must go on belongs in a durable Pod job. Another login, a terminal on the conversation, a move or `/compact`
+still ends the process and its tasks: work that must survive those belongs in
 a durable Pod job. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by
 a CLI session Pod did not start) is shown stopped too

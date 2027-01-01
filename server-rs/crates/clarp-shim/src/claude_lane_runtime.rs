@@ -48,8 +48,10 @@ use crate::lane_socket::{Socket, TurnAsk, write};
 
 mod attempt;
 mod behind;
+mod chosen;
 
 use behind::Behind;
+use chosen::Chosen;
 
 /// How long a Stop that named no time gives Claude Code to answer its interrupt.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -223,6 +225,7 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
             watchers: Vec::new(),
             leave_after: false,
             renew: false,
+            chosen: Chosen::of(&args),
             behind: Behind::default(),
             agent,
             stops: 0,
@@ -329,6 +332,8 @@ struct Lane {
     /// The next turn had better run in a new process (an error, a compaction): the lane leaves
     /// once its attempt has ended and no background command runs.
     renew: bool,
+    /// The model and effort Claude Code has now.
+    chosen: Chosen,
     /// What runs in Claude Code behind its turns, of any of them.
     behind: Behind,
     /// Whose lane it is, for its log.
@@ -347,8 +352,8 @@ impl Lane {
             available: self.turn.is_none() && !self.leave_after && !self.stale_login,
             claim: self.turn.as_ref().map(|turn| turn.claim.clone()),
             options: self.own.digest.clone(),
-            model: None,
-            effort: None,
+            model: self.chosen.model.clone(),
+            effort: self.chosen.effort.clone(),
             idle_ms: self.idle.ms(self.works()),
             claims: self.claims,
             memory_bytes: self.memory,
@@ -490,6 +495,10 @@ impl Lane {
                 };
                 let _ = write(&mut stream, &reply);
                 return false;
+            }
+            Request::Choose { model, effort } => {
+                self.choose(model, effort, stream);
+                return self.leaves();
             }
             Request::Prompt { claim, text, token } => self.prompt(claim, &text, token.as_deref()),
             Request::Retire if self.turn.is_none() => {

@@ -83,7 +83,7 @@ impl Lane {
     }
 
     /// Writes one line to Claude Code's input.
-    fn give(&mut self, line: &str) -> io::Result<()> {
+    pub(super) fn give(&mut self, line: &str) -> io::Result<()> {
         let stdin = self
             .stdin
             .as_mut()
@@ -157,6 +157,7 @@ impl Lane {
         let event: Value = serde_json::from_str(line).unwrap_or(Value::Null);
         let kind = event["type"].as_str().unwrap_or_default();
         if kind == CONTROL_RESPONSE {
+            self.choice_answered(&event["response"]);
             return self.stop_answered(&event["response"]);
         }
         // A compaction shortened the conversation the process holds: the next turn starts a new

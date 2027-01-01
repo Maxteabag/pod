@@ -75,6 +75,10 @@ while True:
         interrupts = record["request"]["subtype"] == "interrupt"
         if interrupts:
             note("interrupts", "interrupt")
+        if record["request"]["subtype"] == "set_model":
+            note("chosen", record["request"]["model"])
+        if record["request"]["subtype"] == "apply_flag_settings":
+            note("chosen", record["request"]["settings"]["effortLevel"])
         say("control_response", response={"subtype": "success",
             "request_id": record["request_id"], "response": {}})
         if held and interrupts:

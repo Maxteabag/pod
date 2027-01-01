@@ -36,6 +36,8 @@ const TURN_ENV: &str = "CLARP_PROVIDER_TURN";
 
 /// The flags that name a turn's conversation, and the takeover's that end a lane.
 const SESSION_FLAGS: [&str; 2] = ["--resume", "--session-id"];
+/// The flags of what a running Claude Code can be given anew between two turns.
+const CHOSEN_FLAGS: [&str; 2] = ["--model", "--effort"];
 const TAKEOVER_FLAGS: [&str; 2] = ["--resume-session-at", "--resume-drops-turn"];
 
 /// The login a lane runs under: it holds the pool's lock shared while it owns a turn, and
@@ -63,11 +65,20 @@ pub(crate) struct Lane {
 }
 
 /// What a turn would start Claude Code with, as a lane is started with it: the conversation,
-/// and the digest of everything else that would make one process differ from another.
+/// its model and effort, and the digest of everything else that would make one process differ
+/// from another.
 #[derive(Clone, Debug)]
 pub(crate) struct Fit {
     pub session: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     pub digest: String,
+}
+
+impl Fit {
+    fn chosen(&self, model: Option<&String>, effort: Option<&String>) -> bool {
+        self.model.as_ref() == model && self.effort.as_ref() == effort
+    }
 }
 
 /// The conversation an order runs in, and what it starts Claude Code with, where a kept
@@ -93,6 +104,8 @@ pub(crate) fn fits(order: &ShimOrder, mcp: &Mcp) -> Option<Fit> {
     let session = flag(&order.args, "--resume").or_else(|| flag(&order.args, "--session-id"))?;
     Some(Fit {
         session: session.to_owned(),
+        model: flag(&order.args, "--model").map(str::to_owned),
+        effort: flag(&order.args, "--effort").map(str::to_owned),
         digest: digest(
             order,
             mcp,
@@ -109,16 +122,16 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-/// The arguments without the conversation's own flags: what two turns of one conversation
-/// share when nothing about the agent changed.
-fn without_session(args: &[String]) -> Vec<&str> {
+/// The arguments without the conversation's own flags and the turn's model and effort: what two
+/// turns of one conversation share when nothing else about the agent changed.
+fn of_the_process(args: &[String]) -> Vec<&str> {
     let mut kept = Vec::with_capacity(args.len());
     let mut skip = false;
     for arg in args {
         if std::mem::take(&mut skip) {
             continue;
         }
-        if SESSION_FLAGS.contains(&arg.as_str()) {
+        if SESSION_FLAGS.contains(&arg.as_str()) || CHOSEN_FLAGS.contains(&arg.as_str()) {
             skip = true;
             continue;
         }
@@ -140,14 +153,14 @@ fn lane_env(order: &ShimOrder) -> Vec<(String, String)> {
 }
 
 /// The digest of what a lane is started with: the program, its arguments but the
-/// conversation's (model, effort, identity, hooks among them), where it runs, its environment
+/// conversation's, the model and the effort (identity and hooks among them), where it runs, its environment
 /// (the Host's address and token among them) and the agent's MCP servers, both its choice and
 /// what the catalog defines them as now (`servers`, [`crate::mcp::definitions`]). A turn whose
 /// digest differs is not run on the lane, and the lane is started again after it.
 pub(crate) fn digest(order: &ShimOrder, mcp: &Mcp, servers: &Value) -> String {
     let said = json!({
         "program": order.program,
-        "args": without_session(&order.args),
+        "args": of_the_process(&order.args),
         "cwd": order.cwd,
         "env": lane_env(order),
         "mcp": [mcp.0, mcp.1],
@@ -234,14 +247,26 @@ impl Lane {
     }
 
     /// The lane, if one is there for this conversation, started as this turn would start
-    /// Claude Code, and free: what it says of itself.
+    /// Claude Code, and free: what it says of itself. One that has another model or effort is
+    /// given the turn's, and runs on with its background commands; where Claude Code does not
+    /// take it, there is no lane for this turn.
     pub(crate) fn warm(&self, fit: &Fit) -> Option<Snapshot> {
         let state: Snapshot = self.endpoint.ask(&Request::Inspect).ok()?;
-        (state.thread == fit.session
+        let free = state.thread == fit.session
             && state.options == fit.digest
             && state.available
-            && state.claim.is_none())
-        .then_some(state)
+            && state.claim.is_none();
+        if !free || fit.chosen(state.model.as_ref(), state.effort.as_ref()) {
+            return free.then_some(state);
+        }
+        let choice = Request::Choose {
+            model: fit.model.clone(),
+            effort: fit.effort.clone(),
+        };
+        self.endpoint
+            .ask(&choice)
+            .inspect_err(|error| eprintln!("claudeLaneChooseFail: {error}"))
+            .ok()
     }
 
     /// Starts a lane for the conversation `fit` names, with what `order` (a turn's, before it
@@ -263,7 +288,7 @@ impl Lane {
             run,
             Some(&fit.session),
             &fit.digest,
-            |_| false,
+            |state| !fit.chosen(state.model.as_ref(), state.effort.as_ref()),
             settings.room(),
             false,
         )?;
@@ -403,7 +428,7 @@ pub(crate) fn held(hold: &Mutex<()>) -> MutexGuard<'_, ()> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::{digest, fits, guard_turn, resuming, without_session};
+    use super::{digest, fits, guard_turn, of_the_process, resuming};
     use clarp_actor::ShimOrder;
     use clarp_kernel::turn::TurnId;
     use std::path::PathBuf;
@@ -473,7 +498,8 @@ mod tests {
     }
 
     #[test]
-    fn two_turns_of_one_agent_share_a_digest_and_a_change_of_model_or_servers_does_not() {
+    fn two_turns_of_one_agent_share_a_digest_whatever_their_model_and_a_change_of_servers_does_not()
+    {
         let mcp = (true, Some(vec!["a".to_owned()]));
         let one = order(&ARGS);
         let mut two = order(&ARGS);
@@ -481,8 +507,13 @@ mod tests {
         two.env = vec![("CLARP_PROVIDER_TURN".into(), "token-4".into())];
         let none = serde_json::Value::Null;
         assert_eq!(digest(&one, &mcp, &none), digest(&two, &mcp, &none));
-        let other_model = order(&["-p", "--model", "opus", "--resume", "s-1"]);
-        assert_ne!(digest(&one, &mcp, &none), digest(&other_model, &mcp, &none));
+        let mut args = ARGS.to_vec();
+        args[2] = "opus";
+        args.extend(["--effort", "high"]);
+        let chosen = fits(&order(&args), &mcp).unwrap();
+        assert_eq!(chosen.digest, fits(&one, &mcp).unwrap().digest);
+        assert_eq!(chosen.model.as_deref(), Some("opus"));
+        assert_eq!(chosen.effort.as_deref(), Some("high"));
         assert_ne!(
             digest(&one, &mcp, &none),
             digest(&one, &(true, None), &none)
@@ -516,10 +547,7 @@ mod tests {
     #[test]
     fn the_conversations_flags_are_not_what_a_lane_is_started_with() {
         let args: Vec<String> = ARGS.iter().map(|arg| (*arg).to_owned()).collect();
-        assert_eq!(
-            without_session(&args),
-            ["-p", "--model", "sonnet", "--replay-user-messages"]
-        );
+        assert_eq!(of_the_process(&args), ["-p", "--replay-user-messages"]);
     }
 
     #[test]

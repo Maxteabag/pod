@@ -93,7 +93,8 @@ while True:
         waiting = left
         if asked["message_uuid"] == together:
             say("command_lifecycle", command_uuid=together, state="cancelled")
-    say("control_response", response={"subtype": "success", "request_id": line["request_id"], "response": answer})
+    how = "error" if asked.get("model") == "made-up" else "success"
+    say("control_response", response={"subtype": how, "request_id": line["request_id"], "response": answer, "error": "no such model"})
     if asked["subtype"] == "interrupt" and runs:
         result(runs["uuid"] and [runs["uuid"]], True)
         runs = None
@@ -148,6 +149,7 @@ impl Lane {
             "program": program,
             "cwd": root,
             "session": "s",
+            "args": ["--model", "sonnet", "--effort", "low"],
             "_clarpCredentialsFile": root.join("login.json"),
             "_clarpIdleMs": u64::try_from(idle.as_millis()).unwrap(),
         });
@@ -299,6 +301,33 @@ fn a_lane_says_whether_its_login_is_still_the_one_it_started_with() {
     assert_eq!(says("r2", "a2")["code"], "lane-login-changed");
     // It was only asked.
     assert_eq!(says("r1", "a3")["ok"], true);
+}
+
+#[test]
+fn another_model_or_effort_is_taken_by_the_same_process_or_refused() {
+    let mut lane = Lane::start("choice", LONG, "server");
+    lane.works();
+    let choose = |model: Option<&str>, effort: Option<&str>| {
+        let choice = Request::Choose {
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+        };
+        ask(
+            &lane.root.join("lane.sock"),
+            &serde_json::to_value(choice).unwrap(),
+        )
+    };
+    let has = |said: &Value| (said["model"].clone(), said["effort"].clone());
+    assert_eq!(has(&lane.state()), (json!("sonnet"), json!("low")));
+    let said = choose(Some("opus"), Some("high"));
+    assert_eq!(has(&said["state"]), (json!("opus"), json!("high")));
+    // What is refused says so, and what was taken with it is known.
+    let said = choose(Some("made-up"), Some("low"));
+    assert_eq!(said["error"], "no such model");
+    assert_eq!(has(&lane.state()), (json!("opus"), json!("low")));
+    assert_eq!(choose(None, Some("low"))["ok"], false);
+    lane.turn("next");
+    assert_eq!(lane.state()["working"], true);
 }
 
 #[test]

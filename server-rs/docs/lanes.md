@@ -725,7 +725,12 @@ watcher, below), and while there is one:
 
 What still ends it, and the commands with it: another login, a terminal on the conversation, a
 move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
-model, effort or MCP servers changed).
+MCP servers changed, or it asks for the tool's own model or effort again after another).
+
+**Another model or effort needs no new process.** Before the turn is given to the lane, the Host
+asks it for the turn's (`Request::Choose`); the lane gives them to Claude Code (`set_model`,
+`apply_flag_settings`) and answers once Claude Code took them. Where it does not, the lane is
+retired and the turn starts a new one. Neither is in the digest of the start options.
 
 **A watcher keeps nothing.** A task of Claude Code's `Monitor` tool reports each line its command
 prints, and each report is a request to the model with the whole conversation. Between turns

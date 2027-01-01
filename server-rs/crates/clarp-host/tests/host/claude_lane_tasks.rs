@@ -248,6 +248,28 @@ fn a_command_ends_with_its_process_in_the_middle_of_a_later_turn() {
     world.ended("second", GONE);
 }
 
+/// Another model or effort is given to the running process between two turns: its commands run on.
+#[test]
+fn a_command_runs_on_when_the_agent_gets_another_model_or_effort() {
+    let world = World::new("claude-lane-tasks-model");
+    world.launches("first");
+    world.released("one");
+    for (word, model, effort) in [
+        ("two", "claude-sonnet-5-6", "low"),
+        ("three", "claude-opus-5-6", "low"),
+        ("four", "claude-opus-5-6", "high"),
+    ] {
+        let change = json!({"session": SESSION, "model": model, "effort": effort});
+        world.host.post("/agent-llm", change);
+        world.holds(word);
+        world.released(word);
+    }
+    world.runs(&["first"]);
+    let chosen = "claude-sonnet-5-6\nlow\nclaude-opus-5-6\nhigh\n";
+    assert_eq!(noted(&world.place, "chosen"), chosen);
+    assert_eq!(noted(&world.place, "launches").lines().count(), 1);
+}
+
 /// A terminal on the conversation ends the idle process first. Its commands end there, and one
 /// that is started in the terminal runs while the terminal is open.
 #[test]
