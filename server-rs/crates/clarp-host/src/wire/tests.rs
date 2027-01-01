@@ -1697,6 +1697,8 @@ fn a_notification_says_what_was_said_aloud_or_else_what_was_written() {
         "what the engine acts out is not shown"
     );
     assert_eq!(notification_preview("HEARTBEAT_OK"), None);
+    let explanation = "A quiet turn answers HEARTBEAT_OK here.";
+    assert_eq!(visible_preview(explanation), explanation);
     assert_eq!(
         notification_preview("Heartbeat check: no action needed."),
         None

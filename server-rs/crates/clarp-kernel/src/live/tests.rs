@@ -61,3 +61,25 @@ fn streaming_message_and_reasoning_stay_in_lockstep_with_client_view() {
     assert_eq!(client.item("r1").unwrap()["title"], json!("Plan"));
     assert_eq!(client.item("m1").unwrap()["text"], json!("Hello, world!"));
 }
+
+#[test]
+fn a_possible_acknowledgement_waits_until_it_is_a_sentence() {
+    let mut hub = Hub::new("epoch", "agent", "session").growing();
+    hub.begin_turn("session", "conv", "turn", None, "user", 1);
+    let message = |text: &str| Glimpse::Message {
+        id: "m".into(),
+        text: text.into(),
+        row: Some("answer".into()),
+    };
+    for end in 1..=crate::heartbeat::OK.len() {
+        let text = &crate::heartbeat::OK[..end];
+        let events = hub.show(&message(text), Some("turn"), 10);
+        let (snapshot, flushed) = hub.snapshot(100).unwrap();
+        assert!(events.is_empty() && flushed.is_empty(), "{events:?} {flushed:?}");
+        assert_eq!(snapshot["items"], json!([]));
+    }
+    let sentence = "HEARTBEAT_OK means the check found no work.";
+    hub.show(&message(sentence), Some("turn"), 120);
+    hub.end_turn("completed", None, 130);
+    assert_eq!(hub.snapshot(140).unwrap().0["items"][0]["text"], sentence);
+}

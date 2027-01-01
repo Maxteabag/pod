@@ -26166,6 +26166,74 @@ fn a_host_dials_no_relay_unless_it_is_told_to_and_can() {
 // ---- the heartbeat ---------------------------------------------------------------------------
 
 #[test]
+fn a_codex_heartbeat_never_shows_the_acknowledgement_on_the_wire() {
+    let place = Place::new("heartbeat-wire");
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r#"#!/bin/sh
+[ "$1" = exec ] || exit 0
+cat >/dev/null
+echo '{"type":"thread.started","thread_id":"00000000-0000-7000-8000-00000000c0de"}'
+echo '{"type":"turn.started"}'
+echo '{"type":"item.completed","item":{"id":"first","type":"agent_message","text":"Checking the plan."}}'
+echo '{"type":"item.started","item":{"id":"reply","type":"agent_message","text":"HEART"}}'
+echo '{"type":"item.updated","item":{"id":"reply","type":"agent_message","text":"HEARTBEAT_"}}'
+echo '{"type":"item.completed","item":{"id":"reply","type":"agent_message","text":" HEARTBEAT_OK "}}'
+echo '{"type":"turn.completed","usage":{"input_tokens":123,"output_tokens":4}}'
+"#,
+    );
+    let home = place.root.join("codex-home");
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CODEX_HOME", home.to_str().unwrap()),
+        ],
+    );
+    let made = host.post("/agents", json!({"name":"Cody","backend":"codex"}));
+    let agent = made["session"].as_str().unwrap();
+    let stream = host.listen_at(&format!("/events?live={agent}&rows=1&rows_automated=0"));
+    wait_for("the live subscription", || !stream.lock().unwrap().is_empty());
+    host.post(
+        "/send",
+        json!({"session":agent, "text":clarp_kernel::heartbeat::PROMPT,
+               "origin":"heartbeat", "client_msg_id":"heartbeat-fixture", "synthesize_audio":false}),
+    );
+    let snapshot = || host.get(&format!("/live?session={agent}"));
+    wait_for("the heartbeat to settle", || {
+        snapshot()["turn"]["status"] == "completed" && host.state(agent) == "done"
+    });
+    let last = snapshot();
+    wait_for("the last live event and the end of the turn", || {
+        let events = stream.lock().unwrap();
+        events.iter().any(|e| e["type"] == "live" && e["lseq"] == last["lseq"])
+            && events.iter().any(|e| e["type"] == "agent-state" && e["kind"] == "done")
+    });
+    let rows = host.turns(agent);
+    let answer = rows.last().unwrap();
+    assert_eq!(answer["text"], clarp_kernel::heartbeat::NOTHING_TO_DO);
+    assert_eq!(answer["origin"], "heartbeat");
+    assert_eq!(answer["automated"], true);
+    let visible = host.get(&format!("/log?session={agent}&include_automated=0"));
+    assert_eq!(visible["turns"], json!([]));
+    let events = stream.lock().unwrap();
+    for event in events.iter().chain([&last]) {
+        assert!(!event.to_string().contains("HEART"), "{event}");
+        assert!(!matches!(event["type"].as_str(), Some("audio" | "user-notification")));
+    }
+    let live: Vec<_> = events.iter().filter(|e| e["type"] == "live").collect();
+    assert_eq!(live.len() as i64, last["lseq"].as_i64().unwrap());
+    assert!(live.len() >= 2);
+    for event in live.into_iter().chain([&last["turn"]]) {
+        assert_eq!(event["origin"], "heartbeat", "{event}");
+        assert_eq!(event["automated"], true, "{event}");
+    }
+    assert_eq!(last["turn"]["head_revision"], visible["latest_revision"]);
+}
+
+#[test]
 fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counted() {
     use clarp_kernel::heartbeat::{NOTHING_TO_DO, PROMPT};
     let place = Place::new("heartbeat");
