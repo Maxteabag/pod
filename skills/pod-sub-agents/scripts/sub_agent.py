@@ -292,14 +292,24 @@ def _launchd() -> bool:
 def _submit(unit: str, cwd: pathlib.Path, log: pathlib.Path, args: list[str]) -> None:
     """Only the path of a private, single-use ticket goes to launchd."""
     names = [option.split("=", 2)[1] for option in _passthrough(identity=args[0] == "__watch")]
-    env = {key: os.environ[key] for key in names}
+    names.extend(["USER", "LOGNAME", "LANG", "SHELL", "TMPDIR"])
+    env = {key: os.environ[key] for key in names if key in os.environ}
+    listed = subprocess.run(["launchctl", "list"], capture_output=True, text=True, check=True)
+    for line in listed.stdout.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[2] == unit and fields[0] == "-":
+            subprocess.run(["launchctl", "remove", unit], check=True, capture_output=True)
+            break
     env["CLARP_SUB_AGENT_DIR"] = str(DIR.resolve())
     with tempfile.NamedTemporaryFile(mode="w", delete=False, dir=DIR, prefix=".launch-") as f:
         ticket = pathlib.Path(f.name).resolve()
         json.dump([str(cwd.resolve()), env, args], f)
     try:
         subprocess.run(["launchctl", "submit", "-l", unit, "-o", str(log.resolve()),
-                        "-e", str(log.resolve()), "--", sys.executable,
+                        "-e", str(log.resolve()), "--", "/bin/sh", "-c",
+                        # submit keeps a failing job alive. The worker already records
+                        # its outcome, so release the label even when the ticket fails.
+                        '"$@"; launchctl remove "$0" >/dev/null 2>&1; exit 0', unit, sys.executable,
                         str(pathlib.Path(__file__).resolve()), "__ticket", str(ticket)], check=True)
     except BaseException:
         ticket.unlink(missing_ok=True)
@@ -328,8 +338,8 @@ def _launch_watcher(name: str, helper: str, parent: str) -> None:
     if _launchd():
         try:
             _submit(unit, DIR, log, ["__watch", name, helper, parent])
-        except (OSError, subprocess.CalledProcessError) as exc:
-            sys.exit(f"Started helper {helper}, but its watcher did not start: {exc}")
+        except (OSError, subprocess.CalledProcessError):
+            sys.exit(f"Started helper {helper}, but launchd could not start its watcher.")
         print(f"started helper {helper} (parent={parent}); watcher {unit}; log: {log}")
         return
     if not shutil.which("systemd-run"):
@@ -659,6 +669,18 @@ def status(a: argparse.Namespace) -> int:
 
 
 def main(argv: list[str]) -> int:
+    try:
+        return dispatch(argv)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        if not _launchd():
+            raise
+        operation = argv[0] if argv else "operation"
+        reason = exc.strerror if isinstance(exc, OSError) else f"launchctl exited {exc.returncode}"
+        print(f"pod-sub-agent: {operation} failed on macOS ({reason}).", file=sys.stderr)
+        return 1
+
+
+def dispatch(argv: list[str]) -> int:
     if argv[:1] == ["__ticket"]:
         _run_ticket(pathlib.Path(argv[1]))
     if argv[:1] == ["__run"]:

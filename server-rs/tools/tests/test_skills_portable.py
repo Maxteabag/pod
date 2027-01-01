@@ -408,3 +408,38 @@ def test_launchd_helper_worker_status_stop_and_watch(tmp_path, monkeypatch, caps
     quoted = (tmp_path / "launches").read_text()
     assert "remove clarp-sub-agent-sample" in quoted
     assert "private-value" not in quoted and "private-turn" not in quoted and "worker words" not in quoted
+
+
+def test_launchd_refusal_falls_back_with_visible_restart_warning(tmp_path, host):
+    programs, calls = plain_machine(tmp_path)
+    ctl = programs / "launchctl"
+    ctl.write_text("#!/bin/sh\nexit 5\n")
+    ctl.chmod(0o755)
+    done, log = launch(tmp_path, programs, host, "echo one-run", TMPDIR=str(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert "NOT restart-safe" in done.stderr
+    assert ended(Path(f"{log}.exit"), 15) == "0"
+    assert log.read_text().strip() == "one-run"
+    assert not list(tmp_path.glob("clarp-job-*"))
+
+
+def test_launchd_failed_worker_removes_label_after_its_receipt(tmp_path, monkeypatch):
+    programs, _ = launchd_machine(tmp_path)
+    for key in list(os.environ):
+        if key.startswith(("POD_", "CLARP_", "CLAUDE_PWA_")):
+            monkeypatch.delenv(key)
+    for key, value in {"CLARP_SUB_AGENT_DIR": str(tmp_path / "runs"), "CLARP_SESSION": "owner",
+                       "PATH": str(programs), "HOME": str(tmp_path), "LANG": "C", "USER": "runner"}.items():
+        monkeypatch.setenv(key, value)
+    sub = load("launchd_failure", "pod-sub-agents/scripts/sub_agent.py")
+    cli = programs / "codex"
+    cli.write_text('#!/bin/sh\ntest "$USER" = runner && test "$LANG" = C || exit 9\nexit 7\n')
+    cli.chmod(0o755)
+    prompt = tmp_path / "prompt"
+    prompt.write_text("worker words")
+    assert sub.main(["start", "bad", str(tmp_path), str(prompt), "--backend", "codex", "--model", "example"]) == 0
+    assert ended(sub.DIR / "bad.exit", 10) == "7"
+    until = time.monotonic() + 5
+    while "remove clarp-sub-agent-bad" not in (tmp_path / "launches").read_text():
+        assert time.monotonic() < until, "failed service would restart"
+        time.sleep(.05)

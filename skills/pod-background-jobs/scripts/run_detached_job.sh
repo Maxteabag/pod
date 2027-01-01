@@ -164,7 +164,11 @@ spawn() {  # run "$@" as this shell's background job, in its own process group
 if [ "${1:-}" = "__worker" ]; then
   envfile=$2 argfile=$3; shift 3
   if [ -n "$argfile" ]; then  # the arguments, kept out of systemd's command line
-    if [ "$#" -gt 0 ]; then cd "$1" || { rm -f "$argfile" "$envfile"; exit 1; }; fi
+    if [ "$#" -gt 0 ]; then
+      mv "$argfile" "$argfile.claimed" 2>/dev/null || exit 1
+      argfile="$argfile.claimed"
+      cd "$1" || { rm -f "$argfile" "$envfile"; exit 1; }
+    fi
     args=()
     while IFS= read -r -d '' a; do args+=("$a"); done < "$argfile"
     rm -f "$argfile"
@@ -483,12 +487,21 @@ elif command -v launchctl >/dev/null 2>&1; then
   printf '%s\0' "$@" > "$argfile" || { cleanup; exit 1; }
   unit="clarp-job-$(date +%s)-$$-$RANDOM"
   here=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$0") || { cleanup; exit 1; }
-  if ! launchctl submit -l "$unit" -e "$log.worker.err" -- /bin/bash "$here" __worker "$envfile" "$argfile" "$PWD"; then
-    cleanup; exit 1
+  # A failed command has its own job receipt. Remove the one-shot label
+  # even if the worker fails before registration, so launchd cannot retry it.
+  if launchctl submit -l "$unit" -e "$log.worker.err" -- /bin/sh -c \
+      '"$@"; launchctl remove "$0" >/dev/null 2>&1; exit 0' "$unit" \
+      /bin/bash "$here" __worker "$envfile" "$argfile" "$PWD"; then
+    echo "$unit" > "$log.unit"
+  else
+    # A worker that already took its private arguments must never run twice.
+    if ! rm "$argfile" 2>/dev/null; then echo "run_detached_job: launchd did not confirm dispatch" >&2; exit 1; fi
+    cleanup
+    unit="" here="" envfile="" argfile=""
   fi
-  echo "$unit" > "$log.unit"
-else
-  echo "run_detached_job: no user systemd manager; the worker stays in this service and is NOT restart-safe" >&2
+fi
+if [ -z "$unit" ]; then
+  echo "run_detached_job: no user service manager available; the worker stays in this service and is NOT restart-safe" >&2
   if command -v setsid >/dev/null 2>&1; then
     setsid nohup "$0" __worker "" "" "$@" >/dev/null 2>"$log.worker.err" < /dev/null &
   else
