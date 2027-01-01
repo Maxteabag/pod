@@ -93,11 +93,13 @@ async fn set(
     session.read(&state.db, |_, principal| Session::require_device(principal))?;
     let file = received(&headers, body).await?;
     let failed = |err: &dyn std::fmt::Display| ApiError::internal(format!("picture: {err}"));
-    let jpeg = {
-        let _turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
-        let work = tokio::task::spawn_blocking(move || picture::portrait(&file));
-        work.await.map_err(|err| failed(&err))??
-    };
+    let turn = AT_WORK.acquire().await.map_err(|err| failed(&err))?;
+    let work = tokio::task::spawn_blocking(move || {
+        // It goes on to its end even if nobody waits for it any more, and so does its turn.
+        let _turn = turn;
+        picture::portrait(&file)
+    });
+    let jpeg = work.await.map_err(|err| failed(&err))??;
     let mut upload = state.media.receive()?;
     upload.write(&jpeg).await?;
     let received = upload.finish().await?;

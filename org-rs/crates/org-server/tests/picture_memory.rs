@@ -5,6 +5,7 @@ use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use people::{Org, Person, AVATAR};
 use serde_json::json;
 use std::io::Cursor;
+use std::time::Duration;
 
 #[path = "people/memory.rs"]
 mod memory;
@@ -14,7 +15,7 @@ mod people;
 const SIDE: u32 = 2500;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn two_large_pictures_at_once_take_no_more_memory_than_one_of_them() {
+async fn of_many_large_pictures_one_is_in_the_memory_at_a_time() {
     let org = Org::memory();
     let alice = org.found("alice").await;
     let bob = org.join(&alice, "bob", json!({})).await;
@@ -31,11 +32,23 @@ async fn two_large_pictures_at_once_take_no_more_memory_than_one_of_them() {
         ask.header("content-type", "image/png").send(file.clone())
     };
 
-    memory::most();
-    let before = memory::most();
-    let (one, other) = tokio::join!(put(&alice), put(&bob));
-    one.is(200);
-    other.is(200);
-    let taken = memory::most() - before;
-    assert!(taken < unpacked * 3 / 2, "{taken} bytes for {unpacked}");
+    for hangs_up in [false, true] {
+        memory::most();
+        let before = memory::most();
+        if hangs_up {
+            // What was begun for them goes on for a while, although nobody waits for it.
+            for _ in 0..6 {
+                let soon = Duration::from_millis(100);
+                let _ = tokio::time::timeout(soon, put(&alice)).await;
+            }
+        }
+        let (one, other) = tokio::join!(put(&alice), put(&bob));
+        one.is(200);
+        other.is(200);
+        let taken = memory::most() - before;
+        assert!(
+            taken < unpacked * 3 / 2,
+            "{taken} bytes for {unpacked}, where somebody hangs up: {hangs_up}"
+        );
+    }
 }
