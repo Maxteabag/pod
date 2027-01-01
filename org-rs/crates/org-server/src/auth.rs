@@ -313,6 +313,17 @@ fn forget_expired_device_codes(conn: &Connection, now: i64) -> Result<(), ApiErr
     Ok(())
 }
 
+/// Refuses what is longer than anybody needs, where it is kept of somebody who is not signed in.
+pub(crate) fn short(field: &str, text: &str, most: usize) -> Result<(), ApiError> {
+    if text.chars().count() <= most {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        format!("invalid_{field}"),
+        format!("{field} has at most {most} characters"),
+    ))
+}
+
 async fn device_start(
     State(state): State<AppState>,
     Json(req): Json<DeviceStartRequest>,
@@ -323,6 +334,9 @@ async fn device_start(
             "mode must be 'personal' or 'runner'",
         ));
     }
+    short("host_name", &req.host_name, 200)?;
+    let key = req.host_public_key.as_deref().unwrap_or_default();
+    short("host_public_key", key, 1000)?;
 
     let now = now_ms();
     let expires_in = 300i64;
