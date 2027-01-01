@@ -328,8 +328,7 @@ class Artifacts:
                 scope = body.get("scope", "org")
                 if scope.startswith("room:"):
                     self.room_for(scope.removeprefix("room:"), me)
-                row = self.publish(me, body, self.agent_of(body))
-                return 201, self.shown(row, user=me), {"ETag": '"1"'}
+                return self.once(me, body, lambda: self.publish(me, body, self.agent_of(body)))
             scope, words, kind = query.get("scope"), query.get("q", "").casefold(), query.get("kind")
             rows = [row for row in self.artifacts.values() if self.role_of(row, me)
                     and (row["scope"] == scope if scope else not row["scope"].startswith("room:"))
@@ -364,13 +363,23 @@ class Artifacts:
                 return 200, self.shown(row, user=me), tag()
             if rest[1:] == ["copies"] and method == "POST" and "artifact_copies" in self.capabilities:
                 by = self.asked_by(headers)
-                made = self.copy(row, me, body, by and by[0])
-                return 201, self.shown(made, user=me), {"ETag": '"1"'}
+                return self.once(me, body, lambda: self.copy(row, me, body, by and by[0]))
             if rest[1:] == ["sharing"]:
                 if method == "PUT":
                     self.change_sharing(row, body)
                 return 200, self.sharing_of(row, me), {}
         self.refuse(404, "not_found", "no such route")
+
+    def once(self, me, body, make):
+        """Whoever did not hear the answer sends the same again, and nothing is made twice."""
+        name = "client_artifact_id" in self.capabilities and body.get("client_artifact_id")
+        before = self.named.get((me, name))
+        row = make() if before is None else self.artifacts.get(before)
+        if row is None:
+            self.refuse(404, "artifact_not_found", "it was deleted since")
+        if name:
+            self.named[me, name] = row["artifact_id"]
+        return 201 if before is None else 200, self.shown(row, user=me), {"ETag": f'"{row["versions"][-1]["revision"]}"'}
 
     def in_parts(self, rows, query):
         """A list says what there is, and not what is in it. The newest comes first, and whoever asks for a part of it

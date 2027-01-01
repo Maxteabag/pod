@@ -252,14 +252,14 @@ fn others_get_a_copy_of_what_lies_in_a_chat() {
     desk.until("alice's own was read", |people| people.known_artifact(&key, &mine).is_some());
     assert_eq!(desk.people.copies_from(&key, &id), Some(desk.chat("bob")));
     assert_eq!(desk.people.copies_from(&key, &mine), None, "what belongs to no chat is shared itself");
-    assert!(desk.people.copy_source(&key, &mine, 1).is_none() && desk.people.copies_from(&key, "art_9").is_none());
+    assert!(desk.people.copy_source(&key, &mine, 1, "first").is_none() && desk.people.copies_from(&key, "art_9").is_none());
 
     let place = desk.people.place(&key).unwrap();
-    let mut sheet = sheet::Desk::of(place.clone(), desk.people.copy_source(&key, &id, 1).unwrap());
+    let mut sheet = sheet::Desk::of(place.clone(), desk.people.copy_source(&key, &id, 1, "first").unwrap());
     assert!(sheet.open().now.is_none() && sheet.open().problem.is_none(), "nobody reads a copy that is not made yet");
     org.control("/__control/change_artifact", json!({"id": id, "by": "bob", "content": "Two boats."}));
     assert_eq!(sheet.writes(for_everybody()), Outcome::Failed(SharingProblem::Newer), "nobody shares what they have not seen");
-    sheet.readers.through(desk.people.copy_source(&key, &id, 2).unwrap());
+    sheet.readers.through(desk.people.copy_source(&key, &id, 2, "first").unwrap());
     let Outcome::Shared(made) = sheet.writes(for_everybody()) else { panic!("it was not shared") };
     let sharing = made.sharing.expect("it says who can read it");
     assert!(sharing.audience == Audience::Everyone && sharing.can_manage && sharing.artifact_id != id, "{sharing:?}");
@@ -283,9 +283,9 @@ fn the_organization_hears_which_agent_shared_something() {
     let org = org("sharing-by-agent", &[]);
     let (mut desk, key, id) = in_the_chat(&org);
     let place = desk.people.place(&key).unwrap();
-    let mut sheet = sheet::Desk::of(place, desk.people.copy_source(&key, &id, 1).unwrap());
+    let mut sheet = sheet::Desk::of(place, desk.people.copy_source(&key, &id, 1, "first").unwrap());
     desk.people.acts_for(Some(Remote { agent: Some("agent-alice".into()), asked: true }));
-    sheet.readers.through(desk.people.copy_source(&key, &id, 1).unwrap());
+    sheet.readers.through(desk.people.copy_source(&key, &id, 1, "first").unwrap());
     desk.people.acts_for(None);
     let Outcome::Shared(made) = sheet.writes(for_everybody()) else { panic!("it was not shared") };
     let made = made.sharing.unwrap().artifact_id;
@@ -303,12 +303,31 @@ fn the_organization_hears_which_agent_shared_something() {
     assert_eq!(changes(&org), [(json!("agent-alice"), json!("other")), (Value::Null, Value::Null)]);
 }
 
+/// Neither the others nor the two of the chat see it twice.
+#[test]
+fn a_copy_whose_answer_got_lost_is_made_once() {
+    let org = org("sharing-copy-lost", &[]);
+    let (mut desk, key, id) = in_the_chat(&org);
+    let source = |desk: &Desk| desk.people.copy_source(&key, &id, 1, "first").unwrap();
+    let mut sheet = sheet::Desk::of(desk.people.place(&key).unwrap(), source(&desk));
+    org.control("/__control/fail", json!({"method": "POST", "path": "/copies", "after": true}));
+    assert_eq!(sheet.writes(for_everybody()), Outcome::Failed(SharingProblem::Unreachable));
+    sheet.readers.through(source(&desk));
+    let Outcome::Shared(made) = sheet.writes(for_everybody()) else { panic!("it was not shared") };
+    let there = org.control_json("/__control/state", json!({}))["artifacts"].as_array().unwrap().clone();
+    let copied: Vec<_> = there.iter().filter(|artifact| !artifact["copied_from"].is_null()).map(|artifact| artifact["artifact_id"].clone()).collect();
+    assert_eq!(copied, [json!(made.sharing.unwrap().artifact_id)]);
+    assert_eq!(copies(&org, &id).len(), 2);
+    let bob = desk.chat("bob");
+    desk.until("the chat says it", |people| people.person(&bob).unwrap().chat.unwrap().copies.len() == 1);
+}
+
 #[test]
 fn an_older_organization_makes_no_copies() {
     let org = org("sharing-no-copies", &[]);
     org.control("/__control/capabilities", json!({"without": ["artifact_copies"]}));
     let (desk, key, id) = in_the_chat(&org);
-    assert!(desk.people.copies_from(&key, &id).is_none() && desk.people.copy_source(&key, &id, 1).is_none());
+    assert!(desk.people.copies_from(&key, &id).is_none() && desk.people.copy_source(&key, &id, 1, "first").is_none());
     assert!(desk.people.sharing_source(&key, &id).is_some(), "everything else is as before");
 }
 
@@ -317,7 +336,7 @@ fn an_older_organization_makes_no_copies() {
 fn what_was_deleted_in_the_chat_is_not_copied() {
     let org = org("sharing-copy-gone", &[]);
     let (mut desk, key, id) = in_the_chat(&org);
-    let source = desk.people.copy_source(&key, &id, 1).unwrap();
+    let source = desk.people.copy_source(&key, &id, 1, "first").unwrap();
     org.control("/__control/delete_artifact", json!({"id": id}));
     let mut sheet = sheet::Desk::of(desk.people.place(&key).unwrap(), source);
     sheet.readers.write(for_everybody());

@@ -83,6 +83,26 @@ fn what_is_not_kept_says_why() {
 }
 
 #[test]
+fn words_whose_answer_got_lost_are_kept_once() {
+    let org = org("words-lost", &[]);
+    say(&org, "bob", WORDS);
+    let mut desk = Desk::at(&org);
+    let chat = desk.open("bob");
+    desk.until("bob’s words", |people| rows(people, &chat).len() == 1);
+    let row = rows(&desk.people, &chat)[0].id.clone();
+    org.control("/__control/fail", json!({"method": "POST", "path": "/v1/artifacts", "after": true}));
+    desk.people.save_words(&chat, &row, WORDS);
+    assert!(outcome(&mut desk, &chat, &row).is_err());
+    desk.people.save_words(&chat, &row, WORDS);
+    let first = outcome(&mut desk, &chat, &row).expect("they are kept");
+    assert_eq!(kept(&org).len(), 1);
+    // Whoever keeps them once more wants that.
+    desk.people.save_words(&chat, &row, WORDS);
+    assert_ne!(outcome(&mut desk, &chat, &row).expect("they are kept again"), first);
+    assert_eq!(kept(&org).len(), 2);
+}
+
+#[test]
 fn an_older_organization_keeps_no_copies() {
     let org = org("words-older", &[]);
     org.control("/__control/capabilities", json!({"without": ["artifact_refs"]}));

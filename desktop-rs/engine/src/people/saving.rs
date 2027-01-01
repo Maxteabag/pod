@@ -21,6 +21,10 @@ pub struct SavedWords {
     pub artifact: Result<String, String>,
 }
 
+pub(super) fn another() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
 impl People {
     /// Whether the organization of the chat keeps copies that the member can
     /// share later. Until it has said what it can do, it is asked.
@@ -40,6 +44,7 @@ impl People {
             content_type: "text/markdown".into(),
             content: text.to_owned(),
             scope: "private".into(),
+            turn: self.keeping.clone(),
             ..OrgPublishArtifact::default()
         };
         let saved = {
@@ -48,6 +53,9 @@ impl People {
         };
         let told = saved.clone();
         let asked = self.ask(at, |client| async move { client.make_artifact(&copy).await }, move |people, _, answer| {
+            if answer.is_ok() {
+                people.keeping = another();
+            }
             people.tell(told(answer.map_err(|failure| failure.sentence())));
         });
         if !asked {

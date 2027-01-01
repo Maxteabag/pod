@@ -119,6 +119,8 @@ struct OrgState {
     /// the page may still wait for that.
     selected_artifact: Option<OrgArtifactDetail>,
     wanted_artifact: String,
+    /// Tells what the form makes from what it made before.
+    publishing: String,
     /// Newest first, as many as `audit_limit` allows.
     audit: Vec<OrgAuditEntry>,
     audit_limit: i64,

@@ -15,7 +15,7 @@ use super::copying::{CopyGiven, copy_given, copy_given_to_json};
 use super::http::encode_segment;
 use super::members::some;
 use super::parse::{opt_string, string_vec};
-use super::{ArtifactList, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary};
+use super::{ArtifactList, OrgApiBuilder, OrgApiRequest, OrgArtifactSummary, sha256_hex};
 
 /// The room two people's messages are in. Like a [`UserId`], it has no way to
 /// become text outside this crate, so that it cannot be sent to a Host.
@@ -719,8 +719,10 @@ impl OrgApiBuilder {
         self.upload("POST", url, content_type)
     }
 
+    /// A file is in one artifact, however often that has to be asked for.
     pub fn publish_direct_file(&self, room: &RoomId, title: &str, media_id: &str) -> OrgApiRequest {
-        let body = json!({"title": title, "media_id": media_id, "scope": room.scope(), "source_room_id": room.wire()});
+        let name = sha256_hex(media_id.as_bytes());
+        let body = json!({"title": title, "media_id": media_id, "scope": room.scope(), "source_room_id": room.wire(), "client_artifact_id": name});
         self.send("POST", "/v1/artifacts", Some(body))
     }
 

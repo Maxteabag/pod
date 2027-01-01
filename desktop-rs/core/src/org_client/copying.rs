@@ -11,7 +11,7 @@ use crate::json::{Object, boolean, integer, string};
 
 use super::http::encode_segment;
 use super::parse::{opt_string, string_vec};
-use super::{OrgApiBuilder, OrgApiRequest, SharingChange};
+use super::{OrgApiBuilder, OrgApiRequest, SharingChange, name_for};
 
 /// The chat of two people that a copy came from.
 #[derive(Clone, PartialEq, Eq)]
@@ -119,12 +119,15 @@ pub(super) fn copy_given_to_json(copy: &CopyGiven) -> Value {
 
 impl OrgApiBuilder {
     /// `seen`: the version that whoever shares it has looked at, and 0 where
-    /// versions are not counted. A newer one is not shared.
-    pub fn copy_artifact(&self, id: &str, change: &SharingChange, seen: u64) -> OrgApiRequest {
+    /// versions are not counted. A newer one is not shared. `turn`: new each
+    /// time somebody begins, and the same when they have to ask again.
+    pub fn copy_artifact(&self, id: &str, change: &SharingChange, seen: u64, turn: &str) -> OrgApiRequest {
         let mut fields = change.fields();
         if seen > 0 {
             fields.insert("expected_revision".into(), json!(seen));
         }
+        let name = name_for(turn, &fields);
+        fields.insert("client_artifact_id".into(), json!(name));
         self.send("POST", &format!("/v1/artifacts/{}/copies", encode_segment(id)), Some(Value::Object(fields)))
     }
 }

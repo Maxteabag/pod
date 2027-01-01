@@ -136,7 +136,14 @@ fn every_request_is_one_the_server_knows() {
 
     same("media-upload", &api.upload_direct_file(&room(), "text/plain"));
     same_file("media-upload", "release-notes.txt");
-    same("artifact-create", &api.publish_direct_file(&room(), "Release notes", "med_notes"));
+    let publish = |media: &str| {
+        let mut asked = api.publish_direct_file(&room(), "Release notes", media);
+        let name = asked.body.as_mut().unwrap().as_object_mut().unwrap().remove("client_artifact_id").unwrap();
+        (asked, name.as_str().unwrap().to_owned())
+    };
+    let (asked, name) = publish("med_notes");
+    same("artifact-create", &asked);
+    assert!((1..=64).contains(&name.len()) && publish("med_notes").1 == name && publish("med_2").1 != name, "a file is in one artifact: {name}");
     let mut listed = api.direct_artifacts(&room(), "release", None);
     listed.url = listed.url.replace("&limit=200", "");
     same("artifacts-in-room", &listed);

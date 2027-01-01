@@ -2,7 +2,7 @@ use serde_json::{Map, Value, json};
 
 use super::http::{OrgApiBuilder, encode_segment};
 use super::{
-    ArtifactList, OrgApiRequest, OrgCreateRoom, OrgPublishArtifact, OrgSendRoomMessage, OrgTransferAgent,
+    ArtifactList, OrgApiRequest, OrgCreateRoom, OrgPublishArtifact, OrgSendRoomMessage, OrgTransferAgent, name_for,
 };
 
 impl OrgApiBuilder {
@@ -100,6 +100,10 @@ impl OrgApiBuilder {
             .filter(|s| !s.trim().is_empty())
         {
             body.insert("source_agent".into(), json!(agent.trim()));
+        }
+        if !artifact.turn.is_empty() {
+            let name = name_for(&artifact.turn, &body);
+            body.insert("client_artifact_id".into(), json!(name));
         }
         OrgApiRequest {
             method: "POST",

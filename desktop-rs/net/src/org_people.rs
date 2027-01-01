@@ -287,8 +287,8 @@ impl OrgHttpClient {
     }
 
     /// Makes a copy for others of what lies in a chat of two people.
-    pub(crate) async fn copy_artifact(&self, id: &str, change: &SharingChange, seen: u64) -> Answer<OrgArtifactSummary> {
-        Ok(org_client::parse_artifact_summary(&self.asked(self.api.copy_artifact(id, change, seen)).await?))
+    pub(crate) async fn copy_artifact(&self, id: &str, change: &SharingChange, seen: u64, turn: &str) -> Answer<OrgArtifactSummary> {
+        Ok(org_client::parse_artifact_summary(&self.asked(self.api.copy_artifact(id, change, seen, turn)).await?))
     }
 
     /// What was shared in a chat of two people.

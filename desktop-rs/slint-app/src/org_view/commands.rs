@@ -218,6 +218,7 @@ fn share(app: &Rc<App>, window: &AppWindow, params: &Value) -> Result<(), String
         source_room_id: None,
         source_agent: None,
         kind: String::new(),
+        turn: String::new(),
     };
     artifacts::publish(window, request, false);
     Ok(())

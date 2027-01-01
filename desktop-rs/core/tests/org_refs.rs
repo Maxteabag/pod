@@ -113,10 +113,19 @@ fn every_request_is_one_of_the_wire() {
         content: "# Release plan\n\nFreeze on Wednesday.\n\nTest on Thursday.\n\nShip on Friday.\n".into(),
         scope: "group:engineering".into(),
         kind: "document".into(),
+        turn: "first".into(),
         ..Default::default()
     };
     let sent = api.publish_artifact(&saved);
-    let wanted = example("artifact-create-for-group");
+    let mut wanted = example("artifact-create-for-group");
+    // What it is called is the sender's own.
+    wanted["request"]["body"].as_object_mut().unwrap().remove("client_artifact_id").unwrap();
+    let name = |artifact: &OrgPublishArtifact| api.publish_artifact(artifact).body.unwrap().get("client_artifact_id").cloned();
+    assert!((1..=64).contains(&name(&saved).unwrap().as_str().unwrap().len()) && name(&saved) == name(&saved));
+    for other in [OrgPublishArtifact { turn: "second".into(), ..saved.clone() }, OrgPublishArtifact { content: "Ship.".into(), ..saved.clone() }] {
+        assert_ne!(name(&other), name(&saved));
+    }
+    assert!(name(&OrgPublishArtifact { turn: String::new(), ..saved.clone() }).is_none());
     assert_eq!((sent.method, address(&sent.url).0.as_str()), ("POST", wanted["request"]["path"].as_str().unwrap()));
     // It also says what the example leaves to the server.
     for (field, value) in wanted["request"]["body"].as_object().unwrap() {
@@ -157,6 +166,7 @@ fn an_artifact_says_what_it_is_and_what_is_in_it() {
 
     let plan = parse_artifact_detail(&answer("artifact-create-for-group"));
     assert!(plan.content.starts_with("# Release plan"));
+    assert_eq!(parse_artifact_detail(&answer("artifact-create-again")), plan, "sent again, it is the one that is there");
     // What is not there is said as nothing.
     assert_eq!((plan.summary.size_bytes, plan.summary.media_id, plan.summary.version_label.as_str()), (None, None, ""));
     assert!(plan.summary.payload.is_empty());

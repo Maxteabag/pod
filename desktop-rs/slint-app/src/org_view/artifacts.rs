@@ -428,6 +428,7 @@ pub(super) fn publish(window: &AppWindow, request: OrgPublishArtifact, form: boo
             match res {
                 Ok(created) => {
                     if form {
+                        STATE.with_borrow_mut(|st| st.publishing.clear());
                         let b = window.global::<OrgBridge>();
                         b.set_pub_art_title(SharedString::new());
                         b.set_pub_art_summary(SharedString::new());
@@ -484,6 +485,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             source_room_id: None,
             source_agent: None,
             kind: String::new(),
+            turn: STATE.with_borrow_mut(|st| {
+                if st.publishing.is_empty() {
+                    st.publishing = uuid::Uuid::new_v4().to_string();
+                }
+                st.publishing.clone()
+            }),
         };
         if request.title.trim().is_empty() || request.content.trim().is_empty() || request.scope == "group:" {
             // i18n: Shared artifacts, missing publication fields

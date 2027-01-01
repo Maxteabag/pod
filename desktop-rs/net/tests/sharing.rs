@@ -155,7 +155,7 @@ async fn an_organization_says_why_not() {
 
 /// Version 3 of what somebody shared in a chat, as `org` has it.
 fn in_a_chat(org: &Org) -> ChatCopy {
-    ChatCopy::new(OrgHttpClient::new(org.base.clone(), "access-alice"), "art_notes", 3)
+    ChatCopy::new(OrgHttpClient::new(org.base.clone(), "access-alice"), "art_notes", 3, "first")
 }
 
 fn for_everybody() -> SharingChange {
@@ -174,7 +174,11 @@ async fn others_get_a_copy_of_what_lies_in_a_chat() {
     assert_eq!((sharing.artifact_id.as_str(), sharing.audience), ("art_copy", Audience::Everyone), "the copy, and not what lies in the chat");
     assert!(sharing.can_manage && !made.waits && made.taken_out.is_nothing());
     assert_eq!(lines(&org), ["POST /v1/artifacts/art_notes/copies"]);
-    assert_eq!(sent(&org), json!({"scope": "org", "scope_role": "view", "members": [], "expected_revision": 3}));
+    let mut asked = sent(&org);
+    let name = asked.as_object_mut().unwrap().remove("client_artifact_id").expect("it has a name");
+    assert_eq!(asked, json!({"scope": "org", "scope_role": "view", "members": [], "expected_revision": 3}));
+    copy.write(&for_everybody()).await.unwrap();
+    assert_eq!(sent(&org)["client_artifact_id"], name, "asked for again, it is the same one");
 }
 
 /// The organization writes down that an agent did it, and for whom.
@@ -182,7 +186,7 @@ async fn others_get_a_copy_of_what_lies_in_a_chat() {
 async fn an_agent_that_makes_one_is_named() {
     let org = Org::start(|_, _| answered("people-v1", "artifact-copy-for-owner")).await;
     let client = OrgHttpClient::new(org.base.clone(), "access-alice").signed("agent-alice", true);
-    ChatCopy::new(client, "art_notes", 1).write(&for_everybody()).await.unwrap();
+    ChatCopy::new(client, "art_notes", 1, "first").write(&for_everybody()).await.unwrap();
     assert_eq!((org.header("pod-by-agent"), org.header("pod-turn")), (vec![Some("agent-alice".to_owned())], vec![Some("owner".to_owned())]));
 }
 

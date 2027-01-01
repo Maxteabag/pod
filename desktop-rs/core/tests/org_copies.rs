@@ -27,7 +27,7 @@ fn user(name: &str) -> UserId {
 }
 
 fn copy(change: &SharingChange, seen: u64) -> OrgApiRequest {
-    OrgApiBuilder::new("https://org-alpha.example.test", "pod_at_example").copy_artifact("art_notes", change, seen)
+    OrgApiBuilder::new("https://org-alpha.example.test", "pod_at_example").copy_artifact("art_notes", change, seen, "first")
 }
 
 fn for_everybody() -> SharingChange {
@@ -55,6 +55,23 @@ fn a_copy_is_asked_for_with_the_version_that_was_seen() {
     let chosen = SharingChange { audience: Audience::Named, readers: vec![(user("carol"), ArtifactRole::Edit)], ..for_everybody() };
     let body = copy(&chosen, 4).body.unwrap();
     assert_eq!((&body["scope"], &body["members"], &body["expected_revision"]), (&json!("private"), &json!([{"user_id": "usr_carol", "role": "edit"}]), &json!(4)));
+}
+
+/// Whoever did not hear the answer asks for the same again. Anything else is
+/// another copy.
+#[test]
+fn only_the_same_copy_has_the_same_name() {
+    let name = |turn: &str, change: &SharingChange, seen: u64| {
+        let asked = OrgApiBuilder::new("https://org-alpha.example.test", "pod_at_example").copy_artifact("art_notes", change, seen, turn);
+        asked.body.unwrap()["client_artifact_id"].as_str().unwrap().to_owned()
+    };
+    let first = name("first", &for_everybody(), 1);
+    assert!((1..=64).contains(&first.len()), "{first}");
+    assert_eq!(name("first", &for_everybody(), 1), first);
+    let chosen = SharingChange { audience: Audience::Named, ..for_everybody() };
+    for other in [name("second", &for_everybody(), 1), name("first", &chosen, 1), name("first", &for_everybody(), 2)] {
+        assert_ne!(other, first);
+    }
 }
 
 #[test]

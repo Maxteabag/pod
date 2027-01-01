@@ -286,6 +286,8 @@ pub struct People {
     driver: Option<decided::Driver>,
     /// Who does what is asked for now, when it is not the person.
     acting: Option<Remote>,
+    /// Tells words that are kept from those that were kept before.
+    keeping: String,
 }
 
 fn now_ms() -> i64 {
@@ -309,6 +311,7 @@ impl People {
             hits: Default::default(),
             finding: Default::default(),
             calls: Default::default(),
+            keeping: saving::another(),
             driver: None,
             acting: None,
         }

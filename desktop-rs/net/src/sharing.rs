@@ -141,11 +141,14 @@ pub struct ChatCopy {
     id: String,
     /// The version the person looked at.
     seen: u64,
+    turn: String,
 }
 
 impl ChatCopy {
-    pub fn new(client: OrgHttpClient, id: &str, seen: u64) -> Self {
-        Self { client, id: id.to_owned(), seen }
+    /// `turn`: new for each copy, and the same when it has to be asked for
+    /// again. It is made once.
+    pub fn new(client: OrgHttpClient, id: &str, seen: u64, turn: &str) -> Self {
+        Self { client, id: id.to_owned(), seen, turn: turn.to_owned() }
     }
 }
 
@@ -157,7 +160,7 @@ impl SharingSource for ChatCopy {
 
     fn write<'a>(&'a self, change: &'a SharingChange) -> Soon<'a, Shared> {
         Box::pin(async move {
-            let made = self.client.copy_artifact(&self.id, change, self.seen).await;
+            let made = self.client.copy_artifact(&self.id, change, self.seen, &self.turn).await;
             let made = made.map_err(|failure| if failure.is("revision_conflict") { SharingProblem::Newer } else { problem(failure) })?;
             Ok(Shared { sharing: Sharing::of(&made), ..Shared::default() })
         })

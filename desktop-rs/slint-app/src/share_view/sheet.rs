@@ -78,6 +78,8 @@ pub(super) struct Open {
     copied_with: Option<UserId>,
     pub title: String,
     readers: Readers,
+    /// Tells a copy that is made here from any other.
+    turn: String,
     /// What the person chose, once it is known how it is.
     sheet: Option<Sheet>,
     /// Where that is.
@@ -119,6 +121,7 @@ impl Open {
             copied_with,
             title: title.unwrap_or_default(),
             readers: Readers::new(crate::platform::runtime::handle(), wake),
+            turn: uuid::Uuid::new_v4().to_string(),
             sheet: None,
             place: None,
             mine: Vec::new(),
@@ -152,7 +155,7 @@ impl Open {
                 self.readers.open(place, source);
             }
             What::Copy(org, id, seen) => {
-                let Some((place, source)) = people.place(org).zip(people.copy_source(org, id, *seen)) else { return };
+                let Some((place, source)) = people.place(org).zip(people.copy_source(org, id, *seen, &self.turn)) else { return };
                 self.readers.open(place, source);
             }
         }
@@ -466,7 +469,7 @@ impl Open {
         let source = match &self.what {
             What::Own(_) => None,
             What::Shared(org, id) => people.sharing_source(org, id),
-            What::Copy(org, id, seen) => people.copy_source(org, id, *seen),
+            What::Copy(org, id, seen) => people.copy_source(org, id, *seen, &self.turn),
         };
         if let Some(source) = source {
             self.readers.through(source);

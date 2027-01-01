@@ -84,6 +84,22 @@ fn a_message_takes_along_what_is_attached_and_leaves_no_copy() {
     assert_eq!(copies(&folder), 0);
 }
 
+/// The message goes on by itself, and the chat has the file once.
+#[test]
+fn a_file_whose_answer_got_lost_is_there_once() {
+    let org = org("attach-lost", &[]);
+    say(&org, "bob", "Send me the notes");
+    let mut desk = Desk::at(&org);
+    let bob = desk.open("bob");
+    desk.people.attach(&bob, file(&org.dir, "notes.txt", "as they were"));
+    desk.until("it is kept", |people| ready(people, &bob));
+    org.control("/__control/fail", json!({"method": "POST", "path": "/v1/artifacts", "after": true}));
+    assert!(desk.people.send_draft(&bob, "Here"));
+    desk.until("it is there", |people| rows(people, &bob).len() == 2 && !rows(people, &bob)[1].pending);
+    assert_eq!(org.requests("POST", "/v1/artifacts").len(), 2, "it was asked for again");
+    assert_eq!(org.control_json("/__control/state", json!({}))["artifacts"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn a_recording_goes_as_a_message_of_its_own() {
     let org = org("voice-message", &[]);

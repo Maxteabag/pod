@@ -24,9 +24,9 @@ impl People {
     }
 
     /// The way to such a copy. `seen`: the version that the person looked at,
-    /// and no newer one is shared.
-    pub fn copy_source(&self, org: &OrgKey, id: &str, seen: u64) -> Option<Arc<dyn SharingSource>> {
+    /// and no newer one is shared. `turn`: see [`ChatCopy::new`].
+    pub fn copy_source(&self, org: &OrgKey, id: &str, seen: u64, turn: &str) -> Option<Arc<dyn SharingSource>> {
         self.copies_from(org, id)?;
-        Some(Arc::new(ChatCopy::new(self.way_to(self.at(org)?)?, id, seen)))
+        Some(Arc::new(ChatCopy::new(self.way_to(self.at(org)?)?, id, seen, turn)))
     }
 }

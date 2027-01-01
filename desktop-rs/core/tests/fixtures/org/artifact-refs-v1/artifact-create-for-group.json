@@ -7,7 +7,8 @@
       "title": "Release plan",
       "artifact_kind": "document",
       "content": "# Release plan\n\nFreeze on Wednesday.\n\nTest on Thursday.\n\nShip on Friday.\n",
-      "scope": "group:engineering"
+      "scope": "group:engineering",
+      "client_artifact_id": "release-plan-1"
     }
   },
   "response": {

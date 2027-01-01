@@ -317,6 +317,9 @@ pub struct OrgPublishArtifact {
     pub scope: String,
     pub source_room_id: Option<String>,
     pub source_agent: Option<String>,
+    /// New each time somebody begins to make one, and the same when they have
+    /// to ask again. Empty where nobody would.
+    pub turn: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -98,6 +98,14 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// What whoever makes an artifact calls it. Where the answer got lost, the same
+/// is asked for again under the same name, and the organization makes it once.
+/// `turn` is new each time somebody begins to make one. What they choose
+/// otherwise after that makes it another.
+fn name_for(turn: &str, asked: &serde_json::Map<String, serde_json::Value>) -> String {
+    sha256_hex(format!("{turn}\0{}", serde_json::to_string(asked).unwrap_or_default()).as_bytes())
+}
+
 /// Whether an invitation code or a sign-in may be sent to this address: only
 /// encrypted, or to this computer itself, where nobody else listens.
 pub fn keeps_secrets(address: &str) -> bool {
