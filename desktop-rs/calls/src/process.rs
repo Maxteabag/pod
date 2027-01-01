@@ -36,10 +36,11 @@ impl Process {
         let newest = Arc::new(Mutex::new(Newest::default()));
         let to = newest.clone();
         std::thread::spawn(move || {
-            let mut is_out = false;
+            let (mut was_in, mut is_out) = (false, false);
             while let Ok(frame) = read_frame(&mut told) {
                 match frame {
                     Frame::Heard(heard) => {
+                        was_in |= heard == Heard::In;
                         is_out |= matches!(heard, Heard::Out(_));
                         if tell.send(heard).is_err() {
                             return;
@@ -57,7 +58,8 @@ impl Process {
                 wake();
             }
             // It did not say good-bye.
-            if !is_out && tell.send(Heard::Out(Out::Lost)).is_ok() {
+            let why = if was_in { Out::Lost } else { Out::Failed };
+            if !is_out && tell.send(Heard::Out(why)).is_ok() {
                 wake();
             }
         });

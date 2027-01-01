@@ -153,7 +153,7 @@ pub struct LiveCall {
     line: Line,
     over: Option<CallOver>,
     text: Transcribing,
-    /// A way in did not open once already.
+    /// The last way in did not open.
     failed: bool,
     /// How it was when somebody last looked, and since when.
     stood: (CallStage, Instant),

@@ -205,7 +205,10 @@ impl People {
                 live.levels = (mine, theirs);
                 return;
             }
-            Heard::In => live.line = Line::In,
+            Heard::In => {
+                live.line = Line::In;
+                live.failed = false;
+            }
             Heard::Reconnecting if live.line == Line::In => live.line = Line::Away(Instant::now()),
             Heard::Reconnecting => {}
             Heard::Them(them) => {
@@ -235,16 +238,22 @@ impl People {
                         live.line = Line::Closed(Instant::now());
                         self.say_goodbye(at, id, Goodbye::Replaced, 0);
                     }
-                    (Out::Failed, Some(id)) if live.failed => {
+                    // Whoever talks already has as long as anybody to come back.
+                    (Out::Failed, Some(id)) if live.failed && live.since.is_none() => {
                         self.end_call(number, CallOver::NotConnected);
                         self.say_goodbye(at, id, Goodbye::End, 0);
                     }
                     (Out::Failed | Out::Lost, Some(_)) => {
+                        let at_once = !live.failed;
                         live.failed |= why == Out::Failed;
                         if !matches!(live.line, Line::Away(_)) {
                             live.line = Line::Away(Instant::now());
                         }
-                        self.come_back(at, number);
+                        if at_once {
+                            self.come_back(at, number);
+                        } else {
+                            self.after(at, AGAIN, move |people, at| people.come_back(at, number));
+                        }
                     }
                 }
             }

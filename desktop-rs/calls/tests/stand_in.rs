@@ -12,6 +12,7 @@ fn main() {
     eprintln!("candidate 192.0.2.7 and a token");
     for line in stdin().lock().lines().map_while(Result::ok) {
         match Ask::read(&line) {
+            Some(Ask::Join { .. }) if how == "breaks" => std::process::abort(),
             Some(Ask::Join { muted, camera, .. }) => {
                 write_heard(&mut out, Heard::In).unwrap();
                 write_heard(&mut out, Heard::Them(Some(Them { muted, camera, lost: false }))).unwrap();

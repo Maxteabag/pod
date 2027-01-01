@@ -877,6 +877,43 @@ fn a_way_in_that_does_not_open_is_tried_once_more() {
     desk.until("and bob is not rung any more", |_| kept(&org)["state"] == "cancelled");
 }
 
+/// What went wrong on the way in is forgotten as soon as it went well.
+#[test]
+fn a_bad_beginning_is_not_held_against_a_call() {
+    let org = org("call-forgiven", &[]);
+    let (mut desk, media, bob) = caller(&org);
+    desk.people.start_call(&bob, false);
+    desk.until("it rings at bob", |people| stage(people) == Some(CallStage::Ringing));
+    media.say(Heard::Out(Out::Failed));
+    desk.until("it is tried again", |_| media.engines() == 2 && !media.asked().is_empty());
+    media.say(Heard::In);
+    media.say(Heard::Out(Out::Lost));
+    desk.until("it is looked for", |_| media.engines() == 3 && !media.asked().is_empty());
+    media.say(Heard::Out(Out::Failed));
+    desk.until("and once more", |_| media.engines() == 4 && !media.asked().is_empty());
+    assert!(over(&desk.people).is_none());
+    assert!(media.is_tidy());
+}
+
+/// They have as long as anybody to come back.
+#[test]
+fn a_talk_is_not_given_up_because_a_way_in_does_not_open() {
+    let org = org("call-back-slowly", &[]);
+    let (mut desk, media, _) = caller(&org);
+    talk(&org, &mut desk, &media, false);
+    media.say(Heard::Out(Out::Lost));
+    for engines in 2..=4 {
+        desk.until("another way in is taken", |_| media.engines() == engines && !media.asked().is_empty());
+        media.say(Heard::Out(Out::Failed));
+    }
+    desk.until("and the next", |_| media.engines() == 5 && !media.asked().is_empty());
+    assert_eq!(stage(&desk.people), Some(CallStage::Reconnecting(Whose::Mine)));
+    media.say(Heard::In);
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they talk again", |people| stage(people) == Some(CallStage::Talking));
+    assert!(media.is_tidy());
+}
+
 // ---- with the organization and the app
 
 #[test]

@@ -83,6 +83,16 @@ fn a_process_that_dies_ends_the_call() {
     assert_eq!(process.next(), None);
 }
 
+/// Nobody was cut off who was never in, so nobody looks for a way back again
+/// and again.
+#[test]
+fn a_process_that_dies_on_the_way_in_did_not_get_in() {
+    let (mut process, _) = start("breaks");
+    process.ask(Ask::Join { way_in: way_in(), muted: false, camera: false });
+    hears(&mut process, Heard::Out(Out::Failed));
+    assert_eq!(process.next(), None);
+}
+
 /// The library can hang while it leaves. Nobody waits for it, and it does not
 /// stay.
 #[test]
