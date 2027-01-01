@@ -60,9 +60,10 @@ pub(super) struct Receiver<'a> {
     pub free: Free<'a>,
     /// Whether the library would take it, asked before anything of it is kept there.
     pub takes: Takes<'a>,
-    /// Takes the files out of the store that are there for this receipt alone. Answers `true`, and
-    /// leaves them, where its artifact is in the library after all.
-    pub take_back: &'a dyn Fn(&Received) -> io::Result<bool>,
+    /// Whether its artifact is in the library. An error where that cannot be told now.
+    pub in_library: &'a dyn Fn(&Received) -> io::Result<bool>,
+    /// Takes these files out of the store, except what something else has as well.
+    pub take_back: &'a dyn Fn(&[Stored]) -> io::Result<()>,
 }
 
 /// Why the library would not take this artifact with these files.
@@ -100,6 +101,10 @@ fn to_write(bytes: u64, here: u64) -> u64 {
     bytes.saturating_sub(here).saturating_add(bytes)
 }
 
+pub(super) fn new_artifact_id() -> String {
+    format!("artifact_{}", crate::ids::hex(16))
+}
+
 /// The id a file gets here: the same each time this artifact is filed, and another one where it was
 /// thrown away here and is asked for anew.
 fn asset_id(row: &Received, at: usize) -> String {
@@ -122,11 +127,17 @@ impl Receiver<'_> {
     /// Takes back what is in the store for it. Where its artifact is in the library already, the
     /// Host stopped before that was written down, and it is written down now.
     fn is_filed(&self, row: &mut Received) -> io::Result<bool> {
-        if (self.take_back)(row)? {
+        if (self.in_library)(row)? {
             self.filed(row)?;
             return Ok(true);
         }
-        row.stored.clear();
+        if !row.stored.is_empty() {
+            // What was taken back is never taken in again under the same id. So whoever opens the
+            // link again in the middle of this gets it under another one.
+            self.place.rename(row, new_artifact_id())?;
+            (self.take_back)(&row.stored)?;
+            row.stored.clear();
+        }
         Ok(false)
     }
 
@@ -402,6 +413,12 @@ impl Receiver<'_> {
 
     /// Writes down which files are about to be in the store for it.
     fn to_store(&self, row: &mut Received, assets: &[Asset]) -> Result<(), Unfit> {
+        // Taking them back was begun, and then the link was opened again.
+        let is_ours = |one: &Stored| assets.iter().any(|new| new.asset_id == one.asset.asset_id);
+        if !row.stored.iter().all(is_ours) {
+            (self.take_back)(&row.stored)?;
+            row.stored.clear();
+        }
         let before = std::mem::take(&mut row.stored);
         for asset in assets {
             let here = self.blobs.len(&asset.blob());

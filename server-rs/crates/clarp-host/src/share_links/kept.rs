@@ -333,6 +333,17 @@ impl Place {
         self.write("received", &row.receipt_id, row)
     }
 
+    /// Gives its artifact another id, unless it was asked for anew meanwhile.
+    pub(super) fn rename(&self, row: &mut Received, artifact_id: String) -> io::Result<()> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = self.received(&row.receipt_id);
+        if now.is_none_or(|now| now.artifact_id != row.artifact_id) {
+            return Err(io::Error::other("it was asked for anew"));
+        }
+        row.artifact_id = artifact_id;
+        self.write("received", &row.receipt_id, row)
+    }
+
     /// The user wants it however large it is. Answers how it stands then.
     pub(super) fn agree(&self, receipt_id: &str) -> io::Result<Option<Received>> {
         let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);

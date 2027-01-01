@@ -1,6 +1,7 @@
 //! Two Hosts that know nothing of each other, and the server between them: what one shares with a
 //! link, the other finds in its library, whatever breaks on the way.
 
+use std::io;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -1653,7 +1654,8 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
                 Ok(if asked.get() > room { 1_000 } else { u64::MAX })
             },
             takes: &|_, _| Ok(()),
-            take_back: &|_| Ok(false),
+            in_library: &|_| Ok(false),
+            take_back: &|_| Ok(()),
         };
         let mut row = Received {
             receipt_id: name.replace('-', ""),
@@ -1746,7 +1748,8 @@ fn a_receipt_that_is_stopped_keeps_nothing_wherever_it_is() {
                 stop();
                 Ok(())
             },
-            take_back: &|_| Ok(false),
+            in_library: &|_| Ok(false),
+            take_back: &|_| Ok(()),
         };
         let tell = |_: &Received| {
             told.set(told.get() + 1);
@@ -1831,7 +1834,8 @@ async fn files_that_were_stored_for_nothing_are_taken_back() {
                 blobs: &app.blobs,
                 free: &|| Ok(u64::MAX),
                 takes: &|_, _| Ok(()),
-                take_back: &|_| Ok(false),
+                in_library: &|_| Ok(false),
+                take_back: &|_| Ok(()),
             };
             match receiver.go_on(&mut row, 1, &|_| {}) {
                 Ok(Next::File(arrival)) => *arrival,
@@ -1874,6 +1878,89 @@ async fn files_that_were_stored_for_nothing_are_taken_back() {
     // What the agent had is its own as before.
     let path = format!("/media/{own}");
     assert_eq!(scene.bob.asks(Method::GET, &path, Value::Null).await.0, 200);
+}
+
+/// Nothing is taken back before it is known that the library does not have it. And where that ends
+/// half way and the link is opened again, it comes under ids that were never taken back.
+#[test]
+fn files_are_taken_back_only_when_the_library_is_known_not_to_have_them() {
+    let alone = alone("links-unknown");
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    let relay = Relay::new(&alone.server.origin);
+    let mut row = Received {
+        receipt_id: "r1".to_owned(),
+        id: alone.row.id.clone(),
+        url: alone.row.url.clone(),
+        taker: Token::new().unwrap().expose().to_owned(),
+        state: ReceivedState::Taking,
+        why: String::new(),
+        created_at: 0,
+        bytes: 0,
+        here: 0,
+        artifact_id: "artifact_b".to_owned(),
+        title: String::new(),
+        kind: String::new(),
+        from_name: String::new(),
+        sent_at: 0,
+        agreed: false,
+        stored: Vec::new(),
+    };
+    alone.place.keep_received(&row).unwrap();
+    let busy = || io::Error::other("busy");
+    let (library, works) = (std::cell::Cell::new(None), std::cell::Cell::new(false));
+    let taken = std::cell::RefCell::new(Vec::new());
+    let receiver = Receiver {
+        place: &alone.place,
+        relay: &relay,
+        blobs: &alone.blobs,
+        free: &|| Ok(u64::MAX),
+        takes: &|_, _| Ok(()),
+        in_library: &|_| library.get().ok_or_else(busy),
+        take_back: &|files| {
+            let ids = files.iter().map(|one| one.asset.asset_id.clone());
+            taken.borrow_mut().push(ids.collect::<Vec<_>>());
+            works.get().then_some(()).ok_or_else(busy)
+        },
+    };
+    let ids = |next: io::Result<Next>| match next {
+        Ok(Next::File(arrival)) => {
+            let ids = arrival.assets.iter().map(|asset| asset.asset_id.clone());
+            ids.collect::<Vec<_>>()
+        }
+        _ => panic!("all of it is here"),
+    };
+    let first = ids(receiver.go_on(&mut row, 1, &|_| {}));
+    assert!(!first.is_empty());
+    alone.place.to_stop("r1").unwrap();
+    // The library does not say.
+    assert!(receiver.go_on(&mut row, 1, &|_| {}).is_err());
+    assert!(taken.borrow().is_empty() && alone.place.is_stopping("r1"));
+    let kept = alone.place.received("r1").unwrap();
+    assert_eq!(
+        (kept.stored.len(), kept.artifact_id.as_str()),
+        (first.len(), "artifact_b")
+    );
+    // It does not have it, and the writer of the gallery is busy.
+    library.set(Some(false));
+    assert!(receiver.go_on(&mut row, 1, &|_| {}).is_err());
+    assert_eq!(taken.take(), std::slice::from_ref(&first));
+    // Now the link is opened again.
+    alone.place.no_longer_to_stop("r1");
+    works.set(true);
+    let mut row = alone.place.received("r1").unwrap();
+    let second = ids(receiver.go_on(&mut row, 1, &|_| {}));
+    assert_eq!(taken.take(), std::slice::from_ref(&first));
+    assert!(second.iter().all(|id| !first.contains(id)));
+    // It was filed, and the Host stopped before that was written down.
+    library.set(Some(true));
+    alone.place.to_stop("r1").unwrap();
+    assert!(matches!(
+        receiver.go_on(&mut row, 1, &|_| {}),
+        Ok(Next::Later)
+    ));
+    let kept = alone.place.received("r1").unwrap();
+    assert!(kept.state == ReceivedState::Filed && kept.stored.is_empty());
+    assert!(taken.borrow().is_empty());
 }
 
 #[tokio::test]
@@ -2119,7 +2206,8 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         blobs: &alone.blobs,
         free: &|| Ok(u64::MAX),
         takes: &|_, _| Ok(()),
-        take_back: &|_| Ok(false),
+        in_library: &|_| Ok(false),
+        take_back: &|_| Ok(()),
     };
     let here = std::cell::RefCell::new(Vec::new());
     let tell = |row: &Received| here.borrow_mut().push(row.here);

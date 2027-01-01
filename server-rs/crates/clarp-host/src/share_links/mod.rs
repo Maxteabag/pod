@@ -38,11 +38,12 @@ use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
 use self::kept::{Place, Received, ReceivedState, Sent, SentState, Stored};
-use self::receiving::{Arrival, Next, Receiver};
+use self::receiving::{Arrival, Next, Receiver, new_artifact_id};
 use self::relay::Relay;
 use self::sending::{Left, Sender};
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
+use crate::gallery::Failure;
 use crate::library::{self, libraries};
 use crate::media_manage;
 
@@ -363,7 +364,8 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             blobs: &at.blobs,
             free: &|| place.free(),
             takes: &|new, assets| library::would_take(&at, new, assets),
-            take_back: &|row| Handle::current().block_on(take_back(&at, row)),
+            in_library: &|row| Handle::current().block_on(in_library(&at, row)),
+            take_back: &|files| Handle::current().block_on(take_back(&at, files)),
         };
         let before = (row.state, row.why.clone());
         let next = receiver.go_on(&mut row, at.clock.now_ms(), &|row| {
@@ -391,7 +393,8 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             blobs: &at.blobs,
             free: &|| place.free(),
             takes: &|_, _| Ok(()),
-            take_back: &|row| Handle::current().block_on(take_back(&at, row)),
+            in_library: &|row| Handle::current().block_on(in_library(&at, row)),
+            take_back: &|files| Handle::current().block_on(take_back(&at, files)),
         };
         let goes_on = match filed {
             Ok(()) => receiver.filed(&mut row).is_ok(),
@@ -433,31 +436,55 @@ async fn keep(app: &App, holder: &Member, asset: Asset) -> Result<(), String> {
     kept.map_err(|why| why.0)
 }
 
-/// Takes the files of a receipt out of the store that are there for it alone: none that another
-/// artifact, a gallery or the portrait of an agent has as well. Answers `true`, and leaves them,
-/// where its artifact is in the library.
-async fn take_back(app: &App, row: &Received) -> io::Result<bool> {
-    let directory = app.fleet.directory();
-    let filed = |holder: &Arc<Member>| {
-        let books = &holder.agent.view().books;
-        books.artifacts.any(&row.artifact_id).is_some()
+/// Whether the artifact of a receipt is in the library, also where it was thrown away since.
+///
+/// # Errors
+/// It cannot be told: the agent that holds what came did not open, or could not be read at all.
+async fn in_library(app: &App, row: &Received) -> io::Result<bool> {
+    let unknown = || io::Error::other("what came is not open");
+    let Some(holder) = app.fleet.directory().received().cloned() else {
+        let left = app.fleet.left_out();
+        let all = left.not_run_counts().is_empty() && !left.counts().contains_key("agent");
+        return if all || row.stored.is_empty() {
+            Ok(false)
+        } else {
+            Err(unknown())
+        };
     };
-    if directory.received().is_some_and(filed) {
+    // Until then its books are empty.
+    holder.agent.opened().await;
+    let view = holder.agent.view();
+    if view.books.artifacts.any(&row.artifact_id).is_some() {
         return Ok(true);
     }
-    for Stored { asset, is_new } in row.stored.clone() {
+    if view.broken.is_some() && !row.stored.is_empty() {
+        return Err(unknown());
+    }
+    Ok(false)
+}
+
+/// Takes files out of the store that came for an artifact which is not to be: none that another
+/// artifact, a gallery or the portrait of an agent has as well.
+async fn take_back(app: &App, files: &[Stored]) -> io::Result<()> {
+    let directory = app.fleet.directory();
+    let failed = |why: Failure| io::Error::other(why.words().to_owned());
+    for Stored { asset, is_new } in files.iter().cloned() {
         let mut members = directory.members.iter().chain(&directory.janitors);
         let is_face = members.any(|member| {
             let mut faces = member.record.portraits.iter();
             faces.any(|face| face.sha256 == asset.sha256)
         });
+        // The text of a page is kept under such a name too, and no gallery knows of it.
+        let is_page = asset.extension.eq_ignore_ascii_case(".html");
+        let with_bytes = is_new && !is_face && !is_page;
         let now = app.clock.now_ms();
-        app.gallery
-            .ask(move |store| store.take_back(&asset, is_new && !is_face, now))
-            .await
-            .map_err(|why| io::Error::other(why.words().to_owned()))?;
+        let taken = app
+            .gallery
+            .ask(move |store| store.take_back(&asset, with_bytes, now));
+        taken.await.map_err(failed)?;
     }
-    Ok(false)
+    // The writer removes bytes after it has answered, and before it answers the next.
+    app.gallery.ask(|_| Ok(())).await.map_err(failed)
 }
 
 /// Files what came in Received. Done again after a restart in the middle, it is there once.
@@ -627,10 +654,6 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
     place.keep_received(&row).map_err(|why| not_kept(&why))?;
     receive(app, &row.receipt_id);
     Ok(Opening::Receipt(Box::new(row)))
-}
-
-fn new_artifact_id() -> String {
-    format!("artifact_{}", crate::ids::hex(16))
 }
 
 fn no_secrets() -> ApiError {
