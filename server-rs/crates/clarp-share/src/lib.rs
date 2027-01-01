@@ -5,8 +5,10 @@
 //! what they are: the key stands only in the part of the link after `#`, which is sent to nobody.
 //!
 //! Here are the link ([`Link`]), what is made from its key ([`Secrets`]) and the sealed form
-//! ([`seal`], [`Opened`]). Nothing here asks a server or knows a folder.
+//! ([`seal`], [`Opened`]). What a photo or a film says beside what it shows is taken out before
+//! ([`bare`]). Nothing here asks a server or knows a folder.
 
+pub mod bare;
 mod content;
 mod link;
 mod seal;
