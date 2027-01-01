@@ -131,7 +131,7 @@ fn a_request_for_a_new_janitor_is_checked_whole_before_anything_is_made() {
             ),
         }
     }
-    assert_eq!((rows.len(), refused), (47, 25));
+    assert_eq!((rows.len(), refused), (48, 26));
     // What was refused left nothing behind, and each one taken has a session of its own.
     let sessions: std::collections::BTreeSet<&String> =
         book.creations.values().map(|kept| &kept.session).collect();
