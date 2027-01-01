@@ -3,6 +3,7 @@ use super::*;
 use std::time::Duration;
 
 const UPLOADS: &str = "/v1/media/uploads";
+const MINUTE: Duration = Duration::from_secs(60);
 const HOUR: Duration = Duration::from_secs(3600);
 
 /// A file with other bytes at every place, so that a piece in the wrong one shows.
@@ -162,9 +163,9 @@ async fn an_upload_has_its_room_until_nothing_has_come_for_an_hour() {
     let (alice, bob) = (org.member("alice"), org.member("bob"));
     let length = org.large(&alice).await;
     let hers = org.begin(&alice, "film", length).await;
-    for _ in 0..3 {
+    for place in [0, 4, 8] {
         tokio::time::advance(HOUR / 2).await;
-        org.piece(&alice, &hers, 0, torn(b"half")).await;
+        org.piece(&alice, &hers, place, torn(b"some")).await;
         let his = org.wants(&bob, "film", length).await;
         his.refused(507, "disk_low");
     }
@@ -175,13 +176,43 @@ async fn an_upload_has_its_room_until_nothing_has_come_for_an_hour() {
     // Hers has to fit again when it goes on. Nothing of it is lost when it does not.
     let unread = stream::once(async { panic!("it was read") });
     let unread = unread.map(|()| Ok::<Bytes, Infallible>(Bytes::new()));
-    let rest = org.piece(&alice, &hers, 4, Body::from_stream(unread)).await;
+    let rest = org
+        .piece(&alice, &hers, 12, Body::from_stream(unread))
+        .await;
     rest.refused(507, "disk_low");
     let again = org.wants(&alice, "film", length).await;
     again.refused(507, "disk_low");
     tokio::time::advance(HOUR).await;
     let again = org.wants(&alice, "film", length).await;
-    assert_eq!((again.status, &again.json()["received"]), (200, &json!(4)));
+    assert_eq!(again.json()["received"], 12, "{}", again.json());
+}
+
+/// Somebody who only begins files, and sends nothing, would keep out everybody else.
+#[tokio::test(start_paused = true)]
+async fn an_upload_of_which_nothing_has_come_has_its_room_for_some_minutes() {
+    let disk = Disk::new();
+    let org = disk.open_with(|state| state.max_file_bytes = u64::MAX);
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let length = org.large(&alice).await;
+    let hers = org.begin(&alice, "film", length).await;
+    let his = org.wants(&bob, "film", length).await;
+    his.refused(507, "disk_low");
+    // Neither to ask again nor to send nothing makes it longer.
+    for _ in 0..3 {
+        tokio::time::advance(2 * MINUTE).await;
+        let again = org.wants(&alice, "film", length).await;
+        assert_eq!(again.status, 200, "{}", again.json());
+        let nothing = org.piece(&alice, &hers, 0, "").await;
+        assert_eq!(nothing.status, 200, "{}", nothing.json());
+    }
+    // So he may take it while hers is on its way at last.
+    let (there, who) = (org.clone(), bob.clone());
+    let late = stream::once(async move {
+        there.begin(&who, "film", length).await;
+        Ok::<_, Infallible>(Bytes::from_static(b"some"))
+    });
+    let late = org.piece(&alice, &hers, 0, Body::from_stream(late)).await;
+    late.refused(507, "disk_low");
 }
 
 #[tokio::test(start_paused = true)]

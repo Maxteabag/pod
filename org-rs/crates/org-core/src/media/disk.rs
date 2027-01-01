@@ -9,9 +9,11 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 const GIB: u64 = 1024 * 1024 * 1024;
-/// For how long a file has its room while nothing of it comes. Those that somebody began and forgot
-/// must not keep out everybody else.
+/// For how long a file has its room after something of it came. Those that somebody forgot must not
+/// keep out everybody else.
 const WAITS_FOR: Duration = Duration::from_secs(3600);
+/// And for how long before that. Nobody may mean to send it.
+const BEGINS_IN: Duration = Duration::from_secs(5 * 60);
 
 /// What stays free on a disk of this size: a gigabyte for the database, and as much as the largest
 /// file has, for a backup may copy one after the other onto the same disk. On a small disk it is a
@@ -25,8 +27,18 @@ struct Coming {
     /// How long it is going to be. One that did not say so was promised nothing.
     bytes: u64,
     arrived: u64,
-    /// When something of it came last.
-    at: Instant,
+    /// Until when it has its room. It stays known after that, for to ask again gives it no more.
+    until: Instant,
+}
+
+impl Coming {
+    fn has_room(&self) -> bool {
+        Instant::now() < self.until
+    }
+
+    fn left(&self) -> u64 {
+        self.bytes.saturating_sub(self.arrived)
+    }
 }
 
 pub(super) struct Disk {
@@ -45,11 +57,9 @@ impl Disk {
         }
     }
 
-    /// Those that still have their room, by their names.
+    /// Those that are on their way, by their names.
     fn coming(&self) -> MutexGuard<'_, HashMap<String, Coming>> {
-        let mut coming = self.coming.lock().unwrap_or_else(PoisonError::into_inner);
-        coming.retain(|_, file| file.at.elapsed() < WAITS_FOR);
-        coming
+        self.coming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// What is free, and how much of that has to stay free.
@@ -60,37 +70,41 @@ impl Disk {
         Ok((bytes(disk.f_bavail), stays))
     }
 
-    /// Promises a file the room for what has not arrived of it, unless it has that already.
+    /// Fails where there is no room for what has not arrived of a file. One that is new has that
+    /// room from now on, until it can be expected to come.
     pub fn promise(&self, name: &str, bytes: u64, arrived: u64) -> io::Result<()> {
         let mut coming = self.coming();
-        if !coming.contains_key(name) {
+        if !coming.get(name).is_some_and(Coming::has_room) {
             let (free, stays) = self.free()?;
             let left = bytes.saturating_sub(arrived);
             check(left, free, stays + promised(&coming))?;
         }
-        let at = Instant::now();
-        let file = Coming { bytes, arrived, at };
-        coming.insert(name.to_string(), file);
+        let new = Coming {
+            bytes,
+            arrived,
+            until: Instant::now() + BEGINS_IN,
+        };
+        coming.entry(name.to_string()).or_insert(new).arrived = arrived;
         Ok(())
     }
 
     /// Fails where there is no room for these bytes of a file. One that was promised it may use up
     /// some of what stays free. That is where a backup has its copy, and it would stop files that
-    /// had their room before.
+    /// had their room before. One that lost its room has it again with these, if all of it fits.
     pub fn take(&self, name: &str, arrived: u64, more: u64) -> io::Result<()> {
         let mut coming = self.coming();
         let (free, stays) = self.free()?;
-        let arrived = arrived + more;
-        let file = coming.get(name);
-        let others = if file.is_some_and(|file| arrived <= file.bytes) {
-            stays / 4
-        } else {
-            stays + promised(&coming)
-        };
-        check(more, free, others)?;
+        let end = arrived + more;
+        match coming.get(name) {
+            Some(file) if file.has_room() && end <= file.bytes => check(more, free, stays / 4)?,
+            file => {
+                let left = file.map_or(0, Coming::left);
+                check(more.max(left), free, stays + promised(&coming))?;
+            }
+        }
         if let Some(file) = coming.get_mut(name) {
-            file.arrived = arrived;
-            file.at = Instant::now();
+            file.arrived = end;
+            file.until = Instant::now() + WAITS_FOR;
         }
         Ok(())
     }
@@ -101,10 +115,10 @@ impl Disk {
     }
 }
 
-/// What is still to come of all of them.
+/// What is still to come of all those that have their room.
 fn promised(coming: &HashMap<String, Coming>) -> u64 {
-    let left = |file: &Coming| file.bytes.saturating_sub(file.arrived);
-    coming.values().map(left).sum()
+    let have_room = coming.values().filter(|file| file.has_room());
+    have_room.map(Coming::left).sum()
 }
 
 fn check(more: u64, free: u64, others: u64) -> io::Result<()> {

@@ -120,8 +120,8 @@ impl MediaStore {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Fails where the disk has no room for the rest of a file that comes in pieces. It has that
-    /// room from now on, for as long as something comes of it within every hour. Nothing else makes
+    /// Fails where the disk has no room for the rest of a file that comes in pieces. A new one has
+    /// that room from now on for some minutes, and with each piece for an hour. Nothing else makes
     /// the file that they go into: whoever asks this has the writer reserved, and has seen that it
     /// is still wanted.
     pub fn expect(&self, id: &str, bytes: u64) -> io::Result<()> {
