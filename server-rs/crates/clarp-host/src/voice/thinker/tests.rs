@@ -478,12 +478,14 @@ async fn whoever_sends_the_words_never_waits_for_it() {
     until("it is asked again", || stage.told().len() == 2).await;
     // Another question is in flight. A concurrent timeline read must
     // neither delay Send nor make the completed file lookup disappear.
-    let held = utterance.heard.lock().unwrap();
-    assert_eq!(held.brief.receipts[0].status, Status::Completed);
-    let began = Instant::now();
-    let claimed = utterance.claim();
-    drop(held);
-    assert!(began.elapsed() < Duration::from_millis(100));
+    let claimed = {
+        let held = utterance.heard.lock().unwrap();
+        assert_eq!(held.brief.receipts[0].status, Status::Completed);
+        let began = Instant::now();
+        let claimed = utterance.claim();
+        assert!(began.elapsed() < Duration::from_millis(100));
+        claimed
+    };
     let brief = claimed.expect("the completed receipt must survive contention");
     assert_eq!(brief["reading"], Value::Null);
     assert_eq!(brief["receipts"][0]["status"], "completed");
