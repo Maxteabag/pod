@@ -33,7 +33,11 @@ and recovery state. Generic scheduled prompts remain useful for reminders and
 older Hosts; do not create a competing recurring loop for an enrolled goal.
 
 With `host_delayed_prompts` (contract 362), the Host saves each new delayed
-prompt with a fixed deadline. It delivers due prompts after a restart on Linux
+prompt with a fixed deadline and prints `id=...`. Use `pod-admin prompt --list`
+to see your pending, sending and failed IDs and `pod-admin prompt --cancel ID`
+to remove a pending prompt or clear a failure. Cancellation can be refused
+once delivery starts. A delayed message to another agent identifies the
+sending turn even without `--from`. A self-wake remains housekeeping. It delivers due prompts after a restart on Linux
 and macOS. Scheduling confirms storage. Check the recipient history for delivery.
 Linux timers armed before upgrading still call the installed tool. Leave them
 in place and do not schedule a second copy.

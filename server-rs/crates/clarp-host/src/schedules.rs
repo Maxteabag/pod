@@ -44,6 +44,9 @@ pub struct Desk {
     pub(crate) retries: crate::turn_retry::Next,
     /// One-shot prompts can involve peer I/O and must not stall cron or retries.
     pub(crate) prompt_wake: tokio::sync::Notify,
+    /// The one running delivery, serialized with cancellation but never
+    /// holding the gate while contacting a peer.
+    pub(crate) prompt_claim: tokio::sync::Mutex<Option<String>>,
 }
 
 /// The longest the runner sleeps while nothing is due sooner: a timer stands still while the

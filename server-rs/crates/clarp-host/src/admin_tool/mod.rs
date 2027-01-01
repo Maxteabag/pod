@@ -244,7 +244,7 @@ Getting started:
   url                print this Host's address
 
 Talking to agents:
-  prompt             send a message to an agent (prompt --to NAME --text TEXT)
+  prompt             send or manage delayed messages (--to NAME --text TEXT, --list, --cancel ID)
   stop               stop an agent's running turn
   repair             restart an agent that is stuck
   model              show or change an agent's model and effort
