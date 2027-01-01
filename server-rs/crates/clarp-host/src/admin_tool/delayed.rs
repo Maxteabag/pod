@@ -2,6 +2,7 @@
 //! that races a read stays pending in Notify, including during a peer send.
 //! Only the validated identity is kept, never a turn or installation token.
 
+mod legacy;
 pub(crate) mod manage;
 
 use std::collections::BTreeMap;
@@ -36,6 +37,20 @@ struct Pending {
     notified: bool,
     #[serde(default)]
     owner_scheduled: bool,
+}
+
+fn preview(text: &str) -> String {
+    match text.char_indices().nth(400) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
+fn changed(app: &App, name: &str) {
+    if let Some(member) = app.anyone(name) {
+        let event = crate::wire::roster("schedules-changed", &member.record.session);
+        app.hub.publish(event, app.clock.now_ms());
+    }
 }
 
 fn deadline(now: i64, delay: &str) -> Result<i64, String> {
@@ -94,6 +109,7 @@ pub(super) async fn schedule(
     if !pending.keep(app, &key).await {
         return ToolAnswer::said(1, "The Host could not save the delayed prompt");
     }
+    pending.changed(app);
     app.schedules.prompt_wake.notify_one();
     ToolAnswer::printed(
         0,
@@ -222,7 +238,10 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
     let why = match result {
         Ok(answer) if answer.exit == 0 => {
             return match app.fleet.keep(KIND, key.to_owned(), None).await {
-                Ok(()) => true,
+                Ok(()) => {
+                    pending.changed(app);
+                    true
+                }
                 Err(why) => {
                     app.fleet.unkept(KIND, &why.0);
                     false
@@ -241,11 +260,27 @@ async fn dispatch(app: &App, key: &str, mut pending: Pending) -> bool {
     if !pending.keep(app, key).await {
         return false;
     }
+    pending.changed(app);
     eprintln!("clarp-host: delayed prompt {key}: {why}");
     pending.notify_sender(app, key).await
 }
 
 impl Pending {
+    fn origin_id(&self) -> Option<&str> {
+        self.turn
+            .as_ref()
+            .map(|(id, _)| id.as_str())
+            .or(self.sender.as_deref())
+    }
+
+    fn changed(&self, app: &App) {
+        if let Some(id) = self.origin_id()
+            && let Some(session) = crate::coordination::session_of(app, id)
+        {
+            changed(app, &session);
+        }
+    }
+
     fn recipient(&self) -> &str {
         self.options.get("--to").map_or("", String::as_str)
     }
@@ -253,7 +288,7 @@ impl Pending {
     fn preview(&self) -> String {
         self.options
             .get("--text")
-            .map_or_else(String::new, |text| text.chars().take(160).collect())
+            .map_or_else(String::new, |text| preview(text))
     }
 
     // Commit the failure before notifying. On restart a failed row can only

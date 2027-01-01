@@ -25,6 +25,9 @@ pub(crate) async fn control(
             .is_none_or(|id| p.turn.as_ref().is_some_and(|(own, _)| own == id))
     };
     if let Some(key) = cancel {
+        if caller.is_none() && key.starts_with("clarp-prompt-") {
+            return super::legacy::cancel(app, key).await;
+        }
         if !key.strip_prefix("clarp-admin-").is_some_and(|suffix| {
             suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
         }) {
@@ -36,20 +39,20 @@ pub(crate) async fn control(
             Ok(found) => found,
             Err(_) => return ToolAnswer::said(1, "Could not read scheduled prompts"),
         };
-        if !stored
+        let Some(pending) = stored
             .as_deref()
             .and_then(|bytes| serde_json::from_slice::<Pending>(bytes).ok())
-            .as_ref()
-            .is_some_and(allowed)
-        {
+            .filter(allowed)
+        else {
             return ToolAnswer::said(4, "Scheduled prompt not found");
-        }
+        };
         if sending.as_deref() == Some(key) {
             return ToolAnswer::said(4, "Delivery has begun. Cancellation was not confirmed.");
         }
         if app.fleet.keep(KIND, key.to_owned(), None).await.is_err() {
             return ToolAnswer::said(1, "Could not remove scheduled prompt");
         }
+        pending.changed(app);
         app.schedules.prompt_wake.notify_one();
         return crate::admin_tool::shown(&json!({"removed":key}));
     }
@@ -71,10 +74,20 @@ pub(crate) async fn control(
             } else {
                 "pending"
             };
+            let from = pending
+                .origin_id()
+                .and_then(|id| crate::coordination::session_of(app, id));
             prompts.push(json!({"id":key, "due_ms":pending.due_ms,
-                "to":pending.recipient(), "preview":pending.preview(),
+                "from":from,"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
                 "status":status, "reason":pending.failure}));
         }
     }
-    crate::admin_tool::shown(&json!({"prompts":prompts}))
+    drop(sending);
+    let warning = if caller.is_none() {
+        super::legacy::append(&mut prompts).await
+    } else {
+        None
+    };
+    prompts.sort_by_key(|row| row["due_ms"].as_i64());
+    crate::admin_tool::shown(&json!({"prompts":prompts, "warning":warning}))
 }
