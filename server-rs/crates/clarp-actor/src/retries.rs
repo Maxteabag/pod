@@ -237,6 +237,23 @@ impl Actor {
         self.finish_waiting_as(turn, told, command, now_ms)
     }
 
+    /// Record a check for exactly one dispatched attempt, including on Hosts
+    /// where the user manages the machine login without an account pool.
+    pub fn watch_login(
+        &mut self,
+        turn: TurnId,
+        attempt: u32,
+        check: impl Fn(&str, &str, i64) -> bool + Send + Sync + 'static,
+    ) {
+        self.login_check = Some(Box::new(move |id, number, kind, reason, now| {
+            (id, number) == (turn, attempt) && check(kind, reason, now)
+        }));
+    }
+
+    pub fn retrying_login(&self, turn: TurnId, attempt: u32) -> bool {
+        self.login_retry == Some((turn, attempt))
+    }
+
     /// Gives the actor the pool of its tool's accounts.
     pub fn pooled(&mut self, pool: Arc<dyn Pooled>) {
         self.pool = Some(pool);

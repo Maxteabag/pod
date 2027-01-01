@@ -305,7 +305,7 @@ impl Worker {
         };
         if let Ok((mut actor, _)) = opened {
             if let Some(pool) = self.setup.pool() {
-                actor.pooled(pool.of(&self.setup.record.agent_id, None));
+                actor.pooled(pool.of(&self.setup.record.agent_id));
             }
             self.actor = Some(actor);
             self.publish_committed_log();

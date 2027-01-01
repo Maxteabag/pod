@@ -412,7 +412,7 @@ impl Worker {
         self.actor = Some(actor);
         self.stall = Stall::default();
         if let (Some(pool), Some(actor)) = (self.setup.pool(), self.actor.as_mut()) {
-            actor.pooled(pool.of(&self.setup.record.agent_id, None));
+            actor.pooled(pool.of(&self.setup.record.agent_id));
             // A turn that waited for an account when the Host last stopped waits on, in
             // the recovery it waited in: the pool asks the selector for it and takes it up.
             if !actor.transit_resume_pending()
