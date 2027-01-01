@@ -369,6 +369,8 @@ mod report_recovery;
 mod robot_pre_avatars;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
+#[path = "host/scheduled_rows.rs"]
+mod scheduled_rows;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
 #[path = "host/server_update.rs"]
@@ -7782,6 +7784,7 @@ fn an_agent_is_sent_a_prompt_at_the_times_its_schedule_names() {
     let fast = ["--schedules-checked-every-ms", "200"];
     let host = place.start_with("", &fast);
     let echo = host.new_agent("Echo");
+    let heard = host.listen();
     let all = |host: &Host| host.get("/agent-schedules")["schedules"].clone();
     assert_eq!(all(&host), json!([]));
 
@@ -8003,6 +8006,19 @@ fn an_agent_is_sent_a_prompt_at_the_times_its_schedule_names() {
         "{ran_at} for {next}"
     );
     assert_eq!(moved["next_run_at"], next + 60_000);
+    // The agent's row says so too, and the apps were told to read it: for the two made by an
+    // app and the one by the tool, for four changes of them, and for the run.
+    wait_for("the row to have moved on", || {
+        host.get(&format!("/agents/{echo}"))["schedules"] == all(&host)
+    });
+    let told = || {
+        let heard = heard.lock().unwrap();
+        let of_it = heard.iter();
+        of_it
+            .filter(|event| event["kind"] == "schedules-changed" && event["session"] == echo)
+            .count()
+    };
+    wait_for("the apps to hear of the run", || told() >= 8);
 
     // The schedules are the Host's to keep: a Host that was killed has them as they were.
     // (Turned off first, so that no minute comes between the two readings.)
