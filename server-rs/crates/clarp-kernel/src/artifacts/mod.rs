@@ -29,6 +29,7 @@ use serde_json::{Map, Value};
 use crate::media::MediaBook;
 
 pub mod answers;
+pub mod as_text;
 pub mod browser_handoffs;
 pub mod countdown;
 pub mod decisions;
