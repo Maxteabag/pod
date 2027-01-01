@@ -380,10 +380,13 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         limits,
         // A Host that keeps the logins itself lets the owner's tool renew one as it reads.
         pools: pools.clone(),
-        seats: Arc::new(clarp_host::seats::Desk::new(
-            &config.seats_tool,
-            config.accounts == clarp_kernel::recovery::Accounts::Select,
-        )),
+        seats: Arc::new(
+            clarp_host::seats::Desk::new(
+                &config.seats_tool,
+                config.accounts == clarp_kernel::recovery::Accounts::Select,
+            )
+            .with_scope((config.launcher == "systemd").then(|| config.shim.clone())),
+        ),
         models: Arc::new(clarp_host::models::Shelf::new(config.data_dir.clone())),
         sign_ins: Arc::default(),
         door: Arc::default(),

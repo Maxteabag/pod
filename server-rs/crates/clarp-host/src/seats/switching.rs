@@ -60,7 +60,15 @@ pub(super) async fn perform(
             .running
             .insert(tool.into(), record.clone());
     }
-    let lock = pool.switch_lock().await;
+    // Do not hold up turns behind a quota read. Reserve the command
+    // first, then hold both locks through the active check and switch.
+    let command = desk.credential_command.lock().await;
+    let mut stop = desk.stopping.subscribe();
+    let lock = tokio::select! {
+        biased;
+        _ = stop.wait_for(|stopped| *stopped) => None,
+        lock = pool.switch_lock() => lock,
+    };
     let active_args: &[&str] = if tool == "claude" {
         &["list", "--json"]
     } else {
@@ -68,7 +76,7 @@ pub(super) async fn perform(
     };
     let active = match &lock {
         Some(file) => desk
-            .command(active_args, 45, Some(file), false)
+            .run_command(active_args, reading_seconds(), Some(file), false)
             .await
             .map(|v| {
                 seat_switch::parse(tool, &v)
@@ -117,7 +125,7 @@ pub(super) async fn perform(
                     &["codex-account", "switch", target]
                 };
                 let confirmed = desk
-                    .command(args, 60, lock.as_ref(), tool == "codex")
+                    .run_command(args, reading_seconds(), lock.as_ref(), tool == "codex")
                     .await
                     .is_ok_and(|v| {
                         if tool == "codex" {
@@ -146,6 +154,7 @@ pub(super) async fn perform(
             }
         }
     };
+    drop(command);
     let at = app.clock.now_ms();
     record["state"] = json!(state);
     record["finished_at"] = json!(at);

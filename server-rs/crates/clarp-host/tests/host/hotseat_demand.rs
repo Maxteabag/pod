@@ -85,3 +85,43 @@ esac
         host.state(&worker) == "done"
     });
 }
+
+#[test]
+fn a_pending_switch_does_not_block_turns_behind_a_snapshot() {
+    let place = Place::new("hotseat-lock-order");
+    let tool = seat_tool(&place);
+    seats_said(&place);
+    std::fs::write(place.root.join("tui.slow"), "2").unwrap();
+    let host = place.start_with(
+        "",
+        &[
+            "--accounts",
+            "select",
+            "--seats-tool",
+            tool.to_str().unwrap(),
+        ],
+    );
+    let lock = std::fs::File::create(place.root.join("data/account-codex.lock")).unwrap();
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| host.get("/hotseat/desk?refresh=1"));
+        wait_for("snapshot", || {
+            seats_asked(&place).iter().any(|s| s.starts_with("tui "))
+        });
+        let switching = scope.spawn(|| {
+            host.ask(
+                "POST",
+                "/hotseat/switch",
+                Some(&json!({"provider":"codex","alias":"other"})),
+            )
+        });
+        wait_for("switch queued", || {
+            host.get("/hotseat/desk")["switches"][0]["state"] == "running"
+        });
+        assert!(!reading.is_finished());
+        lock.try_lock_shared()
+            .expect("the reading should not stall a turn");
+        lock.unlock().unwrap();
+        reading.join().unwrap();
+        switching.join().unwrap();
+    });
+}

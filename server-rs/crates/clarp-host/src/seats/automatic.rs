@@ -216,6 +216,12 @@ fn model_or_default<'a>(model: &'a str, default_model: &'a str) -> &'a str {
 }
 
 async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str) {
+    // A slow desk read must not consume the janitor's claim before it starts.
+    let command = app.seats.credential_command.lock().await;
+    if *app.seats.stopping.borrow() {
+        return;
+    }
+    let seconds = reading_seconds();
     let now = app.clock.now_ms();
     let claude = tool == "claude";
     let base = options[if claude {
@@ -277,6 +283,16 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
                 )
                 .ok()??;
             let rid = run["run_id"].as_str()?;
+            // The reading, the subsequent check and the switch each have
+            // their own budget. Keep the normal three minutes for other work.
+            let budget = i64::try_from(seconds)
+                .ok()?
+                .saturating_mul(3000)
+                .saturating_add(180_000);
+            book.runs
+                .get_mut(rid)?
+                .configuration
+                .insert("expires_at".into(), json!(at.saturating_add(budget)));
             book.claim_run(rid, world, at).then(|| rid.to_string())
         })
         .await
@@ -297,10 +313,8 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         &["codex", "--json"]
     };
-    let read = app
-        .seats
-        .command(args, if claude { 60 } else { 150 }, None, false)
-        .await;
+    let read = app.seats.run_command(args, seconds, None, false).await;
+    drop(command);
     if !current(app, &run).await {
         return;
     }

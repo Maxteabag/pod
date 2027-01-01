@@ -3,8 +3,8 @@
 //!
 //! The owner has a tool that knows every saved account of his agents' tools and how much of
 //! each is left (Hotseat). This Host runs it when an app asks for a new reading of the desk
-//! (`GET /hotseat/desk?refresh=1`) and at no other time: its three askings at once, each in a
-//! group of its own and with its time; one read at a time, and no sooner after the last than
+//! (`GET /hotseat/desk?refresh=1`). The TUI and list can both refresh the same login,
+//! so only the work lookup runs alongside them. No sooner after the last read than
 //! the kernel's desk allows (`clarp_kernel::desk`). Whoever asks for a read while one is
 //! under way waits for that one. What the tool answered is made into the desk, kept with the
 //! fleet, and served as it was read; its list is also what the strict answer of
@@ -67,9 +67,21 @@ const KIND: &str = "seats";
 const KEPT: &str = "desk";
 /// No more of what the tool prints for one asking is read than this.
 const MOST_PRINTED: u64 = 8 * 1024 * 1024;
-/// How long whoever asked for a read waits for the one that is under way: the longest
-/// asking and five seconds, as the Python Host waits.
-const WAITED_FOR: Duration = Duration::from_secs(desk::DESK_ASKED.1 + 5);
+/// Hotseat may spend 120 seconds renewing one Claude profile and 90 seconds
+/// reading one Codex account. Allow for both, even with no parallelism.
+fn reading_seconds() -> u64 {
+    let files = crate::logins::files(&crate::config::home());
+    let count = |tool: &str| {
+        files
+            .get(tool)
+            .and_then(|file| file.parent())
+            .and_then(|root| root.join("profiles").read_dir().ok())
+            .map_or(0, |entries| entries.count() as u64)
+    };
+    desk::LIST_ASKED.1 + 150 * count("claude") + 100 * count("codex")
+}
+const TERM_GRACE: Duration = Duration::from_secs(8);
+const FINISH_BEFORE_TERM: Duration = Duration::from_secs(70);
 /// What the tool is told so that it renews no login as it reads.
 const RENEW_NOTHING: (&str, &str) = ("HOTSEAT_NO_REFRESH", "1");
 /// How often a tool whose file is still open for writing is tried again, and how far apart.
@@ -130,6 +142,12 @@ impl State {
 pub struct Desk {
     /// The owner's tool: a program's name or its path. Empty: this Host was told none.
     tool: String,
+    // Shared by the desk, switcher, repair reread and manual switches.
+    credential_command: tokio::sync::Mutex<()>,
+    scope_shim: Option<std::path::PathBuf>,
+    stopping: watch::Sender<bool>,
+    active: watch::Sender<Option<&'static str>>,
+    warned: std::sync::Once,
     /// Whether the tool may renew a login as it reads: on a Host that keeps the logins.
     renews: bool,
     state: tokio::sync::Mutex<State>,
@@ -140,16 +158,55 @@ pub struct Desk {
     repair: repair::Slot,
 }
 
+struct Active<'a>(&'a watch::Sender<Option<&'static str>>);
+impl Drop for Active<'_> {
+    fn drop(&mut self) {
+        self.0.send_replace(None);
+    }
+}
+
 impl Desk {
     pub fn new(tool: &str, renews: bool) -> Self {
         Self {
             tool: tool.to_string(),
+            credential_command: Default::default(),
+            scope_shim: None,
+            stopping: watch::Sender::new(false),
+            active: watch::Sender::new(None),
+            warned: std::sync::Once::new(),
             renews,
             state: tokio::sync::Mutex::default(),
             switches: Default::default(),
             wake: tokio::sync::Notify::new(),
             repair: repair::Slot::default(),
         }
+    }
+
+    pub fn with_scope(mut self, shim: Option<std::path::PathBuf>) -> Self {
+        self.scope_shim = shim;
+        self
+    }
+
+    /// Stop admission before the HTTP server drains. A command already in
+    /// progress gets 70s to finish, then TERM and 8s before forced termination.
+    pub fn stop(&self) {
+        self.stopping.send_replace(true);
+    }
+
+    /// Covers Hotseat reads and switches. Independent selector, reset and
+    /// sign-in repair programs retain their existing shutdown policy.
+    pub async fn drain(&self) {
+        let mut active = self.active.subscribe();
+        let Some(kind) = *active.borrow_and_update() else {
+            return;
+        };
+        let since = std::time::Instant::now();
+        eprintln!("clarp-host: waiting for Hotseat {kind} to finish before stopping");
+        let _ = active.wait_for(Option::is_none).await;
+        eprintln!(
+            "clarp-host: Hotseat {kind} ended after {} ms of shutdown",
+            since.elapsed().as_millis()
+        );
     }
 
     /// Wakes the scheduled switcher so it recomputes its next due time immediately.
@@ -166,7 +223,12 @@ impl Desk {
     /// and read for at most its time; then it is ended, with what it started. The Host's
     /// own secrets stay with the Host.
     async fn asking(&self, (args, most): (&[&str], u64)) -> Answer {
-        self.command(args, most, None, false).await
+        let budget = if args == desk::LIST_ASKED.0 || args == desk::DESK_ASKED.0 {
+            reading_seconds()
+        } else {
+            most
+        };
+        self.command(args, budget, None, false).await
     }
 
     async fn command(
@@ -176,9 +238,75 @@ impl Desk {
         lock: Option<&std::fs::File>,
         exit_only: bool,
     ) -> Answer {
-        // A Host that was told no tool has no program to start: that fails as one that is
-        // not there does.
-        let mut tool = crate::child::asynchronous(&self.tool);
+        let _guard = if args == desk::WORK_ASKED.0 {
+            None
+        } else {
+            Some(self.credential_command.lock().await)
+        };
+        self.run_command(args, most, lock, exit_only).await
+    }
+
+    // The caller holds credential_command unless this is the work lookup.
+    async fn run_command(
+        &self,
+        args: &[&str],
+        most: u64,
+        lock: Option<&std::fs::File>,
+        exit_only: bool,
+    ) -> Answer {
+        if self.tool.is_empty() {
+            return Err(Failed::DidNotRun);
+        }
+        if let Some(shim) = &self.scope_shim
+            && args != desk::WORK_ASKED.0
+        {
+            let program = clarp_child::which(&self.tool).ok_or(Failed::DidNotRun)?;
+            let mut scope = crate::child::asynchronous("systemd-run");
+            scope
+                .args([
+                    "--user",
+                    "--scope",
+                    "--quiet",
+                    "--collect",
+                    "--expand-environment=no",
+                    "--property=TimeoutStopSec=8s",
+                    "--unit",
+                ])
+                .arg(format!("pod-seats-{}", crate::ids::hex(12)))
+                .arg("--")
+                .arg(shim)
+                .arg("seat-scope")
+                .arg(std::process::id().to_string())
+                .arg(program);
+            if let Some(answer) = self.attempt(scope, args, most, lock, exit_only, true).await {
+                return answer;
+            }
+            self.warned.call_once(|| eprintln!("clarp-host: systemd user scope unavailable; running Hotseat directly. A service stop can interrupt a login refresh."));
+        }
+        self.attempt(
+            crate::child::asynchronous(&self.tool),
+            args,
+            most,
+            lock,
+            exit_only,
+            false,
+        )
+        .await
+        .unwrap_or(Err(Failed::DidNotRun))
+    }
+
+    // None means the scope never reached the shim's pre-launch acknowledgement.
+    // A program that failed, or whose completion is uncertain, is never retried.
+    async fn attempt(
+        &self,
+        mut tool: tokio::process::Command,
+        args: &[&str],
+        most: u64,
+        lock: Option<&std::fs::File>,
+        exit_only: bool,
+        scoped: bool,
+    ) -> Option<Answer> {
+        let mut stopping = self.stopping.subscribe();
         tool.args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -187,7 +315,10 @@ impl Desk {
             .kill_on_drop(true);
         if let Some(lock) = lock {
             // The child retains the machine-wide lock even if its Host exits during the switch.
-            tool.stdin(lock.try_clone().map_err(|_| Failed::DidNotRun)?);
+            let Ok(input) = lock.try_clone() else {
+                return Some(Err(Failed::DidNotRun));
+            };
+            tool.stdin(input);
         }
         if !self.renews {
             tool.env(RENEW_NOTHING.0, RENEW_NOTHING.1);
@@ -196,8 +327,30 @@ impl Desk {
         // being replaced, or a process that was being started beside it when it was written
         // still holds it for a moment. It is tried again a little later, a few times.
         let mut tries = 0;
-        let mut running = loop {
-            match tool.spawn() {
+        let (mut running, _active) = loop {
+            // Synchronize the actual spawn with stop(), including busy retries.
+            let started = {
+                let stopped = stopping.borrow();
+                if *stopped {
+                    return Some(Err(Failed::DidNotRun));
+                }
+                // Publish under the same guard as spawn. Once stop() returns
+                // the live command can only disappear, never be replaced.
+                tool.spawn().map(|child| {
+                    let active = (args != desk::WORK_ASKED.0).then(|| {
+                        let kind =
+                            if matches!(args, ["switch", ..] | ["codex-account", "switch", ..]) {
+                                "switch"
+                            } else {
+                                "reading"
+                            };
+                        self.active.send_replace(Some(kind));
+                        Active(&self.active)
+                    });
+                    (child, active)
+                })
+            };
+            match started {
                 Ok(running) => break running,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::ExecutableFileBusy
@@ -206,7 +359,7 @@ impl Desk {
                     tries += 1;
                     tokio::time::sleep(BUSY_APART).await;
                 }
-                Err(_) => return Err(Failed::DidNotRun),
+                Err(_) => return None,
             }
         };
         let group = running.id();
@@ -219,21 +372,54 @@ impl Desk {
             }
             (running.wait().await, bytes)
         };
-        let ended = tokio::time::timeout(Duration::from_secs(most), to_its_end).await;
-        match ended {
-            Ok((Ok(ended), _)) if exit_only && ended.success() => Ok(Value::Bool(true)),
-            Ok((Ok(ended), bytes)) => desk::answer(ended.code(), &String::from_utf8_lossy(&bytes)),
-            Ok((Err(_), _)) => Err(Failed::DidNotRun),
-            Err(_) => {
-                if let Some(group) = group {
-                    let group = format!("-{group}");
-                    let mut kill = crate::child::asynchronous("kill");
-                    let _ = kill.args(["-KILL", "--", &group]).status().await;
+        tokio::pin!(to_its_end);
+        let deadline = async {
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_secs(most)) => {}
+                _ = stopping.changed() => tokio::time::sleep(FINISH_BEFORE_TERM).await,
+            }
+        };
+        let ended = tokio::select! {
+            result = &mut to_its_end => Some(result),
+            () = deadline => None,
+        };
+        Some(match ended {
+            Some((Ok(ended), bytes)) => {
+                let payload = if scoped {
+                    match bytes.strip_prefix(b"\0") {
+                        Some(data) => data,
+                        None if bytes.is_empty() && ended.code().is_some() && !ended.success() => {
+                            return None;
+                        }
+                        None => return Some(Err(Failed::DidNotRun)),
+                    }
+                } else {
+                    &bytes
+                };
+                if exit_only && ended.success() {
+                    Ok(Value::Bool(true))
+                } else {
+                    desk::answer(ended.code(), &String::from_utf8_lossy(payload))
                 }
-                let _ = running.kill().await;
+            }
+            Some((Err(_), _)) => Err(Failed::DidNotRun),
+            None => {
+                if let Some(group) = group.and_then(|id| i32::try_from(id).ok()) {
+                    use nix::sys::signal::{Signal, killpg};
+                    let pgid = nix::unistd::Pid::from_raw(group);
+                    let _ = killpg(pgid, Signal::SIGTERM);
+                    // Keep draining stdout while Hotseat finishes writing back.
+                    if tokio::time::timeout(TERM_GRACE, &mut to_its_end)
+                        .await
+                        .is_err()
+                    {
+                        let _ = killpg(pgid, Signal::SIGKILL);
+                        let _ = tokio::time::timeout(Duration::from_secs(1), &mut to_its_end).await;
+                    }
+                }
                 Err(Failed::TookTooLong)
             }
-        }
+        })
     }
 
     /// A live read of the tool, for whoever asked: the one under way is waited for, none is
@@ -245,8 +431,8 @@ impl Desk {
             if let Some(mut under_way) = state.under_way.clone() {
                 drop(state);
                 let ended = under_way.wait_for(|ended| ended.is_some());
-                let ended = tokio::time::timeout(WAITED_FOR, ended).await;
-                let made = matches!(&ended, Ok(Ok(ended)) if **ended == Some(true));
+                let ended = ended.await;
+                let made = matches!(&ended, Ok(ended) if **ended == Some(true));
                 if force && ended.is_ok() {
                     continue;
                 }
@@ -264,9 +450,11 @@ impl Desk {
             state.under_way = Some(under_way);
             break (began_ms, done);
         };
-        let (of_desk, list, work) = tokio::join!(
-            self.asking(desk::DESK_ASKED),
-            self.asking(desk::LIST_ASKED),
+        let ((of_desk, list), work) = tokio::join!(
+            async {
+                let snapshot = self.asking(desk::DESK_ASKED).await;
+                (snapshot, self.asking(desk::LIST_ASKED).await)
+            },
             self.asking(desk::WORK_ASKED),
         );
         // Of agents this Host says its own word, as they are at the end of the read.
@@ -620,7 +808,12 @@ pub async fn asked(app: &App, refresh: bool) -> Value {
     let outcome = if refresh {
         let reader = app.clone();
         let read = tokio::spawn(async move { reader.seats.read(&reader, false).await });
-        Some(read.await.unwrap_or(Outcome::Failed))
+        // The iPhone waits 45 seconds. Detach the read at 40 and serve
+        // the previous desk with refreshing=true until write-back finishes.
+        tokio::time::timeout(Duration::from_secs(40), read)
+            .await
+            .ok()
+            .map(|read| read.unwrap_or(Outcome::Failed))
     } else {
         None
     };

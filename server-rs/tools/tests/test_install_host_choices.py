@@ -37,6 +37,13 @@ def stand_in(machine, name, text):
     return path
 
 
+def test_service_keeps_other_children_on_term_and_allows_the_seat_drain(machine):
+    machine.install("a")
+    unit = (machine.units / "clarp-host.service").read_text()
+    assert "KillMode=control-group\nTimeoutStopSec=95" in unit
+    assert "--launcher systemd" in unit
+
+
 def test_a_last_line_without_its_line_end_is_still_a_choice(machine):
     write_conf(machine, "accounts=none\nname=Study")
     machine.install("a")

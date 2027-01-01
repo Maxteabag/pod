@@ -85,3 +85,120 @@ async fn an_asking_of_the_tool_is_read_to_its_end_or_ended_at_its_time() {
     assert!(!left.exists(), "what it started went on");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test]
+async fn slow_codex_commits_before_a_second_reader_and_during_a_host_stop() {
+    let dir = std::env::temp_dir().join(format!("pod-read-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let desk = tool(
+        &dir,
+        "slow-codex",
+        r#"
+        cd "$(dirname "$0")"
+        mkdir active || { touch overlap; exit 3; }
+        echo "$1" >> calls
+        sleep 0.2
+        touch saved
+        rmdir active
+        echo '{}'
+    "#,
+        true,
+    );
+    assert!(reading_seconds() > 120);
+    let (first, second) = tokio::join!(
+        desk.asking(desk::DESK_ASKED),
+        desk.command(&["codex", "--json"], reading_seconds(), None, false)
+    );
+    assert!(first.is_ok() && second.is_ok());
+    assert!(!dir.join("overlap").exists());
+    std::fs::remove_file(dir.join("saved")).unwrap();
+    let stop = async {
+        while !dir.join("active").exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        desk.stop();
+        desk.drain().await;
+        assert!(dir.join("saved").exists());
+    };
+    let (before, ()) = tokio::join!(desk.asking(desk::LIST_ASKED), stop);
+    assert!(before.is_ok());
+    assert!(desk.asking(desk::DESK_ASKED).await.is_err());
+    assert!(
+        desk.command(&["switch", "other"], 5, None, false)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        3
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_timeout_signals_the_tool_and_waits_for_its_writeback() {
+    let dir = std::env::temp_dir().join(format!("pod-read-term-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let desk = tool(
+        &dir,
+        "slow-codex",
+        r#"
+        cd "$(dirname "$0")"
+        trap 'sleep 0.1; touch saved; exit 0' TERM
+        sleep 30 & wait
+    "#,
+        true,
+    );
+    assert_eq!(
+        desk.command(&["codex"], 1, None, false).await,
+        Err(Failed::TookTooLong)
+    );
+    assert!(dir.join("saved").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn only_a_scope_that_never_started_the_tool_allows_a_direct_retry() {
+    let desk = Desk::new("/unused", false);
+    let run = |script: &str| {
+        let mut scope = crate::child::asynchronous("/bin/sh");
+        scope.args(["-c", script]);
+        scope
+    };
+    let args = &["codex-account", "switch", "fixture"];
+    for command in [
+        run("exit 1"),
+        crate::child::asynchronous("/missing/pod-systemd-run"),
+    ] {
+        assert!(
+            desk.attempt(command, args, 5, None, true, true)
+                .await
+                .is_none()
+        );
+    }
+    // No stdout from a real switch except the scope acknowledgement:
+    // an error may be after activation and must never repeat the switch.
+    let failed = run(r"printf '\000'; exit 1");
+    assert_eq!(
+        desk.attempt(failed, args, 5, None, true, true).await,
+        Some(Err(Failed::DidNotRun))
+    );
+    let success = run(r"printf '\000'; exit 0");
+    assert_eq!(
+        desk.attempt(success, args, 5, None, true, true).await,
+        Some(Ok(json!(true)))
+    );
+}
+
+#[tokio::test]
+async fn an_idle_host_does_not_wait_for_a_pending_login_lock_at_shutdown() {
+    let desk = Desk::new("/unused", false);
+    let _waiting = desk.credential_command.lock().await;
+    desk.stop();
+    tokio::time::timeout(Duration::from_secs(1), desk.drain())
+        .await
+        .unwrap();
+}
