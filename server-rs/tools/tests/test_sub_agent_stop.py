@@ -279,3 +279,29 @@ def test_status_asks_systemd_once_for_every_sub_agent(tmp_path, monkeypatch, cap
     assert capsys.readouterr().out.split()[:2] == ["r2", "active"]
     assert units(calls)[1:] == [
         ["systemctl", "--user", "is-active", "--", "clarp-sub-agent-r2"]]
+
+
+def test_new_helper_uses_parent_tool_unless_explicit(tmp_path, monkeypatch):
+    sub_agent, calls = setup(tmp_path, monkeypatch, session=None,
+                             model={"backend": "codex"}, agent={"session": "new-helper"},
+                             prompt={"ok": True})
+    monkeypatch.delenv("POD_SESSION", raising=False)
+    monkeypatch.setattr(sub_agent, "_launch_watcher", lambda *args: None)
+    prompt = tmp_path / "brief.md"
+    prompt.write_text("Inspect a sample.")
+    for name, extra in [("inherits", []), ("explicit", ["--backend", "agy"])]:
+        assert sub_agent.main(["start", name, str(tmp_path), str(prompt), "--pod-agent", *extra]) == 0
+    creates = [call for call in called(calls) if call[1:3] == ["agent", "create"]]
+    assert [call[call.index("--backend") + 1] for call in creates] == ["codex", "agy-acp"]
+
+
+def test_raw_worker_never_falls_back_to_another_tool(tmp_path, monkeypatch):
+    import pytest
+    sub_agent, calls = setup(tmp_path, monkeypatch, session=None, model={"backend": "opencode"})
+    monkeypatch.delenv("POD_SESSION", raising=False)
+    monkeypatch.setattr(sub_agent.shutil, "which", lambda name: None)
+    prompt = tmp_path / "brief.md"
+    prompt.write_text("Inspect a sample.")
+    with pytest.raises(SystemExit, match="--pod-agent"):
+        sub_agent.main(["start", "worker", str(tmp_path), str(prompt)])
+    assert not any(call[1] == "agent" for call in called(calls))

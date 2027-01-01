@@ -32,6 +32,8 @@ pub(super) struct RowAround {
     pub(super) backend_quota: Option<Value>,
     pub(super) account_quota: Option<Arc<Value>>,
     pub(super) conversation_fork: bool,
+    /// `None`: it is put away.
+    pub(super) schedules: Option<crate::schedules::Shown>,
     pub(super) choices: Choices,
     pub(super) cursor: Option<Cursor>,
     pub(super) snoozed_until: Option<i64>,
@@ -236,6 +238,7 @@ impl RowAround {
                 _ => Arc::new(now.clone()),
             }),
             conversation_fork: active && context.forks.allows(&record.backend, id, &record.session),
+            schedules: active.then(|| context.schedules.of(id)),
             choices: match choices {
                 Some(before) => before.around.choices,
                 None => Choices::of(directory, id),

@@ -585,6 +585,9 @@ impl Hub {
                     "type": "live", "agent_id": event["agent_id"], "session": event["session"],
                     "ops": [status],
                 });
+                if event["origin"] == "heartbeat" {
+                    clarp_kernel::heartbeat::mark_live(&mut told);
+                }
                 if let Some((trace, who)) = working
                     && status["activity"]["turn_id"] == trace
                 {

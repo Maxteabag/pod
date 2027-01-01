@@ -407,6 +407,10 @@ msgid ""
 "Another window saved a newer layout. This window's layout is kept in recovery."
 msgstr "另一个窗口保存了较新的布局。此窗口的布局已保存在恢复项中。"
 
+#. Updates, placeholder for the answer to a question (noun)
+msgid "Answer"
+msgstr "回答"
+
 #. chat, chip on an answered question card when the answer has no words of its own (past participle)
 #. chat, compact form card once answered (past participle)
 msgid "Answered"

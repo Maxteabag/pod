@@ -37,9 +37,9 @@ Given:
 - spoken_so_far: approximate words already heard before interruption (when spoken_ratio is given)
 - unspoken_remaining: approximate words the assistant was about to say next (when spoken_ratio is given)
 - queued_clips: any additional synthesized clips already queued behind this one
-- user_utterance: what the microphone captured (may be empty, noise, Norwegian, English, or mixed)
+- user_utterance: what the microphone captured (may be empty, noise, or speech in any language or mix of languages)
 - in_active_call: whether the user is currently in an active voice call (may be null)
-- locale: user locale hint such as \"nb-NO\" or \"en-US\" (may be null)
+- locale: optional locale hint. Follow the language actually spoken, even when it differs from this hint.
 
 Choose EXACTLY ONE action:
 1. \"discard_and_pivot\": The user is asking a new question, redirecting, correcting a mistake, or stopping you. Drop unspoken_remaining AND any stale queued_clips, and hand the turn to the user's new utterance.

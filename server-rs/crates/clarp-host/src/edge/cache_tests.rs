@@ -206,6 +206,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             directory_epoch: 1,
             computer_jobs_epoch: 0,
             janitors_kept_epoch: 0,
+            schedules_epoch: 0,
             quota_epoch: 1,
             seats_told: false,
             calls_hash: 0,

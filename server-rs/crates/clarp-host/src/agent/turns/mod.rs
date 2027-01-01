@@ -27,6 +27,18 @@ impl Worker {
             if let Some(actor) = self.actor.as_mut()
                 && let Some(native) = actor.helper_context().1.map(str::to_owned)
             {
+                // The terminal takes the conversation from an idle lane, which leaves below:
+                // what the transcript gets from here on is the terminal's.
+                let owned = actor
+                    .provider_session(&native)
+                    .is_some_and(|session| session.newest_owner().is_some());
+                if open
+                    && owned
+                    && !actor.helper_context().0
+                    && let Err(why) = self.setup.end_provider_owner(actor, &native, now)
+                {
+                    eprintln!("claudeLaneOwnerEndFail: {why}");
+                }
                 actor.provider_terminal(&native, open, now)?;
                 self.publish_view();
             }
@@ -253,11 +265,12 @@ impl Worker {
 
     /// Where the background tasks of the agent's Claude conversation pass from the process that
     /// ran before to this attempt's: a new process starts. A lane's turns after its first run in
-    /// the same process, and record none.
+    /// the same process (`kept`), and the tasks stay with the first.
     pub(super) fn provider_turn_boundary(
         &mut self,
         turn: TurnId,
         attempt: u32,
+        kept: Option<u32>,
     ) -> Result<(), String> {
         let at = self.now_ms();
         let Some(actor) = self.actor.as_mut() else {
@@ -279,6 +292,7 @@ impl Worker {
                             turn: turn.0,
                             attempt,
                         }),
+                        kept,
                         identity,
                         at,
                     )

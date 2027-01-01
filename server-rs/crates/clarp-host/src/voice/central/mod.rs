@@ -24,7 +24,7 @@ pub(crate) use routes::{allowed, permit, preview_error, refusal, routes};
 
 type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Error {
     Origin,
     Voice,

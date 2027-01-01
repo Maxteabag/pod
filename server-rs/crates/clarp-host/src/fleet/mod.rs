@@ -528,8 +528,13 @@ impl Fleet {
                         self.persona_write(original.as_deref(), &said, &fetched, announce, &by);
                     let _ = answer.send(written);
                 }
-                Ask::PersonaRestore { name, by, answer } => {
-                    let _ = answer.send(self.persona_restore(&name, &by));
+                Ask::PersonaRestore {
+                    name,
+                    if_revision,
+                    by,
+                    answer,
+                } => {
+                    let _ = answer.send(self.persona_restore(&name, if_revision.as_deref(), &by));
                 }
                 Ask::PictureMade {
                     persona_id,

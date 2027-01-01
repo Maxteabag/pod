@@ -222,7 +222,12 @@ pub(crate) fn activity_typed(
         Some(Activity::Tool { name }) => name.as_str(),
         _ => "",
     };
-    let failed = match status.last.as_ref().map(|last| &last.outcome) {
+    // A diagnostic from a provider may repeat the internal heartbeat prompt.
+    let public_end = status
+        .last
+        .as_ref()
+        .filter(|last| last.origin.name() != "heartbeat");
+    let failed = match public_end.map(|last| &last.outcome) {
         Some(Outcome::Failed {
             reason,
             kind: failure_kind,
@@ -248,11 +253,7 @@ pub(crate) fn activity_typed(
         Some(told) => Cow::Owned(told.summary),
         None => summary,
     };
-    let explained = match status
-        .last
-        .as_ref()
-        .map(|last| (&last.outcome, last.ended_at_ms))
-    {
+    let explained = match public_end.map(|last| (&last.outcome, last.ended_at_ms)) {
         Some((
             Outcome::Failed {
                 reason,

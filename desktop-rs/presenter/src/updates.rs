@@ -29,6 +29,9 @@ pub struct AttentionVm {
     pub artifact_id: String,
     pub session: String,
     pub can_snooze: bool,
+    pub approval: bool,
+    pub allow_custom: bool,
+    pub options: Vec<(String, String, String, bool)>,
     pub pending: bool,
     pub title: String,
     pub question: String,
@@ -316,7 +319,19 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
     if same_words(&question, &title) {
         question.clear();
     }
+    let response = text(item, "response_type");
+    let recommended = text(item, "recommended_option_id");
+    let options = item.get("options").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_object)
+        .filter_map(|option| {
+            let id = text(option, "id");
+            let best = id == recommended;
+            (!id.is_empty()).then(|| (id, text(option, "label"), text(option, "description"), best))
+        }).collect();
     AttentionVm {
+        approval: response.is_empty() || response == "approval",
+        allow_custom: response == "text_input" || item.get("allow_custom_text").and_then(Value::as_bool) == Some(true),
+        options,
         can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
         session,
         artifact_id: text(item, "artifact_id"),
@@ -494,18 +509,21 @@ pub fn project_updates_surface(
         .background_jobs()
         .iter()
         .filter_map(Value::as_object)
+        .filter(|job| !port.is_janitor_session(&text(job, "session")))
         .map(|job| project_update_job(port, job))
         .collect();
-    let snoozed_artifacts: std::collections::HashSet<_> = port
+    let decision_artifacts: std::collections::HashSet<_> = port
         .snoozed_decisions()
         .iter()
+        .chain(port.attention_items())
         .filter_map(|row| Some((row["session"].as_str()?, row["artifact_id"].as_str()?)))
         .collect();
     let artifacts = updates_listed(port.update_artifacts())
         .filter(|artifact| {
             let session = artifact.get("session").and_then(Value::as_str).unwrap_or_default();
             let id = artifact.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
-            !snoozed_artifacts.contains(&(session, id))
+            // An event can deliver an individual artifact outside the regular list.
+            !port.is_janitor_session(session) && !decision_artifacts.contains(&(session, id))
         })
         .map(|artifact| project_update_artifact(port, artifact, armed_delete))
         .collect();

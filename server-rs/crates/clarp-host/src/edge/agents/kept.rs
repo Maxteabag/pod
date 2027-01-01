@@ -87,7 +87,7 @@ pub(in crate::edge) struct KeptRows {
 /// Which rows are asked for, and what is known of all of them beside the context.
 pub(super) struct Asked<'a> {
     pub(super) without_archived: bool,
-    /// For a device paired with limited access: without the folders.
+    /// For a device paired with limited access ([`wire::WireAgentRow::limit`]).
     pub(super) limited: bool,
     pub(super) calls: &'a dyn Fn(&str) -> Call,
     /// The job of each janitor, by its id.
@@ -169,7 +169,7 @@ impl KeptRows {
             let row_now = |around: &RowAround| {
                 let mut row = agent_row_from(member, &view, around);
                 if asked.limited {
-                    row.cwd.clear();
+                    row.limit();
                 }
                 serde_json::to_vec(&row)
             };

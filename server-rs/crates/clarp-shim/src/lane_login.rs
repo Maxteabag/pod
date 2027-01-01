@@ -61,17 +61,22 @@ impl Login {
         } else {
             None
         };
+        if !self.same()? {
+            return Ok(false);
+        }
+        self.held = held;
+        Ok(true)
+    }
+
+    /// Whether the login there now is the one the lane started with.
+    pub(super) fn same(&self) -> io::Result<bool> {
         let current = self
             .auth
             .as_deref()
             .map(|path| identity(path, self.account))
             .transpose()?
             .flatten();
-        if current != self.original {
-            return Ok(false);
-        }
-        self.held = held;
-        Ok(true)
+        Ok(current == self.original)
     }
 
     /// Acquires this login and the one kept beside it. Only while both are the ones the lane

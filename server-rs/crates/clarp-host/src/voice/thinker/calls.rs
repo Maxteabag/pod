@@ -35,7 +35,17 @@ pub(crate) struct Calls(Mutex<HashMap<String, Arc<Call>>>);
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Whose {
     pub owner: String,
-    pub call_id: String,
+    pub call_id: Option<String>,
+}
+
+impl Whose {
+    pub fn scope(&self) -> super::settings::Scope {
+        if self.call_id.is_some() {
+            super::settings::Scope::Call
+        } else {
+            super::settings::Scope::VoiceMessage
+        }
+    }
 }
 
 pub(super) struct Call {
@@ -237,7 +247,10 @@ impl Calls {
         let there = lock(&self.0)
             .values()
             .find(|call| {
-                call.whose == whose && call.agent_id == record.agent_id && call.mode == mode
+                whose.call_id.is_some()
+                    && call.whose == whose
+                    && call.agent_id == record.agent_id
+                    && call.mode == mode
             })
             .cloned();
         if let Some(call) = there
@@ -246,7 +259,7 @@ impl Calls {
             call.anew();
             return Ok(call);
         }
-        let thinker = Thinker::open(app, record).await?;
+        let thinker = Thinker::open(app, record, whose.scope()).await?;
         let call = Call::new(whose, record, mode, thinker);
         self.begin(app, call.clone(), IDLE);
         Ok(call)
@@ -255,21 +268,37 @@ impl Calls {
     /// Takes the place of the calls that the same app was in with the same agent.
     pub(super) fn begin(&self, app: &App, call: Arc<Call>, idle: Duration) {
         self.end_where(REPLACED, |other| {
-            other.whose.owner == call.whose.owner && other.agent_id == call.agent_id
+            other.whose.call_id.is_some()
+                && call.whose.call_id.is_some()
+                && other.whose.owner == call.whose.owner
+                && other.agent_id == call.agent_id
         });
         lock(&self.0).insert(call.id.clone(), call.clone());
-        let (host, thinker) = (app.clone(), call.thinker.clone());
-        tokio::spawn(async move {
-            // It is asked again with the first words.
-            if let Err(why) = thinker.begin(&host).await {
-                eprintln!("clarp-host: a model that thinks along was not ready: {why}");
-            }
-        });
+        // A one-shot dictation starts on the first preview. In particular a
+        // cancelled capture with no words never opens a model conversation.
+        if call.whose.call_id.is_some() {
+            let (host, thinker) = (app.clone(), call.thinker.clone());
+            tokio::spawn(async move {
+                // It is asked again with the first words.
+                if let Err(why) = thinker.begin(&host).await {
+                    eprintln!("clarp-host: a model that thinks along was not ready: {why}");
+                }
+            });
+        }
         tokio::spawn(watch_over(app.clone(), call, idle));
     }
 
     pub(super) fn get(&self, id: &str) -> Option<Arc<Call>> {
         lock(&self.0).get(id).cloned()
+    }
+
+    /// Retire the ticket before admission. Dropping a kept reader can scan
+    /// the process group and remove its directory, which must not hold up Send.
+    pub(super) fn finish_message(&self, id: &str) {
+        let removed = lock(&self.0).remove(id);
+        if let Some(message) = removed {
+            tokio::task::spawn_blocking(move || message.end("the voice message was sent"));
+        }
     }
 
     /// Ends those that are meant, and lets go of all they held.
@@ -313,7 +342,9 @@ async fn watch_over(app: App, call: Arc<Call>, idle: Duration) {
         }
         if call.left(idle).is_zero() {
             app.mouth.thinkers.end(&call.id, FELL_SILENT);
-        } else if !app.calls.is_up(&app, &call.whose.call_id).await {
+        } else if let Some(id) = &call.whose.call_id
+            && !app.calls.is_up(&app, id).await
+        {
             app.mouth.thinkers.end(&call.id, IS_OVER);
         } else if let Err(why) = call.thinker.fits(&app) {
             app.mouth.thinkers.end(&call.id, &why);

@@ -158,7 +158,11 @@ pub async fn rows(app: &crate::edge::App) -> Rows {
     let selectors = app.pools.iter().filter(|pool| told && pool.has_selector());
     let rows = Rows {
         looked,
-        accounts: app.config.accounts,
+        accounts: if app.seats.selected() {
+            clarp_kernel::recovery::Accounts::Select
+        } else {
+            app.config.accounts
+        },
         selectors: selectors.map(|pool| pool.tool()).collect(),
         desk,
         defaults,

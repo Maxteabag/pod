@@ -17,9 +17,15 @@
 //!   keeps running. One that does not answer within the Stop's time is ended with its group.
 //!
 //! The lane leaves when it is retired or idle, when the login changed, when Claude Code exits,
-//! after a turn that ended in an error (a usage limit among them: the pool takes it from there
-//! as today) and after a compaction (the next turn starts a new process on the shortened
-//! conversation).
+//! after an answer of Claude Code's own (to the end of a background command), after a turn that
+//! ended in an error (a usage limit among them: the pool takes it from there as today) and after
+//! a compaction (the next turn starts a new process on the shortened conversation).
+//!
+//! A background command may outlive the process that runs it, but then nobody hears of its end.
+//! So while one runs the lane is not idle, and of those reasons only a retirement, another login and Claude Code's exit still end
+//! it: the others wait for the last command, and turns go on running on it meanwhile. A watcher,
+//! which has the model asked at each line it reads, keeps nothing: it is ended at Claude Code's
+//! first answer of its own, and when the lane leaves.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -41,6 +47,11 @@ use crate::lane_own::{Idle, Own, hold_owner, lock_exclusive, name_tool};
 use crate::lane_socket::{Socket, TurnAsk, write};
 
 mod attempt;
+mod behind;
+mod chosen;
+
+use behind::Behind;
+use chosen::Chosen;
 
 /// How long a Stop that named no time gives Claude Code to answer its interrupt.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -192,6 +203,8 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
                 })?;
         }
         let idle = Idle::new(own.idle);
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let agent = name.strip_suffix("-cll").unwrap_or(&name).to_owned();
         let mut lane = Lane {
             child,
             stdin,
@@ -211,6 +224,10 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
             revision: 0,
             watchers: Vec::new(),
             leave_after: false,
+            renew: false,
+            chosen: Chosen::of(&args),
+            behind: Behind::default(),
+            agent,
             stops: 0,
             retire_reply: None,
         };
@@ -310,9 +327,17 @@ struct Lane {
     memory: Option<u64>,
     revision: u64,
     watchers: Vec<UnixStream>,
-    /// Something happened that the next turn must not inherit (an error, a compaction): the
-    /// lane leaves once its attempt has ended.
+    /// Claude Code cannot be written to: the lane leaves once its attempt has ended.
     leave_after: bool,
+    /// The next turn had better run in a new process (an error, a compaction): the lane leaves
+    /// once its attempt has ended and no background command runs.
+    renew: bool,
+    /// The model and effort Claude Code has now.
+    chosen: Chosen,
+    /// What runs in Claude Code behind its turns, of any of them.
+    behind: Behind,
+    /// Whose lane it is, for its log.
+    agent: String,
     stops: u64,
     retire_reply: Option<UnixStream>,
 }
@@ -324,16 +349,32 @@ impl Lane {
             thread: self.thread.clone(),
             instance: std::process::id(),
             revision: self.revision,
-            available: self.turn.is_none() && !self.leave_after && !self.stale_login,
+            available: self.is_free() && !self.stale_login,
             claim: self.turn.as_ref().map(|turn| turn.claim.clone()),
             options: self.own.digest.clone(),
-            model: None,
-            effort: None,
-            idle_ms: self.idle.ms(self.turn.is_some()),
+            model: self.chosen.model.clone(),
+            effort: self.chosen.effort.clone(),
+            idle_ms: self.idle.ms(self.works()),
             claims: self.claims,
             memory_bytes: self.memory,
-            working: Some(self.turn.is_some()),
+            working: Some(self.works()),
         }
+    }
+
+    /// Whether the lane can take a turn, or another model for the next one. Not while Claude Code
+    /// has yet to answer a change of model or effort: a turn given now would run on either.
+    fn is_free(&self) -> bool {
+        self.turn.is_none() && !self.leave_after && !self.chosen.changes()
+    }
+
+    /// Whether something runs on the lane: an attempt, or a command an earlier one left behind.
+    fn works(&self) -> bool {
+        self.turn.is_some() || self.behind.commands()
+    }
+
+    /// Whether the lane, with no attempt running, has a reason to leave by itself now.
+    fn leaves(&self) -> bool {
+        self.turn.is_none() && (self.leave_after || self.renew && !self.behind.commands())
     }
 
     fn show(&mut self) {
@@ -360,11 +401,11 @@ impl Lane {
     }
 
     /// When the lane next has something to do by itself: end a turn that did not answer a Stop,
-    /// or leave after its idle time.
+    /// or leave after its idle time, which does not run while a background command does.
     fn deadline(&self) -> Option<Instant> {
         match &self.turn {
             Some(turn) => turn.stop_by,
-            None => self.idle.deadline(true),
+            None => self.idle.deadline(!self.behind.commands()),
         }
     }
 
@@ -382,7 +423,7 @@ impl Lane {
                         if self.turn.is_some() {
                             return self.unanswered_stop();
                         }
-                        if self.idle.over(true) {
+                        if self.idle.over(!self.behind.commands()) {
                             return Ok(());
                         }
                         continue;
@@ -447,6 +488,24 @@ impl Lane {
                 }
                 return false;
             }
+            Request::CheckLogin => {
+                // A file that cannot be read now says nothing of another login: the Host asks
+                // again once it is whole, and the next claim reads it in any case.
+                let another = [&self.login, &self.credentials]
+                    .iter()
+                    .any(|login| matches!(login.same(), Ok(false)));
+                let reply = if another {
+                    json!({"ok": false, "error": "the Claude login changed", "code": LOGIN_CHANGED})
+                } else {
+                    json!({"ok": true, "state": self.inspect()})
+                };
+                let _ = write(&mut stream, &reply);
+                return false;
+            }
+            Request::Choose { model, effort } => {
+                self.choose(model, effort, stream);
+                return self.leaves();
+            }
             Request::Prompt { claim, text, token } => self.prompt(claim, &text, token.as_deref()),
             Request::Retire if self.turn.is_none() => {
                 self.retire_reply = Some(stream);
@@ -465,7 +524,7 @@ impl Lane {
         };
         let _ = write(&mut stream, &reply);
         self.show();
-        self.stale_login || (self.leave_after && self.turn.is_none())
+        self.stale_login || self.leaves()
     }
 
     fn kill(&mut self) {
@@ -480,6 +539,7 @@ impl Lane {
     /// Ends Claude Code before the lane goes: its input is closed, it is given a moment to end
     /// by itself, and then its group is ended. What answers a retirement is given back.
     fn leave(&mut self) -> Option<UnixStream> {
+        self.end_watchers();
         drop(self.stdin.take());
         let until = Instant::now() + EXIT_LIMIT;
         loop {

@@ -18,7 +18,7 @@ use clarp_shim::claude_lane::Snapshot;
 
 use crate::lane::claude::{self, Fit, Lane, Mcp};
 
-use super::{Ask as WorkerAsk, Told, Worker, launch_permitted, launcher, tell};
+use super::{Actor, Ask as WorkerAsk, Setup, Told, Worker, launch_permitted, launcher, tell};
 
 /// What a Claude lane's launch asks of the agent's thread.
 pub(super) enum Ask {
@@ -27,10 +27,12 @@ pub(super) enum Ask {
     /// Whether a lane may be started now: the agent runs no turn, has no terminal open on its
     /// tool and is not moving, and the owner's switch is still on.
     Permit(mpsc::SyncSender<bool>),
-    /// The lane's first attempt: its background tasks are its own from here.
+    /// An attempt is about to run on the lane of process `instance`. The background tasks of
+    /// all that lane's turns are its first attempt's, until the process ends (issue 1040).
     Boundary {
         turn: TurnId,
         attempt: u32,
+        instance: u32,
         answer: mpsc::SyncSender<Result<(), String>>,
     },
 }
@@ -122,9 +124,45 @@ impl Start {
     }
 }
 
+impl Setup {
+    fn claude_lane(&self) -> Lane {
+        Lane::of(&self.profile.run_dir, &self.record.agent_id)
+    }
+
+    /// Whether the process that owns the background tasks of the conversation `native` has
+    /// ended: that of a turn with its turn, a lane's when the lane has gone.
+    pub(super) fn provider_owner_ended(&self, actor: &Actor, native: &str) -> bool {
+        actor.provider_session(native).is_some_and(|session| {
+            session.owner_ended(actor.provider_attempt(), |kept| {
+                self.claude_lane().runs(kept)
+            })
+        })
+    }
+
+    /// Ends that ownership where the transcript ends now.
+    pub(super) fn end_provider_owner(
+        &self,
+        actor: &mut Actor,
+        native: &str,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let root = crate::past::projects(&crate::config::home());
+        let cwd = actor
+            .provider_session(native)
+            .map(|session| session.cwd.as_str())
+            .filter(|cwd| !cwd.is_empty())
+            .unwrap_or(&self.record.cwd);
+        let end = crate::helper_source::boundary(&root, cwd, native)
+            .map_err(|error| error.to_string())?;
+        actor
+            .provider_boundary(native, None, None, end, now_ms)
+            .map_err(|error| error.to_string())
+    }
+}
+
 impl Worker {
     pub(super) fn claude_lane(&self) -> Lane {
-        Lane::of(&self.setup.profile.run_dir, &self.setup.record.agent_id)
+        self.setup.claude_lane()
     }
 
     pub(super) fn claude_lane_start(&self) -> Start {
@@ -208,25 +246,24 @@ impl Worker {
                 // The attempt offered to a lane that is there: `None` once the turn has been told
                 // what became of it.
                 let offer = |state: Snapshot| {
-                    if state.claims == 0 {
-                        let (answer, marked) = mpsc::sync_channel(1);
-                        let boundary = Ask::Boundary {
-                            turn,
-                            attempt,
-                            answer,
-                        };
-                        let mark = if tx.send(WorkerAsk::ClaudeLane(boundary)).is_ok() {
-                            marked
-                                .recv()
-                                .unwrap_or_else(|_| Err("the agent has closed".into()))
-                        } else {
-                            Err("the agent has closed".into())
-                        };
-                        if let Err(why) = mark {
-                            let why = format!("could not record provider turn boundary: {why}");
-                            tell(&tx, turn, attempt, Told::Failed(why));
-                            return None;
-                        }
+                    let (answer, marked) = mpsc::sync_channel(1);
+                    let boundary = Ask::Boundary {
+                        turn,
+                        attempt,
+                        instance: state.instance,
+                        answer,
+                    };
+                    let mark = if tx.send(WorkerAsk::ClaudeLane(boundary)).is_ok() {
+                        marked
+                            .recv()
+                            .unwrap_or_else(|_| Err("the agent has closed".into()))
+                    } else {
+                        Err("the agent has closed".into())
+                    };
+                    if let Err(why) = mark {
+                        let why = format!("could not record provider turn boundary: {why}");
+                        tell(&tx, turn, attempt, Told::Failed(why));
+                        return None;
                     }
                     if !launch_permitted(&tx, turn, attempt) {
                         return None;
@@ -304,9 +341,10 @@ impl Worker {
             Ask::Boundary {
                 turn,
                 attempt,
+                instance,
                 answer,
             } => {
-                let _ = answer.send(self.provider_turn_boundary(turn, attempt));
+                let _ = answer.send(self.provider_turn_boundary(turn, attempt, Some(instance)));
             }
         }
     }
@@ -315,6 +353,16 @@ impl Worker {
     /// (a terminal on its tool, or a move) or when the tool's login changed. Taken in turn
     /// with a lane's start, so one that is starting now is ended too.
     pub(super) fn end_claude_lane(&self) {
+        self.end_claude_lane_unless(|_| false);
+    }
+
+    /// The tool's login file changed. A lane that runs a background command leaves only for
+    /// another login: a token refreshed for the same one is no reason to end the command.
+    pub(super) fn claude_login_changed(&self) {
+        self.end_claude_lane_unless(Lane::runs_on_this_login);
+    }
+
+    fn end_claude_lane_unless(&self, stays: fn(&Lane) -> bool) {
         if self.setup.record.backend != "claude" {
             return;
         }
@@ -324,6 +372,9 @@ impl Worker {
             .spawn(move || {
                 let hold = lane.hold();
                 let _held = claude::held(&hold);
+                if stays(&lane) {
+                    return;
+                }
                 // Bounded as every retirement is: a lane that does not let go in time is ended
                 // by its process id.
                 match lane.retire_within(crate::lane::LEAVE_WAIT) {

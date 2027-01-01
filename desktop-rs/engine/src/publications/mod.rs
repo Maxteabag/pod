@@ -475,6 +475,10 @@ impl Engine {
         Some(row)
     }
 
+    pub(crate) fn janitor_publications(&self, session: &str) -> &[Value] {
+        self.publications.books.get(session).map_or(&[], |book| book.artifacts.rows.as_slice())
+    }
+
     pub(crate) fn local_publication_artifact(&self, id: &str) -> Option<&Value> {
         self.publications.books.values().filter(|book| book.artifacts.seen.contains(id))
             .flat_map(|book| &book.artifacts.rows).find(|row| text(row, "artifact_id") == id)

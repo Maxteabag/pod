@@ -333,8 +333,8 @@ fn a_wake_whose_turn_failed_is_said_and_counted() {
     );
 }
 
-#[test]
-fn a_goal_that_waits_for_a_job_is_woken_when_the_job_ends() {
+/// A goal that waits for the job `build-1`, until `due`.
+fn waits_for_a_build(due: i64) -> Driven {
     let mut d = Driven::new();
     let register = JobCommand::Register {
         queued: false,
@@ -350,7 +350,6 @@ fn a_goal_that_waits_for_a_job_is_woken_when_the_job_ends() {
     };
     let change = d.jobs.decide(register, T0, 1).unwrap();
     d.jobs.apply(&change.record.unwrap());
-    let due = T0 + 3_600_000;
     d.act(
         T0 + 1_000,
         "checkpoint",
@@ -362,18 +361,30 @@ fn a_goal_that_waits_for_a_job_is_woken_when_the_job_ends() {
             },
         }),
     );
-    assert_eq!(d.state()["state"], "waiting");
-    assert_eq!(d.look(T0 + 60_000), None, "the job still runs");
-    assert_eq!(d.book.next_due(), Some(due));
+    d
+}
 
+/// The job `build-1` ends, `failed` for that reason.
+fn build_ends(d: &mut Driven, failed: Option<&str>) {
     let finish = JobCommand::Finish {
         id: "build-1".to_string(),
         generation: 1,
         worker: Worker::none(),
-        failed: None,
+        failed: failed.map(str::to_string),
     };
     let change = d.jobs.decide(finish, T0 + 90_000, 2).unwrap();
     d.jobs.apply(&change.record.unwrap());
+}
+
+#[test]
+fn a_goal_that_waits_for_a_job_is_woken_when_the_job_ends() {
+    let due = T0 + 3_600_000;
+    let mut d = waits_for_a_build(due);
+    assert_eq!(d.state()["state"], "waiting");
+    assert_eq!(d.look(T0 + 60_000), None, "the job still runs");
+    assert_eq!(d.book.next_due(), Some(due));
+
+    build_ends(&mut d, None);
     let (_, prompt) = d.look(T0 + 91_000).unwrap();
     assert!(
         prompt.contains("Continuation: Background job succeeded\n"),
@@ -382,6 +393,16 @@ fn a_goal_that_waits_for_a_job_is_woken_when_the_job_ends() {
     assert!(prompt.contains("\"outcome\": \"succeeded\""), "{prompt}");
     assert_eq!(d.state()["dependency_result"]["key"], "build-1");
     assert!(d.history_kinds().contains(&"dependency_result".to_string()));
+}
+
+#[test]
+fn a_goal_is_not_told_that_a_job_ended_which_may_still_run() {
+    let mut d = waits_for_a_build(T0 + 3_600_000);
+    build_ends(&mut d, Some(crate::jobs::UNFOLLOWED));
+    let (_, prompt) = d.look(T0 + 91_000).unwrap();
+    assert!(prompt.contains("The task may still run"), "{prompt}");
+    assert!(!prompt.contains("Background job failed"), "{prompt}");
+    assert_eq!(d.state()["dependency_result"]["outcome"], "unknown");
 }
 
 #[test]

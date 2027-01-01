@@ -107,6 +107,7 @@ fn the_personas_built_in_are_the_python_hosts_under_every_owners_file() {
 /// A persona without what this Host alone says of it: the name of the original it can go back to.
 fn without_original(mut persona: Value) -> Value {
     persona.as_object_mut().unwrap().remove("original_name");
+    persona.as_object_mut().unwrap().remove("revision");
     persona
 }
 

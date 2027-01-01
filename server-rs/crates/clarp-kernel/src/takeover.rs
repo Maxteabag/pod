@@ -65,7 +65,7 @@ const PROMPT_NAMESPACE: [u8; 16] = [
 ];
 
 /// Every launch gets its own Claude input identity. Keep attempt one's ID as
-/// the original trace ID's UUID, which is also used when steering that prompt.
+/// the original trace ID's UUID.
 pub fn attempt_prompt_uuid(agent: &str, turn: u64, trace: Option<&str>, attempt: u32) -> String {
     let first = trace
         .and_then(prompt_uuid)
@@ -77,6 +77,16 @@ pub fn attempt_prompt_uuid(agent: &str, turn: u64, trace: Option<&str>, attempt:
     let mut namespace = PROMPT_NAMESPACE;
     namespace[15] ^= 1;
     uuid_in(namespace, &format!("{first}:{attempt}"))
+}
+
+/// The id under which the message `prompt` is given to a Claude Code that runs the attempt `into`
+/// of another turn. Claude Code skips a message whose id it was given before, and a kept process
+/// may have to take this one again: a Stop takes it back unread, and it gets a turn of its own or
+/// is read into the next one.
+pub fn steered_uuid(prompt: &str, into: (u64, u32)) -> String {
+    let mut namespace = PROMPT_NAMESPACE;
+    namespace[15] ^= 2;
+    uuid_in(namespace, &format!("{prompt}:{}:{}", into.0, into.1))
 }
 
 fn named_uuid(trace: &str) -> String {

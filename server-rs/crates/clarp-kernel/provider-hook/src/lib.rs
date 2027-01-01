@@ -19,15 +19,23 @@ pub const TURN_CONTEXT: &str = concat!(
 pub const LANE_TURN_CONTEXT: &str = concat!(
     "Pod: this background command belongs to the current turn. Pod keeps this ",
     "Claude process between turns, so the task may run on after your reply ends, but ",
-    "it stops whenever Pod ends the process (after an idle while, a change of model, ",
-    "login or settings, a compaction, or a restart), and you will not be notified when it ",
-    "finishes. A process you detach with setsid can outlive the process and a Host ",
+    "nobody follows it once Pod ends the process (a change of login or settings, a ",
+    "compaction, or a terminal), and you may not be notified when it finishes. A process you detach with setsid can outlive the process and a Host ",
     "restart; nothing reports its result to you. When the result must reach you, launch ",
     "the work only with the pod-background-jobs skill's run_detached_job.sh --goal ",
     "<your goal> (\"Completion that must wake you\"): it exits 0 only once the ",
     "job, its worker and your goal's wake are stored, and starts nothing ",
     "otherwise. Wakes follow the goal: if it or your queue is paused, or wakes ",
     "are disabled on this Host, tell the user you will not be woken."
+);
+
+/// What a watcher (Claude Code's `Monitor`) is told before it starts, in either process.
+pub const WATCHER_CONTEXT: &str = concat!(
+    "Pod: you hear this watcher while the current turn runs, and only briefly after your ",
+    "reply. Pod keeps no process for a watcher: it is ended then, and lines it would have ",
+    "read later reach nobody. For a watcher that must go on and wake you, use the ",
+    "pod-background-jobs skill's run_detached_job.sh --goal <your goal> ",
+    "(\"Completion that must wake you\")."
 );
 
 pub fn valid_id(id: &str) -> bool {
@@ -55,6 +63,12 @@ pub fn background_hook_told(agent: &str, told: Option<&str>, payload: &Value) ->
     let input = payload["tool_input"]
         .as_object()
         .or_else(|| payload["tool"]["input"].as_object())?;
+    if tool == Some("Monitor") {
+        return told.map(|_| {
+            json!({"hookSpecificOutput":
+                {"hookEventName": "PreToolUse", "additionalContext": WATCHER_CONTEXT}})
+        });
+    }
     if tool != Some("Bash") || input.get("run_in_background") != Some(&Value::Bool(true)) {
         return None;
     }

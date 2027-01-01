@@ -68,6 +68,7 @@ fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner
     let deep = of("deep_research").remove(0);
     assert_eq!(deep["outcome"], "silent", "{deep}");
     assert_eq!(deep["private_note"], "covered");
+    assert_eq!(deep["effort"], "max");
     let kept = json!(of("second_thought"));
     assert_eq!(deep["turn_id"], kept[0]["turn_id"]);
     assert_eq!(kept[0]["outcome"], "spoke", "{kept}");
@@ -101,6 +102,7 @@ fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner
         assert_eq!(entry["session"], session.as_str());
         assert_eq!(entry["agent_name"], row(&host, &session)["persona"]);
         assert_eq!(entry["provider"], "claude");
+        assert_eq!(entry["effort"], "");
         assert_eq!(entry["model"], "claude-opus-5-6");
         assert!(entry["turn_id"].is_u64() && entry["duration_ms"].is_u64());
         assert!(entry["timestamp_ms"].as_i64().unwrap() > 0);

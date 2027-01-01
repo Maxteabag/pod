@@ -219,6 +219,7 @@ pub const NOT_CHANGEABLE: &str = "Only saved custom Contacts can be edited.";
 pub const NO_ORIGINAL: &str = "Only built-in Contacts have an original to go back to.";
 /// What a change meant for the original alone is refused with where that is not what is there.
 pub const NOT_THE_ORIGINAL: &str = "This Contact is not the original any more.";
+pub const CHANGED_SINCE: &str = "This Contact was changed in the meantime.";
 /// What removing a persona that is built in, or that is not there, is refused with.
 pub const NOT_REMOVABLE: &str = "personality not removable";
 /// Where a persona's own picture is fetched from.
@@ -438,6 +439,10 @@ impl Book {
             if let Some(digest) = &look.avatar {
                 let address = portraits::address(AVATARS, id, version(digest));
                 persona["avatar_url"] = json!(address);
+            }
+            // What an app has seen of it, in a word: the same for the same content.
+            if persona["original_name"].is_string() {
+                persona["revision"] = json!(version(&crate::live_call::digest(&persona)));
             }
         }
         persona

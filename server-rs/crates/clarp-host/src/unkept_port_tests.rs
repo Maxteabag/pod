@@ -92,6 +92,11 @@ impl Place {
         *self.refused.lock().unwrap() = kind.map(fleet::shelf);
     }
 
+    /// The store does nothing that is asked of it until this is let go.
+    pub(crate) fn hold_store(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.refused.lock().unwrap()
+    }
+
     /// One record is read as ever; whoever reads the kind whole is refused.
     pub(crate) fn refuse_lists(&self, kind: &str) {
         *self.refused.lock().unwrap() = Some(format!("list:{}", fleet::shelf(kind)));

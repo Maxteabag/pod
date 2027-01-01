@@ -156,7 +156,7 @@ pod-admin schedule edit <schedule_id> --cron "0 9 * * 1-5" --prompt "..."   # al
 pod-admin schedule remove <schedule_id>
 ```
 
-Schedules are exposed on `GET /agents/snapshot` under `agent.schedules` and can be toggled directly from the Pod PWA and native iOS apps.
+Schedules are exposed on `GET /agents/snapshot` under `agent.schedules` and can be toggled directly from the Pod PWA and native iOS apps. There a `prompt` over 400 characters is cut and ends in `…`: read the whole prompt with `GET /agent-schedules?session=<session>` before you edit it.
 
 Never register a new personality in the server source — the roster, Cartesia
 voice, and personality tables in `lib/config.py`, or an avatar in

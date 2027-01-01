@@ -11,7 +11,7 @@ const IDLE: Duration = Duration::from_secs(600);
 fn whose(call_id: &str) -> Whose {
     Whose {
         owner: "a-phone".into(),
-        call_id: call_id.into(),
+        call_id: Some(call_id.into()),
     }
 }
 
@@ -87,6 +87,49 @@ async fn a_send_does_not_wait_for_what_is_still_looked_up() {
 }
 
 #[tokio::test]
+async fn a_sent_voice_message_disappears_before_reader_cleanup() {
+    let stage = Stage::new(
+        "voice-sent",
+        Limits {
+            lingers: Duration::ZERO,
+            ..Limits::default()
+        },
+    )
+    .await;
+    stage.answers(&[READS, FOUND]);
+    let calls = &stage.app.mouth.thinkers;
+    let message = Call::new(
+        Whose {
+            owner: "a-phone".into(),
+            call_id: None,
+        },
+        &stage.member().record,
+        Mode::Notes,
+        stage.thinker.clone(),
+    );
+    calls.begin(&stage.app, message.clone(), IDLE);
+    let nonce = message.nonce();
+    message.hear(&stage.app, &nonce, (1, "Is the lamp broken?"), Vec::new());
+    until("the reader is waiting", || {
+        let status = message.status();
+        status["receipts"] == 1 && status["status"] == "idle"
+    })
+    .await;
+    assert!(message.sent(&nonce, "m1").is_some());
+    calls.finish_message(&message.id);
+    assert!(calls.get(&message.id).is_none());
+    until("the reader is gone", || {
+        message.status()["status"] == "ended"
+            && stage
+                .thinker
+                .mind
+                .try_lock()
+                .is_ok_and(|mind| !mind.is_kept())
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_call_that_falls_silent_is_let_go_with_its_model() {
     let stage = Stage::new("idle", Limits::default()).await;
     let calls = &stage.app.mouth.thinkers;
@@ -121,7 +164,11 @@ async fn the_next_call_of_the_same_app_takes_the_place_of_the_one_before() {
     let stage = Stage::new("next", Limits::default()).await;
     let calls = &stage.app.mouth.thinkers;
     let record = &stage.member().record;
-    let model = || async { Thinker::open(&stage.app, record).await.unwrap() };
+    let model = || async {
+        Thinker::open(&stage.app, record, settings::Scope::Call)
+            .await
+            .unwrap()
+    };
     let call = async |owner: &str, call_id: &str| {
         let whose = Whose {
             owner: owner.into(),
@@ -157,6 +204,34 @@ async fn what_was_found_is_for_the_same_agent_in_the_same_place_alone() {
     assert!(!is_for(&|it| it.conversation_id = "another".into()));
     assert!(!is_for(&|it| it.cwd = "/elsewhere".into()));
     assert!(!is_for(&|it| it.backend = "codex".into()));
+}
+
+#[tokio::test]
+async fn a_reworded_preview_keeps_the_whole_text_behind_the_receipt() {
+    let stage = Stage::new("reworded", Limits::default()).await;
+    stage.answers(&[READS, FOUND]);
+    let utterance = stage.thinker.utterance();
+    let words = format!(
+        "East pier lamp. {}",
+        "Can you check the maintenance log? ".repeat(6)
+    );
+    assert!(
+        stage
+            .thinker
+            .hear(&stage.app, &utterance, 1, &words, Vec::new())
+    );
+    rested(&utterance).await;
+    assert!(
+        stage
+            .thinker
+            .hear(&stage.app, &utterance, 2, "West pier light", Vec::new())
+    );
+    let text = written(&utterance.claim().unwrap(), None).unwrap();
+    let head: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    assert_eq!(head["words_heard"], "West pier light");
+    assert_eq!(head["words_at_each_revision"][0]["revision"], 1);
+    assert_eq!(head["words_at_each_revision"][0]["words"], words.trim());
+    assert_eq!(head["results"][0]["revision"], 1);
 }
 
 #[tokio::test]

@@ -4,6 +4,8 @@
 use super::Feature;
 
 pub(super) const TOLD: &[Feature] = &[
+    // A heartbeat names itself on live events. A settled turn names its closing log revision.
+    ("live_turn_provenance", 369),
     // `said` on a line of the Host's own in a chat: what kind of thing it is, the names in it, and
     // the same in both languages. What the Host tells an agent about an organization is an automated
     // row (`automation_kind` `organization`), and its owner reads such a line instead.
@@ -17,6 +19,9 @@ pub(super) const TOLD: &[Feature] = &[
     // `POST /personas/update` changes the name, voice and personality of a built-in contact too,
     // kept as the owner's version; `original_name` and `POST /personas/restore` are the way back.
     ("built_in_contact_edit", 355),
+    // A changed built-in contact says its `revision`; an update or a restore with `if_revision` is
+    // refused where another version stands there by now.
+    ("built_in_contact_revision", 368),
     // `POST /transcribe` for a janitor (`X-Transcription-Session`): a recording it writes down,
     // heard as its owner set the Host to hear and answered to nobody.
     ("transcribe_for_janitor", 366),

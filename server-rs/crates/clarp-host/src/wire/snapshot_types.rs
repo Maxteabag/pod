@@ -159,7 +159,7 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub running_children: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub schedules: Option<&'static [(); 0]>,
+    pub schedules: Option<crate::schedules::Shown>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal: Option<Value>,
     pub call_mode: &'static str,
@@ -267,4 +267,16 @@ pub(crate) struct WireAgentRow {
     pub pending_decision_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_decision_count: Option<usize>,
+}
+
+impl WireAgentRow {
+    /// The row as a device paired with limited access has it: without the folder, and without
+    /// the schedules, which it may not read elsewhere either (`GET /agent-schedules`).
+    pub(crate) fn limit(&mut self) {
+        self.cwd.clear();
+        self.schedules = self
+            .schedules
+            .take()
+            .map(|_| crate::schedules::Shown::default());
+    }
 }

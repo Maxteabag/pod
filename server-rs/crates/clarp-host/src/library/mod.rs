@@ -222,9 +222,25 @@ impl Fleet {
         )
     }
 
+    /// Only decision reads may consider the janitors alongside the regular roster.
+    fn for_decisions(directory: &Directory) -> Self {
+        Self(
+            directory
+                .members
+                .iter()
+                .chain(&directory.janitors)
+                .map(|member| (member.clone(), member.agent.view()))
+                .collect(),
+        )
+    }
+
     /// Collects both the full `Weak<Books>` slice for cache validation and only the members that
     /// actually hold artifacts in one pass over `directory`.
     fn with_books(directory: &Directory) -> (Self, Vec<Weak<Books>>) {
+        Self::watched(directory, false)
+    }
+
+    fn watched(directory: &Directory, inbox: bool) -> (Self, Vec<Weak<Books>>) {
         let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len());
         let mut non_empty = Vec::new();
         for member in &directory.members {
@@ -237,6 +253,15 @@ impl Fleet {
         for member in &directory.janitors {
             let view = member.agent.view();
             books.push(Arc::downgrade(&view.books));
+            if inbox
+                && view
+                    .books
+                    .artifacts
+                    .artifacts()
+                    .any(|a| a.decision.is_some())
+            {
+                non_empty.push((member.clone(), view));
+            }
         }
         (Self(non_empty), books)
     }
@@ -446,7 +471,7 @@ pub(crate) fn inbox(
     include_questions: bool,
     include_archived: bool,
 ) -> Value {
-    let fleet = Fleet::of(app);
+    let fleet = Fleet::for_decisions(&app.fleet.directory());
     let now = app.clock.now_ms();
     let shelves = fleet.shelves();
     let (questions, archived) = (include_questions, include_archived);
@@ -461,7 +486,7 @@ pub(crate) fn inbox(
     })
 }
 
-/// What the apps' badge counts, as the agent each thing is of: every request that waits for
+/// What the Live Activity counts, as the agent each thing is of: every request that waits for
 /// the user, each janitor that failed again and again, and everything an agent made that
 /// blocks on the user and is not put away.
 pub(crate) fn badge(app: &App) -> Vec<String> {

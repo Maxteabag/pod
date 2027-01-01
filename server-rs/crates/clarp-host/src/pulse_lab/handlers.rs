@@ -1,16 +1,37 @@
 use super::*;
+use std::process::Stdio;
+use std::time::Duration;
 
-pub(super) async fn get_pulse_lab(State(app): State<App>) -> Response {
-    let snapshot = build_snapshot(&app.config.data_dir, app.clock.now_ms(), true);
-    Json(snapshot).into_response()
+fn worker_error(_: tokio::task::JoinError) -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Pulse Lab storage unavailable",
+    )
+}
+
+pub(super) async fn get_pulse_lab(
+    State(app): State<App>,
+) -> Result<Json<PulseLabResponse>, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        Json(build_snapshot(
+            &app.config.data_dir,
+            app.clock.now_ms(),
+            true,
+        ))
+    })
+    .await
+    .map_err(worker_error)
 }
 
 pub(super) async fn patch_pulse_lab(
     State(app): State<App>,
     Json(req): Json<PatchPulseLabRequest>,
 ) -> Result<Json<PulseLabResponse>, ApiError> {
-    let snapshot = apply_patch(&app.config.data_dir, app.clock.now_ms(), req, true)?;
-    Ok(Json(snapshot))
+    tokio::task::spawn_blocking(move || {
+        apply_patch(&app.config.data_dir, app.clock.now_ms(), req, true).map(Json)
+    })
+    .await
+    .map_err(worker_error)?
 }
 
 pub(super) async fn refresh_pulse_lab_tier(
@@ -23,44 +44,61 @@ pub(super) async fn refresh_pulse_lab_tier(
             format!("unknown Pulse Lab tier: {tier}"),
         ));
     };
-
+    let id = spec.dashboard_id;
     let data_dir = app.config.data_dir.clone();
-    let dashboard_id = spec.dashboard_id.to_string();
-    let root = data_dir.join("dashboards");
-
-    if let Some(found) = clarp_dashboards::find_one(&root, &dashboard_id)
-        && let Some(cmd) = found.manifest.action_command().map(ToOwned::to_owned)
-    {
-        let cwd = found.working_dir(&root);
-        let dash_id = dashboard_id.clone();
-        let data_dir_str = data_dir.to_string_lossy().to_string();
-        tokio::spawn(async move {
-            let mut child = crate::child::asynchronous("sh");
-            child
+    let mut child = tokio::task::spawn_blocking(move || {
+        let root = data_dir.join("dashboards");
+        let found = clarp_dashboards::find_one(&root, id).ok_or_else(not_installed)?;
+        if let Some(cmd) = found.manifest.action_command() {
+            let mut action = crate::child::asynchronous("sh");
+            action
                 .arg("-lc")
-                .arg(&cmd)
-                .current_dir(&cwd)
-                .env("CLARP_DASHBOARD_ID", &dash_id)
+                .arg(cmd)
+                .current_dir(found.working_dir(&root))
+                .env("CLARP_DASHBOARD_ID", id)
                 .env("CLARP_ACTION", "refresh_now")
                 .env("CLARP_PAYLOAD", "{}")
-                .env("CLARP_DATA_DIR", &data_dir_str);
-            let _ = child.output().await;
-        });
-    } else {
-        let unit = systemd_service_unit(&dashboard_id);
-        if systemd_user_unit_path(&unit).is_some() {
-            tokio::spawn(async move {
-                let mut child = crate::child::asynchronous("systemctl");
-                child.args(["--user", "start", "--no-block", &unit]);
-                let _ = child.status().await;
-            });
+                .env("CLARP_DATA_DIR", data_dir);
+            return Ok(action);
         }
-    }
+        let unit = systemd_service_unit(id);
+        systemd_user_unit_path(&unit).ok_or_else(not_installed)?;
+        let mut service = crate::child::asynchronous("systemctl");
+        service.args(["--user", "start", "--no-block", &unit]);
+        Ok::<_, ApiError>(service)
+    })
+    .await
+    .map_err(worker_error)??;
 
+    // The action dispatches the work. Wait for its receipt, not for the generated briefing.
+    // Dashboard output may contain private content, so never echo it in the response.
+    child
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let within = Duration::from_secs(10);
+    let status = tokio::time::timeout(within, child.status())
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Pulse refresh was not confirmed in time",
+            )
+        })?
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                format!("Cannot start Pulse refresh: {e}"),
+            )
+        })?;
+    if !status.success() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            format!("Pulse refresh failed ({status})"),
+        ));
+    }
     Ok(Json(json!({
-        "ok": true,
-        "tier": spec.id,
-        "dashboard_id": spec.dashboard_id,
-        "status": "running",
+        "ok": true, "tier": spec.id, "dashboard_id": id, "status": "running",
     })))
 }

@@ -1,5 +1,64 @@
 import { StoryBubble } from "../story_viewer.slint";
-import { AttentionView, JobView, ArtifactView } from "../updates.slint";
+import { ArtifactOption } from "../artifacts/models.slint";
+
+// A decision waiting on the user (UpdatesPanel.qml's attention cards).
+export struct AttentionView {
+    id: string,
+    artifact-id: string,
+    session: string,
+    can-snooze: bool,
+    janitor: bool,
+    portrait: image,
+    initial: string,
+    recording: string,
+    approval: bool,
+    allow-custom: bool,
+    options: [ArtifactOption],
+    title: string,
+    question: string,
+    context: string,
+    meta: string,
+    no-label: string,
+    yes-label: string,
+    revision: int,
+    pending: bool,
+}
+
+export struct JobView {
+    id: string,
+    title: string,
+    detail: string,
+    status: string,
+    active: bool,
+    failed: bool,
+    cancelled: bool,
+    // 0..1, or negative when the job reports no progress.
+    progress: float,
+    can-cancel: bool,
+    pending: bool,
+}
+
+// ArtifactSummaryCard.qml.
+export struct ArtifactView {
+    id: string,
+    kind: string,
+    raw-kind: string,
+    agent: string,
+    outcome: string,
+    failed: bool,
+    title: string,
+    summary: string,
+    progress: string,
+    countdown: string,
+    readable: bool,
+    session: string,
+    form: bool,
+    can-delete: bool,
+    confirm-delete: bool,
+    deleting: bool,
+}
+
+
 
 // Feature bridge for the Updates surface (keeps AppWindow free of Updates props/callbacks).
 export global UpdatesBridge {
@@ -14,6 +73,8 @@ export global UpdatesBridge {
     in property <bool> loading;
     in property <string> error;
 
+    callback answer-card(string, string, int, string, string);
+    callback open-recording(string, string);
     callback refresh();
     callback resolve-decision(string, string, int);
     callback cancel-job(string);
