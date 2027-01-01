@@ -2946,6 +2946,16 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
     for dir in [&claude, &codex] {
         std::fs::create_dir_all(dir).unwrap();
     }
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+if [ "$1 $2" = "auth status" ]; then
+  echo '{"loggedIn":false}'
+fi
+exit 1
+"#,
+    );
     let auth = codex.join("auth.json");
     std::fs::write(&auth, r#"{"tokens":{"access_token":"synthetic-session"}}"#).unwrap();
     let host = place.start_in(
@@ -2954,7 +2964,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         &[
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
-            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
@@ -2977,7 +2987,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
             .contains("Settings → Transcription")
     });
     assert_eq!(host.get(&path)["status"], "waiting_transcription");
-    std::fs::remove_file(auth).unwrap();
+    // The selected tool needs its own sign-in, even while Codex is available.
     let (url, _) = scribe_stand_in(r#"{"text":"Test."}"#);
     host.kill();
     let host = place.start_in(
@@ -2986,7 +2996,7 @@ fn recording_review_uses_the_signed_in_default_then_explains_missing_setup() {
         &[
             ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
             ("CODEX_HOME", codex.to_str().unwrap()),
-            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
             ("CLARP_SCRIBE_ENDPOINT", &url),
             ("ELEVEN_API_KEY", "fixture"),
@@ -3173,4 +3183,58 @@ fn recording_review_always_ask_after_a_refusal_uses_a_fresh_card() {
     assert_eq!(row["round"], 2);
     assert_eq!(row["status"], "ask");
     assert!(host.conversation(&target).is_empty());
+}
+
+#[test]
+fn recording_review_renewable_and_keychain_logins_keep_the_deep_choice() {
+    let place = Place::new("review-local-login");
+    let claude = place.root.join("claude-home");
+    let codex = place.root.join("codex-home");
+    for dir in [&claude, &codex] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(
+        codex.join("auth.json"),
+        r#"{"tokens":{"access_token":"fixture"}}"#,
+    )
+    .unwrap();
+    let file = claude.join(".credentials.json");
+    std::fs::write(
+        &file,
+        r#"{"claudeAiOauth":{"accessToken":"old","expiresAt":1,"refreshToken":"renewable"}}"#,
+    )
+    .unwrap();
+    let probe = place.root.join("claude-cli");
+    program(
+        &probe,
+        r#"#!/bin/sh
+[ "$1 $2" = "auth status" ] || exit 1
+dir=$(dirname "$0")/claude-home
+if [ -f "$dir/.credentials.json" ]; then
+  echo '{"loggedIn":false}'
+  exit 1
+fi
+echo called >> "$dir/checks"
+echo '{"loggedIn":true}'
+"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &[],
+        &[
+            ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+            ("CODEX_HOME", codex.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", probe.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let default_tool = || host.get("/janitors/defaults")["deep"]["backend"].clone();
+    assert_eq!(default_tool(), "claude");
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(default_tool(), "claude");
+    assert_eq!(default_tool(), "claude");
+    assert_eq!(
+        std::fs::read_to_string(claude.join("checks")).unwrap(),
+        "called\n"
+    );
 }

@@ -93,32 +93,40 @@ pub(crate) fn read_fast(data_dir: &Path) -> JanitorDefaults {
     }
 }
 
-/// Use only the sign-in evidence already kept on this Host. An unavailable
-/// or stale credential must not outrank a current one on another installed tool.
-/// Never probe, sign in, or switch accounts while resolving the default.
-fn login_available(tool: &str, now: i64) -> bool {
-    let home = crate::config::home();
-    if tool == "agy-acp" {
-        return home
-            .join(".gemini/antigravity-cli/antigravity-oauth-token")
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.len() > 0);
+/// Only a confirmed sign-out permits moving an implicit Deep job to a
+/// different tool. Probing happens at use, never during library transactions.
+pub(crate) async fn deep_reader(
+    app: &App,
+    preferred: &JanitorDefaults,
+    own: &JanitorDefaults,
+) -> JanitorDefaults {
+    if own.backend.is_empty()
+        && own.model.is_empty()
+        && proactive::Settings::stored_runtime(&app.fleet.directory()) == JanitorDefaults::default()
+        && crate::logins::sign_in::signed_in(app, &preferred.backend).await == Some(false)
+    {
+        for tool in proactive::PROVIDERS {
+            if tool != preferred.backend
+                && crate::logins::sign_in::signed_in(app, tool).await == Some(true)
+            {
+                return JanitorDefaults {
+                    backend: tool.to_owned(),
+                    ..Default::default()
+                };
+            }
+        }
     }
-    let Some(file) = clarp_backend::by_id(tool).and_then(|driver| driver.login_file(&home)) else {
-        return false;
-    };
-    let (present, expires) = crate::logins::credential(tool, &file);
-    present && (expires == 0 || expires > now)
+    preferred.clone()
 }
 
-pub(crate) fn signed_in_default(now: i64) -> Option<&'static str> {
-    proactive::PROVIDERS
-        .into_iter()
-        .find(|tool| there(tool) && login_available(tool, now))
-}
-
-pub(crate) fn missing_login(app: &App, tool: &str) -> Option<&'static str> {
-    if signed_in_default(app.clock.now_ms()).is_some() {
+pub(crate) async fn missing_login(
+    app: &App,
+    preferred: &JanitorDefaults,
+    own: &JanitorDefaults,
+) -> Option<&'static str> {
+    let runtime = deep_reader(app, preferred, own).await;
+    let tool = runtime.backend.as_str();
+    if crate::logins::sign_in::signed_in(app, tool).await != Some(false) {
         return None;
     }
     match tool {
@@ -134,17 +142,7 @@ pub(crate) fn read(app: &App, tier: Tier) -> JanitorDefaults {
     match tier {
         Tier::Fast => read_fast(&app.config.data_dir),
         Tier::Deep => {
-            let directory = app.fleet.directory();
-            let set = proactive::Settings::of(&directory);
-            if proactive::Settings::stored_runtime(&directory) == JanitorDefaults::default()
-                && let Some(tool) = signed_in_default(app.clock.now_ms())
-                && tool != set.provider
-            {
-                return JanitorDefaults {
-                    backend: tool.to_owned(),
-                    ..Default::default()
-                };
-            }
+            let set = proactive::Settings::of(&app.fleet.directory());
             JanitorDefaults {
                 backend: set.provider,
                 model: set.model,
@@ -163,6 +161,13 @@ pub(crate) fn told(app: &App) -> Value {
     told["deep"] = json!(read(app, Tier::Deep));
     told["deep_backends"] = json!(proactive::PROVIDERS);
     told
+}
+
+pub(crate) async fn with_readiness(app: &App) -> Value {
+    let mut result = told(app);
+    result["deep"] =
+        json!(deep_reader(app, &read(app, Tier::Deep), &JanitorDefaults::default()).await);
+    result
 }
 
 /// `now` with the fields a request names; `null` and `""` unset one. A model and an effort are a

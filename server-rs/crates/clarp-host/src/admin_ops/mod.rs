@@ -3,7 +3,7 @@
 
 mod backup;
 mod history;
-mod readiness;
+pub(crate) mod readiness;
 mod restore;
 mod unchanged;
 

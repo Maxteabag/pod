@@ -59,6 +59,7 @@ fn most_ms() -> i64 {
 /// The sign-ins of this Host's tools. Its task starts with the first thing asked of it.
 #[derive(Default)]
 pub struct Desk {
+    local: Arc<super::local_status::Cache>,
     orders: OnceLock<mpsc::UnboundedSender<Order>>,
     agy_status: tokio::sync::Mutex<super::status::AgyCache>,
     grok_status: Arc<super::status::GrokCache>,
@@ -131,6 +132,7 @@ impl Desk {
                 orders.clone(),
                 clock.clone(),
                 self.grok_status.clone(),
+                self.local.clone(),
             ));
             orders
         })
@@ -164,11 +166,18 @@ async fn own(
     orders: mpsc::UnboundedSender<Order>,
     clock: Arc<dyn Clock + Send + Sync>,
     grok_status: Arc<super::status::GrokCache>,
+    local: Arc<super::local_status::Cache>,
 ) {
     let mut entries: BTreeMap<String, Entry> = BTreeMap::new();
     let mut runs = 0_u64;
     while let Some(order) = inbox.recv().await {
         let now = clock.now_ms();
+        if matches!(
+            &order,
+            Order::Start { .. } | Order::Forget { .. } | Order::Ended { .. }
+        ) {
+            local.invalidate();
+        }
         match order {
             Order::Start {
                 tool,
@@ -654,4 +663,33 @@ async fn sign_out(app: &App, tool: &str) -> Result<Value, ApiError> {
         .as_array()
         .and_then(|rows| rows.iter().find(|row| row["id"] == tool).cloned());
     row.ok_or_else(|| ApiError::new(StatusCode::CONFLICT, sign_in::not_installed(tool)))
+}
+
+/// Use the same local evidence as the Host's other sign-in checks. A
+/// missing file is inconclusive on systems with a credential store.
+pub(crate) async fn signed_in(app: &App, tool: &str) -> Option<bool> {
+    let desk = &app.sign_ins;
+    let home = crate::config::home();
+    let program = clarp_backend::program(tool)?;
+    let path = clarp_child::which(&program)?;
+    match tool {
+        "claude" | "codex" => {
+            let now = app.clock.now_ms();
+            let stamp = super::files(&home)
+                .get(tool)
+                .and_then(|file| super::digest(file));
+            if let Some(known) = stamp.and_then(|s| app.limits.login_result(tool, s, now)) {
+                return Some(known);
+            }
+            desk.local.check(tool, path, home, stamp, now).await.ok()
+        }
+        "agy-acp" => {
+            desk.agy_status
+                .lock()
+                .await
+                .signed_in(app.clock.as_ref(), &home)
+                .await
+        }
+        _ => None,
+    }
 }

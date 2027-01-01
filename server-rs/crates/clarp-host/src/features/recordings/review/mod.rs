@@ -59,6 +59,7 @@ struct Settings {
     enabled: bool,
     revision: u64,
     handoff: Handoff,
+    own: janitor_defaults::JanitorDefaults,
     runtime: janitor_defaults::JanitorDefaults,
     prompt: String,
 }
@@ -89,6 +90,7 @@ fn settings(app: &App) -> Option<Settings> {
         enabled,
         revision: config.revision,
         runtime,
+        own,
         handoff: serde_json::from_value(options.get("handoff")?.clone()).ok()?,
         prompt: options.get("instructions")?.as_str()?.to_owned(),
     })

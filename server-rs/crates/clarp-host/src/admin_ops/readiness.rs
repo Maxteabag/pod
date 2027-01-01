@@ -182,6 +182,10 @@ pub(super) fn next_step(backends: &[Backend], agents: usize) -> Option<String> {
 /// Whether Claude Code or Codex is signed in: its login file says so, or, where there is none,
 /// the tool itself does (`claude auth status`, `codex login status`).
 fn signed_in(id: &str, program: &Path, home: &Path) -> bool {
+    local_login(id, program, home) == Some(true)
+}
+
+pub(crate) fn local_login(id: &str, program: &Path, home: &Path) -> Option<bool> {
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
@@ -189,8 +193,10 @@ fn signed_in(id: &str, program: &Path, home: &Path) -> bool {
         });
     if let Some(file) = crate::logins::files(home).get(id) {
         let (present, expires) = crate::logins::credential(id, file);
-        if present && (expires == 0 || expires > now_ms) {
-            return true;
+        if (present && (expires == 0 || expires > now_ms))
+            || (id == "claude" && crate::logins::renewable_claude(file, now_ms))
+        {
+            return Some(true);
         }
     }
     let args: &[&str] = if id == "claude" {
@@ -198,16 +204,13 @@ fn signed_in(id: &str, program: &Path, home: &Path) -> bool {
     } else {
         &["login", "status"]
     };
-    let Some((well, said)) = run(program, args, Duration::from_secs(10)) else {
-        return false;
-    };
+    let (well, said) = run(program, args, Duration::from_secs(10))?;
     if id == "claude" {
         serde_json::from_str::<Value>(&said)
             .ok()
             .and_then(|status| status["loggedIn"].as_bool())
-            .unwrap_or(false)
     } else {
-        well
+        Some(well)
     }
 }
 
