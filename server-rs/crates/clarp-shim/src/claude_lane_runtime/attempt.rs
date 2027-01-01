@@ -166,6 +166,16 @@ impl Lane {
         if kind == "system" && event["subtype"] == "background_tasks_changed" {
             self.runs_behind(&event);
         }
+        // A message read together with the Stop is dropped before it begins: its taking back is
+        // answered `cancelled: false`, no result comes, and only this line says what became of
+        // it, before the interrupt is answered (measured with 2.1.321 and 2.1.358).
+        if kind == "command_lifecycle"
+            && event["state"] == "cancelled"
+            && let Some(turn) = self.turn.as_mut().filter(|turn| turn.stop_by.is_some())
+        {
+            turn.unsettled
+                .remove(event["command_uuid"].as_str().unwrap_or_default());
+        }
         let top_result = kind == "result"
             && event["parent_tool_use_id"]
                 .as_str()

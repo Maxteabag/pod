@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 /// change is told as Claude Code tells it, and it answers the end of one by itself, for as long
 /// as the file `slow` is there. A message waits for that answer; its text says how it ends:
 /// `hold` at an interrupt, `fail` in an error, `compact` after a compaction, others at once.
+/// `together` is one it reads in one go with a Stop: dropped, with no result.
 const CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, pathlib, queue, sys, threading
 root = pathlib.Path(__file__).resolve().parent
@@ -32,7 +33,7 @@ def read():
         lines.put(json.loads(line))
     lines.put(None)
 threading.Thread(target=read, daemon=True).start()
-tasks, waiting, runs = [], [], None
+tasks, waiting, runs, together = [], [], None, None
 while True:
     try:
         line = lines.get(timeout=0.01)
@@ -60,6 +61,9 @@ while True:
         continue
     if line is None:
         break
+    if line["type"] == "user" and line["message"]["content"] == "together":
+        together = line["uuid"]
+        continue
     if line["type"] == "user":
         waiting.append({"uuid": line["uuid"], "text": line["message"]["content"]})
         continue
@@ -68,6 +72,8 @@ while True:
         left = [one for one in waiting if one["uuid"] != asked["message_uuid"]]
         answer = {"cancelled": len(left) < len(waiting)}
         waiting = left
+        if asked["message_uuid"] == together:
+            say("command_lifecycle", command_uuid=together, state="cancelled")
     say("control_response", response={"subtype": "success", "request_id": line["request_id"], "response": answer})
     if asked["subtype"] == "interrupt" and runs:
         result(runs["uuid"] and [runs["uuid"]], True)
@@ -319,6 +325,16 @@ fn a_stop_while_claude_code_answers_by_itself_ends_the_waiting_message_too() {
     lane.turn("last");
     assert!(!lane.began("stopped"), "a stopped message ran");
     assert_eq!(lane.state()["claims"], 3);
+}
+
+#[test]
+fn a_stop_read_together_with_its_message_ends_the_turn_and_not_the_process() {
+    let mut lane = Lane::start("together", LONG, "");
+    let claim = lane.sends("together");
+    stop(&claim);
+    assert_eq!(ended(&claim), STOPPED);
+    lane.turn("next");
+    assert_eq!(lane.state()["claims"], 2);
 }
 
 #[test]
