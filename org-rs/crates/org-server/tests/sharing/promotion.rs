@@ -99,6 +99,9 @@ async fn contact_details_stay_in_a_draft_only_where_the_organization_leaves_that
             .await;
     };
     s.before_sharing(&author, "keep").await;
+    // A version only has the sign in common with an address.
+    let version = draft_of("Run npm i tool@18.2.0 first.");
+    s.post(PROPOSALS, &author, version, 201).await;
     for contact in ["Write to help@example.test", "Call +1 (555) 010-1234"] {
         let refused = s.post(PROPOSALS, &author, draft_of(contact), 400).await;
         assert_eq!(refused["error"], "redaction_required");

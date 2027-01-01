@@ -41,6 +41,16 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
             ("+1 555 123 9876", contact),
             ("+1 (555) 010-1234", contact),
             ("+1.555.123.9876", contact),
+            // What stands right beside it, or is like a version, does not make it none.
+            ("help@example.test.2", contact),
+            ("tool@1.2.0_help@example.test", contact),
+            ("help%40example.test+tool%401.2.0", contact),
+            ("help@163.example", contact),
+            ("help@2x.example", contact),
+            ("help@192.0.2.7", contact),
+            ("1.2.+1 555 123 9876", contact),
+            ("UTC+47 22 12 34 56", contact),
+            ("+47 2027-01-02", contact),
             ("/home/alice/plan.md", own),
             ("\u{200b}", own),
             ("\u{202e}", own),
@@ -55,12 +65,20 @@ async fn an_agent_is_handed_over_without_what_its_owner_or_the_organization_hold
             let fields = if stays { json!([]) } else { json!(["summary"]) };
             assert_eq!(agent["redacted_fields"], fields, "{case}");
         }
-        // Lines and pictures made of several characters are no findings.
-        let plain = "Check the build:\n\t1. the log \u{1F469}\u{200D}\u{1F4BB}\r\n\t2. 12 +3 of 15";
-        let agent = handed(&s, &author, plain).await;
-        assert_eq!(agent["summary"], plain);
-        let nothing = (&json!(true), &json!(0));
-        assert_eq!((&agent["checked"], &agent["redactions_count"]), nothing);
+        // Lines and pictures made of several characters are no findings, and neither is what only
+        // has a sign in common with an address or a number.
+        for plain in [
+            "Check the build:\n\t1. the log \u{1F469}\u{200D}\u{1F4BB}\r\n\t2. 12 +3 of 15",
+            "Run npm i tool@18.2.0 @org/kit@1.0.0-rc.1 with org/checkout@v4.1.1 or lint@5.6.15.Final",
+            "Run git clone git@example.test:org/repo.git, or git%40example.test",
+            "Show _icon@2x.png_ of 1.2.3+20270102 and tool-1.0.0-beta+20270102",
+            "Begin at UTC+2 2027-01-02, (UTC+2) 2027-01-02, GMT+1 02.01.2027 or +1100 2027-01-02",
+        ] {
+            let agent = handed(&s, &author, plain).await;
+            assert_eq!(agent["summary"], plain);
+            let nothing = (&json!(true), &json!(0));
+            assert_eq!((&agent["checked"], &agent["redactions_count"]), nothing);
+        }
     }
 
     // One finding goes as the organization wants it, and the other stays as its owner does. What

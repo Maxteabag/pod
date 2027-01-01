@@ -9,7 +9,10 @@ use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::ops::Range;
 use std::sync::OnceLock;
+
+mod contacts;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -81,37 +84,34 @@ pub struct PostTurnRequest {
 struct DlpRule {
     regex: Regex,
     replacement: &'static str,
+    really: Really,
+}
+
+/// Whether what a pattern found at this place of a text is really of its kind. `Err`: it is not,
+/// and from where on the next one is looked for.
+type Really = fn(&str, Range<usize>) -> Result<(), usize>;
+
+impl DlpRule {
+    fn new(pattern: &str, replacement: &'static str, really: Really) -> Option<Self> {
+        let regex = Regex::new(pattern).ok()?;
+        Some(Self {
+            regex,
+            replacement,
+            really,
+        })
+    }
 }
 
 type Rules = OnceLock<Vec<DlpRule>>;
 
 fn compiled(rules: &'static Rules, specs: &[(&str, &'static str)]) -> &'static [DlpRule] {
     rules.get_or_init(|| {
-        let specs = specs.iter().filter_map(|&(pattern, replacement)| {
-            let regex = Regex::new(pattern).ok()?;
-            Some(DlpRule { regex, replacement })
-        });
-        specs.collect()
+        let all: Really = |_, _| Ok(());
+        let specs = specs.iter();
+        specs
+            .filter_map(|&(pattern, replacement)| DlpRule::new(pattern, replacement, all))
+            .collect()
     })
-}
-
-/// What the organization's rule on contact details is about: an email address, and a number that
-/// somebody can call, also with something between its characters that nobody sees.
-fn contact_rules() -> &'static [DlpRule] {
-    static RULES: Rules = OnceLock::new();
-    compiled(
-        &RULES,
-        &[
-            (
-                r"[\w.+%\p{Cf}-]+(?:@|%40)[\w\p{Cf}-]+(?:\.[\w\p{Cf}-]+)+",
-                "[REDACTED:EMAIL]",
-            ),
-            (
-                r"\+\p{Cf}*[1-9](?:[ .()/\p{Cf}-]{0,3}[0-9]){7,14}\b",
-                "[REDACTED:PHONE]",
-            ),
-        ],
-    )
 }
 
 fn dlp_rules() -> &'static [DlpRule] {
@@ -170,11 +170,11 @@ pub fn scrub_text(input: &str) -> (String, usize) {
 }
 
 fn scrub_contacts(input: &str) -> (String, usize) {
-    scrub(contact_rules(), input)
+    scrub(contacts::rules(), input)
 }
 
 pub fn has_contact_details(text: &str) -> bool {
-    contact_rules().iter().any(|rule| rule.regex.is_match(text))
+    scrub_contacts(text).1 > 0
 }
 
 /// Takes out the characters that nobody sees who reads it, and says how many there were.
@@ -188,13 +188,19 @@ fn scrub(rules: &[DlpRule], input: &str) -> (String, usize) {
     let mut current = input.to_string();
     let mut count = 0usize;
     for rule in rules {
-        let matches = rule.regex.find_iter(&current).count();
-        if matches > 0 {
-            count += matches;
-            current = rule
-                .regex
-                .replace_all(&current, rule.replacement)
-                .into_owned();
+        let (mut left, mut done, mut from) = (String::new(), 0, 0);
+        while let Some(found) = rule.regex.find_at(&current, from) {
+            if let Err(next) = (rule.really)(&current, found.range()) {
+                from = next;
+                continue;
+            }
+            left.push_str(&current[done..found.start()]);
+            left.push_str(rule.replacement);
+            (count, done, from) = (count + 1, found.end(), found.end());
+        }
+        if done > 0 {
+            left.push_str(&current[done..]);
+            current = left;
         }
     }
     (current, count)
