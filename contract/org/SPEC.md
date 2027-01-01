@@ -362,6 +362,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
 - One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
 - `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
+- Only an app that may read the member's direct messages gets the [credential of a Host that the organization runs](../../org-rs/docs/managed-activity.md#link-a-manually-registered-personal-host), for with that somebody reads what the agents of this Host were let into.
 
 ### What an agent does for its owner
 

@@ -143,13 +143,7 @@ async fn only_a_host_that_works_for_its_owner_reads_them_all() {
     let strange = org.host(&waiting).await;
     let own = org.host(alice).await;
     // One that the organization runs for her is in the hands of its administrators too.
-    let managed = org.host(alice).await;
-    org.sql(&format!(
-        "INSERT INTO managed_hosts (id, org_id, user_id, host_name, host_url, created_at_ms,
-                                    updated_at_ms)
-         VALUES ('{}', '{}', '{}', 'host-managed', 'https://host.example.test', 1, 1)",
-        managed.device, org.state.org_id, alice.id
-    ));
+    let managed = two.managed(alice).await;
     decide(org, alice, "all").await;
     let history = two.path("/history");
     for (host, name, is_managed, works) in [

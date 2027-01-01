@@ -250,6 +250,30 @@ async fn only_an_agent_of_ones_own_live_host_is_let_in() {
     assert_eq!(agents(&two, bob).await, Vec::<Value>::new());
 }
 
+/// With the token of a Host somebody reads what its agents were let into.
+#[tokio::test]
+async fn only_an_approved_app_is_given_the_token_of_a_managed_host() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let managed = two.managed(alice).await;
+    two.seat(alice, &managed, "agent-alice", "all").await;
+    let waiting = org.again(carol, "alice", "alice tablet", "app").await;
+    let old = org.again(carol, "alice", "alice laptop", "").await;
+    let asked = json!({"host_id":managed.device,"rotate":true});
+    for (who, code) in [
+        (&waiting, "device_not_approved"),
+        (&old, "app_update_required"),
+        (&managed, "person_required"),
+    ] {
+        let refused = org.post(CREDENTIAL, who, asked.clone()).await;
+        refused.refused(403, code);
+    }
+    // The one that it has is still good.
+    org.get(&two.path("/history"), &managed).await;
+}
+
 #[tokio::test]
 async fn an_agent_sees_what_came_after_it_unless_it_is_shown_all() {
     let two = Two::new().await;
