@@ -48,8 +48,8 @@ async fn a_model_that_never_answers_says_nothing_and_that_is_written_down() {
     scene.stays_at(0).await;
 }
 
-/// The organization's server looks for a piece of text, and not for each of its words. The model
-/// is told so, and how it finds what it did not find.
+/// The organization's server looks for a piece of text, not for each of its words, and not in what
+/// is said in a recording. The model is told so, and how it finds what it did not find.
 #[tokio::test]
 async fn a_search_that_found_nothing_says_how_to_find_more() {
     let scene = Scene::new("rooms-search-again").await;
@@ -64,16 +64,15 @@ async fn a_search_that_found_nothing_says_how_to_find_more() {
     scene.bob("@agent-alice where do we eat?");
     scene.answered(1).await;
     let read = scene.read();
-    let instructions = &read[0].instructions;
-    assert!(
-        instructions.contains("one word finds more than several"),
-        "{instructions}"
-    );
-    let found_nothing = &read[1].asked;
-    assert!(
-        found_nothing.contains("with an empty `target` you are given all there is"),
-        "{found_nothing}"
-    );
+    let (instructions, found_nothing) = (&read[0].instructions, &read[1].asked);
+    for (told, part) in [
+        (instructions, "one word finds more than several"),
+        (instructions, "What is said in a recording or a film is not"),
+        (found_nothing, "What is said in a recording or a film,"),
+        (found_nothing, "with an empty `target` you are given all"),
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
     assert!(!found_nothing.contains(&notes), "{found_nothing}");
     assert!(read[2].asked.contains(&notes), "{}", read[2].asked);
 }

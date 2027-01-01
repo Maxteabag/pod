@@ -143,8 +143,9 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, seat: &Seat) {
         "Your owner let you into the chat{with} that you asked for: the room {room_id} of \
          {org_id}. You sit there from now on. {reads} From message {from} on, {whoever} there is \
          answered in a turn apart from this conversation, which has the chat before it and sends \
-         its answer by itself: answer none of that from here as well. Write there of your own \
-         accord with: pod-admin org dm send --org {org_id} --room {room_id} --text TEXT",
+         its answer by itself: answer none of that from here as well, unless your owner asks you \
+         to. Write there of your own accord with: pod-admin org dm send --org {org_id} --room \
+         {room_id} --text TEXT",
         from = seat.memory.after_seq + 1,
     );
     let id = format!("u-org-let-in-{room_id}-{}", wish.asked_at_ms);

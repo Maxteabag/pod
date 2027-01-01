@@ -137,7 +137,8 @@ it, never the user's.
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
 - What wakes you there is answered apart from this conversation, as in a room (below). Do not answer it
-  from here as well: when you are let in, you are told from which message on that is so.
+  from here as well, unless the user asks you to: when you are let in, you are told from which message on
+  that is so.
 - You read the whole chat, from before you came too: what both wrote and sent, artifacts with their
   versions, and what was said in calls. `dm history --before SEQ` goes further back. Where the user let you
   in for new messages only, `history` under `agents_here` is `new` and not `all`: you then read what came
@@ -285,8 +286,9 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 
 `create` is for a text that is no artifact on this Host, and takes the same `--with`, `--scope`,
 `--role` and `--room` as `share`. `--query` looks for a piece of text just as you write it, in titles,
-summaries and what stands in them: one word finds more than several. `list --scope room:ROOM` has what
-belongs to a chat. `show` names
+summaries and written texts: one word finds more than several. What is said in a recording or a film, or
+stands in another file, is not looked through: find those by title and summary, or `list` all.
+`list --scope room:ROOM` has what belongs to a chat. `show` names
 the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
 where you do not sit, or into a chat before the messages you may read there, is `media_not_found` for
 you, whichever artifact shows it.
