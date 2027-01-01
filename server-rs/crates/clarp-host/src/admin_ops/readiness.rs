@@ -9,7 +9,9 @@ use clarp_kernel::tool_setup;
 use serde_json::{Value, json};
 
 /// The CLIs `doctor` reports on, in the order it lists them.
-const BACKENDS: [&str; 5] = ["claude", "codex", "opencode", "agy-acp", "grok"];
+const BACKENDS: [&str; 7] = [
+    "claude", "codex", "opencode", "agy-acp", "grok", "deepseek", "muse",
+];
 
 /// One CLI as `doctor` found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,10 +121,13 @@ fn backend(id: &'static str, home: &Path) -> Backend {
         fix: String::new(),
     };
     match id {
-        "opencode" => {
+        "opencode" | "deepseek" => {
             if !said.as_deref().is_none_or(tool_setup::opencode_supported) {
                 found.state = "unsupported";
                 found.fix = install;
+            } else if id == "deepseek" && !crate::logins::opencode::deepseek_ready(home) {
+                found.state = "signed_out";
+                found.fix = "Sign in to the DeepSeek provider in OpenCode.".to_owned();
             }
         }
         "claude" | "codex" => {

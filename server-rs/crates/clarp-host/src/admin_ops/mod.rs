@@ -3,6 +3,7 @@
 
 mod backup;
 mod history;
+mod pictures;
 pub(crate) mod readiness;
 mod restore;
 mod unchanged;
@@ -81,6 +82,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         _ => false,
     };
 
+    let pictures = pictures::status(app);
     let push = apns_doctor(app);
     let android_push = app.android.doctor_status();
     let relay = app.connector.status();
@@ -189,6 +191,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         },
         "push": push,
         "android_push": android_push,
+        "contact_pictures": pictures,
         "relay": relay,
         "lanes": {
             "live": live_lanes,
@@ -254,6 +257,9 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             lines.push(format!("OK    Open files: {open} (soft limit unlimited)"));
         }
         _ => {}
+    }
+    if let Some(warning) = report["contact_pictures"]["warning"].as_str() {
+        lines.push(format!("WARN  {warning}"));
     }
     if let Some(line) = report["push"]["line"].as_str() {
         lines.push(line.to_string());
@@ -740,10 +746,13 @@ pub(crate) async fn update(app: &App, args: &[String]) -> ToolAnswer {
 }
 
 /// `pod-admin rollback`: points callers at `install-host --rollback`.
-pub(crate) fn rollback() -> ToolAnswer {
+pub(crate) async fn rollback(app: &App) -> ToolAnswer {
+    let warning = crate::admin_tool::delayed::rollback_warning(app).await;
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "pod-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
-         (or `server-rs/tools/install-host --rollback` from a source checkout).",
+        format!(
+            "pod-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
+         (or `server-rs/tools/install-host --rollback` from a source checkout).{warning}"
+        ),
     )
 }

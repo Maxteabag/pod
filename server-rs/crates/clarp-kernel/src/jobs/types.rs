@@ -14,9 +14,9 @@ pub(super) const PATH_MAX: usize = 4_096;
 /// An id of this form belongs to what a tool reports of its own tasks, never to a worker.
 pub(super) const RESERVED_PREFIX: &str = "claude-task:";
 
-/// The end of a provider's own task whose process went without saying how the task ended. It may
-/// still run: only its record was lost.
-pub const UNFOLLOWED: &str = "provider_turn_exited_without_result";
+/// The end of a provider's own task whose process went and which was not found for certain among
+/// the processes. It may still run: only its record was lost.
+pub const UNFOLLOWED: &str = "provider_task_not_followed";
 /// Reasons a job ended that say nobody heard from it any more, not that its work failed.
 pub const LOST_REASONS: [&str; 3] = ["heartbeat_expired", "worker_vanished", "heartbeat_lost"];
 

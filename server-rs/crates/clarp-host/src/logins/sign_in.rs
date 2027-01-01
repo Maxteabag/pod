@@ -44,6 +44,9 @@ pub fn keeps(app: &App) -> bool {
     app.config.accounts != Accounts::Follow
 }
 
+mod readiness;
+pub(crate) use readiness::{Unavailable, ready, ready_with};
+
 /// How long a sign-in may run here, in milliseconds: the reference's ten minutes, or what
 /// `CLARP_SIGN_IN_MOST_MS` says (for the Host's tests, which cannot wait ten minutes).
 fn most_ms() -> i64 {

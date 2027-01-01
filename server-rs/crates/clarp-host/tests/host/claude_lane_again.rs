@@ -121,7 +121,7 @@ while True:
 "#;
 
 impl World {
-    fn on(name: &str, itself: &str) -> Self {
+    pub(super) fn on(name: &str, itself: &str) -> Self {
         let place = Place::new(name);
         let lanes = Lanes(place.root.clone());
         program(&place.root.join("claude-itself"), itself);

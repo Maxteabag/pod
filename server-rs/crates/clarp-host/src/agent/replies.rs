@@ -212,6 +212,7 @@ pub(super) fn refuse_for(
             Ok(Ask::TakeLibrary { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Hold { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::TerminalFacts { answer }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::EndCommand { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::OpenTerminal { answer }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::JobRecord { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::JobTimeline { answer, .. }) => drop(answer.send(Err(refusal()))),
@@ -268,6 +269,7 @@ pub(super) fn refuse_for(
                 | Ask::HelperRead { .. }
                 | Ask::VisitProvider(_)
                 | Ask::ExpireProviderLinks(_)
+                | Ask::EndCommands
                 | Ask::RefreshTelling
                 | Ask::HistoricalRead { .. }
                 | Ask::Terminal { .. }

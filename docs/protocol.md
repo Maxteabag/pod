@@ -746,6 +746,9 @@ Rules:
   [proactive thinking](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304)
   has the agent act on what it found at once, the message that wakes it is an automated row as a
   goal's check-in is, with `automation_kind` `afterthought` and the text "Acting on an afterthought".
+- **So is a turn for a background command.** An agent that rests is woken when a command of its own
+  has ended after the process that started it had gone. That message is an automated row as a goal's
+  check-in is, with `automation_kind` `command` and the text "A background command ended".
 - **What the Host tells an agent about an organization is not its owner's message (Rust Host
   contract 357, feature `host_words`).** That its owner let it into a chat, or that something they
   said yes to could not be done, reaches an agent in its own conversation, with the ids and the
@@ -3808,16 +3811,16 @@ finds something worth saying.
   read it asks its model once a local day at most, since what the notebook holds may meet the date,
   and never while the notebook is empty.
 
-Both have full access, as a turn of an agent has: every tool, the user's settings, skills and MCP
-servers, and no permission asked for. (Claude Code is held to the chosen MCP servers where the owner
-set that for the agent Second Thought checks, or an org's policy is in force.) How deep to look is the
-model's own judgement, up to 15 minutes; then the run is ended with everything it started. For work
-that needs longer it may start a detached helper (`pod-sub-agent`), which reports back in the chat.
-Both are told never to contact other people, spend money, force-push, delete or overwrite the user's
-data, or change files a running agent is working on without the user's approval, neither themselves
-nor through a helper, and to say so in the chat instead. These are instructions to the model; the
-Host does not enforce them. Neither continues nor holds an agent's session, and no conversation of
-theirs is kept.
+Second Thought, deep research and Lingering keep full tool access. They are instructed to
+investigate and report findings to the user, leaving action to the user. They may follow
+leads, search even when a search uses POST, and keep notes or downloads in a temporary
+folder of their own. They must leave existing files, online records and settings alone,
+never send messages or submit forms, and never direct another agent to act. For research
+longer than the 15-minute run they may start a detached helper with the same limits and
+announce it only after confirming it started. These are model instructions. The Host
+does not enforce them. Second Thought can still report a correction by revising an unseen
+reply. The checks run outside the agent's session. Claude Code still respects any MCP
+selection for the agent and any applicable organization policy.
 
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
 and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). The hard limit
@@ -3877,8 +3880,8 @@ On second thought: ...
 ```
 
 What the user reads or hears is always the agent speaking to them: "I" for the agent, "you" for the
-user, whichever check wrote it. What only the agent needs (a path, a command, which helper to steer)
-the model gives apart, in `note_for_agent` of its answer. It is kept with a finding that waits and is
+user, whichever check wrote it. Facts for the agent alone (a path, a source, a finding)
+go in `note_for_agent`, which must contain no instructions or requests. It is kept with a finding that waits and is
 told in this block, marked as above. It is in no row, push, notification, clip or audit entry.
 
 They count as told once that turn's tool has started, and are not told again; a restart changes
@@ -3889,11 +3892,9 @@ told with how it reached the user: as text in the chat, heard in the call to its
 played, being said right now (which it is not to repeat), or left for the agent to say. The opening
 of a call and a command of the tool's own (`/compact`) go without it, and the turn after them has it.
 
-A tap costs no turn of the agent's. The model may ask for one (`wake_agent` in its answer) where it
-finds that the agent itself has to act before the user writes again. The Host then starts a turn at
-once, behind whatever runs, and the block tells it what was said as in any other turn. That is the
-model's judgement; the Host's own limit is that nobody is woken in quiet hours. A woken turn is not
-checked, so it wakes nobody again.
+The model is told to leave `wake_agent` false. The field still works. If a model sets it
+on a tap outside quiet hours, the Host starts a turn behind whatever runs and tells it to
+treat the finding as information only. A woken turn is never checked.
 
 #### A finding in a call (feature `call_floor_state`, Rust Host contract 338)
 
@@ -4196,6 +4197,10 @@ begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<en
 
 The list has a weak `ETag` for the owner, and a changed one can come as a patch of the list an app
 holds: see [Changed list transfers](#changed-list-transfers). Prefer that to `after_revision`.
+
+`snapshot_revision` is the number of the Host's newest change when the list was made. It counts with the
+`change_revision` of `background-job-updated`: a list with a lower number than an event the app has seen
+is older than that event, so the app keeps what it shows and asks again.
 
 `?after_revision=N` (feature `background_jobs_delta`, contract 238) takes the `revision` of an earlier
 answer and gives, with `delta: true`, the rows that changed since in `jobs` and in `removed` the `job_id`s
@@ -6462,3 +6467,34 @@ full device the owner paired can send `POST /hotseat/switching` with `{"enabled"
 It returns the saved choice. It does not select a different login. Once enabled, both
 the owner and agents can use `POST /hotseat/switch` and an enabled account janitor can
 resume. Earlier apps may need an app update to offer the button.
+
+## Janitor readiness on the settings page
+
+With `janitor_job_readiness` (Host contract 376), `GET /janitors/defaults`
+includes `readiness`. For each of `fast`, `deep`, `fast_reader`, `deep_reader`
+and `proactive`, show the selected runtime or the reason it is unavailable
+separately from the saved choice. Reading readiness does not edit the defaults.
+
+## One-off messages on Scheduled tasks
+
+Check for `host_delayed_prompts` (Host contract 377). Fetch `GET /agent-schedules/one-offs?session=...`
+when the profile opens and on `schedules-changed` for that session. Refresh on
+return to the app and after a due time, since earlier Linux timers still fire
+outside the Host. The response has a `prompts` array and an optional `warning`
+about unreadable old timers. An error or warning does not mean the list is empty.
+
+Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
+`from` (show `origin` such as watcher for an unnamed sender), recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
+plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
+`reason`. These are the sender's outgoing messages. A local wake without a
+sender appears under its recipient. The owner can inspect earlier Linux timers.
+A verified agent can read and cancel only messages it scheduled in its own turns.
+
+On iPhone, combine these with the profile's existing repeating schedules, sorted
+by the next due time, soonest first. Mark one-offs “Once”, show the recipient,
+local time and preview, and offer Cancel instead of a switch. Keep cron toggles
+and cron expressions on repeating rows. Show failed messages separately with
+their reason and a Clear action. Disable cancellation while sending.
+For Cancel or Clear send `POST /agent-schedules/one-offs/cancel` with
+`{"id":"…"}`. Only `{"removed":"…"}` confirms removal. On conflict refresh the
+list and show the error. Older apps keep the unchanged repeating schedule list.

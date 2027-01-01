@@ -2968,7 +2968,10 @@ exit 1
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    assert_eq!(host.get("/janitors/defaults")["deep"]["backend"], "codex");
+    assert_eq!(
+        host.get("/janitors/defaults")["readiness"]["deep_reader"]["selected"]["backend"],
+        "codex"
+    );
     host.ask(
         "PATCH",
         "/janitors/defaults",
@@ -3228,11 +3231,20 @@ echo '{"loggedIn":true}'
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
-    let default_tool = || host.get("/janitors/defaults")["deep"]["backend"].clone();
-    assert_eq!(default_tool(), "claude");
+    let check = || {
+        let defaults = host.get("/janitors/defaults");
+        assert_eq!(defaults["deep"]["backend"], "claude");
+        for kind in ["deep", "deep_reader", "proactive"] {
+            assert_eq!(
+                defaults["readiness"][kind]["selected"]["backend"], "claude",
+                "{kind}: {defaults}"
+            );
+        }
+    };
+    check();
     std::fs::remove_file(file).unwrap();
-    assert_eq!(default_tool(), "claude");
-    assert_eq!(default_tool(), "claude");
+    check();
+    check();
     assert_eq!(
         std::fs::read_to_string(claude.join("checks")).unwrap(),
         "called\n"

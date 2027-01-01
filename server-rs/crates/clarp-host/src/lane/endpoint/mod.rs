@@ -338,7 +338,7 @@ impl Endpoint {
         // while the lane is still that group leader's parent, then the lane. Its tool also ends
         // with the lane by itself: the lane starts it with a death signal (`tool-child`).
         // A Claude lane is always ended that second way: its scope holds the agent's background
-        // commands too, and those outlive it (#1040).
+        // commands too, and those outlive it ([`crate::followed`]).
         let found = scope::of_process(self.tool, pid);
         // The scope was read by the id: had the process ended meanwhile, the id might have
         // named a process of another lane's scope. Its handle says whether it still lives.
