@@ -88,6 +88,12 @@ pub fn is_own(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, A
     Ok(OwnHost::load(conn, user_id, host_id)?.is_some())
 }
 
+/// Whether the organization runs this Host, so that its administrators can read what it reads.
+pub fn is_managed(conn: &Connection, host_id: &str) -> Result<bool, ApiError> {
+    let mut stmt = conn.prepare_cached("SELECT 1 FROM managed_hosts WHERE id = ?1")?;
+    Ok(stmt.exists([host_id])?)
+}
+
 /// Whether any token still signs this Host in for the member, whoever runs it.
 pub(crate) fn is_signed_in(
     conn: &Connection,

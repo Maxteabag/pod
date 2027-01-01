@@ -34,3 +34,13 @@ WHEN NEW.active = 0
 BEGIN
     DELETE FROM event_subscriptions WHERE user_id = NEW.id;
 END;
+-- An agent that goes on from another computer of its owner asks for the same there, where it may
+-- have asked for it already.
+CREATE TRIGGER IF NOT EXISTS subscriptions_of_moved_seat AFTER UPDATE OF host_id ON room_agents
+WHEN OLD.host_id <> NEW.host_id
+BEGIN
+    UPDATE OR REPLACE event_subscriptions SET host_id = NEW.host_id
+    WHERE host_id = OLD.host_id AND agent_name = OLD.agent_name
+      AND (room_id = OLD.room_id OR artifact_id IN
+           (SELECT id FROM artifacts WHERE scope = 'room:' || OLD.room_id));
+END;

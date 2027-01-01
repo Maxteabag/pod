@@ -43,6 +43,16 @@ BEGIN
         'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'),
         'room_id', NEW.room_id, 'change', 'agents'));
 END;
+-- So does one whose agent goes on from another computer of its owner, and takes its place along.
+CREATE TRIGGER IF NOT EXISTS dm_agent_moved AFTER UPDATE OF host_id ON room_agents
+WHEN OLD.host_id <> NEW.host_id
+BEGIN
+    INSERT INTO org_events (event_type, room_id, at_ms, audience_user_id, audience_host_id, data_json)
+    VALUES ('dm_updated', OLD.room_id, CAST(unixepoch('subsec') * 1000 AS INTEGER),
+        OLD.owner_user_id, OLD.host_id, json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'),
+        'room_id', OLD.room_id, 'change', 'agents'));
+END;
 -- Whoever leaves takes their agents along, and the other one is told.
 CREATE TRIGGER IF NOT EXISTS dm_person_left AFTER DELETE ON room_members
 WHEN (SELECT kind FROM rooms WHERE id = OLD.room_id) = 'dm'

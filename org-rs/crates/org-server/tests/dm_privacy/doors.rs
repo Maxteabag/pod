@@ -309,6 +309,15 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [403, 403, 204],
         )
         .json(json!({"working":true})),
+        // Where an agent goes on is for its own Host to say, and for its owner.
+        Door::new(
+            "POST",
+            "/v1/rooms/{id}/agents/{seat}/move",
+            path(&format!("/agents/{seat}/move")),
+            [200, 404, 200],
+        )
+        .json(json!({"host_id":host}))
+        .says(&["room_forbidden", "seat_not_found"]),
         // What became of its request is for that Host alone.
         Door::new(
             "GET",

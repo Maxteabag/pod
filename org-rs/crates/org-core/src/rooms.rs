@@ -351,6 +351,8 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), ApiError> {
             "ALTER TABLE dm_notices ADD COLUMN said_json TEXT",
             // When the agent was let in. NULL: not yet, or before this was written down.
             "ALTER TABLE room_agents ADD COLUMN joined_at INTEGER",
+            // Since when the agent is on its way to the Host that has its place now. NULL: it is there.
+            "ALTER TABLE room_agents ADD COLUMN moving_since INTEGER",
         ],
     )?;
     if get_meta_conn(conn, PAIRED)?.is_none() {

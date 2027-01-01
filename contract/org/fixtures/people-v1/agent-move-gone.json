@@ -1,0 +1,17 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_for_owner/move",
+    "body": {
+      "host_id": "hst_alice_new"
+    }
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "seat_not_found",
+      "message": "no such agent in this room"
+    }
+  }
+}

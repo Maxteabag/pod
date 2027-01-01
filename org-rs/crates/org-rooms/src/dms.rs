@@ -350,6 +350,22 @@ pub fn tell_of_new_device(
     Ok(())
 }
 
+/// Adds a line that is no message: what one of those in the room did there, and when.
+pub(crate) fn add_line(
+    conn: &Connection,
+    room_id: &str,
+    user_id: &str,
+    (kind, at_ms): (&str, i64),
+    said: &Value,
+) -> Result<(), ApiError> {
+    conn.execute(
+        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![room_id, user_id, kind, at_ms, said.to_string()],
+    )?;
+    Ok(())
+}
+
 /// Says to both, in their conversation, that one of them shared a copy of something from it.
 pub fn tell_of_copy(
     conn: &Connection,
@@ -359,11 +375,7 @@ pub fn tell_of_copy(
     at_ms: i64,
     said: &Value,
 ) -> Result<(), ApiError> {
-    conn.execute(
-        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
-         VALUES (?1, ?2, 'shared', ?3, ?4)",
-        params![room_id, by_user_id, at_ms, said.to_string()],
-    )?;
+    add_line(conn, room_id, by_user_id, ("shared", at_ms), said)?;
     record_dm_updated(conn, org_id, room_id, "shared", None)
 }
 

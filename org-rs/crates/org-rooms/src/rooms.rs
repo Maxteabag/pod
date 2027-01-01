@@ -341,11 +341,8 @@ fn set_max_hops(
     )?;
     let by_agent = who.by.as_ref().map(|by| &by.name);
     let said = json!({"by_agent": by_agent, "max_hops": max_hops});
-    conn.execute(
-        "INSERT INTO dm_notices (room_id, user_id, type, ts_ms, said_json)
-         VALUES (?1, ?2, 'max_hops', ?3, ?4)",
-        params![room_id, who.user_id, now_ms(), said.to_string()],
-    )?;
+    let line = ("max_hops", now_ms());
+    dms::add_line(conn, room_id, &who.user_id, line, &said)?;
     record_audit(
         conn,
         Some(&who.user_id),

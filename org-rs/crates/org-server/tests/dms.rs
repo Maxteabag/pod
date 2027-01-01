@@ -14,6 +14,8 @@ mod files;
 mod for_owner;
 #[path = "dms/messages.rs"]
 mod messages;
+#[path = "dms/moves.rs"]
+mod moves;
 #[path = "dms/open.rs"]
 mod open;
 #[path = "people/org.rs"]

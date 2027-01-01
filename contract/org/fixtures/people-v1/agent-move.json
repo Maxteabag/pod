@@ -1,0 +1,31 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "POST",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_for_owner/move",
+    "body": {
+      "host_id": "hst_alice_new"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "seat_id": "seat_for_owner",
+      "room_id": "room_alice_bob",
+      "owner_user_id": "usr_alice",
+      "owner_display_name": "alice",
+      "host_id": "hst_alice_new",
+      "host_managed": false,
+      "agent_name": "agent-alice",
+      "history": "all",
+      "from_seq": 0,
+      "from_ms": 0,
+      "state": "active",
+      "created_at": 1767225600000,
+      "joined_at": 1767225600000,
+      "moving_since": 1767225600000,
+      "removed_at": null,
+      "removed_by": null
+    }
+  }
+}

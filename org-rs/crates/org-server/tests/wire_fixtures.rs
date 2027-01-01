@@ -47,6 +47,8 @@ async fn the_examples_of_people_and_direct_messages() {
     wire.anew();
     dms::something_is_shared_from_it(&mut wire).await;
     wire.anew();
+    dms::an_agent_goes_on_elsewhere(&mut wire).await;
+    wire.anew();
     people::the_next_device_is_let_in(&mut wire).await;
     wire.is_complete();
 }

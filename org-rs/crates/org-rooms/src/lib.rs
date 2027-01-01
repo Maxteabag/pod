@@ -61,6 +61,7 @@ async fn get_peer_card(
         "room_max_hops",
         "room_scope",
         "seat_requests",
+        "seat_moves",
     ];
     // What the owner of the organization may have closed.
     if state.db.with_conn(devices::are_let_in_by_members)? {

@@ -37,6 +37,7 @@
         "state": "requested",
         "created_at": 1767225600000,
         "joined_at": null,
+        "moving_since": null,
         "removed_at": null,
         "removed_by": null
       }
