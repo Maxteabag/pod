@@ -40,16 +40,15 @@ whole as `notebook` (or empty to keep it as it is).
 
 Below are the new messages since you last looked, across {read} of their chats (the user's messages \
 verbatim, agent replies as short excerpts), with the taps that reached them there (one you sent last \
-time and do not see here did not arrive).{left_out} The `clarp-memory` and `pod-sessions` skills find \
-the whole of a conversation.
+time and do not see here did not arrive).{left_out} Use the `pod-sessions` skill for history. Where search is enabled, \
+`pod-admin search` finds messages in conversations you can read.
 
 {reach}
 
 What is worth telling them can come from their work, like a mistake or a loose end nobody noticed. It \
 can as well come from their life: something they love, where they are and what day it is may meet in \
 something real, such as an event this weekend, a release, an opportunity, or a link between two things \
-they said months apart. You are free to go and look for that, on the web and in their past \
-conversations.
+they said months apart. Look for that in their past conversations and, if available, on the web.
 
 Silence is the default; the user already gets plenty of messages, and on most days there is nothing. \
 Tap them on the shoulder only if something is genuinely worth it now. A tap lands on their phone, so \
@@ -64,7 +63,7 @@ they ask for more or how you found it. A tap goes into the chat it names, any of
 
 {voice}
 
-This run is outside all of those chats: start a helper with `CLARP_SESSION` set to the chat it is about \
+This run is outside all of those chats. If you start a helper, set `CLARP_SESSION` to the chat it is about \
 (its name above, without the #).
 
 <notebook>
@@ -452,4 +451,24 @@ impl Answer {
                 .to_owned(),
         })
     }
+}
+
+#[test]
+fn portable_history_instructions_only_recommend_shipped_skills() {
+    let instructions = PROMPT.replace("{reach}", super::REACH);
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../../skills/manifest.json")).unwrap();
+    for name in instructions.split('`').skip(1).step_by(2).filter(|word| {
+        word.ends_with("-memory") || word.ends_with("-sessions") || word.ends_with("-agents")
+    }) {
+        assert!(
+            manifest["skills"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == name),
+            "unavailable skill {name}"
+        );
+    }
+    assert!(instructions.contains("pod-admin search"));
 }
