@@ -5272,12 +5272,13 @@ its running turn and goals. Both agents share the folder, home and provider.
 Creating the branch sends no model prompt. Its first message may need to
 read the history again.
 
-A user message, partial answer, ambiguous cut or unavailable native history
-uses the ordinary text branch and returns `full_history: false`. Send
-`full_history: true` to require native history. An unavailable cut then returns
-409 `native_branch_unavailable`. After an uncertain native creation the Host
-returns 503 `branch_unconfirmed` and will not issue another fork for that
-request ID. Refresh the roster and reuse the original request for a retry.
+A user message, partial answer, ambiguous cut, unavailable history or explicit
+Codex refusal uses the text branch and returns `full_history: false`. With
+`full_history: true` the same conditions return 409 `native_branch_unavailable`.
+A missing or unverifiable fork reply returns 503 `branch_unconfirmed`.
+The Host will not issue another fork for that request ID. Check the roster.
+A transport retry must reuse the original request. A new tap in the app
+starts a separate request.
 The flag applies to the branch route. It does not enable Codex helper forks
 or change `POST /agents` with `fork_session_id`.
 

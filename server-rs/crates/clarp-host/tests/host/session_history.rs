@@ -891,7 +891,13 @@ for line in sys.stdin:
             dict(id='u'+k,type='userMessage',content=[dict(type='text',text='Question '+k)]),
             dict(id='a'+k,type='agentMessage',phase='final_answer',text=v)])
             for k,v in [('A','One.'),('B','Two.')]]
+        # Summaries expose only the first user input. A steered answer must
+        # still be checked against the final input of its complete turn.
         if p['threadId']==child: turns=turns[:1]
+        else:
+            turns[0]['items'].insert(0,dict(type='userMessage',content=[dict(type='text',text='Earlier input')]))
+            if p.get('itemsView')=='summary':
+                del turns[0]['items'][1]
         if p.get('cursor'):
             result = dict(data=turns[1:],nextCursor=None)
         else:
@@ -899,6 +905,9 @@ for line in sys.stdin:
     elif method == 'thread/fork':
         record('fork '+p['threadId']+' '+str(p.get('lastTurnId')))
         assert not p.get('ephemeral') and not p.get('deferGoalContinuation')
+        if (home/'wrong-parent').exists():
+            say(id=req['id'],result=dict(thread=dict(id=child,forkedFromId='other',ephemeral=False)))
+            continue
         if (home/'refuse').exists():
             say(id=req['id'],error=dict(code=-32602,message='Unsupported cut'))
             continue
@@ -985,4 +994,14 @@ for line in sys.stdin:
     }
     let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
     assert_eq!(actions.matches("turn-B").count(), 4, "{actions}");
+
+    // A success that names the wrong parent is just as uncertain as a lost reply.
+    std::fs::write(place.root.join("wrong-parent"), "").unwrap();
+    request["request_id"] = json!("native-branch-000007");
+    request["full_history"] = json!(false);
+    for _ in 0..2 {
+        assert_eq!(host.ask("POST", &path, Some(&request)).0, 503);
+    }
+    let actions = std::fs::read_to_string(place.root.join("actions")).unwrap();
+    assert_eq!(actions.matches("turn-B").count(), 5, "{actions}");
 }

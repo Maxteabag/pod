@@ -63,41 +63,51 @@ impl Connection {
     // Require a unique exact question and final answer in the saved thread. Never
     // choose between duplicate matches by timestamp or cut through a later answer.
     fn boundary(&mut self, thread: &str, question: &str, answer: &str) -> Option<String> {
-        // Small pages keep tool-heavy turns inside the shim's frame budget.
-        // Continue through every page, including after a potential match.
+        // A legacy server replays its entire rollout for each page. Scan the
+        // largest summary pages Codex serves, starting at the most common cut.
+        // Keep looking for duplicate answers even after finding a match.
         let mut params =
-            json!({"threadId":thread,"sortDirection":"asc","itemsView":"full","limit":8});
+            json!({"threadId":thread,"sortDirection":"desc","itemsView":"summary","limit":100});
         let mut found = None;
         let mut seen = HashSet::new();
         loop {
             let page = self.call("thread/turns/list", params.clone())?;
-            for turn in page["data"].as_array()? {
-                if turn["status"] != "completed" {
-                    continue;
+            let turns = page["data"].as_array()?;
+            if let Some(last) = turns.iter().rposition(|turn| answers(turn, answer)) {
+                // A summary has the FIRST user message, even if a later input
+                // steered this turn. Check full items through the last candidate
+                // in this page. A changed page must never move the cut.
+                let mut full = params.clone();
+                full["itemsView"] = json!("full");
+                let mut offset = 0;
+                while offset <= last {
+                    full["limit"] = json!(8.min(last + 1 - offset));
+                    let part = self.call("thread/turns/list", full.clone())?;
+                    let items = part["data"].as_array()?;
+                    if items.is_empty() {
+                        return None;
+                    }
+                    for turn in items {
+                        let summary = turns.get(offset)?;
+                        let id = turn["id"].as_str()?;
+                        if id != summary["id"] {
+                            return None;
+                        }
+                        offset += 1;
+                        if !answers(turn, answer)
+                            || last_question(turn).as_deref() != Some(question)
+                        {
+                            continue;
+                        }
+                        if found.is_some() {
+                            return None;
+                        }
+                        found = Some(id.to_owned());
+                    }
+                    if offset <= last {
+                        full["cursor"] = json!(part["nextCursor"].as_str()?);
+                    }
                 }
-                let items = turn["items"].as_array()?;
-                let Some(last) = items.last() else { continue };
-                if last["type"] != "agentMessage"
-                    || last["text"] != answer
-                    || last["phase"] == "commentary"
-                {
-                    continue;
-                }
-                let Some(user) = items.iter().rev().find(|i| i["type"] == "userMessage") else {
-                    continue;
-                };
-                let text = user["content"]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|c| c["text"].as_str())
-                    .collect::<String>();
-                if clarp_kernel::told::unheaded(&text) != question {
-                    continue;
-                }
-                if found.is_some() {
-                    return None;
-                }
-                found = Some(turn["id"].as_str()?.to_owned());
             }
             let cursor = page.get("nextCursor")?;
             if cursor.is_null() {
@@ -145,6 +155,32 @@ impl Connection {
         (last["id"] == through && last["status"] == "completed")
             .then(|| Fork::Created(id.to_owned()))
     }
+}
+
+fn answers(turn: &Value, answer: &str) -> bool {
+    turn["status"] == "completed"
+        && turn["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .is_some_and(|last| {
+                last["type"] == "agentMessage"
+                    && last["text"] == answer
+                    && last["phase"] != "commentary"
+            })
+}
+
+fn last_question(turn: &Value) -> Option<String> {
+    let user = turn["items"]
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|i| i["type"] == "userMessage")?;
+    let text = user["content"]
+        .as_array()?
+        .iter()
+        .filter_map(|c| c["text"].as_str())
+        .collect::<String>();
+    Some(clarp_kernel::told::unheaded(&text).to_owned())
 }
 
 fn uncertain() -> ApiError {
