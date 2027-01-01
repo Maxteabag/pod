@@ -1,4 +1,5 @@
-//! What was written in a chat before an agent came: it may ask for that, and its owner chooses.
+//! What was there in a chat before an agent came: it reads that too, unless its owner chooses
+//! otherwise.
 
 use std::slice;
 
@@ -7,7 +8,7 @@ use super::two::{CHAT, between_two, to};
 use super::*;
 
 impl Scene {
-    /// Alice's agent asks to come into her chat with Bob, from when on it says.
+    /// Alice's agent asks to come into her chat with Bob, and for what of it.
     async fn asks_to_read(&self, history: Value) -> Value {
         let asked = json!({ "room_id": CHAT, "history": history });
         let (status, said) = self.opens(HERS, asked).await;
@@ -27,9 +28,9 @@ impl Scene {
 
     /// What the organization's server was told with the last request for her agent.
     fn request(&self) -> Value {
+        let is_one = |path: &str| path.ends_with("/agents/request") || path == "/v1/dms";
         let asked = self.org.received().into_iter().rev();
-        let asked = asked.filter(|one| one.method == "POST");
-        let mut asked = asked.filter(|one| one.path.ends_with("/agents/request"));
+        let mut asked = asked.filter(|one| one.method == "POST" && is_one(&one.path));
         serde_json::from_str(&asked.next().unwrap().body).unwrap()
     }
 
@@ -37,37 +38,69 @@ impl Scene {
         let path = format!("/orgs/org-alpha/rooms/{CHAT}/leave");
         done(self.by(HERS, Method::POST, &path, json!({})).await);
     }
+
+    /// Once her agent sits there, and was told so in these words.
+    async fn sits_and_is_told(&self, words: &str) {
+        until("its seat", async || self.kept_here().await == [HERS]).await;
+        until("it to be told", async || {
+            self.told(HERS).await.contains(words)
+        })
+        .await;
+    }
+
+    /// What of the chat her agent reads, as it is told itself.
+    async fn reads_as_told(&self) -> Value {
+        self.chats(HERS).await["dms"][0]["agents_here"][0]["history"].clone()
+    }
 }
 
 #[tokio::test]
-async fn an_agent_asks_for_what_was_said_before_and_its_owner_chooses() {
-    let scene = between_two("before-asked").await;
+async fn an_agent_reads_all_of_a_chat_unless_its_owner_chooses_what_comes() {
+    let scene = between_two("before-all").await;
     let org = &scene.org;
     let before = org.say(CHAT, to(&[], "Said before."))["seq"].clone();
 
-    // It asks for all of it, and gets what comes from then on.
-    let said = scene.asks_to_read(json!("all")).await;
-    assert_eq!(scene.request()["history"], "all");
+    // It says nothing of it, and so does its owner, who leaves what is chosen in the app.
+    let said = scene.asks_to_read(Value::Null).await;
     let note = said["note"].as_str().unwrap();
-    assert!(note.contains("before") && note.contains("app"), "{note}");
-    // To ask for it opens nothing, and who looks sees what was asked for.
+    assert!(note.contains("before it came too"), "{note}");
+    // To ask opens nothing.
     assert!(scene.read_by_hers().await.is_empty());
-    assert_eq!(scene.chats("").await["waiting"][0]["history"], "all");
     org.answers(CHAT, HERS, true);
-    until("its seat", async || scene.kept_here().await == [HERS]).await;
+    scene.sits_and_is_told("from before you came too").await;
+    let after = org.say(CHAT, to(&[], "Said after."))["seq"].clone();
+    let both = [before, after];
+    assert_eq!(scene.read_by_hers().await, both);
+    assert_eq!(scene.reads_as_told().await, "all");
+
+    // Where it sits already it reads no less by asking, and nobody is asked again. Who asks for
+    // nothing of the kind hears nothing of it.
+    for (history, is_told) in [(json!("new"), true), (Value::Null, false)] {
+        let again = json!({ "room_id": CHAT, "history": history });
+        let (status, again) = scene.opens(HERS, again).await;
+        let told = (status, &again["asked"], &again["seat"]["history"]);
+        assert_eq!(told, (200, &json!(false), &json!("all")), "{again}");
+        let note = again["note"].as_str().unwrap_or_default();
+        assert_eq!(note.contains("dm remove"), is_told, "{again}");
+    }
+    assert!(org.waiting(CHAT).is_empty());
+    assert_eq!(scene.read_by_hers().await, both);
+}
+
+#[tokio::test]
+async fn an_agent_reads_what_comes_where_its_owner_chooses_that() {
+    let scene = between_two("before-new").await;
+    let org = &scene.org;
+    org.say(CHAT, to(&[], "Said before."));
+
+    // It asks for all of the chat, and gets what comes from then on.
+    scene.asks_to_read(json!("all")).await;
+    org.answers_with(CHAT, HERS, "new");
+    scene.sits_and_is_told("nothing from before").await;
     let after = org.say(CHAT, to(&[], "Said after."))["seq"].clone();
     assert_eq!(scene.read_by_hers().await, slice::from_ref(&after));
-    until("it to be told", async || {
-        scene
-            .told(HERS)
-            .await
-            .contains("not what was written before")
-    })
-    .await;
-    let here = |chats: &Value| chats["dms"][0]["agents_here"][0]["history"].clone();
-    assert_eq!(here(&scene.chats(HERS).await), "new");
-
-    // Where it sits already it does not get more by asking, and nobody is asked again.
+    assert_eq!(scene.reads_as_told().await, "new");
+    // It does not get more by asking once more.
     let again = json!({ "room_id": CHAT, "history": "all" });
     let (status, again) = scene.opens(HERS, again).await;
     let told = (status, &again["asked"], &again["seat"]["history"]);
@@ -79,38 +112,38 @@ async fn an_agent_asks_for_what_was_said_before_and_its_owner_chooses() {
     // Its owner is asked again once it has left, and lets it read all of it.
     scene.leaves().await;
     scene.host.sets_its_clock();
-    scene.asks_to_read(json!("all")).await;
-    org.answers_with(CHAT, HERS, "all");
-    until("its seat", async || scene.kept_here().await == [HERS]).await;
-    assert_eq!(scene.read_by_hers().await, [before, after]);
-    until("it to be told", async || {
-        scene
-            .told(HERS)
-            .await
-            .contains("what was written there before, too")
-    })
-    .await;
-    assert_eq!(here(&scene.chats(HERS).await), "all");
+    scene.asks_to_read(Value::Null).await;
+    org.answers(CHAT, HERS, true);
+    scene.sits_and_is_told("from before you came too").await;
+    assert_eq!(scene.read_by_hers().await.len(), 2);
 }
 
-/// The owner may give more than was asked for.
+/// A server takes a request that does not say it for one for the whole chat. So it is always said,
+/// whichever way the chat is named.
 #[tokio::test]
-async fn who_does_not_ask_for_what_was_said_before_asks_for_what_comes() {
-    let scene = between_two("before-not-asked").await;
+async fn what_an_agent_asks_to_read_arrives_as_it_was_asked() {
+    let scene = between_two("before-arrives").await;
     let org = &scene.org;
-    let before = org.say(CHAT, to(&[], "Said before."))["seq"].clone();
-    for history in [Value::Null, json!("new")] {
-        let said = scene.asks_to_read(history).await;
-        assert!(!said["note"].as_str().unwrap().contains("before"), "{said}");
-        // As it was recorded: a server is told of what is asked for beyond that alone.
-        assert_eq!(scene.request(), json!({ "agent_name": HERS }));
-        assert_eq!(scene.chats(HERS).await["waiting"][0]["history"], "new");
-    }
-    org.answers_with(CHAT, HERS, "all");
-    until("its seat", async || scene.kept_here().await == [HERS]).await;
-    assert_eq!(scene.read_by_hers().await, [before]);
-    for wrong in [json!("everything"), json!(""), json!(7), json!(["all"])] {
-        for whom in [json!({ "room_id": CHAT }), json!({ "user_id": "usr-bob" })] {
+    for whom in [json!({ "room_id": CHAT }), json!({ "user_id": "usr-bob" })] {
+        for (history, arrives) in [
+            (Value::Null, "all"),
+            (json!("all"), "all"),
+            (json!("new"), "new"),
+        ] {
+            let mut asked = whom.clone();
+            asked["history"] = history;
+            let (status, said) = scene.opens(HERS, asked.clone()).await;
+            assert_eq!(status, 202, "{said}");
+            assert_eq!(scene.request()["history"], arrives, "{asked}");
+            assert_eq!(org.asks_to_read(CHAT, HERS), arrives, "{asked}");
+            assert_eq!(scene.chats("").await["waiting"][0]["history"], arrives);
+            // In the app the whole chat is chosen, whatever was asked for.
+            let note = said["note"].as_str().unwrap();
+            let has_to_say_it = note.contains("has to be told");
+            assert_eq!(has_to_say_it, arrives == "new", "{asked}: {note}");
+            org.answers(CHAT, HERS, false);
+        }
+        for wrong in [json!("everything"), json!(""), json!(7), json!(["all"])] {
             let mut asked = whom.clone();
             asked["history"] = wrong.clone();
             let answer = scene.opens(HERS, asked).await;

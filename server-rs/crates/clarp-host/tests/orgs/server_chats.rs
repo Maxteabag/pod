@@ -11,7 +11,7 @@ pub(super) struct Seat {
     owner: String,
     pub(super) host: String,
     pub(super) agent: String,
-    history: &'static str,
+    pub(super) history: &'static str,
     /// The last message it does not see.
     from_seq: u64,
     /// From when on it reads what is put into the chat.

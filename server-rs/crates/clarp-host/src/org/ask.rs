@@ -124,8 +124,14 @@ pub(super) async fn was_let_in(app: &App, wish: &Wish, history: Option<History>)
         .map(|id| format!(" with {id}"))
         .unwrap_or_default();
     let reads = match history {
-        Some(History::All) => "You may read what was written there before, too.",
-        _ => "You read what is written from now on, and not what was written before.",
+        Some(History::New) => {
+            "You read what comes from now on, and nothing from before: that holds for messages, \
+             files and calls."
+        }
+        _ => {
+            "You may read the whole chat, from before you came too: what was written and sent \
+             there, and what was said in calls."
+        }
     };
     let text = format!(
         "Your owner let you into the chat{with} that you asked for: the room {room_id} of \

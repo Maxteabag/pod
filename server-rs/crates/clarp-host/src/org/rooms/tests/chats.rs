@@ -86,7 +86,7 @@ async fn an_agent_asks_to_write_to_somebody_and_sits_down_once_its_owner_says_ye
         .await;
     assert_eq!(refused(&written), (403, "agent_seat_required"));
     let waits = json!([{
-        "room_id": room, "with": "usr-carol", "session": HERS, "history": "new",
+        "room_id": room, "with": "usr-carol", "session": HERS, "history": "all",
     }]);
     for (by, expected) in [("", &waits), (HERS, &waits), (LATE, &json!([]))] {
         let mut told = scene.chats(by).await;

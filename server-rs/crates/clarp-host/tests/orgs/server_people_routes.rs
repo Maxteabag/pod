@@ -208,6 +208,16 @@ fn seen_as(world: &World, person: &str, picture: Option<Vec<u8>>) -> Answer {
 
 // ---- chats between two people --------------------------------------------------------------------
 
+/// What of a chat somebody has an agent read. Who does not say it means all of it.
+fn chosen(asked: &Value) -> Result<&'static str, Refused> {
+    match &asked["history"] {
+        Value::Null => Ok("all"),
+        said if said == "all" => Ok("all"),
+        said if said == "new" => Ok("new"),
+        _ => Err(refused(400, "invalid_history")),
+    }
+}
+
 impl State {
     /// The chat of these two, where they have one.
     fn chat_of(&self, one: &str, other: &str) -> Option<String> {
@@ -220,12 +230,13 @@ impl State {
             .map(|(id, _)| id.clone())
     }
 
-    /// Asks the owner of a Host to let its agent in. To ask again changes nothing.
+    /// Asks the owner of a Host to let its agent in, and says what it asks to read. That opens
+    /// nothing: what its owner answers does. To ask again changes nothing.
     fn asks_in(
         &mut self,
         by: By<'_>,
         room_id: &str,
-        agent: &str,
+        (agent, history): (&str, &'static str),
     ) -> Result<(Value, bool), Refused> {
         if self.before_chats {
             return Err(refused(404, "not_found"));
@@ -249,7 +260,7 @@ impl State {
             .find(is_its)
             .cloned();
         let seat = asked.unwrap_or_else(|| {
-            let seat = self.a_seat(room_id, by.person, agent, &host, "new");
+            let seat = self.a_seat(room_id, by.person, agent, &host, history);
             self.asked
                 .entry(room_id.to_owned())
                 .or_default()
@@ -258,7 +269,7 @@ impl State {
         });
         let row = self.seat_row(room_id, &seat, "requested");
         if self.yes_at_once {
-            self.answered(room_id, agent, Some("new"));
+            self.answered(room_id, agent, Some("all"));
         }
         Ok((row, true))
     }
@@ -323,7 +334,7 @@ async fn open_chat(
         state.rooms.insert(room_id.clone(), room);
         room_id
     });
-    let (seat, is_asked) = state.asks_in(who.by(), &room_id, agent)?;
+    let (seat, is_asked) = state.asks_in(who.by(), &room_id, (agent, chosen(&asked)?))?;
     let answer = json!({
         "asked": is_asked, "room_id": room_id, "kind": "dm", "org_id": state.org_id,
         "peer": state.peer(&peer), "seat": seat,
@@ -340,9 +351,8 @@ async fn ask_in(
     Json(asked): Json<Value>,
 ) -> Answer {
     let who = asks(&world, &headers)?;
-    let (seat, is_asked) = world
-        .state()
-        .asks_in(who.by(), &id, text(&asked, "agent_name"))?;
+    let agent = (text(&asked, "agent_name"), chosen(&asked)?);
+    let (seat, is_asked) = world.state().asks_in(who.by(), &id, agent)?;
     world.told();
     done(if is_asked { 201 } else { 200 }, seat)
 }
@@ -414,10 +424,17 @@ impl OrgServer {
         asked.map(|seat| seat.agent.clone()).collect()
     }
 
+    /// What of a chat an agent asks to read that waits to be let in, as it came here.
+    pub fn asks_to_read(&self, room_id: &str, agent: &str) -> &'static str {
+        let state = self.state();
+        let mut asked = state.asked.get(room_id).into_iter().flatten();
+        asked.find(|seat| seat.agent == agent).unwrap().history
+    }
+
     /// The owner of an agent that asked to come into a chat answers in an app of theirs: it comes
-    /// in and reads the chat from now on, or it does not.
+    /// in and reads all of the chat, as the app has it chosen beforehand, or it does not.
     pub fn answers(&self, room_id: &str, agent: &str, yes: bool) {
-        self.says_to(room_id, agent, yes.then_some("new"));
+        self.says_to(room_id, agent, yes.then_some("all"));
     }
 
     /// The same, and the agent reads the chat from its beginning (`all`) or from now on (`new`).

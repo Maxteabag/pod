@@ -29,18 +29,22 @@ const WAITS: &str = "The owner of this agent is asked in their Pod app whether i
                      that chat. Once they say yes it sits there by itself, on these terms, and is \
                      told so: there is nothing to do until then.";
 
-/// What is said beside it where the agent asked for what was written before, too. The question is
-/// the server's, and does not say that.
-const ASKS_FOR_ALL: &str = "It asked to read what was written there before, too, which is also what \
-                            the other person wrote. Its owner chooses that with the yes: without \
-                            it the agent reads what comes from then on. The app does not say what \
-                            was asked for, so the owner has to be told.";
+/// What is said beside it of what the agent reads there then. Its owner chooses that with the yes.
+const ASKS_FOR_ALL: &str = "It reads the whole chat then, from before it came too: what both \
+                            people wrote and sent, and what was said in their calls. Its owner can \
+                            choose in the app that it reads only what comes from then on.";
 
-/// What is said to one that sits there already and asks for that.
-const READS_WHAT_CAME: &str = "It sits there already, and goes on reading what was written since it \
-                               was let in. Its owner can choose otherwise once it has left and \
-                               asks again: pod-admin org dm remove, then pod-admin org dm invite \
-                               --history all.";
+/// The same where the agent asked for less. The question is the server's: it does not say what was
+/// asked for, and the whole chat is chosen in it beforehand.
+const ASKS_FOR_NEW: &str = "It asked to read only what comes from then on. Its owner chooses that \
+                            with the yes. The app has the whole chat chosen beforehand and does \
+                            not say what was asked for, so the owner has to be told.";
+
+/// What is said of one that sits there already, where somebody asks that it read more of the chat
+/// than it does, or less.
+const READS_AS_BEFORE: &str = "It sits there already, and what it reads of the chat stays as it is. \
+                               Its owner can choose otherwise once it has left and asks again: \
+                               pod-admin org dm remove, then pod-admin org dm invite.";
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -159,8 +163,8 @@ async fn waiting(
 
 /// `POST /orgs/{org_id}/dms` `{user_id | room_id, session, wake, handles, brief, history}`: has the
 /// owner of an agent be asked whether it may come into their chat with somebody. It sits there once
-/// they say yes, and at once where it was let in before. What of the chat it reads is theirs to
-/// choose, whatever `history` asks for.
+/// they say yes, and at once where it was let in before. It asks to read the whole chat, or with
+/// `history` `new` what comes from then on. What it then reads is theirs to choose.
 async fn open(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -170,7 +174,8 @@ async fn open(
     asker.may(&app, Wants::Into(&org_id))?;
     let asked = fields(&body)?;
     let (whom, terms) = (Whom::read(&asked)?, Terms::read(&asked)?);
-    let history = History::read(&asked)?;
+    let named = History::read(&asked)?;
+    let history = named.unwrap_or(History::All);
     let agent = about(&app, &asker, &asked)?;
     let record = &agent.record;
     let org = org_of(&app, &org_id)?;
@@ -189,8 +194,9 @@ async fn open(
         let (of, id, joining) = (org.clone(), place.room_id, record.clone());
         let found = beside(move || entered(&of, &id, &joining)).await?;
         let seat = sit(&app, &org, &found, record, terms).await?;
-        if (history, seat.history()) == (History::All, Some(History::New)) {
-            said["note"] = json!(READS_WHAT_CAME);
+        let reads = seat.history();
+        if named.is_some() && reads.is_some() && reads != named {
+            said["note"] = json!(READS_AS_BEFORE);
         }
         said["seat"] = shown(&app, &seat);
         return Ok(Json(said).into_response());
@@ -207,10 +213,11 @@ async fn open(
     sit::wait(&app, &org, &wish)
         .await
         .map_err(OrgRefusal::from)?;
-    said["note"] = match history {
-        History::New => json!(WAITS),
-        History::All => json!(format!("{WAITS} {ASKS_FOR_ALL}")),
+    let reads = match history {
+        History::All => ASKS_FOR_ALL,
+        History::New => ASKS_FOR_NEW,
     };
+    said["note"] = json!(format!("{WAITS} {reads}"));
     Ok((StatusCode::ACCEPTED, Json(said)).into_response())
 }
 
@@ -234,10 +241,8 @@ fn asks_in(
         return Err(OrgRefusal::outdated());
     }
     let server = org.server();
-    let mut asked = json!({ "agent_name": agent });
-    if history == History::All {
-        asked["history"] = json!(history);
-    }
+    // What is asked for is always said: a request that does not say it is one for the whole chat.
+    let mut asked = json!({ "agent_name": agent, "history": history });
     let (seat, with) = match whom {
         Whom::Person(user_id) => {
             asked["user_id"] = json!(user_id);

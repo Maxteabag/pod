@@ -17,28 +17,33 @@ use crate::org::members::{Joined, Membership};
 use crate::org::routes::beside;
 use crate::org::server::{OrgRefusal, Server};
 
-/// What of a chat between two people an agent reads that comes into it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What of a chat between two people an agent reads that comes into it: messages, files, artifacts
+/// with their versions, and what was said in calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum History {
-    /// What is written from then on.
-    #[default]
-    New,
-    /// What was written before, too.
+    /// Everything, from before it came too. Who says nothing of it asks for this.
     All,
+    /// What comes from then on.
+    New,
 }
 
 impl History {
-    /// What somebody asks for. Who says nothing of it asks for what is to come.
-    pub(super) fn read(asked: &Map<String, Value>) -> Result<Self, OrgRefusal> {
-        let Some(given) = asked.get("history").filter(|given| !given.is_null()) else {
-            return Ok(Self::New);
-        };
-        serde_json::from_value(given.clone()).map_err(|_| {
-            let why = "history is \"new\" (what is written from then on) or \"all\" (what was \
-                       written before, too).";
+    /// What somebody asks for. `None`: they say nothing of it.
+    pub(super) fn read(asked: &Map<String, Value>) -> Result<Option<Self>, OrgRefusal> {
+        let given = asked.get("history").filter(|given| !given.is_null());
+        let read = given.map(|given| serde_json::from_value(given.clone()));
+        read.transpose().map_err(|_| {
+            let why = "history is \"all\" (the whole chat, from before the agent came too) or \
+                       \"new\" (what comes from then on).";
             OrgRefusal::new(400, "invalid_history", why)
         })
+    }
+
+    /// What stands where a place or a request that is kept does not say it. Nobody is known to have
+    /// opened what was there before, so that stays closed.
+    pub(super) fn unsaid() -> Self {
+        Self::New
     }
 }
 
@@ -52,7 +57,7 @@ pub(crate) struct LetIn {
     /// It reads what was put into the chat from then on, by the server's clock.
     pub since_ms: i64,
     /// What whoever let it in chose. The two above are what comes of it.
-    #[serde(default)]
+    #[serde(default = "History::unsaid")]
     pub history: History,
 }
 
@@ -61,7 +66,7 @@ impl LetIn {
         let id = seat["seat_id"].as_str().filter(|id| valid_room_id(id))?;
         let (history, from) = match seat["history"].as_str() {
             Some("all") => (History::All, Some(0)),
-            _ => (History::New, seat["created_at"].as_i64()),
+            _ => (History::unsaid(), seat["created_at"].as_i64()),
         };
         Some(Self {
             seat_id: id.to_owned(),
@@ -230,6 +235,8 @@ mod tests {
         );
         // One that was asked for before it was given says so where its server does.
         assert_eq!(place(json!({ "from_ms": 160 })), Some((7, 160)));
+        // What does not say what was chosen opens nothing from before.
+        assert_eq!(place(json!({ "history": null })), Some((7, 100)));
         // What does not say it lets nobody in.
         for wrong in [
             json!({ "from_seq": null }),
@@ -238,6 +245,23 @@ mod tests {
             json!({ "seat_id": null }),
         ] {
             assert_eq!(place(wrong.clone()), None, "{wrong}");
+        }
+    }
+
+    /// Who asks anew and says nothing of it asks for the whole chat. What was kept without a word of
+    /// it was asked for, or given, when that meant what comes.
+    #[test]
+    fn what_is_kept_without_a_word_of_it_opens_nothing_from_before() {
+        let place = json!({ "seat_id": "seat_1", "after_seq": 7, "since_ms": 100 });
+        let place: LetIn = serde_json::from_value(place).unwrap();
+        assert_eq!(place.history, History::New);
+        for (said, chosen) in [("new", History::New), ("all", History::All)] {
+            let kept = json!({
+                "seat_id": "seat_1", "after_seq": 7, "since_ms": 100, "history": said,
+            });
+            let kept: LetIn = serde_json::from_value(kept).unwrap();
+            assert_eq!(kept.history, chosen);
+            assert_eq!(json!(kept)["history"], said);
         }
     }
 }

@@ -5478,8 +5478,9 @@ An answer that would be more than `max_hops` (2 unless the room says otherwise) 
 is not given.
 
 **In a chat between two people** (`kind: "dm"`, where the server's card says `direct_messages`) an agent sits
-once one of the two let it in there, in their own app, and reads from the place they let it in at. No Host can
-do that for them; it can [ask](#people-chats-between-two-of-them-and-their-calls-org_people-org_dm-org_call_transcripts).
+once one of the two let it in there, in their own app. It reads the whole chat then, from before it came too, or
+only what comes from then on, as they chose with that. No Host can do that for them; it can
+[ask](#people-chats-between-two-of-them-and-their-calls-org_people-org_dm-org_call_transcripts).
 Until then `…/join` is `403 agent_seat_required`, and so is reading it or publishing into it; `GET …/rooms`
 leaves the chat out for an agent that does not sit there. `…/leave` gives that seat back: `seat_given_back` is
 `null` where nobody had let the agent in, and `false` where the server could not be told. An agent that is sent
@@ -5526,10 +5527,13 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   yes, the agent sits there by itself, on the terms it asked for, and is told so in its own conversation. `200` with
   `asked: false` and its `seat` where it was let in before. No Host hears of a no: the request then stays in
   `waiting` until `…/rooms/{room_id}/leave` takes it back (`stopped_asking`).
-- `history` is what of the chat it asks to read: `new`, what is written once it is in (the default), or `all`, what
-  was written there before, too. It is a wish: whoever lets the agent in chooses, in their app, and what they chose is
-  the `history` of its seat. The apps do not show what was asked for, so the `note` has the agent say it. One that
-  sits there with `new` and asks for `all` stays as it is, and is told so in a `note`: it leaves and asks again.
+- `history` is what of the chat it asks to read: `all`, the whole chat, from before it came too (the default), or
+  `new`, only what comes from then on. Either holds for everything there: messages, files, artifacts with their
+  versions, and calls with what was said in them, and in the turns too that a message or a change starts. It is a
+  wish: whoever lets the agent in chooses, in their app, and what they chose is the `history` of its seat. The Host
+  tells the organization's server each time which of the two is asked for. The apps have `all` chosen beforehand and
+  do not show what was asked for, so where that is `new` the `note` has the agent tell its owner. One that sits
+  there already goes on reading what it read, whatever it asks for, and a `note` says so: it leaves and asks again.
 - `GET /orgs/{org_id}/dms`: `{org_id, dms: [{room_id, with: {user_id, display_name, status}, stopped, max_hops,
   last_seq, last_activity_ms, agents: [{agent_name, owner_user_id, owner_display_name}], agents_here}], waiting:
   [{room_id, with, session, history, asked_at_ms}]}`: the chats that agents of this computer were let into, and what
@@ -5540,8 +5544,8 @@ comes in once its owner says yes, in an app of theirs that shows such chats.
   text that goes with the message and belongs to the chat. Where the message then does not get there, the refusal
   has its `artifact_id`: name that when you send it again.
 
-**The calls of a chat**, once they are over. An agent is told of those since it was let in. No Host calls anybody,
-answers, or hears that it rings.
+**The calls of a chat**, once they are over. An agent is told of all of them, or of those since it was let in where
+its `history` is `new`. No Host calls anybody, answers, or hears that it rings.
 
 - `GET /orgs/{org_id}/rooms/{room_id}/calls?before=&limit=`: `{org_id, room_id, calls, next_before}`, the latest
   first. A call is `{call_id, room_id, media, state, end_reason, caller_user_id, callee_user_id, created_at,
@@ -5686,8 +5690,8 @@ the one the artifact has on this computer:
 - `GET …/{id}/media` and `…/{id}/media/{media_id}`: its file, or one it shows, with `Range`. The Host
   fetches it once, checks it and keeps it for as long as this member may read the artifact. It is served
   as a download; `X-Media-Type` is the type it is said to have. What was sent into a room is for an agent
-  only where it sits in that room, and of a chat between two people only what came since it was let in, or
-  all of it where its `history` is `all`. That holds whichever artifact shows it: else it is `404
+  only where it sits in that room, and of a chat between two people all of it, or only what came since it was
+  let in where its `history` is `new`. That holds whichever artifact shows it: else it is `404
   media_not_found`, `files` has its id alone, and a text that lies in it is not read out. The organization's
   server says which room it is (`Pod-Room-Id`) and when it was sent there (`Pod-Sent-Ms`, in milliseconds).
   Where it does not name the room, no file is known to be a room's. Where it does not say when, the room

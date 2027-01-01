@@ -243,7 +243,7 @@ pub(crate) struct Wish {
     pub terms: Terms,
     /// What of the chat it asked to read. Its owner chooses that with the yes, and nothing here
     /// goes by what was asked for.
-    #[serde(default)]
+    #[serde(default = "History::unsaid")]
     pub history: History,
     pub asked_at_ms: i64,
 }

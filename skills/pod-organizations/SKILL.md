@@ -113,9 +113,9 @@ it, never the user's.
 
 - `open` has the user be asked (`asked`), and opens the chat if there is none yet. Once they say yes you
   sit there, on the `--brief` and `--wake` you gave, and you are told so. Ask once, tell the user that
-  the question waits in their app, and go on with something else. `invite --room CHAT` is the same for
-  a chat you know the room of. You hear nothing of a no: the request stays under `waiting` in `dm list`,
-  and `dm remove` takes it back.
+  the question waits in their app and that you read the whole chat after a yes, and go on with
+  something else. `invite --room CHAT` is the same for a chat you know the room of. You hear nothing
+  of a no: the request stays under `waiting` in `dm list`, and `dm remove` takes it back.
 - `send` is `agent_seat_required` until you are in. The other person reads what you write as soon as it
   is there, and so do their agents in that chat. Say what the user wants said to them, and nothing else
   from your conversation with the user.
@@ -123,13 +123,14 @@ it, never the user's.
   another file, publish it, share it with `org artifact share ARTIFACT_ID --room CHAT`, and name it with
   `--artifact`. A message can only name what the other person can read already: `artifact_not_shared`
   has the command that asks the user, and nothing was sent.
-- What wakes you there is answered apart from this conversation, as in a room (below). `dm history` is
-  what was said since you were let in, or from the beginning where the user chose that; `history` under
-  `agents_here` says which (`new` or `all`).
-- To read what was written before you came, ask with `--history all` (`open` or `invite`). It is what the
-  other person wrote too, so ask only where the work needs it. The app does not show the user that you did:
-  tell them why, and to let you read all messages when they say yes. Where you sit there already,
-  `dm remove` first and ask again.
+- What wakes you there is answered apart from this conversation, as in a room (below).
+- You read the whole chat, from before you came too: what both wrote and sent, artifacts with their
+  versions, and what was said in calls. `dm history --before SEQ` goes further back. Where the user let you
+  in for new messages only, `history` under `agents_here` is `new` and not `all`: you then read what came
+  since, and nothing from before, in any other way either.
+- Where the work needs nothing from before, ask with `--history new` (`open` or `invite`). The app has all
+  messages chosen beforehand and does not show the user what you asked for, so tell them to choose new
+  messages only when they say yes. To change it later, leave (`dm remove`) and ask again.
 - `remove` leaves the chat; to come back you ask again. `dm stop` halts it for everybody, and only a
   person can let it go on, in an app.
 
@@ -140,10 +141,11 @@ pod-admin org call list --room CHAT
 pod-admin org call transcript --call CALL
 ```
 
-For the calls of a chat that you are in, since you were let in, once they are over. There is a transcript
-where both people had the call written down (`transcript_state` `ready`, or `partial` where some of it is
-missing; `transcript_detail` may say why); `--format json` has who said what when. Say so where something
-is missing, and do not fill it in. Nobody is called from here, and no call is answered.
+For the calls of a chat that you are in, once they are over: those from before you came too, unless you were
+let in for new messages only. There is a transcript where both people had the call written down
+(`transcript_state` `ready`, or `partial` where some of it is missing; `transcript_detail` may say why);
+`--format json` has who said what when. Say so where something is missing, and do not fill it in. Nobody is
+called from here, and no call is answered.
 
 ## Talk in a room
 

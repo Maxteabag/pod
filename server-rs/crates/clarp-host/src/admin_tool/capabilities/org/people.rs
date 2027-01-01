@@ -161,8 +161,9 @@ fn comes_in(
     needed(&parsed, which)?;
     let mut body = given(&parsed, &[(which, key), ("--session", "session")]);
     body.extend(terms(&parsed)?);
+    // Where it is not named, all of the chat is asked for.
     if parsed.option("--history").is_some() {
-        let history = parsed.choice("--history", &["new", "all"], "new")?;
+        let history = parsed.choice("--history", &["all", "new"], "all")?;
         body.insert("history".to_owned(), json!(history));
     }
     Ok(Ask::post(path, Value::Object(body)))
