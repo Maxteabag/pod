@@ -288,6 +288,55 @@ async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
     org.get(&history, &other).await;
 }
 
+/// Whoever has the token of such a Host gets at what its agents read. A device that waits is given
+/// none while they read direct messages, and what it was given before is over then.
+#[tokio::test]
+async fn a_device_that_waits_gets_no_managed_host_that_reads_chats() {
+    for has_key in [false, true] {
+        let two = Two::new().await;
+        let Two {
+            org, carol, alice, ..
+        } = &two;
+        let asks = async |who: &Person| org.post("/v1/me/host", who, json!({})).await;
+        let host = if has_key {
+            two.managed(alice).await
+        } else {
+            let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+                "host_url":"https://host.example.test"});
+            org.post("/v1/managed-hosts", carol, made).await.is(201);
+            let given = asks(alice).await.is(200);
+            Person {
+                device: text(&given["host_id"]),
+                token: text(&given["session_token"]),
+                ..alice.clone()
+            }
+        };
+        let phone = org.again(carol, "alice", "alice tablet", "app").await;
+        let given = asks(&phone).await.is(200);
+
+        let seat = two.seat(alice, &host, "agent-alice", "all").await;
+        asks(&phone).await.refused(403, "device_not_approved");
+        asks(alice).await.is(200);
+        if !has_key {
+            let given = Person {
+                token: text(&given["session_token"]),
+                ..host.clone()
+            };
+            let gone = org.read(ME, &given).await;
+            gone.refused(401, "token_revoked_or_expired");
+            org.get(ME, &host).await;
+        }
+        let seat = two.path(&format!("/agents/{}", text(&seat["seat_id"])));
+        org.ask("DELETE", &seat, alice).send("").await.is(200);
+        asks(&phone).await.is(200);
+
+        employ(org, alice, &host, true).await.is(200);
+        asks(&phone).await.refused(403, "device_not_approved");
+        org.approve(alice, &phone).await.is(200);
+        asks(&phone).await.is(200);
+    }
+}
+
 /// One that they do not know, or do not want any more, goes by itself.
 #[tokio::test]
 async fn a_member_signs_out_one_of_their_hosts() {

@@ -373,6 +373,7 @@ pub(crate) fn let_in(
             &start,
         )?,
     };
+    hosts::leave_waiting(conn, &who.user_id, host_id)?;
     let seat = Seat::load(conn, room_id, &id)?.ok_or_else(not_found)?;
     seat.log(conn, who, "room.agent_invite")?;
     record_dm_updated(conn, org_id, room_id, "agents", None)?;
@@ -529,6 +530,7 @@ async fn answer(
                 return Err(hosts::not_found());
             }
             activate(conn, &seat.id, &start)?;
+            hosts::leave_waiting(conn, &who.user_id, &seat.host_id)?;
         } else {
             conn.execute(
                 "UPDATE room_agents SET state = 'declined' WHERE id = ?1",

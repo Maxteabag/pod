@@ -9,8 +9,8 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::{
-    now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url, ApiError, AppState,
-    ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
+    hosts, now_ms, random_token_hex, record_audit, sha256_hex, validate_outbound_url, ApiError,
+    AppState, ManagedHostPublic, Principal, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -409,6 +409,15 @@ fn assignment(
         return Err(ApiError::forbidden(
             "host_inactive",
             "Host credential is inactive",
+        ));
+    }
+    // Whoever uses the Host gets at what its agents read.
+    if principal.private_from_ms.is_none()
+        && hosts::reads_chats(conn, &principal.user_id, &host.id)?
+    {
+        return Err(ApiError::forbidden(
+            "device_not_approved",
+            "this Host reads direct messages: allow this device on one that you already use",
         ));
     }
     let (url, token, mode): (String, String, String) = conn.query_row(

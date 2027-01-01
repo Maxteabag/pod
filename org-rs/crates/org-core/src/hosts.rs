@@ -125,6 +125,35 @@ pub(crate) fn managed_since(conn: &Connection, user_id: &str) -> Result<Option<i
     Ok(since)
 }
 
+/// Whether anything of this member's direct messages is behind a Host that the organization runs
+/// for them: an agent of it is in one, or it works for them in person.
+pub fn reads_chats(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
+    let reads = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM room_agents
+                            WHERE host_id = ?1 AND owner_user_id = ?2 AND state = 'active')
+                 OR EXISTS (SELECT 1 FROM member_hosts h
+                            JOIN managed_hosts m ON m.id = h.host_id AND m.user_id = h.user_id
+                            WHERE h.host_id = ?1 AND h.user_id = ?2 AND h.for_owner != 0)",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))?;
+    Ok(reads)
+}
+
+/// Ends what devices of the member that still wait were given for a Host of the organization. To be
+/// called when it begins to read direct messages.
+pub fn leave_waiting(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE tokens SET revoked = 1
+         WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0
+           AND EXISTS (SELECT 1 FROM managed_hosts WHERE id = ?1)
+           AND approved_by_device_id IN (SELECT id FROM devices
+                                         WHERE user_id = ?2 AND private_from_ms IS NULL)",
+        [host_id, user_id],
+    )?;
+    Ok(())
+}
+
 pub fn list(conn: &Connection, user_id: &str) -> Result<Vec<Value>, ApiError> {
     let sql = format!(
         "SELECT {} {OWN} GROUP BY t.host_id ORDER BY min(t.created_at), t.host_id",
@@ -189,6 +218,9 @@ pub fn employ(
             person.private_from_ms
         ],
     )?;
+    if yes {
+        leave_waiting(conn, &person.user_id, host_id)?;
+    }
     let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
     Ok(host.described())
 }
