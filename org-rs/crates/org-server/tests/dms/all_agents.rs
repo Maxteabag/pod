@@ -224,6 +224,41 @@ async fn a_host_that_a_copied_session_approved_goes_when_that_comes_out() {
     }
 }
 
+/// The organization may run a Host without a key of its own. Then each app is given a token for it,
+/// which reads what that Host reads, and ends with the device that asked.
+#[tokio::test]
+async fn what_an_app_was_given_for_a_managed_host_goes_with_its_device() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let made = json!({"id":"hst_managed","user_id":alice.id,"host_name":"host-managed",
+        "host_url":"https://host.example.test"});
+    org.post("/v1/managed-hosts", carol, made).await.is(201);
+    let phone = org.second(carol, alice, "alice").await;
+    let given = async |who: &Person| {
+        let given = org.post("/v1/me/host", who, json!({})).await.is(200);
+        Person {
+            device: text(&given["host_id"]),
+            token: text(&given["session_token"]),
+            ..alice.clone()
+        }
+    };
+    let (of_phone, other) = (given(&phone).await, given(alice).await);
+    decide(org, alice, "all").await;
+    employ(org, alice, &other, true).await.is(200);
+    let history = two.path("/history");
+    org.get(&history, &of_phone).await;
+
+    let path = format!("/v1/devices/{}", phone.device);
+    let out = org.ask("DELETE", &path, alice).send("").await.is(200);
+    let gone = org.read(&history, &of_phone).await;
+    gone.refused(401, "token_revoked_or_expired");
+    // The Host is still signed in on the other device, with what she said of it.
+    assert_eq!(out["revoked_host_ids"], json!([]));
+    org.get(&history, &other).await;
+}
+
 /// One that they do not know, or do not want any more, goes by itself.
 #[tokio::test]
 async fn a_member_signs_out_one_of_their_hosts() {

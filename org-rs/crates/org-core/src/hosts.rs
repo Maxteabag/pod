@@ -77,6 +77,21 @@ pub fn is_own(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, A
     Ok(OwnHost::load(conn, user_id, host_id)?.is_some())
 }
 
+/// Whether any token still signs this Host in for the member, whoever runs it.
+pub(crate) fn is_signed_in(
+    conn: &Connection,
+    user_id: &str,
+    host_id: &str,
+) -> Result<bool, ApiError> {
+    let is_in = conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM tokens WHERE kind = 'host' AND host_id = ?1
+                           AND user_id = ?2 AND revoked = 0 AND expires_at > ?3)",
+        )?
+        .query_row(params![host_id, user_id, now_ms()], |row| row.get(0))?;
+    Ok(is_in)
+}
+
 /// From when on this Host may read what its owner reads. `None`: it does not work for its owner in
 /// person, or is no Host.
 pub fn serves_from(conn: &Connection, host: &Principal) -> Result<Option<i64>, ApiError> {

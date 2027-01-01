@@ -5,6 +5,7 @@ use crate::auth::{issue_device_tokens, UNKNOWN_DEVICE};
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceKind {
@@ -146,7 +147,7 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
 pub struct SignedOut {
     /// Whether the device was signed in until now.
     pub was_in: bool,
-    /// The Hosts that were approved on it.
+    /// The Hosts that were approved on it, and are not signed in by another one.
     pub hosts: Vec<String>,
 }
 
@@ -166,11 +167,15 @@ pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<Sig
         "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
          AND approved_by_device_id IN (?2, ?3) RETURNING host_id",
     )?;
-    let hosts = stmt.query_map([user_id, device_id, UNKNOWN_DEVICE], |row| row.get(0))?;
-    let mut hosts = hosts.collect::<Result<Vec<String>, _>>()?;
-    hosts.sort();
-    for host in &hosts {
-        crate::hosts::forget(conn, host)?;
+    let approved = stmt.query_map([user_id, device_id, UNKNOWN_DEVICE], |row| row.get(0))?;
+    let approved = approved.collect::<Result<BTreeSet<String>, _>>()?;
+    let mut hosts = Vec::new();
+    for host in approved {
+        // One that the organization runs may have a token for each device of the member.
+        if !crate::hosts::is_signed_in(conn, user_id, &host)? {
+            crate::hosts::forget(conn, &host)?;
+            hosts.push(host);
+        }
     }
     Ok(SignedOut {
         was_in: devices > 0,

@@ -347,7 +347,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
-- However a device is signed out, each [Host](#hosts) goes with it that was approved on it, whatever the member said of that Host since: nobody can tell who held the device when it approved one. `DELETE /v1/devices/:id` names them in `revoked_host_ids`.
+- However a device is signed out, each [Host](#hosts) goes with it that was approved on it, whatever the member said of that Host since: nobody can tell who held the device when it approved one. `DELETE /v1/devices/:id` names in `revoked_host_ids` those that are not signed in any more.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
 
 ### Settings
@@ -367,7 +367,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
 - One that the organization runs is in the hands of its administrators, and they can read what it reads. The member may still say `"for_owner":true` of it, and an app says beside the switch whose Host it is. As long as it reads along, the [conversation](#open-and-list) tells both people the same: `"host_managed":true`.
 - `DELETE /v1/me/hosts/:host_id` -> `204` signs one of them out, from such an app too. What the member said of it is forgotten.
-- Only an app that may read the member's direct messages gets the [credential of a Host that the organization runs](../../org-rs/docs/managed-activity.md#link-a-manually-registered-personal-host), for with that somebody reads what the agents of this Host were let into.
+- Only an app that may read the member's direct messages gets the [credential of a Host that the organization runs](../../org-rs/docs/managed-activity.md#link-a-manually-registered-personal-host), for with that somebody reads what the agents of this Host were let into. Where such a Host has no token of its own, each device that asks `POST /v1/me/host` gets one for it, and that one ends with the device.
 
 ### What an agent does for its owner
 
