@@ -83,6 +83,18 @@ impl Part {
         }
     }
 
+    /// The same, where a decision is known to its user by these words and not by the question that
+    /// its agent was told.
+    pub fn about(self, asked: &str) -> Self {
+        match self {
+            Self::Decision { resolved, .. } => Self::Decision {
+                question: one_line(asked),
+                resolved,
+            },
+            other => other,
+        }
+    }
+
     /// The line in English, for an app that does not know the kind.
     pub fn english(&self) -> String {
         match self {
@@ -645,7 +657,8 @@ fn ending(sentence: &str) -> Resolved {
         Some(through) => through.split_once(' ').map_or("", |(_, said)| said),
         None => after.strip_prefix(' ').unwrap_or(""),
     };
-    if said.starts_with("approved this exact action:") {
+    // What the Host does itself is approved in fewer words: its agent is to do nothing.
+    if said.starts_with("approved this exact action:") || said.starts_with("approved this: ") {
         Resolved::Approved
     } else if said.starts_with("rejected this exact action:") {
         Resolved::Declined

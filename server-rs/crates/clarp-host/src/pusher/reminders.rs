@@ -154,7 +154,8 @@ impl Reminder {
             return None;
         }
         let body = artifact.public(&member.record.persona, &view.books.goals, now);
-        let (_, mut asked) = crate::library::decision_notice(&directory, &body, now)?;
+        let for_phone = decision.for_phone.as_ref();
+        let (_, mut asked) = crate::library::decision_notice(&directory, &body, for_phone, now)?;
         // In this process use the exact boundary the desktop saw on SSE.
         // On recovery, old and new process orders are incomparable.
         asked.order = self.issued.in_this_process().unwrap_or(order);

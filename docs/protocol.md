@@ -4430,10 +4430,18 @@ change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agen
 `org`).
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
-list or a search, and in `GET /attention`. There `title`, `summary`, `question` and `context` are what
-agents are told of it, with ids in place of names and addresses, and there is no `said`.
+list or a search, in `GET /attention`, and in the answer to what it does with it. There `title`,
+`summary`, `question` and `context` are what agents are told of it, with ids in place of names and
+addresses, and there is no `said`. The owner who types `pod-agent-artifacts` at this computer
+themselves reads what an app shows them.
 
-The agent that asked is told of the answer with the ids instead, which its commands need.
+A notification of it goes through the service of a phone's maker. The push, and the
+`user-notification` event beside it, name people without the address they were let in with, and say
+"a colleague" of somebody whose name another one there has too.
+
+The agent that asked is told of the answer with the ids instead, which its commands need. In the
+list of chats (`last_message` and `last_message_preview`) the answer stands beside the card's
+`title`.
 
 ### A form the user has to fill in (`html_form_attention`)
 

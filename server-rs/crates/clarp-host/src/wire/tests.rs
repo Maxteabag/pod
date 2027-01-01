@@ -1,3 +1,4 @@
+use clarp_kernel::artifacts::decisions::WasAsked;
 use clarp_kernel::conversation::{Imported, Message, Reply, ToolCall};
 use clarp_kernel::turn::{Origin, TurnId};
 use clarp_protocol::events::{Envelope, Event};
@@ -1778,6 +1779,32 @@ fn a_preview_is_one_line_without_markup_and_not_long() {
     assert_eq!(
         preview_parts(&sent),
         json!({"kind": "images", "count": 2, "own": true})
+    );
+    // How a card of the Host's own was answered is told to its agent by the ids, and to whoever
+    // answered by what the card is called.
+    let mut told = asked_text(
+        "[Clarp decision resolved]\nDecision ID: d-1\nArtifact ID: a-1\nResolved by: user\n\
+         Question: Otto asks that art-1 is shared with org-1 no more.\nContext: \nReference: \n\
+         Payload: {}\nThe user approved this: Otto asks that art-1 is shared with org-1 no more. \
+         The Host does it itself: do not do it again.",
+    );
+    assert!(preview(&told).starts_with("Otto asks that art-1 is shared"));
+    if let Entry::Message(message) = &mut told.entry {
+        let said = |en: &str, nb: &str| clarp_kernel::turn_error::Said::new(en, nb);
+        message.card = Some(Box::new(WasAsked {
+            key: "org.ask.end_sharing".to_string(),
+            params: json!({ "artifact": "Plan" }),
+            title: said("Stop sharing “Plan”?", "Slutte å dele «Plan»?"),
+            question: said("Otto asks that “Plan” is shared no more.", "…"),
+        }));
+    }
+    assert_eq!(preview(&told), "Stop sharing “Plan”? · Approved");
+    assert_eq!(
+        preview_parts(&told),
+        json!({
+            "kind": "decision", "question": "Stop sharing “Plan”?", "outcome": "approved",
+            "answer": "", "own": false,
+        })
     );
     // A row never carries what is metadata.
     let shown = row(&reply("Visible.\n<oai-mem-citation>c</oai-mem-citation>"));
