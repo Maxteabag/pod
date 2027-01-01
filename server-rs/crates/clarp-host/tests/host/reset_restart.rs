@@ -1,0 +1,201 @@
+//! A provider can spend a grant before the Host receives the receipt.
+use super::*;
+use std::fs;
+
+#[test]
+fn a_kill_after_spending_allows_only_a_read_and_an_unknown_answer_stays_held() {
+    for (verified, modern) in [(false, false), (true, false), (false, true), (true, true)] {
+        let place = Place::new("reset-restart");
+        let reader = place.root.join("reader");
+        let source = super::config_named::HOTSEAT;
+        let reader_text = if modern {
+            r#"#!/bin/sh
+case "$1" in
+  list) echo '{"accounts":[]}' ;;
+  codex)
+    week=$(($(date +%s)+432000))
+    printf '{"accounts":[{"alias":"one","is_active":true,"usage":{"worst_used":1,"windows":[{"label":"codex primary weekly","used":1,"reset":%s}]}},{"alias":"two","usage":{"worst_used":1,"windows":[{"label":"codex primary weekly","used":1,"reset":%s}]}}]}\n' "$week" "$week" ;;
+  *) touch "$(dirname "$0")/unexpected"; exit 1 ;;
+esac
+"#
+        } else {
+            source
+        };
+        program(&reader, reader_text);
+        let command = place.root.join("stand-in");
+        let service = if modern {
+            r#"#!/bin/sh
+# pod-reset-v1
+cd "$(dirname "$0")" || exit 1
+exec python3 -c '
+import json, os, sys, time
+from pathlib import Path
+request=json.load(sys.stdin)
+with open("requests", "a") as out: print(json.dumps(request),file=out)
+reply = dict(attempt_id=request["attempt_id"],account="one")
+if request["op"]=="prepare":
+    reply.update(status="eligible")
+elif request["op"]=="redeem":
+    with open("spends", "a") as out: print("spent",file=out)
+    parent=os.getppid()
+    if not Path("accepted").exists():
+        Path("accepted").touch()
+        while os.getppid()==parent: time.sleep(.05)
+        Path("exited").touch()
+    reply.update(status="redeemed",verified=True)
+elif Path("verified").exists():
+    reply.update(status="reconciled",verified=True)
+else: reply.update(status="no_pending")
+print(json.dumps(reply))
+'
+"#
+        } else {
+            r#"#!/bin/sh
+owner=$PPID
+cd "$(dirname "$0")" || exit 1
+request=$(cat)
+echo "$request" >> requests
+case "$request" in
+  *reconcile_only*)
+    if [ -f verified ]; then
+      echo '{"status":"reconciled","verified":true,"account":"one"}'
+    else
+      echo '{"status":"no_pending"}'
+    fi ;;
+  *)
+    echo spent >> spends
+    if mkdir accepted 2>/dev/null; then
+      while kill -0 "$owner" 2>/dev/null; do sleep .05; done
+      touch exited
+    fi
+    echo '{"status":"redeemed","verified":true,"account":"one"}' ;;
+esac
+"#
+        };
+        program(&command, service);
+        if verified {
+            fs::write(place.root.join("verified"), "").unwrap();
+        }
+        let config = place.root.join("synthetic");
+        fs::create_dir(&config).unwrap();
+        fs::write(
+            config.join("config.toml"),
+            format!(
+                "[agents]\n{}_reset_command = [\"{}\"]\n",
+                if modern { "codex" } else { "claude" },
+                command.display()
+            ),
+        )
+        .unwrap();
+        let start = || {
+            place.start_in(
+                "",
+                &[
+                    "--accounts",
+                    "select",
+                    "--config",
+                    config.to_str().unwrap(),
+                    "--seats-tool",
+                    reader.to_str().unwrap(),
+                    "--janitors-checked-every-ms",
+                    "100",
+                ],
+                &[
+                    ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+                    ("CLARP_CODEX_PROGRAM", "/bin/false"),
+                ],
+            )
+        };
+        let mut host = start();
+        host.post(
+            "/agents",
+            json!({"session":"scan","name":"scan","backend":"codex"}),
+        );
+        host.post(
+            "/janitors",
+            json!({"session":"scan","template_id":"account-hotseat"}),
+        );
+        let enable = |host: &Host, enabled| {
+            let job = host.get("/janitors/scan");
+            host.post(
+                "/janitors/scan/enabled",
+                json!({"enabled":enabled,"expected_revision":job["janitor"]["revision"]}),
+            );
+        };
+        enable(&host, true);
+        wait_for(
+            "the stand-in to spend and the scheduled reads to finish",
+            || {
+                place.root.join("accepted").exists()
+                    && host.get("/janitors/scan/runs")["runs"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|r| r["status"] == "completed")
+                        .count()
+                        >= 2
+            },
+        );
+        host.process.kill().unwrap();
+        host.process.wait().unwrap();
+        drop(host);
+        wait_for("the original service to exit", || {
+            place.root.join("exited").exists()
+        });
+        let host = start();
+        let notice = if verified {
+            "confirmed the interrupted"
+        } else {
+            "could not find out whether"
+        };
+        wait_for("a provider check before the next scheduled reading", || {
+            host.heard.lock().unwrap().contains(notice)
+        });
+        drop(host);
+        let host = start();
+        enable(&host, false);
+        let old = host.get("/janitors/scan/runs")["runs"][0]["run_id"].clone();
+        enable(&host, true);
+        wait_for("a fresh exhausted reading after another restart", || {
+            let runs = host.get("/janitors/scan/runs");
+            let latest = &runs["runs"][0];
+            latest["run_id"] != old
+                && latest["status"] == "completed"
+                && (verified
+                    || runs["runs"].as_array().unwrap().iter().any(|run| {
+                        run["activity_summary"]
+                            .as_str()
+                            .is_some_and(|s| s.contains(notice))
+                    }))
+        });
+        let calls = fs::read_to_string(place.root.join("requests")).unwrap();
+        let calls: Vec<Value> = calls
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        if modern {
+            assert_eq!(calls.len(), 3, "{calls:?}");
+            assert_eq!(calls[0]["op"], "prepare");
+            assert_eq!(calls[1]["op"], "redeem");
+            assert_eq!(calls[2]["op"], "reconcile");
+            assert_eq!(calls[2]["account"], "one");
+            assert!(
+                calls
+                    .iter()
+                    .all(|r| r["attempt_id"] == calls[0]["attempt_id"])
+            );
+            assert!(!place.root.join("unexpected").exists());
+        } else {
+            assert_eq!(calls.len(), 2, "{calls:?}");
+            assert!(calls[0]["reconcile_only"].is_null());
+            assert_eq!(
+                calls[1],
+                json!({"models":calls[0]["models"],"reconcile_only":true})
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(place.root.join("spends")).unwrap(),
+            "spent\n"
+        );
+    }
+}

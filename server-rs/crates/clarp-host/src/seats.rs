@@ -126,9 +126,19 @@ impl State {
     /// asked: nothing is known then, and nothing may be written over.
     async fn kept(&mut self, app: &App) -> Option<&mut Kept> {
         if self.kept.is_none() {
-            let written = app.fleet.kept(KIND, KEPT.to_string()).await.ok()?;
-            let read = written.and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
-            let mut kept = read.unwrap_or_default();
+            // An unreadable desk may contain a spend in progress. Never
+            // replace it with an empty ledger on the next quota read.
+            if app
+                .fleet
+                .left_out()
+                .is_left_out(&crate::fleet::shelf(KIND), KEPT)
+            {
+                return None;
+            }
+            let mut kept = match app.fleet.kept(KIND, KEPT.to_string()).await.ok()? {
+                Some(bytes) => serde_json::from_slice::<Kept>(&bytes).ok()?,
+                None => Kept::default(),
+            };
             // Whose reading a kept reading is, is told by a digest under a key of this
             // Host's own, drawn once.
             if !kept.seats.has_salt() {

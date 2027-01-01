@@ -45,30 +45,11 @@ copies web cookies. The automatic Hotseat Janitor invokes it only when no local
 account serves demand. The maintained runtime selector invokes the same adapter
 after native candidates fail and then probes the exact refilled local profile.
 
-The Host starts at most one command every ten minutes, recording admission before
-launch so restarts and concurrent service instances cannot bypass that budget.
-It runs off the shared Janitor loop, so a slow reset cannot block Codex or other
-Janitors. It receives `{"models":["claude-fable-5-2"]}` on stdin and has a 150-second
-deadline; timeout, shutdown or owner/Stop changes kill its owned process group,
-including children. Only exit zero plus `verified:true`, `status:redeemed|reconciled` and an
-`account` that is one of the provider's saved aliases, as the keeper's own read listed them,
-permits a fresh account read and ordinary guarded routing. (Before R145 the account had to match
-the pattern `aiN`.) The aliases are stored with the attempt, so a reconcile after a restart checks
-the same names. The command is started with only `HOME`, `PATH`, `LANG`, `LC_*` and `XDG_*` from
-the Host's environment: no key, token or session name of the Host reaches it.
-A completed command schedules a fresh ordinary account check. That read always
-passes through the same repair ledger, quarantine and in-flight withholding as
-every other check. Authentication withholding alone cannot admit a reset.
-Other outcomes remain visible in the Janitor summary and never prove recovery.
-Transient reset words do not change the exhaustion notification identity. A
-verified spent/reconciled reset gets one actual system-authored chat message,
-including for a Janitor without a native provider conversation. The existing
-`/log` and transcript-update SSE deliver it to the app, with a Janitor-only read
-namespace that cannot leak a previous native conversation. Publication is
-idempotent across acknowledgement retries, including when a fresh read fails; the provider remains unreadable rather than turning into a
-successful noop. As with other repair notes, this action receipt does not push:
-the user's push rule is reserved for stopped work. Neither adapter nor Janitor
-claims affected turns made progress from a refill.
+The Host records the proposed account, its window, the model demand, the attempt ID
+and a fingerprint of the configured command before a spend. A storage failure prevents
+launch. The command receives no Host credentials. A verified redemption follows the
+normal account switch path. A later confirmation requests a fresh check instead of
+switching a login from an old reading. See “Interrupted command reconciliation” below.
 
 The maintained adapter redeems at most one fitting banked grant per attempt,
 only for exhausted weekly/Fable weekly buckets resetting more than 48 hours
@@ -84,17 +65,14 @@ turn progress plus subsequent rejection state after capacity changes.
 
 `agents.codex_reset_command` is the same kind of argv list for Codex, through the same lane: one
 attempt at a time, admission persisted before launch, an uncertain attempt reconciled before
-another. It receives `{"models":[]}` (with `"reconcile_only":true` when reconciling). The Host
+another. The Host
 calls it only when every saved Codex account's own weekly window is at least 99 % used by the
 Host's reading; a five-hour or spend-control block never calls it, and an account whose weekly
 reading is missing authorises nothing. `agents.codex_reset_max_per_day` caps the automatic
 redemptions in a rolling 24 hours. There is no daily cap unless the owner sets one.
 Zero disables automatic spending. An invalid value also disables it and the Host logs
-the configuration line at startup. Every receipt that claims
-a redemption (`redeemed` or `reconciled`) counts, verified or not; a redemption made by hand does
-not. The count is kept in the settings store (`hotseat-reset.codex.redeemed`); if it cannot be
-read, nothing is redeemed until it is repaired. The owner is told of each redemption, and once
-each when the cap, an empty bank (`no_eligible_grant`) or an unreadable count stops the step.
+the configuration line at startup. A claimed or unresolved spend counts once at its original launch time.
+A manual redemption outside Pod does not enter this counter.
 
 ## Runtime behavior
 
@@ -263,37 +241,28 @@ the Host and verify its executable dependencies are available to the runtime.
 
 ### Interrupted command reconciliation
 
-An interrupted, timed-out or otherwise uncertain command retains a persisted
-reconciliation obligation even if a fresh ordinary quota read looks healthy.
-Once the owner is enabled again and the Host budget permits, it calls the broker
-with `reconcile_only:true` (and the original model demand). A compatible command
-must only reconcile its existing private intent: if none exists it returns
-`no_pending`, and must not select or redeem another grant. The maintained
-`claude-auto-reset` adapter supports this protocol; install it before configuring
-the Host command. Reconciliation cannot resume an explicitly paused Janitor.
+The two maintained command wrappers advertise `pod-reset-v1`. The Host sends a
+`prepare` request with the waiting models, a fresh attempt ID and eligible account
+windows. Only the selected account can receive a `redeem` request for that ID.
+The command saves its intent before contacting the provider and retains the receipt
+under the same ID. A repeated request can return that receipt or read the provider.
+It cannot consume the grant again.
 
-Successful acknowledgement is durable and suppresses replay after restart.
-Cancellation is reported as `cancelled`, with uncertain effects still requiring
-read-only reconciliation. The managed Linux Host uses systemd control-group
-cleanup for abrupt Host death; outside such supervision a hard-killed parent
-cannot run its cleanup and the deployment must supply equivalent process-tree
-supervision. No runtime restart is needed to activate the maintained selector.
+The next enabled automatic pass checks an unfinished attempt with `reconcile`,
+even when a fresh quota read is unavailable or the next ordinary check is later.
+An explicit unverified answer with no claim followed by `no_pending` can clear.
+After an interruption or claimed spend, `no_pending` alone proves nothing.
+When the outcome is unknown, the Host logs the affected account and window end
+and includes them in the janitor summary. It sends no alert. That account stays
+excluded from resets until the window turns over. Switching and other eligible
+accounts remain available. A verified redemption also excludes the same stale
+reading until a later check sees room or the window ends.
 
-### Reconciliation admission and operator attention
-
-Pending reconciliation bypasses the ordinary cadence only while a command is
-configured, the owner is enabled in automatic mode, and the persisted budget is
-due. Unsetting the command or selecting notify mode leaves the obligation intact
-but cannot force repeated quota reads or run rows. Changing the command cancels
-its owned process group as well as owner/Stop changes.
-
-Repeated uncertain reconciliation uses persisted delays of 10, 20, 40, 80, 160
-and 320 minutes, with at most six read-only attempts per owner configuration.
-After the sixth uncertain result a durable chat notice requests operator review;
-normal exhaustion cannot bypass that cap to start a write. A deliberate Janitor
-configuration save and re-enable provides a supported read-only retry after the
-underlying problem is repaired, retaining the minimum ten-minute admission gap; do not automatically churn configuration to reset budgets.
-No deletion of the debt row is needed.
+Older commands choose their account internally and cannot accept exclusions.
+An unknown result therefore holds all possible targets until their windows
+turn over. Pod never asks an old Codex command to reconcile because it may
+send a consume request. Removing the command keeps the obligation. A changed
+command cannot confirm a previous command’s attempt.
 
 Empty unbound Janitors keep an empty conversation ID until a notice exists.
 Notices live in a stable service namespace, merged with only the current native

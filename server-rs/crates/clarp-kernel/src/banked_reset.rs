@@ -142,6 +142,8 @@ pub struct Receipt {
     pub grant: Option<String>,
     pub resets_left: Option<i64>,
     pub needs_reconcile: bool,
+    /// The tool returned an explicit unverified answer without claiming a spend.
+    pub no_claim: bool,
 }
 
 const ALLOWED: [&str; 12] = [
@@ -183,6 +185,7 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
         && spent_statuses.contains(&status)
         && account.is_some_and(|account| saved.iter().any(|alias| alias == account));
     let claimed = matches!(status, "redeemed" | "reconciled");
+    let no_claim = status == "unverified" && ran && account.is_none();
     let status = if !ALLOWED.contains(&status) || !ran || (claimed && !verified) {
         "unverified"
     } else {
@@ -196,6 +199,7 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
         status: status.into(),
         verified,
         claimed,
+        no_claim,
         account: account.filter(|_| verified).map(str::to_string),
         grant: said
             .get("grant_id")
@@ -204,13 +208,41 @@ pub fn receipt(ran: bool, printed: &str, saved: &[String], reconcile_only: bool)
             .map(str::to_string),
         resets_left: left,
         needs_reconcile: matches!(status, "unverified" | "cancelled")
-            || (reconcile_only && !(verified || status == "no_pending")),
+            || (reconcile_only && !verified),
     }
+}
+
+/// Only the owner command knows which grant to use. A modern command
+/// proposes a specific account before the Host authorizes the write.
+/// A legacy command might spend on any account in the original reading.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Attempt {
+    pub id: String,
+    pub command_id: [u8; 32],
+    pub models: Vec<String>,
+    pub model: Option<String>,
+    pub windows: BTreeMap<String, i64>,
+    pub account: Option<String>,
+    pub started: i64,
+    #[serde(default)]
+    pub no_claim: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Hold {
+    pub until: i64,
+    pub unknown: bool,
+    pub since: i64,
+    pub model: Option<String>,
 }
 
 /// What the switcher keeps of one tool's reset lane, across restarts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
+    #[serde(default)]
+    pub pending: Option<Attempt>,
+    #[serde(default)]
+    pub holds: BTreeMap<String, Hold>,
     /// When resets were claimed spent, within the last 24 hours.
     #[serde(default)]
     pub redeemed: Vec<i64>,
@@ -236,7 +268,7 @@ pub fn refused(ledger: &Ledger, cap: Option<u32>, now_ms: i64) -> Option<&'stati
     if now_ms < ledger.next_at {
         return Some("cooldown");
     }
-    if ledger.needs_reconcile {
+    if ledger.pending.is_some() || ledger.legacy_pending() {
         return Some("reconcile_first");
     }
     let spent = ledger
@@ -250,69 +282,114 @@ pub fn refused(ledger: &Ledger, cap: Option<u32>, now_ms: i64) -> Option<&'stati
 
 /// Whether an earlier attempt is to be reconciled now.
 pub fn reconcile_due(ledger: &Ledger, now_ms: i64) -> bool {
-    ledger.needs_reconcile && now_ms >= ledger.next_at && ledger.attempts < MAX_RECONCILE_ATTEMPTS
-}
-
-/// What the owner and the told sessions must hear of a call, beyond a spent reset: said once
-/// each, when it happens (the Python lane's `attention_required`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Attention {
-    /// The tool claims a reset was spent and it could not be verified: it is reconciled
-    /// before anything else.
-    Unverified,
-    /// Reconciliation gave up after [`MAX_RECONCILE_ATTEMPTS`]: the lane refuses
-    /// (`reconcile_first`) until someone looks.
-    GaveUp,
+    (ledger.pending.is_some() || ledger.legacy_pending())
+        && now_ms >= ledger.next_at
+        && ledger.attempts < MAX_RECONCILE_ATTEMPTS
 }
 
 impl Ledger {
-    /// Takes in what one call came to, and says what the owner must hear of it.
-    pub fn after(
-        &mut self,
-        receipt: &Receipt,
-        reconcile_only: bool,
-        now_ms: i64,
-    ) -> Option<Attention> {
-        self.redeemed.retain(|at| now_ms - DAY_MS < *at);
-        // A reconciliation finishes the attempt before it: a spend it already counted is not
-        // counted again.
-        if !reconcile_only {
-            self.counted = false;
-        }
-        if receipt.claimed && !self.counted {
-            self.redeemed.push(now_ms);
-            self.counted = true;
-        }
-        self.needs_reconcile = receipt.needs_reconcile;
-        self.attempts = if reconcile_only && receipt.needs_reconcile {
-            self.attempts + 1
+    // Older Hosts don't know about account-specific holds. Leave the old
+    // reconciliation stop in place for them until every hold has ended.
+    fn protect_holds(&mut self) {
+        self.needs_reconcile = !self.holds.is_empty();
+        self.attempts = if self.needs_reconcile {
+            MAX_RECONCILE_ATTEMPTS
         } else {
             0
         };
-        let backoff = 1i64 << self.attempts.saturating_sub(1).min(6);
-        self.next_at = now_ms + CHECK_INTERVAL_MS * backoff;
-        if self.needs_reconcile && reconcile_only && self.attempts == MAX_RECONCILE_ATTEMPTS {
-            Some(Attention::GaveUp)
-        } else if !reconcile_only && receipt.claimed && !receipt.verified {
-            Some(Attention::Unverified)
-        } else {
-            None
-        }
     }
-}
 
-/// What the owner and the told sessions hear when a call needs someone.
-pub fn told_attention(tool: &str, attention: Attention) -> String {
-    let name = if tool == "codex" { "Codex" } else { "Claude" };
-    match attention {
-        Attention::Unverified => format!(
-            "Hotseat's {name} reset tool says it spent a banked reset, but that could not be \
-             verified. Nothing more is spent until it is reconciled."
-        ),
-        Attention::GaveUp => format!(
-            "Hotseat could not reconcile an earlier {name} banked reset after \
-             {MAX_RECONCILE_ATTEMPTS} tries. No {name} reset is spent until someone looks."
-        ),
+    pub fn begin(&mut self, attempt: Attempt) {
+        self.pending = Some(attempt);
+        self.needs_reconcile = true;
+        self.counted = false;
+        self.attempts = 0;
+        self.next_at = 0;
+    }
+
+    /// Complete just this attempt. Spending and an unknown outcome both
+    /// count once, on the day of the original call, even after a restart.
+    pub fn settle(&mut self, reply: &Receipt, checking: bool, now: i64) {
+        let Some(mut attempt) = self.pending.take() else {
+            return;
+        };
+        self.next_at = now + CHECK_INTERVAL_MS;
+        let unknown = !reply.verified
+            && if checking {
+                reply.status != "not_spent" && !(attempt.no_claim && reply.status == "no_pending")
+            } else {
+                reply.needs_reconcile
+            };
+        self.redeemed.retain(|at| *at > now - DAY_MS);
+        if (reply.claimed || (unknown && checking))
+            && !self.counted
+            && attempt.started > now - DAY_MS
+        {
+            self.redeemed.push(attempt.started);
+            self.counted = true;
+        }
+        if unknown && !checking {
+            // Timeout or a lost response. Only a read can follow.
+            attempt.no_claim = reply.no_claim;
+            self.pending = Some(attempt);
+            return;
+        }
+        if unknown || reply.verified {
+            let affected = attempt.account.as_ref().or(reply.account.as_ref());
+            for (account, until) in &attempt.windows {
+                if *until > now && affected.is_none_or(|name| name == account) {
+                    self.holds.insert(
+                        account.clone(),
+                        Hold {
+                            until: *until,
+                            since: now,
+                            unknown,
+                            model: attempt.model.clone(),
+                        },
+                    );
+                }
+            }
+        }
+        self.protect_holds();
+    }
+
+    /// Unknown spends stay fenced until the original window rolls over.
+    /// A confirmed refill can also end the need, but only on a later read.
+    pub fn release(&mut self, tool: &str, body: &Value, read_started: i64) -> bool {
+        if self.pending.is_some() || self.holds.is_empty() {
+            return false;
+        }
+        let before = self.holds.len();
+        self.holds.retain(|account, hold| {
+            if hold.until <= read_started {
+                return false;
+            }
+            if hold.unknown
+                || read_started <= hold.since
+                || body["quota_read"] == false
+                || crate::python::truthy(&body["error"])
+            {
+                return true;
+            }
+            let mut rows = body["accounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["alias"] == account.as_str());
+            let Some(row) = rows.next() else { return true };
+            rows.next().is_some()
+                || row["usage"]["usable"] == false
+                || row["usage"]["blocked"] == true
+                || !windows(tool, row, hold.model.as_deref())
+                    .is_some_and(|ws| ws.iter().all(|(used, _)| *used < SPENT))
+        });
+        self.protect_holds();
+        before != self.holds.len()
+    }
+
+    /// A pre-upgrade unverified spend has no saved account inventory.
+    pub fn legacy_pending(&self) -> bool {
+        self.pending.is_none() && self.holds.is_empty() && self.needs_reconcile
     }
 }
 
@@ -418,91 +495,88 @@ mod tests {
         assert!(!due("codex", &body, NOW));
     }
 
-    #[test]
-    fn the_cap_and_the_reconciliation_hold_new_requests() {
-        let mut ledger = Ledger::default();
-        assert_eq!(refused(&ledger, Some(1), NOW), None);
-        assert_eq!(refused(&ledger, Some(0), NOW), Some("off"));
-        let spent = receipt(
-            true,
-            r#"{"status":"redeemed","verified":true,"account":"b","resets_left":2}"#,
-            &["a".into(), "b".into()],
-            false,
-        );
-        assert!(spent.verified && spent.claimed && !spent.needs_reconcile);
-        ledger.after(&spent, false, NOW);
-        assert_eq!(
-            refused(&ledger, Some(1), NOW + 11 * 60_000),
-            Some("daily_cap")
-        );
-        assert_eq!(refused(&ledger, Some(2), NOW + 11 * 60_000), None);
-        assert_eq!(refused(&ledger, Some(1), NOW + 25 * H), None);
-        // A claimed spend that could not be verified counts, and is reconciled before any other.
-        let unsure = receipt(
-            true,
-            r#"{"status":"redeemed","verified":false,"account":"b"}"#,
-            &["b".into()],
-            false,
-        );
-        assert!(unsure.claimed && !unsure.verified && unsure.needs_reconcile);
-        let mut ledger = Ledger::default();
-        ledger.after(&unsure, false, NOW);
-        assert_eq!(ledger.redeemed.len(), 1);
-        assert_eq!(
-            refused(&ledger, Some(5), NOW + 11 * 60_000),
-            Some("reconcile_first")
-        );
-        assert!(reconcile_due(&ledger, NOW + 11 * 60_000));
-        let settled = receipt(
-            true,
-            r#"{"status":"reconciled","verified":true,"account":"b"}"#,
-            &["b".into()],
-            true,
-        );
-        ledger.after(&settled, true, NOW + 11 * 60_000);
-        assert!(!ledger.needs_reconcile);
-        assert_eq!(
-            ledger.redeemed.len(),
-            1,
-            "the reconciled spend is not counted twice"
-        );
+    fn attempt(account: Option<&str>) -> Attempt {
+        Attempt {
+            id: "synthetic".into(),
+            command_id: [1; 32],
+            models: Vec::new(),
+            model: None,
+            account: account.map(str::to_owned),
+            started: NOW,
+            no_claim: false,
+            windows: BTreeMap::from([
+                ("first".into(), NOW + 60 * H),
+                ("second".into(), NOW + 72 * H),
+            ]),
+        }
     }
 
     #[test]
-    fn an_unverified_spend_is_told_once_and_a_reconciliation_that_gives_up_holds_the_lane() {
-        let saved = ["b".to_string()];
-        let unsure = receipt(
+    fn a_lost_reply_is_checked_once_and_counts_on_the_day_it_was_sent() {
+        let mut ledger = Ledger::default();
+        let saved = ["first".into()];
+        assert_eq!(refused(&ledger, Some(0), NOW), Some("off"));
+        ledger.begin(attempt(Some("first")));
+        let timeout = receipt(false, "", &saved, false);
+        ledger.settle(&timeout, false, NOW + 1);
+        let mut ledger: Ledger = serde_json::from_value(json!(ledger)).unwrap();
+        assert!(reconcile_due(&ledger, NOW + H));
+        assert_eq!(refused(&ledger, None, NOW + H), Some("reconcile_first"));
+        let missing = receipt(true, r#"{"status":"no_pending"}"#, &saved, true);
+        ledger.settle(&missing, true, NOW + H);
+        assert_eq!(ledger.redeemed, [NOW]);
+        assert_eq!(refused(&ledger, Some(1), NOW + 2 * H), Some("daily_cap"));
+        assert_eq!(refused(&ledger, Some(1), NOW + 24 * H), None);
+        assert!(!reconcile_due(&ledger, NOW + 2 * H));
+        assert!(ledger.needs_reconcile && ledger.attempts == MAX_RECONCILE_ATTEMPTS);
+        assert!(ledger.holds["first"].unknown);
+        assert!(!ledger.holds.contains_key("second"));
+        let healthy = codex(&[("first", 0.1, 60 * H)]);
+        assert!(!ledger.release("codex", &healthy, NOW + 2 * H));
+        assert!(ledger.release("codex", &healthy, NOW + 60 * H));
+        assert!(!ledger.needs_reconcile);
+    }
+
+    #[test]
+    fn a_verified_spend_waits_for_a_fresh_refill_and_is_never_counted_twice() {
+        let mut ledger = Ledger::default();
+        let saved = ["first".into()];
+        ledger.begin(attempt(Some("first")));
+        let claim = receipt(
             true,
-            r#"{"status":"redeemed","verified":false,"account":"b"}"#,
+            r#"{"status":"redeemed","verified":false}"#,
             &saved,
             false,
         );
+        ledger.settle(&claim, false, NOW);
+        let proof = receipt(
+            true,
+            r#"{"status":"reconciled","verified":true,"account":"first"}"#,
+            &saved,
+            true,
+        );
+        ledger.settle(&proof, true, NOW + H);
+        assert_eq!(ledger.redeemed, [NOW]);
+        assert_eq!(refused(&ledger, Some(2), NOW + 2 * H), None);
+        let room = codex(&[("first", 0.1, 60 * H)]);
+        assert!(!ledger.release("codex", &room, NOW));
+        assert!(!ledger.release("codex", &codex(&[("first", 1.0, 60 * H)]), NOW + 2 * H));
+        assert!(ledger.release("codex", &room, NOW + 2 * H));
+        assert!(ledger.holds.is_empty());
+    }
+
+    #[test]
+    fn unknown_legacy_target_holds_each_possible_account_until_its_own_turnover() {
         let mut ledger = Ledger::default();
-        assert_eq!(
-            ledger.after(&unsure, false, NOW),
-            Some(Attention::Unverified)
-        );
-        let still = receipt(false, "", &saved, true);
-        let mut at = NOW;
-        let mut told = Vec::new();
-        for _ in 0..MAX_RECONCILE_ATTEMPTS {
-            at = ledger.next_at;
-            assert!(reconcile_due(&ledger, at));
-            told.push(ledger.after(&still, true, at));
-        }
-        assert_eq!(
-            told.iter().filter(|said| said.is_some()).count(),
-            1,
-            "{told:?}"
-        );
-        assert_eq!(told.last(), Some(&Some(Attention::GaveUp)));
-        // No more tries, and nothing new is asked for, however long it waits.
-        assert!(!reconcile_due(&ledger, at + 100 * H));
-        assert_eq!(
-            refused(&ledger, Some(5), at + 100 * H),
-            Some("reconcile_first")
-        );
-        assert!(told_attention("codex", Attention::GaveUp).contains("until someone looks"));
+        ledger.begin(attempt(None));
+        ledger.settle(&Receipt::default(), true, NOW + H);
+        assert_eq!(ledger.holds.len(), 2);
+        assert_eq!(ledger.redeemed, [NOW]);
+        assert!(ledger.release("claude", &Value::Null, NOW + 60 * H));
+        assert_eq!(ledger.holds.len(), 1);
+        assert!(ledger.release("claude", &Value::Null, NOW + 72 * H));
+        assert!(ledger.holds.is_empty());
+        assert_eq!(refused(&ledger, None, NOW + 73 * H), None);
     }
 
     #[test]
@@ -530,7 +604,7 @@ mod tests {
             &[],
             true,
         );
-        assert!(!none.needs_reconcile);
+        assert!(none.needs_reconcile);
     }
 
     #[test]
@@ -543,6 +617,7 @@ mod tests {
             grant: Some("fable-launch".into()),
             resets_left: Some(0),
             needs_reconcile: false,
+            no_claim: false,
         };
         let text = told("claude", &spent, Some(NOW + 60 * H), NOW);
         assert!(

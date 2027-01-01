@@ -150,6 +150,9 @@ pub fn start(app: &App) {
             if let Some((id, generation, options)) = owner(&app).await {
                 for provider in ["claude", "codex"] {
                     if app.seats.supports(provider) && (!app.seats.bundled || !turned_off(&app)) {
+                        if options["mode"].as_str().unwrap_or("automatic") == "automatic" {
+                            reset::recover(&app, &id, provider).await;
+                        }
                         tick(&app, &id, generation, &options, provider).await;
                     }
                 }
@@ -392,8 +395,20 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         // No account has room: the owner's reset tool may spend a banked reset, under his
         // rule (every account out, the soonest natural reset more than 48 hours away). An
         // earlier attempt whose outcome is unknown is reconciled first.
-        let saved = accounts.iter().map(|seat| seat.alias.clone()).collect();
-        reset::consider(app, id, tool, &decision, body, saved, required.clone()).await;
+        reset::consider(
+            app,
+            tool,
+            reset::Check {
+                janitor: id,
+                run: &run,
+                generation,
+                read_started: read_started_ms,
+                decision: &decision,
+                body,
+                models: required.clone(),
+            },
+        )
+        .await;
     }
     if read.is_ok() {
         action = decision["action"].as_str().unwrap_or("skip").into();
@@ -445,6 +460,9 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     };
     if !login_busy && !superseded && !repair_preview.is_empty() {
         summary = format!("{summary}; {repair_preview}");
+    }
+    if let Some(warning) = reset::warning(app, tool).await {
+        summary = format!("{summary} {warning}");
     }
     let outcome = if error.is_empty() {
         "completed"

@@ -8,11 +8,12 @@
 //! and nothing of the Host's own environment but its home, path, locale and XDG directories,
 //! and has [`banked_reset::TIMEOUT_SECONDS`]. A verified redemption switches to the refilled
 //! account the way the switcher does, and the owner and the sessions of `[agents] reset_tell`
-//! are told; so they are, once, of a spend that could not be verified and of a reconciliation
-//! that gave up (then the lane spends nothing until someone looks).
+//! are told. Unknown outcomes are recorded in the log and in the janitor summary.
 
 use super::*;
-use clarp_kernel::banked_reset::{self, Ledger, Receipt};
+mod command;
+use clarp_kernel::banked_reset::{self, Attempt, Ledger, Receipt};
+use sha2::{Digest, Sha256};
 use std::sync::{Mutex as StdMutex, PoisonError};
 use tokio::io::AsyncWriteExt as _;
 
@@ -158,87 +159,303 @@ async fn ledger(app: &App, tool: &str) -> Option<Ledger> {
     Some(kept.resets.get(tool).cloned().unwrap_or_default())
 }
 
-async fn keep(app: &App, tool: &str, ledger: Ledger) {
+/// The desk lock covers both the write and the cached copy. A failed
+/// admission never starts a process. A lost final write leaves the original
+/// obligation in the store, so a restart can only ask a read-only question.
+async fn keep(app: &App, tool: &str, ledger: Ledger) -> bool {
     let mut state = app.seats.state.lock().await;
     let Some(kept) = state.kept(app).await else {
-        return;
+        return false;
     };
-    kept.resets.insert(tool.to_string(), ledger);
-    if let Ok(data) = serde_json::to_vec(kept) {
-        app.fleet.keep_said(KIND, KEPT.into(), Some(data)).await;
+    let previous = kept.resets.insert(tool.to_owned(), ledger);
+    let result = match serde_json::to_vec(kept) {
+        Ok(bytes) => app
+            .fleet
+            .keep(KIND, KEPT.into(), Some(bytes))
+            .await
+            .map_err(|why| why.0),
+        Err(why) => Err(why.to_string()),
+    };
+    if let Err(why) = result {
+        app.fleet.unkept(KIND, &why);
+        // A refused intent must not leak into a later unrelated desk write.
+        // After launch a lost receipt instead means we must hold the lane.
+        let prior = previous.unwrap_or_default();
+
+        kept.resets.insert(tool.to_owned(), prior);
+        return false;
     }
+    true
 }
 
-/// After a check of the switcher: whether to ask the tool's reset command, and if so, ask it
-/// on a task of its own. `decision`: the model the switcher found blocked. `body`: the
-/// read it decided on. `models`: the models the agents need.
-pub(super) async fn consider(
+fn command_id(command: &[String]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    for arg in command {
+        hash.update(arg.as_bytes());
+        hash.update([0]);
+    }
+    hash.finalize().into()
+}
+
+fn unknown(tool: &str, name: &str, until: i64) -> String {
+    let when = jiff::Timestamp::from_millisecond(until)
+        .map(|at| at.strftime("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|_| "the natural reset".to_owned());
+    format!(
+        "Pod could not find out whether the {tool} reset was used and will not use another for {name} until {when}."
+    )
+}
+
+pub(super) async fn warning(app: &App, tool: &str) -> Option<String> {
+    let now = app.clock.now_ms();
+    let ledger = ledger(app, tool).await?;
+    let held = ledger
+        .holds
+        .iter()
+        .filter(|(_, h)| h.unknown && h.until > now)
+        .map(|(name, h)| unknown(tool, name, h.until))
+        .collect::<Vec<_>>();
+    (!held.is_empty()).then(|| held.join(" "))
+}
+
+// Reconsider quota normally after a late confirmation. The original target
+// may no longer be the right account, or the owner may have paused switching.
+async fn reread(app: &App, janitor: &str, tool: &str) {
+    let lane = format!("account-switch/{janitor}/{tool}");
+    let _ = app
+        .janitors
+        .with(app, |book, _, _| {
+            if let Some(progress) = book.progress.get_mut(&lane) {
+                progress.next_run_at = None;
+            }
+        })
+        .await;
+    app.seats.wake();
+}
+
+/// A reset can outlive its completed janitor check. Ask about the original
+/// attempt even if the next ordinary quota reading isn't due or fails.
+pub(super) async fn recover(app: &App, janitor: &str, tool: &str) {
+    let Some(claim) = Claim::take(tool) else {
+        return;
+    };
+    let Some(ledger) = ledger(app, tool).await else {
+        return;
+    };
+    let Some(attempt) = ledger.pending else {
+        return;
+    };
+    if app.clock.now_ms() < ledger.next_at {
+        return;
+    }
+    let (command, _) = settings(tool, &host_file());
+    if command.is_empty() {
+        return;
+    }
+    let (app, janitor, tool) = (app.clone(), janitor.to_owned(), tool.to_owned());
+    tokio::spawn(async move {
+        let _claim = claim;
+        let modern = command::modern(&command).await;
+        // The old Codex command can consume a grant even on reconcile_only.
+        let safe = command_id(&command) == attempt.command_id
+            && (modern || (tool == "claude" && attempt.account.is_none()));
+        let answer = if safe {
+            command::run(&command, &attempt, true).await
+        } else {
+            None
+        };
+        let receipt = answer.unwrap_or_default();
+        if settle(&app, &tool, &attempt, &receipt, true).await && receipt.verified {
+            eprintln!("clarp-host: the provider confirmed the interrupted {tool} banked reset");
+            reread(&app, &janitor, &tool).await;
+        }
+    });
+}
+
+async fn settle(
     app: &App,
-    janitor: &str,
     tool: &str,
-    decision: &Value,
-    body: &Value,
-    accounts: Vec<String>,
-    models: Vec<String>,
-) {
+    attempt: &Attempt,
+    receipt: &Receipt,
+    checking: bool,
+) -> bool {
+    // The claim excludes another command for this provider. Compare the
+    // persisted attempt too, never replacing a newer decision with a copy.
+    let Some(mut current) = ledger(app, tool).await else {
+        return false;
+    };
+    if current.pending.as_ref() != Some(attempt) {
+        return false;
+    }
+    let now = app.clock.now_ms();
+    current.settle(receipt, checking, now);
+    if !keep(app, tool, current).await {
+        eprintln!("clarp-host: failed to save the {tool} banked reset result");
+        return false;
+    }
+    if checking
+        && !receipt.verified
+        && let Some(text) = warning(app, tool).await
+    {
+        eprintln!("clarp-host: {text}");
+    }
+    true
+}
+
+pub(super) struct Check<'a> {
+    pub janitor: &'a str,
+    pub run: &'a str,
+    pub generation: u64,
+    pub read_started: i64,
+    pub decision: &'a Value,
+    pub body: &'a Value,
+    pub models: Vec<String>,
+}
+
+async fn enabled(app: &App, janitor: &str, generation: u64) -> bool {
+    if *app.seats.stopping.borrow() || !app.seats.selected() {
+        return false;
+    }
+    automatic::owner(app)
+        .await
+        .is_some_and(|(id, current, options)| {
+            id == janitor
+                && current == generation
+                && options["mode"].as_str().unwrap_or("automatic") == "automatic"
+        })
+}
+
+pub(super) async fn consider(app: &App, tool: &str, check: Check<'_>) {
     let file = host_file();
     let (command, cap) = settings(tool, &file);
     if command.is_empty() {
         return;
     }
-    // The claim comes before the ledger is read: a run that ends in between would otherwise
-    // leave this check deciding on a ledger from before its spend.
     let Some(claim) = Claim::take(tool) else {
         return;
     };
-    let now = app.clock.now_ms();
-    let Some(ledger) = ledger(app, tool).await else {
+    let Some(mut current) = ledger(app, tool).await else {
         return;
     };
-    let reconcile_only = banked_reset::reconcile_due(&ledger, now);
-    let natural = banked_reset::natural_resets_for(tool, body, now, decision["model"].as_str())
-        .unwrap_or_default();
-    if !reconcile_only {
-        if decision["action"] != "exhausted"
-            || natural
-                .values()
-                .min()
-                .is_none_or(|at| *at <= now + banked_reset::LEAD_MS)
+    if current.pending.is_some() {
+        return;
+    }
+    if current.release(tool, check.body, check.read_started)
+        && !keep(app, tool, current.clone()).await
+    {
+        return;
+    }
+    let now = app.clock.now_ms();
+    let model = check.decision["model"].as_str();
+    let Some(mut windows) = banked_reset::natural_resets_for(tool, check.body, now, model) else {
+        return;
+    };
+    let legacy = current.legacy_pending();
+    if legacy {
+        if !banked_reset::reconcile_due(&current, now) {
+            return;
+        }
+    } else if check.decision["action"] != "exhausted"
+        || windows
+            .values()
+            .any(|at| *at <= now + banked_reset::LEAD_MS)
+        || banked_reset::refused(&current, cap, now).is_some()
+    {
+        return;
+    }
+    let modern = command::modern(&command).await;
+    if !current.holds.is_empty() && !modern {
+        eprintln!(
+            "clarp-host: older {tool} reset command cannot exclude held accounts. Waiting for their windows to turn over."
+        );
+        return;
+    }
+    windows.retain(|alias, _| !current.holds.contains_key(alias));
+    if windows.is_empty() || !automatic::current(app, check.run).await {
+        return;
+    }
+    let mut attempt = Attempt {
+        id: crate::ids::hex(16),
+        started: now,
+        no_claim: false,
+        command_id: command_id(&command),
+        models: check.models,
+        model: model.map(str::to_owned),
+        windows,
+        account: None,
+    };
+    let (app, janitor, tool, generation) = (
+        app.clone(),
+        check.janitor.to_owned(),
+        tool.to_owned(),
+        check.generation,
+    );
+    let told = told_sessions(&file);
+    tokio::spawn(async move {
+        let _claim = claim;
+        if legacy {
+            // A pre-upgrade ledger has no proposed account. Reconcile against
+            // the saved accounts in this reading and never send a spend.
+            attempt.models.clear();
+            current.pending = Some(attempt.clone());
+            if !keep(&app, &tool, current).await {
+                return;
+            }
+            let reply = if modern || tool == "claude" {
+                command::run(&command, &attempt, true).await
+            } else {
+                None
+            };
+            let receipt = reply.unwrap_or_default();
+            if settle(&app, &tool, &attempt, &receipt, true).await && receipt.verified {
+                reread(&app, &janitor, &tool).await;
+            }
+            return;
+        }
+        if modern {
+            let Some(account) = command::prepare(&command, &attempt).await else {
+                current.next_at = app.clock.now_ms() + banked_reset::CHECK_INTERVAL_MS;
+                keep(&app, &tool, current).await;
+                return;
+            };
+            attempt.account = Some(account);
+        }
+        if !enabled(&app, &janitor, generation).await
+            || settings(&tool, &host_file()) != (command.clone(), cap)
         {
             return;
         }
-        if banked_reset::refused(&ledger, cap, now).is_some() {
+        attempt.started = app.clock.now_ms();
+        if attempt
+            .windows
+            .values()
+            .any(|until| *until <= attempt.started + banked_reset::LEAD_MS)
+        {
             return;
         }
-    }
-    let told = told_sessions(&file);
-    let app = app.clone();
-    let tool = tool.to_string();
-    let janitor = janitor.to_string();
-    tokio::spawn(async move {
-        let _claim = claim;
-        let models = if reconcile_only { Vec::new() } else { models };
-        let receipt = run(&command, &models, &accounts, reconcile_only).await;
-        let now = app.clock.now_ms();
-        let mut ledger = ledger;
-        let attention = ledger.after(&receipt, reconcile_only, now);
-        keep(&app, &tool, ledger).await;
-        if let Some(attention) = attention {
-            let text = banked_reset::told_attention(&tool, attention);
-            tell(&app, &janitor, &told, &tool, &text, now).await;
+        current.begin(attempt.clone());
+        if !keep(&app, &tool, current).await {
+            eprintln!("clarp-host: could not record {tool} reset intent. Nothing was requested.");
+            return;
         }
-        if !receipt.verified {
-            if receipt.needs_reconcile {
-                eprintln!(
-                    "clarp-host: {tool} banked reset: {} (to be reconciled)",
-                    receipt.status
-                );
-            }
+        let reply = if enabled(&app, &janitor, generation).await {
+            command::run(&command, &attempt, false).await
+        } else {
+            None
+        };
+        // No child started: there is no provider write to reconcile.
+        let receipt = reply.unwrap_or_default();
+        if !settle(&app, &tool, &attempt, &receipt, false).await || !receipt.verified {
             return;
         }
         let Some(account) = receipt.account.clone() else {
             return;
         };
+        if !enabled(&app, &janitor, generation).await {
+            return;
+        }
+        let now = app.clock.now_ms();
+        let natural = attempt.windows;
         // The refilled account takes the turns, the way the switcher moves them.
         let (switch_status, switch_body) = switching::perform(&app, &tool, &account, None).await;
         if switch_status == 200 && switch_body["ok"] == true {
@@ -259,89 +476,6 @@ pub(super) async fn consider(
             tell(&app, &janitor, &told, &tool, &text, now).await;
         }
     });
-}
-
-/// Starts the reset command once, gives it the request and reads its receipt.
-async fn run(
-    command: &[String],
-    models: &[String],
-    saved: &[String],
-    reconcile_only: bool,
-) -> Receipt {
-    let Some((program, args)) = command.split_first() else {
-        return banked_reset::receipt(false, "", saved, reconcile_only);
-    };
-    let mut child = clarp_child::prepared(program, Some(KEEPS));
-    child.args(args);
-    {
-        use std::os::unix::process::CommandExt as _;
-        child.process_group(0);
-    }
-    let mut child = tokio::process::Command::from(child);
-    child
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let mut process = match child.spawn() {
-        Ok(process) => process,
-        Err(why) => {
-            eprintln!("clarp-host: banked reset command {program:?} failed to spawn: {why}");
-            return banked_reset::receipt(false, "", saved, reconcile_only);
-        }
-    };
-    let mut request = json!({ "models": models });
-    if reconcile_only {
-        request["reconcile_only"] = json!(true);
-    }
-    if let Some(mut stdin) = process.stdin.take()
-        && let Err(why) = stdin.write_all(request.to_string().as_bytes()).await
-    {
-        eprintln!("clarp-host: banked reset command {program:?} stdin write failed: {why}");
-    }
-    let pid = process.id();
-    let finished = tokio::time::timeout(
-        Duration::from_secs(banked_reset::TIMEOUT_SECONDS),
-        process.wait_with_output(),
-    )
-    .await;
-    match finished {
-        Ok(Ok(output)) => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stderr = stderr.trim();
-            if !stderr.is_empty() {
-                let snippet: String = stderr.chars().take(2000).collect();
-                eprintln!(
-                    "clarp-host: banked reset command {program:?} (exit {:?}) stderr: {snippet}",
-                    output.status.code()
-                );
-            }
-            banked_reset::receipt(
-                output.status.success(),
-                &String::from_utf8_lossy(&output.stdout),
-                saved,
-                reconcile_only,
-            )
-        }
-        Ok(Err(why)) => {
-            eprintln!("clarp-host: banked reset command {program:?} wait failed: {why}");
-            banked_reset::receipt(false, "", saved, reconcile_only)
-        }
-        Err(_) => {
-            eprintln!(
-                "clarp-host: banked reset command {program:?} timed out after {}s",
-                banked_reset::TIMEOUT_SECONDS
-            );
-            // Whatever it started goes with it.
-            if let Some(pid) = pid.and_then(|pid| i32::try_from(pid).ok()) {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(pid),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
-            banked_reset::receipt(false, "", saved, reconcile_only)
-        }
-    }
 }
 
 /// Tells the owner (a push from the Hotseat janitor's chat) and the sessions of
@@ -487,12 +621,23 @@ codex_reset_command = ["/bin/codex-auto-reset"]
         std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
         std::fs::set_permissions(&script, permissions).unwrap();
         let command = vec![script.display().to_string()];
-        let got = run(&command, &["m".into()], &["a".into(), "b".into()], false).await;
+        let mut attempt = Attempt {
+            id: "id".into(),
+            command_id: [0; 32],
+            models: vec!["m".into()],
+            windows: BTreeMap::from([("b".into(), 1000)]),
+            account: None,
+            started: 0,
+            no_claim: false,
+            model: None,
+        };
+        let got = command::run(&command, &attempt, false).await.unwrap();
         assert!(got.verified && got.account.as_deref() == Some("b"));
         let request: Value =
             serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
         assert_eq!(request, json!({"models": ["m"]}));
-        let got = run(&command, &[], &["b".into()], true).await;
+        attempt.models.clear();
+        let got = command::run(&command, &attempt, true).await.unwrap();
         let request: Value =
             serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
         assert_eq!(request, json!({"models": [], "reconcile_only": true}));

@@ -5,7 +5,7 @@ use super::*;
 
 /// A Hotseat whose two Claude accounts are both spent, the soonest back in five days: the
 /// owner's rule for a banked reset holds. Every call is written down beside it.
-const HOTSEAT: &str = r#"#!/bin/sh
+pub(super) const HOTSEAT: &str = r#"#!/bin/sh
 echo "$1" >> "$(dirname "$0")/calls"
 now=$(date +%s)
 soon=$((now + 3600)); week=$((now + 5 * 86400))
