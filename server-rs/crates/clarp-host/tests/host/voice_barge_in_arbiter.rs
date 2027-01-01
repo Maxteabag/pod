@@ -9,6 +9,9 @@ use super::*;
 /// utterance) to `CLARP_ARBITER_LOG`, and returns deterministic JSON verdicts covering all
 /// four barge-in actions.
 const ARBITER_CODEX: &str = r#"#!/usr/bin/env python3
+import sys
+if sys.argv[1:] == ["login", "status"]:
+    raise SystemExit(0)
 import json
 import os
 from pathlib import Path
@@ -305,6 +308,9 @@ fn barge_in_can_read_past_a_preview_only_in_the_active_chat() {
     program(
         &codex,
         r#"#!/usr/bin/env python3
+import sys
+if sys.argv[1:] == ["login", "status"]:
+    raise SystemExit(0)
 import sys,json
 data=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
 assert "unrelated-secret" not in str(data)

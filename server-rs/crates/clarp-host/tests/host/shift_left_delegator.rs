@@ -16,6 +16,10 @@ fn shift_left_delegator_routes_clarifies_ignores_and_never_runs_recall() {
         &model,
         &format!(
             r#"#!/usr/bin/env python3
+import sys, json
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 import json, sys
 question = sys.stdin.read()
 _, payload = question.split("INPUT:\n", 1)

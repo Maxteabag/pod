@@ -5,6 +5,9 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("janitor_job_readiness", 373),
+    ("janitor_provider_catalog", 372),
+    ("pulse_lab_installed_tiers", 372),
     ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.

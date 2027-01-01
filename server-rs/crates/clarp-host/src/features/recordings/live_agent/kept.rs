@@ -59,11 +59,14 @@ async fn begun(app: &App, id: &str, role: Role) -> Result<Option<Conversation>, 
     let Some((config, _)) = runtime_config(app, MODULE, janitor_of(role)) else {
         return Ok(None);
     };
-    let runtime = judge::runtime(app, &config)?;
+    let runtime = judge::ready_runtime(app, &config).await?;
     if role == Role::Listens {
         // Where both are the same model, the one that acts is asked at once ([`wakes`]).
         let acts = runtime_config(app, MODULE, JANITOR);
-        let acts = acts.and_then(|(config, _)| judge::runtime(app, &config).ok());
+        let acts = match acts {
+            Some((config, _)) => judge::ready_runtime(app, &config).await.ok(),
+            None => None,
+        };
         if acts.is_none_or(|acts| acts == runtime) {
             return Ok(None);
         }

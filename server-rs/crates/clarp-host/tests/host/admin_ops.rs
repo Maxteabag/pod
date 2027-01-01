@@ -206,11 +206,17 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     assert!(exit == 0 || exit == 1, "{exit} {stderr}");
     let report: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(report["ok"], json!(exit == 0), "{report}");
-    assert_eq!(
-        report["backends"].as_array().map(Vec::len),
-        Some(5),
-        "{report}"
-    );
+    let backends = report["backends"].as_array().unwrap();
+    for id in ["muse", "deepseek"] {
+        assert!(
+            backends
+                .iter()
+                .any(|row| row["id"] == id && row["state"].is_string()),
+            "doctor must explain the readiness of {id}"
+        );
+    }
+    assert_eq!(report["contact_pictures"]["enabled"], false);
+    assert!(report["contact_pictures"]["warning"].is_null());
     if report["backends_ready"] == 0 {
         assert_eq!(report["ok"], false, "{report}");
     }
@@ -326,4 +332,16 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
             "{admin}: {stderr}"
         );
     }
+}
+
+#[test]
+fn portable_doctor_explains_missing_picture_key_without_generating_an_image() {
+    let place = Place::new("picture-readiness");
+    let host = place.start_with("fixture-owner", &["--contact-pictures"]);
+    let (_, out, why) = tool(&host, &place.root, None, &["pod-admin", "doctor", "--json"]);
+    let report: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("{why}"));
+    let pictures = &report["contact_pictures"];
+    assert_eq!(pictures["enabled"], true);
+    assert_eq!(pictures["configured"], false);
+    assert!(pictures["warning"].as_str().unwrap().contains("OpenAI key"));
 }

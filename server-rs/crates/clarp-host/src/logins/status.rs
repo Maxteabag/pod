@@ -121,8 +121,17 @@ impl AgyStatus {
 }
 
 impl AgyCache {
-    async fn read(&mut self, app: &App, home: &Path) -> AgyStatus {
-        let now = app.clock.now_ms();
+    pub(super) async fn signed_in(&mut self, clock: &dyn Clock, home: &Path) -> Option<bool> {
+        let status = self.read(clock, home).await;
+        match status.state {
+            "valid" => Some(true),
+            "signed_out" if status.error.is_empty() => Some(false),
+            _ => None,
+        }
+    }
+
+    async fn read(&mut self, clock: &dyn Clock, home: &Path) -> AgyStatus {
+        let now = clock.now_ms();
         let file = home.join(".gemini/google_accounts.json");
         let stamp = super::digest(&file);
         if let Some((at, seen, status)) = &self.last
@@ -133,7 +142,7 @@ impl AgyCache {
         }
         let status = AgyStatus::read(home).await;
         if super::digest(&file) == stamp {
-            self.last = Some((app.clock.now_ms(), stamp, status.clone()));
+            self.last = Some((clock.now_ms(), stamp, status.clone()));
             status
         } else {
             // A sign-in that changed during observation is looked at again next time.
@@ -206,7 +215,7 @@ fn codex_account(file: &Path) -> (String, &'static str) {
 pub(super) async fn observe(app: &App, agy: &Mutex<AgyCache>, row: &mut Value) {
     let home = crate::config::home();
     if row["id"] == "agy" {
-        let status = agy.lock().await.read(app, &home).await;
+        let status = agy.lock().await.read(app.clock.as_ref(), &home).await;
         row["state"] = json!(status.state);
         row["logged_in"] = json!(status.state == "valid");
         row["credential_present"] = row["logged_in"].clone();

@@ -91,7 +91,9 @@ async fn read(
     open: Option<&Member>,
 ) -> Result<Verdict, String> {
     let defaults = janitor_defaults::read(app, Tier::Fast);
-    let fallback = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
+    let fallback =
+        janitor_defaults::for_job(app, janitor_defaults::Job::Reader, Tier::Fast, "", "", "")
+            .await?;
     let runtime = resolve_arbiter_runtime(None, &defaults, &fallback)
         .map_err(|_| "no tool on this computer can read it".to_string())?;
     let asked = async {

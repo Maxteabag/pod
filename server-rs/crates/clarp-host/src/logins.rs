@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::fleet::FleetHandle;
 
+mod local_status;
 pub(crate) mod opencode;
 pub mod sign_in;
 mod status;

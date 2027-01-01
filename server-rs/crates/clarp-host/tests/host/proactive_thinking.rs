@@ -31,6 +31,9 @@ if "--version" in sys.argv:
     raise SystemExit(0)
 
 root = pathlib.Path(__file__).resolve().parent
+if sys.argv[1:] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": not (root / "signed-out").exists()}))
+    raise SystemExit(0)
 if "--no-session-persistence" in sys.argv:
     prompt = sys.stdin.read()
     deep = "You just had to correct yourself here" in prompt
@@ -636,6 +639,8 @@ fn codex_and_antigravity_check_with_full_access_and_keep_no_conversation() {
 import json, os, pathlib, sys
 root = pathlib.Path(__file__).resolve().parent
 argv = sys.argv[1:]
+if argv == ["login", "status"]:
+    raise SystemExit(0)
 prompt = sys.stdin.read()
 schema = json.load(open(argv[argv.index("--output-schema") + 1]))
 if "You just had to correct yourself here" in prompt:
@@ -692,6 +697,30 @@ print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "t
         assert_eq!(started["session"], session.as_str(), "{started}");
         started
     };
+
+    // A tool can be present without a working account. No proactive tool
+    // is pinned yet, so the check should go to the signed-in one.
+    std::fs::write(place.root.join("signed-out"), "").unwrap();
+    let (status, _) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(&json!({
+            "second_thought_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0
+        })),
+    );
+    assert_eq!(status, 200);
+    host.send(&session, "Check my draft.", "auto-tool");
+    wait_for("a signed-in tool to complete the check", || {
+        !taps(&host, &session, "second_thought").is_empty()
+    });
+    assert!(
+        !place.root.join("checks.jsonl").exists(),
+        "used the signed-out tool"
+    );
+    let selected = std::fs::read_to_string(place.root.join("codex-checks")).unwrap();
+    assert!(selected.contains("Check my draft."), "{selected}");
+    std::fs::remove_file(place.root.join("codex-checks")).unwrap();
+    std::fs::remove_file(place.root.join("signed-out")).unwrap();
 
     let started = check("codex", "gpt-6-sol", "codex-checks");
     let argv = words(&started["argv"]);

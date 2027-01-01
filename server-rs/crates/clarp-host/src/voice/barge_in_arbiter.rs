@@ -37,9 +37,9 @@ Given:
 - spoken_so_far: approximate words already heard before interruption (when spoken_ratio is given)
 - unspoken_remaining: approximate words the assistant was about to say next (when spoken_ratio is given)
 - queued_clips: any additional synthesized clips already queued behind this one
-- user_utterance: what the microphone captured (may be empty, noise, Norwegian, English, or mixed)
+- user_utterance: what the microphone captured (may be empty, noise, or speech in any language or mix of languages)
 - in_active_call: whether the user is currently in an active voice call (may be null)
-- locale: user locale hint such as \"nb-NO\" or \"en-US\" (may be null)
+- locale: optional locale hint. Follow the language actually spoken, even when it differs from this hint.
 
 Choose EXACTLY ONE action:
 1. \"discard_and_pivot\": The user is asking a new question, redirecting, correcting a mistake, or stopping you. Drop unspoken_remaining AND any stale queued_clips, and hand the turn to the user's new utterance.
@@ -168,12 +168,21 @@ async fn arbitrate(
     }
 
     let defaults = janitor_defaults::read(&app, Tier::Fast);
-    let fallback = janitor_defaults::resolve(&app, Tier::Fast, "", "", "");
-    let runtime = resolve_arbiter_runtime(
-        member.as_ref().map(|member| &member.record),
-        &defaults,
-        &fallback,
-    )?;
+    let session = member
+        .as_ref()
+        .map(|member| &member.record)
+        .filter(|record| supports_read_only(&record.backend));
+    let fallback = janitor_defaults::for_job(
+        &app,
+        janitor_defaults::Job::Reader,
+        Tier::Fast,
+        session.map_or("", |record| record.backend.as_str()),
+        "",
+        "",
+    )
+    .await
+    .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why))?;
+    let runtime = resolve_arbiter_runtime(session, &defaults, &fallback)?;
 
     let recent = match member.as_deref() {
         Some(m) => super::context::recent(m).await,
@@ -257,16 +266,6 @@ pub(crate) fn resolve_arbiter_runtime(
             model: non_empty(&fallback.model),
             effort: non_empty(&fallback.effort),
         });
-    }
-
-    for candidate in ["claude", "codex", "agy-acp"] {
-        if supports_read_only(candidate) {
-            return Ok(ArbiterRuntime {
-                backend: candidate.to_string(),
-                model: None,
-                effort: None,
-            });
-        }
     }
 
     Err(ApiError::new(

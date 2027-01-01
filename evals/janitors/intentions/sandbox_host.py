@@ -242,6 +242,8 @@ def main() -> int:
         elif tool == "pod-status-fork":
             answers = state["status_fork"]
             agent = next((a for a in rest if a in answers), None)
+            if agent and isinstance(answers[agent], dict):
+                raise Refused(answers[agent]["error"])
             print(answers[agent] if agent else "The agent has nothing to add to its conversation.")
         else:
             print(f"{tool}: not available in this session", file=sys.stderr)
