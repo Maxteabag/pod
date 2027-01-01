@@ -405,19 +405,9 @@ mod tests {
 
     fn row(entry: Entry, tools: Vec<ToolCall>) -> Versioned {
         Versioned {
-            entry,
-            revision: 0,
-            ts_ms: 0,
-            live: false,
-            turn_number: None,
-            turn: None,
-            session_rows: None,
             tools,
-            commentary: false,
-            coordination: None,
-            session: None,
-            read_into: None,
-            edit: None,
+            turn_number: None,
+            ..Versioned::of(entry, 0, 0)
         }
     }
 
