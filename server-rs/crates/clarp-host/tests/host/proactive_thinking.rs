@@ -39,6 +39,11 @@ if "--print" in sys.argv and "--input-format" in sys.argv and "--disable-slash-c
     request = json.loads(sys.stdin.readline())
     if request.get("request", {}).get("subtype") == "initialize":
         offers = root / "installed-models"
+        login = root / "test-login" / ".credentials.json"
+        if login.is_file():
+            auth = json.loads(login.read_text())
+            auth["claudeAiOauth"]["accessToken"] = str(uuid.uuid4())
+            login.write_text(json.dumps(auth))
         print(json.dumps({"type":"control_response","response":{"subtype":"success",
           "request_id":request["request_id"],"response":{"models":json.loads(offers.read_text()) if offers.exists() else []}}}))
         raise SystemExit(0)
@@ -813,10 +818,15 @@ exit 1
         {"value":"fable","resolvedModel":"claude-fable-5-2","disabled":true},
         {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["high","max"]}
     ]).to_string()).unwrap();
+    let login = place.root.join("test-login");
+    std::fs::create_dir_all(&login).unwrap();
+    let identity = login.join(".claude.json");
     let world = [
         ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
         ("CLARP_MODULES_DISABLE", "stories,intentions"),
+        ("CLAUDE_CONFIG_DIR", login.to_str().unwrap()),
+        ("CLAUDE_CONFIG_FILE", identity.to_str().unwrap()),
     ];
     let host = place.start_in("proactive-agent-owner", &[], &world);
     let made = host.post(
@@ -865,6 +875,22 @@ fn an_unavailable_agent_tool_does_not_redirect_a_check_to_deep() {
 #[test]
 fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entries() {
     let place = Place::new("proactive-agent-model");
+    // Both menu requests refresh the same account while the Host is
+    // discovering offers. Neither should fall back to the chat model.
+    let login = place.root.join("test-login");
+    std::fs::create_dir(&login).unwrap();
+    let credentials = login.join(".credentials.json");
+    std::fs::write(
+        &credentials,
+        r#"{"claudeAiOauth":{"accessToken":"before","subscriptionType":"plus"}}"#,
+    )
+    .unwrap();
+    let identity = login.join(".claude.json");
+    std::fs::write(
+        &identity,
+        r#"{"oauthAccount":{"accountUuid":"one","organizationUuid":"org"}}"#,
+    )
+    .unwrap();
     let (host, session) = agent_with_codex_default(&place);
     host.send(&session, "What is here?", "proactive-agent-1");
     let entries = || host.get("/proactive-audit")["entries"].clone();
@@ -872,6 +898,11 @@ fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entrie
         entries().as_array().unwrap().len() == 2
     });
     assert!(!place.root.join("codex-launched").exists());
+    assert!(
+        !std::fs::read_to_string(&credentials)
+            .unwrap()
+            .contains("before")
+    );
     for (track, file) in [
         ("second_thought", "checks.jsonl"),
         ("deep_research", "research.jsonl"),

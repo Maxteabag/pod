@@ -8,6 +8,7 @@
 //! 2. Validated cached remote `catalogue.json` (6h background refresh).
 //! 3. Compiled-in bundled `catalogue.json` (`static_fallback`).
 
+mod check_account;
 mod checks;
 pub(crate) mod discovery;
 pub(crate) mod remote_catalogue;

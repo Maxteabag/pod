@@ -329,7 +329,7 @@ pub(crate) async fn discover_anthropic(
     .unwrap_or_default()
 }
 
-pub(super) fn agy_cache_digest(home: &Path, version_text: &str) -> String {
+fn agy_cache_digest(home: &Path, version_text: &str) -> String {
     let mut h = Sha256::new();
     h.update(version_text.trim().as_bytes());
     h.update(b"\0");
@@ -339,6 +339,11 @@ pub(super) fn agy_cache_digest(home: &Path, version_text: &str) -> String {
     }
     h.update(b"\0");
     let root = profile.unwrap_or_else(|| home.join(".gemini"));
+    // The same list also feeds proactive checks. A seat switch in the
+    // native CLI need not update any of the legacy credential files.
+    if let Some(account) = super::check_account::agy(&root) {
+        h.update(account);
+    }
     for rel in [
         "antigravity-cli/oauth_creds.json",
         "antigravity-cli/google_accounts.json",

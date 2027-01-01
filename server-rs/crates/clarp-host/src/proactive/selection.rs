@@ -42,11 +42,13 @@ impl Settings {
                 return settings;
             };
             let same = clarp_backend::canonical_id(&member.record.backend) == tool;
-            settings.resolved(
-                &app.models,
-                &member.record,
-                offers.as_ref().filter(|_| same),
-            )
+            settings
+                .resolved(
+                    &app.models,
+                    &member.record,
+                    offers.as_ref().filter(|_| same),
+                )
+                .await
         };
         if selected.follow_agent
             && selected.selection.deep.is_none()
@@ -73,13 +75,10 @@ impl Settings {
     }
 
     pub(super) async fn for_tap(app: &App, agent_id: &str) -> Self {
-        if Self::of(&app.fleet.directory()).follow_agent {
-            app.models.check_accounts().await;
-        }
         let directory = app.fleet.directory();
         let settings = Self::of(&directory);
         match directory.by_id(agent_id) {
-            Some(member) => settings.resolved(&app.models, &member.record, None),
+            Some(member) => settings.resolved(&app.models, &member.record, None).await,
             None => settings,
         }
     }
@@ -92,7 +91,7 @@ impl Settings {
         }
     }
 
-    pub(super) fn resolved(
+    pub(super) async fn resolved(
         mut self,
         models: &crate::models::Shelf,
         agent: &AgentRecord,
@@ -107,7 +106,7 @@ impl Settings {
             let offers = match live {
                 Some(list) => list,
                 None => {
-                    recent = models.recent_offers(provider);
+                    recent = models.recent_offers(provider).await;
                     &recent
                 }
             };
@@ -125,7 +124,7 @@ impl Settings {
                 return self;
             }
         }
-        let list = models.recent_offers(&self.provider);
+        let list = models.recent_offers(&self.provider).await;
         self.effort = list.at_max(&self.provider, &self.model).1;
         self.explain(&format!(
             "{provider} cannot run this check. I used the shared Deep setting."
