@@ -5,7 +5,7 @@ pub(crate) mod package;
 mod store;
 pub(crate) mod worker;
 
-use super::{package_control, recordings::review};
+use super::package_control;
 use crate::edge::{ApiError, App, Principal};
 use axum::{
     Extension, Json, Router,
@@ -95,16 +95,8 @@ async fn list(Owner(app, who): Owner) -> Reply {
     let mut rows = Vec::new();
     for module in modules["modules"].as_array().into_iter().flatten() {
         let mut row = function(module.clone(), FunctionOrigin::Builtin);
-        for j in row["janitors"].as_array_mut().into_iter().flatten() {
-            if let Some(template) = clarp_kernel::janitors::templates()
-                .iter()
-                .find(|t| t["id"] == j["id"])
-            {
-                j["options"] = template["options"].clone();
-            }
-            if j["id"] == review::NAME && module["enabled"] == true {
-                review::describe_options(&app, j).await?
-            }
+        if let Some(rows) = row["janitors"].as_array_mut() {
+            options::builtins(&app, &module["id"], rows)?;
         }
         rows.push(row);
     }

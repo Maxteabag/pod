@@ -280,3 +280,31 @@ fn plugin_archive_cli_and_http_review_the_same_source() {
     assert!(cli.status.success(), "{cli:?}");
     assert_eq!(host.get("/functions/pod.follow-up")["enabled"], false);
 }
+
+#[test]
+fn recording_controls_read_and_write_the_existing_janitor() {
+    let place = Place::new("plugin-shared-form");
+    let host = place.start_with_token(OWNER);
+    let form = || {
+        host.get("/functions/recordings")["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "recording-review")
+            .unwrap()
+            .clone()
+    };
+    let row = form();
+    assert_eq!(row["options"].as_array().unwrap().len(), 1);
+    assert_eq!(row["options"][0]["key"], "handoff");
+    assert_eq!(row["options"][0]["type"], "choice");
+    let path = row["settings_route"].as_str().unwrap();
+    host.post(path,json!({"expected_revision":row["revision"],"options":{"handoff":"always_ask","instructions":"Keep repetitions."}}));
+    let edited = form();
+    assert_eq!(edited["current_config"]["prompt"], "Keep repetitions.");
+    assert_eq!(edited["options"][0]["display_value"], "Always ask");
+    host.post(path,json!({"expected_revision":edited["revision"],"options":{"instructions":row["default_config"]["prompt"]}}));
+    let restored = form();
+    assert_eq!(restored["instructions_customized"], false);
+    assert_eq!(restored["options"][0]["value"], "always_ask");
+}

@@ -116,11 +116,19 @@ pub(super) fn patch(state: &mut Installed, b: &Bundle, body: &Value) -> Result<(
                 check(&job.options, &state.options)?;
             }
             "prompt" => {
-                let text = super::super::package_control::prompt_override(value, &b.prompt)?;
-                if text != state.prompt {
-                    state.prompt_base = text.as_ref().map(|_| review::model::revision(&b.prompt));
-                    state.prompt = text;
-                }
+                let text = if value.is_null() {
+                    b.prompt.as_str()
+                } else {
+                    value
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or_else(|| bad("invalid_instructions"))?
+                };
+                state.prompt = clarp_kernel::janitors::book::set_instructions(
+                    &mut state.prompt_base,
+                    &b.prompt,
+                    text,
+                );
             }
             "model" | "effort" | "backend" => {
                 let text = value
@@ -148,6 +156,53 @@ pub(super) fn patch(state: &mut Installed, b: &Bundle, body: &Value) -> Result<(
             }
             _ => return Err(bad("unknown_setting")),
         }
+    }
+    Ok(())
+}
+
+/// Match by declared parent function. The client never needs to know a template
+/// name. Current settings come from the existing janitor book.
+pub(super) fn builtins(app: &App, parent: &Value, rows: &mut Vec<Value>) -> Result<()> {
+    use clarp_kernel::janitors::{self, book::instruction_version};
+    for template in janitors::templates()
+        .iter()
+        .filter(|t| t.get("function_id") == Some(parent))
+    {
+        let id = template["id"]
+            .as_str()
+            .ok_or_else(|| bad("invalid_template_id"))?;
+        let Some(config) = app.janitors.builtin_config(id) else {
+            continue;
+        };
+        let Some(agent) = janitors::own_id(id).and_then(|key| app.anyone(key)) else {
+            continue;
+        };
+        let values = Value::Object(
+            janitors::option_values(id, Some(&Value::Object(config.options)))
+                .map_err(store::disk)?,
+        );
+        let fields = template["options"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        let custom = present(fields, &values)
+            .into_iter()
+            .filter(|o| o["key"] != "instructions" && o["key"] != "interval_seconds")
+            .collect::<Vec<_>>();
+        let (default, revision) = instruction_version(template).unwrap_or_default();
+        let session = &agent.record.session;
+        rows.push(json!({
+     "id":id, "name":template["name"], "description":template["description"],
+     "contact_session":session, "revision":config.revision,
+     "hook":{"kind":template["default_trigger_id"]}, "options":custom,
+     "settings_route":format!("/janitors/{session}/configure"),
+     "enabled_route":format!("/janitors/{session}/enabled"),
+     "default_config":{"prompt":default}, "default_revision":revision,
+     "current_config":{"enabled":config.enabled,"prompt":values["instructions"],
+         "model":agent.record.model,"backend":agent.record.backend,"effort":agent.record.effort},
+     "instructions_customized":config.instructions_base.is_some(),
+     "prompt_customized":config.instructions_base.is_some(),
+     "new_default_available":config.instructions_base.is_some_and(|base|base!=revision)
+ }));
     }
     Ok(())
 }

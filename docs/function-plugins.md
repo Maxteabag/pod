@@ -24,7 +24,7 @@ until the owner explicitly reinstalls with `--reuse-data`.
 GET /functions and /functions/{id} combine existing modules and installed functions.
 The Host assigns origin. Draw common controls once, using current_config, default_config
 and the hooks. Render ordered options by type. Use display_value and “Update Pod to
-change this” for unknown kinds. Use options_route when provided. Follow-up's
+change this” for unknown kinds. Use the advertised settings_route. The existing janitor configure route takes POST with expected_revision and an options map. Restore its instructions by passing default_config.prompt as options.instructions. Follow-up's
 chat_exclusions picker accepts stable personal agent IDs. Use ordinary Decision cards
 in the janitor's chat for a request requiring approval. A package cannot supply a form,
 grant access or issue an external action. The first reader offers only notebook and

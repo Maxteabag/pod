@@ -49,12 +49,15 @@ impl Installed {
             "editable_fields":["enabled","backend","model","effort","interval_seconds","prompt"],
             "settings_route":format!("/plugins/{}/janitors/{}",p.id,job.id)
         });
-        super::super::package_control::prompt_status(
-            &mut janitor,
-            &b.prompt,
-            self.instructions(b),
-            self.prompt_base.as_deref(),
+        let latest = clarp_kernel::janitors::book::instruction_revision(&b.prompt);
+        janitor["prompt_customized"] = json!(self.prompt.is_some());
+        janitor["instructions_customized"] = janitor["prompt_customized"].clone();
+        janitor["new_default_available"] = json!(
+            self.prompt_base
+                .as_ref()
+                .is_some_and(|base| base != &latest)
         );
+        janitor["default_revision"] = json!(latest);
         function(
             json!({
                 "id":p.id, "name":p.name, "description":p.description, "icon":p.icon,
