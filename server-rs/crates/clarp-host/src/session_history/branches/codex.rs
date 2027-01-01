@@ -18,8 +18,24 @@ struct Connection {
 }
 
 impl Connection {
-    fn open(record: &AgentRecord) -> Option<Self> {
-        let mut command = std::process::Command::new(clarp_backend::program("codex")?);
+    fn open(app: &App, record: &AgentRecord) -> Option<Self> {
+        let program = clarp_backend::program("codex")?;
+        // As for a turn, the tool itself holds the shared lock until it exits, even
+        // if the request is cancelled. A bound provider has its own login.
+        let lock = app
+            .pools
+            .iter()
+            .find(|pool| pool.tool() == "codex" && !record.codex_bound())
+            .and_then(|pool| pool.login_lock());
+        let mut command = if let Some(path) = lock {
+            let mut shim = crate::child::command(&app.config.shim);
+            shim.args(["lock", "--shared", "--no-fork"])
+                .arg(path)
+                .arg(program);
+            shim
+        } else {
+            crate::child::command(program)
+        };
         command
             .arg("app-server")
             .current_dir(&record.cwd)
@@ -305,8 +321,9 @@ pub(super) async fn prepare(
     let answer = messages[0].text.clone();
     let original = member.record.clone();
     let lookup = parent.clone();
+    let host = app.clone();
     let Some((mut conn, through)) = tokio::task::spawn_blocking(move || {
-        let mut conn = Connection::open(&original)?;
+        let mut conn = Connection::open(&host, &original)?;
         let through = conn.boundary(&lookup, &question, &answer)?;
         Some((conn, through))
     })
