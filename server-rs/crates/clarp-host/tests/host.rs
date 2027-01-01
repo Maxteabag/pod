@@ -17062,8 +17062,10 @@ fn a_turn_whose_account_is_out_waits_and_is_taken_up_when_the_login_has_changed(
     let (out_of_usage, given) = (place.root.join("out"), place.root.join("given"));
     let init = "printf '%s\\n' '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"stand-in\",\"model\":\"stand-in\"}'\n";
     let script = [
-        "#!/bin/sh\nread message\n",
-        &format!("printf '%s\\n' \"$message\" >> \"{}\"\n", given.display()),
+        "#!/bin/sh\n",
+        "if [ \"$1\" = auth ] && [ \"$2\" = status ]; then echo '{\"loggedIn\":true}'; exit 0; fi\n",
+        "read message\n",
+        &format!("printf '%s %s\\n' \"$(date +%s%3N)\" \"$message\" >> \"{}\"\n", given.display()),
         &format!("times=$(wc -l < \"{}\")\n", given.display()),
         &format!("if [ -e \"{}\" ]; then\n", out_of_usage.display()),
         init,
@@ -17164,7 +17166,14 @@ fn a_turn_whose_account_is_out_waits_and_is_taken_up_when_the_login_has_changed(
     // Someone puts another account in place. The turn is taken up on it: the tool, which
     // has the turn in its session, is told so and is not given the message a second time.
     std::fs::remove_file(&out_of_usage).unwrap();
-    std::fs::write(&login, "another account").unwrap();
+    // Publish one change. A watcher can see both the truncation and the
+    // replacement if the file is rewritten in place.
+    let change_login = |account: &str| {
+        let next = login.with_extension("next");
+        std::fs::write(&next, account).unwrap();
+        std::fs::rename(next, &login).unwrap();
+    };
+    change_login("another account");
     wait_for("the answer", || {
         host.turns(&agent).len() == 2 && host.state(&agent) == "done"
     });
@@ -17194,12 +17203,18 @@ fn a_turn_whose_account_is_out_waits_and_is_taken_up_when_the_login_has_changed(
     std::fs::write(&out_of_usage, "").unwrap();
     host.send(&agent, "and this", "victor");
     wait_for("the turn to wait for an account", waits);
+    let check_starts = |stage: &str| {
+        let calls = std::fs::read_to_string(&given).unwrap();
+        assert_eq!(calls.lines().count(), 3, "{stage}: {calls}");
+    };
+    check_starts("before Stop");
     let (status, _) = host.ask("POST", "/stop", Some(&json!({ "session": agent })));
     assert_eq!(status, 200);
     wait_for("the stop", || host.state(&agent) == "interrupted");
-    std::fs::write(&login, "a third account").unwrap();
+    check_starts("after Stop");
+    change_login("a third account");
     std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(started(), 3, "a stopped turn is not taken up");
+    check_starts("after changing the login of a stopped turn");
 }
 
 #[test]
