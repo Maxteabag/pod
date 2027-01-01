@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Signs the Host's Mac programs with Developer ID, on Linux:
+#   MACOS_CERT_P12_BASE64=... MACOS_CERT_PASSWORD=... server-rs/tools/sign-macos DIR
+# DIR holds clarp-host and clarp-shim; they are signed in place. Needs rcodesign on the PATH.
+# host-release.yml calls it before it writes the programs' SHA256SUMS: signing changes the files.
+#
+# macOS remembers an approved folder by the program's designated requirement. Here that is the
+# identifier below and the certificate's team, which stay the same from build to build. Change
+# either and every user has to approve their folders again.
+#
+# The hardened runtime is on. The Host needs no exception from it: it makes no code at run time
+# and loads only the system's libraries, and the agents' tools are processes of their own. But
+# macOS judges what an agent asks for by the Host that started it: without the entitlement, a
+# hardened Host's agents are refused the microphone, camera, contacts, calendar and photos, and
+# the user is never asked. server-rs/macos/entitlements.plist names those, so that macOS goes on
+# asking. (Location and automation are named too; an agent's osascript is asked about without.)
+set -euo pipefail
+dir="${1:?usage: sign-macos DIR}"
+entitlements="$(cd "$(dirname "$0")/.." && pwd)/macos/entitlements.plist"
+if [ -z "${MACOS_CERT_P12_BASE64:-}" ] || [ -z "${MACOS_CERT_PASSWORD:-}" ]; then
+    echo "sign-macos: MACOS_CERT_P12_BASE64 and MACOS_CERT_PASSWORD are not both set: nothing was signed" >&2
+    exit 1
+fi
+umask 077
+secrets="$(mktemp -d "${RUNNER_TEMP:-/var/tmp}/sign-macos.XXXXXX")"
+trap 'rm -rf "$secrets"' EXIT
+printf '%s' "$MACOS_CERT_P12_BASE64" | base64 -d > "$secrets/certificate.p12"
+printf '%s' "$MACOS_CERT_PASSWORD" > "$secrets/password"
+unset MACOS_CERT_P12_BASE64 MACOS_CERT_PASSWORD
+# The file also holds Apple's intermediate certificates, and rcodesign would sign as the first
+# one in it. So the certificate that belongs to the key is taken out (-clcerts). A file exported
+# from a Mac's keychain is encrypted the old way, which OpenSSL 3 reads only with -legacy.
+unpack() {
+    openssl pkcs12 -in "$secrets/certificate.p12" -passin "file:$secrets/password" -nodes "$@" 2> /dev/null ||
+        openssl pkcs12 -legacy -in "$secrets/certificate.p12" -passin "file:$secrets/password" -nodes "$@"
+}
+unpack -clcerts -nokeys > "$secrets/certificate.pem"
+unpack -nocerts > "$secrets/key.pem"
+if [ "$(grep -c 'BEGIN CERTIFICATE' "$secrets/certificate.pem")" != 1 ]; then
+    echo "sign-macos: MACOS_CERT_P12_BASE64 should hold one certificate with its key" >&2
+    exit 1
+fi
+
+for program in clarp-host clarp-shim; do
+    identifier="com.maxteabag.$program"
+    # Apple's timestamp server is asked for each signature, and now and then does not answer.
+    for try in 1 2 3; do
+        cp "$dir/$program" "$secrets/$program"
+        if rcodesign sign --pem-file "$secrets/certificate.pem" --pem-file "$secrets/key.pem" \
+            --code-signature-flags runtime --entitlements-xml-file "$entitlements" \
+            --binary-identifier "$identifier" "$secrets/$program"; then
+            break
+        fi
+        [ "$try" -lt 3 ] || { echo "sign-macos: $program could not be signed" >&2; exit 1; }
+        sleep $((try * 5))
+    done
+    # What was signed is read back: a build that macOS would take for another program stops here.
+    signature="$(rcodesign print-signature-info "$secrets/$program")"
+    requirement="$(sed -n "s/^ *- 'designated(3): [0-9]*: \(.*\);'\$/\1/p" <<< "$signature")"
+    echo "$program: $requirement"
+    for expected in "identifier \"$identifier\"" "anchor apple generic" "certificate leaf[subject.OU] = "; do
+        if ! grep -qF "$expected" <<< "$requirement"; then
+            echo "sign-macos: $program's designated requirement lacks: $expected" >&2
+            exit 1
+        fi
+    done
+    for expected in "flags: CodeSignatureFlags(RUNTIME)" "chains_to_apple_root_ca: true" "time_stamp_token:"; do
+        if ! grep -qF "$expected" <<< "$signature"; then
+            echo "sign-macos: $program's signature lacks: $expected" >&2
+            exit 1
+        fi
+    done
+    # Written over the file it came from, which keeps its mode.
+    cat "$secrets/$program" > "$dir/$program"
+done

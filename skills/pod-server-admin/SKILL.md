@@ -146,6 +146,14 @@ running it again updates in place. It needs `curl`, `python3` and a login
 session, never uses sudo, and refuses root. Never run it on a
 machine whose Host someone else owns or deploys.
 
+On macOS the published `clarp-host` and `clarp-shim` carry Pod's Developer ID
+signature (team `2M8US99596`, identifiers `com.maxteabag.clarp-host` and
+`com.maxteabag.clarp-shim`), so folder approvals last through updates.
+The first update from an unsigned Host (before January 2027), a rollback to one, or a
+Host built from source makes macOS ask again. To see which one is installed:
+`codesign -d -r- ~/.local/share/clarp-host/bin/clarp-host`; a requirement that is only
+a `cdhash` is an unsigned build.
+
 ## Update a Host
 
 On native release installs, an owner on iOS can open Settings → Software Update.
