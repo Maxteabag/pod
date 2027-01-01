@@ -140,8 +140,24 @@ fn a_minted_contact_has_the_name_and_the_way_of_speaking_the_python_host_gives_i
     }
 }
 
+/// The names of the janitors' tier that are contacts. The Python Host had them in Codex's pool,
+/// so that an agent nobody named was called Janitor; here they are in none.
+const OF_JANITORS: [&str; 11] = [
+    "Janitor",
+    "Rivet",
+    "Paper Cuts Man",
+    "Clank",
+    "Rusty",
+    "Gearbox",
+    "Sprocket",
+    "Scrappy",
+    "Bolts",
+    "Duster",
+    "Valve",
+];
+
 #[test]
-fn a_tools_pool_is_the_contacts_the_python_host_hands_out() {
+fn a_tools_pool_is_the_contacts_the_python_host_hands_out_without_the_janitors() {
     let vectors = vectors();
     let contacts = contacts(&vectors);
     let pools = vectors["pools"].as_array().unwrap();
@@ -150,7 +166,12 @@ fn a_tools_pool_is_the_contacts_the_python_host_hands_out() {
         let agents = wearers(&case["agents"]);
         for (backend, theirs) in case["pools"].as_object().unwrap() {
             let ours = pool(&contacts, &agents, backend, "");
-            assert_eq!(json!(ours), *theirs, "{} / {backend}", case["roster"]);
+            let mut theirs = texts(theirs);
+            let all = theirs.len();
+            theirs.retain(|name| !OF_JANITORS.contains(&name.as_str()));
+            let janitors = if backend == "codex" { 11 } else { 0 };
+            assert_eq!(all - theirs.len(), janitors, "{backend}");
+            assert_eq!(json!(ours), json!(theirs), "{} / {backend}", case["roster"]);
         }
         let ours = pool(&contacts, &agents, "claude", "a2");
         assert_eq!(
