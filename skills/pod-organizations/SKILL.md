@@ -224,10 +224,10 @@ pod-admin org artifact unshare ARTIFACT_ID               # 349
 
 Who else can read it, and that it is shared no more, is the user's to say: from you both are a card
 for them (`asked`) that names everybody it is about. `unshare` saves the whole history here, closes
-it to everybody else and then removes it there. `stopping` means that it is **still shared** until
-the organization's server can be reached, and `shared_again` that it was opened again meanwhile from
-another device and stays shared: tell the user that, and not that it is done. What somebody has read
-or saved before cannot be taken back.
+it to everybody else and then removes it there. `stopping` means that it is **still shared**: the
+`note` says what keeps it, and it is tried again by itself. `shared_again` means that it was opened
+again meanwhile from another device and stays shared. Tell the user that, and not that it is done.
+What somebody has read or saved before cannot be taken back.
 
 **What is taken out on the way.** Known kinds of keys, tokens, invitations and home paths, always;
 e-mail addresses and phone numbers too, unless the organization leaves that to its members and the
@@ -258,8 +258,8 @@ the files it has (`files`), and `download` saves one or all of them.
 
 `update --revision` is the revision you read. What others changed since is kept where the two go
 together; `revision_conflict` means that they do not, so read it again and bring yours in.
-`artifact_read_only`: you may read it and not change it. `sent: false`: the server did not answer,
-and your change goes out by itself once it does. `update --file` takes a text; a new recording or
+`artifact_read_only`: you may read it and not change it. `sent: false`: your change is not there
+yet. The `note` says why, and it goes out by itself. `update --file` takes a text; a new recording or
 file comes from the computer the artifact is shared from. `restore` brings an earlier revision back
 as the next one, so nothing is lost. All these numbers are the organization's, and not those of
 `pod-agent-artifacts history`.

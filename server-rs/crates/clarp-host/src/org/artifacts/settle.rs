@@ -65,6 +65,18 @@ pub(super) struct Settled {
     pub link: Option<OrgLink>,
     /// Something of this computer's went there.
     pub sent: bool,
+    /// Why it came no further now. It goes on by itself.
+    pub waits: Option<OrgRefusal>,
+}
+
+impl Settled {
+    pub(super) fn so_far(link: Option<OrgLink>, sent: bool) -> Self {
+        Self {
+            link,
+            sent,
+            waits: None,
+        }
+    }
 }
 
 /// What one step came to.
@@ -304,7 +316,7 @@ impl Work {
         let mut sent = false;
         for _ in 0..ROUNDS {
             let Some(now) = self.now()? else {
-                return Ok(Settled { link: None, sent });
+                return Ok(Settled::so_far(None, sent));
             };
             let step = match &now.link.state {
                 State::Revoked => Step::Done,
@@ -323,14 +335,10 @@ impl Work {
                     sent = true;
                     let now = self.now()?.map(|now| now.link);
                     if let Some(link) = now.filter(|link| link.state == State::Live) {
-                        let link = Some(link);
-                        return Ok(Settled { link, sent });
+                        return Ok(Settled::so_far(Some(link), sent));
                     }
                 }
-                Step::Done => {
-                    let link = Some(now.link);
-                    return Ok(Settled { link, sent });
-                }
+                Step::Done => return Ok(Settled::so_far(Some(now.link), sent)),
             }
         }
         Err(too_fast())
@@ -704,7 +712,7 @@ pub(super) fn named_as_agent(by: &Author) -> Option<(String, Value)> {
 }
 
 fn too_fast() -> OrgRefusal {
-    let why = "The artifact changes faster than it can be sent. It is tried again later.";
+    let why = "The artifact changes faster than it can be sent.";
     OrgRefusal::new(503, "artifact_busy", why)
 }
 

@@ -60,7 +60,7 @@ fn told(asker: &Asker, reads: &Reads, org_id: &str, what: &str, said: Value) -> 
 }
 
 /// `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: what there is for whoever asks, without what
-/// stands in it.
+/// stands in it. Of its files only the one that it is is told of.
 async fn list(
     State(app): State<App>,
     Path(org_id): Path<String>,
@@ -74,18 +74,13 @@ async fn list(
     let mut listed = reads.list(&app, &org, scope.as_deref(), &asked).await?;
     let here = names_here(&app, &asker, &org_id);
     let kept = theirs::Theirs::of(&app.org, &org_id)?.ids();
-    let files = Files::of(&app.org, &org_id)?;
     for row in listed["artifacts"].as_array_mut().into_iter().flatten() {
-        let of_it = serve::rows(&files, None, row);
         let id = row["id"].as_str().unwrap_or_default().to_owned();
         let Some(fields) = row.as_object_mut() else {
             continue;
         };
-        for long in ["payload", "content"] {
+        for long in ["payload", "payload_left_out", "content"] {
             fields.remove(long);
-        }
-        if !of_it.is_empty() {
-            fields.insert("files".to_owned(), json!(of_it));
         }
         if let Some((_, local)) = here.iter().find(|(there, _)| *there == id) {
             fields.insert("local_id".to_owned(), json!(local));
@@ -433,14 +428,14 @@ async fn change(
                 taken_out.and(&details);
                 done(made, &taken_out)
             }
-            Written::Waits(edit) => {
+            Written::Waits(edit, why) => {
                 // Which contact details stay is known once the server answers. Until then every
                 // one of them is told of.
                 let whole = outgoing(&given, &keys, Scrub::Everything)?.1;
                 json!({
                     "ok": true, "sent": false, "taken_out": whole.row(),
                     "org_sync": theirs::told(&app, &org_id, &meant.id, Some(&edit)),
-                    "note": theirs::not_sent_yet(&org_id),
+                    "note": theirs::not_sent_yet(&org_id, &why),
                 })
             }
         }));

@@ -2,9 +2,9 @@
 //!
 //! There is one stream for each organization this computer belongs to, for as long as it does. It
 //! is opened first, and then everything there is is listed: nothing that happens in between is
-//! missed. What it tells is which artifact and which revision, and never what stands in it: who
-//! has to do with that reads it there. How far it was read is written down, so that a Host that
-//! was off goes on from there.
+//! missed. Where the list cannot be read, what happens is heard all the same. What it tells is
+//! which artifact and which revision, and never what stands in it: who has to do with that reads
+//! it there. How far it was read is written down, so that a Host that was off goes on from there.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -18,11 +18,12 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::sync::mpsc::error::TryRecvError;
 use tokio::sync::mpsc::{Receiver, UnboundedSender, channel, unbounded_channel};
+use tokio::task::JoinSet;
 
 use super::members::{Membership, held, write_private};
 use super::rooms::{self, AGAIN_LATEST, AGAIN_SOONEST, SILENT_MOST};
 use super::routes::beside;
-use super::server::{Event, Line, OrgRefusal, SIGN_IN_REFUSED, read_events};
+use super::server::{Event, Line, OrgRefusal, SIGN_IN_REFUSED, TOO_LONG, read_events};
 use super::{artifacts, follow, people};
 use crate::edge::App;
 
@@ -181,11 +182,39 @@ pub(super) fn heard_before(folder: &std::path::Path) -> u64 {
     Place(Some(folder.join(PLACE))).read().unwrap_or(0)
 }
 
+/// Lists everything this member finds there, and has what this computer has of it follow.
+async fn lists(app: &App, org: &Arc<Membership>) -> Result<(), OrgRefusal> {
+    let of = org.clone();
+    let listed = beside(move || of.server().artifacts("")).await?;
+    artifacts::caught_up(app, org, Some(&listed)).await?;
+    follow::caught_up(app, org, Some(&listed)).await
+}
+
+/// Whether a list that could not be read may be read a little later. One that is too long is as
+/// long then.
+fn may_be_read_later(why: &OrgRefusal) -> bool {
+    why.passing() && why.code != TOO_LONG
+}
+
+async fn lists_later(app: App, org: Arc<Membership>) {
+    let mut waits = AGAIN_SOONEST;
+    loop {
+        tokio::time::sleep(waits).await;
+        match lists(&app, &org).await {
+            Err(why) if may_be_read_later(&why) => waits = (waits * 2).min(AGAIN_LATEST),
+            _ => return,
+        }
+    }
+}
+
 /// An organization's stream while it is open.
 struct Stream {
     org: Arc<Membership>,
     place: Place,
     lines: Receiver<Line>,
+    /// Lists what there is, where that could not be done at the beginning. It ends with the
+    /// stream.
+    later: JoinSet<()>,
 }
 
 impl Stream {
@@ -196,19 +225,31 @@ impl Stream {
                 .map(|folder| folder.join(PLACE)),
         );
         let (of, from) = (org.clone(), place.clone());
-        let (stream, listed) = beside(move || {
-            let server = of.server();
-            let stream = server.events("/v1/events", from.read())?;
-            Ok((stream, server.get("/v1/artifacts")?))
-        })
-        .await?;
-        let stream = Self {
+        let stream = beside(move || of.server().events("/v1/events", from.read())).await?;
+        let mut stream = Self {
             lines: read_on_its_own(stream)?,
             org,
             place,
+            later: JoinSet::new(),
         };
-        artifacts::caught_up(app, &stream.org, &listed).await?;
-        follow::caught_up(app, &stream.org, &listed).await?;
+        match lists(app, &stream.org).await {
+            Err(why) if why.code == SIGN_IN_REFUSED => return Err(why),
+            Err(why) => {
+                let org_id = stream.org.org_id();
+                eprintln!(
+                    "clarp-host: what {org_id} has is not listed: {}",
+                    why.message
+                );
+                // What is known here is looked at one by one.
+                artifacts::caught_up(app, &stream.org, None).await?;
+                follow::caught_up(app, &stream.org, None).await?;
+                if may_be_read_later(&why) {
+                    let org = stream.org.clone();
+                    stream.later.spawn(lists_later(app.clone(), org));
+                }
+            }
+            Ok(()) => {}
+        }
         people::look_up_owner(app, &stream.org);
         rooms::agents_changed(app, &stream.org, None);
         Ok(stream)

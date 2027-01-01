@@ -115,11 +115,12 @@ pub(super) fn no_such_artifact() -> OrgRefusal {
     OrgRefusal::new(404, "artifact_not_found", why)
 }
 
-/// Asks for a list, and remembers where everything on it is kept.
-pub(super) async fn listed(org: &Arc<Membership>, path: String) -> Result<Value, OrgRefusal> {
+/// Asks for a list, and remembers where everything on it is kept. `asked` are the fields of the
+/// query: none for everything outside of the chats.
+pub(super) async fn listed(org: &Arc<Membership>, asked: String) -> Result<Value, OrgRefusal> {
     let of = org.clone();
     beside(move || {
-        let listed = of.server().get(&path)?;
+        let listed = of.server().artifacts(&asked)?;
         of.shelf.takes(&listed);
         Ok(listed)
     })
@@ -128,15 +129,10 @@ pub(super) async fn listed(org: &Arc<Membership>, path: String) -> Result<Value,
 
 /// What a chat has, as far as this member may read it.
 pub(super) async fn in_room(org: &Arc<Membership>, room: &str) -> Result<Value, OrgRefusal> {
-    listed(org, under(&format!("room:{room}"))).await
+    listed(org, query(&format!("room:{room}"))).await
 }
 
-/// The list of what is kept under a scope, as an address names it.
-fn under(scope: &str) -> String {
-    format!("/v1/artifacts?{}", query(scope))
-}
-
-/// The same as the query of the address alone.
+/// What is asked for the list of what is kept under a scope.
 pub(super) fn query(scope: &str) -> String {
     let mut asked = url::form_urlencoded::Serializer::new(String::new());
     asked.append_pair("scope", scope).finish()
@@ -178,18 +174,18 @@ impl Reads {
             Self::Everything => Ok(true),
             // Its owner may have closed it a moment ago.
             Self::Published => {
-                let all = listed(org, "/v1/artifacts".to_owned()).await?;
+                let all = listed(org, String::new()).await?;
                 let mut rows = all["artifacts"].as_array().into_iter().flatten();
                 let row = rows.find(|row| row["id"] == id);
                 Ok(row.is_some_and(|row| self.shows(row, &[])))
             }
             Self::Inside { .. } => {
                 let seats = self.seats(app, &org.org_id()).await?;
-                let mut lists = vec!["/v1/artifacts".to_owned()];
+                let mut lists = vec![String::new()];
                 lists.extend(
                     seats
                         .iter()
-                        .map(|seat| under(&format!("room:{}", seat.room_id))),
+                        .map(|seat| query(&format!("room:{}", seat.room_id))),
                 );
                 let mut place = org.shelf.place(id);
                 for list in lists {
@@ -271,7 +267,7 @@ impl Reads {
                 "There is no such room.",
             ));
         }
-        let mut listed = listed(org, format!("/v1/artifacts?{asked}")).await?;
+        let mut listed = listed(org, asked.to_owned()).await?;
         if let Some(rows) = listed["artifacts"].as_array_mut() {
             rows.retain(|row| self.shows(row, &seats));
         }

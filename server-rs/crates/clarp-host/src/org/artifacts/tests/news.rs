@@ -185,13 +185,17 @@ async fn a_chats_artifacts_are_told_to_those_who_sit_there() {
     let since = org.publish("usr-bob", &scope, "canary-since", "canary");
     let said = scene.pulls(HERS, &["--room", ROOM]).await;
     assert_eq!(changes(&said), [(since.as_str(), "new")], "{said}");
-    // It is followed from here on, with one request for all of the chat's.
+    // It is followed from here on, with one request for all of the chat's, and one for what is new
+    // in it: a list does not say which files an artifact has.
     org.revise("usr-bob", &since, "canary-two");
     org.revise("usr-bob", &before, "canary-two");
-    let one = org.asked("GET", &format!("/v1/artifacts/{since}"));
+    let asked = || [&since, &before].map(|id| org.asked("GET", &format!("/v1/artifacts/{id}")));
+    let [one, other] = asked();
     let said = scene.pulls(HERS, &[]).await;
     assert_eq!(changes(&said), [(since.as_str(), "changed")], "{said}");
-    assert_eq!(org.asked("GET", &format!("/v1/artifacts/{since}")), one);
+    assert_eq!(asked(), [one + 1, other]);
+    let said = scene.pulls(HERS, &[]).await;
+    assert_eq!((changes(&said), asked()), (vec![], [one + 1, other]));
 
     let path = format!("/orgs/org-alpha/rooms/{ROOM}/leave");
     done(

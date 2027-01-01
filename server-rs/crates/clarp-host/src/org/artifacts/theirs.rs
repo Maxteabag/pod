@@ -520,8 +520,8 @@ async fn stays_its_own(agent: &Member, org_id: &str, edit: &Edit) -> Result<(), 
 pub(super) enum Written {
     /// The artifact as it is there now, and which contact details were taken out of the change.
     There(Value, TakenOut),
-    /// It waits for the server to answer.
-    Waits(Edit),
+    /// It waits, for this reason.
+    Waits(Edit, OrgRefusal),
 }
 
 /// An agent changes an artifact of somebody else's. What waited of its own before goes along.
@@ -566,7 +566,7 @@ pub(super) async fn write(
             let waits = Some(edit.clone());
             theirs.note(&meant.id, |known| known.waits = waits).await?;
             app.org.desk().changed(&local);
-            Ok(Written::Waits(edit))
+            Ok(Written::Waits(edit, why))
         }
         Err(why) => Err(why),
     }
@@ -645,7 +645,7 @@ impl Found {
                 Ok(()) => true,
                 Err(why) if why.passing() => {
                     app.org.desk().changed(local);
-                    note = Some(not_sent_yet(&org_id));
+                    note = Some(not_sent_yet(&org_id, &why));
                     false
                 }
                 Err(why) => return Err(why),
@@ -667,6 +667,6 @@ impl Found {
     }
 }
 
-pub(super) fn not_sent_yet(org_id: &str) -> String {
-    format!("Not sent yet. It is sent when {org_id} can be reached.")
+pub(super) fn not_sent_yet(org_id: &str, why: &OrgRefusal) -> String {
+    format!("Not sent yet. {}", why.later(org_id, "It is sent"))
 }

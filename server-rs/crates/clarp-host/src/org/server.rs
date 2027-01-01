@@ -33,6 +33,10 @@ pub(crate) fn too_long(text: &str) -> bool {
 
 /// The code of the refusal of this computer's sign-in.
 pub(crate) const SIGN_IN_REFUSED: &str = "org_sign_in_refused";
+/// The code of a server that does not answer.
+const UNREACHABLE: &str = "org_unreachable";
+/// The code of an answer that is longer than this computer reads.
+pub(crate) const TOO_LONG: &str = "org_answer_too_long";
 /// The code of the refusal of a change by somebody who may read what they would change.
 pub(crate) const READ_ONLY: &str = "artifact_read_only";
 
@@ -44,6 +48,8 @@ pub(crate) struct OrgRefusal {
     pub message: String,
     /// What the answer says beside those.
     pub more: Box<Map<String, Value>>,
+    /// The organization's server answered this, and not this computer.
+    pub by_server: bool,
 }
 
 impl OrgRefusal {
@@ -53,6 +59,7 @@ impl OrgRefusal {
             code: code.to_string(),
             message: message.into(),
             more: Box::default(),
+            by_server: false,
         }
     }
 
@@ -63,13 +70,22 @@ impl OrgRefusal {
 
     pub(crate) fn unreachable(base: &str) -> Self {
         let why = format!("The organization's server at {base} did not answer.");
-        Self::new(502, "org_unreachable", why)
+        Self::new(502, UNREACHABLE, why)
     }
 
     pub(crate) fn unreadable(base: &str) -> Self {
         let why =
             format!("The organization's server at {base} gave an answer that cannot be read.");
         Self::new(502, "org_answer_unreadable", why)
+    }
+
+    fn too_long(base: &str) -> Self {
+        let most = MOST / (1024 * 1024);
+        let why = format!(
+            "The organization's server at {base} gave an answer that is longer than this computer \
+             reads at once ({most} MiB)."
+        );
+        Self::new(502, TOO_LONG, why)
     }
 
     pub(crate) fn not_joined(org_id: &str) -> Self {
@@ -112,7 +128,17 @@ impl OrgRefusal {
 
     /// Whether nothing at all can be done there now, and not only this.
     pub(crate) fn away(&self) -> bool {
-        matches!(self.status, 429 | 503) || self.code == "org_unreachable"
+        matches!(self.status, 429 | 503) || self.code == UNREACHABLE
+    }
+
+    /// Says of something that waits when it is done: `it_is` stands before that. Where its server
+    /// can be reached and something else is in the way, it is said what that is.
+    pub(crate) fn later(&self, org_id: &str, it_is: &str) -> String {
+        let silent = self.code == UNREACHABLE;
+        if silent || (self.by_server && matches!(self.status, 429 | 503)) {
+            return format!("{it_is} when {org_id} can be reached.");
+        }
+        format!("{} It is tried again by itself.", self.message)
     }
 
     pub(crate) fn body(&self) -> Value {
@@ -470,7 +496,10 @@ impl Server {
             .with_config()
             .limit(MOST)
             .read_to_vec()
-            .map_err(|_| OrgRefusal::unreadable(&self.base))?;
+            .map_err(|why| match why {
+                ureq::Error::BodyExceedsLimit(_) => OrgRefusal::too_long(&self.base),
+                _ => self.not_read(),
+            })?;
         let body: Option<Value> = serde_json::from_slice(&bytes).ok();
         let echoes = !self.token.is_empty()
             && std::str::from_utf8(&bytes).is_ok_and(|text| text.contains(&self.token));
@@ -559,9 +588,11 @@ fn refused(base: &str, status: u16, body: Option<Value>) -> OrgRefusal {
         400..=599 => status,
         _ => 502,
     };
-    let mut refusal = OrgRefusal::new(status, &code, message);
-    *refusal.more = fields;
-    refusal
+    OrgRefusal {
+        more: Box::new(fields),
+        by_server: true,
+        ..OrgRefusal::new(status, &code, message)
+    }
 }
 
 /// One event of a stream.
@@ -630,6 +661,7 @@ pub(crate) fn read_events(
     }
 }
 
+mod listed;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;

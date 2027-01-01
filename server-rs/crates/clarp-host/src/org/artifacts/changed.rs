@@ -171,7 +171,7 @@ pub(in crate::org) async fn under(
 
 /// Everything outside of the chats that this member finds there.
 pub(in crate::org) async fn outside(org: &Arc<Membership>) -> Result<Value, OrgRefusal> {
-    listed(org, "/v1/artifacts".to_owned()).await
+    listed(org, String::new()).await
 }
 
 /// What an agent writes in an artifact is told under this name there, and known by it again.

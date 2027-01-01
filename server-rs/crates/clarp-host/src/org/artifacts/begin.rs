@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use clarp_org::{Begun, First, LinkState as State, OrgLink, sha256_hex};
 use serde_json::{Map, Value, json};
 
+use super::access::query;
 use super::outgoing::Outgoing;
 use super::routes::for_whom;
 use super::settle::{Now, Step, There, Work, named_as_agent};
@@ -161,15 +162,11 @@ impl Work {
     fn mine(&self, there: &There, begun: &Begun) -> Result<HashSet<String>, OrgRefusal> {
         // What is a room's is told only to whoever asks for that room.
         let scope = text(&begun.asked, "scope");
-        let path = match scope.starts_with("room:") {
-            true => {
-                let mut asked = url::form_urlencoded::Serializer::new(String::new());
-                asked.append_pair("scope", scope);
-                format!("/v1/artifacts?{}", asked.finish())
-            }
-            false => "/v1/artifacts".to_owned(),
+        let asked = match scope.starts_with("room:") {
+            true => query(scope),
+            false => String::new(),
         };
-        let said = there.server.get(&path)?;
+        let said = there.server.artifacts(&asked)?;
         let rows = said["artifacts"].as_array().into_iter().flatten();
         let mine = rows.filter(|row| {
             row["owner_user_id"]

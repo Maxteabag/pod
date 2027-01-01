@@ -294,17 +294,22 @@ async fn too_many(app: &App, of: &Subscription) {
     audit::note(app, &of.org_id, entry).await;
 }
 
-/// The organization is listened to again, and `listed` is everything outside of its chats.
+/// The organization is listened to again, and `listed` is everything outside of its chats. Without
+/// a list, only what waited until it could be reached is looked at.
 pub(super) async fn caught_up(
     app: &App,
     org: &Arc<Membership>,
-    listed: &Value,
+    listed: Option<&Value>,
 ) -> Result<(), OrgRefusal> {
     let org_id = org.org_id();
+    let mut caught = Ok(());
     for of in all(app).await?.into_iter().filter(|of| of.org_id == org_id) {
-        catches_up(app, org, &of, listed).await?;
+        // That one of them has to wait keeps none of the others.
+        if let Err(why) = catches_up(app, org, &of, listed).await {
+            caught = Err(why);
+        }
     }
-    Ok(())
+    caught
 }
 
 /// Has whatever has another revision than it was looked at with looked at, also where the server
@@ -313,12 +318,16 @@ async fn catches_up(
     app: &App,
     org: &Arc<Membership>,
     of: &Subscription,
-    listed: &Value,
+    listed: Option<&Value>,
 ) -> Result<(), OrgRefusal> {
-    let there = match artifacts::under(app, org, &of.agent_id, &of.to, listed).await {
-        Err(why) if why.passing() => return Err(why),
+    let there = match listed {
+        Some(listed) => artifacts::under(app, org, &of.agent_id, &of.to, listed).await,
+        None => Ok(Vec::new()),
+    };
+    let (there, caught) = match there {
+        Err(why) if why.passing() => (Vec::new(), Err(why)),
         // It sits there no more, or the room is gone: that is seen where it is looked at.
-        there => there.unwrap_or_default(),
+        there => (there.unwrap_or_default(), Ok(())),
     };
     let behind = |of: &mut Subscription| {
         for (id, revision) in &there {
@@ -331,7 +340,7 @@ async fn catches_up(
     if change(app, &of.id, behind).await? == Some(true) {
         wake(app, &of.id);
     }
-    Ok(())
+    caught
 }
 
 // ---- what runs -----------------------------------------------------------------------------------

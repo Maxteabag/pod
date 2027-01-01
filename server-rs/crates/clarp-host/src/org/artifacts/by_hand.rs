@@ -109,10 +109,8 @@ pub(crate) async fn change(
         if push {
             return work.settle(asking);
         }
-        Ok(Settled {
-            link: work.now()?.map(|now| now.link),
-            sent: false,
-        })
+        let link = work.now()?.map(|now| now.link);
+        Ok(Settled::so_far(link, false))
     });
     answered(app, artifact_id, done.await)
 }
@@ -149,25 +147,18 @@ fn answered(
     artifact_id: &str,
     done: Result<Settled, OrgRefusal>,
 ) -> Result<Value, OrgRefusal> {
-    let (settled, note) = match done {
-        Ok(settled) => (settled, None),
-        Err(why) if why.passing() => {
-            let link = Shared::find(app, artifact_id).and_then(|shared| shared.link());
-            let link = link.ok_or(why)?;
-            app.org.desk().changed(artifact_id);
-            let note = theirs::not_sent_yet(&link.org_id);
-            let settled = Settled {
-                link: Some(link),
-                sent: false,
-            };
-            (settled, Some(note))
-        }
+    let why = match done {
+        Ok(settled) => return Ok(said(artifact_id, &settled)),
+        Err(why) if why.passing() => why,
         Err(why) => return Err(why),
     };
-    let mut said = said(artifact_id, &settled);
-    if let Some(note) = note {
-        said["note"] = json!(note);
-    }
+    let Some(link) = Shared::find(app, artifact_id).and_then(|shared| shared.link()) else {
+        return Err(why);
+    };
+    app.org.desk().changed(artifact_id);
+    let note = theirs::not_sent_yet(&link.org_id, &why);
+    let mut said = said(artifact_id, &Settled::so_far(Some(link), false));
+    said["note"] = json!(note);
     Ok(said)
 }
 

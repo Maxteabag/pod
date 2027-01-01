@@ -28,7 +28,7 @@ impl Scene {
             .ok()
     }
 
-    async fn comes(&self, id: &str, words: &str) {
+    pub(super) async fn comes(&self, id: &str, words: &str) {
         until(words, async || self.text_of(id).await.contains(words)).await;
     }
 }

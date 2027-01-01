@@ -157,7 +157,7 @@ async fn subscribe(
     // What was made while it began was told to nobody. Where that cannot be asked now, it is when
     // the organization is listened to again.
     if let Ok(listed) = artifacts::outside(&org).await {
-        let _ = catches_up(&app, &org, &of, &listed).await;
+        let _ = catches_up(&app, &org, &of, Some(&listed)).await;
     }
     Ok(Json(
         json!({ "ok": true, "org_id": org_id, "subscription": row(&app, &of) }),

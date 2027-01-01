@@ -168,15 +168,15 @@ impl Hands<'_> {
             .scopes
             .iter()
             .filter(|scope| scope.starts_with("room:"));
-        let mut paths = vec![format!("/v1/artifacts?q={words}")];
+        let mut lists = vec![format!("q={words}")];
         for chat in chats {
             let chat: String = url::form_urlencoded::byte_serialize(chat.as_bytes()).collect();
-            paths.push(format!("/v1/artifacts?q={words}&scope={chat}"));
+            lists.push(format!("q={words}&scope={chat}"));
         }
         let found = self.asked(move |server| {
             let mut found = Vec::new();
-            for (at, path) in paths.iter().enumerate() {
-                match server.get(path) {
+            for (at, asked) in lists.iter().enumerate() {
+                match server.artifacts(asked) {
                     Ok(mut said) => {
                         found.extend(said["artifacts"].as_array_mut().map(std::mem::take))
                     }

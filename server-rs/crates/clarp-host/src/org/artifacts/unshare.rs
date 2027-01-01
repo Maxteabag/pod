@@ -67,10 +67,9 @@ pub(super) async fn ended(
             return Err(OrgRefusal::new(409, "shared_again", why));
         }
         if link.is_shared() {
-            said["note"] = json!(format!(
-                "Still shared. Will stop when {} can be reached.",
-                link.org_id
-            ));
+            let waits = settled.waits.as_ref();
+            let waits = waits.map(|why| why.later(&link.org_id, "Will stop"));
+            said["note"] = json!(format!("Still shared. {}", waits.unwrap_or_default()));
             return Ok(said);
         }
     }
@@ -131,7 +130,10 @@ impl Work {
             let message = format!("{} It is still shared, as it was.", why.message);
             return Err(OrgRefusal { message, ..why });
         }
-        Ok(Settled { link, sent: false })
+        Ok(Settled {
+            waits: Some(why),
+            ..Settled::so_far(link, false)
+        })
     }
 
     /// A server that cannot end it is not told to. One that cannot be asked now is, later.
@@ -237,8 +239,7 @@ impl Work {
                 }
             }
         }
-        let why =
-            "Who can read this artifact is being changed by somebody else. It is tried again.";
+        let why = "Who can read this artifact is being changed by somebody else.";
         Err(OrgRefusal::new(503, "sharing_busy", why))
     }
 

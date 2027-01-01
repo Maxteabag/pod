@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use futures_util::future::try_join_all;
 use serde_json::{Map, Value, json};
 
 use super::access::{Reads, query};
@@ -21,6 +22,9 @@ use crate::org::members::Membership;
 use crate::org::routes::{beside, org_of, text};
 use crate::org::server::OrgRefusal;
 use crate::org::who::Asker;
+
+/// So many artifacts are looked at at the same time.
+const LOOKED_AT_ONCE: usize = 8;
 
 /// Which artifacts somebody asks about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,8 +95,9 @@ pub(super) async fn pull(
     };
     let (rows, gone) = asked.found(&which).await?;
     let (all, mut changed) = (rows.len(), Vec::new());
-    for (id, row) in &rows {
-        changed.extend(asked.brought(id, row).await?);
+    for some in rows.iter().collect::<Vec<_>>().chunks(LOOKED_AT_ONCE) {
+        let news = some.iter().map(|(id, row)| asked.brought(id, row));
+        changed.extend(try_join_all(news).await?.into_iter().flatten());
     }
     let nothing_yet = which == Which::Followed && rows.is_empty() && gone.is_empty();
     asked.is_told(&changed, &gone).await;
@@ -201,6 +206,10 @@ impl Asked<'_> {
         if before == Some(revision) {
             return Ok(None);
         }
+        let Some(row) = self.whole(id, row).await? else {
+            return Ok(None);
+        };
+        let revision = row["revision"].as_u64().ok_or_else(unreadable)?;
         let (files, server) = (
             Files::of(&self.app.org, &self.org.org_id())?,
             self.org.server(),
@@ -229,6 +238,20 @@ impl Asked<'_> {
             "updated_at": row["updated_at"].as_i64(),
             "updated_by": plain(&row["updated_by"]),
         })))
+    }
+
+    /// One of a list with everything it is: a list does not say which files its fields and its text
+    /// name. `None`: since it was listed it was closed to whoever asks, or is for others than it
+    /// was for. What is new in it then is told when they ask again.
+    async fn whole(&self, id: &str, row: &Value) -> Result<Option<Value>, OrgRefusal> {
+        if row["payload_left_out"] != true {
+            return Ok(Some(row.clone()));
+        }
+        let meant = Meant::of(self.app, &self.org.org_id(), id)?;
+        match meant.read(self.app, "").await {
+            Err(why) if why.no_access() => Ok(None),
+            whole => Ok(Some(whole?).filter(|whole| whole["scope"] == row["scope"])),
+        }
     }
 
     /// Takes what was made of an artifact of this computer. Where that does not work out the

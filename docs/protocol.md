@@ -5622,7 +5622,7 @@ is refused with `409 org_server_outdated`.
   `stop` ends the sharing.
 - **Ending it** (`stop`) keeps the whole history and every file here, closes the record to everybody else,
   and then removes it. The artifact goes on as its owner's own. What cannot be done yet is `stopping`,
-  with a `note` that it is still shared, and is done once the server answers. Where its owner opens it to
+  with a `note` that it is still shared and why, and is done by itself later. Where its owner opens it to
   others again meanwhile, from another device, it stays shared: `409 shared_again`. An agent asks its owner
   for it (`asked`, a decision's card). What somebody has read or saved already cannot be taken back.
 - `GET /artifacts/{id}/revisions` has the one history: `org_revision` is the organization's number of a
@@ -5634,8 +5634,11 @@ is refused with `409 org_server_outdated`.
 **What is there**, for the owner and for the organization's own agents. `{id}` is the organization's id, or
 the one the artifact has on this computer:
 
-- `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: rows without content. `scope` may name a chat
-  (`room:<id>`), whose artifacts are in no other list.
+- `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: rows without content and payload, however many there are.
+  Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a
+  chat (`room:<id>`), whose artifacts are in no other list. An organization's server that gives no list in
+  parts may have a longer one than a Host reads: `502 org_answer_too_long`. Each artifact is then still read,
+  changed and heard of by itself.
 - `POST /orgs/{org_id}/artifacts` `{title, content, summary, content_type, version_label, scope,
   scope_role, members, source_room_id}`: publishes a text there that is no artifact here, for whom `scope`
   says, as above. An empty `version_label` is none.
@@ -5650,7 +5653,7 @@ the one the artifact has on this computer:
   of the revision that was read. What others changed since is kept where the two go together; else it is
   `409 revision_conflict` with `current_revision` and `conflicts`. One that this member may read and not
   change is `403 artifact_read_only`. What an agent writes into somebody else's while the server does not
-  answer waits: `{ok, sent: false, org_sync, taken_out, note}`. It waits on, with that code in
+  answer waits: `{ok, sent: false, org_sync, taken_out, note}`, and the `note` says why. It waits on, with that code in
   `org_sync.failed`, where the artifact turns out to be one to read only.
 - `GET …/{id}/revisions?before=&limit=` and `POST …/{id}/restore` `{revision, expected_revision}`: what it
   was, and an earlier one brought back as the next.

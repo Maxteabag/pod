@@ -221,15 +221,17 @@ pub(super) fn look(app: &App, which: impl Fn(&str) -> bool) {
     }
 }
 
-/// Everything this member finds there was listed. What this computer has of it follows, where it
-/// is another than it was.
+/// Everything this member finds there was `listed`. What this computer has of it follows, where it
+/// is another than it was. Without a list each of them is looked at by itself.
 pub(super) async fn caught_up(
     app: &App,
     org: &Arc<Membership>,
-    listed: &serde_json::Value,
+    listed: Option<&serde_json::Value>,
 ) -> Result<(), OrgRefusal> {
-    org.shelf.takes(listed);
-    let mut there = revisions(listed);
+    if let Some(listed) = listed {
+        org.shelf.takes(listed);
+    }
+    let mut there = listed.map(revisions).unwrap_or_default();
     let (org_id, desk) = (org.org_id(), app.org.desk());
     let mut own = BTreeSet::new();
     for (artifact_id, link) in links(app)
@@ -251,14 +253,11 @@ pub(super) async fn caught_up(
         .filter(|id| !own.contains(id))
         .map(|id| (id.clone(), theirs.get(&id)))
         .collect();
-    for room in kept
-        .values()
-        .filter_map(|known| known.room.as_deref())
-        .collect::<BTreeSet<_>>()
-    {
-        match access::in_room(org, room).await {
-            Err(why) if why.passing() => return Err(why),
-            of_it => there.extend(of_it.as_ref().map(revisions).unwrap_or_default()),
+    let rooms = kept.values().filter_map(|known| known.room.as_deref());
+    for room in rooms.filter(|_| listed.is_some()).collect::<BTreeSet<_>>() {
+        // Where the list of a chat cannot be read, each of its is looked at too.
+        if let Ok(of_it) = access::in_room(org, room).await {
+            there.extend(revisions(&of_it));
         }
     }
     for (id, known) in &kept {
