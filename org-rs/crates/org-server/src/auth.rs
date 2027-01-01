@@ -196,21 +196,36 @@ async fn refresh_token(
             ));
         };
 
+        let uid = user_id
+            .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing user"))?;
+        let dev_id = device_id
+            .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing device"))?;
+
+        // Whoever was taken out has no use for the advice to sign in again.
+        let user_active: Option<i64> = conn
+            .query_row(
+                "SELECT active FROM users WHERE id = ?1",
+                params![uid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if user_active != Some(1) {
+            return Err(ApiError::unauthorized("user_inactive", "user is inactive"));
+        }
+
         let now = now_ms();
         let missed = seed.is_some();
         if used != 0 && !missed {
             // Replay detected: revoke all tokens for this device.
-            if let Some(ref dev_id) = device_id {
-                conn.execute(
-                    "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
-                    params![dev_id],
-                )?;
-            }
+            conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
+                params![dev_id],
+            )?;
             record_audit(
                 conn,
-                user_id.as_deref(),
+                Some(&uid),
                 "auth.refresh_reuse",
-                device_id.as_deref().unwrap_or("unknown"),
+                &dev_id,
                 "denied",
                 &json!({"reason": "refresh_token_reuse"}),
             )?;
@@ -223,22 +238,6 @@ async fn refresh_token(
         };
         if (revoked != 0 && !missed) || expires_at <= now {
             return Err(over());
-        }
-
-        let uid = user_id
-            .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing user"))?;
-        let dev_id = device_id
-            .ok_or_else(|| ApiError::unauthorized("invalid_refresh_token", "missing device"))?;
-
-        let user_active: Option<i64> = conn
-            .query_row(
-                "SELECT active FROM users WHERE id = ?1",
-                params![uid],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if user_active != Some(1) {
-            return Err(ApiError::unauthorized("user_inactive", "user is inactive"));
         }
 
         let dev_revoked: Option<i64> = conn

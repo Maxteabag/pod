@@ -75,3 +75,19 @@ async fn nothing_is_given_again_to_a_device_that_is_signed_out_or_whose_time_is_
     let over = org.renew(&desktop, "app").await;
     over.refused(401, "refresh_token_revoked");
 }
+
+#[tokio::test]
+async fn a_member_who_was_taken_out_is_told_so_and_not_to_sign_in_again() {
+    let org = Org::memory();
+    let carol = org.found("carol").await;
+    let alice = org.join(&carol, "alice", json!({})).await;
+    org.offboard(&carol, &alice).await;
+    let out = org.renew(&alice, "app").await;
+    out.refused(401, "user_inactive");
+    // Back again, they sign in like anybody else.
+    let account = format!("/v1/users/{}", alice.id);
+    let back = org.ask("PATCH", &account, &carol);
+    back.json(json!({"active":true})).await.is(200);
+    let over = org.renew(&alice, "app").await;
+    over.refused(401, "refresh_token_revoked");
+}
