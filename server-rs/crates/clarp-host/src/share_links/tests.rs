@@ -716,8 +716,9 @@ async fn a_no_or_a_change_after_the_question_makes_no_link() {
             .await,
     );
     night.user_says(&id, "accepted").await;
-    let told = night.hears("but it was not made").await;
-    assert!(told.contains("changed after the question"), "{told}");
+    // Why it was not made is for the agent, and that it was not made for both.
+    let told = night.hears("changed after the question").await;
+    assert!(told.contains("but it was not made"), "{told}");
     assert_eq!(
         night.line().await,
         "You said yes to a link to “Our trip”, but it was not made."
