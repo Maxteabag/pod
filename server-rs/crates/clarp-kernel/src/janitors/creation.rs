@@ -41,7 +41,6 @@ const SAID: [&str; 10] = [
     "execution",
 ];
 const DEFAULT_TOOL: &str = "codex";
-const DEFAULT_JOB: &str = "task-labels";
 
 /// Who the new agent is to be.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,7 +170,7 @@ impl Book {
         };
         let (model, effort) = (python::strip(model), python::strip(effort).to_lowercase());
         let job = match values.get("template_id") {
-            None => DEFAULT_JOB,
+            None => return Err(invalid("Choose a Janitor template")),
             Some(named) => named.as_str().unwrap_or_default(),
         };
         let run = execution(job, said("execution"), backend)?;

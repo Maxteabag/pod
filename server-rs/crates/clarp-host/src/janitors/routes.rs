@@ -141,13 +141,13 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
 
 /// Phones match the supported IDs against their model catalogue. Keep the old
 /// spelling for existing records and offer the installed ACP backend as well.
-fn templates() -> Vec<Value> {
+pub(crate) fn templates() -> Vec<Value> {
     let mut templates = rules::templates().to_vec();
     for template in &mut templates {
         // Retain the descriptor for inspecting and editing legacy jobs. A new
         // identity must not be offered for a job the runner cannot enable.
         if let Some(id) = template["id"].as_str()
-            && !rules::runs_here(id, true)
+            && (!rules::runs_here(id, true) || id == clarp_kernel::router::JOB)
         {
             template["creatable"] = json!(false);
         }
@@ -425,6 +425,7 @@ pub fn routes() -> Router<App> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod catalog_tests {
     use super::*;
     use axum::body::{Body, to_bytes};
@@ -492,6 +493,7 @@ mod catalog_tests {
                 .any(|t| t["id"] == job && t["creatable"] != false)
         };
         assert!(!offered("task-labels"));
+        assert!(!offered("message-delegator"));
         assert!(offered("scheduled-prompt"));
         assert!(rules::template("task-labels").is_ok());
     }

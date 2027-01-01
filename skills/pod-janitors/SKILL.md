@@ -265,7 +265,7 @@ Both configurations must be paused and idle with equal watched scope. The
 handoff preserves original label receipts and user-edited text. Read the new
 successor revision before separately enabling it within existing authorization.
 
-New identity creation requires `--name NAME --backend BACKEND --cwd PATH`.
+Create with `--template TEMPLATE` or a configuration containing `template_id`. A new identity also requires `--name NAME --backend BACKEND --cwd PATH`.
 The CLI generates one UUID request ID and prints it before sending. If delivery
 is ambiguous, repeat the identical creation input with `--request-id THAT_UUID`;
 never retry without the original ID or reuse it for changed settings. Supply an
@@ -350,8 +350,8 @@ captures from before enabling. On older Hosts keep the existing schedule.
 
 ## Built-in demand workers
 
-Message Delegator has a persisted identity. Pause it to disable routing.
-`routing-requested@1` invokes the compatible subscriber on demand.
+Configure the built-in Message Delegator. Pause it to disable routing.
+`routing-requested@1` invokes that built-in on demand.
 
 For new jobs use templates marked `creatable: true`. The Rust Host keeps Task labels
 for reading older configurations but cannot run it. For recurring work choose

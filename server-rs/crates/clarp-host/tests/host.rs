@@ -12500,10 +12500,16 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             first["templates"].as_array().unwrap().len(),
             first["triggers"].as_array().unwrap().len(),
             &first["runtime_available"],
-            &first["providers"],
         ),
-        (6, 8, &json!(true), &json!([]))
+        (6, 8, &json!(true))
     );
+    let providers = first["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(providers, PICKED);
     for own in first["janitors"].as_array().unwrap() {
         let role = own["builtin_role"].as_str().unwrap();
         assert_eq!(
@@ -13974,6 +13980,10 @@ fn a_janitor_is_made_as_a_new_agent_once_however_often_its_request_is_sent() {
             "create",
             "--name",
             "By The Tool",
+            "--template",
+            "scheduled-prompt",
+            "--config",
+            r#"{"options":{"instructions":"Check for new captures."},"attachments":[{"trigger_id":"capture-ready","trigger_version":1,"config":{"coalesce_seconds":3}}]}"#,
             "--backend",
             "codex",
             "--cwd",
@@ -13992,7 +14002,7 @@ fn a_janitor_is_made_as_a_new_agent_once_however_often_its_request_is_sent() {
             .starts_with("bythetool-"),
         "{by_tool}"
     );
-    assert_eq!(by_tool["janitor"]["template_id"], json!("task-labels"));
+    assert_eq!(by_tool["janitor"]["template_id"], json!("scheduled-prompt"));
     assert_eq!(agents(&host).len(), before + 2);
 
     // The Host is killed and comes back: the request is still answered as it was.

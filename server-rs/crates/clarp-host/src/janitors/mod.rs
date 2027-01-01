@@ -553,6 +553,7 @@ mod tests;
 pub(crate) use port::put_on;
 pub use port::{install, jobs};
 pub use routes::routes;
+pub(crate) use routes::templates;
 #[cfg(test)]
 pub(crate) use routes::{JanitorsPort, routes_for};
 pub(crate) use routes::{asked, changed, tool_can_change};

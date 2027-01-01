@@ -215,8 +215,8 @@ pub fn build_create_body(input: &CreateBodyInput<'_>) -> Result<CreateBodyPlan, 
             return Err("provide --agent or all of --name, --backend and --cwd".to_string());
         }
     }
-    if !body.contains_key("template_id") {
-        body.insert("template_id".to_string(), json!("task-labels"));
+    if !value_truthy(&body, "template_id") {
+        return Err("choose --template from pod-admin janitor templates".to_string());
     }
     let supplied = input.explicit_request_id.map(str::to_string).or_else(|| {
         let carried = body.get("request_id").filter(|id| !id.is_null())?;
