@@ -952,3 +952,12 @@ fn a_review_attributes_a_late_reply_to_the_original_prompt_even_on_another_page(
     assert_eq!(reply.ts_ms, 200);
     assert_eq!(reply.prompt, first.prompt);
 }
+
+#[test]
+fn the_front_desk_answer_has_its_own_review_boundary() {
+    let mut recorder = open();
+    say(&mut recorder, TurnId(0), "desk", &[], &[]);
+    let page = tail(recorder.log(), &[], span(&recorder), 10, Which::Review).unwrap();
+    let row = &page.entries[0];
+    assert_eq!(row.prompt, Some((row.revision, row.ts_ms)));
+}
