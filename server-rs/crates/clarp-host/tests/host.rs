@@ -37,6 +37,8 @@ mod agent_in_charge;
 mod agent_moved;
 #[path = "host/agent_portraits.rs"]
 mod agent_portraits;
+#[path = "host/agent_profile_edit.rs"]
+mod agent_profile_edit;
 #[path = "host/agent_read_parity.rs"]
 mod agent_read_parity;
 #[path = "host/agent_transit.rs"]
@@ -24082,7 +24084,7 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
             "{body}"
         );
     }
-    // Of a persona that is built in only the look is changed, whatever else is said.
+    // Of a persona that is built in only the look is changed. More than that is refused.
     let before = listed(&host);
     let mike = before
         .iter()
@@ -24091,8 +24093,8 @@ fn the_owner_makes_changes_and_removes_a_persona_and_an_agent_can_be_it() {
     let (status, changed) = refused(
         "/personas/update",
         json!({
-            "original_name": "mike", "name": "Michael", "voice_id": "another", "avatar_symbol": "bolt",
-            "personality": "Personality: another.", "avatar_base64": "YW5vdGhlciBwaWN0dXJl",
+            "original_name": "mike", "name": "mike", "voice_id": "", "avatar_symbol": "bolt",
+            "avatar_base64": "YW5vdGhlciBwaWN0dXJl",
         }),
     );
     assert_eq!(status, 200, "{changed}");

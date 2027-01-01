@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{portraits, python, said};
+use crate::{portraits, python, said, voices};
 
 mod worn;
 pub use worn::Worn;
@@ -215,6 +215,10 @@ pub const PERSONALITY_TOO_LONG: &str =
 pub const NAME_NEEDED_TO_CHANGE: &str = "A Contact name is required (maximum 60 characters).";
 pub const AVATAR_TOO_LARGE: &str = "Avatar is too large.";
 pub const NOT_CHANGEABLE: &str = "Only saved custom Contacts can be edited.";
+/// What a change of a built-in persona is refused with that asks for more than another look.
+pub fn built_in_keeps(name: &str, what: &str) -> String {
+    format!("{name} is built in and keeps its {what}. Nothing was saved.")
+}
 /// What removing a persona that is built in, or that is not there, is refused with.
 pub const NOT_REMOVABLE: &str = "personality not removable";
 /// Where a persona's own picture is fetched from.
@@ -349,6 +353,27 @@ pub fn picture(base64: &str) -> Result<Option<(Vec<u8>, String)>, &'static str> 
 /// Python Host's does (SQLite's `NOCASE`): `zoë` is `Zoë`, and `ZOË` is another.
 fn one_name(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
+}
+
+/// What a change of a built-in persona asks for that is not kept: `None` where it says only
+/// what the persona has. An app sends the whole persona back, so what it leaves empty, and
+/// the name as the request itself calls the persona, ask for nothing.
+fn not_kept(persona: &Value, original: &str, wanted: &Wanted<'_>) -> Option<&'static str> {
+    let held = |key: &str| persona[key].as_str().unwrap_or("");
+    let strip = clarp_speech::listen::strip;
+    let name = strip(wanted.name);
+    if !name.is_empty() && name != held("name") && name != original {
+        return Some("name");
+    }
+    let voices = |stored: &str| said::voice_map(Some(voices::assignment_map(stored).as_ref()));
+    let has = voices(held("voice_id"));
+    // A voice an app made up because it had none (`auto-...`) is no choice.
+    let mut chosen = voices(wanted.voice_id).into_iter();
+    if chosen.any(|voice| !voice.1.starts_with("auto-") && !has.contains(&voice)) {
+        return Some("voice");
+    }
+    let personality = strip(wanted.personality);
+    (!personality.is_empty() && personality != strip(held("personality"))).then_some("personality")
 }
 
 /// The personas of one Host: the ones that are built in, as its owner made them look, and
@@ -544,7 +569,8 @@ impl Book {
     }
 
     /// The owner changes a persona, named as it was. Of a built-in one only its look is
-    /// changed, whatever else is said. `voice` is the one a persona without any is given.
+    /// changed, and a change that says more than that is refused whole. `voice` is the one a
+    /// persona without any is given.
     pub fn update(
         &mut self,
         owner: &Owner<'_>,
@@ -555,6 +581,9 @@ impl Book {
         let original = clarp_speech::listen::strip(original);
         let built_in = builtins(owner);
         if let Some(persona) = self.built_in(&built_in, original) {
+            if let Some(what) = not_kept(&persona, original, wanted) {
+                return Err(built_in_keeps(persona["name"].as_str().unwrap_or(""), what));
+            }
             let id = persona["id"].as_str().unwrap_or("").to_string();
             let picture = picture(wanted.picture)?;
             let before = self.looks.iter().find(|look| look.persona_id == id);

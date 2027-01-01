@@ -342,6 +342,7 @@ fn an_agent_changes_agents_it_may_read_and_no_private_one() {
     let far = 4_102_444_800_000_i64;
     for (path, change) in [
         ("/agent-rename", json!({ "name": "Renamed" })),
+        ("/agent-profile", json!({ "personality": "Another." })),
         ("/agent-mute", json!({ "muted": true })),
         ("/agent-snooze", json!({ "snoozed_until": far })),
         ("/agent-llm", json!({ "model": "another-model" })),

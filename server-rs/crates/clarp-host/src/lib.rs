@@ -19,6 +19,7 @@ mod admin_pair;
 pub mod admin_tool;
 pub mod agent;
 mod agent_moved;
+mod agent_profile;
 pub mod agent_transit;
 pub mod android_chip;
 pub mod apps;

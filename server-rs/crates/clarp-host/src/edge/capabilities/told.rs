@@ -7,6 +7,9 @@ pub(super) const TOLD: &[Feature] = &[
     // A new agent with no picture, symbol or face of its name has a robot of its tool as its
     // `avatar_url` (`/static/avatars/robots/<tool>/<file>`), the same one until it has a picture.
     ("robot_pre_avatars", 348),
+    // `GET` and `POST /agent-profile`: how one agent speaks and the picture it wears, changed for
+    // that agent and no contact.
+    ("agent_profile_edit", 350),
     ("chat_view", 145),
     // Fork replies share the same conversation and carry their provider session ID.
     ("conversation_fork", 153),

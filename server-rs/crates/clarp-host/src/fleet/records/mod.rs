@@ -480,6 +480,12 @@ pub enum Amend {
         kept: Vec<Portrait>,
         worn: Option<String>,
     },
+    /// What its user edits of who it is, each `None` where it stays: how it speaks, and its
+    /// portraits with the digest of the picture it wears from now on.
+    Profile {
+        personality: Option<String>,
+        pictured: Option<(Vec<Portrait>, String)>,
+    },
     /// The contact it is given (`POST /agent-assign`): the persona of that name, whose
     /// voices, way of speaking, symbol and picture it takes on in place of its own, none
     /// where the persona has none (`contact_assignment.assign_contact`). Its conversation
