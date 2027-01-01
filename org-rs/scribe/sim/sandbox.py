@@ -4,6 +4,7 @@ reached from outside, and nothing in it reaches out."""
 import base64
 import collections
 import contextlib
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -50,6 +51,13 @@ def docker(*args: object, env: dict | None = None, text: bool = True, may_fail: 
     if done.returncode and not may_fail:
         raise Wrong(f"docker {args[0]}: {done.stderr.decode(errors='replace').strip()[-800:]}")
     return done.stdout.decode(errors="replace") if text else done.stdout
+
+
+def kill(container: str) -> int:
+    """Ends it at once, and returns when it died. On a busy machine the command itself comes back seconds later."""
+    docker("kill", container)
+    died = docker("inspect", "--format", "{{.State.FinishedAt}}", container)
+    return int(datetime.datetime.fromisoformat(died.strip()).timestamp() * 1000)
 
 
 def ask(server: tuple[str, int], method: str, path: str, token: str = "", body: object = None,

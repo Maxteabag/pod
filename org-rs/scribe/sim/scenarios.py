@@ -11,7 +11,7 @@ import ssl
 import struct
 import time
 
-from sandbox import NETWORKS, SPEECH, Device, Sandbox, Wrong, docker, now
+from sandbox import NETWORKS, SPEECH, Device, Sandbox, Wrong, docker, kill, now
 
 SPOKEN = json.loads((SPEECH / "speech.json").read_text())
 LINES, TURNS, NORWEGIAN = SPOKEN["lines"], SPOKEN["turns"], SPOKEN["turns_norwegian"]
@@ -878,8 +878,7 @@ def transcriber_killed(case: Case) -> None:
     agree(case, call_id, box.alice, box.bob)
     said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
     place = box.alice.here()
-    docker("kill", box.service("scribe"))
-    killed = now()
+    killed = kill(box.service("scribe"))
     time.sleep(3)
     docker("start", box.service("scribe"))
     again = box.alice.wait("state", 40, place, call_id=call_id, transcript_state="recording")
@@ -901,8 +900,7 @@ def transcriber_killed_at_the_end(case: Case) -> None:
     call_id = talk(case, box.alice, box.bob)
     agree(case, call_id, box.alice, box.bob)
     said = [say(box.alice, "alice-before"), say(box.bob, "bob-before")]
-    docker("kill", box.service("scribe"))
-    killed = now()
+    killed = kill(box.service("scribe"))
     say(box.alice, "alice-after")
     hang_up(case, box.alice, call_id, box.bob)
     docker("start", box.service("scribe"))
