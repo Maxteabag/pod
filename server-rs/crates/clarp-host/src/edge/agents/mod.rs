@@ -366,6 +366,8 @@ pub(crate) struct AgentRowContext<'a> {
     pub mcp_strict: bool,
     /// The window Codex is configured with ([`wire::codex_configured_context_window`]).
     pub codex_window: Option<u64>,
+    /// The agents' schedules, as their rows have them.
+    pub schedules: &'a crate::schedules::Told,
 }
 
 /// An agent's row in the snapshot: who it is and what it is doing.
@@ -381,6 +383,7 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         at,
         mcp_strict,
         codex_window: _,
+        schedules,
     } = *context;
     let view = member.agent.view();
     let mcp_mode = crate::mcp::effective_mode(
@@ -407,6 +410,7 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         wire::mark_stall(&mut row["live_activity"], view.stalled_since);
     }
     row["moved"] = json!(view.status.moved);
+    row["schedules"] = json!(schedules.of(&member.record.agent_id));
     row["mcp_mode"] = json!(mcp_mode.as_str());
     if let Some(allow) = member.record.claude_allow_user_mcp {
         row["claude_allow_user_mcp"] = json!(allow);

@@ -75,6 +75,7 @@ pub(in crate::edge) async fn one_agent(
                 directory_epoch,
                 computer_jobs_epoch,
                 janitors_kept_epoch,
+                schedules_epoch: app.schedules.told().epoch,
                 alive_ms,
                 quota_epoch: quota_epoch_opt.unwrap_or(0),
                 seats_told: app.seats.told(),
@@ -168,6 +169,7 @@ pub(in crate::edge) async fn one_agent(
             at: &at,
             mcp_strict: app.config.mcp_strict,
             codex_window: wire::codex_configured_context_window(),
+            schedules: &app.schedules.told(),
         };
         let mut row = if member.record.is_janitor {
             let jobs = crate::janitors::jobs(&app).await;
@@ -213,7 +215,7 @@ pub(in crate::edge) async fn one_agent(
             row.voice_profile = Some(crate::profile::one_member(&voices, &directory, member));
         }
         if limited {
-            row.cwd.clear();
+            row.limit();
         }
         let ttl_ms = row_ttl_ms(
             member,

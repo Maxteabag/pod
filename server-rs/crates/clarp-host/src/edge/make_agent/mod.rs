@@ -549,6 +549,7 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
                     at: &crate::availability::At::of(app),
                     mcp_strict: app.config.mcp_strict,
                     codex_window: wire::codex_configured_context_window(),
+                    schedules: &app.schedules.told(),
                 },
             )
         })

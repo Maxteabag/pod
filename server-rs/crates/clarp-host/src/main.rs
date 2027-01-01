@@ -502,6 +502,8 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
         // (issue 935).
         app.features.at_start(&app).await;
         steps.mark("janitors");
+        clarp_host::schedules::at_start(&app).await;
+        steps.mark("schedules");
         // The roster answers once every agent's row is its own: read from what its log
         // committed, or open (issue 935). Said once, with when, from beside the start.
         {
