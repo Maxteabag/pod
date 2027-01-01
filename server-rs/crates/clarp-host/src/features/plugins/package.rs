@@ -305,13 +305,15 @@ pub(crate) fn pack(files: Files) -> std::result::Result<(Vec<u8>, String), Strin
 mod tests {
     use super::*;
     #[test]
-    fn folder_and_archive_install_identical_bytes() {
+    fn folder_and_archive_install_identical_bytes() -> std::result::Result<(), String> {
         let files =
-            folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/follow-up"))
-                .unwrap();
-        let (archive, digest) = pack(files.clone()).unwrap();
-        let read = unzip(&STANDARD.encode(archive)).unwrap();
+            folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/follow-up"))?;
+        let (archive, digest) = pack(files.clone())?;
+        let read = unzip(&STANDARD.encode(archive)).map_err(|e| e.message().to_owned())?;
         assert_eq!(read, files);
-        assert_eq!(Bundle::parse(read).unwrap().digest, digest);
+        let reopened = Bundle::parse(read).map_err(|e| e.message().to_owned())?;
+        assert_eq!(reopened.digest, digest);
+        assert!(unzip(&STANDARD.encode(b"not a package")).is_err());
+        Ok(())
     }
 }

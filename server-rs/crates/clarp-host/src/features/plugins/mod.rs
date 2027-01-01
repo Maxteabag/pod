@@ -1,4 +1,5 @@
 //! One owner catalogue for compiled functions and data-only local installations.
+pub(crate) mod contacts;
 pub(super) mod options;
 pub(crate) mod package;
 mod store;
@@ -101,7 +102,7 @@ async fn list(Owner(app, who): Owner) -> Reply {
             {
                 j["options"] = template["options"].clone();
             }
-            if j["id"] == review::NAME {
+            if j["id"] == review::NAME && module["enabled"] == true {
                 review::describe_options(&app, j).await?
             }
         }
@@ -201,7 +202,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
     })
     .await?;
     if let Some(name) = result["janitors"][0]["contact_session"].as_str() {
-        worker::contact(app, name, result["name"].as_str().unwrap_or_default()).await?;
+        contacts::ensure(app, name, result["name"].as_str().unwrap_or_default()).await?;
     }
     notify(app);
     Ok(Json(result))
@@ -251,10 +252,24 @@ struct Removal {
 }
 async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
-    let result = access(&app, move |_, db| {
-        store::remove(db, &id, q.keep_data, q.revision)
+    let (result, session) = access(&app, move |_, db| {
+        let session = load(db, &id)?.contact;
+        Ok((store::remove(db, &id, q.keep_data, q.revision)?, session))
     })
     .await?;
+    if let Some(m) = app.anyone(&session)
+        && m.record.is_janitor
+        && m.record.agent_id == session.trim_start_matches("plugin-")
+    {
+        app.fleet
+            .amend_any(
+                m.record.agent_id.clone(),
+                crate::fleet::Amend::Archive(true),
+            )
+            .await
+            .map_err(store::disk)?
+            .map_err(|_| conflict())?;
+    }
     notify(&app);
     Ok(Json(result))
 }
@@ -267,6 +282,7 @@ async fn import(Owner(app, _): Owner, Path(id): Path<String>, Json(body): Json<V
             return Err(conflict());
         }
         s.memory.import(app, &s.options, &body)?;
+        s.since = body["state"]["since_ms"].as_i64().unwrap_or(0);
         save(db, &id, &mut s)?;
         Ok(s.describe(&b))
     })

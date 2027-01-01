@@ -33,13 +33,22 @@ impl Installed {
         let p = &b.package;
         let job = &p.janitors[0];
         let spec = options::present(&job.options, &json!(self.options));
-        let mut janitor = json!({"id":job.id,"name":p.name,"description":p.description,"options":spec,
- "contact_session":self.contact,"run_log":self.runs,
- "hook":{"kind":job.hook,"interval_seconds":self.interval(b)},
- "current_config":{"enabled":self.enabled,"backend":self.backend,"model":self.model,"effort":self.effort,"default_tier":"deep","interval_seconds":self.interval(b),"prompt":self.instructions(b)},
- "default_config":{"enabled":false,"backend":"","model":"","effort":"","default_tier":"deep","interval_seconds":job.interval_seconds,"prompt":b.prompt},
- "editable_fields":["enabled","backend","model","effort","interval_seconds","prompt"],
- "settings_route":format!("/plugins/{}/janitors/{}",p.id,job.id)});
+        let mut janitor = json!({
+            "id": job.id, "name": p.name, "description": p.description, "options": spec,
+            "contact_session": self.contact, "run_log": self.runs,
+            "hook": {"kind":job.hook, "interval_seconds":self.interval(b)},
+            "current_config": {
+                "enabled":self.enabled, "backend":self.backend, "model":self.model,
+                "effort":self.effort, "default_tier":"deep", "interval_seconds":self.interval(b),
+                "prompt":self.instructions(b)
+            },
+            "default_config": {
+                "enabled":false, "backend":"", "model":"", "effort":"", "default_tier":"deep",
+                "interval_seconds":job.interval_seconds, "prompt":b.prompt
+            },
+            "editable_fields":["enabled","backend","model","effort","interval_seconds","prompt"],
+            "settings_route":format!("/plugins/{}/janitors/{}",p.id,job.id)
+        });
         super::super::package_control::prompt_status(
             &mut janitor,
             &b.prompt,
@@ -47,9 +56,13 @@ impl Installed {
             self.prompt_base.as_deref(),
         );
         function(
-            json!({"id":p.id,"name":p.name,"description":p.description,"icon":p.icon,"version":p.version,"revision":self.revision,"digest":self.digest,"previous_digest":self.previous,
- "access":p.access,"enabled":self.enabled,"default_enabled":false,"restart_required":false,"desired_enabled":self.enabled,
- "scheduled_messages":self.memory.list(),"janitors":[janitor],"ui_surfaces":[]}),
+            json!({
+                "id":p.id, "name":p.name, "description":p.description, "icon":p.icon,
+                "version":p.version, "revision":self.revision, "digest":self.digest,
+                "previous_digest":self.previous, "access":p.access, "enabled":self.enabled,
+                "default_enabled":false, "restart_required":false, "desired_enabled":self.enabled,
+                "scheduled_messages":self.memory.list(), "janitors":[janitor], "ui_surfaces":[]
+            }),
             FunctionOrigin::Plugin,
         )
     }
@@ -189,8 +202,10 @@ pub(super) fn switch(
         _ => return Err(conflict()),
     }
     options::check(&b.package.janitors[0].options, &s.options)?;
-    if b.package.access.read.is_empty() || b.package.access.wake.is_empty() {
-        s.memory.wakes.clear()
+    // Declining a grant on upgrade suspends the associated work. Rollback
+    // still has the original notebook and keys available.
+    if b.package.access.read.is_empty() {
+        s.enabled = false;
     }
     if !s.digest.is_empty() {
         s.previous = Some(s.digest.clone())

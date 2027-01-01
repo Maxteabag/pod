@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     features::janitor_defaults::{Tier, resolve},
-    fleet::{JanitorSeed, Member},
+    fleet::Member,
     once::Reader,
     proactive,
 };
@@ -23,11 +23,16 @@ pub(crate) struct Wake {
     pub(crate) due_ms: i64,
     pub(crate) note: String,
     source: Source,
+    #[serde(default)]
+    held: bool,
+    reference: String,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Memory {
     cursors: BTreeMap<String, u64>,
     notebook: String,
+    #[serde(default)]
+    withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
     pub(super) wakes: BTreeMap<String, Wake>,
     closed: BTreeSet<String>,
@@ -63,7 +68,16 @@ fn chats(app: &App, options: &BTreeMap<String, Value>) -> Vec<Arc<Member>> {
 }
 impl Memory {
     pub(super) fn list(&self) -> Value {
-        json!(self.wakes.iter().map(|(key,w)|json!({"key":key,"due_ms":w.due_ms,"agent_id":w.source.agent,"message_id":w.source.message,"note":w.note})).collect::<Vec<_>>())
+        let mut rows = Vec::new();
+        for (key, w) in &self.wakes {
+            rows.push(if w.held {
+                json!({"key":key,"due_ms":w.due_ms,"held":true})
+            } else {
+                json!({"key":key,"due_ms":w.due_ms,"agent_id":w.source.agent,
+                       "message_id":w.source.message,"reference":w.reference,"note":w.note})
+            });
+        }
+        Value::Array(rows)
     }
     pub(super) fn cancel(&mut self, key: &str) -> Result<()> {
         self.wakes.remove(key).ok_or_else(missing)?;
@@ -85,12 +99,21 @@ impl Memory {
                 .iter()
                 .any(|m| m.record.agent_id == s.agent && m.record.conversation_id == s.conversation)
         };
-        self.wakes.retain(|_, w| allowed(&w.source));
+
+        // Once re-admitted, a conversation starts at its new head, never with
+        // messages written while its owner had it excluded.
         self.cursors
             .retain(|id, _| current.iter().any(|m| &m.record.conversation_id == id));
         // Prose can combine several sources. Do not re-expose it after a grant is lost.
         if self.sources.values().any(|s| !allowed(s)) {
-            self.notebook.clear();
+            if !self.notebook.is_empty() {
+                self.withheld_notebooks
+                    .push(std::mem::take(&mut self.notebook));
+            }
+            // A quoted wake may contain information from another input chat as well.
+            for wake in self.wakes.values_mut() {
+                wake.held = true;
+            }
             self.sources.clear();
             self.legacy = Value::Null;
         }
@@ -138,34 +161,14 @@ impl Memory {
                     json!({"chat":timer["to"],"at":timer["at"],"note":timer["text"]});
             }
         }
+        for m in chats(app, options) {
+            self.cursors
+                .entry(m.record.conversation_id.clone())
+                .or_insert_with(|| m.agent.view().status.head_revision);
+        }
         self.imported = true;
         Ok(())
     }
-}
-pub(super) async fn contact(app: &App, session: &str, name: &str) -> Result<()> {
-    if let Some(m) = app.anyone(session) {
-        return if m.record.is_janitor {
-            Ok(())
-        } else {
-            Err(conflict())
-        };
-    }
-    let runtime = resolve(app, Tier::Deep, "", "", "");
-    let seed = JanitorSeed {
-        agent_id: Some(session.trim_start_matches("plugin-").to_owned()),
-        session: session.to_owned(),
-        persona: name.to_owned(),
-        backend: runtime.backend,
-        cwd: String::new(),
-        model: runtime.model,
-        effort: runtime.effort,
-    };
-    app.fleet
-        .make_janitor(seed)
-        .await
-        .map_err(store::disk)?
-        .map_err(|_| conflict())?;
-    Ok(())
 }
 fn quiet(app: &App, ms: i64) -> bool {
     let settings = proactive::Settings::of(&app.fleet.directory());
@@ -195,7 +198,13 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
             .memory
             .cursors
             .entry(r.conversation_id.clone())
-            .or_default();
+            .or_insert_with(|| {
+                if r.created_at_ms < s.since {
+                    m.agent.view().status.head_revision
+                } else {
+                    0
+                }
+            });
         let head = m.agent.view().status.head_revision;
         while *cursor < head {
             let page = m
@@ -204,12 +213,16 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 .await
                 .map_err(store::disk)?;
             let before = *cursor;
+            let through = page.latest_revision.min(head);
+            let mut draft = false;
             for row in page.entries {
                 if row.revision > head {
                     continue;
                 }
                 if row.live {
-                    return Err(conflict());
+                    draft = true;
+                    // Leave a draft for the next sweep without starving other chats.
+                    break;
                 }
                 *cursor = (*cursor).max(row.revision);
                 if row.ts_ms < s.since || row.coordination.is_some() {
@@ -235,6 +248,10 @@ async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
                 );
                 messages.push(json!({"reference":reference,"chat":r.session,"role":role,"at_ms":row.ts_ms,"text":text}));
             }
+            if draft {
+                break;
+            }
+            *cursor = through;
             if !page.has_more {
                 *cursor = head;
                 break;
@@ -293,6 +310,7 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
                 .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
             || !keys.insert(p.key.clone())
             || s.memory.closed.contains(&p.key)
+            || s.memory.wakes.get(&p.key).is_some_and(|w| w.held)
             || p.note.trim().is_empty()
             || p.note.chars().count() > 600
             || due_ms <= app.clock.now_ms()
@@ -306,21 +324,44 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
                 id: format!("plugin-{}", crate::ids::hex(16)),
                 due_ms,
                 note: p.note,
+                held: false,
+                reference: p.reference,
                 source,
             },
         );
     }
+    // The reader keeps the references it still needs verbatim. Keep the
+    // provenance of each conversation while dropping superseded references.
+    let mut provenance = BTreeMap::new();
+    for source in s.memory.sources.values() {
+        provenance.insert(
+            format!("origin-{}", source.conversation),
+            Source {
+                agent: source.agent.clone(),
+                conversation: source.conversation.clone(),
+                message: String::new(),
+            },
+        );
+    }
+    s.memory.sources.retain(|reference, source| {
+        !source.message.is_empty()
+            && (plan.notebook.contains(reference)
+                || s.memory
+                    .wakes
+                    .values()
+                    .any(|w| w.source.message == source.message && w.source.agent == source.agent))
+    });
+    s.memory.sources.extend(provenance);
     s.memory.notebook = plan.notebook;
     s.memory.imported = false;
     s.memory.legacy = Value::Null;
     Ok(())
 }
 async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
-    let messages = if b.package.access.read.is_empty() {
-        vec![]
-    } else {
-        collect(app, s).await?
-    };
+    if b.package.access.read.is_empty() {
+        return Err(bad("no_chat_grant"));
+    }
+    let messages = collect(app, s).await?;
     let runtime = resolve(app, Tier::Deep, &s.backend, &s.model, &s.effort);
     app.routing_of(None)
         .selection(&runtime.backend, &runtime.model)
@@ -328,7 +369,9 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
     let reader = Reader::of(&runtime.backend, None)
         .await
         .map_err(|_| bad("reader_unavailable"))?;
-    if !reader.is_bare() || !allowed(app, s) {
+    let key = b.package.id.clone();
+    let current = access(app, move |_, db| load(db, &key)).await?;
+    if !current.enabled || current.revision != s.revision || !reader.is_bare() || !allowed(app, s) {
         return Err(bad("reader_or_scope_refused"));
     }
     let hours = proactive::Settings::of(&app.fleet.directory());
@@ -336,7 +379,14 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         .into_iter()
         .filter(|o| o["type"] != "chat_exclusions")
         .collect::<Vec<_>>();
-    let input = json!({"now":proactive::local_now(app).to_string(),"quiet_start":hours.quiet_start,"quiet_end":hours.quiet_end,"settings":settings,"messages":messages,"notebook":s.memory.notebook,"pending":s.memory.list(),"closed":s.memory.closed,"legacy":s.memory.legacy});
+    let pending = s.memory.list();
+    let input = json!({
+        "now":proactive::local_now(app).to_string(),
+        "quiet_start":hours.quiet_start, "quiet_end":hours.quiet_end, "settings":settings,
+        "messages":messages, "notebook":s.memory.notebook,
+        "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
+        "closed":s.memory.closed, "legacy":s.memory.legacy
+    });
     let reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),
         asked: input.to_string(),
@@ -349,7 +399,8 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         .ask(app, &reading, Duration::from_secs(300))
         .await
         .map_err(|_| bad("reader_failed"))?;
-    let plan = serde_json::from_str(&answer).map_err(|_| bad("invalid_plan"))?;
+    let object = clarp_kernel::router::extract_json(&answer).map_err(|_| bad("invalid_plan"))?;
+    let plan = serde_json::from_value(Value::Object(object)).map_err(|_| bad("invalid_plan"))?;
     apply(app, s, b, plan)
 }
 pub(crate) fn start(app: &App) {
@@ -389,7 +440,11 @@ async fn next(app: &App) -> Result<Option<u64>> {
     }
     let digest = s.digest.clone();
     let b = access(app, move |_, db| bundle(db, &digest)).await?;
-    let result = review_once(app, &mut s, &b).await;
+    let result = tokio::select! {
+        biased;
+        ()=app.schedules.plugin_wake.notified()=>return Ok(Some(0)),
+        result=review_once(app,&mut s,&b)=>result,
+    };
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {
         let mut stored = load(db, &id)?;
@@ -430,6 +485,9 @@ pub(crate) async fn due(app: &App) -> Result<Option<i64>> {
         let b = access(app, move |_, db| bundle(db, &digest)).await?;
         let mut changed = false;
         for (key, w) in s.memory.wakes.clone() {
+            if w.held {
+                continue;
+            }
             let mut deadline = w.due_ms;
             if deadline <= now {
                 deadline = now + 60000;

@@ -26,13 +26,16 @@ impl JanitorsPort for App {
 
     fn list_janitors(&self) -> BoxFuture<'_, Result<Vec<Value>, Unavailable>> {
         Box::pin(async move {
-            self.janitors
+            let mut rows = self
+                .janitors
                 .read(self, |book, world, now_ms| {
                     let shown = book.listed(world).into_iter();
                     let shown = shown.filter_map(|id| book.shown(&id, world, now_ms).ok());
                     shown.map(as_sent).collect::<Vec<Value>>()
                 })
-                .await
+                .await?;
+            rows.extend(crate::features::plugins::contacts::listed(self).await?);
+            Ok(rows)
         })
     }
 
@@ -47,7 +50,13 @@ impl JanitorsPort for App {
                 .await?;
             match shown {
                 Ok(janitor) => Ok(Ok(as_sent(janitor))),
-                Err(refused) => Ok(Err(refused)),
+                Err(refused) => {
+                    let row = crate::features::plugins::contacts::listed(self)
+                        .await?
+                        .into_iter()
+                        .find(|r| r["session"] == key || r["agent_id"] == key);
+                    Ok(row.ok_or(refused))
+                }
             }
         })
     }

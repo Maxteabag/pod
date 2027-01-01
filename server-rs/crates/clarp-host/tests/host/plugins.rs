@@ -35,6 +35,11 @@ fn owner_reviews_exact_files_and_versions_leave_data_and_overrides_alone() {
     );
     let on_disk = approve(&host, "/plugins/install", &v1);
     assert_eq!(on_disk["enabled"], false);
+    let contact = on_disk["janitors"][0]["contact_session"].as_str().unwrap();
+    let entry = host.get(&format!("/janitors/{contact}"));
+    assert_eq!(entry["janitor"]["function_id"], "pod.follow-up");
+    assert!(entry["janitor"].get("prompt").is_none());
+    assert!(host.get(&format!("/log?session={contact}"))["turns"].is_array());
     assert_eq!(
         on_disk["janitors"][0]["options"][0]["type"],
         "chat_exclusions"
@@ -231,4 +236,47 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
     drop(host);
     let again = place.start_with_token(OWNER);
     assert_eq!(again.get(&scheduled)["scheduled_messages"], json!([]));
+}
+
+#[test]
+fn plugin_archive_cli_and_http_review_the_same_source() {
+    let place = Place::new("plugins-zip");
+    let out = place.root.join("example.podplugin");
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/follow-up");
+    let packed = place
+        .host_command()
+        .args(["tool", "pod-admin", "plugin", "pack"])
+        .arg(folder)
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(packed.status.success(), "{packed:?}");
+    let digest = serde_json::from_slice::<Value>(&packed.stdout).unwrap()["digest"].clone();
+    let host = place.start_with_token(OWNER);
+    let preview = host.post(
+        "/plugins/preview",
+        json!({"archive":STANDARD.encode(std::fs::read(out).unwrap())}),
+    );
+    assert_eq!(preview["digest"], digest);
+    assert_eq!(
+        preview["text"]["review.md"],
+        include_str!("../../../../../plugins/follow-up/review.md")
+    );
+    let cli = place
+        .host_command()
+        .env("CLARP_HOST_TOKEN", OWNER)
+        .env("CLARP_HOST_ADDR", &host.address)
+        .args([
+            "tool",
+            "pod-admin",
+            "plugin",
+            "install",
+            digest.as_str().unwrap(),
+            "0",
+        ])
+        .output()
+        .unwrap();
+    assert!(cli.status.success(), "{cli:?}");
+    assert_eq!(host.get("/functions/pod.follow-up")["enabled"], false);
 }
