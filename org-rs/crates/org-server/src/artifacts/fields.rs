@@ -13,6 +13,8 @@ const KIND_CHARS: usize = 64;
 const LABEL_CHARS: usize = 40;
 /// The largest payload, in bytes of JSON.
 const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
+/// The most that a list says of an artifact beside its payload, in bytes.
+const MAX_SAID_BYTES: usize = 1024 * 1024;
 
 /// The body of a request. What is not JSON of the right form is refused as everything else is.
 pub(crate) struct Body<T>(pub T);
@@ -109,6 +111,30 @@ pub(super) fn payload(given: Option<Value>) -> Result<Value, ApiError> {
         ));
     }
     Ok(payload)
+}
+
+/// Whether a list is to leave out the payloads, for all that they may hold.
+pub(crate) fn is_lean(payload: Option<&str>) -> Result<bool, ApiError> {
+    match payload.unwrap_or_default() {
+        "" => Ok(false),
+        "none" => Ok(true),
+        _ => Err(ApiError::bad_request(
+            "invalid_payload",
+            "payload is none, or left out",
+        )),
+    }
+}
+
+/// Title, summary, content type and agent are in every list, and so cannot be as long as a text.
+pub(super) fn check_said(said: [&str; 4]) -> Result<(), ApiError> {
+    if said.map(str::len).iter().sum::<usize>() > MAX_SAID_BYTES {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            format!("title and summary have at most {MAX_SAID_BYTES} bytes together"),
+        ));
+    }
+    Ok(())
 }
 
 /// Whether a payload is not too large. Two that are not can be, put together.

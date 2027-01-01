@@ -1,7 +1,7 @@
 //! A new revision of an artifact: what somebody wrote, what two wrote at once put together, or
 //! what it was before.
 use super::fields::{self, present, Body};
-use super::{answer, files, history, missing_content, told, Artifact, TEXT};
+use super::{answer, files, history, missing_content, told, Artifact, MAX_REQUEST_BYTES, TEXT};
 use crate::media::{self, Media};
 use axum::extract::{Path, State};
 use axum::http::header::{ETAG, IF_MATCH};
@@ -276,6 +276,7 @@ fn store(
         restored_from,
         ..now
     };
+    next.check()?;
     let version = &next.version;
     conn.execute(
         "UPDATE artifacts SET revision = ?2, title = ?3, summary = ?4, content_type = ?5,
@@ -379,6 +380,8 @@ pub(super) async fn update(
             let mine = change.applied_to(&base.version)?;
             let made = match org_merge::versions(&base.version, &mine, &now.version) {
                 Ok(made) if !fields::fits(&made.version.payload) => Err(vec!["payload"]),
+                // Nobody could send all of it again to change something in it.
+                Ok(made) if made.version.content.len() > MAX_REQUEST_BYTES => Err(vec!["content"]),
                 made => made,
             };
             match made {

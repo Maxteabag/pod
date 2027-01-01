@@ -14,6 +14,7 @@ pub mod hub;
 pub mod media;
 pub mod models;
 pub mod net;
+pub mod paging;
 pub mod people;
 pub mod push;
 pub mod remote;

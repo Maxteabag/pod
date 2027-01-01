@@ -4,6 +4,7 @@ use super::{author, Artifact};
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use org_core::auth::Session;
+use org_core::paging::Page;
 use org_core::{ApiError, AppState};
 use rusqlite::params;
 use serde::Deserialize;
@@ -30,21 +31,20 @@ pub(super) async fn list(
     Path(id): Path<String>,
     Query(paging): Query<Paging>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = paging.limit.map(|limit| limit.clamp(1, MOST));
-    let revisions = session.read(&state.db, |conn, who| {
+    let most = paging.limit.map(|limit| limit.clamp(1, MOST) as usize);
+    let page = session.read(&state.db, |conn, who| {
         Artifact::readable(conn, &who, &id)?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT revision, version_label, title, summary, sha256, media_id, updated_at,
                     updated_by, {}, updated_by_agent, restored_from
              FROM artifact_revisions r WHERE artifact_id = ?1 AND revision < ?2
-             ORDER BY revision DESC LIMIT ?3",
+             ORDER BY revision DESC",
             author("r")
         ))?;
-        let before = paging.before.unwrap_or(i64::MAX);
-        // One more than asked for says whether there are more. -1: all of them.
-        let most = limit.map_or(-1, |limit| limit + 1);
-        let revisions = stmt.query_map(params![id, before, most], |row| {
-            Ok(json!({
+        let mut rows = stmt.query(params![id, paging.before.unwrap_or(i64::MAX)])?;
+        let mut page = Page::new(most);
+        while let Some(row) = rows.next()? {
+            let revision = json!({
                 "revision": row.get::<_, u64>(0)?,
                 "version_label": row.get::<_, Option<String>>(1)?,
                 "title": row.get::<_, String>(2)?,
@@ -56,19 +56,17 @@ pub(super) async fn list(
                 "updated_by_name": row.get::<_, Option<String>>(8)?,
                 "updated_by_agent": row.get::<_, Option<String>>(9)?,
                 "restored_from": row.get::<_, Option<u64>>(10)?,
-            }))
-        })?;
-        Ok(revisions.collect::<Result<Vec<_>, _>>()?)
+            });
+            if !page.take(revision)? {
+                break;
+            }
+        }
+        Ok(page)
     })?;
-    let mut revisions = revisions;
-    let has_more = limit.is_some_and(|limit| revisions.len() as i64 > limit);
-    if has_more {
-        revisions.pop();
-    }
     Ok(Json(json!({
         "artifact_id": id,
-        "revisions": revisions,
-        "has_more": has_more,
+        "revisions": page.rows,
+        "has_more": page.has_more,
     })))
 }
 

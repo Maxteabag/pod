@@ -128,6 +128,41 @@ async fn a_slow_reader_misses_neither_messages_nor_changes() {
     }
 }
 
+/// What a reader missed is read in pages, and one of messages can end long before one of changes,
+/// or after it.
+#[tokio::test]
+async fn neither_messages_nor_changes_run_ahead_of_the_other() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let room = org.room(&alice, &[&bob], &[]).await;
+    let linked = org.publish(&alice, json!({"source_room_id":room})).await;
+    let long = "x".repeat(1_500_000);
+    let (mut happened, mut revision) = (Vec::new(), 1);
+    // Four messages are too long for one page, and 501 changes are too many.
+    for (messages, changes) in [(4, 1), (1, 501), (1, 0)] {
+        for _ in 0..messages {
+            let seq = org.say(&alice, &room, &long).await;
+            happened.push(format!("message {seq}"));
+        }
+        for _ in 0..changes {
+            let change = json!({"content":revision.to_string(),"expected_revision":revision});
+            org.call("PUT", &path_of(&linked), &alice, change, 200)
+                .await;
+            revision += 1;
+            happened.push(format!("artifact_updated {revision}"));
+        }
+    }
+    let mut events = org.listen(&stream_of(&room), &bob, "0").await;
+    for next in happened {
+        let frame = events.event().await.expect("the stream ended");
+        let number = match frame.event.as_str() {
+            "message" => &frame.data["seq"],
+            _ => &frame.data["revision"],
+        };
+        assert_eq!(format!("{} {number}", frame.event), next);
+    }
+}
+
 /// A room from before there was a log of what happened in it.
 #[tokio::test]
 async fn an_older_room_keeps_its_history() {

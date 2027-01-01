@@ -89,7 +89,7 @@ pub async fn an_agent_keeps_up(wire: &mut Wire) {
         .org
         .ask("PUT", &format!("{}/sharing", at("art_notes")), &bob);
     ask.json(open).await.is(200);
-    all(wire, &["pull-since", "pull-page"]).await;
+    all(wire, &["pull-since", "pull-page", "pull-next-page"]).await;
     for event in ["artifact-updated", "message", "artifact-opened"] {
         wire.heard(&format!("event-{event}")).await;
     }

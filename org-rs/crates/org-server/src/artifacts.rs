@@ -6,10 +6,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-pub(crate) use fields::Body;
+pub(crate) use fields::{is_lean, Body};
 use org_core::artifacts::{self, Access, Placed, TRANSCRIPT};
 use org_core::auth::Session;
 use org_core::events::{record_artifact, ARTIFACT_CREATED};
+use org_core::paging::{self, Page};
 use org_core::rooms::room_access;
 use org_core::{now_ms, record_audit, ApiError, AppState, Principal};
 use org_merge::Version;
@@ -44,6 +45,8 @@ pub fn router() -> Router<AppState> {
 }
 
 const TEXT: &str = "text/markdown";
+/// The most artifacts on one page of a list.
+const PAGE: usize = 200;
 const NEWEST_FIRST: &str = "ORDER BY a.created_at DESC, a.rowid DESC";
 
 /// An artifact as it is, or as it was at one of its revisions.
@@ -69,6 +72,11 @@ struct Artifact {
 
 /// The columns of an [`Artifact`]: `a` is the artifact, and `r` is where to take a revision from.
 fn columns(r: &str) -> String {
+    columns_with(r, &format!("{r}.content"), &format!("{r}.payload_json"))
+}
+
+/// The same, with this in place of what may be large.
+fn columns_with(r: &str, content: &str, payload: &str) -> String {
     format!(
         "a.id, a.scope, a.scope_role, a.sharing_revision, a.owner_user_id, a.source_room_id,
          a.source_agent, a.created_at, {r}.revision, {r}.sha256, {r}.updated_at, {r}.updated_by,
@@ -77,7 +85,7 @@ fn columns(r: &str) -> String {
          (SELECT size_bytes FROM media_blobs WHERE id = {r}.media_id
           UNION ALL SELECT size_bytes FROM room_media WHERE id = {r}.media_id),
          {},
-         {r}.content, {r}.payload_json",
+         {content}, {payload}",
         author(r)
     )
 }
@@ -209,6 +217,16 @@ impl Artifact {
             "updated_by_name": self.updated_by_name,
             "updated_by_agent": self.updated_by_agent,
         })
+    }
+
+    /// As it is in a list. A row without its payload says that it is not there.
+    fn row(&self, org_id: &str, shared: &Sharing, is_lean: bool) -> Value {
+        let mut row = self.described(org_id, shared);
+        if let Some(row) = row.as_object_mut().filter(|_| is_lean) {
+            row.remove("payload");
+            row.insert("payload_left_out".to_string(), Value::Bool(true));
+        }
+        row
     }
 
     fn whole(self, org_id: &str, shared: &Sharing) -> Value {
@@ -393,7 +411,20 @@ async fn create_artifact(
 }
 
 impl Artifact {
+    /// Refuses one of which a list would have too much to say.
+    fn check(&self) -> Result<(), ApiError> {
+        let version = &self.version;
+        let agent = self.source_agent.as_deref().unwrap_or_default();
+        fields::check_said([
+            &version.title,
+            &version.summary,
+            &version.content_type,
+            agent,
+        ])
+    }
+
     fn insert(&self, conn: &Connection) -> Result<(), ApiError> {
+        self.check()?;
         let version = &self.version;
         conn.execute(
             "INSERT INTO artifacts (id, title, summary, content_type, content, sha256, scope,
@@ -445,6 +476,7 @@ pub(crate) fn listed(
     who: &Principal,
     org_id: &str,
     id: &str,
+    is_lean: bool,
 ) -> Result<Option<(Option<String>, Value)>, ApiError> {
     let Some(artifact) = Artifact::load(conn, id)? else {
         return Ok(None);
@@ -455,7 +487,7 @@ pub(crate) fn listed(
     }
     let room = artifact.room(conn)?.map(str::to_string);
     let shared = Sharing::of(conn, who, &artifact, access)?;
-    Ok(Some((room, artifact.described(org_id, &shared))))
+    Ok(Some((room, artifact.row(org_id, &shared, is_lean))))
 }
 
 #[derive(Debug, Deserialize)]
@@ -464,6 +496,11 @@ struct ListQuery {
     q: Option<String>,
     /// Only what was made as this, as `call_transcript` or `podcast`.
     kind: Option<String>,
+    /// `none`: every row without it.
+    payload: Option<String>,
+    /// Only what comes after the page that ended here.
+    before: Option<String>,
+    limit: Option<usize>,
 }
 
 async fn list_artifacts(
@@ -481,15 +518,35 @@ async fn list_artifacts(
     let room = scope
         .as_deref()
         .and_then(|scope| scope.strip_prefix("room:"));
+    let is_lean = is_lean(query.payload.as_deref())?;
+    let before = query.before.as_deref();
+    let before = before.map(|mark| paging::place::<(i64, String)>(mark, "before"));
+    let before = before.transpose()?;
+    // Whoever does not ask for a part of it gets all of it.
+    let is_paged = before.is_some() || query.limit.is_some();
+    let most = is_paged.then(|| query.limit.unwrap_or(PAGE).clamp(1, PAGE));
+    let (moment, last) = before.unwrap_or((i64::MAX, String::new()));
 
-    let artifacts = session.read(&state.db, |conn, who| {
+    let page = session.read(&state.db, |conn, who| {
         if let Some(room) = room {
             room_access(conn, &who, room)?;
         }
-        let sql = format!("SELECT {} FROM artifacts a {NEWEST_FIRST}", columns("a"));
+        // What may be large is only read where it is of use.
+        let content = if q.is_some() { "a.content" } else { "''" };
+        let payload = if is_lean { "NULL" } else { "a.payload_json" };
+        // When an artifact was made never changes, and so none moves from one page to another. The
+        // one that a page ended with may be gone. Then those of its moment come once more, for it
+        // is not known which of them were there before it.
+        let sql = format!(
+            "SELECT {} FROM artifacts a
+             WHERE a.created_at <= ?1 AND (a.created_at < ?1 OR a.rowid < coalesce(
+                 (SELECT rowid FROM artifacts WHERE id = ?2), 9223372036854775807))
+             {NEWEST_FIRST}",
+            columns_with("a", content, payload)
+        );
         let mut stmt = conn.prepare(&sql)?;
-        let mut rows = stmt.query([])?;
-        let mut out = Vec::new();
+        let mut rows = stmt.query(params![moment, last])?;
+        let mut page = Page::new(most);
         while let Some(row) = rows.next()? {
             let artifact = Artifact::from_row(row)?;
             // What belongs to a room is listed for whoever asks for that room, and never among
@@ -513,12 +570,22 @@ async fn list_artifacts(
                 }
             }
             let shared = Sharing::of(conn, &who, &artifact, access)?;
-            out.push(artifact.described(&state.org_id, &shared));
+            if !page.take(artifact.row(&state.org_id, &shared, is_lean))? {
+                break;
+            }
         }
-        Ok(out)
+        Ok(page)
     })?;
 
-    Ok(Json(json!({"artifacts": artifacts})))
+    let mut answer = json!({});
+    if is_paged {
+        let last = page.rows.last().filter(|_| page.has_more);
+        let next = last.map(|row| paging::mark(&[&row["created_at"], &row["id"]]));
+        answer["next"] = json!(next.transpose()?);
+        answer["has_more"] = json!(page.has_more);
+    }
+    answer["artifacts"] = Value::Array(page.rows);
+    Ok(Json(answer))
 }
 
 async fn get_artifact(

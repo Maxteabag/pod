@@ -18,7 +18,7 @@ use tokio::time::timeout;
 use tokio_stream::wrappers::BroadcastStream;
 
 const IDLE_RECHECK: Duration = Duration::from_secs(1);
-const PAGE: i64 = 500;
+const PAGE: usize = 500;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/v1/rooms/{id}/events", get(stream_events))
@@ -75,7 +75,8 @@ impl Feed {
             after: self.sent,
             ..Between::ALL
         };
-        for message in page(conn, &self.room_id, self.since, part, PAGE, false)? {
+        let said = page(conn, &self.room_id, self.since, part, PAGE, false)?;
+        for message in said.rows {
             let logged = place_of.query_row([message.seq], |row| row.get(0));
             place = logged.optional()?.unwrap_or(place);
             items.push(Item {
@@ -84,10 +85,10 @@ impl Feed {
                 data: serde_json::to_value(message)?,
             });
         }
-        // Where a page is full, there may be more of the same after its last one. What the other
-        // has from there on waits for the next page.
-        let end = |page: &[Item]| match page.last() {
-            Some(last) if page.len() as i64 == PAGE => last.place,
+        // Where there may be more of the same after the last one, what the other has from there on
+        // waits for the next page.
+        let end = |page: &[Item], has_more: bool| match page.last() {
+            Some(last) if has_more => last.place,
             _ => i64::MAX,
         };
         let mut stmt = conn.prepare_cached(
@@ -99,7 +100,7 @@ impl Feed {
             self.room_id,
             ARTIFACT_UPDATED,
             self.noted,
-            end(&items),
+            end(&items, said.has_more),
             PAGE
         ])?;
         let mut changes = Vec::new();
@@ -110,7 +111,7 @@ impl Feed {
                 data: serde_json::from_str(&row.get::<_, String>(1)?)?,
             });
         }
-        let until = end(&changes);
+        let until = end(&changes, changes.len() == PAGE);
         items.retain(|item| item.place <= until);
         items.append(&mut changes);
         items.sort_by_key(|item| item.place);

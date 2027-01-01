@@ -6,6 +6,7 @@ use axum::extract::{Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use org_core::auth::Session;
+use org_core::paging::Page;
 use org_core::{rooms, ApiError, AppState};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -39,10 +40,9 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let q = query.q.trim().to_lowercase();
-    let limit = query.limit.clamp(1, 200);
     let mut before = query.before;
-    let mut found: Vec<RoomMessage> = Vec::new();
-    while found.len() <= limit && before.is_none_or(|before| before > 0) {
+    let mut page = Page::new(Some(query.limit.clamp(1, 200)));
+    while !page.has_more && before.is_none_or(|before| before > 0) {
         // The right to a room is asked for anew with each part.
         let (part, from) = session.read(&state.db, |conn, who| {
             let rooms = match &query.room_id {
@@ -58,15 +58,24 @@ async fn search(
             let end = last_number(conn)? + 1;
             let before = before.unwrap_or(end).min(end);
             let from = before - AT_A_TIME;
-            Ok((among(conn, &rooms, from, before)?, from))
+            let part = among(conn, &rooms, from, before)?;
+            // Where these were long, it has not looked any farther than to the last of them.
+            let last = part.rows.last().filter(|_| part.has_more);
+            let from = last.map_or(from, |message| message.seq);
+            Ok((part.rows, from))
         })?;
         before = Some(from);
         let matching = |message: &RoomMessage| message.body.to_lowercase().contains(&q);
-        found.extend(part.into_iter().filter(matching));
+        for message in part.into_iter().filter(matching) {
+            if !page.take(message)? {
+                break;
+            }
+        }
         tokio::task::yield_now().await;
     }
-    let more = found.len() > limit;
-    found.truncate(limit);
-    let next_before = found.last().filter(|_| more).map(|message| message.seq);
-    Ok(Json(json!({"messages": found, "next_before": next_before})))
+    let last = page.rows.last().filter(|_| page.has_more);
+    let next_before = last.map(|message| message.seq);
+    Ok(Json(
+        json!({"messages": page.rows, "next_before": next_before}),
+    ))
 }

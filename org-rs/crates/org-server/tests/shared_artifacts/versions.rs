@@ -187,6 +187,7 @@ async fn what_an_artifact_is_said_to_be_has_its_limits() {
     let id = scene.publish("alice", json!({"content":"stripes"})).await;
     let path = format!("{ARTIFACTS}/{id}");
     let long = |chars: usize| "å".repeat(chars);
+    let half = 512 * 1024;
     for (fields, status, code) in [
         (json!({"artifact_kind":""}), 400, "invalid_artifact_kind"),
         (
@@ -221,6 +222,22 @@ async fn what_an_artifact_is_said_to_be_has_its_limits() {
         ),
         (json!({"payload":["not", "fields"]}), 400, "invalid_payload"),
         (json!({"payload":"text"}), 400, "invalid_payload"),
+        // These are in every list, and an "å" has two bytes.
+        (
+            json!({"payload":{"rows":long(half)}}),
+            413,
+            "payload_too_large",
+        ),
+        (
+            json!({"title":long(half / 2),"summary":long(half / 2 + 1)}),
+            413,
+            "payload_too_large",
+        ),
+        (
+            json!({"content_type":format!("text/{}", long(half))}),
+            413,
+            "payload_too_large",
+        ),
     ] {
         let mut new = json!({"title":"New","content":"-","scope":"private"});
         merge(&mut new, fields.clone());
@@ -248,6 +265,9 @@ async fn what_an_artifact_is_said_to_be_has_its_limits() {
     );
     // An agent of hers wrote the last one, and this one she wrote herself.
     assert_eq!(none["updated_by_agent"], Value::Null);
+    let most = json!({"title":long(half / 2),"summary":long(half / 2 - 20),
+        "payload":{"rows":long(half - 10)}});
+    scene.change("alice", &id, most).await.is(200);
     // What is not JSON is told in the same form as everything else.
     let ask = scene.org.ask("POST", ARTIFACTS, scene.who("alice"));
     let odd = ask
@@ -409,4 +429,35 @@ async fn what_one_of_two_made_between_them_only_they_can_delete() {
     assert!(!told
         .iter()
         .any(|(_, data)| data["artifact_id"] == one || data["artifact_id"] == other));
+}
+
+/// Each of the two is small enough, and nobody could read or send again what would come of both.
+#[tokio::test]
+async fn what_is_too_large_together_is_not_put_together() {
+    let scene = Scene::memory().await;
+    let long = |bytes: usize| "x".repeat(bytes);
+    let (text, field) = (long(2_200_000), long(600_000));
+    for (bobs, alices, conflict) in [
+        (
+            json!({"content":format!("a\n{text}\n")}),
+            json!({"content":format!("{text}\na\n")}),
+            "content",
+        ),
+        (
+            json!({"payload":{"n":1,"bob":field}}),
+            json!({"payload":{"n":1,"alice":field}}),
+            "payload",
+        ),
+    ] {
+        let fields = json!({"content":"a\n","payload":{"n":1},
+            "members":scene.members(&[("bob", "edit")])});
+        let id = scene.publish("alice", fields).await;
+        scene.change("bob", &id, bobs).await.is(200);
+        let mut body = json!({"on_conflict":"merge","expected_revision":1});
+        merge(&mut body, alices);
+        let path = format!("{ARTIFACTS}/{id}");
+        let refused = scene.ask("PUT", "alice", &path, body).await;
+        refused.refused(409, "revision_conflict");
+        assert_eq!(refused.json()["conflicts"], json!([conflict]));
+    }
 }

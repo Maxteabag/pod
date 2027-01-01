@@ -5,8 +5,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use org_core::auth::Session;
+use org_core::paging;
 use org_core::people::{self, Profile};
 use org_core::{record_audit, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
@@ -174,25 +174,14 @@ struct ListQuery {
     limit: Option<usize>,
 }
 
-/// Where a page ended. A client sends it back as it is.
-fn mark(profile: &Profile) -> String {
-    let place = json!([profile.display_name, profile.user_id]);
-    URL_SAFE_NO_PAD.encode(place.to_string())
-}
-
-fn place(mark: &str) -> Result<(String, String), ApiError> {
-    let invalid = || ApiError::bad_request("invalid_paging", "after is not from this list");
-    let text = URL_SAFE_NO_PAD.decode(mark).map_err(|_| invalid())?;
-    serde_json::from_slice(&text).map_err(|_| invalid())
-}
-
 async fn list(
     State(state): State<AppState>,
     session: Session,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let limit = query.limit.unwrap_or(PAGE).clamp(1, PAGE);
-    let after = query.after.as_deref().map(place).transpose()?;
+    let after = query.after.as_deref();
+    let after = after.map(|mark| paging::place(mark, "after")).transpose()?;
     let q = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
     let mut members = session.read(&state.db, |conn, principal| {
         if principal.is_external_guest() {
@@ -205,7 +194,9 @@ async fn list(
     })?;
     let more = members.len() > limit;
     members.truncate(limit);
-    let next_after = members.last().filter(|_| more).map(mark);
+    let last = members.last().filter(|_| more);
+    let next_after = last.map(|last| paging::mark(&(&last.display_name, &last.user_id)));
+    let next_after = next_after.transpose()?;
     let members: Vec<_> = members.iter().map(Profile::described).collect();
     Ok(Json(json!({"members": members, "next_after": next_after})))
 }

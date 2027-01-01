@@ -157,15 +157,20 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 ### Publish, find and change
 
 - `POST /v1/artifacts` takes `title`, `scope` (`private`, `org`, `group:<slug>` or `room:<room_id>`) and at least one of `content`, `payload` and `media_id` (`400 missing_content`), and if wanted `summary`, `content_type`, `artifact_kind`, `version_label`, `scope_role`, `members`, `source_room_id`, `source_agent` and `updated_by_agent` -> `201` with the artifact.
-- `GET /v1/artifacts?scope=&kind=&q=` -> `{"artifacts":[...]}`: what the caller may read, the newest first, without its `content`. `kind` is an `artifact_kind`. What belongs to a room is listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
+- `GET /v1/artifacts?scope=&kind=&q=&payload=&limit=&before=` -> `{"artifacts":[...]}`: what the caller may read, the newest first, without its `content`. `kind` is an `artifact_kind`. What belongs to a room is listed only for `scope=room:<room_id>`. See [Direct messages](#files-and-artifacts).
+  - With `payload=none` each row has `"payload_left_out": true` in place of its `payload` (`400 invalid_payload`). `GET /v1/artifacts/:id` has the payload.
+  - With `limit`, from 1 to 200, or `before` the answer is one page of the list: `{"artifacts":[...],"has_more","next"}`. Send `next` back as `before`, with all else as it was (`400 invalid_paging`). On the last page it is `null`. Without both the answer is the whole list, however large that is.
+  - A page also ends where it has come to 4 MiB, and so may have fewer rows than `limit`. Go by `has_more`, and not by how many there are. The same is true of every other list that has `has_more`.
+  - **Listen first, and then read the pages.** An artifact has its place by when it was made, so none moves to another page while somebody reads them. Of what is made, changed or opened to the caller meanwhile, the stream [tells](#what-changes-are-told). One may come twice, and then the later one counts.
 - `GET /v1/artifacts/:id` -> the artifact with its `content`. `403 forbidden` without access, `404 artifact_not_found`.
 - `artifact_kind` is its maker's word for what it is, such as `podcast`, `video` or `report`, so that a client opens it as that. It has at most 64 characters and changes only together with the content (`400 invalid_artifact_kind`). `call_transcript` is for what the server wrote of [a call](#the-transcript). `null` is none.
 - `payload` is a JSON object with what its kind needs beside the text, such as chapters or a duration. It comes back as it was sent, and has at most 1 MiB (`413 payload_too_large`, `400 invalid_payload`). The server looks in it for [files](#files) and at nothing else.
+- `title`, `summary`, `content_type` and `source_agent` are in every list, and have at most 1 MiB together (`413 payload_too_large`).
 - `version_label`, such as `v2`, is what its writer calls this version (at most 40 characters, `400 invalid_version_label`).
 - `PUT /v1/artifacts/:id` changes the fields that it names. `null` takes away the `media_id`, `payload`, `artifact_kind` or `version_label`. It says which revision the change was made from, in `If-Match` or as `expected_revision` (`428 revision_required`, `400 invalid_revision`). Where somebody else was first, nothing is stored: `409 revision_conflict` with `current_revision` and its `ETag`.
 - With `"on_conflict":"merge"` the server puts the two together itself, at once and by fixed rules, which [`fixtures/merge-v1`](fixtures/README.md) has as cases.
   - Text comes together by its lines, a `payload` that names no file by its topmost fields, and `title`, `summary` and `version_label` each by itself: `200` with `"merged_from":[7,8]`, the revision that was changed and the one it was put into.
-  - Where both changed the same place: `409 revision_conflict` with `conflicts`, which names `content`, `payload`, `title`, `summary` or `version_label`. Nothing is stored.
+  - Where both changed the same place, or both together are too large: `409 revision_conflict` with `conflicts`, which names `content`, `payload`, `title`, `summary` or `version_label`. Nothing is stored.
   - A file and its `payload` are one, because chapters belong to their recording. Of two, the one that was written last stands, with its title, summary and label, and the other is in the history: `200` with `"replaced_revision":8`.
 - `DELETE /v1/artifacts/:id` by its owner -> `{"ok":true,"artifact_id"}`, and the same again. Its text, all of its revisions, whom it was shared with and the files that nothing else shows are gone from the server.
 
@@ -187,7 +192,7 @@ A server that has all of it names `artifact_refs` among the capabilities of its 
 
 ### Revisions
 
-- `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
+- `GET /v1/artifacts/:id/revisions?before=&limit=` -> `{"artifact_id","revisions":[...],"has_more"}`, the latest first, and without `limit` all of them. The last `revision` of a page goes back as `before`. Each has `revision`, `version_label`, `title`, `summary`, `sha256`, `media_id`, `updated_at`, `updated_by`, `updated_by_name`, `updated_by_agent` and `restored_from`.
 - `GET /v1/artifacts/:id/revisions/:revision` -> the whole artifact as it was then, and shared as it is now. `404 revision_not_found`.
 - `POST /v1/artifacts/:id/restore` `{"revision":3,"expected_revision":7,"updated_by_agent":null}` -> `200` with the artifact at revision 8 and `"restored_from":3`. Nothing in the history changes. If it is like that already, it stays at revision 7. `409 revision_conflict`.
 - `updated_by` is the member. `updated_by_agent` is the agent that wrote for them, by what their Host says of it, and so only a Host or a runner sends it (`400 agent_name_not_allowed`, `invalid_agent_name`). Clients show both, as in `agent-alice (alice's agent)`, and the agent never as a person.
@@ -219,7 +224,7 @@ After `none` every read is `403 forbidden`, and after a deletion `404 artifact_n
   - `client_message_id` (optional, 1 to 64 characters) is the sender's own name for the message. The same one again answers `200` with the message as it is, and nothing is posted twice. It is not part of the message or of what is signed.
   - Server stamps authoritative `id`, `seq`, `room_id`, `from_user_id`, `from_display_name`, `trust_tier` (`internal` vs `external_peer` for guests/external hosts), `ts_ms`, and `org_signature` (Ed25519).
   - **Circuit breaker:** If `hop_count > room.max_hops` (default 2) OR room is halted (`stopped == true`), returns `409 hop_limit_exceeded` / `409 room_stopped`!
-- `GET /v1/rooms/:id/history?after_seq=0&limit=50` -> paginated messages, the oldest first, and `has_more` (`403` if not a room member/group member). `before_seq=<seq>` answers with the page before that message and `tail=1` with the newest page. The three exclude each other (`400 invalid_paging`).
+- `GET /v1/rooms/:id/history?after_seq=0&limit=50` -> paginated messages, the oldest first, and `has_more` (`403` if not a room member/group member). `before_seq=<seq>` answers with the page before that message and `tail=1` with the newest page. The three exclude each other (`400 invalid_paging`). A page ends early where the messages are long: go by `has_more`, and not by how many there are.
 - `GET /v1/rooms/:id/events` -> real-time SSE stream (`text/event-stream`, supports `Last-Event-ID` catch-up, emits `message` and `room-stopped` events with `id: <seq>`).
 - `POST /v1/rooms/:id/stop` -> emergency human halt (`stopped: true`, broadcasts `room-stopped` SSE event); `POST /v1/rooms/:id/resume` re-enables posting.
 - `GET /v1/peers/:id/card` -> public peer/org card (`org_id`, `public_key`, capabilities, supported protocol version).
@@ -367,7 +372,7 @@ Its examples are in [`fixtures/people-v1`](fixtures/README.md) as well. A server
 - `POST /v1/rooms/:id/stop` stops the agents in a direct message, and not the two people.
 - `PUT /v1/rooms/:id/read` `{"seq":41}` -> `{"room_id","last_read_seq","unread"}`. It only moves forward. The other person is not told.
 - `PATCH /v1/rooms/:id/settings` takes any of `muted_until` (a time, or `null`), `notify` (`all`, `none`), `calls` (`ring`, `silent`) and `transcribe` (`default`, `ask`, `always`, `never`), and answers with all of them. They are the caller's own. With `transcribe` at `default`, which every chat begins with, the caller's one answer about transcription holds; any other value holds in its place. `400 invalid_settings` or `empty_patch`.
-- `GET /v1/dms/search?q=&room_id=&before=&limit=` -> `{"messages":[...],"next_before":null}`: the caller's own direct messages with this text, whatever the case, the latest first. `next_before` goes back as `before`. `400 empty_query`. The text is written down nowhere.
+- `GET /v1/dms/search?q=&room_id=&before=&limit=` -> `{"messages":[...],"next_before":null}`: the caller's own direct messages with this text, whatever the case, the latest first. `next_before` goes back as `before`, and is `null` only where there are no more, however few came. `400 empty_query`. The text is written down nowhere.
 
 ### Agents
 
@@ -428,14 +433,14 @@ them names `pull` and `event_subscriptions` among the capabilities of its peer c
 
 ### Pull
 
-`GET /v1/pull?since=&include_rooms=1&agent_name=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
+`GET /v1/pull?since=&include_rooms=1&agent_name=&payload=&limit=` -> `{"org_id","cursor","has_more","from_start","artifacts":[...],"gone":[...],"rooms":[...]}`: what is new since then, each thing once, and as it is now.
 
-- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages.
+- `since` is the `cursor` of an earlier answer, or a time in milliseconds. Without it, and where it goes back to before the server's log or comes from another server, the answer is all that is there and says `"from_start": true`: every artifact, the newest first, and each room with the latest `limit` of its messages. That one answer is as large as all of it. Where there is a lot, ask with the present time as `since`, and read the [lists](#publish-find-and-change) page by page.
 - `cursor` is a place in the log. Whoever asks for more with it than before, such as for the rooms or for another agent, is told of that from there on, and not of what was earlier.
-- `artifacts` are described as in `GET /v1/artifacts`, without their content. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
+- `artifacts` are described as in `GET /v1/artifacts`, without their content, and with `payload=none` without their payload too. `gone` are the IDs of those that were deleted, and of those that the caller may not read any more.
 - `rooms` is empty without `include_rooms=1`. With it, it has each room in which something is new, as `GET /v1/rooms` describes it, and in it `messages`, `artifacts` and `gone` of that room. An agent that was let in with `"history":"all"` finds what was there before in the history of the room.
 - `agent_name` is the agent of the calling Host that it is for. Without it the answer is for all of its agents together. A person has none (`400 agent_name_not_allowed`). `400 invalid_agent_name`.
-- `limit` is how many events are read at most, from 1 to 500, and 100 if it is left out. With `"has_more": true`, ask again at once with the new `cursor`.
+- `limit` is how many events are read at most, from 1 to 500, and 100 if it is left out. An answer also ends where it has come to 4 MiB. With `"has_more": true`, ask again at once with the new `cursor`.
 
 ### Subscriptions
 

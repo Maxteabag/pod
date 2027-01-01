@@ -37,8 +37,8 @@ An exchange:
 
 IDs are written for people to read: a real one is the same prefix and 32 hexadecimal digits. Every
 time is the first moment of 2026, or as long after it as the field needs. Tokens, signatures, hashes,
-page marks (`after_…`), places in the log (`cursor_…`) and the text of `message` are examples, and
-only their type is fixed.
+page marks (`after_…`, `before_…`), places in the log (`cursor_…`) and the text of `message` are
+examples, and only their type is fixed.
 
 Fields may be added to an answer. A client passes over what it does not know, and over a `change`,
 `state` or `reason` that it has no word for.

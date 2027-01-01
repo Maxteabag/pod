@@ -11,6 +11,7 @@ use org_core::events::{
     last_place, place_before, ACCESS_CHANGED, ARTIFACT_CREATED, ARTIFACT_DELETED, ARTIFACT_UPDATED,
     ROOM_NOTICE,
 };
+use org_core::paging::{length, FULL};
 use org_core::people::agent_name;
 use org_core::rooms::Since;
 use org_core::{ApiError, AppState, Principal};
@@ -35,6 +36,8 @@ struct Asked {
     include_rooms: Option<u8>,
     /// The agent of a Host that it is for.
     agent_name: Option<String>,
+    /// `none`: every artifact without it.
+    payload: Option<String>,
     #[serde(default = "default_limit")]
     limit: i64,
 }
@@ -118,6 +121,9 @@ struct Answer<'a> {
     org_id: &'a str,
     reader: &'a Principal,
     has_rooms: bool,
+    is_lean: bool,
+    /// How much of what was asked for it has come to.
+    bytes: usize,
     artifacts: Vec<Value>,
     gone: Vec<String>,
     rooms: Vec<Room>,
@@ -145,10 +151,12 @@ impl Answer<'_> {
 
     /// Adds the artifact as it is now, and says whether it is there for the reader.
     fn artifact(&mut self, id: &str) -> Result<bool, ApiError> {
-        let Some((room, listed)) = artifacts::listed(self.conn, self.reader, self.org_id, id)?
-        else {
+        let (conn, lean) = (self.conn, self.is_lean);
+        let listed = artifacts::listed(conn, self.reader, self.org_id, id, lean)?;
+        let Some((room, listed)) = listed else {
             return Ok(false);
         };
+        self.bytes += length(&listed)?;
         match room {
             None => self.artifacts.push(listed),
             Some(room) if self.has_rooms => {
@@ -177,6 +185,7 @@ impl Answer<'_> {
             }
             Thing::Message(seq) => {
                 let message = RoomMessage::load(self.conn, seq)?;
+                self.bytes += length(&message)?;
                 let room = self.room(&message.room_id)?;
                 let sees = |room: &&mut Room| room.since.admits(Some(seq), message.ts_ms);
                 if let Some(room) = room.filter(sees) {
@@ -193,7 +202,7 @@ impl Answer<'_> {
             let conn = self.conn;
             for id in org_rooms::all(conn)? {
                 if let Some(room) = self.room(&id)? {
-                    room.messages = org_rooms::last_said(conn, &id, room.since, limit)?;
+                    room.messages = org_rooms::last_said(conn, &id, room.since, limit as usize)?;
                 }
             }
         }
@@ -225,7 +234,8 @@ impl Answer<'_> {
 
 /// What happened after a place in the log, each thing once and as it was first come upon.
 struct Found {
-    things: Vec<Thing>,
+    /// Each with the place of the event that it was come upon in.
+    things: Vec<(i64, Thing)>,
     /// Up to where the log was read.
     place: i64,
     has_more: bool,
@@ -263,8 +273,8 @@ async fn find(
                 events += 1;
                 found.place = event.seq;
                 let thing = Thing::of(event)?;
-                if !found.things.contains(&thing) {
-                    found.things.push(thing);
+                if found.things.iter().all(|(_, known)| *known != thing) {
+                    found.things.push((found.place, thing));
                 }
             }
             Next::PassedOver(place) => {
@@ -282,6 +292,7 @@ async fn pull(
     Query(asked): Query<Asked>,
 ) -> Result<Json<Value>, ApiError> {
     let limit = asked.limit.clamp(1, 500);
+    let is_lean = artifacts::is_lean(asked.payload.as_deref())?;
     let from = session.read(&state.db, |conn, who| {
         asked.reader(who)?;
         asked.place(conn)
@@ -297,15 +308,22 @@ async fn pull(
             org_id: &state.org_id,
             reader: &reader,
             has_rooms: asked.has_rooms(),
+            is_lean,
+            bytes: 0,
             artifacts: Vec::new(),
             gone: Vec::new(),
             rooms: Vec::new(),
         };
-        let Some(found) = found else {
+        let Some(mut found) = found else {
             answer.everything(limit)?;
             return Ok(answer.json(last_place(conn)?, false, true));
         };
-        for thing in found.things {
+        for (place, thing) in found.things {
+            // What is left is for the next answer, and so is every event from there on.
+            if answer.bytes >= FULL {
+                (found.place, found.has_more) = (place - 1, true);
+                break;
+            }
             answer.thing(thing)?;
         }
         Ok(answer.json(found.place, found.has_more, false))

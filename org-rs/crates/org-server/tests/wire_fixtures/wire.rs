@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// What is made anew each time. Only that there is something is compared.
-const MADE: [&str; 8] = [
+const MADE: [&str; 9] = [
     "access_token",
     "refresh_token",
     "token",
@@ -20,10 +20,11 @@ const MADE: [&str; 8] = [
     "signature",
     "public_key",
     "next_after",
+    "next",
     "cursor",
 ];
 /// Of these, the ones that a client sends back.
-const PLACES: [&str; 2] = ["next_after", "cursor"];
+const PLACES: [&str; 3] = ["next_after", "next", "cursor"];
 /// What is only an example of its kind, but for the directories that are exact.
 const EXAMPLES: [&str; 3] = ["message", "ETag", "sha256"];
 /// Where hashes are those of the bytes in the examples, and messages word for word.
@@ -82,7 +83,8 @@ impl Wire {
     /// The examples of a directory, in an organization of their own.
     pub fn new(dir: &str) -> Self {
         let (org, phones) = organization();
-        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|sub|after|cursor|pod_rt";
+        let ids = "usr|dev|org|room|msg|art|med|call|seat|hst|inv|code|sub|after|before|cursor|\
+                   pod_rt";
         let mut wire = Self {
             dir: fixtures().join(dir),
             exact: EXACT.contains(&dir),

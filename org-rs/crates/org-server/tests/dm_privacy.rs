@@ -23,7 +23,7 @@ mod scene;
 mod sfu;
 
 /// What is asked for without naming the room.
-const LISTS: [(&str, &str); 10] = [
+const LISTS: [(&str, &str); 12] = [
     ("/v1/rooms", "rooms"),
     ("/v1/dms", "dms"),
     ("/v1/dms/search?q=marigold", "messages"),
@@ -33,6 +33,8 @@ const LISTS: [(&str, &str); 10] = [
     ("/v1/artifacts?scope=group:team&q=marigold", "artifacts"),
     ("/v1/artifacts?kind=call_transcript", "artifacts"),
     ("/v1/artifacts?kind=call_transcript&q=marigold", "artifacts"),
+    ("/v1/artifacts?payload=none&limit=1", "artifacts"),
+    ("/v1/artifacts?q=marigold&limit=200", "artifacts"),
     ("/v1/subscriptions", "subscriptions"),
 ];
 
@@ -86,8 +88,10 @@ impl Scene {
             let body = reply.json();
             if reply.status == 200 {
                 assert_eq!(body[field], json!([]), "{at}");
-                let more = body.as_object().unwrap().values().filter(|v| !v.is_null());
-                assert_eq!(more.count(), 1, "{at}: {body}");
+                // That there is more would be more than they may know.
+                let says = |value: &&Value| !value.is_null() && **value != false;
+                let said = body.as_object().unwrap().values().filter(says);
+                assert_eq!(said.count(), 1, "{at}: {body}");
                 continue;
             }
             // Only a person's own app has a list of direct messages at all.

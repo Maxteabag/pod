@@ -229,6 +229,13 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             format!("/v1/artifacts?scope=room:{room}&kind=call_transcript"),
             [200; 3],
         ),
+        Door::new(
+            "GET",
+            "/v1/artifacts",
+            format!("/v1/artifacts?scope=room:{room}&q={WORD}&payload=none&limit=1"),
+            [200; 3],
+        )
+        .shows(),
         // An agent hears of a call once it is over, and has no part in one.
         of_call("GET", "/v1/calls/{id}", running, [200, 200, 404]),
         of_call("POST", "/v1/calls/{id}/answer", running, [409, 200, 404]),

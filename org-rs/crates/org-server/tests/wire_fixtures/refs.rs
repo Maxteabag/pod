@@ -115,6 +115,9 @@ pub async fn two_change_it_at_once(wire: &mut Wire) {
             "artifact-update-text",
             "artifact-merge",
             "artifact-merge-conflict",
+            "artifacts-page",
+            "artifacts-next-page",
+            "artifacts-page-invalid",
         ],
     )
     .await;

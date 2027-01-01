@@ -105,6 +105,85 @@ async fn a_page_says_that_there_is_more() {
     assert_eq!(after["artifacts"], json!([]));
 }
 
+/// What is large comes in more answers, each of which a Host can read.
+#[tokio::test]
+async fn an_answer_is_no_larger_than_a_host_reads() {
+    let scene = Scene::new().await;
+    let begin = scene.pull(&scene.host, "").await;
+    let large = "x".repeat(1_000_000);
+    let mut made = Vec::new();
+    for n in 0..17 {
+        // One of them is said to have changed again, long after it was new.
+        let rows = json!({"payload":{"rows":large}});
+        made.push(scene.publish(&scene.bob, &n.to_string(), rows).await);
+    }
+    scene
+        .change(&scene.bob, &made[0], json!({"title":"0"}))
+        .await;
+    for said in 0..11 {
+        let words = format!("{said:02} {}", "x".repeat(1_500_000));
+        scene.say(&scene.bob, &scene.with_bob, &words).await;
+    }
+
+    let mut place = cursor(&begin);
+    let (mut artifacts, mut words) = (Vec::new(), Vec::new());
+    for turn in 0.. {
+        assert!(turn < 28, "it has no end");
+        let path = format!("/v1/pull?include_rooms=1&limit=500&{place}");
+        let reply = scene.org.read(&path, &scene.host).await;
+        assert!(reply.body.len() <= 16 * 1024 * 1024, "too large");
+        let pulled = reply.is(200);
+        artifacts.extend(fields(&pulled["artifacts"], "id"));
+        for (_, bodies) in said(&pulled) {
+            words.extend(bodies.iter().map(|body| body[..2].to_string()));
+        }
+        place = cursor(&pulled);
+        if pulled["has_more"] == false {
+            break;
+        }
+    }
+    // The one that changed again may be told twice, and is told as it was last.
+    artifacts.dedup();
+    assert_eq!(artifacts[..17], made);
+    let expected: Vec<_> = (0..11).map(|said| format!("{said:02}")).collect();
+    assert_eq!(words, expected);
+    assert!(artifacts[17..].iter().all(|again| *again == made[0]));
+}
+
+#[tokio::test]
+async fn a_pull_leaves_out_payloads_where_that_is_asked() {
+    let scene = Scene::new().await;
+    let begin = scene.pull(&scene.host, "").await;
+    let shown = json!({"payload":{"n":1},"scope":format!("room:{}", scene.with_bob)});
+    scene.publish(&scene.bob, "Shown", shown).await;
+    let open = json!({"payload":{"n":2}});
+    scene.publish(&scene.bob, "Open", open).await;
+    // One for everybody, and one of the room.
+    let both = |pulled: &Value| {
+        let mut rooms = pulled["rooms"].as_array().unwrap().iter();
+        let room = rooms.find(|room| room["room_id"] == *scene.with_bob);
+        [&pulled["artifacts"][0], &room.unwrap()["artifacts"][0]].map(Value::clone)
+    };
+    for since in [String::new(), cursor(&begin)] {
+        let asked = format!("include_rooms=1&{since}");
+        let mut rows = both(&scene.pull(&scene.host, &asked).await);
+        for row in &mut rows {
+            let row = row.as_object_mut().unwrap();
+            let payload = row.remove("payload");
+            assert!(payload.is_some_and(|payload| payload.is_object()));
+            row.insert("payload_left_out".into(), json!(true));
+        }
+        let asked = format!("{asked}&payload=none");
+        assert_eq!(
+            both(&scene.pull(&scene.host, &asked).await),
+            rows,
+            "{asked}"
+        );
+    }
+    let refused = scene.org.read("/v1/pull?payload=some", &scene.host).await;
+    refused.refused(400, "invalid_payload");
+}
+
 #[tokio::test]
 async fn a_time_does_as_well_as_a_cursor() {
     let scene = Scene::new().await;

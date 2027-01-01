@@ -7,6 +7,7 @@ use axum::{Json, Router};
 use org_core::artifacts::sharing;
 use org_core::auth::Session;
 use org_core::events::record_room_notice;
+use org_core::paging::Page;
 use org_core::rooms::{self, room_access, Kind, RoomAccess, Since};
 use org_core::{artifacts, canonical_json_bytes, now_ms, push, record_audit};
 use org_core::{ApiError, AppState, OrgSigningKey, Principal, RoomSseEvent};
@@ -155,42 +156,45 @@ impl Between {
     };
 }
 
-/// The first or the last `limit` messages of a part of a room, as far as the reader sees them. The
-/// oldest comes first.
+/// The first or the last `most` messages of a part of a room, as far as the reader sees them, and
+/// fewer where they are long. The oldest comes first.
 pub(crate) fn page(
     conn: &Connection,
     room_id: &str,
     since: Since,
     part: Between,
-    limit: i64,
+    most: usize,
     from_the_end: bool,
-) -> Result<Vec<RoomMessage>, ApiError> {
+) -> Result<Page<RoomMessage>, ApiError> {
     let order = if from_the_end { "DESC" } else { "ASC" };
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM room_messages
          WHERE room_id = ?1 AND seq > ?2 AND seq < ?3 AND ts_ms >= ?4
-         ORDER BY seq {order} LIMIT ?5"
+         ORDER BY seq {order}"
     ))?;
     let after = part.after.max(since.seq);
-    let found = stmt.query_map(
-        params![room_id, after, part.before, since.ms, limit],
-        RoomMessage::from_row,
-    )?;
-    let mut messages = found.collect::<Result<Vec<_>, _>>()?;
-    if from_the_end {
-        messages.reverse();
+    let mut found = stmt.query(params![room_id, after, part.before, since.ms])?;
+    let mut page = Page::new(Some(most));
+    while let Some(row) = found.next()? {
+        if !page.take(RoomMessage::from_row(row)?)? {
+            break;
+        }
     }
-    Ok(messages)
+    if from_the_end {
+        page.rows.reverse();
+    }
+    Ok(page)
 }
 
-/// The latest messages that the reader sees, at most so many. The oldest of them comes first.
+/// The latest messages that the reader sees, at most so many, and fewer where they are long. The
+/// oldest of them comes first.
 pub fn last_said(
     conn: &Connection,
     room_id: &str,
     since: Since,
-    limit: i64,
+    most: usize,
 ) -> Result<Vec<RoomMessage>, ApiError> {
-    page(conn, room_id, since, Between::ALL, limit, true)
+    Ok(page(conn, room_id, since, Between::ALL, most, true)?.rows)
 }
 
 /// The latest message that the reader sees.
@@ -211,30 +215,28 @@ pub(crate) fn last_number(conn: &Connection) -> Result<i64, ApiError> {
 }
 
 /// The messages of these rooms from number `from` to before `before`, as far as the reader sees
-/// them. The latest comes first.
+/// them, and fewer where they are long. The latest comes first.
 pub(crate) fn among(
     conn: &Connection,
     rooms: &[(String, Since)],
     from: i64,
     before: i64,
-) -> Result<Vec<RoomMessage>, ApiError> {
+) -> Result<Page<RoomMessage>, ApiError> {
     let ids: Vec<_> = rooms.iter().map(|(id, _)| id).collect();
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM room_messages
          WHERE seq >= ?2 AND seq < ?3 AND room_id IN (SELECT value FROM json_each(?1))
          ORDER BY seq DESC"
     ))?;
-    let found = stmt.query_map(
-        params![serde_json::to_string(&ids)?, from, before],
-        RoomMessage::from_row,
-    )?;
+    let mut found = stmt.query(params![serde_json::to_string(&ids)?, from, before])?;
     let since: HashMap<_, _> = rooms.iter().map(|(id, since)| (id, *since)).collect();
-    let mut seen = Vec::new();
-    for message in found {
-        let message = message?;
+    let mut seen = Page::new(Some(usize::MAX));
+    while let Some(row) = found.next()? {
+        let message = RoomMessage::from_row(row)?;
         let since = since.get(&message.room_id);
-        if since.is_some_and(|since| since.admits(Some(message.seq), message.ts_ms)) {
-            seen.push(message);
+        let is_seen = since.is_some_and(|since| since.admits(Some(message.seq), message.ts_ms));
+        if is_seen && !seen.take(message)? {
+            break;
         }
     }
     Ok(seen)
@@ -544,24 +546,16 @@ async fn get_history(
     Path(room_id): Path<String>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = query.limit.clamp(1, 500);
-    let (messages, has_more) = session.read(&state.db, |conn, who| {
+    let most = query.limit.clamp(1, 500) as usize;
+    let page = session.read(&state.db, |conn, who| {
         let room = room_access(conn, &who, &room_id)?;
         let (part, from_the_end) = query.part()?;
-        let mut messages = page(conn, &room_id, room.since, part, limit + 1, from_the_end)?;
-        let has_more = messages.len() as i64 > limit;
-        // One too many was read, to see whether there is one. It is the one farthest off.
-        match (has_more, from_the_end) {
-            (true, true) => drop(messages.remove(0)),
-            (true, false) => drop(messages.pop()),
-            _ => {}
-        }
-        Ok((messages, has_more))
+        page(conn, &room_id, room.since, part, most, from_the_end)
     })?;
 
     Ok(Json(json!({
         "room_id": room_id,
-        "messages": messages,
-        "has_more": has_more,
+        "messages": page.rows,
+        "has_more": page.has_more,
     })))
 }

@@ -96,6 +96,60 @@ async fn the_history_is_read_from_either_end() {
     }
 }
 
+/// Each of these is as long as a Host lets its agents write. It reads no more than 16 MiB of an
+/// answer, and has to hear of what was said after them.
+#[tokio::test]
+async fn long_messages_come_in_pages_that_a_host_can_read() {
+    let two = Two::new().await;
+    let long = "marigold ".repeat(1_500_000 / 9);
+    for n in 1..=12 {
+        two.say(&two.bob, &format!("{n:02} {long}")).await;
+    }
+    let host = two.org.host(&two.alice).await;
+    two.seat(&two.alice, &host, "agent-alice", "all").await;
+
+    let history = two.path("/history");
+    let search = "/v1/dms/search?q=marigold&limit=200".to_string();
+    // Forward, backward, and only what was looked for.
+    let forward = (&host, format!("{history}?limit=500"), "after_seq", false);
+    let backward = (&host, format!("{history}?limit=500"), "before_seq", true);
+    let found = (&two.alice, search, "before", true);
+    for (who, path, part, from_the_end) in [forward, backward, found] {
+        let mut read: Vec<String> = Vec::new();
+        let mut place = match part {
+            "before_seq" => "&tail=1".to_string(),
+            _ => String::new(),
+        };
+        for turn in 0.. {
+            assert!(turn < 12, "{part}: it has no end");
+            let reply = two.org.read(&format!("{path}{place}"), who).await;
+            let page = reply.is(200);
+            assert!(reply.body.len() <= 16 * 1024 * 1024, "{part}: too large");
+            let messages = page["messages"].as_array().unwrap();
+            let mut bodies: Vec<_> = messages.iter().map(|one| text(&one["body"])).collect();
+            // The history has the oldest first, whichever way it is read.
+            if part == "before_seq" {
+                bodies.reverse();
+            }
+            read.extend(bodies.iter().map(|body| body[..2].to_string()));
+            let more = page["has_more"] == true || page["next_before"].is_i64();
+            if !more {
+                break;
+            }
+            let end = match part {
+                "before_seq" => messages.first(),
+                _ => messages.last(),
+            };
+            place = format!("&{part}={}", end.expect("a message")["seq"]);
+        }
+        let mut expected: Vec<_> = (1..=12).map(|n| format!("{n:02}")).collect();
+        if from_the_end {
+            expected.reverse();
+        }
+        assert_eq!(read, expected, "{part}");
+    }
+}
+
 #[tokio::test]
 async fn nobody_speaks_as_somebody_else() {
     let two = Two::new().await;

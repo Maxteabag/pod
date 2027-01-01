@@ -130,6 +130,18 @@ publisher has access to.
 `?scope=room:<room_id>`, also for those who read the room. So a search among the
 other artifacts never carries something out of a conversation.
 
+Without `limit` that list is one answer, with every payload in it. Where many
+people publish, go through it in parts:
+
+```sh
+curl -sS "$POD_ORG_URL/v1/artifacts?payload=none&limit=200" \
+  -H "Authorization: Bearer $POD_ORG_TOKEN"
+```
+
+`payload=none` leaves out what may be large, which `GET /v1/artifacts/{id}`
+still has. While `has_more` is true, ask again with `&before=` and the `next` of
+the answer. A page may be shorter than `limit`, so go by `has_more`.
+
 Whoever may change it can change it all, so check `updated_by` and
 `updated_by_agent` to see whose text it is. A change withdraws the artifact from
 a [front desk](team-sharing.md) that published it, and so does another scope.

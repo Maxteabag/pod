@@ -12,6 +12,8 @@ mod gone;
 mod left;
 #[path = "people/org.rs"]
 mod org;
+#[path = "shared_artifacts/pages.rs"]
+mod pages;
 #[path = "shared_artifacts/scene.rs"]
 mod scene;
 #[path = "shared_artifacts/versions.rs"]
