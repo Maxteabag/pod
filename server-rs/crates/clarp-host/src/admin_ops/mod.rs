@@ -25,7 +25,20 @@ use crate::tools::ToolAnswer;
 
 pub use restore::{HOST_LOCK_FILE, HostDataLock, acquire_host_lock, offline_restore_cli};
 
-pub use backup::pre_upgrade_backup_cli;
+/// The installer can snapshot the live SQLite stores with the incoming binary,
+/// without starting that binary as a Host or asking the outgoing Host to work.
+pub fn pre_upgrade_backup_cli(args: &[String]) -> Result<(), String> {
+    let [data, dest, previous] = args else {
+        return Err("usage: clarp-host pre-upgrade-backup DATA_DIR DEST PREVIOUS_VERSION".into());
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|why| why.to_string())?
+        .as_millis()
+        .try_into()
+        .map_err(|why: std::num::TryFromIntError| why.to_string())?;
+    backup::pre_upgrade_backup(Path::new(data), Path::new(dest), now_ms, previous)
+}
 
 /// What `pod-admin version` prints: Pod's version, the build installed and the contract.
 pub(crate) fn version(app: &App) -> String {
@@ -57,7 +70,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     };
     let as_json = parsed.flags.contains("--json");
     let data_dir = app.config.data_dir.clone();
-    let mut disk = disk_status(&data_dir);
+    let mut disk = readiness::disk_status(&data_dir);
     let history = history::status(app).await;
     disk["artifact_history"] = json!(history);
     let open_fds = crate::process::open_fd_count();
@@ -321,23 +334,6 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         "Not ready: fix the lines marked FAIL above.".to_string()
     });
     ToolAnswer::printed(if ok { 0 } else { 1 }, lines.join("\n"))
-}
-
-fn disk_status(path: &Path) -> Value {
-    let mut value = json!({});
-    if let Ok(stat) = nix::sys::statvfs::statvfs(path) {
-        #[allow(clippy::useless_conversion)]
-        let size = u64::from(stat.fragment_size());
-        #[allow(clippy::useless_conversion)]
-        if let (Some(available), Some(total)) = (
-            u64::from(stat.blocks_available()).checked_mul(size),
-            u64::from(stat.blocks()).checked_mul(size),
-        ) {
-            value["available_bytes"] = json!(available);
-            value["total_bytes"] = json!(total);
-        }
-    }
-    value
 }
 
 fn apns_doctor(app: &App) -> Value {
