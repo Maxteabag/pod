@@ -134,7 +134,10 @@ def test_optional_features_keep_their_introduction_contract():
         352: {"codex_native_branches"},
         350: {"agent_profile_edit"},
         355: {"built_in_contact_edit"},
+        370: {"voice_message_thinking"},
+        369: {"live_turn_provenance"},
         368: {"built_in_contact_revision"},
+        367: {"janitor_decisions"},
         349: {
             "artifact_history",
             "org_artifact_refs",
