@@ -13,8 +13,13 @@ data=json.load(sys.stdin)
 with (root/'runs').open("a") as out: out.write("call\n")
 ref=next(m["reference"] for m in data["messages"] if m["text"]=="Studio B at four")
 assert any(c["subject"]=="Stage lighting" for c in data["commits"])
+past=root/"departed-reference"
+for message in data["messages"]:
+    if message["text"]=="Bring the score":
+        past.write_text(message["reference"])
+fresh=any(m["text"]=="Lighting ready" for m in data["messages"])
 note=json.dumps([{"reference":ref,"group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four."},
-                 {"reference":"gone","group":"moving","title":"Older item","detail":"Its chat is gone."}])
+                 {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Lighting ready" if fresh else "Waiting"}])
 plan={"notebook":note,"schedule":[],"cancel":[]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
 print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
@@ -51,28 +56,8 @@ esac
     };
     let repo = place.root.join("stage");
     std::fs::create_dir_all(&repo).unwrap();
-    for args in [
-        vec!["init", "-q"],
-        vec![
-            "-c",
-            "user.email=author@example.invalid",
-            "-c",
-            "user.name=Test",
-            "commit",
-            "--allow-empty",
-            "-qm",
-            "Stage lighting",
-        ],
-    ] {
-        assert!(
-            std::process::Command::new("git")
-                .current_dir(&repo)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    }
+    git_in(&repo, &["init", "-q"]);
+    git_in(&repo, &["commit", "--allow-empty", "-qm", "Stage lighting"]);
     let host = start();
     let path = "/dashboards/pulse-briefing";
     let prior = json!({"kind":"native","title":"Prior","spec":{"blocks":[{"type":"hero","title":"Previous page"}]}});
@@ -86,6 +71,11 @@ esac
     host.send(&session, "Studio B at four", "studio");
     wait_for("message before activation", || {
         host.state(&session) == "done" && host.turns(&session).len() >= 2
+    });
+    let departed = host.new_agent("Departed");
+    host.send(&departed, "Bring the score", "score");
+    wait_for("the second history source", || {
+        host.state(&departed) == "done" && host.turns(&departed).len() >= 2
     });
     let source = place.root.join("data/own-plugins/brief");
     std::fs::create_dir_all(&source).unwrap();
@@ -191,10 +181,23 @@ esac
     );
     assert_eq!(code, 200);
     assert_eq!(tier()["interval_mins"], 15);
+    assert!(host.get(path)["spec"].to_string().contains(&departed));
+    assert_eq!(
+        host.ask("DELETE", &format!("/agents/{departed}"), None).0,
+        200
+    );
+    host.send(&session, "Lighting ready", "lighting");
+    wait_for("message after deletion", || host.state(&session) == "done");
+    host.post("/pulse-lab/pulse/refresh", json!({}));
+    wait_for("new briefing after a chat was deleted", || {
+        host.get(path)["spec"]
+            .to_string()
+            .contains("Lighting ready")
+    });
     let page = host.get(path);
     assert!(page["spec"].to_string().contains(&session));
     assert!(page["spec"].to_string().contains("Older item"));
-    assert!(!page["spec"].to_string().contains("session\":\"gone"));
+    assert!(!page["spec"].to_string().contains(&departed));
     let switch = &page["spec"]["blocks"][0]["items"][1]["action"];
     assert_eq!(switch["id"], "window");
     host.post(
