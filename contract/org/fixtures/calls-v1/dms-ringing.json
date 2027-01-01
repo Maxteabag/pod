@@ -44,6 +44,7 @@
             "transcript_state": "off",
             "revision": 1
           },
+          "last_call": null,
           "notices": [],
           "last_activity_ms": 1767225600000
         }

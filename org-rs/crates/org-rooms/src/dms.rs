@@ -322,11 +322,12 @@ fn notices(
     Ok(notices)
 }
 
-/// Whether this one of the two knows of the room: that there is one which the other opened and
-/// nobody has written in yet is not for them to know.
+/// Whether this one of the two knows of the room: that there is one which the other opened, and
+/// where nobody has written or called yet, is not for them to know.
 fn is_known(conn: &Connection, room_id: &str, user_id: &str) -> Result<bool, ApiError> {
-    let opened = Prefs::load(conn, room_id, user_id)?.opened_at.is_some();
-    Ok(opened || latest(conn, room_id, Since::START)?.is_some())
+    Ok(Prefs::load(conn, room_id, user_id)?.opened_at.is_some()
+        || latest(conn, room_id, Since::START)?.is_some()
+        || org_calls::last_at(conn, user_id, false, room_id, Since::START)?.is_some())
 }
 
 /// The direct messages of this member, each with the other person in it and whether that one knows
@@ -424,7 +425,7 @@ fn described(
     let created_at: i64 = conn
         .prepare_cached("SELECT created_at FROM rooms WHERE id = ?1")?
         .query_row([room_id], |row| row.get(0))?;
-    let called_at = org_calls::last_at(conn, who, room_id, access.since)?;
+    let called_at = org_calls::last_at(conn, &who.user_id, !person, room_id, access.since)?;
     let happened = last.as_ref().map(|message| message.ts_ms).max(called_at);
     let last_activity = happened.or(prefs.opened_at).unwrap_or(created_at);
     let mut open = Vec::new();
@@ -447,6 +448,7 @@ fn described(
         "agents": seats::shown_to(conn, room_id, who)?,
         "agents_of": open.iter().map(|one| &one.user_id).collect::<Vec<_>>(),
         "active_call": org_calls::active(conn, state, who, room_id, access.since)?,
+        "last_call": org_calls::last(conn, state, who, room_id, access.since)?,
         "notices": if person {
             notices(conn, room_id, &who.user_id, access.since, &open)?
         } else {
@@ -466,10 +468,11 @@ pub(crate) fn is_shown(
     access: &RoomAccess,
 ) -> Result<bool, ApiError> {
     let since = access.since;
-    let sits = who.host_id.is_some() && access.may_write;
+    let is_host = who.host_id.is_some();
+    let sits = is_host && access.may_write;
     if sits
         || latest(conn, room_id, since)?.is_some()
-        || org_calls::last_at(conn, who, room_id, since)?.is_some()
+        || org_calls::last_at(conn, &who.user_id, is_host, room_id, since)?.is_some()
     {
         return Ok(true);
     }

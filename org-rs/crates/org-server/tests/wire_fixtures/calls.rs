@@ -97,7 +97,9 @@ pub async fn two_people_call(wire: &mut Wire) {
     wire.sign_in("alice-host", &host);
     let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_bob"));
     let seat = json!({"host_id":host.device,"agent_name":"agent-alice","history":"new"});
-    wire.org.post(&agents, &alice, seat).await.is(201);
+    let seat = wire.org.post(&agents, &alice, seat).await.is(201);
+    wire.name("seat_alice", &text(&seat["seat_id"]));
+    wire.name("hst_alice", &host.device);
     all(wire, &["call-answer", "call-answered-elsewhere"]).await;
     wire.heard("event-call-updated-connecting").await;
     wire.enter("call_first").await;
@@ -207,7 +209,7 @@ pub async fn some_calls_go_another_way(wire: &mut Wire) {
     wire.calls("call_fourth", "audio").await;
     wire.org
         .sql("UPDATE calls SET expires_at = expires_at - 45000 WHERE state = 'ringing'");
-    wire.exchange("call-missed").await;
+    all(wire, &["call-missed", "dms-called"]).await;
 
     wire.calls("call_fifth", "audio").await;
     wire.exchange("call-crossed").await;

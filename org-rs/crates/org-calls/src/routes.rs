@@ -156,10 +156,27 @@ pub fn active(
     Ok(shown.map(|kept| store::news(&state.org_id, &kept)))
 }
 
-/// When the latest call was made that the caller is to know of.
+/// The latest call that is over, as far as the caller is to know of it.
+pub fn last(
+    conn: &Connection,
+    state: &AppState,
+    who: &Principal,
+    room_id: &str,
+    since: Since,
+) -> Result<Option<Value>, ApiError> {
+    // At most one goes on.
+    let found = store::history(conn, room_id, (since.ms, i64::MAX), 2)?;
+    let mut found = found.into_iter().map(|kept| kept.now(now_ms()));
+    let over = found.find(|kept| kept.call.state.is_over());
+    over.map(|kept| store::described(conn, state, &kept, &who.user_id))
+        .transpose()
+}
+
+/// When the latest call was made that this member is to know of, or a Host of theirs.
 pub fn last_at(
     conn: &Connection,
-    who: &Principal,
+    user_id: &str,
+    is_host: bool,
     room_id: &str,
     since: Since,
 ) -> Result<Option<i64>, ApiError> {
@@ -169,10 +186,9 @@ pub fn last_at(
              AND (state NOT IN ('ringing', 'connecting', 'active')
                   OR (?3 AND NOT (state = 'ringing' AND silent != 0 AND callee_user_id = ?4)))",
         )?
-        .query_row(
-            params![room_id, since.ms, who.host_id.is_none(), who.user_id],
-            |row| row.get(0),
-        )?;
+        .query_row(params![room_id, since.ms, !is_host, user_id], |row| {
+            row.get(0)
+        })?;
     Ok(at)
 }
 

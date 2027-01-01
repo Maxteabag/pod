@@ -58,6 +58,7 @@
           ],
           "agents_of": [],
           "active_call": null,
+          "last_call": null,
           "notices": [
             {
               "type": "shared",

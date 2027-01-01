@@ -18,7 +18,7 @@ mod watch;
 pub use config::configured;
 pub use doctor::examine;
 pub use phone::{ring, Ring};
-pub use routes::{active, last_at, router};
+pub use routes::{active, last, last_at, router};
 pub use standing::{at_the_door, joined};
 pub use store::current_terms;
 pub use watch::{reconsider, run, sweep, watch, Errands};
