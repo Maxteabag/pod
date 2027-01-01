@@ -189,6 +189,62 @@ async fn only_a_host_that_works_for_its_owner_reads_them_all() {
         .refused(404, "host_not_found");
 }
 
+/// Somebody has a copy of what alice's phone keeps, and approved a Host with it. When that comes
+/// out the phone is signed out, and the Host too, whatever was said of it.
+#[tokio::test]
+async fn a_host_that_a_copied_session_approved_goes_when_that_comes_out() {
+    for said_so in [false, true] {
+        let two = Two::new().await;
+        let Two {
+            org, carol, alice, ..
+        } = &two;
+        let desktop = org.second(carol, alice, "alice").await;
+        decide(org, &desktop, "all").await;
+        let own = org.host(&desktop).await;
+        let given = org.renew(alice, "app").await.is(200);
+        let copy = Person {
+            token: text(&given["access_token"]),
+            ..alice.clone()
+        };
+        let host = org.host(&copy).await;
+        if said_so {
+            employ(org, &desktop, &host, true).await.is(200);
+        }
+        let history = two.path("/history");
+        assert_eq!(org.read(&history, &host).await.status, 200);
+
+        let shown = org.renew(alice, "app").await;
+        shown.refused(401, "refresh_token_reused");
+        let gone = org.read(&history, &host).await;
+        gone.refused(401, "token_revoked_or_expired");
+        let hosts = org.get(HOSTS, &desktop).await;
+        let hosts = hosts["hosts"].as_array().unwrap().iter();
+        let hosts: Vec<_> = hosts.map(|one| one["host_id"].clone()).collect();
+        assert_eq!(hosts, [own.device.as_str()]);
+        assert_eq!(org.read(&history, &own).await.status, 200);
+    }
+}
+
+/// One that they do not know, or do not want any more, goes by itself.
+#[tokio::test]
+async fn a_member_signs_out_one_of_their_hosts() {
+    let two = Two::new().await;
+    let Two {
+        org, carol, alice, ..
+    } = &two;
+    let (host, other) = (org.host(alice).await, org.host(alice).await);
+    let path = format!("{HOSTS}/{}", host.device);
+    let out = |who| org.ask("DELETE", &path, who).send("");
+    out(&other).await.refused(403, "person_required");
+    out(carol).await.refused(404, "host_not_found");
+    org.get(ME, &host).await;
+    out(alice).await.is(204);
+    let gone = org.read(ME, &host).await;
+    gone.refused(401, "token_revoked_or_expired");
+    org.get(ME, &other).await;
+    out(alice).await.refused(404, "host_not_found");
+}
+
 /// That somebody else opened a room and wrote nothing is not for its other member to know, and so
 /// it is not for their agents.
 #[tokio::test]

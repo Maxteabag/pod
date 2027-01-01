@@ -166,11 +166,15 @@ async fn a_members_own_devices_hear_of_it_and_nobody_else() {
     decide(&org, &alice, json!({"new_devices":"open"}))
         .await
         .is(200);
+    // What was approved on a device goes with it.
+    org.host(&new).await;
     let revoke = format!("/v1/devices/{}", new.device);
     org.ask("DELETE", &revoke, &alice).send("").await.is(200);
     org.rename(&carol, json!({"bio":"over"})).await;
     for events in &mut own {
-        for change in ["devices", "devices", "settings", "devices", "over"] {
+        for change in [
+            "devices", "devices", "settings", "hosts", "devices", "hosts", "over",
+        ] {
             assert_eq!(told(events).await, change);
         }
     }

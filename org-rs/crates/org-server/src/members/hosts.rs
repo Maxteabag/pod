@@ -1,5 +1,6 @@
 //! The Hosts of the caller, and which of them work for the caller in person.
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::routing::{get, patch};
 use axum::{Json, Router};
 use org_core::auth::Session;
@@ -11,7 +12,7 @@ use serde_json::{json, Value};
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/me/hosts", get(list))
-        .route("/v1/me/hosts/{id}", patch(change))
+        .route("/v1/me/hosts/{id}", patch(change).delete(sign_out))
 }
 
 async fn list(State(state): State<AppState>, session: Session) -> Result<Json<Value>, ApiError> {
@@ -49,4 +50,25 @@ async fn change(
     })?;
     state.org_events.send_replace(());
     Ok(Json(json!({ "host": host })))
+}
+
+async fn sign_out(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    state.db.write(|conn| {
+        let person = session.person(conn)?;
+        hosts::sign_out(conn, &person.user_id, &id)?;
+        record_audit(
+            conn,
+            Some(&person.user_id),
+            "member.host_sign_out",
+            &id,
+            "success",
+            &person.noting(json!({})),
+        )
+    })?;
+    state.org_events.send_replace(());
+    Ok(StatusCode::NO_CONTENT)
 }

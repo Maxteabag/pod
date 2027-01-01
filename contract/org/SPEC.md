@@ -36,7 +36,7 @@ Required subcommands / flags:
    - `POST /v1/invites` -> `{"email":"...","display_name":"...","role":"member|group_admin|org_admin|external_guest","groups":["sales"],"room_ids":["..."],"ttl_seconds":3600}` -> `201 {"invite_id":"...","code":"...","join_url":"pod://org-join?...","join_page_url":"https://.../join#..."}`. See [invitation links](#invitation-links).
    - `POST /v1/auth/join` -> `{"code":"...","device_name":"...","device_public_key":"<b64?>"}` -> single-use exchange (`409` on replay, `410` on expired), returns `200 {"user":{...},"device_id":"...","access_token":"...","refresh_token":"..."}`.
 3. **Token Refresh & Device Revocation:**
-   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is signed out. Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
+   - `POST /v1/auth/refresh` -> `{"refresh_token":"..."}` -> rotates and returns fresh `{"device_id":"...","access_token":"...","refresh_token":"..."}` (`401` on reused/revoked refresh token). A device that did not get the answer sends the same token again and gets others, as long as nobody has used what was given last and the old one has not run out. What was given before is good for nothing then, but a device that kept such an answer may send the refresh token from it in the same way. Once one of the last tokens has been used, every refresh token from before is `refresh_token_reused`, and the device is [signed out](#devices). Somebody who was taken out of the organization hears `user_inactive`, whatever became of the token.
    - `DELETE /v1/devices/:device_id` (self or admin) -> `200 {"ok":true}`; revoked device's `access_token` IMMEDIATELY returns `401` on subsequent requests.
 4. **Personal `pod-host` Device Code Flow (`pod-host org join`):**
    - `POST /v1/auth/device/start` -> `{"host_name":"...","host_public_key":"<b64?>","mode":"personal|runner"}` -> `200 {"device_code":"...","user_code":"XXXX-XXXX","expires_in":300,"interval":2}`. The name has at most 200 characters and the key 1000 (`400 invalid_host_name`, `invalid_host_public_key`).
@@ -346,6 +346,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
+- However a device is signed out, each [Host](#hosts) goes with it that was approved on it, whatever the member said of that Host since: nobody can tell who held the device when it approved one. `DELETE /v1/devices/:id` names them in `revoked_host_ids`.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
 
 ### Settings
@@ -363,6 +364,7 @@ What a member decides for themselves. Nobody else does, and no administrator is 
 - `GET /v1/me/hosts` -> `{"hosts":[{"host_id","name","managed","for_owner"}]}`: the member's own that are signed in. `name` is what the Host called itself when the member approved it, and `null` for one from before this was kept. `managed`: the organization runs it.
 - One that works for its owner in person, `"for_owner":true`, may do what the member allows their agents in the settings. At the start it is every Host that they approved on a device which may read their direct messages, and none that the organization runs.
 - `PATCH /v1/me/hosts/:host_id` `{"for_owner":false}` -> `{"host":{...}}` changes that for one of them, in an app that may read the member's direct messages. `404 host_not_found`.
+- `DELETE /v1/me/hosts/:host_id` -> `204` signs one of them out, from such an app too. What the member said of it is forgotten.
 - Only an app that may read the member's direct messages gets the [credential of a Host that the organization runs](../../org-rs/docs/managed-activity.md#link-a-manually-registered-personal-host), for with that somebody reads what the agents of this Host were let into.
 
 ### What an agent does for its owner
@@ -385,7 +387,7 @@ From a Host that does not work for its owner in person each of them is `403 host
 
 ### `me_updated`
 
-`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out. `hosts`: a Host came, or works for them now, or does not any more.
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices|hosts"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out. `hosts`: a Host was signed in or out, or works for them now, or does not any more.
 
 ## Direct messages
 

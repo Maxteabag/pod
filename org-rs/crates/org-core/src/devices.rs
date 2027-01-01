@@ -1,7 +1,7 @@
 //! The devices that a member signs in on. Each says what holds it, a person's app or a Host, and
 //! is allowed to read direct messages from some moment on, or not at all until the member says so
 //! on a device that they already use.
-use crate::auth::issue_device_tokens;
+use crate::auth::{issue_device_tokens, UNKNOWN_DEVICE};
 use crate::{now_ms, ApiError, Principal};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
@@ -140,6 +140,42 @@ pub fn declare(conn: &Connection, device_id: &str, kind: DeviceKind) -> Result<(
         [device_id, kind.as_str()],
     )?;
     Ok(())
+}
+
+/// What came to its end with a device.
+pub struct SignedOut {
+    /// Whether the device was signed in until now.
+    pub was_in: bool,
+    /// The Hosts that were approved on it.
+    pub hosts: Vec<String>,
+}
+
+/// Signs a device out, and with it each Host that was approved on it: whoever held the device could
+/// approve one, and that one would keep the member's access for a year. A Host of which nobody knows
+/// on which device that was goes with any of them.
+pub fn sign_out(conn: &Connection, user_id: &str, device_id: &str) -> Result<SignedOut, ApiError> {
+    let devices = conn.execute(
+        "UPDATE devices SET revoked = 1 WHERE id = ?1 AND revoked = 0",
+        [device_id],
+    )?;
+    conn.execute(
+        "UPDATE tokens SET revoked = 1 WHERE device_id = ?1 AND revoked = 0",
+        [device_id],
+    )?;
+    let mut stmt = conn.prepare_cached(
+        "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
+         AND approved_by_device_id IN (?2, ?3) RETURNING host_id",
+    )?;
+    let hosts = stmt.query_map([user_id, device_id, UNKNOWN_DEVICE], |row| row.get(0))?;
+    let mut hosts = hosts.collect::<Result<Vec<String>, _>>()?;
+    hosts.sort();
+    for host in &hosts {
+        crate::hosts::forget(conn, host)?;
+    }
+    Ok(SignedOut {
+        was_in: devices > 0,
+        hosts,
+    })
 }
 
 /// The devices of the caller that are signed in, the newest last.

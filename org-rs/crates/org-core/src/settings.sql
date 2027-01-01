@@ -27,6 +27,22 @@ BEGIN
         'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'devices'));
 END;
 
+-- And so they hear that a Host was signed in as theirs, or out.
+CREATE TRIGGER IF NOT EXISTS host_came AFTER INSERT ON tokens
+WHEN NEW.kind = 'host' AND NEW.user_id IS NOT NULL
+BEGIN
+    INSERT INTO org_events (event_type, audience_user_id, at_ms, data_json)
+    VALUES ('me_updated', NEW.user_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'hosts'));
+END;
+CREATE TRIGGER IF NOT EXISTS host_went AFTER UPDATE OF revoked ON tokens
+WHEN NEW.kind = 'host' AND NEW.user_id IS NOT NULL AND NEW.revoked != OLD.revoked
+BEGIN
+    INSERT INTO org_events (event_type, audience_user_id, at_ms, data_json)
+    VALUES ('me_updated', NEW.user_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'hosts'));
+END;
+
 -- What a member's own Hosts are called, and whether each works for its owner in person.
 CREATE TABLE IF NOT EXISTS member_hosts (
     host_id TEXT PRIMARY KEY,

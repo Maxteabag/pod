@@ -68,6 +68,10 @@ impl OwnHost {
     }
 }
 
+pub fn not_found() -> ApiError {
+    ApiError::not_found("host_not_found", "you have no such Host")
+}
+
 /// Whether this Host is the member's own and signed in. That of a group is not: others run it too.
 pub fn is_own(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
     Ok(OwnHost::load(conn, user_id, host_id)?.is_some())
@@ -102,6 +106,25 @@ pub fn came(conn: &Connection, user_id: &str, host_id: &str, name: &str) -> Resu
     Ok(())
 }
 
+/// What the member said of a Host goes when it is signed out.
+pub(crate) fn forget(conn: &Connection, host_id: &str) -> Result<(), ApiError> {
+    conn.execute("DELETE FROM member_hosts WHERE host_id = ?1", [host_id])?;
+    Ok(())
+}
+
+/// Signs a Host of the member out.
+pub fn sign_out(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
+    if !is_own(conn, user_id, host_id)? {
+        return Err(not_found());
+    }
+    conn.execute(
+        "UPDATE tokens SET revoked = 1
+         WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0",
+        [host_id, user_id],
+    )?;
+    forget(conn, host_id)
+}
+
 /// Says whether this Host works for its owner in person from now on. One that does reads what the
 /// app reads on which they say so.
 pub fn employ(
@@ -110,9 +133,8 @@ pub fn employ(
     host_id: &str,
     yes: bool,
 ) -> Result<Value, ApiError> {
-    let missing = || ApiError::not_found("host_not_found", "you have no such Host");
     if !is_own(conn, &person.user_id, host_id)? {
-        return Err(missing());
+        return Err(not_found());
     }
     conn.execute(
         "INSERT INTO member_hosts (host_id, user_id, for_owner, from_ms) VALUES (?1, ?2, ?3, ?4)
@@ -120,6 +142,6 @@ pub fn employ(
              for_owner = excluded.for_owner, from_ms = excluded.from_ms",
         params![host_id, person.user_id, yes, person.private_from_ms],
     )?;
-    let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(missing)?;
+    let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
     Ok(host.described())
 }

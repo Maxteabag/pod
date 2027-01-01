@@ -6,12 +6,11 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use org_core::events::record_me_updated;
 use org_core::renewal::{self, Renewal};
 use org_core::{
     constant_time_eq, devices, get_meta_conn, hosts, now_ms, people, random_token_hex,
     random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind,
-    NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
+    NewDevice, Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -184,19 +183,16 @@ async fn refresh_token(
             }
             Renewal::UsedTwice => {
                 // Nobody can tell which of the two is the member, so the device is signed out.
-                let ended = conn.execute(
-                    "UPDATE tokens SET revoked = 1 WHERE device_id = ?1 AND revoked = 0",
-                    params![device],
-                )?;
+                let out = devices::sign_out(conn, uid, device)?;
                 // The log is kept for good, and whoever has the token may show it without end.
-                if ended > 0 {
+                if out.was_in {
                     record_audit(
                         conn,
                         Some(uid),
                         "auth.refresh_reuse",
                         device,
                         "denied",
-                        &json!({"reason": "refresh_token_reuse"}),
+                        &json!({"reason": "refresh_token_reuse", "revoked_host_ids": out.hosts}),
                     )?;
                 }
                 // Not an error yet, for with that nothing of this would be kept.
@@ -219,6 +215,8 @@ async fn refresh_token(
     })?;
 
     result.map(Json).ok_or_else(|| {
+        // The member's other devices hear of it now.
+        state.org_events.send_replace(());
         ApiError::unauthorized("refresh_token_reused", "refresh token was already used")
     })
 }
@@ -251,31 +249,7 @@ async fn revoke_device(
             ));
         }
 
-        conn.execute(
-            "UPDATE devices SET revoked = 1 WHERE id = ?1",
-            params![device_id],
-        )?;
-        conn.execute(
-            "UPDATE tokens SET revoked = 1 WHERE device_id = ?1",
-            params![device_id],
-        )?;
-        // Whoever held the device could approve a Host with it, and that Host would keep the
-        // member's access for a year.
-        let hosts = conn
-            .prepare(
-                "SELECT host_id FROM tokens WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
-                 AND approved_by_device_id IN (?2, ?3) ORDER BY host_id",
-            )?
-            .query_map(params![owner_user_id, device_id, UNKNOWN_DEVICE], |r| {
-                r.get(0)
-            })?
-            .collect::<Result<Vec<String>, _>>()?;
-        conn.execute(
-            "UPDATE tokens SET revoked = 1 WHERE kind = 'host' AND revoked = 0 AND user_id = ?1
-             AND approved_by_device_id IN (?2, ?3)",
-            params![owner_user_id, device_id, UNKNOWN_DEVICE],
-        )?;
-
+        let hosts = devices::sign_out(conn, &owner_user_id, &device_id)?.hosts;
         record_audit(
             conn,
             Some(&principal.user_id),
@@ -286,6 +260,7 @@ async fn revoke_device(
         )?;
         Ok(hosts)
     })?;
+    state.org_events.send_replace(());
 
     Ok(Json(json!({"ok": true, "revoked_host_ids": hosts})))
 }
@@ -451,7 +426,6 @@ async fn device_approve(
         )?;
 
         hosts::came(conn, &principal.user_id, &host_id, &host_name)?;
-        record_me_updated(conn, &state.org_id, &principal.user_id, "hosts")?;
         record_audit(
             conn,
             Some(&principal.user_id),

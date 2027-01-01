@@ -153,6 +153,9 @@ pub async fn all_her_agents_read(wire: &mut Wire) {
     .await;
     wire.heard("event-me-updated-hosts").await;
     let alice = wire.person("alice").clone();
+    let old = wire.org.host(&alice).await;
+    wire.name("hst_alice_old", &old.device);
+    wire.exchange("me-host-delete").await;
     let invited = json!({"agents_read_chats":"invited"});
     let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
     ask.json(invited).await.is(200);

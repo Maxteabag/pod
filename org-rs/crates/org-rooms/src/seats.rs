@@ -136,10 +136,6 @@ fn not_found() -> ApiError {
     ApiError::not_found("seat_not_found", "no such agent in this room")
 }
 
-fn host_not_found() -> ApiError {
-    ApiError::not_found("host_not_found", "you have no such Host")
-}
-
 /// Refuses whoever is not a Host that its member runs for themselves.
 pub(crate) fn own_host(conn: &Connection, who: &Principal) -> Result<String, ApiError> {
     if let Some(host) = who.host_id.as_ref().filter(|_| !who.is_runner) {
@@ -355,7 +351,7 @@ pub(crate) fn let_in(
     let says = History::named(history)?;
     rooms::require_open(conn, room_id, &who.user_id)?;
     if !hosts::is_own(conn, &who.user_id, host_id)? {
-        return Err(host_not_found());
+        return Err(hosts::not_found());
     }
     let current = Seat::current(conn, room_id, host_id, &agent)?;
     let history = History::chosen(says, current.as_ref())?;
@@ -530,7 +526,7 @@ async fn answer(
             let start = Start::of(conn, &room_id, &room, history)?;
             rooms::require_open(conn, &room_id, &who.user_id)?;
             if !hosts::is_own(conn, &who.user_id, &seat.host_id)? {
-                return Err(host_not_found());
+                return Err(hosts::not_found());
             }
             activate(conn, &seat.id, &start)?;
         } else {
