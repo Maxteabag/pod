@@ -332,7 +332,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         .map(|(agent_id, _)| agent_id.clone())
         .collect();
     for (agent_id, mut record) in agents.read {
-        if !record.is_oracle_internal {
+        if !record.is_hidden() {
             owners.insert(agent_id.clone(), (record.cwd.clone(), record.is_janitor));
         }
         delegation_desk.known_record(&record);
@@ -404,9 +404,9 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         .map_err(|error| error.to_string())?
         .and_then(|stored| String::from_utf8(stored).ok())
         .filter(|agent_id| {
-            members.iter().any(|member| {
-                member.record.agent_id == *agent_id && !member.record.is_oracle_internal
-            })
+            members
+                .iter()
+                .any(|member| member.record.agent_id == *agent_id && !member.record.is_hidden())
         });
     let mut devices = HashMap::new();
     for (_, device) in read!(Device, DEVICES).read {
@@ -465,14 +465,14 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let legacy_peers = Arc::new(peers);
     // Defer `store.maintain()` to the background `fleet` thread so startup never blocks
     // `/server-info` behind WAL checkpoints, incremental vacuum, or Btrfs fsync stalls.
-    let (roster, janitors, oracle_internal) = apart(&members);
+    let (roster, janitors, hidden) = apart(&members);
     let cwd_owners = Arc::new(owners);
     let (directory, read) = watch::channel(Arc::new(Directory {
         launch_usage: launch_usage.clone(),
         cwd_owners: cwd_owners.clone(),
         members: roster,
         janitors,
-        oracle_internal,
+        hidden,
         focus: focus.clone(),
         devices: devices.clone(),
         push: Arc::new(push.clone()),

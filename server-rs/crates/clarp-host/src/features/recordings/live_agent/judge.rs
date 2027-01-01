@@ -400,7 +400,7 @@ async fn shown(app: &App, view: &View<'_>) -> Result<Value, String> {
             let record = &member.record;
             record.archived_at_ms.is_none()
                 && !record.is_janitor
-                && !record.is_oracle_internal
+                && !record.is_hidden()
                 && member.agent.view().status.moved.is_none()
         })
         .collect();

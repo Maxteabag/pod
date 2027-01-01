@@ -392,7 +392,7 @@ pub(in crate::edge) async fn send_as_with(
         async { wants_speak && app.mouth.can_speak(&member.record).await },
         app.calls.header(app, &member.record.session),
         async {
-            if by_a_person && !member.record.is_oracle_internal {
+            if by_a_person && !member.record.is_hidden() {
                 // The herald follows the owner's attention. A message from an agent or an
                 // automation cannot move it away from the chat or call the owner is using.
                 app.mouth.sent(&member.record.session).await;
@@ -591,7 +591,7 @@ pub(in crate::edge) async fn send_as_with(
         let response = handled?;
         if by_a_person
             && chosen
-            && !member.record.is_oracle_internal
+            && !member.record.is_hidden()
             && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
         {
             let (app, session) = (app.clone(), member.record.session.clone());
@@ -678,7 +678,7 @@ pub(in crate::edge) async fn send_as_with(
     drop(guard);
     if by_a_person
         && chosen
-        && !member.record.is_oracle_internal
+        && !member.record.is_hidden()
         && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
     {
         // Writing to an agent makes it the open one, without a word about it: an agent a

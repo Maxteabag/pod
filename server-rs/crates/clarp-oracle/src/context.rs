@@ -29,18 +29,18 @@ pub const ROUTER_TAIL_ROWS: usize = 16;
 const ROUTER_ROSTER_NOTE: &str = "Top active user agents by recency. Route named agents or clear topic/repo owners via delegate_to_agent; route general requests, new work, or multi-agent coordination via investigate_with_oracle (handled automatically by Oracle's anonymous internal primary assistant).";
 
 /// Whether an agent record is a live top-level user agent eligible for recency-sorted voice and
-/// router rosters (excludes archived agents, janitors, helpers, child agents, and the internal
-/// Oracle primary agent).
+/// router rosters (excludes archived agents, janitors, helpers, child agents, and the Host's own
+/// hidden agents).
 pub fn is_top_level_user_agent(
     archived: bool,
     is_janitor: bool,
-    is_oracle_internal: bool,
+    is_hidden: bool,
     is_helper: bool,
     parent_agent_id: Option<&str>,
 ) -> bool {
     !archived
         && !is_janitor
-        && !is_oracle_internal
+        && !is_hidden
         && !is_helper
         && parent_agent_id.is_none_or(str::is_empty)
 }

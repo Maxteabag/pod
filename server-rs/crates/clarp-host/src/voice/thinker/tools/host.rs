@@ -109,7 +109,7 @@ pub(super) async fn status(app: &App, member: &Member) -> Result<String, String>
         if record.archived_at_ms.is_some()
             || record.deleted_at_ms.is_some()
             || record.is_janitor
-            || record.is_oracle_internal
+            || record.is_hidden()
             || view.status.moved.is_some()
         {
             continue;

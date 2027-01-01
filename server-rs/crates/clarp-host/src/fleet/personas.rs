@@ -360,7 +360,7 @@ impl Fleet {
             .filter(|(_, member)| {
                 let record = &member.record;
                 !record.is_janitor
-                    && !record.is_oracle_internal
+                    && !record.is_hidden()
                     && member.agent.accepting_work().is_ok()
                     && roster::same_name(&record.persona, name)
                     && crate::bound_privacy::may_read(by, record)
@@ -620,7 +620,7 @@ impl Fleet {
         let mut wearers = crate::contacts::wearers_of(
             self.members
                 .iter()
-                .filter(|member| !member.record.is_oracle_internal)
+                .filter(|member| !member.record.is_hidden())
                 .map(|member| &member.record),
         );
         wearers.extend(self.held.iter().map(|kept| clarp_kernel::contacts::Wearer {
@@ -636,7 +636,7 @@ impl Fleet {
     pub(super) fn owner_of_name(&self, name: &str, except: &str) -> Option<crate::kept::Name> {
         let running = self.members.iter().map(|member| &member.record);
         let mut running = running.filter(|record| {
-            !record.is_oracle_internal
+            !record.is_hidden()
                 && record.agent_id != except
                 && roster::same_name(&record.persona, name)
         });

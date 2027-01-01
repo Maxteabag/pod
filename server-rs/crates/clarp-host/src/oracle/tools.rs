@@ -80,7 +80,7 @@ fn is_top_level_user_agent(record: &AgentRecord) -> bool {
     clarp_oracle::is_top_level_user_agent(
         record.archived_at_ms.is_some(),
         record.is_janitor,
-        record.is_oracle_internal,
+        record.is_hidden(),
         record.is_helper(),
         record.parent_agent_id.as_deref(),
     )

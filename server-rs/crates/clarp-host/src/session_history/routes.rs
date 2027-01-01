@@ -59,14 +59,14 @@ pub(super) fn conflict_response(message: &str) -> Response {
 fn resolve_agent(app: &App, session: &str) -> Result<Arc<Member>, Box<Response>> {
     let directory = app.fleet.directory();
     if let Some(member) = directory.named(session) {
-        if member.record.is_janitor || member.record.is_oracle_internal {
+        if member.record.is_janitor || member.record.is_hidden() {
             return Err(Box::new(conflict_response(
                 "this agent does not support session history",
             )));
         }
         return Ok(member.clone());
     }
-    if directory.janitor(session).is_some() || directory.oracle_internal_named(session).is_some() {
+    if directory.janitor(session).is_some() || directory.hidden_named(session).is_some() {
         return Err(Box::new(conflict_response(
             "this agent does not support session history",
         )));
@@ -90,7 +90,7 @@ fn publish_session_changed(
     head_revision: u64,
     now_ms: i64,
 ) {
-    if record.is_oracle_internal {
+    if record.is_hidden() {
         return;
     }
     app.hub.publish(

@@ -322,7 +322,7 @@ fn sort_and_number(rows: &mut [ProjectedRow]) {
 fn find_member<'a>(directory: &'a Directory, agent_id: &str) -> Option<&'a Member> {
     directory
         .by_id(agent_id)
-        .filter(|member| !member.record.is_oracle_internal)
+        .filter(|member| !member.record.is_hidden())
 }
 
 fn agent_identity(directory: &Directory, agent_id: &str) -> (String, String) {
@@ -428,7 +428,7 @@ pub async fn list(
     let eligible: Vec<Arc<Member>> = directory
         .members
         .iter()
-        .filter(|m| !m.record.is_oracle_internal && m.record.archived_at_ms.is_none())
+        .filter(|m| !m.record.is_hidden() && m.record.archived_at_ms.is_none())
         .cloned()
         .collect();
 

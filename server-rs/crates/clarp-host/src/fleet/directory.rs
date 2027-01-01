@@ -63,9 +63,9 @@ pub struct Directory {
     /// The janitors: members of the fleet with a job of maintenance, apart from the roster.
     /// Nothing that goes through the agents meets them; who means one asks for it.
     pub janitors: Vec<Arc<Member>>,
-    /// The anonymous system-owned internal Oracle primary agent, apart from both the roster
+    /// The Host's own hidden agents ([`AgentRecord::is_hidden`]), apart from both the roster
     /// and janitors. Never exposed in user-facing rosters, chat lists, or contacts.
-    pub oracle_internal: Option<Arc<Member>>,
+    pub hidden: Vec<Arc<Member>>,
     /// The agent that is open, by id.
     pub focus: Option<String>,
     /// The paired devices that may speak, by the digest of their token.
@@ -90,24 +90,23 @@ pub struct Directory {
     pub(crate) names: OnceLock<Arc<HashSet<String>>>,
 }
 
-type PartitionedMembers = (Vec<Arc<Member>>, Vec<Arc<Member>>, Option<Arc<Member>>);
+type PartitionedMembers = (Vec<Arc<Member>>, Vec<Arc<Member>>, Vec<Arc<Member>>);
 
-/// The members of the fleet as the roster, the janitors, and the internal Oracle primary apart
-/// from both.
+/// The members of the fleet as the roster, the janitors, and the hidden ones apart from both.
 pub(super) fn apart(members: &[Arc<Member>]) -> PartitionedMembers {
     let mut roster = Vec::new();
     let mut janitors = Vec::new();
-    let mut oracle_internal = None;
+    let mut hidden = Vec::new();
     for member in members {
-        if member.record.is_oracle_internal {
-            oracle_internal = Some(member.clone());
+        if member.record.is_hidden() {
+            hidden.push(member.clone());
         } else if member.record.is_janitor {
             janitors.push(member.clone());
         } else {
             roster.push(member.clone());
         }
     }
-    (roster, janitors, oracle_internal)
+    (roster, janitors, hidden)
 }
 
 /// Whether two lists name the same agents in the same places.
@@ -146,7 +145,7 @@ impl Directory {
         &self,
         members: &[Arc<Member>],
         janitors: &[Arc<Member>],
-        oracle_internal: Option<&Arc<Member>>,
+        hidden: &[Arc<Member>],
     ) -> bool {
         let same = |before: &Arc<Member>, now: &Arc<Member>| {
             Arc::ptr_eq(before, now)
@@ -155,13 +154,7 @@ impl Directory {
         let all = |before: &[Arc<Member>], now: &[Arc<Member>]| {
             before.len() == now.len() && before.iter().zip(now).all(|(a, b)| same(a, b))
         };
-        all(&self.members, members)
-            && all(&self.janitors, janitors)
-            && match (&self.oracle_internal, oracle_internal) {
-                (Some(before), Some(now)) => same(before, now),
-                (None, None) => true,
-                _ => false,
-            }
+        all(&self.members, members) && all(&self.janitors, janitors) && all(&self.hidden, hidden)
     }
 
     fn index(&self) -> &DirectoryIndex {
@@ -228,22 +221,30 @@ impl Directory {
 
     /// The anonymous internal Oracle primary agent, when provisioned.
     pub fn oracle_internal(&self) -> Option<&Arc<Member>> {
-        self.oracle_internal.as_ref()
+        self.hidden
+            .iter()
+            .find(|member| member.record.is_oracle_internal)
+    }
+
+    /// The hidden agent a request names, by its session or its id.
+    pub(crate) fn hidden_named(&self, key: &str) -> Option<&Arc<Member>> {
+        self.hidden
+            .iter()
+            .find(|member| member.record.session == key || member.record.agent_id == key)
     }
 
     /// The anonymous internal Oracle primary agent if `key` matches its session or agent id.
     pub fn oracle_internal_named(&self, key: &str) -> Option<&Arc<Member>> {
-        self.oracle_internal
-            .as_ref()
+        self.oracle_internal()
             .filter(|member| member.record.session == key || member.record.agent_id == key)
     }
 
-    /// Every member managed by the fleet: roster agents, janitors, and the internal Oracle agent.
+    /// Every member managed by the fleet: roster agents, janitors, and the hidden ones.
     pub(crate) fn all(&self) -> impl Iterator<Item = &Arc<Member>> {
         self.members
             .iter()
             .chain(&self.janitors)
-            .chain(self.oracle_internal.iter())
+            .chain(&self.hidden)
     }
 
     /// The name and the session of the agent of this id as the roster has them now, also of
@@ -262,7 +263,7 @@ impl Directory {
         self.members.get(at)
     }
 
-    /// A current agent, janitor, or internal Oracle agent, by id without a session lookup or
+    /// A current agent, janitor, or hidden agent, by id without a session lookup or
     /// tombstone fallback.
     pub(crate) fn by_id(&self, agent_id: &str) -> Option<&Member> {
         let index = self.index();
@@ -277,9 +278,9 @@ impl Directory {
                     .and_then(|&idx| self.janitors.get(idx))
             })
             .or_else(|| {
-                self.oracle_internal
-                    .as_ref()
-                    .filter(|member| member.record.agent_id == agent_id)
+                self.hidden
+                    .iter()
+                    .find(|member| member.record.agent_id == agent_id)
             })
             .map(Arc::as_ref)
     }

@@ -198,7 +198,7 @@ impl Fleet {
 
     pub(in crate::fleet) fn remember_owner(&mut self, record: &AgentRecord) {
         self.delegation_desk.known_record(record);
-        if record.is_oracle_internal {
+        if record.is_hidden() {
             return;
         }
         if !self

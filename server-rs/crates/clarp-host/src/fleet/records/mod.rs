@@ -391,11 +391,18 @@ impl AgentRecord {
         self.cloud_speech.unwrap_or(!self.bound())
     }
 
+    /// Whether the agent is hidden: the Host's own, a member of the fleet that nobody is shown,
+    /// can choose or can write to by name. It is in no roster, list of chats or contacts, and
+    /// nothing it does is told. Asked wherever a record is chosen for a person or for a model.
+    pub fn is_hidden(&self) -> bool {
+        self.is_oracle_internal
+    }
+
     /// Whether the agent is quiet: it never claims its owner's attention by itself (the
     /// kernel's one definition). Asked wherever a record of either kind, an agent of the roster
     /// or a janitor, can appear: its row in the snapshot, and what its turn tells.
     pub fn is_quiet(&self) -> bool {
-        clarp_kernel::roster::quiet(self.is_janitor) || self.is_oracle_internal
+        clarp_kernel::roster::quiet(self.is_janitor) || self.is_hidden()
     }
 }
 

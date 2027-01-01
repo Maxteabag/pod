@@ -226,7 +226,7 @@ impl Worker {
             }
         }
         let (hub, record) = (self.setup.hub.clone(), self.setup.record.clone());
-        if record.is_oracle_internal {
+        if record.is_hidden() {
             self.told = Some(status);
             self.publish_view();
             return;

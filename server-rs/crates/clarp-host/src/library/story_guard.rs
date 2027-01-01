@@ -28,7 +28,7 @@ impl StoryGuard {
         agent.deleted_at_ms.is_none()
             && agent.archived_at_ms.is_none()
             && !agent.is_janitor
-            && !agent.is_oracle_internal
+            && !agent.is_hidden()
             && agent.parent_agent_id.is_none()
             && !agent.is_helper_chat()
             && !agent.kept_apart()

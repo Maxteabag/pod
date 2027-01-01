@@ -126,7 +126,7 @@ async fn run_batch(app: &App, agent_id: &str, rows: &[Row]) {
     if chat.deleted_at_ms.is_some()
         || chat.archived_at_ms.is_some()
         || chat.is_janitor
-        || chat.is_oracle_internal
+        || chat.is_hidden()
         || chat.kept_apart()
         || member.agent.view().status.moved.is_some()
     {

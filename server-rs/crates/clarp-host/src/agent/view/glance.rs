@@ -287,7 +287,7 @@ impl Worker {
     }
 
     pub(in crate::agent) fn tell_transcript(&mut self) {
-        if self.setup.record.is_oracle_internal {
+        if self.setup.record.is_hidden() {
             return;
         }
         self.transcript_due = None;
