@@ -299,3 +299,20 @@ fn portable_delegation_needs_a_supported_reader_instead_of_an_absent_fallback() 
         );
     }
 }
+
+#[test]
+fn portable_delegator_respects_the_antigravity_id_sent_by_phones() {
+    let chosen = rules::Settings {
+        provider: "agy-acp".into(),
+        model: "selected-model".into(),
+        ..Default::default()
+    };
+    let defaults = JanitorDefaults {
+        backend: "codex".into(),
+        model: "other-model".into(),
+        ..Default::default()
+    };
+    let runtime = resolve_frontier_runtime(&chosen, &defaults).unwrap();
+    assert_eq!(runtime.backend, "agy-acp");
+    assert_eq!(runtime.model.as_deref(), Some("selected-model"));
+}

@@ -231,7 +231,7 @@ pub(crate) fn resolve_frontier_runtime(
 
     let configured_provider = rules::provider(Some(&settings.provider));
     if !configured_provider.is_empty()
-        && TOOLS.iter().any(|(t, _)| *t == configured_provider)
+        && chain::known_tool(&configured_provider)
         && supports_read_only(&configured_provider)
     {
         let backend = clarp_backend::canonical_id(&configured_provider).to_string();
