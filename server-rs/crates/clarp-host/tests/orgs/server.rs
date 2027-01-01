@@ -116,6 +116,9 @@ struct State {
     seats: BTreeMap<String, Vec<chats::Seat>>,
     /// The agents that wait to be let into one, by the chat.
     asked: BTreeMap<String, Vec<chats::Seat>>,
+    /// The places that were asked for and are nobody's any more, with their chat and how that came:
+    /// `declined` or `removed`.
+    ended: Vec<(String, chats::Seat, &'static str)>,
     calls: BTreeMap<String, chats::Call>,
     /// Files whose answers go wrong.
     broken: BTreeMap<String, Broken>,
@@ -151,6 +154,8 @@ struct State {
     before_people: bool,
     /// Whoever is asked for an agent says yes at once.
     yes_at_once: bool,
+    /// It is from before a Host was told of a no.
+    before_answers: bool,
     /// Grows when every open stream is to end.
     cut: u64,
 }
@@ -256,6 +261,7 @@ impl OrgServer {
             media: BTreeMap::new(),
             seats: BTreeMap::new(),
             asked: BTreeMap::new(),
+            ended: Vec::new(),
             calls: BTreeMap::new(),
             broken: BTreeMap::new(),
             media_most: 75 * 1024 * 1024,
@@ -275,6 +281,7 @@ impl OrgServer {
             before_chats: false,
             before_people: false,
             yes_at_once: false,
+            before_answers: false,
             cut: 0,
         };
         let world = Arc::new(World {

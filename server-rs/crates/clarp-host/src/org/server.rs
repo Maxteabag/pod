@@ -44,6 +44,8 @@ pub(crate) struct Card {
     pub refs: bool,
     /// Two people have a chat of their own there, and let agents into it.
     pub dms: bool,
+    /// A computer is told there how what its agents asked for was answered, a no as well.
+    pub seat_requests: bool,
     /// Who is there can be looked up, and everybody says of themselves what they like.
     pub people: bool,
     /// Two people call each other there, and what was said can be read where both wanted it.
@@ -60,6 +62,7 @@ impl Card {
         Self {
             refs: can("artifact_refs"),
             dms: can("direct_messages"),
+            seat_requests: can("seat_requests"),
             people: can("member_profiles"),
             calls: can("calls"),
             media_bytes: most.unwrap_or(MEDIA_UNTOLD).min(MEDIA_MOST),

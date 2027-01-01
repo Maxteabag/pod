@@ -29,7 +29,7 @@ impl Scene {
         self.by(by, Method::POST, CHATS, asked).await
     }
 
-    async fn writes(&self, by: &str, asked: Value) -> (u16, Value) {
+    pub(super) async fn writes(&self, by: &str, asked: Value) -> (u16, Value) {
         self.by(by, Method::POST, &format!("{CHATS}/send"), asked)
             .await
     }
@@ -40,7 +40,7 @@ impl Scene {
     }
 
     /// The agents that sit in this chat, by what this computer keeps.
-    async fn seated_in(&self, room_id: &str) -> Vec<String> {
+    pub(super) async fn seated_in(&self, room_id: &str) -> Vec<String> {
         let shield = self
             .host
             .asks(Method::GET, "/orgs/org-alpha/shield", Value::Null)
@@ -51,7 +51,7 @@ impl Scene {
     }
 
     /// Carol is there too, and Alice's agent asks to write to her. Answers the chat.
-    async fn asks_for_carol(&self, terms: Value) -> String {
+    pub(super) async fn asks_for_carol(&self, terms: Value) -> String {
         self.org.person("carol", "member");
         let mut asked = json!({ "user_id": "usr-carol" });
         asked
@@ -228,19 +228,10 @@ async fn a_yes_is_found_however_this_computer_missed_it() {
 }
 
 #[tokio::test]
-async fn a_request_ends_with_a_no_that_nobody_hears_of_or_by_taking_it_back() {
-    let scene = between_two("chats-no").await;
+async fn a_request_ends_by_taking_it_back() {
+    let scene = between_two("chats-back").await;
     let org = &scene.org;
     let room = scene.asks_for_carol(json!({})).await;
-    org.answers(&room, HERS, false);
-    settled().await;
-    assert!(scene.seated_in(&room).await.is_empty());
-    // Its server tells a computer nothing of that.
-    assert_eq!(
-        scene.chats(HERS).await["waiting"].as_array().unwrap().len(),
-        1
-    );
-
     let path = format!("/orgs/org-alpha/rooms/{room}/leave");
     let left = done(scene.by(HERS, Method::POST, &path, json!({})).await);
     let expected = (&json!(false), &json!(true), &Value::Null);
@@ -252,7 +243,12 @@ async fn a_request_ends_with_a_no_that_nobody_hears_of_or_by_taking_it_back() {
         ),
         expected
     );
-    assert_eq!(scene.chats("").await["waiting"], json!([]));
+    // Nobody said no to it.
+    let chats = scene.chats("").await;
+    assert_eq!(
+        (&chats["waiting"], &chats["refused"]),
+        (&json!([]), &json!([]))
+    );
 
     // A yes to what is not asked for any more seats nobody, and neither does one for an agent that
     // works for the organization no more.
