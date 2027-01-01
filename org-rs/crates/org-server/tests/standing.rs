@@ -14,7 +14,8 @@ mod memory;
 mod people;
 
 const MIB: usize = 1024 * 1024;
-const MOST: usize = 12 * MIB;
+/// Two of them, each with what the kernel has for it, and who reads.
+const MOST: usize = 20 * MIB;
 const MANY: usize = 30;
 
 /// Somebody who has sent this, and takes little of the answer at a time.

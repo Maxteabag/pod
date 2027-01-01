@@ -1,7 +1,7 @@
 //! What the server holds for those who stand still: an answer that they do not take, or a request
-//! whose end does not come. Of one of them that is a few megabytes, but there may be any number.
-//! Once all of it is too much for the machine, whoever has stood still longest is let go. Nobody
-//! is who gets on, however slowly, before all those who do not.
+//! whose end does not come. Of one of them that is a few megabytes, here and in the kernel, but
+//! there may be any number. Once all of it is too much for the machine, whoever has stood still
+//! longest is let go.
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Request;
@@ -10,14 +10,21 @@ use axum::response::Response;
 use axum::serve::{IncomingStream, Listener};
 use axum::Router;
 use http_body::{Frame, SizeHint};
+use rustix::event::{poll, PollFd, PollFlags, Timespec};
+use rustix::net::{connect_unspec, shutdown, Shutdown};
+use socket2::SockRef;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::io::{self, ErrorKind, IoSlice};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{ready, Context, Poll, Waker};
 use std::time::Instant;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, Interest, ReadBuf};
+use tokio::net::TcpStream;
+
+#[cfg(test)]
+mod tests;
 
 /// Where nobody says how much memory there is, as on the smallest machine.
 const SMALLEST: usize = 1024 * 1024 * 1024;
@@ -41,11 +48,38 @@ pub fn most() -> usize {
         / 4
 }
 
-/// What is held for one connection, and since when it has stood still, if it does.
-#[derive(Default)]
+/// What is held for one connection, and whether it stands still.
 struct One {
+    io: Weak<TcpStream>,
     bytes: usize,
-    still: Option<(Instant, Waker)>,
+    still: Option<Still>,
+}
+
+struct Still {
+    since: Instant,
+    /// What the other side has to do first: to take something, or to send something.
+    until: PollFlags,
+    /// What the kernel has for it.
+    in_kernel: usize,
+    waker: Waker,
+}
+
+/// Whether the other side has done it. The kernel knows at once. A busy server may come to see it
+/// much later.
+fn is_ready(io: &TcpStream, until: PollFlags) -> bool {
+    let mut io = [PollFd::new(io, until)];
+    poll(&mut io, Some(&Timespec::default())) != Ok(0)
+}
+
+/// Ends it in the kernel, with all that was not taken. Otherwise that would be kept and offered for
+/// minutes yet.
+fn let_go(io: &TcpStream) {
+    let _ = io.set_zero_linger();
+    let _ = connect_unspec(io);
+}
+
+fn was_let_go() -> io::Error {
+    io::Error::new(ErrorKind::TimedOut, "stood still for too long")
 }
 
 /// Of every connection that was not let go.
@@ -58,12 +92,38 @@ struct All {
 }
 
 impl All {
+    fn gets_on(&mut self, id: u64) -> Option<Waker> {
+        let still = self.ones.get_mut(&id)?.still.take()?;
+        self.bytes -= still.in_kernel;
+        self.still.remove(&(still.since, id));
+        Some(still.waker)
+    }
+
     fn remove(&mut self, id: u64) -> Option<Waker> {
-        let one = self.ones.remove(&id)?;
-        self.bytes -= one.bytes;
-        let (since, waker) = one.still?;
-        self.still.remove(&(since, id));
-        Some(waker)
+        let waker = self.gets_on(id);
+        self.bytes -= self.ones.remove(&id).map_or(0, |one| one.bytes);
+        waker
+    }
+
+    /// Lets go whoever has stood still longest, and then the next, until it is no more than this.
+    /// They are to be woken, and then find that they are not here any more.
+    fn make_room(&mut self, most: usize) -> Vec<Waker> {
+        let mut gone = Vec::new();
+        while self.bytes > most {
+            let Some(&(_, id)) = self.still.first() else {
+                break;
+            };
+            let one = self.ones.get(&id);
+            let io = one.and_then(|one| one.io.upgrade().zip(one.still.as_ref()));
+            match io {
+                Some((io, still)) if !is_ready(&io, still.until) => {
+                    let_go(&io);
+                    gone.extend(self.remove(id));
+                }
+                _ => drop(self.gets_on(id)),
+            }
+        }
+        gone
     }
 }
 
@@ -82,44 +142,54 @@ impl Place {
 
     /// Counts these bytes for as long as they are there. Where that is too much, others go.
     fn hold(&self, bytes: Bytes) -> Bytes {
-        let mut gone = Vec::new();
-        {
+        let gone = {
             let all = &mut *self.all();
             if let Some(one) = all.ones.get_mut(&self.id) {
                 one.bytes += bytes.len();
                 all.bytes += bytes.len();
             }
-            while all.bytes > self.most {
-                let Some(&(_, longest)) = all.still.first() else {
-                    break;
-                };
-                gone.extend(all.remove(longest));
-            }
-        }
+            all.make_room(self.most)
+        };
         gone.into_iter().for_each(Waker::wake);
         let place = self.clone();
         Bytes::from_owner(Held { bytes, place })
     }
 
-    /// It waits for the other side from now on, if it did not before. The answer is whether it may.
-    fn stands(&self, waker: &Waker) -> bool {
-        let all = &mut *self.all();
-        let Some(one) = all.ones.get_mut(&self.id) else {
-            return false;
+    /// It waits for this from the other side from now on, if it did not before. The answer is
+    /// whether it may.
+    fn stands(&self, until: PollFlags, in_kernel: usize, waker: &Waker) -> bool {
+        let (gone, may) = {
+            let all = &mut *self.all();
+            let still = all.ones.get_mut(&self.id).map(|one| &mut one.still);
+            match still {
+                None => return false,
+                Some(Some(still)) if still.until == until => {
+                    still.waker.clone_from(waker);
+                    return true;
+                }
+                Some(_) => drop(all.gets_on(self.id)),
+            }
+            let since = Instant::now();
+            if let Some(one) = all.ones.get_mut(&self.id) {
+                let waker = waker.clone();
+                one.still = Some(Still {
+                    since,
+                    until,
+                    in_kernel,
+                    waker,
+                });
+            }
+            all.still.insert((since, self.id));
+            all.bytes += in_kernel;
+            let gone = all.make_room(self.most);
+            (gone, all.ones.contains_key(&self.id))
         };
-        let now = Instant::now();
-        let (since, told) = one.still.get_or_insert_with(|| (now, waker.clone()));
-        told.clone_from(waker);
-        all.still.insert((*since, self.id));
-        true
+        gone.into_iter().for_each(Waker::wake);
+        may
     }
 
     fn gets_on(&self) {
-        let all = &mut *self.all();
-        let still = all.ones.get_mut(&self.id).and_then(|one| one.still.take());
-        if let Some((since, _)) = still {
-            all.still.remove(&(since, self.id));
-        }
+        let _ = self.all().gets_on(self.id);
     }
 }
 
@@ -145,10 +215,6 @@ impl Drop for Held {
     }
 }
 
-fn let_go() -> io::Error {
-    io::Error::new(ErrorKind::TimedOut, "stood still for too long")
-}
-
 /// The body of a request or of an answer.
 struct Counted {
     body: Body,
@@ -167,10 +233,10 @@ impl HttpBody for Counted {
     ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
         let frame = Pin::new(&mut self.body).poll_frame(cx);
         if self.comes && frame.is_pending() {
-            if self.place.stands(cx.waker()) {
-                return Poll::Pending;
-            }
-            return Poll::Ready(Some(Err(axum::Error::new(let_go()))));
+            return match self.place.stands(PollFlags::IN, 0, cx.waker()) {
+                true => Poll::Pending,
+                false => Poll::Ready(Some(Err(axum::Error::new(was_let_go())))),
+            };
         }
         if self.comes {
             self.place.gets_on();
@@ -206,53 +272,111 @@ async fn count(ConnectInfo(place): ConnectInfo<Place>, request: Request, next: N
     answer.map(|body| counted(body, false))
 }
 
-/// A connection that ends when it is let go while it cannot send.
-struct Connection<Io> {
-    io: Io,
+/// A connection of which it is known whether the other side takes what it is sent.
+struct Connection {
+    io: Arc<TcpStream>,
     place: Place,
+    /// What the kernel was given, until all of it is taken.
+    given: usize,
     stands: bool,
+    /// What the kernel calls ready: that all is taken, or that there is room for more.
+    when_taken: bool,
 }
 
-impl<Io> Connection<Io> {
-    fn watch<T>(&mut self, cx: &Context<'_>, sent: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
-        if sent.is_pending() {
-            self.stands = true;
-            return match self.place.stands(cx.waker()) {
-                true => Poll::Pending,
-                false => Poll::Ready(Err(let_go())),
-            };
+impl Connection {
+    fn ready_when_taken(&mut self, taken: bool) -> io::Result<()> {
+        if std::mem::replace(&mut self.when_taken, taken) != taken {
+            #[cfg(target_os = "linux")]
+            SockRef::from(&*self.io).set_tcp_notsent_lowat(taken.into())?;
         }
+        Ok(())
+    }
+
+    fn stands(&mut self, cx: &Context<'_>) -> io::Result<()> {
+        // It needs half as much again for itself, and has no more than this.
+        let most = SockRef::from(&*self.io).send_buffer_size();
+        let in_kernel = (self.given / 2 * 3).min(most.unwrap_or(usize::MAX));
+        self.stands = true;
+        match self.place.stands(PollFlags::OUT, in_kernel, cx.waker()) {
+            true => Ok(()),
+            false => Err(was_let_go()),
+        }
+    }
+
+    fn gets_on(&mut self) {
         if std::mem::take(&mut self.stands) {
             self.place.gets_on();
         }
-        sent
+    }
+
+    /// Does this as soon as the kernel is ready.
+    fn when_ready(
+        &mut self,
+        cx: &mut Context<'_>,
+        act: impl Fn(&TcpStream) -> io::Result<usize>,
+    ) -> Poll<io::Result<usize>> {
+        while self.io.poll_write_ready(cx)?.is_ready() {
+            match act(&self.io) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                done => {
+                    self.gets_on();
+                    return Poll::Ready(done);
+                }
+            }
+        }
+        self.stands(cx)?;
+        Poll::Pending
+    }
+
+    fn send(
+        &mut self,
+        cx: &mut Context<'_>,
+        send: impl Fn(&TcpStream) -> io::Result<usize>,
+    ) -> Poll<io::Result<usize>> {
+        self.ready_when_taken(false)?;
+        let sent = ready!(self.when_ready(cx, send))?;
+        self.given += sent;
+        Poll::Ready(Ok(sent))
     }
 }
 
-impl<Io> Drop for Connection<Io> {
+/// Whether all is taken, asked in such a way that its task is woken when it is.
+fn is_taken(io: &TcpStream) -> io::Result<usize> {
+    io.try_io(Interest::WRITABLE, || match is_ready(io, PollFlags::OUT) {
+        true => Ok(0),
+        false => Err(ErrorKind::WouldBlock.into()),
+    })
+}
+
+impl Drop for Connection {
     fn drop(&mut self) {
         let _ = self.place.all().remove(self.place.id);
     }
 }
 
-impl<Io: AsyncRead + Unpin> AsyncRead for Connection<Io> {
+impl AsyncRead for Connection {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         to: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_read(cx, to)
+        loop {
+            ready!(self.io.poll_read_ready(cx))?;
+            match self.io.try_read_buf(to) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                read => return Poll::Ready(read.map(drop)),
+            }
+        }
     }
 }
 
-impl<Io: AsyncWrite + Unpin> AsyncWrite for Connection<Io> {
+impl AsyncWrite for Connection {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let sent = Pin::new(&mut self.io).poll_write(cx, bytes);
-        self.watch(cx, sent)
+        self.send(cx, |io| io.try_write(bytes))
     }
 
     fn poll_write_vectored(
@@ -260,20 +384,34 @@ impl<Io: AsyncWrite + Unpin> AsyncWrite for Connection<Io> {
         cx: &mut Context<'_>,
         parts: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        let sent = Pin::new(&mut self.io).poll_write_vectored(cx, parts);
-        self.watch(cx, sent)
+        self.send(cx, |io| io.try_write_vectored(parts))
     }
 
     fn is_write_vectored(&self) -> bool {
-        self.io.is_write_vectored()
+        true
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_flush(cx)
+        // The kernel has all of it now, and may have it for long yet.
+        if self.given > 0 {
+            self.ready_when_taken(true)?;
+            if is_ready(&self.io, PollFlags::OUT) {
+                self.given = 0;
+                self.gets_on();
+            } else {
+                self.stands(cx)?;
+            }
+        }
+        Poll::Ready(Ok(()))
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.io).poll_shutdown(cx)
+        // Once it is closed the kernel goes on alone, and nobody could end that.
+        if self.given > 0 {
+            self.ready_when_taken(true)?;
+            ready!(self.when_ready(cx, is_taken))?;
+        }
+        Poll::Ready(shutdown(&self.io, Shutdown::Write).map_err(Into::into))
     }
 }
 
@@ -283,12 +421,13 @@ struct Connections<L> {
     all: Arc<Mutex<All>>,
 }
 
-impl<L: Listener> Listener for Connections<L> {
-    type Io = Connection<L::Io>;
+impl<L: Listener<Io = TcpStream>> Listener for Connections<L> {
+    type Io = Connection;
     type Addr = L::Addr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         let (io, from) = self.from.accept().await;
+        let io = Arc::new(io);
         let mut place = Place {
             id: 0,
             most: self.most,
@@ -297,11 +436,22 @@ impl<L: Listener> Listener for Connections<L> {
         place.id = {
             let all = &mut *place.all();
             all.last += 1;
-            all.ones.insert(all.last, One::default());
+            let one = One {
+                io: Arc::downgrade(&io),
+                bytes: 0,
+                still: None,
+            };
+            all.ones.insert(all.last, one);
             all.last
         };
-        let stands = false;
-        (Connection { io, place, stands }, from)
+        let connection = Connection {
+            io,
+            place,
+            given: 0,
+            stands: false,
+            when_taken: false,
+        };
+        (connection, from)
     }
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
@@ -309,7 +459,7 @@ impl<L: Listener> Listener for Connections<L> {
     }
 }
 
-impl<L: Listener> Connected<IncomingStream<'_, Connections<L>>> for Place {
+impl<L: Listener<Io = TcpStream>> Connected<IncomingStream<'_, Connections<L>>> for Place {
     fn connect_info(stream: IncomingStream<'_, Connections<L>>) -> Self {
         stream.io().place.clone()
     }
@@ -323,7 +473,7 @@ pub async fn serve<L>(
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()>
 where
-    L: Listener,
+    L: Listener<Io = TcpStream>,
     L::Addr: std::fmt::Debug,
 {
     let all = Arc::default();
