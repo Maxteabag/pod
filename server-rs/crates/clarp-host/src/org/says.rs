@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 pub(crate) use asked::{
     People, Person, Pictured, Place, Profile, Readers, alike, changes_profile, changes_readers,
-    changes_readers_by_phone, does_without, ends_sharing, moves, named, reads,
+    changes_readers_by_name, does_without, ends_sharing, moves, named, reads,
 };
 pub(crate) use from_there::{Came, LOOK_TWICE, came_up, somebody};
 

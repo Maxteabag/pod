@@ -130,7 +130,7 @@ pub(super) fn both(
     let (mut next, together) = match (&before.there, side_of(by)) {
         (None, _) => (made, true),
         (Some(there), Side::Owner) => (of_owner(before, there, &made, &mut texts), true),
-        (Some(there), Side::Agent) => of_agent(before, there, made, &mut texts),
+        (Some(there), _) => of_agent(before, there, made, &mut texts),
     };
     if !next.as_shown().says(&before.as_shown(), true)
         && let Some(link) = waits(book, &next, by, together, now)

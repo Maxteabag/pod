@@ -5,7 +5,7 @@ use clarp_kernel::conversation::{Entry, Message, Note, Reply};
 use clarp_kernel::turn::Origin;
 use serde_json::Map;
 
-use crate::janitors::reading::tests::{book_of, goes_by_the_id, of_somebody};
+use crate::janitors::reading::tests::{book_of, goes_by_name, of_somebody};
 
 fn asks(id: &str, at: i64) -> Versioned {
     let entry = Entry::Message(Message {
@@ -202,11 +202,11 @@ fn a_card_the_janitor_was_not_shown_and_a_used_reference_hold_a_card_back() {
 }
 
 #[test]
-fn a_card_in_the_hosts_own_words_is_told_as_agents_read_it() {
+fn a_card_in_the_hosts_own_words_is_told_by_name() {
     let (book, _) = book_of(&of_somebody());
     let told = json!(open_cards::cards(&book, 0, 44, &[]));
-    goes_by_the_id(&told.to_string());
-    assert_eq!(told[0]["context"], "usr-bob is in the room.");
+    goes_by_name(&told.to_string());
+    assert_eq!(told[0]["context"], "Now “Carol” reads it.");
 }
 
 #[test]

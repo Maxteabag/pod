@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use clarp_kernel::artifacts::decisions::CardSaid;
+use clarp_kernel::artifacts::decisions::{ByName, CardSaid};
 use clarp_kernel::turn_error::Said;
 use clarp_org::{plain_name, quoted};
 use serde_json::{Value, json};
@@ -351,8 +351,7 @@ pub(crate) type People = BTreeMap<String, Person>;
 enum Told {
     /// On a card, where the owner has to know for sure who it is.
     Surely,
-    /// In a notification. It goes through the service of a phone's maker: a name there, and never
-    /// how somebody is reached.
+    /// Elsewhere ([`ByName`]): a name there, and never how somebody is reached.
     ByName,
 }
 
@@ -438,10 +437,57 @@ pub(crate) fn changes_readers(
 ) -> CardSaid {
     let asker = plain_name(asker);
     let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
-    let is = now.said(&there, Told::Surely);
+    let (question, context) = for_others(&asker, (&plan, &there), (now, next), Told::Surely);
+    let (yes_label, no_label) = change_or_leave();
+    CardSaid {
+        key: "org.ask.change_readers".to_owned(),
+        params: json!({ "asker": asker, "artifact": name(Some(artifact)), "org": name(org) }),
+        title: Said::new(
+            format!("Change who can read {}?", plan.en),
+            format!("Endre hvem som kan lese {}?", plan.nb),
+        ),
+        question,
+        context,
+        yes_label,
+        no_label,
+    }
+}
+
+/// The same where it is told elsewhere: with everybody in it by name alone.
+pub(crate) fn changes_readers_by_name(
+    asker: &str,
+    artifact: &str,
+    org: Option<&str>,
+    readers: (&Readers<'_>, &Readers<'_>),
+) -> ByName {
+    let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
+    let asker = plain_name(asker);
+    let (question, context) = for_others(&asker, (&plan, &there), readers, Told::ByName);
+    ByName { question, context }
+}
+
+/// Whom an agent asks that an artifact is for, and what stands beside that: whom it is for now.
+fn for_others(
+    asker: &str,
+    (plan, there): (&Said, &Said),
+    (now, next): (&Readers<'_>, &Readers<'_>),
+    told: Told,
+) -> (Said, Said) {
+    let readers = next.said(there, told);
+    let question = Said::new(
+        format!(
+            "{asker} asks that {} in {} is for: {}.",
+            plan.en, there.en, readers.en
+        ),
+        format!(
+            "{asker} ber om at {} i {} skal være for: {}.",
+            plan.nb, there.nb, readers.nb
+        ),
+    );
+    let is = now.said(there, told);
     let gone = named(now.sharing)
         .filter(|(id, _)| named(next.sharing).all(|(other, _)| other != *id))
-        .map(|(id, _)| now.person(id, Told::Surely));
+        .map(|(id, _)| now.person(id, told));
     let gone = joined(&gone.collect::<Vec<_>>().iter().collect::<Vec<_>>(), ", ");
     let gone = match gone.en.is_empty() {
         true => Said::default(),
@@ -458,45 +504,8 @@ pub(crate) fn changes_readers(
         "Whoever can read it can read its earlier versions too.",
         "De som kan lese det, kan også lese tidligere versjoner.",
     );
-    let (yes_label, no_label) = change_or_leave();
-    CardSaid {
-        key: "org.ask.change_readers".to_owned(),
-        params: json!({ "asker": asker, "artifact": name(Some(artifact)), "org": name(org) }),
-        title: Said::new(
-            format!("Change who can read {}?", plan.en),
-            format!("Endre hvem som kan lese {}?", plan.nb),
-        ),
-        question: is_to_be_for(&asker, (&plan, &there), &next.said(&there, Told::Surely)),
-        context: joined(&[&is, &gone, &joined(&[&earlier, &for_good()], " ")], "\n"),
-        yes_label,
-        no_label,
-    }
-}
-
-/// Whom an agent asks that an artifact is for.
-fn is_to_be_for(asker: &str, (plan, there): (&Said, &Said), readers: &Said) -> Said {
-    Said::new(
-        format!(
-            "{asker} asks that {} in {} is for: {}.",
-            plan.en, there.en, readers.en
-        ),
-        format!(
-            "{asker} ber om at {} i {} skal være for: {}.",
-            plan.nb, there.nb, readers.nb
-        ),
-    )
-}
-
-/// The same question as a notification carries it: with everybody in it by name alone.
-pub(crate) fn changes_readers_by_phone(
-    asker: &str,
-    artifact: &str,
-    org: Option<&str>,
-    next: &Readers<'_>,
-) -> Said {
-    let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
-    let readers = next.said(&there, Told::ByName);
-    is_to_be_for(&plain_name(asker), (&plan, &there), &readers)
+    let context = joined(&[&is, &gone, &joined(&[&earlier, &for_good()], " ")], "\n");
+    (question, context)
 }
 
 /// What the owner's picture at an organization becomes.

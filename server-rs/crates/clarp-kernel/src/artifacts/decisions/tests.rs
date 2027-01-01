@@ -149,12 +149,115 @@ fn what_was_asked_stays_with_how_it_was_answered() {
     let said = asked.said.clone().unwrap();
     assert_eq!((&was.key, &was.params), (&said.key, &said.params));
     assert_eq!((&was.title, &was.question), (&said.title, &said.question));
-    let for_phone = Said::new("Otto asks for a colleague.", "Otto spør for en kollega.");
-    asked.for_phone = Some(for_phone.clone());
-    assert_eq!(asked.was_asked().unwrap().question, for_phone);
+    asked.by_name = Some(by_name());
+    assert_eq!(asked.was_asked().unwrap().question, by_name().question);
     // Of a card of the agent's own it stands in the message already.
     asked.said = None;
     assert_eq!(asked.was_asked(), None);
+}
+
+/// What a card says elsewhere that tells itself how somebody is reached.
+fn by_name() -> ByName {
+    ByName {
+        question: Said::new("Otto asks for “Bob”.", "Otto spør for «Bob»."),
+        context: Said::new("Now “Carol” reads it.", "Nå leser «Carol» det."),
+    }
+}
+
+/// The voice in a call, a janitor or a check tells the user of a card in words of its own. It reads
+/// there whom the card is about by name, and not how they are reached.
+#[test]
+fn what_tells_the_user_of_a_card_reads_it_by_name() {
+    let plain = in_both_languages();
+    let told = Ask {
+        by_name: Some(by_name()),
+        ..in_both_languages()
+    };
+    for (ask, question, context) in [
+        (
+            &told,
+            by_name().question.en.as_str(),
+            by_name().context.en.as_str(),
+        ),
+        // One without such words tells how nobody is reached: it is read as it stands.
+        (
+            &plain,
+            plain.question.as_str().unwrap(),
+            plain.context.as_str().unwrap(),
+        ),
+    ] {
+        let (card, _) = ended(ask, Some(json!("rejected")));
+        let read = card.for_side(Side::Narrator);
+        assert_eq!(
+            (&read.title, read.summary.as_str()),
+            (&card.title, question)
+        );
+        let asked = read.decision.as_ref().unwrap();
+        assert_eq!(
+            (asked.question.as_str(), asked.context.as_str()),
+            (question, context)
+        );
+        for shown in read_by(Side::Narrator, &card) {
+            let shown = shown.to_string();
+            assert!(shown.contains(question), "{shown}");
+            for other in ["art-1", "a command", "org.ask"] {
+                assert!(!shown.contains(other), "{shown}");
+            }
+        }
+    }
+    // What an agent asked in its own words is read as it asked it.
+    let (own, _) = ended(&a_question_of_its_own(), Some(json!("rejected")));
+    assert_eq!(read_by(Side::Narrator, &own), read_by(Side::Owner, &own));
+}
+
+fn a_question_of_its_own() -> Ask {
+    Ask {
+        title: "A question".into(),
+        question: json!("May I?"),
+        context: json!("It costs nothing."),
+        ..Ask::default()
+    }
+}
+
+/// A card that came here with its agent says what it says to its user, and not which of its words
+/// tell how somebody is reached. Nobody but its user reads more of it than its title.
+#[test]
+fn a_card_that_came_with_its_agent_is_told_by_its_title() {
+    let told = Ask {
+        by_host: true,
+        by_name: Some(by_name()),
+        ..in_both_languages()
+    };
+    let (_, there) = ended(&told, Some(json!("accepted")));
+    let goals = crate::goals::GoalBook::default();
+    let shown = there.public("Agent Alice", &goals, 2_000);
+    let maker = Maker {
+        agent_id: "id-alice",
+        session: "agent-alice",
+        persona: "Agent Alice",
+    };
+    let arrived = ArtifactBook::new().taken_over(maker, &shown, &[], &|_| false);
+    let here = arrived.unwrap().artifact;
+    let title = "Stop sharing “Plan”?";
+    let question = told.question.as_str().unwrap();
+    let to_the_user = here.for_side(Side::Owner);
+    assert_eq!(to_the_user.decision.as_ref().unwrap().question, question);
+    for side in [Side::Agent, Side::Narrator] {
+        let read = here.for_side(side);
+        let asked = read.decision.as_ref().unwrap();
+        let words = [&read.title, &read.summary, &asked.question, &asked.context];
+        assert_eq!(words, [title, title, title, ""], "{side:?}");
+    }
+    let asked = here.decision.as_ref().unwrap();
+    assert_eq!(
+        asked.was_asked().unwrap().question.nb,
+        "Slutte å dele «Plan»?"
+    );
+    let heard = delivery_prompt(&here).unwrap();
+    assert!(
+        heard.contains(title) && !heard.contains(question),
+        "{heard}"
+    );
 }
 
 /// A card as it is read beside the others of its agent's: by itself, and among what waits.
@@ -204,13 +307,7 @@ fn an_agent_reads_what_it_is_told_of_a_card_in_the_hosts_words() {
         assert_eq!(to_an_agent["created_at"], to_the_user["created_at"]);
     }
     // What an agent asked itself it reads as it asked it.
-    let own = Ask {
-        title: "A question".into(),
-        question: json!("May I?"),
-        context: json!("It costs nothing."),
-        ..Ask::default()
-    };
-    let (own, _) = ended(&own, Some(json!("rejected")));
+    let (own, _) = ended(&a_question_of_its_own(), Some(json!("rejected")));
     assert_eq!(read_by(Side::Agent, &own), read_by(Side::Owner, &own));
 }
 

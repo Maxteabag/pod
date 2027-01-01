@@ -123,10 +123,10 @@ pub(super) async fn ask_sharing_of(
     let (now, then) = (of(now), of(next));
     let called = called.as_deref();
     let words = says::changes_readers(&persona, about.title, called, (&now, &then));
-    let by_phone = says::changes_readers_by_phone(&persona, about.title, called, &then);
+    let by_name = says::changes_readers_by_name(&persona, about.title, called, (&now, &then));
     let card = Ask {
         by_host: true,
-        for_phone: Some(by_phone),
+        by_name: Some(by_name),
         ..words.ask(told)
     };
     let change = Change::Sharing {

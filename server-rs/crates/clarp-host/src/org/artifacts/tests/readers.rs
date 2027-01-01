@@ -1,6 +1,7 @@
 //! What an owner is told when an agent asks that others can read an artifact: which one it is, and
 //! whom a yes lets in. What somebody has read cannot be taken back.
 
+use clarp_kernel::artifacts::decisions::ByName;
 use clarp_kernel::conversation::Entry;
 
 use super::*;
@@ -36,12 +37,11 @@ impl Scene {
     }
 
     /// The same as it is kept with the card, for a phone that hears of it later.
-    fn kept_for_phones(&self, card: &Value) -> Option<String> {
+    fn kept_by_name(&self, card: &Value) -> Option<ByName> {
         let view = self.host.app.member(HERS).unwrap().agent.view();
         let asked = card["decision"]["decision_id"].as_str().unwrap();
         let card = view.books.artifacts.of_decision(asked).unwrap();
-        let asked = card.decision.as_ref().unwrap().for_phone.clone();
-        asked.map(|asked| asked.en)
+        card.decision.as_ref().unwrap().told_by_name()
     }
 
     /// What was asked with this card, as it stays with the message that told the agent of the
@@ -219,8 +219,9 @@ async fn a_notification_names_people_and_tells_no_address() {
         let whom = format!(" is for: {called} (can read and change it).");
         assert!(asked.ends_with(&whom), "{told}");
         assert!(!told.to_string().contains("example.test"), "{told}");
-        assert_eq!(scene.kept_for_phones(&card).as_deref(), Some(asked));
-        assert!(!card.to_string().contains("for_phone"), "{card}");
+        let kept = scene.kept_by_name(&card).unwrap();
+        assert_eq!(kept.question.en, asked);
+        assert!(!card.to_string().contains("by_name"), "{card}");
         assert_eq!(scene.answers("", &card, "rejected").await, 200);
         let stays = scene.stays_with_the_answer(&card).await;
         assert_eq!(stays["question"]["en"], asked);
@@ -259,10 +260,16 @@ async fn what_is_done_with_a_card_is_answered_by_who_did_it() {
         goes_by_the_ids(said);
         revision = said["decision"]["revision"].to_string();
     }
-    // Another agent of the owner's may say no for them.
+    // Another agent that works there may say no for them, and one of the owner's alone may not.
     let no = r#"{"choice": "rejected"}"#;
-    let line = ["answer-on-behalf", OWN, asked, &revision, no];
-    let said = scene.host.tool(OWN, "pod-agent-artifacts", &line).await;
+    let another = scene.host.agent("agent-alice-two", Some("org-alpha")).await;
+    let on_behalf = async |agent: &str| {
+        let line = ["answer-on-behalf", agent, asked, &revision, no];
+        scene.host.tool(agent, "pod-agent-artifacts", &line).await
+    };
+    let refused = on_behalf(OWN).await;
+    assert_eq!(refused.exit, 77, "{refused:?}");
+    let said = on_behalf(&another.session).await;
     assert_eq!(said.exit, 0, "{said:?}");
     goes_by_the_ids(&said.out);
 

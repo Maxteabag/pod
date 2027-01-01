@@ -3,7 +3,7 @@
 use super::*;
 use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
 use clarp_artifacts::model::SAFE_INTEGER;
-use clarp_kernel::turn_error::Said;
+use clarp_kernel::artifacts::decisions::ByName;
 
 pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
     DECISION_OWNER,
@@ -62,8 +62,8 @@ pub(crate) async fn publish_request(
     member: &Member,
     request: Want,
 ) -> Result<Value, ApiError> {
-    let for_phone = match &request {
-        Want::Request(ask, _) => ask.for_phone.clone(),
+    let by_name = match &request {
+        Want::Request(ask, _) => ask.by_name.clone(),
         _ => None,
     };
     let asked = ask_agent(member, request).await?.artifact;
@@ -76,7 +76,7 @@ pub(crate) async fn publish_request(
     {
         app.fleet.unkept(DECISION_OWNER, &why.0);
     }
-    push_request(app, &asked, for_phone.as_ref()).await;
+    push_request(app, &asked, by_name.as_ref()).await;
     Ok(asked)
 }
 
@@ -113,17 +113,17 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         by_host: false,
         said: None,
         for_agent: None,
-        for_phone: None,
+        by_name: None,
     }
 }
 
 /// Tells the phones of a request that was just made. A request is the one thing an agent
 /// cannot finish without its user, and an agent that asks in the middle of a turn goes on
 /// working: without this the request would sit unseen until the user opened that chat.
-async fn push_request(app: &App, artifact: &Value, for_phone: Option<&Said>) {
+async fn push_request(app: &App, artifact: &Value, by_name: Option<&ByName>) {
     let now = app.clock.now_ms();
     let directory = app.fleet.directory();
-    let Some((mut told, mut asked)) = decision_notice(&directory, artifact, for_phone, now) else {
+    let Some((mut told, mut asked)) = decision_notice(&directory, artifact, by_name, now) else {
         return;
     };
     asked.order = crate::pusher::observe_order(app.clock.as_ref());
@@ -134,12 +134,11 @@ async fn push_request(app: &App, artifact: &Value, for_phone: Option<&Said>) {
 
 /// Build from current settings and privacy both on creation and on recovery.
 /// Only the initial announcement publishes an SSE event.
-/// `for_phone`: the question as it may go through the service of a phone's maker, where the card
-/// itself says more.
+/// `by_name`: what it says there, where the card itself says more.
 pub(crate) fn decision_notice(
     directory: &Directory,
     artifact: &Value,
-    for_phone: Option<&Said>,
+    by_name: Option<&ByName>,
     now: i64,
 ) -> Option<(Value, Requested)> {
     let decision = &artifact["decision"];
@@ -197,9 +196,9 @@ pub(crate) fn decision_notice(
         }
         None => (
             text(&artifact["title"]),
-            for_phone.map_or_else(
+            by_name.map_or_else(
                 || or(text(&decision["question"]), text(&artifact["summary"])),
-                |question| question.en.clone(),
+                |told| told.question.en.clone(),
             ),
             None,
             None,

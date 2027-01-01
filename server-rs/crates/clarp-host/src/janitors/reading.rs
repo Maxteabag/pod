@@ -65,8 +65,8 @@ pub(crate) fn said(row: &Versioned) -> Option<Said<'_>> {
     })
 }
 
-/// The cards the user has open, and those that ended since, each with how it stands. They are as
-/// agents read them: one may read what is made of this.
+/// The cards the user has open, and those that ended since, each with how it stands. People are in
+/// them by name, as the user is to read of them in what is made of this.
 pub(crate) fn cards(
     book: &ArtifactBook,
     since_ms: i64,
@@ -81,7 +81,7 @@ pub(crate) fn cards(
             d.resolved_at.filter(|at| *at >= since_ms)?;
             d.resolved_choice.as_str()
         };
-        Some((item.for_side(Side::Agent), status))
+        Some((item.for_side(Side::Narrator), status))
     })
 }
 
@@ -143,8 +143,9 @@ pub(crate) fn brought_said(book: &ArtifactBook, since_ms: i64, now: i64) -> Vec<
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 pub(crate) mod tests {
-    use clarp_kernel::artifacts::decisions::{Ask, ForAgent};
+    use clarp_kernel::artifacts::decisions::{Ask, ByName, CardSaid, ForAgent};
     use clarp_kernel::artifacts::{Ctx, Maker};
+    use clarp_kernel::turn_error::Said as InBoth;
 
     use super::*;
 
@@ -172,31 +173,42 @@ pub(crate) mod tests {
 
     /// A request in the Host's own words. They say who somebody is and how they are reached.
     pub(crate) fn of_somebody() -> Ask {
+        let both = |text: &str| InBoth::new(text, text);
+        let card = CardSaid {
+            key: "org.ask.change_readers".into(),
+            params: json!({}),
+            title: both("Let “Bob” read it?"),
+            question: both("“Otto” asks that “Bob” bob@example.test reads it."),
+            context: both("Now “Carol” carol@example.test reads it."),
+            yes_label: both("Change"),
+            no_label: both("Leave it"),
+        };
         Ask {
-            title: "Let “Bob” read it?".into(),
-            question: json!("Let “Bob” bob@example.test read it?"),
-            context: "“Bob” is bob@example.test.".into(),
             by_host: true,
-            for_agent: Some(ForAgent {
-                question: "Let usr-bob read it?".into(),
-                context: "usr-bob is in the room.".into(),
+            by_name: Some(ByName {
+                question: both("“Otto” asks that “Bob” reads it."),
+                context: both("Now “Carol” reads it."),
             }),
-            ..Default::default()
+            ..card.ask(ForAgent {
+                question: "Let usr-bob read it?".into(),
+                context: "Now usr-carol reads it.".into(),
+            })
         }
     }
 
-    /// What is told of it goes by the ids, as it does to an agent.
-    pub(crate) fn goes_by_the_id(told: &str) {
-        assert!(told.contains("usr-bob"), "{told}");
-        for theirs in ["example.test", "“Bob”"] {
-            assert!(!told.contains(theirs), "{told}");
+    /// What is told of it has the names that the user knows people by, and neither their ids nor
+    /// how they are reached.
+    pub(crate) fn goes_by_name(told: &str) {
+        assert!(told.contains("“Otto” asks that “Bob” reads it."), "{told}");
+        for other in ["usr-", "example.test"] {
+            assert!(!told.contains(other), "{told}");
         }
     }
 
     #[test]
-    fn what_the_user_was_asked_is_told_as_agents_read_it() {
+    fn what_the_user_was_asked_is_told_by_name() {
         let (book, _) = book_of(&of_somebody());
-        goes_by_the_id(&json!(brought(&book, 0, 44)).to_string());
-        goes_by_the_id(&brought_said(&book, 0, 44).join("\n"));
+        goes_by_name(&json!(brought(&book, 0, 44)).to_string());
+        goes_by_name(&brought_said(&book, 0, 44).join("\n"));
     }
 }

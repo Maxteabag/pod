@@ -288,11 +288,10 @@ fn what_people_are_called_cannot_pass_for_what_the_card_says() {
     assert_eq!(question.lines().count(), 1);
 }
 
-/// A notification goes through the service of a phone's maker. It names people, and tells how nobody
-/// is reached: not by an address that stands as a name, nor by an id. Nobody is named by a name that
-/// another has too.
+/// Elsewhere than on the card people are named, and nothing says how they are reached: not an
+/// address that stands as a name, nor an id. Nobody is named by a name that another has too.
 #[test]
-fn a_notification_names_whoever_has_a_name_of_their_own() {
+fn elsewhere_than_on_the_card_whoever_has_a_name_of_their_own_is_named() {
     let mut people = people(&[
         ("usr-bob", "Bob", Some("bob@example.test")),
         ("usr-carol", "Carol", Some("carol@example.test")),
@@ -308,14 +307,26 @@ fn a_notification_names_whoever_has_a_name_of_their_own() {
         sharing: &next,
         people: &people,
     };
-    let asked = changes_readers_by_phone("Otto", "Plan", Some("Acme"), &next);
+    let now = sharing("private", &[("usr-bob", "edit"), ("usr-heidi", "view")]);
+    let now = Readers {
+        sharing: &now,
+        people: &people,
+    };
+    let told = changes_readers_by_name("Otto", "Plan", Some("Acme"), (&now, &next));
     assert_eq!(
-        asked.en,
+        told.question.en,
         "Otto asks that “Plan” in Acme is for: “Bob” (can read it), a colleague (can read it), a \
          colleague (can read it), a colleague (can read it), a colleague (can read it)."
     );
     let bob = "Otto ber om at «Plan» i Acme skal være for: «Bob» (kan lese), en kollega";
-    assert!(asked.nb.starts_with(bob), "{}", asked.nb);
+    assert!(told.question.nb.starts_with(bob), "{}", told.question.nb);
+    // What stands beside it says no more of them.
+    let beside = "Now it is for: “Bob” (can read and change it), a colleague (can read it).\nNo \
+                  longer named: a colleague.\n";
+    assert!(told.context.en.starts_with(beside), "{}", told.context.en);
+    let beside = "Nå er det for: «Bob» (kan lese og endre), en kollega (kan lese).\nIkke lenger \
+                  nevnt: en kollega.\n";
+    assert!(told.context.nb.starts_with(beside), "{}", told.context.nb);
 }
 
 #[test]

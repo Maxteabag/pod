@@ -206,7 +206,7 @@ impl Done {
     pub(crate) fn row(self, side: Side) -> Value {
         let read = match side {
             Side::Owner => self.shown,
-            Side::Agent => self.told,
+            Side::Agent | Side::Narrator => self.told,
         };
         read.unwrap_or(self.artifact)
     }
