@@ -51,6 +51,7 @@ fn prompt(start: &Value, tools: &Path, key: &str, due_ms: i64) -> Option<Value> 
     let mut rest = tail;
     let mut sender = None;
     let mut remote = false;
+    let mut origin = None;
     while !rest.is_empty() {
         match rest {
             ["--scheduled-prompt", tail @ ..] => rest = tail,
@@ -62,21 +63,34 @@ fn prompt(start: &Value, tools: &Path, key: &str, due_ms: i64) -> Option<Value> 
                 remote = true;
                 rest = tail;
             }
-            ["--origin", _, tail @ ..] => rest = tail,
+            ["--origin", source, tail @ ..] => {
+                origin = Some(*source);
+                rest = tail;
+            }
             _ => return None,
         }
     }
     Some(
         json!({"id":key, "due_ms":due_ms,"to":to,"preview":preview(text),
-        "from":sender,"remote":remote,"legacy":true,"status":"pending","reason":null}),
+        "from":sender,"origin":origin,"remote":remote,"legacy":true,"status":"pending","reason":null}),
     )
+}
+
+// A Linux install can have the systemctl executable without having
+// a user service manager. Check for a user bus only after a failed read.
+fn has_bus() -> bool {
+    std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| {
+            let dir = Path::new(&dir);
+            dir.join("bus").exists() || dir.join("systemd/private").exists()
+        })
 }
 
 async fn timers() -> Result<Vec<(String, i64)>, ()> {
     if !cfg!(target_os = "linux") || clarp_child::which("systemctl").is_none() {
         return Ok(Vec::new());
     }
-    let output = command(
+    let output = match command(
         "systemctl",
         &[
             "--user",
@@ -87,7 +101,12 @@ async fn timers() -> Result<Vec<(String, i64)>, ()> {
             "clarp-prompt-*.timer",
         ],
     )
-    .await?;
+    .await
+    {
+        Ok(output) => output,
+        Err(()) if !has_bus() => return Ok(Vec::new()),
+        Err(()) => return Err(()),
+    };
     let rows: Vec<Value> = serde_json::from_slice(&output).map_err(|_| ())?;
     Ok(rows
         .iter()
@@ -182,6 +201,10 @@ mod tests {
         assert_eq!(row["to"], "oak");
         assert_eq!(row["preview"], words);
         assert_eq!(row["remote"], false);
+        let watcher = json!({"data":[[exec,[exec,"prompt","--to","oak","--text",words,"--scheduled-prompt","--origin","watcher"],false,0]]});
+        let row = prompt(&watcher, tools, key, 12).unwrap();
+        assert_eq!(row["origin"], "watcher");
+        assert!(row["from"].is_null());
         assert!(prompt(&start, Path::new("/other/tools"), key, 12).is_none());
         assert!(suffix(key).is_some());
         for invalid in [

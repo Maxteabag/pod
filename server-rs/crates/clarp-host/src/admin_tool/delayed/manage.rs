@@ -103,7 +103,7 @@ pub(super) async fn list(
                 .origin_id()
                 .and_then(|id| crate::coordination::session_of(app, id));
             prompts.push(json!({"id":key, "due_ms":pending.due_ms,
-                "from":from,"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
+                "from":from,"origin":pending.options.get("--origin"),"legacy":false,"remote":pending.target.is_none(),"to":pending.recipient(), "preview":pending.preview(),
                 "status":status, "reason":pending.failure.as_deref().or(pending.retry_reason.as_deref())}));
         }
     }

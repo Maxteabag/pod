@@ -6230,7 +6230,7 @@ outside the Host. The response has a `prompts` array and an optional `warning`
 about unreadable old timers. An error or warning does not mean the list is empty.
 
 Each row has a stable `id`, a UTC deadline in milliseconds (`due_ms`), nullable
-`from`, recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
+`from` (show `origin` such as watcher for an unnamed sender), recipient `to`, `remote`, `legacy`, a `preview` of the first 400 characters
 plus an ellipsis if cut, `status` (pending, sending or failed), and nullable
 `reason`. These are the sender's outgoing messages. A local wake without a
 sender appears under its recipient. The owner can inspect earlier Linux timers.

@@ -2207,3 +2207,22 @@ fn a_temporary_local_send_failure_keeps_the_same_reminder_until_delivery() {
     );
     assert_eq!(notices(), 1);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn no_user_bus_means_no_old_timers_to_warn_about() {
+    let place = Place::new("no-session-bus");
+    program(&place.root.join("systemctl"), "#!/bin/sh\nexit 1\n");
+    let path = format!("{}:/usr/bin:/bin", place.root.display());
+    let host = place.start_without(
+        "fixture-owner-token",
+        &[],
+        &[("PATH", &path)],
+        &["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"],
+    );
+    let (exit, out, err) = tool(&host, &place.root, None, &["pod-admin", "prompt", "--list"]);
+    assert_eq!(exit, 0, "{err}");
+    let shown: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["prompts"], json!([]));
+    assert!(shown["warning"].is_null(), "{shown}");
+}
