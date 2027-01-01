@@ -87,6 +87,8 @@ fn a_language_set_is_heard_only_by_engines_the_owner_chose() {
     assert_eq!(status, 200, "{first}");
     assert_eq!(first["text"], "Scribe heard it.");
     assert_eq!(first["engine_fallback"], receipt(SCRIBE));
+    assert_eq!(first["stt"]["backup_for"], NOVA);
+    assert_eq!(first["stt"]["effective_engine"], SCRIBE);
     let request = heard.lock().unwrap()[0].clone();
     assert!(request.contains("ordinary audio"));
     assert!(!request.contains("name=\"language_code\""));
@@ -116,6 +118,7 @@ fn a_language_set_is_heard_only_by_engines_the_owner_chose() {
         assert_eq!(status, 200, "{local}");
         assert_eq!(local["text"], "Open the log of 3 bytes.");
         assert_eq!(local["engine_fallback"], receipt("server-default"));
+        assert_eq!(local["stt"]["backup_for"], NOVA);
         true
     });
     let (status, failure) = transcribe(&host, &session, NOVA, "own-broke", b"ab");

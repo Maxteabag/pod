@@ -5,8 +5,10 @@ mod cli;
 mod discard;
 mod finalize;
 mod live_agent;
+mod review;
 mod sessions;
 mod store;
+pub(crate) mod upload_options;
 
 use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::{
@@ -33,6 +35,8 @@ pub const TOOL: &str = "pod-recordings";
 pub const CAPABILITIES: &[&str] = &[
     "recordings",
     "recordings_audio_only",
+    "recording_janitor",
+    "recording_upload_options",
     "recordings_chunked",
     "recording_session_discard",
     calls::CAPABILITY,
@@ -78,6 +82,10 @@ impl PodHostFeature for Recordings {
         Router::new()
             .route("/recordings", get(list).post(audio::create))
             .route(
+                "/recordings/upload-options",
+                get(upload_options::get_options),
+            )
+            .route(
                 "/recordings/sessions",
                 get(sessions::list).post(sessions::create),
             )
@@ -97,6 +105,36 @@ impl PodHostFeature for Recordings {
             .route("/recordings/{id}/audio", get(audio::play))
             .route("/recordings/{id}/keep", post(calls::keep))
             .merge(live_agent::routes())
+            .merge(review::routes())
+    }
+    fn at_start<'a>(&'a self, ctx: &'a super::FeatureContext<'a>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if !ctx.app.features.has(Module::Janitors.key()) {
+                return;
+            }
+            let enabled = review::new_library(ctx.app).await;
+            if let Err(why) =
+                crate::janitors::install_enabled(ctx.app, &[review::NAME.into()], enabled).await
+            {
+                eprintln!("recording janitor unavailable: {}", why.0);
+            }
+        })
+    }
+
+    fn speech_changed(&self) {
+        self.0.speech.notify_one();
+    }
+
+    fn janitor_changed(&self, agent_id: &str) {
+        if agent_id == review::identity() {
+            self.0.decisions.notify_one();
+        }
+    }
+
+    fn start_workers(&self, ctx: &super::FeatureContext<'_>) {
+        if ctx.app.features.has(Module::Janitors.key()) {
+            tokio::spawn(review::worker::run(ctx.app.clone()));
+        }
     }
     fn service(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
         Some(self.0.clone())

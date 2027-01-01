@@ -126,6 +126,14 @@ fn heard(answer: &Value) -> Result<Heard, Deaf> {
     Ok(Heard::text(text, ends.unwrap_or(0.0)))
 }
 
+fn failed(observed: &mut Observation, error: ureq::Error) -> Deaf {
+    observed.retry_smaller |= matches!(
+        &error,
+        ureq::Error::Timeout(_) | ureq::Error::BodyExceedsLimit(_)
+    ) || matches!(&error, ureq::Error::Io(e) if e.kind()==std::io::ErrorKind::TimedOut);
+    Deaf::Failed(format!("ElevenLabs request failed: {error}"))
+}
+
 impl Listener for Scribe {
     fn hear_observed(
         &self,
@@ -145,9 +153,13 @@ impl Listener for Scribe {
         };
         let number = self.forms.fetch_add(1, Ordering::Relaxed);
         let boundary = format!("----clarp{:016x}{number:08x}", clip.audio.len());
+        let mut fields = self.fields(&asked);
+        if observed.request_speakers {
+            fields.push(("diarize", "true".into()));
+        }
         let body = form(
             &boundary,
-            &self.fields(&asked),
+            &fields,
             ("file", file_name(content_type)),
             content_type,
             clip.audio,
@@ -163,14 +175,19 @@ impl Listener for Scribe {
             .send_http(|| request.send(&body[..]))
             // How it failed, and nothing of what was sent: the error of a transport can
             // name the address, never the key or the clip.
-            .map_err(|error| Deaf::Failed(format!("ElevenLabs request failed: {error}")))?;
+            .map_err(|error| failed(observed, error))?;
         let status = response.status().as_u16();
-        let said = response.body_mut().read_to_string().unwrap_or_default();
+        observed.retry_smaller = matches!(status, 408 | 413 | 504);
+        let said = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| failed(observed, error))?;
         if !(200..300).contains(&status) {
             return Err(Deaf::Failed(refused(status, &said)));
         }
         let answer: Value = serde_json::from_str(&said)
             .map_err(|error| Deaf::Failed(format!("ElevenLabs request failed: {error}")))?;
+        observed.segments(&answer["words"], "speaker_id", "text");
         heard(&answer)
     }
 }
@@ -466,6 +483,7 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         assert_eq!(said, Heard::text("Det skal funke.", 1.5));
         let request = received.recv().unwrap();
         assert!(request.contains("name=\"model_id\"\r\n\r\nscribe_v3\r\n"));
+        assert!(!request.contains("name=\"diarize\""));
         assert!(request.contains("name=\"tag_audio_events\"\r\n\r\nfalse\r\n"));
         assert!(request.contains("name=\"keyterms\"\r\n\r\nClarp\r\n"));
         assert!(request.contains("name=\"keyterms\"\r\n\r\nMaximus\r\n"));

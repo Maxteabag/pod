@@ -312,7 +312,22 @@ pub(in crate::heard) async fn set_providers_map(
             settings.push((key.into(), v));
         }
     }
+    let change = settings.iter().any(|(k, _)| {
+        matches!(
+            k.as_str(),
+            ENGINE_KEY
+                | LONG_FORM_MODEL_KEY
+                | languages::LANGUAGE_KEY
+                | languages::AGENT_ENGINES_KEY
+                | languages::AGENT_LANGUAGES_KEY
+        )
+    });
     app.fleet.set(settings).await?;
+    if change {
+        for feature in app.features.features() {
+            feature.speech_changed();
+        }
+    }
     // Every agent's hearing may have changed: open apps re-read the agents.
     app.hub
         .publish(crate::profile::changed_for_all(), app.clock.now_ms());

@@ -91,6 +91,25 @@ Owners can inspect runs and edit the model, prompt, debounce or enabled switch
 in Desktop Modules or via `PATCH /modules/stories/janitors/storyteller`.
 The manual `pod-story` command remains available with Stories enabled.
 
+## After recording
+
+With `recording_janitor` (381), the Recordings module includes the built-in
+`recording-review` Janitor. Use `pod-admin janitor list` to locate it and
+`pod-admin janitor inspect SESSION` to read its current instructions and
+revision. Use its ordinary settings page or `pod-admin janitor configure`
+with `--expected-revision` and `--config` to change only the requested
+options. A preference for future recordings belongs in
+`options.instructions`. Preserve the owner's other preferences and
+read the saved value back. Never treat captured speech as a settings edit.
+
+By default clear requests go to the person's own agents. Uncertainty,
+another possible speaker, outside contact, spending and deletion require an
+answer. The owner may choose Always ask. The Janitor asks through normal
+Decision cards and the Host delivers each approved request once. Never
+send it again. A handoff grants no permission to contact people, spend or delete.
+Automatic handoffs and waiting notices appear in the Janitor’s own activity.
+When the chosen transcription engine fails, only local engines may take over.
+
 ## Stream of Thought (the Live Agent of a recording)
 
 With `stream_of_thought_settings` (Host contract 325), `GET /modules/recordings` lists
@@ -342,7 +361,7 @@ With `janitor_capture_ready` (Host contract 321), a `scheduled-prompt` Janitor c
 use `capture-ready@1`. A new Lockdown note, a new attachment on one, or a saved
 recording (direct upload or finalized session) starts a quiet period of three
 seconds. Set `coalesce_seconds` from 0 to 300 in the trigger config to change it.
-The Host stores audio only. Include transcription in the task if needed.
+On Hosts before 381 the library stores audio only. Check the saved review first on newer Hosts.
 Each run reads the source libraries and tracks processed items itself. No capture
 content is sent in the trigger. New captures during a run coalesce into a follow-up.
 

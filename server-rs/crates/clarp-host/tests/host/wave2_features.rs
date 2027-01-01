@@ -110,7 +110,8 @@ fn registered_dashboards_and_stories_serve_what_they_served() {
     let (status, _) = host.ask("GET", "/oracle/status", None);
     assert_eq!(status, 200);
     let janitors = host.get("/janitors")["janitors"].as_array().unwrap().len();
-    assert_eq!(janitors, clarp_kernel::janitors::roles().len());
+    // Recordings installs its own worker alongside the demand roles.
+    assert_eq!(janitors, clarp_kernel::janitors::roles().len() + 1);
 }
 
 #[test]

@@ -32,7 +32,8 @@ fn action(id: &str, segment: Option<u32>, status: Status) -> Action {
 fn recording() -> Connection {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
-        "CREATE TABLE recording_sessions(id TEXT, client_id TEXT, title TEXT, mime TEXT,
+        "CREATE TABLE recordings(client_id TEXT);
+         CREATE TABLE recording_sessions(id TEXT, client_id TEXT, title TEXT, mime TEXT,
             status TEXT, recording_id TEXT, created_at_ms INTEGER, updated_at_ms INTEGER,
             kind TEXT NOT NULL DEFAULT 'recording', context_json TEXT);
          INSERT INTO recording_sessions VALUES(

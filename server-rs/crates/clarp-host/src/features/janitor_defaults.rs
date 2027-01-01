@@ -38,7 +38,9 @@ pub(crate) enum Tier {
 impl Tier {
     /// The tier of a janitor the Host installs, by its role.
     pub(crate) fn of_role(role: &str) -> Self {
-        if role == keeper::ROLE {
+        if role == keeper::ROLE
+            || clarp_kernel::janitors::template(role).is_ok_and(|t| t["default_tier"] == "deep")
+        {
             Self::Deep
         } else {
             Self::Fast
@@ -93,12 +95,58 @@ pub(crate) fn read_fast(data_dir: &Path) -> JanitorDefaults {
     }
 }
 
+/// Use only the sign-in evidence already kept on this Host. An unavailable
+/// or stale credential must not outrank a current one on another installed tool.
+/// Never probe, sign in, or switch accounts while resolving the default.
+fn login_available(tool: &str, now: i64) -> bool {
+    let home = crate::config::home();
+    if tool == "agy-acp" {
+        return home
+            .join(".gemini/antigravity-cli/antigravity-oauth-token")
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0);
+    }
+    let Some(file) = clarp_backend::by_id(tool).and_then(|driver| driver.login_file(&home)) else {
+        return false;
+    };
+    let (present, expires) = crate::logins::credential(tool, &file);
+    present && (expires == 0 || expires > now)
+}
+
+pub(crate) fn signed_in_default(now: i64) -> Option<&'static str> {
+    proactive::PROVIDERS
+        .into_iter()
+        .find(|tool| there(tool) && login_available(tool, now))
+}
+
+pub(crate) fn missing_login(app: &App, tool: &str) -> Option<&'static str> {
+    if signed_in_default(app.clock.now_ms()).is_some() {
+        return None;
+    }
+    match tool {
+        "claude" => Some("Claude"),
+        "codex" => Some("Codex"),
+        "agy-acp" => Some("Antigravity"),
+        _ => None,
+    }
+}
+
 /// What a tier is set to.
 pub(crate) fn read(app: &App, tier: Tier) -> JanitorDefaults {
     match tier {
         Tier::Fast => read_fast(&app.config.data_dir),
         Tier::Deep => {
-            let set = proactive::Settings::of(&app.fleet.directory());
+            let directory = app.fleet.directory();
+            let set = proactive::Settings::of(&directory);
+            if proactive::Settings::stored_runtime(&directory) == JanitorDefaults::default()
+                && let Some(tool) = signed_in_default(app.clock.now_ms())
+                && tool != set.provider
+            {
+                return JanitorDefaults {
+                    backend: tool.to_owned(),
+                    ..Default::default()
+                };
+            }
             JanitorDefaults {
                 backend: set.provider,
                 model: set.model,
@@ -330,9 +378,7 @@ pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorD
     if there(&record.backend) {
         return None;
     }
-    let role = BY_AGENT
-        .into_iter()
-        .find(|role| own_id(role) == Some(record.agent_id.as_str()))?;
+    let role = followed_role(record)?;
     let own = own_choice(&app.fleet.directory(), record, || {
         read_fast(&app.config.data_dir)
     })?;
@@ -350,20 +396,25 @@ pub(crate) fn instead(app: &App, record: &AgentRecord) -> Option<(Tier, JanitorD
 // model and effort, and the Goal Keeper's agent also has to be given what its tier says before each
 // run. What was put there by the Host is remembered, so that it is never taken for a choice.
 
-/// Whose own choice is read from their agent.
-const BY_AGENT: [&str; 2] = [keeper::ROLE, "message-delegator"];
 /// What is remembered of an agent somebody chose a tool or a model for.
 const CHOSEN: &str = "chosen";
 
 /// Whether the janitor with this role reads its default at every run.
 pub(crate) fn follows_at_run(role: &str) -> bool {
-    BY_AGENT.contains(&role)
+    matches!(role, keeper::ROLE | "message-delegator")
+        || clarp_kernel::janitors::template(role)
+            .is_ok_and(|t| matches!(t["default_tier"].as_str(), Some("fast" | "deep")))
 }
 
 fn by_agent(record: &AgentRecord) -> bool {
-    BY_AGENT
+    followed_role(record).is_some()
+}
+
+fn followed_role(record: &AgentRecord) -> Option<&'static str> {
+    clarp_kernel::janitors::templates()
         .iter()
-        .any(|role| own_id(role) == Some(record.agent_id.as_str()))
+        .filter_map(|t| t["id"].as_str())
+        .find(|role| own_id(role) == Some(record.agent_id.as_str()) && follows_at_run(role))
 }
 
 fn memory_key(agent_id: &str) -> String {

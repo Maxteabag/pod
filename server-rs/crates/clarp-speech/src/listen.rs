@@ -106,12 +106,56 @@ pub enum Deaf {
 /// whether it got any of the recording are independent facts.
 #[derive(Default)]
 pub struct Observation {
+    /// Only a saved, complete recording requests anonymous speaker groups.
+    pub request_speakers: bool,
+    /// The provider refused this batch for its size or duration.
+    pub retry_smaller: bool,
     pub handed: Option<String>,
+    /// Anonymous labels returned by the selected adapter. Never a speaker identity.
+    pub speaker_segments: Vec<(usize, String)>,
+    /// Provider times in seconds. Gaps remain gaps, including long pauses.
+    pub timed_segments: Vec<(f64, f64, String)>,
     // A multi-piece Google request and an adapter's retries share this count.
     sends: AtomicUsize,
 }
 
 impl Observation {
+    pub(crate) fn segments(&mut self, words: &serde_json::Value, label: &str, text: &str) {
+        let Some(words) = words.as_array() else {
+            return;
+        };
+        self.timed_segments = words
+            .iter()
+            .filter_map(|word| {
+                let spoken = word[text].as_str()?;
+                let start = word["start"].as_f64()?;
+                let end = word["end"].as_f64()?;
+                (start >= 0.0 && end >= start && !spoken.trim().is_empty())
+                    .then(|| (start, end, spoken.to_owned()))
+            })
+            .collect();
+        // Keep the provider's grouping, including non-contiguous returns
+        // to an earlier voice. Never use a provider string as a person's name.
+        let mut labels = std::collections::HashMap::new();
+        let mut segments = Vec::new();
+        for word in words {
+            let Some(spoken) = word[text].as_str().filter(|s| !s.trim().is_empty()) else {
+                continue;
+            };
+            let id = &word[label];
+            let number = if id.is_u64() || id.as_str().is_some_and(|s| !s.trim().is_empty()) {
+                let next = labels.len() + 1;
+                *labels.entry(id.to_string()).or_insert(next)
+            } else {
+                0
+            };
+            segments.push((number, spoken.to_owned()));
+        }
+        if !labels.is_empty() {
+            self.speaker_segments = segments;
+        }
+    }
+
     pub fn sent(&self) -> bool {
         self.sends.load(Ordering::Relaxed) != 0
     }
@@ -212,6 +256,26 @@ pub fn suffix(content_type: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_times_are_independent_of_speaker_labels() {
+        let mut observation = Observation::default();
+        let words = serde_json::json!([
+            {"text":"one","start":0.0,"end":0.4},
+            {"text":"unknown"},
+            {"text":"reversed","start":12.0,"end":1.0},
+            {"text":"two","start":1654.0,"end":1654.5}
+        ]);
+        observation.segments(&words, "speaker_id", "text");
+        assert!(observation.speaker_segments.is_empty());
+        assert_eq!(
+            observation.timed_segments,
+            vec![
+                (0.0, 0.4, "one".to_owned()),
+                (1654.0, 1654.5, "two".to_owned())
+            ]
+        );
+    }
 
     #[test]
     fn the_small_rules_of_a_clip() {
