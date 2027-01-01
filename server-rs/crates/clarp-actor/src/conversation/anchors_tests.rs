@@ -972,5 +972,8 @@ fn a_review_knows_when_a_steer_was_sent_and_keeps_standalone_replies() {
         row("late").joined_prompts,
         vec![row("u-more").prompt.unwrap()]
     );
-    assert_eq!(row("desk").prompt, Some((row("desk").revision, 200)));
+    assert_eq!(
+        row("desk").prompt,
+        Some((row("desk").revision, row("desk").ts_ms))
+    );
 }
