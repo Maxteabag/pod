@@ -121,10 +121,16 @@ pub const ORG_LET_IN_PREFIX: &str = "org-let-in-";
 /// What the id of a note begins with about something the agent had asked its owner for.
 pub const ORG_ASKED_PREFIX: &str = "org-asked-";
 
+/// What a chat files the words under that the Host tells an agent when its owner has said yes to a
+/// link it had asked for: the link, or why there is none. They are the Host's as [`ORG_NOTE`] is.
+pub const LINK_NOTE: &str = "link";
+/// What the id of such a note begins with.
+pub const LINK_ASKED_PREFIX: &str = "link-asked-";
+
 /// The automation kind of a message by its origin and its id: a goal's wake, which the Host
 /// files under origin `automation` with the id `u-` and the wake's own id (before this rule
 /// too, and on the other Host), is [`GOAL_WAKE`], an afterthought's [`AFTERTHOUGHT_WAKE`], and a
-/// note about an organization [`ORG_NOTE`]; any other message is its origin's
+/// note about an organization [`ORG_NOTE`], one about a link [`LINK_NOTE`]; any other message is its origin's
 /// ([`automation_kind`]). A person's message is never one of these, whatever id it was sent under.
 pub fn message_automation_kind<'a>(origin: &'a str, id: &str) -> &'a str {
     let wake = id.strip_prefix("u-").filter(|_| origin == "automation");
@@ -134,13 +140,14 @@ pub fn message_automation_kind<'a>(origin: &'a str, id: &str) -> &'a str {
         Some(id) if id.starts_with(ORG_LET_IN_PREFIX) || id.starts_with(ORG_ASKED_PREFIX) => {
             ORG_NOTE
         }
+        Some(id) if id.starts_with(LINK_ASKED_PREFIX) => LINK_NOTE,
         _ => automation_kind(origin),
     }
 }
 
 /// The automation kinds of what the Host itself writes to an agent in the agent's own conversation,
 /// whose words only the agent's tool reads, each told by the message's id.
-pub const WAKE_KINDS: [&str; 3] = [GOAL_WAKE, AFTERTHOUGHT_WAKE, ORG_NOTE];
+pub const WAKE_KINDS: [&str; 4] = [GOAL_WAKE, AFTERTHOUGHT_WAKE, ORG_NOTE, LINK_NOTE];
 
 /// Whether a message of this automation kind is a prompt the Host wakes an agent with, whose words
 /// only the agent's tool reads.

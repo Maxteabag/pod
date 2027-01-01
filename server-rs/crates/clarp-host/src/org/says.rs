@@ -65,6 +65,11 @@ pub(crate) struct Line {
 }
 
 impl Line {
+    /// `params` are names alone, and no text holds an id or a command.
+    pub(crate) fn new(key: &'static str, params: Value, text: Said) -> Self {
+        Self { key, params, text }
+    }
+
     /// As an app shows it that knows nothing of the other language.
     pub(crate) fn text(&self) -> &str {
         &self.text.en

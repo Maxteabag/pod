@@ -76,6 +76,20 @@ pub enum Change {
         avatar: Option<Avatar>,
         revision: u64,
     },
+    /// Have one link made that leads to an artifact, for anybody who has it. `says` is what the
+    /// artifact was when the card was made: another one is not meant by the yes to it.
+    Link {
+        artifact_id: String,
+        /// What it was called then, as the user is told of it.
+        title: String,
+        says: String,
+        /// How long it works, in milliseconds from the yes.
+        life: i64,
+        one_person: bool,
+        from_name: String,
+        /// For whom it is, in the words of the agent that asks.
+        whom: String,
+    },
 }
 
 /// The picture that others are to see of the owner.

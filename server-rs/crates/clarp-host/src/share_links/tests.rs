@@ -189,9 +189,13 @@ async fn what_is_shared_arrives_in_the_others_library_with_its_picture() {
         .own(picture)
         .unwrap()
         .clone();
-    let bytes = photo(60, 40, 1);
-    let kept = scene.bob.app.blobs.read(&asset.blob(), 0, bytes.len() + 1);
-    assert_eq!(kept.unwrap(), bytes);
+    // It is the picture itself, and nothing of where it was taken.
+    let taken = photo(60, 40, 1);
+    let kept = scene.bob.app.blobs.read(&asset.blob(), 0, taken.len() + 1);
+    let kept = kept.unwrap();
+    assert!(names_where_it_was_taken(&taken) && !names_where_it_was_taken(&kept));
+    let drawn = |photo: &[u8]| image::load_from_memory(photo).unwrap().into_rgb8();
+    assert_eq!(drawn(&kept), drawn(&taken));
     assert_eq!(
         received(&scene.bob).await,
         [came["artifact_id"].as_str().unwrap()]
@@ -454,7 +458,316 @@ async fn an_agent_makes_a_link_only_where_its_user_wrote_to_it() {
     alice.began("agent-other", &other, wake).await;
     let refused = alice.tool("agent-other", tool, &["link", id]).await;
     assert_ne!(refused.exit, 0);
+    assert!(
+        refused.err.contains("link ARTIFACT_ID --ask"),
+        "{refused:?}"
+    );
+    let ends = [
+        "end-link",
+        id,
+        &id_of(made.out["link"]["url"].as_str().unwrap()),
+    ];
+    let refused = alice.tool("agent-other", tool, &ends).await;
     assert!(refused.err.contains("only your user"), "{refused:?}");
+}
+
+/// An agent in a turn that its user did not begin, and what it may do there.
+struct AtNight {
+    scene: Scene,
+}
+
+impl AtNight {
+    const AGENT: &str = "agent-night";
+
+    async fn new(name: &str) -> Self {
+        let scene = Scene::new(name).await;
+        scene.alice.agent(Self::AGENT, None).await;
+        let member = scene.alice.app.member(Self::AGENT).unwrap();
+        let wake = Message {
+            id: "u-wake".to_owned(),
+            text: "Look at the calendar.".to_owned(),
+            origin: clarp_kernel::turn::Origin::Trigger {
+                name: "automation".to_owned(),
+            },
+            ..Message::default()
+        };
+        scene.alice.began(Self::AGENT, &member, wake).await;
+        Self { scene }
+    }
+
+    /// Asks for a link to the artifact. Answers the card's id.
+    async fn asks(&self, more: &[&str]) -> String {
+        let words = [&["link", self.scene.artifact.as_str(), "--ask"], more].concat();
+        let tool = "pod-agent-artifacts";
+        let asked = self.scene.alice.tool(Self::AGENT, tool, &words).await;
+        assert_eq!(asked.exit, 0, "{asked:?}");
+        assert!(asked.out["link"].is_null(), "{asked:?}");
+        let id = asked.out["asked"]["decision_id"].as_str();
+        id.unwrap().to_owned()
+    }
+
+    fn card(&self, id: &str) -> Value {
+        let cards = crate::library::decisions_of(&self.scene.alice.app, Self::AGENT);
+        let card = cards
+            .iter()
+            .find(|row| row["decision"]["decision_id"] == id);
+        card.unwrap().clone()
+    }
+
+    /// Where a card is answered, and a yes to it.
+    fn yes(&self, id: &str) -> (String, Value) {
+        let revision = self.card(id)["decision"]["revision"].clone();
+        let said = json!({ "choice": "accepted", "expected_revision": revision });
+        (format!("/decisions/{id}/resolve"), said)
+    }
+
+    async fn user_says(&self, id: &str, choice: &str) {
+        let (path, mut said) = self.yes(id);
+        said["choice"] = json!(choice);
+        done(self.scene.alice.asks(Method::POST, &path, said).await);
+    }
+
+    /// What the agent was told, once these words are in it. Its user is shown that there is such a
+    /// note, and a line of their own.
+    async fn hears(&self, words: &str) -> String {
+        let alice = &self.scene.alice;
+        until(words, async || {
+            alice.told(Self::AGENT).await.contains(words)
+        })
+        .await;
+        for row in alice.log(Self::AGENT).await {
+            assert!(!row["text"].as_str().unwrap().contains(words), "{row}");
+        }
+        alice.told(Self::AGENT).await
+    }
+
+    async fn line(&self) -> String {
+        let lines = self.scene.alice.lines(Self::AGENT).await;
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        lines[0].0.clone()
+    }
+}
+
+/// The user types nothing: one yes on the card is one link, to what it was about.
+#[tokio::test]
+async fn a_yes_on_an_agents_card_makes_the_one_link_it_asked_for() {
+    let night = AtNight::new("links-asked").await;
+    let scene = &night.scene;
+    let asks = [
+        "--to",
+        "Bob\nYes",
+        "--from",
+        "Alice",
+        "--expires",
+        "2d",
+        "--one-person",
+    ];
+    let id = night.asks(&asks).await;
+    // The same question is not put twice while it waits.
+    assert_eq!(night.asks(&asks).await, id);
+    let card = night.card(&id);
+    assert_eq!(card["title"], "Share “Our trip” with a link?");
+    assert_eq!(
+        card["decision"]["said"]["title"]["nb"],
+        "Dele «Our trip» med en lenke?"
+    );
+    let question = card["decision"]["question"].as_str().unwrap();
+    assert!(
+        question.ends_with("asks for a link to “Our trip” for BobYes."),
+        "{question}"
+    );
+    let context = card["decision"]["context"].as_str().unwrap();
+    for words in [
+        "The first who opens it",
+        "2 days from your yes",
+        "from Alice",
+    ] {
+        assert!(context.contains(words), "{words}: {context}");
+    }
+    // An agent's yes is not the user's.
+    let (path, yes) = night.yes(&id);
+    for asker in [AtNight::AGENT, AGENT] {
+        let (status, _) = scene
+            .alice
+            .agent_asks(asker, Method::POST, &path, yes.clone())
+            .await;
+        assert!(status >= 400, "{asker}: {status}");
+    }
+    settled().await;
+    assert_eq!(scene.links().await["links"], json!([]));
+    night.user_says(&id, "accepted").await;
+    let told = night
+        .hears("Here is that one link, which works for 2 days")
+        .await;
+    let links = scene.links().await["links"].as_array().unwrap().clone();
+    assert_eq!(links.len(), 1);
+    let link = &links[0];
+    assert!(told.contains(link["url"].as_str().unwrap()), "{told}");
+    assert_eq!(
+        night.line().await,
+        "The link to “Our trip” that you said yes to is made."
+    );
+    assert_eq!(link["made_by"], AtNight::AGENT);
+    assert_eq!(
+        (&link["one_person"], &link["from_name"]),
+        (&json!(true), &json!("Alice"))
+    );
+    let life = link["expires_at"].as_i64().unwrap() - link["created_at"].as_i64().unwrap();
+    assert!((life - 2 * 86_400_000).abs() < 60_000, "{life}");
+    // The same yes again makes no second one, and the next link is another question.
+    let _ = scene.alice.asks(Method::POST, &path, yes).await;
+    settled().await;
+    assert_eq!(scene.links().await["links"].as_array().unwrap().len(), 1);
+    let refused = scene
+        .alice
+        .tool(
+            AtNight::AGENT,
+            "pod-agent-artifacts",
+            &["link", &scene.artifact],
+        )
+        .await;
+    assert_ne!(refused.exit, 0);
+    assert_ne!(night.asks(&asks).await, id);
+}
+
+#[tokio::test]
+async fn a_no_or_a_change_after_the_question_makes_no_link() {
+    let night = AtNight::new("links-asked-changed").await;
+    let scene = &night.scene;
+    let id = night.asks(&[]).await;
+    night.user_says(&id, "rejected").await;
+    let id = night.asks(&[]).await;
+    let path = format!("/artifacts/{}", scene.artifact);
+    let other = json!({ "payload": { "content": "Something else" } });
+    done(
+        scene
+            .alice
+            .agent_asks(AGENT, Method::POST, &path, other)
+            .await,
+    );
+    night.user_says(&id, "accepted").await;
+    let told = night.hears("but it was not made").await;
+    assert!(told.contains("changed after the question"), "{told}");
+    assert_eq!(
+        night.line().await,
+        "You said yes to a link to “Our trip”, but it was not made."
+    );
+    assert_eq!(scene.links().await["links"], json!([]));
+}
+
+/// The photo of [`photo`] has its note in it.
+fn names_where_it_was_taken(photo: &[u8]) -> bool {
+    let note = crate::org::testing::TAKEN_AT.as_bytes();
+    photo.windows(note.len()).any(|part| part == note)
+}
+
+async fn can(host: &Host, id: &str) -> Value {
+    let path = format!("/artifacts/{id}/links");
+    done(host.asks(Method::GET, &path, Value::Null).await)
+}
+
+/// Somebody who wants to give the place away shares the file itself.
+#[tokio::test]
+async fn a_photo_shared_as_a_file_goes_unchanged_and_says_if_it_names_the_place() {
+    let scene = Scene::new("links-original").await;
+    let said = can(&scene.alice, &scene.artifact).await;
+    assert_eq!(
+        (&said["taken_out"], &said["contains_place"]),
+        (&json!(true), &json!(false))
+    );
+    // A camera's note with a latitude in it.
+    let mut note = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x88\x25\0\x04\0\0\0\x01\0\0\0\x1a".to_vec();
+    note.extend(b"\0\0\0\0\0\x01\0\x02\0\x05\0\0\0\x03\0\0\0\0\0\0\0\0");
+    let length = u16::try_from(note.len() + 2).unwrap().to_be_bytes();
+    let plain = photo(60, 40, 1);
+    let placed = [&plain[..2], b"\xff\xe1", &length, &note, &plain[2..]].concat();
+    let asset = stores(&scene.alice.app, &placed).await;
+    let file = json!({
+        "url": format!("/media/{asset}"), "mime_type": "image/jpeg", "file_name": "view.jpg" });
+    let id = publishes(&scene.alice, "file", file).await;
+    let said = can(&scene.alice, &id).await;
+    assert_eq!(
+        (&said["taken_out"], &said["contains_place"]),
+        (&json!(false), &json!(true))
+    );
+    let path = format!("/artifacts/{id}/links");
+    let made = done(scene.alice.asks(Method::POST, &path, Value::Null).await);
+    assert_eq!(made["contains_place"], true);
+    let came = gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
+    let asset = came["payload"]["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("/media/");
+    let holder = scene.bob.app.fleet.directory().received().unwrap().clone();
+    let view = holder.agent.view();
+    let asset = view.books.media.own(asset.unwrap()).unwrap();
+    let kept = scene.bob.app.blobs.read(&asset.blob(), 0, placed.len() + 1);
+    assert_eq!(kept.unwrap(), placed);
+}
+
+/// A photo that is written into a page is a photo too.
+#[tokio::test]
+async fn a_photo_in_the_text_itself_goes_without_its_notes() {
+    use base64::Engine as _;
+    let base64 = base64::engine::general_purpose::STANDARD;
+    let scene = Scene::new("links-in-text").await;
+    let written = base64.encode(photo(60, 40, 6));
+    let content =
+        format!("One ![](data:image/jpeg;base64,{written}) two data:text/plain;base64,QQ==");
+    let id = publishes(&scene.alice, "document", json!({ "content": content })).await;
+    assert_eq!(can(&scene.alice, &id).await["taken_out"], true);
+    let path = format!("/artifacts/{id}/links");
+    let made = done(scene.alice.asks(Method::POST, &path, Value::Null).await);
+    let came = gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
+    let content = came["payload"]["content"].as_str().unwrap();
+    assert!(
+        content.ends_with(") two data:text/plain;base64,QQ=="),
+        "{content}"
+    );
+    let (_, photo) = content.split_once("image/jpeg;base64,").unwrap();
+    let photo = base64.decode(photo.split_once(')').unwrap().0).unwrap();
+    assert!(!names_where_it_was_taken(&photo));
+    assert!(image::load_from_memory(&photo).is_ok());
+}
+
+#[tokio::test]
+async fn a_photo_whose_notes_cannot_be_read_is_not_sent() {
+    let scene = Scene::new("links-unread").await;
+    let member = scene.alice.app.member(AGENT).unwrap();
+    let raw = Bytes::from_static(b"II*\0\x08\0\0\0\0\0\0\0\0\0");
+    let app = &scene.alice.app;
+    let stored =
+        crate::media::store_bytes(app, &member, raw, "view.tiff", "image/tiff", "", "agent");
+    let asset = stored.await.ok().unwrap().asset.asset_id;
+    let content = json!({ "content": format!("![](/media/{asset})") });
+    let id = publishes(&scene.alice, "document", content).await;
+    let said = can(&scene.alice, &id).await;
+    assert_eq!(said["why_not"]["error"], "notes_unread", "{said}");
+}
+
+/// A plan is drawn from parts here, and is a text that can be read there.
+#[tokio::test]
+async fn a_plan_goes_as_its_text() {
+    let scene = Scene::new("links-plan").await;
+    let steps = json!([{ "id": "train", "title": "Find a train" }]).to_string();
+    let words = ["create", AGENT, "trip", "Our plan", &steps];
+    let plan = scene.alice.tool(AGENT, "pod-goal", &words).await;
+    assert_eq!(plan.exit, 0, "{plan:?}");
+    let list = format!("/artifacts?session={AGENT}");
+    let list = done(scene.alice.asks(Method::GET, &list, Value::Null).await);
+    let mut rows = list["artifacts"].as_array().unwrap().iter();
+    let id = rows.find(|row| row["type"] == "plan").unwrap()["artifact_id"].clone();
+    let id = id.as_str().unwrap();
+    assert_eq!(can(&scene.alice, id).await["as_text"], true);
+    let path = format!("/artifacts/{id}/links");
+    let made = done(scene.alice.asks(Method::POST, &path, Value::Null).await);
+    let came = gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
+    assert_eq!(
+        (&came["type"], &came["title"]),
+        (&json!("document"), &json!("Our plan"))
+    );
+    let content = came["payload"]["content"].as_str().unwrap();
+    assert!(content.contains("- [ ] Find a train"), "{content}");
 }
 
 /// An agent of the receiver's reads it, and every word of the sender's comes in the frame.
@@ -733,6 +1046,7 @@ fn alone(name: &str) -> Alone {
     let snapshot = Snapshot {
         manifest,
         blobs: vec!["picture".to_owned()],
+        parts: Vec::new(),
     };
     let path = place.snapshot(&row.id).unwrap();
     std::fs::write(path, serde_json::to_vec(&snapshot).unwrap()).unwrap();

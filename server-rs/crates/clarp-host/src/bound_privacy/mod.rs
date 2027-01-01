@@ -237,6 +237,6 @@ pub use policy::{
     Asked, Avatar, Binding, Change, ReadersChange, answered, ask_binding, ask_org, asks,
     binding_of, change_readers, let_go, must_ask,
 };
-pub(crate) use policy::{KEPT, ask_for_org};
+pub(crate) use policy::{KEPT, ask_for_itself, ask_for_org};
 pub(crate) use tools::caller_of;
 pub use tools::{TOOL_REFUSED, tool_blanked, tool_refused, withheld_message};

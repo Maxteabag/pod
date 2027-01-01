@@ -81,13 +81,13 @@ pub(crate) async fn share_artifact(
         expires_at: asked.expires_at.unwrap_or(now + DEFAULT_LIFE),
         one_person: asked.one_person,
         from_name: asked.from_name,
+        says: None,
     };
-    let (row, private) = making::make(app, artifact_id, wish, "").await?;
+    let (row, told) = making::make(app, artifact_id, wish, "").await?;
     let place = app.share_links.place()?;
-    Ok(json!({
-        "link": link_row(place, &row, now, true),
-        "looks_private": private.row(),
-    }))
+    let mut answer = told.row();
+    answer["link"] = link_row(place, &row, now, true);
+    Ok(answer)
 }
 
 /// Asks the server how these links stand, and writes down what it says.
@@ -137,21 +137,19 @@ pub(crate) async fn artifact_links(
         .map(|row| link_row(place, row, now, true))
         .collect();
     let can = match super::origin(app) {
-        Ok(_) => making::outgoing(app, artifact_id, "").await,
+        Ok(_) => making::outgoing(app, artifact_id, "", false).await,
         Err(why) => Err(why),
     };
-    let (can_link, private, why) = match can {
-        Ok(out) => (true, out.looks_private.row(), Value::Null),
-        Err(why) => (false, Value::Null, why.told()),
+    let (mut answer, why) = match &can {
+        Ok(out) => (out.told.row(), Value::Null),
+        Err(why) => (making::Told::default().row(), why.told()),
     };
-    Ok(json!({
-        "artifact_id": artifact_id,
-        "can_link": can_link,
-        "why_not": why,
-        "looks_private": private,
-        "checked": checked,
-        "links": links,
-    }))
+    answer["artifact_id"] = json!(artifact_id);
+    answer["can_link"] = json!(can.is_ok());
+    answer["why_not"] = why;
+    answer["checked"] = json!(checked);
+    answer["links"] = json!(links);
+    Ok(answer)
 }
 
 /// `DELETE /artifacts/<id>/links/<link_id>`: nobody new can open it. Where the server cannot be

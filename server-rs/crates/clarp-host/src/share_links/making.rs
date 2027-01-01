@@ -4,17 +4,20 @@ use std::fs;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use clarp_kernel::artifacts::for_others;
 use clarp_kernel::artifacts::history::shown_payload;
 use clarp_kernel::artifacts::shared::Says;
+use clarp_kernel::artifacts::{Artifact, as_text, for_others};
+use clarp_kernel::goals::GoalBook;
 use clarp_org::said::File as Named;
 use clarp_org::{Scrub, TakenOut};
 use clarp_share::{File, Link, Manifest, Token, VERSION};
+use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
 
 use super::kept::{Sent, SentState};
 use super::relay::{No, Relay};
 use super::sending::Snapshot;
-use super::{code, no_secrets, not_kept};
+use super::{bare, code, no_secrets, not_kept};
 use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
@@ -29,15 +32,48 @@ pub(super) struct Wish {
     pub expires_at: i64,
     pub one_person: bool,
     pub from_name: String,
+    /// What the artifact said when its user was asked ([`Outgoing::says`]), where they were.
+    pub says: Option<String>,
 }
 
 /// An artifact as it would go out.
 pub(super) struct Outgoing {
     snapshot: Snapshot,
     bytes: u64,
+    pub told: Told,
+    /// What goes out, in one word that is another as soon as any of it is.
+    pub says: String,
+}
+
+/// What whoever sends it is told of it before.
+#[derive(Default)]
+pub(super) struct Told {
     /// What looks like a key, a password or the like in it. It goes as it is: the one who sends
     /// it is told, and decides.
     pub looks_private: TakenOut,
+    /// It is drawn from parts here, and goes as the text that can be read in it.
+    pub as_text: bool,
+    /// Where or with what its photos and films were taken stays here.
+    pub taken_out: bool,
+    /// It is shared as the file it is, and that says where it was taken.
+    pub contains_place: bool,
+}
+
+impl Outgoing {
+    pub(super) fn title(&self) -> &str {
+        &self.snapshot.manifest.title
+    }
+}
+
+impl Told {
+    pub(super) fn row(&self) -> Value {
+        json!({
+            "looks_private": self.looks_private.row(),
+            "as_text": self.as_text,
+            "taken_out": self.taken_out,
+            "contains_place": self.contains_place,
+        })
+    }
 }
 
 /// One line, without what a screen does not show.
@@ -62,11 +98,37 @@ fn conflict(name: &str, words: impl Into<String>) -> ApiError {
     code(StatusCode::CONFLICT, name, words)
 }
 
-/// The artifact as its owner is shown it now, with all of its files, or why it cannot be sent.
+/// A plan, a widget or a layout, as the document it is sent as.
+fn text_of(shown: &Artifact, goals: &GoalBook, now: i64) -> Result<Says, ApiError> {
+    let text = as_text::as_text(shown, goals, now).ok_or_else(|| {
+        conflict(
+            "nothing_to_read",
+            "There is nothing in this that could be read elsewhere.",
+        )
+    })?;
+    Ok(Says {
+        kind: "document".to_owned(),
+        title: shown.title.clone(),
+        summary: shown.summary.clone(),
+        payload: Map::from_iter([("content".to_owned(), text.into())]),
+        ..Says::default()
+    })
+}
+
+/// A file is never another under the same name.
+fn one_word(says: &Says, files: &[File]) -> String {
+    let files: Vec<&str> = files.iter().map(|file| file.id.as_str()).collect();
+    let said = json!([says, files]).to_string();
+    format!("{:x}", Sha256::digest(said.as_bytes()))
+}
+
+/// The artifact as its owner is shown it now, with all of its files, or why it cannot be sent. Where it
+/// is not `sent`, this only answers whether it could be.
 pub(super) async fn outgoing(
     app: &App,
     artifact_id: &str,
     from_name: &str,
+    sent: bool,
 ) -> Result<Outgoing, ApiError> {
     let member = holder(app, artifact_id).await?;
     let view = member.agent.view();
@@ -85,7 +147,8 @@ pub(super) async fn outgoing(
         ));
     }
     let shown = kept.as_shown();
-    if !for_others(&shown.kind) {
+    let as_text = as_text::KINDS.contains(&shown.kind.as_str());
+    if !as_text && !for_others(&shown.kind) {
         return Err(conflict(
             "not_shareable",
             "This asks you something, or works on your computer alone. It cannot be sent.",
@@ -106,7 +169,10 @@ pub(super) async fn outgoing(
         })?),
     };
     let published = &view.books.media;
-    let says = shown.says_itself();
+    let says = match as_text {
+        true => text_of(&shown, &view.books.goals, app.clock.now_ms())?,
+        false => shown.says_itself(),
+    };
     let says = Says {
         payload: shown_payload(&says.kind, says.payload.clone(), published),
         ..says
@@ -154,6 +220,24 @@ pub(super) async fn outgoing(
     if let Some((_, text)) = page {
         says.payload.insert("content".to_owned(), text.into());
     }
+    let says_now = one_word(&says, &files);
+    // A file is shared as what it is. Every other kind shows its photos and films.
+    let original = says.payload.get("url").and_then(Value::as_str);
+    let original = original.filter(|_| says.kind == "file");
+    let original = original.and_then(|url| url.strip_prefix("/media/"));
+    let original = original.map(str::to_owned);
+    let (store, content) = (app.blobs.clone(), says.payload.remove("content"));
+    let looked = tokio::task::spawn_blocking(move || {
+        let bared = bare::files(&store, &blobs, &mut files, original.as_deref(), sent)?;
+        let text = content.as_ref().and_then(Value::as_str);
+        let without = text.map(bare::in_text).transpose()?.flatten();
+        let changed = without.is_some();
+        let content = without.map(Value::from).or(content);
+        Ok::<_, ApiError>((bared, files, blobs, content, changed))
+    });
+    let (bared, files, blobs, content, changed) = looked.await.map_err(|_| interrupted())??;
+    says.payload
+        .extend(content.map(|content| ("content".to_owned(), content)));
     let manifest = Manifest {
         version: VERSION,
         kind: says.kind,
@@ -168,10 +252,28 @@ pub(super) async fn outgoing(
     let bytes = clarp_share::sealed_len(&manifest)
         .ok_or_else(|| conflict("too_long", "The text of this is too long to be sent."))?;
     Ok(Outgoing {
-        snapshot: Snapshot { manifest, blobs },
+        snapshot: Snapshot {
+            manifest,
+            blobs,
+            parts: bared.parts,
+        },
         bytes,
-        looks_private,
+        told: Told {
+            looks_private,
+            as_text,
+            taken_out: bared.taken_out || changed,
+            contains_place: bared.contains_place,
+        },
+        says: says_now,
     })
+}
+
+fn interrupted() -> ApiError {
+    code(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "interrupted",
+        "Making the link was interrupted. Try again.",
+    )
 }
 
 fn refused_there(no: No) -> ApiError {
@@ -198,7 +300,7 @@ pub(super) async fn make(
     artifact_id: &str,
     wish: Wish,
     made_by: &str,
-) -> Result<(Sent, TakenOut), ApiError> {
+) -> Result<(Sent, Told), ApiError> {
     let origin = super::origin(app)?.to_owned();
     let place = app.share_links.place()?.clone();
     let now = app.clock.now_ms();
@@ -209,7 +311,13 @@ pub(super) async fn make(
             "The link would be over already. Choose a later time.",
         ));
     }
-    let out = outgoing(app, artifact_id, &wish.from_name).await?;
+    let out = outgoing(app, artifact_id, &wish.from_name, true).await?;
+    if wish.says.is_some_and(|says| says != out.says) {
+        return Err(conflict(
+            "changed",
+            "It was changed after the question was put, and the answer was to what it said then.",
+        ));
+    }
     let link = Link::new().map_err(|_| no_secrets())?;
     let owner = Token::new().map_err(|_| no_secrets())?;
     let claim = link.secrets().claim().map_err(|_| no_secrets())?;
@@ -254,14 +362,8 @@ pub(super) async fn make(
             not_kept(&why)
         })
     });
-    made.await.map_err(|_| {
-        code(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "interrupted",
-            "Making the link was interrupted. Try again.",
-        )
-    })??;
+    made.await.map_err(|_| interrupted())??;
     super::send(app, &row.id);
     super::links_changed(app, artifact_id);
-    Ok((row, out.looks_private))
+    Ok((row, out.told))
 }

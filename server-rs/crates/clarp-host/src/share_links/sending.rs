@@ -1,14 +1,16 @@
 //! Bringing one artifact to the server, step by step, from wherever it stopped.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter, Read};
+use std::io::{self, BufWriter};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::sync::Arc;
 
 use clarp_ports::blobs::Blobs;
+use clarp_share::bare::{Bare, Part};
 use clarp_share::{Link, Manifest, Token, Unsealed};
 use serde::{Deserialize, Serialize};
 
+use super::bare::Blob;
 use super::kept::{Place, Sent, SentState, disk, gone};
 use super::relay::{No, Relay};
 
@@ -18,25 +20,9 @@ use super::relay::{No, Relay};
 pub(super) struct Snapshot {
     pub manifest: Manifest,
     pub blobs: Vec<String>,
-}
-
-/// A kept file, read from its beginning to its end.
-struct Blob {
-    blobs: Arc<dyn Blobs>,
-    name: String,
-    at: u64,
-}
-
-impl Read for Blob {
-    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
-        let bytes = self
-            .blobs
-            .read(&self.name, self.at, to.len())
-            .map_err(|why| io::Error::other(why.to_string()))?;
-        to[..bytes.len()].copy_from_slice(&bytes);
-        self.at += bytes.len() as u64;
-        Ok(bytes.len())
-    }
+    /// How each goes out, where it is not sent as it lies here.
+    #[serde(default)]
+    pub parts: Vec<Option<Vec<Part>>>,
 }
 
 /// The user ended it while it was on its way.
@@ -176,11 +162,16 @@ impl Sender<'_> {
             .open(&next)?;
         let blob = |at: usize| {
             let name = snapshot.blobs.get(at).ok_or(io::ErrorKind::NotFound)?;
-            Ok(Blob {
+            let of = Blob {
                 blobs: self.blobs.clone(),
                 name: name.clone(),
-                at: 0,
-            })
+            };
+            let whole = || {
+                let len = snapshot.manifest.files.get(at).map_or(0, |file| file.bytes);
+                vec![Part::Kept { from: 0, len }]
+            };
+            let parts = snapshot.parts.get(at).cloned().flatten();
+            Ok(Bare::new(of, parts.unwrap_or_else(whole)))
         };
         let mut out = BufWriter::new(&file);
         let done = clarp_share::seal(&link.secrets(), &snapshot.manifest, blob, &mut out);

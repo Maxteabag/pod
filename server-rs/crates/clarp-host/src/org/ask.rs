@@ -132,7 +132,7 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
                 },
             )
         }
-        Change::Reader { .. } | Change::Binding { .. } => return,
+        Change::Reader { .. } | Change::Binding { .. } | Change::Link { .. } => return,
     };
     let Err(why) = done else {
         return;
@@ -209,7 +209,7 @@ const FROM_POD: &str = "[A note from Pod, not from your owner. They did not writ
 
 /// Says something to an agent in its own conversation, and to its owner what that is about. Either
 /// is said once under this id.
-async fn tell(app: &App, agent_id: &str, id: String, (line, text): (Line, String)) {
+pub(crate) async fn tell(app: &App, agent_id: &str, id: String, (line, text): (Line, String)) {
     let directory = app.fleet.directory();
     let Some(agent) = directory.member_by_id(agent_id) else {
         return;

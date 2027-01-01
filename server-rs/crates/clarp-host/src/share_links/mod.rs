@@ -7,6 +7,8 @@
 //! after a restart ([`sending`], [`receiving`]).
 
 pub(crate) mod agents;
+pub(crate) mod asking;
+mod bare;
 mod kept;
 mod making;
 mod receiving;
@@ -14,6 +16,7 @@ mod relay;
 mod routes;
 mod sending;
 mod theirs;
+mod words;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

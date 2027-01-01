@@ -761,7 +761,9 @@ Rules:
   `org.readers_partly_done`, `org.ending_not_done` and `org.ending_partly_done` (`artifact`),
   `org.profile_not_done` and `org.profile_partly_done` (`org`), `org.move_not_done` and
   `org.move_partly_done` (`agent`, `to`: the organization, empty for the owner alone). An older app
-  shows `text`.
+  shows `text`. A link that an agent had asked for is told of the same way
+  ([Sharing with a link](#sharing-with-a-link-share_links)): `automation_kind` is `link`, the text
+  "Note about a link", and the keys are `link.made` and `link.not_made` (`artifact`).
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
@@ -4427,7 +4429,8 @@ behind `> `: show all of it as plain text. `key` is what kind of a card it is, w
 `org.ask.change_profile` (`asker`, `org`), and for what came up in [a room, a chat or a
 change](#what-a-room-can-have-done-here-org_shield) `org.ask.for_message` (`agent`, `org`, `person`,
 `room`), `org.ask.after_change` (`agent`, `org`, `artifact`) and `org.ask.after_call` (`agent`,
-`org`).
+`org`). One about [a link](#sharing-with-a-link-share_links) is `link.ask` (`asker`, `artifact`, `to`:
+whom it is for in the agent's words, or empty).
 
 An agent is given such a decision in other words, wherever it reads it: on its artifact's row, in a
 list or a search, and in `GET /attention`. There `title`, `summary`, `question` and `context` are what
@@ -4471,12 +4474,21 @@ takes it, opens it and files it. No app holds the content or seals anything.
 
 All of these are for the administrator and devices of full scope. A refusal is `{error, message}`.
 
-- **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?}` answers `{link, looks_private}`.
+- **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?}` answers
+  `{link, looks_private, as_text, taken_out, contains_place}`.
   Without `expires_at` (milliseconds) it is open for 7 days. The link is there at once; its `state` is
   `sending` until the server has all of it. `looks_private` counts what looks like a key or a password in
   the text. It is sent as it is.
-- **`GET /artifacts/{id}/links`** answers `{can_link, why_not, looks_private, checked, links}`, the newest
-  first. `checked` is false where the server could not be asked how they stand now.
+- **Photos and films** go out without where and with what they were taken: everything in the file that is
+  not the picture, its colors, how it is turned, its sound or its subtitles stays behind, also in a photo
+  written into the text as `data:`. Nothing is drawn anew. `taken_out` says that something was left out.
+  Only an artifact of the type `file` is sent as the file it is, and `contains_place` says that it tells
+  where it was taken. An app says either in one line before it is sent.
+- **A plan, a widget and a native layout** go as a `document` with the text that can be read in them, and
+  `as_text` says so. Nothing that acts goes along, and of a plan neither its history nor its limits.
+- **`GET /artifacts/{id}/links`** answers `{can_link, why_not, checked, links}`, the newest first, and what
+  a link made now would be told: `looks_private`, `as_text`, `taken_out`, `contains_place`. `checked` is false
+  where the server could not be asked how they stand now.
 - **`DELETE /artifacts/{id}/links/{link_id}`** lets nobody new open it and stops downloads. Where the server
   cannot be reached the state is `ending` until it was told.
 - **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
@@ -4491,7 +4503,9 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
   that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `expired`, `ended`. While it still tries:
   `unreachable`, `not_ready`, `disk_full`.
-- **Why something cannot be sent**: `not_shareable` (it asks or acts), `file_gone`, `file_of_another`,
+- **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
+  without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
+  be shared as a file), `file_gone`, `file_of_another`,
   `file_of_organization`, `too_long`, and `organization_only`: what an
   organization's agent made or what came from an organization's chat.
 - **Events** carry no link: `received_changed` `{received}`, without `title`, `type`, `from_name` and
@@ -4507,7 +4521,11 @@ for an app that opens it as somebody else's: shut off from the network, from the
 take no answers, and a file that did not come along leads nowhere.
 
 An agent is answered a received artifact as `{artifact_id, type, …, from_outside, framed}`, with every word
-of the sender's in `framed`. It makes and ends links only in a turn in which its user wrote to it.
+of the sender's in `framed`. It makes and ends links only in a turn in which its user wrote to it. In any
+other it can ask for one: `pod-agent-artifacts link ID --ask [--to WHOM]` puts an ordinary decision card that
+says what, for whom and for how long. The user's own yes, and nobody's on their behalf, has the Host make that
+one link once, for the time it names from the yes on. Where the artifact was changed after the card was made,
+no link is made. The agent is told either, and a janitor finds the link with `links ID`.
 
 ### Moving a render spec: `GET /artifacts/<id>/export`
 

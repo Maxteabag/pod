@@ -188,6 +188,14 @@ fn what_the_host_tells_an_agent_of_an_organization_is_never_the_owners_words() {
     assert_eq!(message_automation_kind("automation", "u-org-1"), "");
 }
 
+#[test]
+fn what_the_host_tells_an_agent_of_a_link_is_never_the_owners_words() {
+    let id = "u-link-asked-decision-1";
+    assert_eq!(message_automation_kind("automation", id), LINK_NOTE);
+    assert!(is_wake_kind(LINK_NOTE));
+    assert_eq!(message_automation_kind("user", id), "");
+}
+
 fn accepted() -> (Queued, TurnEvent) {
     Queued::accept(TurnId(7), 41, Origin::User, Admission::Queue, 1_000)
 }

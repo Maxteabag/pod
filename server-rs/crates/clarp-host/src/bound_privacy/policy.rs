@@ -298,6 +298,17 @@ pub(crate) async fn ask_for_org(
     }))
 }
 
+/// Asks the owner, on a card of this agent's or janitor's own, for something it does not do by
+/// itself. The same question is not put twice while it waits.
+pub(crate) async fn ask_for_itself(
+    app: &App,
+    asker: &Member,
+    change: Change,
+    card: Ask,
+) -> Result<Value, (StatusCode, Value)> {
+    ask_owner(app, asker, &asker.record, change, card).await
+}
+
 fn ask_of(card: &Value) -> Ask {
     let fields = card.as_object().cloned().unwrap_or_default();
     crate::library::ask_of(&fields)
@@ -375,6 +386,12 @@ pub async fn let_go(app: &App, decision_id: &str, changed: bool) {
 }
 
 async fn apply(app: &App, asked: &Asked) {
+    if let Change::Link { .. } = &asked.change {
+        // It asks a server: whoever answers the card does not wait for that.
+        let (app, asked) = (app.clone(), asked.clone());
+        tokio::spawn(async move { crate::share_links::asking::approved(&app, &asked).await });
+        return;
+    }
     let directory = app.fleet.directory();
     let find = |id: &str| {
         let mut members = directory.members.iter();
@@ -389,6 +406,7 @@ async fn apply(app: &App, asked: &Asked) {
             let (app, asked) = (app.clone(), asked.clone());
             tokio::spawn(async move { crate::org::ask::approved(&app, &asked).await });
         }
+        Change::Link { .. } => {}
         Change::Org { .. } => crate::org::ask::approved(app, asked).await,
         Change::Reader { reader_id } => {
             if find(reader_id).is_none() || bound.record.readers.contains(reader_id) {
