@@ -75,34 +75,34 @@ fn end_request(place: &Place, agent_id: &str, message_id: &str, ran: bool) {
     batch.commit().unwrap();
 }
 
+fn waiting_goal(host: &Host, place: &Place, asker: &str) -> String {
+    let commitment = json!({
+        "outcome": "Get their result", "criteria": ["It arrives"], "limits": "None", "enroll": true,
+    })
+    .to_string();
+    host.send(asker, &json!({"session": asker}).to_string(), "bind");
+    wait_for("the asker to bind its session", || {
+        host.state(asker) == "done"
+    });
+    let goal = goal(
+        host,
+        &place.root,
+        &["create", asker, "work", "Peer work", "[]", &commitment],
+    );
+    goal["plan_id"].as_str().unwrap().to_owned()
+}
+
 #[test]
 fn the_tick_wakes_only_the_unrun_peer_wait_and_keeps_an_answer_already_given() {
     let place = Place::new("r136-peer-wait");
     let slow = ["--schedules-checked-every-ms", "120000"];
     let host = place.start_with("", &slow);
-    let commitment = json!({
-        "outcome": "Get their result", "criteria": ["It arrives"], "limits": "None", "enroll": true,
-    })
-    .to_string();
     let rows = ["Unrun", "Ran", "Answered"].map(|label| {
         let asker = host.new_agent(&format!("{label} Asker"));
         let worker = host.new_agent(&format!("{label} Worker"));
-        host.send(&asker, &json!({"session": asker}).to_string(), "bind");
-        wait_for("the asker to bind its session", || {
-            host.state(&asker) == "done"
-        });
-        let goal = goal(
-            &host,
-            &place.root,
-            &["create", &asker, "work", "Peer work", "[]", &commitment],
-        );
+        let plan = waiting_goal(&host, &place, &asker);
         let worker_id = row_id(&host, &worker);
-        (
-            asker,
-            worker,
-            worker_id,
-            goal["plan_id"].as_str().unwrap().to_owned(),
-        )
+        (asker, worker, worker_id, plan)
     });
     host.kill();
 
@@ -229,4 +229,107 @@ fn watch_idle_logs(place: &Place) -> rustix::fd::OwnedFd {
         inotify::add_watch(&watch, dir.join("log.db"), inotify::WatchFlags::OPEN).unwrap();
     }
     watch
+}
+
+/// Older goals only named the dependency. A failed launch after the first check
+/// must reach the goal without opening unrelated sleeping logs again.
+#[cfg(all(target_os = "linux", debug_assertions))]
+#[test]
+fn a_peer_wait_without_an_address_checks_sleeping_logs_only_once() {
+    use rustix::fs::inotify;
+    let place = Place::new("legacy-peer-wait");
+    let clock = place.root.join("offset");
+    let host = place.start_in(
+        "",
+        &["--schedules-checked-every-ms", "50"],
+        &[
+            ("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1"),
+            ("CLARP_TEST_CLOCK_OFFSET_FILE", clock.to_str().unwrap()),
+            // Initial indexing is a legitimate, independent reason to open these logs.
+            ("CLARP_MODULES_SEARCH", "0"),
+        ],
+    );
+    let idle = ["Quiet One", "Quiet Two", "Quiet Three"].map(|name| {
+        let id = row_id(&host, &host.new_agent(name));
+        place.root.join("data/agents").join(id)
+    });
+    let asker = host.new_agent("Asker");
+    let plan = waiting_goal(&host, &place, &asker);
+    let folder = place.root.join("worker");
+    std::fs::create_dir(&folder).unwrap();
+    let made = host.post(
+        "/agents",
+        json!({"name":"Worker","backend":"scripted","cwd":folder}),
+    );
+    let worker = made["session"].as_str().unwrap();
+    host.send(worker, "sleep 60", "busy");
+    wait_for("the worker to run and the other agents to park", || {
+        idle.iter().all(|d| d.join("boot-view.json").exists()) && host.state(worker) == "thinking"
+    });
+
+    let watch =
+        inotify::init(inotify::CreateFlags::NONBLOCK | inotify::CreateFlags::CLOEXEC).unwrap();
+    for dir in &idle {
+        let flags = inotify::WatchFlags::OPEN | inotify::WatchFlags::CLOSE_WRITE;
+        inotify::add_watch(&watch, dir.join("log.db"), flags).unwrap();
+    }
+    let ask = [
+        "request", "--to", worker, "--from", &asker, "--text", "Report",
+    ];
+    let request = request_admin(&host, &place, &ask);
+    assert_eq!(request["queued"], true);
+    let key = format!("peer:{}", request["request_id"].as_str().unwrap());
+    let checkpoint = json!({
+        "progress": "Asked", "next_work": "Read findings",
+        "continuation": {
+            "kind": "dependency", "key": key, "reason": "Waiting", "due_at": now_ms() + 3_600_000
+        }
+    })
+    .to_string();
+    let waiting = goal(&host, &place.root, &["checkpoint", &plan, "0", &checkpoint]);
+    assert_eq!(waiting["goal"]["continuation"]["state"], "waiting");
+
+    // These empty logs have no retirement compaction. Observe a full open and close
+    // for each, then use a scheduled prompt to prove another pass actually ran.
+    let mut buf = [std::mem::MaybeUninit::uninit(); 512];
+    let mut events = inotify::Reader::new(watch, &mut buf);
+    let mut opened = std::collections::HashSet::new();
+    let mut closed = std::collections::HashSet::new();
+    wait_for("the first pass to check and release each idle log", || {
+        while let Ok(event) = events.next() {
+            if event.events().contains(inotify::ReadFlags::OPEN) {
+                assert!(opened.insert(event.wd()), "idle log reopened");
+            } else {
+                assert!(event.events().contains(inotify::ReadFlags::CLOSE_WRITE));
+                closed.insert(event.wd());
+            }
+        }
+        opened.len() == idle.len() && closed == opened
+    });
+    let ticker = host.new_agent("Ticker");
+    let schedule = json!({"session": ticker, "name":"tick", "cron":"* * * * *", "prompt":"tick"});
+    assert_eq!(host.ask("POST", "/agent-schedules", Some(&schedule)).0, 201);
+    std::fs::write(clock, "61000").unwrap();
+    wait_for("the next scheduler pass", || host.state(&ticker) == "done");
+    assert_eq!(
+        goal(&host, &place.root, &["get", &plan])["goal"]["continuation"]["state"],
+        "waiting"
+    );
+    std::fs::remove_dir(folder).unwrap();
+    wait_for(
+        "the later failed launch to settle the original dependency",
+        || {
+            let read = goal(&host, &place.root, &["get", &plan]);
+            let result = &read["goal"]["continuation"]["dependency_result"];
+            result["key"] == key
+                && result["outcome"] == "failed"
+                && result["evidence"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("no longer exists"))
+        },
+    );
+    assert!(
+        matches!(events.next(), Err(rustix::io::Errno::WOULDBLOCK)),
+        "idle log reopened after discovery"
+    );
 }
