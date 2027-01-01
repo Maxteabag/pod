@@ -190,8 +190,8 @@ impl Hands<'_> {
             .map_err(|why| why.message)
     }
 
-    /// What has this text in its title, its summary or itself, just as it stands here: the
-    /// organization's server looks for it in one piece.
+    /// What has this text in its title, its summary or its own text, just as it stands here: the
+    /// organization's server looks for it in one piece, and not in what was said in a recording.
     async fn search(&self, looked_for: &str) -> Result<String, String> {
         let plain = |text: &str| -> String {
             url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
@@ -387,8 +387,10 @@ pub(super) fn none_found(looked_for: &str) -> &'static str {
     match looked_for.trim() {
         "" => "Nothing was found: there is nothing here yet that you may read.",
         _ => {
-            "Nothing was found that has this text in it, just as you wrote it. One word of it may \
-             find more, and with an empty `target` you are given all there is."
+            "Nothing was found that has this text, just as you wrote it, in its title, its summary \
+             or its own text. One word of it may find more. What is said in a recording or a film, \
+             or stands in another file, is not looked through: with an empty `target` you are given \
+             all there is."
         }
     }
 }
