@@ -62,19 +62,19 @@ impl CodexLogin {
         if kind == failures::USAGE_LIMIT {
             return current.membership != self.membership;
         }
-        if current.expires.is_none_or(|at| at <= now / 1000)
-            || self.access.is_none()
-            || current.access == self.access
-        {
+        if self.access.is_none() || current.access.is_none() || current.access == self.access {
             return false;
         }
         if current.membership != self.membership {
-            return true;
+            // An idle profile can have an expired access token. Codex
+            // renews it when it first uses the newly selected account.
+            return current.refresh.is_some() || current.expires.is_some_and(|at| at > now / 1000);
         }
         // A new token for the same user does not lift a usage limit. Only
         // the loser of a refresh race should follow the winner's generation.
         first
             && kind == failures::AUTH
+            && current.expires.is_some_and(|at| at > now / 1000)
             && self.refresh.is_some()
             && current.refresh.is_some()
             && current.refresh != self.refresh

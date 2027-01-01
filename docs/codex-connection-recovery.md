@@ -51,8 +51,9 @@ prove the recovery mechanism, not a particular provider-side root cause.
 When a user switches Codex accounts during a turn, the old attempt can fail after the new
 login is in place. For an unbound chat the Host compares the workspace and user at dispatch
 with the current login. On a sign-in refusal or the specific Codex refresh and network policy
-errors observed across a switch, a changed membership and a different, unexpired access token
-allow that turn to continue on its original thread. Other agents keep running. Without evidence
+errors observed across a switch, a changed membership and a different access token
+allow that turn to continue on its original thread. An expired incoming token must have a
+renewal token so Codex can renew it. Other agents keep running. Without evidence
 of the change, including after reattaching to an attempt across a Host restart, the ordinary
 failure rules apply.
 
