@@ -21,13 +21,13 @@ pub(super) async fn plan(
     requested: &str,
     in_call: bool,
 ) -> Result<Option<Upload>, Told> {
-    let member = directory.named(session);
+    let member = directory.anyone(session);
     let route = app.mouth.speech_route(member.map(|m| &m.record));
     if matches!(route, Route::Personal) {
         return Ok(None);
     }
     let named = header_text(&parts.headers, NAMED_CHAT);
-    if (!named.trim().is_empty() && directory.named(named.trim()).is_none())
+    if (!named.trim().is_empty() && directory.anyone(named.trim()).is_none())
         || (!session.is_empty() && member.is_none())
     {
         return Err(refuse(

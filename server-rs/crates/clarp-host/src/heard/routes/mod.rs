@@ -48,12 +48,20 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         &header_text(headers, "x-transcription-id"),
     );
     let client_ts = clarp_heard::parse_client_ts(&header_text(headers, "x-client-ts"));
+    // A piece of a recording is no utterance, whole or broken.
+    let of_a_janitor = app
+        .fleet
+        .directory()
+        .janitor(header_text(headers, NAMED_CHAT).trim())
+        .is_some();
     let corrupt = |detail: Value| {
-        crate::voice_timeline::record(
-            app,
-            "corrupt",
-            clarp_heard::build_corrupt_timeline_payload(&uid, client_ts, detail),
-        )
+        if !of_a_janitor {
+            crate::voice_timeline::record(
+                app,
+                "corrupt",
+                clarp_heard::build_corrupt_timeline_payload(&uid, client_ts, detail),
+            );
+        }
     };
     let length = match clarp_heard::parse_content_length(
         &header_text(headers, "content-length"),
@@ -150,12 +158,14 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     // else the focus every client shares (`clarp_kernel::heard::transcription_session`). A
     // call's clip is its call's; what a client opened is read only for a clip that names no
     // chat the Host has.
+    // A janitor is named for a recording it writes down: heard with the Host's engines and the
+    // janitor's own languages, and said to nobody. It is never the chat last opened.
     let known = |name: &str| directory.named(name).is_some();
     let target = if scope.is_some() {
         String::new()
     } else {
         let named = header_text(headers, NAMED_CHAT);
-        match heard::transcription_session(&named, "", known) {
+        match heard::transcription_session(&named, "", |name| directory.anyone(name).is_some()) {
             none if none.is_empty() => {
                 let who = parts
                     .extensions
@@ -173,8 +183,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             .focus
             .as_deref()
             .and_then(|id| directory.named(id)),
-        target => directory.named(target),
+        target => directory.anyone(target),
     };
+    let written_down = recorded_for.is_some_and(|member| member.record.is_janitor);
     let session = scope
         .as_ref()
         .map(|s| s.session.as_str())
@@ -187,7 +198,8 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
 
     // Durably save raw audio BEFORE any routing plan or STT engine runs so a recording
     // can never be lost on upstream billing/auth/network errors, conflicts, or crashes.
-    {
+    // A janitor has the recording it writes down; its pieces would push out the user's clips.
+    if !written_down {
         let root = app.config.data_dir.clone();
         let pre_audio = audio.clone();
         let pre_trace = trace.clone();
@@ -225,6 +237,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     }
 
     let retain_failed = |err: Told| -> (Told, Option<String>) {
+        if written_down {
+            return (err, None);
+        }
         eprintln!(
             "clarp-host: transcription failed (status={}); raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})",
             err.0.as_u16()
@@ -269,17 +284,19 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
                     crate::vocabulary::audio::remove(&root, &dup_trace)
                 })
                 .await;
-                crate::voice_timeline::record(
-                    app,
-                    "retry",
-                    clarp_heard::build_retry_timeline_payload(
-                        &uid,
-                        client_ts,
-                        &answer,
-                        length,
-                        &content_type,
-                    ),
-                );
+                if !written_down {
+                    crate::voice_timeline::record(
+                        app,
+                        "retry",
+                        clarp_heard::build_retry_timeline_payload(
+                            &uid,
+                            client_ts,
+                            &answer,
+                            length,
+                            &content_type,
+                        ),
+                    );
+                }
                 return Ok(heard::again(answer));
             }
             Ok(Err(why)) => return Err(retain_failed(refuse(StatusCode::CONFLICT, why))),
@@ -302,7 +319,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             StatusCode::INTERNAL_SERVER_ERROR => Failure::Failed.voice_detail(),
             _ => None,
         };
-        if let Some(detail) = details {
+        if let Some(detail) = details
+            && !written_down
+        {
             crate::voice_timeline::record(
                 app,
                 "error",
@@ -353,6 +372,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     // Words that a model reads as an answer to an agent whose hand is up, and nothing more, are
     // no message: the app is told, and sends nothing.
     if !text.is_empty()
+        && !written_down
         && crate::voice::herald_answer::taken(app, &text, recorded_for.map(|member| &**member))
             .await
     {
@@ -367,32 +387,35 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         },
         engine_fallback.as_ref().and_then(|r| r["to"].as_str()),
     );
-    crate::voice_timeline::record(
-        app,
-        "transcript",
-        clarp_heard::build_transcript_timeline_payload(
+    // A recording's words are in its transcript, and are no utterance on the voice timeline.
+    if !written_down {
+        crate::voice_timeline::record(
+            app,
+            "transcript",
+            clarp_heard::build_transcript_timeline_payload(
+                session,
+                &trace,
+                &uid,
+                client_ts,
+                duration,
+                &text,
+                length,
+                &content_type,
+                hands_free,
+                &answer,
+                model_label,
+            ),
+        );
+        crate::voice_timeline::metrics(
+            app,
+            audio.clone(),
+            &content_type,
             session,
             &trace,
             &uid,
-            client_ts,
-            duration,
-            &text,
-            length,
-            &content_type,
-            hands_free,
-            &answer,
-            model_label,
-        ),
-    );
-    crate::voice_timeline::metrics(
-        app,
-        audio.clone(),
-        &content_type,
-        session,
-        &trace,
-        &uid,
-        text.trim().is_empty(),
-    );
+            text.trim().is_empty(),
+        );
+    }
     if run_id > 0 {
         let finished = app
             .ears
@@ -432,7 +455,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     let retain_enabled = crate::vocabulary::audio::enabled(&app.fleet.directory());
     let empty_text = text.trim().is_empty();
     let root = app.config.data_dir.clone();
-    if retain_enabled || empty_text {
+    if written_down {
+        // Nothing was kept of it.
+    } else if retain_enabled || empty_text {
         if !retain_enabled && empty_text {
             eprintln!(
                 "clarp-host: empty/unheard transcript; raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})"
@@ -686,19 +711,7 @@ async fn hear_language_set(
     }
 }
 
-/// Forgets a previously persisted transcription job result once its turn completes.
-pub(in crate::heard) async fn forget_job(app: &App, job: String) {
-    let ears = app.ears.clone();
-    // Not in the middle of the job's own answer: after it.
-    let turn = ears.turn_for(&job);
-    let _held = match &turn {
-        Some(turn) => Some(turn.lock().await),
-        None => None,
-    };
-    if !job.is_empty() {
-        let _ = tokio::task::spawn_blocking(move || ears.forget(&job)).await;
-    }
-}
+pub(in crate::heard) use saved::forget_job;
 
 mod settings;
 use settings::spoken_to;

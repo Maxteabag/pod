@@ -95,3 +95,17 @@ pub(crate) async fn transcribe_for_janitor(
         result.speakers,
     ))
 }
+
+/// Forgets a previously persisted transcription job result once its turn completes.
+pub(in crate::heard) async fn forget_job(app: &App, job: String) {
+    let ears = app.ears.clone();
+    // Not in the middle of the job's own answer: after it.
+    let turn = ears.turn_for(&job);
+    let _held = match &turn {
+        Some(turn) => Some(turn.lock().await),
+        None => None,
+    };
+    if !job.is_empty() {
+        let _ = tokio::task::spawn_blocking(move || ears.forget(&job)).await;
+    }
+}
