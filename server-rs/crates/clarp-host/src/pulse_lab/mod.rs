@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -452,15 +452,38 @@ fn systemd_timer_is_active(dashboard_id: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn sync_systemd_timer(dashboard_id: &str, enabled: bool) {
+fn not_installed() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "Pulse dashboard or refresh action is not installed",
+    )
+}
+
+fn installed(data_dir: &Path, systemd: bool) -> Vec<String> {
+    clarp_dashboards::discover_all(&data_dir.join("dashboards"))
+        .into_iter()
+        .filter(|d| TIER_SPECS.iter().any(|t| t.dashboard_id == d.id))
+        .filter(|d| {
+            d.manifest.action_command().is_some()
+                || (systemd && systemd_user_unit_path(&systemd_service_unit(&d.id)).is_some())
+        })
+        .map(|d| d.id)
+        .collect()
+}
+
+fn sync_systemd_timer(dashboard_id: &str, enabled: bool) -> Result<(), ApiError> {
     let unit = systemd_timer_unit(dashboard_id);
-    if systemd_user_unit_path(&unit).is_none() {
-        return;
-    }
     let action = if enabled { "enable" } else { "disable" };
-    let _ = crate::child::command("systemctl")
+    let status = crate::child::command("systemctl")
         .args(["--user", action, "--now", &unit])
         .status();
+    if status.is_ok_and(|s| s.success()) {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        format!("Could not {action} the Pulse timer for {dashboard_id}"),
+    ))
 }
 
 fn effective_status(enabled: bool, raw_status: Option<&str>, last_error: Option<&str>) -> String {
@@ -485,7 +508,11 @@ pub fn build_snapshot(data_dir: &Path, now_ms: i64, check_systemd: bool) -> Puls
     let (default_backend, mut default_model) = resolve_defaults(data_dir);
 
     let mut tiers = Vec::with_capacity(TIER_SPECS.len());
+    let present = installed(data_dir, check_systemd);
     for spec in TIER_SPECS {
+        if !present.iter().any(|id| id == spec.dashboard_id) {
+            continue;
+        }
         let override_cfg = store.tiers.get(spec.id);
         let dashboard_dir = data_dir.join("dashboards").join(spec.dashboard_id);
         let telemetry = read_live_telemetry(data_dir, spec.dashboard_id, now_ms);
@@ -674,22 +701,43 @@ pub fn apply_patch(
         ));
     }
 
+    let present = installed(data_dir, control_systemd);
     let mut timer_changes: Vec<(&'static str, bool)> = Vec::new();
     for (tier_key, patch) in &updates {
         let (spec, toggled) = apply_tier_patch(&mut store, tier_key, patch)?;
-        if let Some(enabled) = toggled {
+        if !present.iter().any(|id| id == spec.dashboard_id) {
+            return Err(not_installed());
+        }
+        if let Some(enabled) = toggled
+            && control_systemd
+        {
+            if systemd_user_unit_path(&systemd_timer_unit(spec.dashboard_id)).is_none() {
+                return Err(ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Pulse timer is not installed",
+                ));
+            }
             timer_changes.push((spec.dashboard_id, enabled));
         }
     }
 
-    save_store(data_dir, &store)?;
-
-    if control_systemd {
-        for (dashboard_id, enabled) in timer_changes {
-            sync_systemd_timer(dashboard_id, enabled);
+    let mut changed = Vec::new();
+    let result = (|| {
+        for (id, enabled) in timer_changes {
+            let before = systemd_timer_is_active(id);
+            sync_systemd_timer(id, enabled)?;
+            changed.push((id, before));
         }
+        save_store(data_dir, &store)
+    })();
+    if let Err(err) = result {
+        for (id, before) in changed.into_iter().rev() {
+            if let Err(why) = sync_systemd_timer(id, before) {
+                eprintln!("Pulse Lab could not restore {id}: {}", why.message());
+            }
+        }
+        return Err(err);
     }
-
     Ok(build_snapshot(data_dir, now_ms, control_systemd))
 }
 
