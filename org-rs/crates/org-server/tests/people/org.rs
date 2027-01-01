@@ -220,11 +220,19 @@ impl Org {
         new
     }
 
+    /// Shows the refresh token of this device, which says that it is of this kind. Empty: it does
+    /// not say so.
+    pub async fn renew(&self, device: &Person, kind: &str) -> Reply {
+        let mut body = json!({"refresh_token":device.refresh});
+        if !kind.is_empty() {
+            body["device_kind"] = json!(kind);
+        }
+        self.post("/v1/auth/refresh", &Person::nobody(), body).await
+    }
+
     /// Goes on with this session on a Host.
     pub async fn as_host(&self, person: &Person) -> Person {
-        let body = json!({"refresh_token":person.refresh,"device_kind":"host"});
-        let fresh = self.post("/v1/auth/refresh", &Person::nobody(), body).await;
-        let fresh = fresh.is(200);
+        let fresh = self.renew(person, "host").await.is(200);
         Person {
             token: text(&fresh["access_token"]),
             refresh: text(&fresh["refresh_token"]),

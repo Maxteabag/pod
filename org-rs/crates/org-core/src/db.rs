@@ -460,6 +460,10 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         "ALTER TABLE devices ADD COLUMN private_from_ms INTEGER DEFAULT 0",
         // 1: the identity provider said who holds it.
         "ALTER TABLE devices ADD COLUMN by_login INTEGER NOT NULL DEFAULT 0",
+        // The refresh token that was exchanged for this one, until this one is used.
+        "ALTER TABLE tokens ADD COLUMN follows TEXT",
+        // What a refresh token was exchanged for was made with this, and none of it is used yet.
+        "ALTER TABLE tokens ADD COLUMN seed TEXT",
     ];
     add_columns(conn, &alters)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;

@@ -8,8 +8,8 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::{
     constant_time_eq, devices, get_meta_conn, now_ms, people, random_token_hex, random_user_code,
-    record_audit, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role,
-    SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
+    record_audit, renewal, set_meta_conn, sha256_hex, ApiError, AppState, DeviceKind, NewDevice,
+    Role, SignedIn, UserProfile, HOST_TOKEN_TTL_MS, UNKNOWN_DEVICE,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -150,6 +150,8 @@ struct RefreshRow {
     revoked: i64,
     used: i64,
     expires_at: i64,
+    /// It was exchanged, and what it was exchanged for was made with this and is not used yet.
+    seed: Option<String>,
 }
 
 async fn refresh_token(
@@ -158,11 +160,12 @@ async fn refresh_token(
 ) -> Result<Json<Value>, ApiError> {
     // Before the token is used up by a request that has to be sent again.
     let kind = DeviceKind::said(req.device_kind.as_deref())?;
-    let token_hash = sha256_hex(req.refresh_token.trim().as_bytes());
+    let token = req.refresh_token.trim();
+    let token_hash = sha256_hex(token.as_bytes());
     let result = state.db.write(|conn| {
         let row: Option<RefreshRow> = conn
             .query_row(
-                "SELECT user_id, device_id, revoked, used, expires_at
+                "SELECT user_id, device_id, revoked, used, expires_at, seed
                  FROM tokens WHERE token_hash = ?1 AND kind = 'refresh'",
                 params![token_hash],
                 |r| {
@@ -172,6 +175,7 @@ async fn refresh_token(
                         revoked: r.get(2)?,
                         used: r.get(3)?,
                         expires_at: r.get(4)?,
+                        seed: r.get(5)?,
                     })
                 },
             )
@@ -183,6 +187,7 @@ async fn refresh_token(
             revoked,
             used,
             expires_at,
+            seed,
         }) = row
         else {
             return Err(ApiError::unauthorized(
@@ -192,7 +197,8 @@ async fn refresh_token(
         };
 
         let now = now_ms();
-        if used != 0 {
+        let missed = seed.is_some();
+        if used != 0 && !missed {
             // Replay detected: revoke all tokens for this device.
             if let Some(ref dev_id) = device_id {
                 conn.execute(
@@ -211,11 +217,12 @@ async fn refresh_token(
             // Commit the denial audit and any replay revocations.
             return Ok(None);
         }
-        if revoked != 0 || expires_at <= now {
-            return Err(ApiError::unauthorized(
-                "refresh_token_revoked",
-                "refresh token is revoked or expired",
-            ));
+        let over = || {
+            let message = "refresh token is revoked or expired";
+            ApiError::unauthorized("refresh_token_revoked", message)
+        };
+        if (revoked != 0 && !missed) || expires_at <= now {
+            return Err(over());
         }
 
         let uid = user_id
@@ -242,16 +249,13 @@ async fn refresh_token(
             )
             .optional()?;
         if dev_revoked != Some(0) {
-            return Err(ApiError::unauthorized(
-                "device_revoked",
-                "device is revoked",
-            ));
+            return Err(over());
         }
 
-        conn.execute(
-            "UPDATE tokens SET used = 1, revoked = 1 WHERE token_hash = ?1",
-            params![token_hash],
-        )?;
+        let tokens = match seed {
+            Some(seed) => renewal::once_more(conn, token, &seed)?.ok_or_else(over)?,
+            None => renewal::exchange(conn, token, &uid, &dev_id)?,
+        };
         devices::declare(conn, &dev_id, kind)?;
         record_audit(
             conn,
@@ -259,10 +263,10 @@ async fn refresh_token(
             "auth.refresh",
             &dev_id,
             "success",
-            &json!({}),
+            &json!({"again": missed}),
         )?;
 
-        Ok(Some(SignedIn::renew(conn, &uid, dev_id)?.answer()))
+        Ok(Some(SignedIn::with(conn, dev_id, tokens)?.answer()))
     })?;
 
     result.map(Json).ok_or_else(|| {

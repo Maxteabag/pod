@@ -18,6 +18,8 @@ mod org;
 mod pictures;
 #[path = "people/profile.rs"]
 mod profile;
+#[path = "people/renewal.rs"]
+mod renewal;
 #[path = "people/rules.rs"]
 mod rules;
 #[path = "people/told.rs"]

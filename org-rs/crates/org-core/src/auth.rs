@@ -3,6 +3,7 @@ use crate::crypto::{now_ms, random_token_hex, sha256_hex};
 use crate::devices::DeviceKind;
 use crate::error::ApiError;
 use crate::models::Role;
+use crate::renewal;
 use crate::{AppState, Db};
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -160,6 +161,8 @@ struct TokenRow {
     host_id: Option<String>,
     revoked: i64,
     expires_at: i64,
+    /// Nobody has used it yet, and the refresh token before it may be shown again.
+    new: bool,
 }
 
 // Enrolled Hosts can also exist independently of the managed directory.
@@ -194,7 +197,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
     let now = now_ms();
     let token_row: Option<TokenRow> = conn
         .prepare_cached(
-            "SELECT kind, user_id, device_id, host_id, revoked, expires_at
+            "SELECT kind, user_id, device_id, host_id, revoked, expires_at, follows IS NOT NULL
              FROM tokens WHERE token_hash = ?1",
         )?
         .query_row(params![token_hash], |row| {
@@ -205,6 +208,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
                 host_id: row.get(3)?,
                 revoked: row.get(4)?,
                 expires_at: row.get(5)?,
+                new: row.get(6)?,
             })
         })
         .optional()?;
@@ -216,6 +220,7 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
         host_id,
         revoked,
         expires_at,
+        new,
     }) = token_row
     else {
         return Err(ApiError::unauthorized("invalid_token", "invalid token"));
@@ -226,6 +231,9 @@ pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principa
             "token_revoked_or_expired",
             "token is revoked or expired",
         ));
+    }
+    if new {
+        renewal::arrived(conn, &token_hash)?;
     }
 
     match kind.as_str() {
@@ -488,34 +496,48 @@ pub fn device_not_approved() -> ApiError {
     )
 }
 
+/// The first tokens of a device that signs in.
 pub fn issue_device_tokens(
     conn: &Connection,
     user_id: &str,
     device_id: &str,
 ) -> Result<(String, String), ApiError> {
-    let now = now_ms();
-    let access_token = format!("pod_at_{}", random_token_hex(24));
-    let refresh_token = format!("pod_rt_{}", random_token_hex(32));
-    let access_hash = sha256_hex(access_token.as_bytes());
-    let refresh_hash = sha256_hex(refresh_token.as_bytes());
+    let tokens = (
+        format!("pod_at_{}", random_token_hex(24)),
+        format!("pod_rt_{}", random_token_hex(32)),
+    );
+    store_device_tokens(conn, &tokens, user_id, device_id, None)?;
+    Ok(tokens)
+}
 
-    conn.execute(
-        "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-         VALUES (?1, 'access', ?2, ?3, NULL, 0, 0, ?4, ?5)",
-        params![access_hash, user_id, device_id, now + ACCESS_TOKEN_TTL_MS, now],
-    )?;
-    conn.execute(
-        "INSERT INTO tokens (token_hash, kind, user_id, device_id, host_id, revoked, used, expires_at, created_at)
-         VALUES (?1, 'refresh', ?2, ?3, NULL, 0, 0, ?4, ?5)",
-        params![
-            refresh_hash,
-            user_id,
-            device_id,
-            now + REFRESH_TOKEN_TTL_MS,
-            now
-        ],
-    )?;
-    Ok((access_token, refresh_token))
+/// `follows` is the refresh token that they were given for.
+pub(crate) fn store_device_tokens(
+    conn: &Connection,
+    (access_token, refresh_token): &(String, String),
+    user_id: &str,
+    device_id: &str,
+    follows: Option<&str>,
+) -> Result<(), ApiError> {
+    let now = now_ms();
+    for (token, kind, ttl) in [
+        (access_token, "access", ACCESS_TOKEN_TTL_MS),
+        (refresh_token, "refresh", REFRESH_TOKEN_TTL_MS),
+    ] {
+        conn.execute(
+            "INSERT INTO tokens (token_hash, kind, user_id, device_id, expires_at, created_at, follows)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                sha256_hex(token.as_bytes()),
+                kind,
+                user_id,
+                device_id,
+                now + ttl,
+                now,
+                follows
+            ],
+        )?;
+    }
+    Ok(())
 }
 
 pub fn create_test_user_and_token(

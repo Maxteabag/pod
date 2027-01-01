@@ -18,6 +18,7 @@ pub mod paging;
 pub mod people;
 pub mod push;
 pub mod remote;
+pub mod renewal;
 pub mod rooms;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};

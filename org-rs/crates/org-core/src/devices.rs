@@ -93,14 +93,18 @@ impl NewDevice<'_> {
                 self.by_login
             ],
         )?;
-        SignedIn::renew(conn, self.user_id, device_id)
+        let tokens = issue_device_tokens(conn, self.user_id, &device_id)?;
+        SignedIn::with(conn, device_id, tokens)
     }
 }
 
 impl SignedIn {
-    /// New tokens for a device that is there.
-    pub fn renew(conn: &Connection, user_id: &str, device_id: String) -> Result<Self, ApiError> {
-        let (access_token, refresh_token) = issue_device_tokens(conn, user_id, &device_id)?;
+    /// A device that is there, with the tokens that it gets.
+    pub fn with(
+        conn: &Connection,
+        device_id: String,
+        (access_token, refresh_token): (String, String),
+    ) -> Result<Self, ApiError> {
         let (kind, private_from_ms): (String, Option<i64>) = conn.query_row(
             "SELECT kind, private_from_ms FROM devices WHERE id = ?1",
             [&device_id],

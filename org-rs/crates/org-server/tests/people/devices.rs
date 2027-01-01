@@ -8,17 +8,9 @@ async fn device(org: &Org, who: &Person, id: &str) -> Value {
     found.cloned().unwrap_or(Value::Null)
 }
 
-async fn refresh(org: &Org, who: &Person, kind: &str) -> Reply {
-    let mut body = json!({"refresh_token":who.refresh});
-    if !kind.is_empty() {
-        body["device_kind"] = json!(kind);
-    }
-    org.post("/v1/auth/refresh", &Person::nobody(), body).await
-}
-
 /// Signs this device on again, as this kind, and says what it is from then on.
 async fn as_kind(org: &Org, who: &mut Person, kind: &str) -> String {
-    let fresh = refresh(org, who, kind).await.is(200);
+    let fresh = org.renew(who, kind).await.is(200);
     who.token = text(&fresh["access_token"]);
     who.refresh = text(&fresh["refresh_token"]);
     let told = text(&fresh["device_kind"]);
@@ -47,9 +39,8 @@ async fn a_device_says_what_it_is() {
     assert_eq!(joined["device_kind"], "unknown");
     let mut alice = signed_in(&joined);
     assert_eq!(as_kind(&org, &mut alice, "").await, "unknown");
-    refresh(&org, &alice, "browser")
-        .await
-        .refused(400, "invalid_device_kind");
+    let wrong = org.renew(&alice, "browser").await;
+    wrong.refused(400, "invalid_device_kind");
     assert_eq!(as_kind(&org, &mut alice, "app").await, "app");
     assert_eq!(as_kind(&org, &mut alice, "").await, "app");
     assert_eq!(as_kind(&org, &mut alice, "host").await, "host");
