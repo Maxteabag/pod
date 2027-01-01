@@ -97,6 +97,15 @@ impl Engine {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             self.updates.remove_artifact_status(artifact);
+            if let Some(receipt) = object.get("artifact").filter(|row| row["artifact_id"] == artifact)
+                && receipt["decision"]["decision_id"] == decision
+                && receipt["decision"]["status"].as_str().is_some_and(|status| status != "pending")
+                && let Some(revision) = receipt["decision"]["revision"].as_i64()
+            {
+                self.updates.attention_items.retain(|row| row["decision_id"] != decision
+                    || row["artifact_id"] != artifact || row["revision"].as_i64().is_some_and(|r| r > revision));
+                self.updates.data_version += 1;
+            }
             self.changes.push(Change::Updates);
             self.load_updates();
         } else if let Some(artifact) = tag.strip_prefix("handoff-end:") {

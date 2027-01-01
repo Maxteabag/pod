@@ -303,6 +303,8 @@ impl Updates {
     pub(crate) fn retire_reads(&mut self) -> bool {
         self.media = None;
         self.host_epoch += 1;
+        self.recording_reads.clear();
+        self.decision_recordings.clear();
         self.libraries.retire();
         self.retire_snoozes();
         // A stale reply can no longer release the card. Refresh the list

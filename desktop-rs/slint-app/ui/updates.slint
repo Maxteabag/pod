@@ -120,6 +120,8 @@ export component AttentionCard inherits DecisionActions {
                 if root.item.allow-custom: HorizontalLayout {
                     spacing: Space.normal;
                     reply := Field {
+                        property <string> target: root.item.session + "/" + root.item.id + "/" + root.item.revision;
+                        changed target => { self.text = ""; }
                         horizontal-stretch: 1;
                         enabled: !root.item.pending;
                         // i18n: Updates, a question with an answer in the user's own words.

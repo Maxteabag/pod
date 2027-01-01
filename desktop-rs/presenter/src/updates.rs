@@ -511,16 +511,17 @@ pub fn project_updates_surface(
         .filter_map(Value::as_object)
         .map(|job| project_update_job(port, job))
         .collect();
-    let snoozed_artifacts: std::collections::HashSet<_> = port
+    let decision_artifacts: std::collections::HashSet<_> = port
         .snoozed_decisions()
         .iter()
+        .chain(port.attention_items())
         .filter_map(|row| Some((row["session"].as_str()?, row["artifact_id"].as_str()?)))
         .collect();
     let artifacts = updates_listed(port.update_artifacts())
         .filter(|artifact| {
             let session = artifact.get("session").and_then(Value::as_str).unwrap_or_default();
             let id = artifact.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
-            !snoozed_artifacts.contains(&(session, id))
+            !decision_artifacts.contains(&(session, id))
         })
         .map(|artifact| project_update_artifact(port, artifact, armed_delete))
         .collect();

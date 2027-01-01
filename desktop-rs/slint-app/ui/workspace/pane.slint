@@ -681,6 +681,8 @@ export component Pane inherits Rectangle {
         if root.pane.janitor && root.pane.questions.length > 0 && !root.instant-here: ScrollView {
             height: Math.min(root.height * 0.6, cards.preferred-height);
             cards := VerticalLayout {
+                min-width: 0px;
+                width: Math.max(0px, root.width - 2 * Space.normal);
                 padding: Space.normal;
                 spacing: Space.normal;
                 for question in root.pane.questions: AttentionCard {
