@@ -215,8 +215,7 @@ impl Chip {
             return;
         }
         held.badge_at_ms = now_ms;
-        // A janitor's question counts in Updates only. Never announce it on the lock screen.
-        let items = crate::library::badge(app, false);
+        let items = crate::library::badge(app);
         let attention = Attention {
             count: i64::try_from(items.len()).unwrap_or(i64::MAX),
             agent_ids: items

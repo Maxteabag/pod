@@ -449,14 +449,15 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
     let directory = f.app.fleet.directory();
     let keeper = directory.janitor("clarp-goal-keeper").unwrap();
     let owner = &keeper.record.agent_id;
-    let about = json!({"kind":"recording","id":"clip-42"});
+    let mut events = f.app.hub.subscribe(None).1;
+    let about = json!({"kind":"recording","id":"rec_42"});
     let data = json!({"question":"Keep the garden notes?", "about":about});
     let card = library::asked_of(&f.app, keeper, data.as_object().unwrap())
         .await
         .unwrap();
     assert!(library::decision_notice(&directory, &card, f.app.clock.now_ms()).is_none());
     let id = card["decision"]["decision_id"].as_str().unwrap();
-    let check = async |expected: usize| {
+    let mut check = async |expected: usize| {
         let attention = f
             .http("GET", "/attention?decision_format=2", Value::Null)
             .await;
@@ -468,14 +469,20 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
             )
             .await;
         assert_eq!(attention["count"], expected);
-        assert_eq!(
-            library::badge(&f.app, true)
-                .iter()
-                .filter(|agent| *agent == owner)
-                .count(),
-            expected
-        );
-        assert!(!library::badge(&f.app, false).contains(owner));
+        // Check the live count delivered to subscribers as well as the HTTP snapshot.
+        let count = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let event = events.recv().await.unwrap();
+                let row: Value = serde_json::from_str(&event.json).unwrap();
+                if row["type"] == "attention-updated" {
+                    break row["attention_count"].as_u64();
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(count, Some(expected as u64));
+        assert!(!library::badge(&f.app).contains(owner));
         let rows = inbox["artifacts"]
             .as_array()
             .unwrap()

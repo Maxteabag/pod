@@ -479,24 +479,17 @@ pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) 
     })
 }
 
-/// What the apps' badge counts, as the agent each thing is of: every request that waits for
+/// What the Live Activity counts, as the agent each thing is of: every request that waits for
 /// the user, each janitor that failed again and again, and everything an agent made that
 /// blocks on the user and is not put away.
-pub(crate) fn badge(app: &App, include_janitor_decisions: bool) -> Vec<String> {
-    let directory = app.fleet.directory();
-    let fleet = Fleet::for_decisions(&directory);
+pub(crate) fn badge(app: &App) -> Vec<String> {
+    let fleet = Fleet::of(app);
     let (shelves, now) = (fleet.shelves(), app.clock.now_ms());
-    let ordinary = &shelves[..directory.members.len()];
-    let requests = if include_janitor_decisions {
-        &shelves[..]
-    } else {
-        ordinary
-    };
     let agent_of = |row: &Value| row["agent_id"].as_str().unwrap_or("").to_string();
-    let waiting = decisions::attention(requests, true, false, now);
+    let waiting = decisions::attention(&shelves, true, false, now);
     let mut items: Vec<String> = waiting.iter().map(agent_of).collect();
     items.extend(app.janitors.pending(app, false).iter().map(agent_of));
-    items.extend(updates::blocking_agents(ordinary, now));
+    items.extend(updates::blocking_agents(&shelves, now));
     items
 }
 
