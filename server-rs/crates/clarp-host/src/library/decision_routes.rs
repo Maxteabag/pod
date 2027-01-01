@@ -18,8 +18,7 @@ pub(super) async fn create_decision(
     Ok((StatusCode::CREATED, Json(json!({ "artifact": artifact }))).into_response())
 }
 
-/// Asks the user something for an agent, from what a request says. Answers the artifact
-/// the request is, as it is shown.
+/// Ask on an agent’s behalf and return the displayed artifact.
 pub(crate) async fn request(app: &App, data: &Map<String, Value>) -> Result<Value, ApiError> {
     let session = said(data, "session", "");
     let Some(member) = app.member(session.trim()) else {
@@ -694,8 +693,7 @@ async fn finish_action(
         )
         .await;
     }
-    // A dismissal failure cannot suppress the effect of an answer that
-    // already committed. A repeat of that answer will be unchanged.
+    // Preserve a committed answer even when dismissal fails. Replays have no effect.
     indexed?;
     Ok(if withdrawing {
         json!({ "artifact": done.artifact, "changed": done.changed })
