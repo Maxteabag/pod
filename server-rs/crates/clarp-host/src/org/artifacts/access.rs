@@ -337,8 +337,11 @@ mod tests {
 
     /// Its place in a room where nobody had to let it in, or in a chat that it reads since then.
     fn seat(room: &str, let_in_since_ms: Option<i64>) -> Seat {
-        let let_in = let_in_since_ms
-            .map(|since_ms| json!({ "seat_id": "seat-1", "after_seq": 0, "since_ms": since_ms }));
+        let let_in = let_in_since_ms.map(|since_ms| {
+            json!({
+                "seat_id": "seat-1", "name": "agent-alice", "after_seq": 0, "since_ms": since_ms,
+            })
+        });
         serde_json::from_value(json!({
             "org_id": "org-alpha", "room_id": room, "room_name": room,
             "agent_id": "id-agent-alice", "seated_at_ms": 500, "let_in": let_in,
