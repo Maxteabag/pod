@@ -4,13 +4,16 @@ use super::*;
 use crate::library::{DecisionRequest, asked_of};
 use clarp_kernel::artifacts::{Artifact, decisions::Decision};
 
-pub(crate) fn ours(card: &Artifact) -> bool {
+fn ours(card: &Artifact) -> bool {
     card.agent_id == identity()
         && card.reference_id.starts_with("recording-request:")
-        && card.decision.as_ref().is_some_and(|d| d.by_host)
+        && card
+            .decision
+            .as_ref()
+            .is_some_and(|d| d.host_managed_answer)
 }
 
-pub(crate) async fn recover(app: &App) {
+pub(super) async fn recover(app: &App) {
     if let Err(why) = store::access(app, |_, db| {
         db.execute(
             "UPDATE recording_reviews SET due=0 WHERE EXISTS (
@@ -80,7 +83,7 @@ async fn ask(
     let request = DecisionRequest {
         fields: fields.as_object().ok_or_else(missing)?,
         guard: None,
-        by_host: true,
+        host_managed_answer: true,
     };
     let result = asked_of(app, member, request)
         .await

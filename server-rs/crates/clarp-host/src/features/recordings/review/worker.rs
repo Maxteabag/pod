@@ -17,11 +17,17 @@ pub(in crate::features::recordings) async fn run(app: App) {
                 Some(60_000)
             }
         };
-        match delay {
-            Some(ms) => {
-                tokio::select! {_=library.review.notified()=>{},_=tokio::time::sleep(Duration::from_millis(ms))=>{}}
+        let timer = async {
+            match delay {
+                Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
+                None => std::future::pending::<()>().await,
             }
-            None => library.review.notified().await,
+        };
+        tokio::select! {
+            _=library.review.notified()=>{},
+            _=library.decisions.notified()=>cards::recover(&app).await,
+            _=library.speech.notified()=>speech_changed(&app).await,
+            _=timer=>{},
         }
     }
 }

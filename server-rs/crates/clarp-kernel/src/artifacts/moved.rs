@@ -104,6 +104,7 @@ impl Decision {
                 .get("said")
                 .and_then(|said| serde_json::from_value(said.clone()).ok()),
             for_agent: None,
+            host_managed_answer: false,
         })
     }
 }

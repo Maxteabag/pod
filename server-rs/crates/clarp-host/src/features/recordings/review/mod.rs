@@ -8,14 +8,14 @@ use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
 
-pub(crate) mod cards;
+mod cards;
 mod model;
 pub(super) mod worker;
 
 use crate::features::janitor_defaults;
 use clarp_kernel::janitors;
-pub(crate) use clarp_kernel::janitors::RECORDING_REVIEW as NAME;
-fn identity() -> &'static str {
+pub(super) const NAME: &str = "recording-review";
+pub(super) fn identity() -> &'static str {
     janitors::own_id(NAME).unwrap_or_default()
 }
 fn janitor(app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
@@ -30,7 +30,7 @@ fn janitor(app: &App) -> Option<std::sync::Arc<crate::fleet::Member>> {
         })
         .cloned()
 }
-pub(crate) async fn new_library(app: &App) -> bool {
+pub(super) async fn new_library(app: &App) -> bool {
     store::access(app, |_, db| Ok(!upgrade_pending(db)?))
         .await
         .unwrap_or(false)
@@ -220,7 +220,7 @@ pub(super) fn enqueue(app: &App, db: &Connection, r: &Recording, allowed: bool) 
     Ok(())
 }
 
-pub(crate) async fn speech_changed(app: &App) {
+async fn speech_changed(app: &App) {
     if app.features.service::<store::Library>().is_none() {
         return;
     }
@@ -231,7 +231,7 @@ pub(crate) async fn speech_changed(app: &App) {
     wake(app);
 }
 
-pub(crate) fn wake(app: &App) {
+pub(super) fn wake(app: &App) {
     if let Some(library) = app.features.service::<store::Library>() {
         library.review.notify_one();
     }

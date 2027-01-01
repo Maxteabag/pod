@@ -7,6 +7,8 @@ use std::{fs, sync::Mutex};
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
     pub(super) review: tokio::sync::Notify,
+    pub(super) decisions: tokio::sync::Notify,
+    pub(super) speech: tokio::sync::Notify,
     pub(super) turns: live_agent::turns::Turns,
 }
 
@@ -25,6 +27,8 @@ impl Library {
         Self {
             db: Mutex::new(db),
             review: Default::default(),
+            decisions: Default::default(),
+            speech: Default::default(),
             turns: live_agent::turns::Turns::default(),
         }
     }

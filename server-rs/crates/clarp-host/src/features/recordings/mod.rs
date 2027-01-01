@@ -5,8 +5,7 @@ mod cli;
 mod discard;
 mod finalize;
 mod live_agent;
-pub(crate) mod review;
-pub(crate) use review::speech_changed;
+mod review;
 mod sessions;
 mod store;
 pub(crate) mod upload_options;
@@ -110,10 +109,23 @@ impl PodHostFeature for Recordings {
     }
     fn at_start<'a>(&'a self, ctx: &'a super::FeatureContext<'a>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            if let Err(why) = crate::janitors::install(ctx.app, &[review::NAME.into()]).await {
+            let enabled = review::new_library(ctx.app).await;
+            if let Err(why) =
+                crate::janitors::install_enabled(ctx.app, &[review::NAME.into()], enabled).await
+            {
                 eprintln!("recording janitor unavailable: {}", why.0);
             }
         })
+    }
+
+    fn speech_changed(&self) {
+        self.0.speech.notify_one();
+    }
+
+    fn janitor_changed(&self, agent_id: &str) {
+        if agent_id == review::identity() {
+            self.0.decisions.notify_one();
+        }
     }
 
     fn start_workers(&self, ctx: &super::FeatureContext<'_>) {

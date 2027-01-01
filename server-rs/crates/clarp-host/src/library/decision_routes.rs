@@ -35,7 +35,7 @@ pub(crate) struct DecisionRequest<'a> {
     pub fields: &'a Map<String, Value>,
     pub guard: Option<DecisionGuard>,
     /// Only an internal publisher can reserve delivery for the Host.
-    pub by_host: bool,
+    pub host_managed_answer: bool,
 }
 
 impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
@@ -43,7 +43,7 @@ impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
         Self {
             fields,
             guard: None,
-            by_host: false,
+            host_managed_answer: false,
         }
     }
 }
@@ -58,10 +58,10 @@ pub(crate) async fn asked_of<'a>(
     let DecisionRequest {
         fields,
         guard,
-        by_host,
+        host_managed_answer,
     } = data.into();
     let mut ask = ask_of(fields);
-    ask.by_host = by_host;
+    ask.host_managed_answer = host_managed_answer;
     publish_request(app, member, Want::Request(Box::new(ask), guard)).await
 }
 
@@ -110,6 +110,7 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         by_host: false,
         said: None,
         for_agent: None,
+        host_managed_answer: false,
     }
 }
 
@@ -490,7 +491,8 @@ pub(crate) async fn decide(
         .books
         .artifacts
         .of_decision(&decision_id)
-        .is_some_and(crate::features::recordings::review::cards::ours)
+        .and_then(|card| card.decision.as_ref())
+        .is_some_and(|decision| decision.host_managed_answer)
         && matches!(want, Want::Resolve { .. })
         && (!by_user || on_behalf.is_some())
     {
@@ -667,8 +669,8 @@ async fn finish_action(
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
     let mut done = result?;
-    if done.changed && clarp_kernel::janitors::recording_janitor(agent_id) {
-        crate::features::recordings::review::cards::recover(app).await;
+    if done.changed && member.record.is_janitor {
+        app.features.janitor_changed(agent_id);
     }
     libraries::name_row(&app.fleet.directory(), &mut done.artifact);
     if undo {

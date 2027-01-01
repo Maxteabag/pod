@@ -1907,3 +1907,29 @@ fn recording_review_preflight_keeps_failed_segments_and_wakes_only_after_save() 
     assert_eq!(recover().0, 200);
     assert!(!armed());
 }
+
+/// An app cannot disable answer delivery by sending a field reserved for Host workers.
+#[test]
+fn recording_review_host_delivery_is_not_settable_in_a_request_body() {
+    let place = Place::new("decision-delivery-boundary");
+    let host = place.start_with_token(OWNER);
+    let session = host.new_agent("Tides");
+    let ask = json!({
+        "session": session, "title": "Tides", "question": "Look up high tide?",
+        "reference_id": "recording-request:example:0", "host_managed_answer":true,
+        "by_host":true, "payload":{"host_managed_answer":true}
+    });
+    let (status, created) = host.ask("POST", "/decisions", Some(&ask));
+    assert_eq!(status, 201, "{created}");
+    let decision = &created["artifact"]["decision"];
+    let id = decision["decision_id"].as_str().unwrap();
+    host.post(
+        &format!("/decisions/{id}/resolve"),
+        json!({"choice":"accepted","expected_revision":decision["revision"]}),
+    );
+    wait_for("ordinary answer to reach the agent", || {
+        host.conversation(&session)
+            .iter()
+            .any(|(_, text)| text.contains(id) && text.contains("Look up high tide?"))
+    });
+}

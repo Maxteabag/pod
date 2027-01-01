@@ -37,9 +37,13 @@ pub fn settle(actor: &mut Actor, now: i64) -> Result<Vec<Outputs>, ActorError> {
         ) else {
             continue;
         };
-        // The recording janitor consumes its own durable decision from the
-        // artifact book. A second ordinary agent turn could dispatch it twice.
-        if crate::features::recordings::review::cards::ours(&artifact) {
+        // A worker that consumes the committed answer owns its effects. Starting
+        // an agent turn as well would give the same request two owners.
+        if artifact
+            .decision
+            .as_ref()
+            .is_some_and(|d| d.host_managed_answer)
+        {
             outs.push(actor.keep(&kept(&[told]), now)?);
             continue;
         }
@@ -265,11 +269,11 @@ pub fn carry_out(
                     Want::GoalQuestion(_) => !question::can_ask(actor, record, ask, now),
                     _ => false,
                 };
-                let duplicate = ask.by_host
-                    && ask.reference_id.starts_with("recording-request:")
+                let duplicate = ask.host_managed_answer
+                    && !ask.reference_id.is_empty()
                     && book.artifacts().any(|a| {
                         a.reference_id == ask.reference_id
-                            && crate::features::recordings::review::cards::ours(a)
+                            && a.decision.as_ref().is_some_and(|d| d.host_managed_answer)
                     });
                 if source_changed || duplicate {
                     return Ok(Carried {
