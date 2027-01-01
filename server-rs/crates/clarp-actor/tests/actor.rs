@@ -8484,10 +8484,14 @@ fn a_turn_is_over_at_its_tools_end_line_and_its_process_is_followed_to_its_exit(
     );
     let spool = world.profile.spool_path(TurnId(1));
     assert!(spool.exists(), "its spool is read until the exit");
+    // The background commands it started are its process's, and run as long as that does.
+    let owner = actor.provider_attempt().map(|owner| owner.turn);
+    assert_eq!(owner, Some(1));
 
     world.exits(1, Some(0), None);
     world.hint(&mut actor);
     assert!(!spool.exists(), "the exit lets it go");
+    assert_eq!(actor.provider_attempt(), None);
     assert_eq!(
         turn_ends(&actor),
         [("r-1-1".to_string(), "completed".to_string())],

@@ -60,14 +60,18 @@ impl Actor {
             }
         }
     }
+    /// The attempt whose process runs: the live turn's, or that of the turn before, which can
+    /// outlast its turn with the background commands it started.
     pub fn provider_attempt(&self) -> Option<Attempt> {
-        self.live
+        let live = self
+            .live
             .as_ref()
             .filter(|_| self.recorder.agent().live().is_some_and(Turn::has_process))
             .map(|live| Attempt {
                 turn: live.turn.0,
                 attempt: live.attempt,
-            })
+            });
+        live.or_else(|| self.lingering_attempt())
     }
     pub fn expire_provider_links(&mut self, native: &str, now: i64) -> Result<bool, ActorError> {
         let Some(saved) = self.provider_sessions.get(native) else {
