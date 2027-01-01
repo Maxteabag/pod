@@ -156,6 +156,9 @@ impl Drop for Claim {
 async fn ledger(app: &App, tool: &str) -> Option<Ledger> {
     let mut state = app.seats.state.lock().await;
     let kept = state.kept(app).await?;
+    if kept.reset_ledger_unreadable {
+        return None;
+    }
     Some(kept.resets.get(tool).cloned().unwrap_or_default())
 }
 
@@ -242,12 +245,9 @@ pub(super) async fn recover(app: &App, janitor: &str, tool: &str) {
     let Some(ledger) = ledger(app, tool).await else {
         return;
     };
-    let Some(attempt) = ledger.pending else {
+    let Some(attempt) = ledger.to_check(app.clock.now_ms()).cloned() else {
         return;
     };
-    if app.clock.now_ms() < ledger.next_at {
-        return;
-    }
     let (command, _) = settings(tool, &host_file());
     if command.is_empty() {
         return;
@@ -265,8 +265,14 @@ pub(super) async fn recover(app: &App, janitor: &str, tool: &str) {
             None
         };
         let receipt = answer.unwrap_or_default();
-        if settle(&app, &tool, &attempt, &receipt, true).await && receipt.verified {
+        if !settle(&app, &tool, &attempt, &receipt, true).await {
+            return;
+        }
+        if receipt.verified {
             eprintln!("clarp-host: the provider confirmed the interrupted {tool} banked reset");
+            reread(&app, &janitor, &tool).await;
+        } else if receipt.status == "not_spent" {
+            eprintln!("clarp-host: the provider confirmed no {tool} reset was spent");
             reread(&app, &janitor, &tool).await;
         }
     });
@@ -284,16 +290,19 @@ async fn settle(
     let Some(mut current) = ledger(app, tool).await else {
         return false;
     };
-    if current.pending.as_ref() != Some(attempt) {
+    let now = app.clock.now_ms();
+    let first = current.pending.as_ref() == Some(attempt);
+    if first {
+        current.settle(receipt, checking, now);
+    } else if !checking || !current.looked_again(attempt, receipt, now) {
         return false;
     }
-    let now = app.clock.now_ms();
-    current.settle(receipt, checking, now);
     if !keep(app, tool, current).await {
         eprintln!("clarp-host: failed to save the {tool} banked reset result");
         return false;
     }
-    if checking
+    if first
+        && checking
         && !receipt.verified
         && let Some(text) = warning(app, tool).await
     {

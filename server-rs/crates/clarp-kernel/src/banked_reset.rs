@@ -239,7 +239,15 @@ pub struct Attempt {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Recheck {
+    attempt: Attempt,
+    next: i64,
+    delay: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Hold {
+    pub id: String,
     pub until: i64,
     pub unknown: bool,
     pub since: i64,
@@ -253,6 +261,8 @@ pub struct Ledger {
     pub pending: Option<Attempt>,
     #[serde(default)]
     pub holds: BTreeMap<String, Hold>,
+    #[serde(default)]
+    pub checks: BTreeMap<String, Recheck>,
     /// When resets were claimed spent, within the last 24 hours.
     #[serde(default)]
     pub redeemed: Vec<i64>,
@@ -292,9 +302,9 @@ pub fn refused(ledger: &Ledger, cap: Option<u32>, now_ms: i64) -> Option<&'stati
 
 /// Whether an earlier attempt is to be reconciled now.
 pub fn reconcile_due(ledger: &Ledger, now_ms: i64) -> bool {
-    (ledger.pending.is_some() || ledger.legacy_pending())
-        && now_ms >= ledger.next_at
-        && ledger.attempts < MAX_RECONCILE_ATTEMPTS
+    // A ledger written by an older Host may already be at its former
+    // retry ceiling. That does not rule out a read under the new protocol.
+    (ledger.pending.is_some() || ledger.legacy_pending()) && now_ms >= ledger.next_at
 }
 
 impl Ledger {
@@ -351,6 +361,7 @@ impl Ledger {
                     self.holds.insert(
                         account.clone(),
                         Hold {
+                            id: attempt.id.clone(),
                             until: *until,
                             since: now,
                             unknown,
@@ -360,7 +371,69 @@ impl Ledger {
                 }
             }
         }
+        if unknown && self.holds.values().any(|h| h.id == attempt.id) {
+            self.checks.insert(
+                attempt.id.clone(),
+                Recheck {
+                    attempt,
+                    next: self.next_at,
+                    delay: CHECK_INTERVAL_MS,
+                },
+            );
+        }
         self.protect_holds();
+    }
+
+    /// Rechecks are reads only. They have their own clock and never occupy
+    /// the spend slot while another account can serve a different need.
+    pub fn to_check(&self, now: i64) -> Option<&Attempt> {
+        if let Some(pending) = &self.pending {
+            return (self.next_at <= now).then_some(pending);
+        }
+        self.checks
+            .values()
+            .filter(|c| {
+                c.next <= now
+                    && self
+                        .holds
+                        .values()
+                        .any(|h| h.id == c.attempt.id && h.until > now)
+            })
+            .min_by_key(|c| c.next)
+            .map(|c| &c.attempt)
+    }
+
+    pub fn looked_again(&mut self, attempt: &Attempt, reply: &Receipt, now: i64) -> bool {
+        let Some(check) = self.checks.get_mut(&attempt.id) else {
+            return false;
+        };
+        if check.attempt != *attempt {
+            return false;
+        }
+        if !reply.verified && reply.status != "not_spent" {
+            check.delay = check.delay.saturating_mul(2);
+            check.next = now.saturating_add(check.delay);
+            return true;
+        }
+        self.checks.remove(&attempt.id);
+        if !reply.verified
+            && let Some(pos) = self.redeemed.iter().position(|at| *at == attempt.started)
+        {
+            self.redeemed.remove(pos);
+        }
+        self.holds.retain(|name, h| {
+            if h.id != attempt.id {
+                return true;
+            }
+            if reply.account.as_ref() != Some(name) || !reply.verified {
+                return false;
+            }
+            h.unknown = false;
+            h.since = now;
+            true
+        });
+        self.protect_holds();
+        true
     }
 
     /// Unknown spends stay fenced until the original window rolls over.
@@ -393,6 +466,8 @@ impl Ledger {
                 || !windows(tool, row, hold.model.as_deref())
                     .is_some_and(|ws| ws.iter().all(|(used, _)| *used < SPENT))
         });
+        self.checks
+            .retain(|id, _| self.holds.values().any(|h| h.id == *id));
         self.protect_holds();
         before != self.holds.len()
     }
@@ -560,6 +635,49 @@ mod tests {
         assert!(!ledger.release("codex", &healthy, NOW + 2 * H));
         assert!(ledger.release("codex", &healthy, NOW + 60 * H));
         assert!(!ledger.needs_reconcile);
+    }
+
+    #[test]
+    fn an_old_retry_ceiling_cannot_block_the_new_read_only_check() {
+        let ledger: Ledger =
+            serde_json::from_value(json!({"attempts":6,"needs_reconcile":true})).unwrap();
+        assert!(ledger.legacy_pending() && reconcile_due(&ledger, NOW));
+    }
+
+    #[test]
+    fn the_first_check_can_be_offline_and_the_second_can_settle_either_way() {
+        for spent in [true, false] {
+            let mut ledger = Ledger::default();
+            let a = attempt(Some("first"));
+            ledger.begin(a.clone());
+            ledger.settle(&Receipt::default(), true, NOW);
+            assert!(ledger.to_check(NOW + 1).is_none());
+            let later = NOW + CHECK_INTERVAL_MS;
+            assert_eq!(ledger.to_check(later), Some(&a));
+            assert!(ledger.looked_again(&a, &Receipt::default(), later));
+            assert!(ledger.to_check(later + CHECK_INTERVAL_MS).is_none());
+            let mut kept: Ledger = serde_json::from_value(json!(ledger)).unwrap();
+            let answer = if spent {
+                receipt(
+                    true,
+                    r#"{"status":"reconciled","account":"first","verified":true}"#,
+                    &["first".into()],
+                    true,
+                )
+            } else {
+                Receipt {
+                    status: "not_spent".into(),
+                    ..Receipt::default()
+                }
+            };
+            assert!(kept.looked_again(&a, &answer, NOW + H));
+            assert!(kept.to_check(NOW + 2 * H).is_none());
+            assert_eq!(kept.redeemed.len(), usize::from(spent));
+            assert_eq!(
+                kept.holds.get("first").map(|h| h.unknown),
+                spent.then_some(false)
+            );
+        }
     }
 
     #[test]

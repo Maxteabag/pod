@@ -65,8 +65,8 @@ turn progress plus subsequent rejection state after capacity changes.
 
 `agents.codex_reset_command` is the same kind of argv list for Codex, through the same lane: one
 attempt at a time, admission persisted before launch, an uncertain attempt reconciled before
-another. The Host
-calls it only when every saved Codex account's own weekly window is at least 99 % used by the
+another. Pod requires a turn waiting for a usage limit and checks again just before
+launch. The Host calls the command only when every saved Codex account's own weekly window is at least 99 % used by the
 Host's reading; a five-hour or spend-control block never calls it, and an account whose weekly
 reading is missing authorises nothing. `agents.codex_reset_max_per_day` caps the automatic
 redemptions in a rolling 24 hours. There is no daily cap unless the owner sets one.
@@ -254,8 +254,13 @@ An explicit unverified answer with no claim followed by `no_pending` can clear.
 After an interruption or claimed spend, `no_pending` alone proves nothing.
 When the outcome is unknown, the Host logs the affected account and window end
 and includes them in the janitor summary. It sends no alert. That account stays
-excluded from resets until the window turns over. Switching and other eligible
-accounts remain available. A verified redemption also excludes the same stale
+excluded from spending while Pod makes read-only checks at increasing intervals.
+A verified spend settles the check. A confirmed unused reset also releases the
+account and removes the provisional charge. To conclude that a launched reset was
+unused, the adapter needs two fresh observations at least three minutes apart,
+beginning at least ten minutes after launch. Both must show the original bank count
+and a full window. If the answer remains unclear, the hold ends at the original
+window boundary. Switching and other eligible accounts remain available. A verified redemption also excludes the same stale
 reading until a later check sees room or the window ends.
 
 Older commands choose their account internally and cannot accept exclusions.

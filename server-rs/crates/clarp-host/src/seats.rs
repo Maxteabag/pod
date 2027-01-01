@@ -92,6 +92,9 @@ const BUSY_APART: Duration = Duration::from_millis(50);
 /// What is kept with the fleet: the seats as the strict answer tells them, and the desk.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
+    /// Preserve this stop across ordinary inventory and switch writes.
+    #[serde(default)]
+    reset_ledger_unreadable: bool,
     #[serde(default)]
     seats: Seats,
     #[serde(default)]
@@ -121,24 +124,55 @@ struct State {
     under_way: Option<watch::Receiver<Option<bool>>>,
 }
 
+fn read_desk(omitted: bool, data: Option<&[u8]>) -> Kept {
+    if !omitted {
+        let Some(data) = data else {
+            return Kept::default();
+        };
+        if let Ok(read) = serde_json::from_slice(data) {
+            return read;
+        }
+    }
+    Kept {
+        reset_ledger_unreadable: true,
+        ..Kept::default()
+    }
+}
+
+#[test]
+fn unreadable_desk_disables_spending_even_after_a_regular_desk_write() {
+    for kept in [read_desk(true, None), read_desk(false, Some(b"not a desk"))] {
+        assert!(kept.reset_ledger_unreadable);
+        let mut written = kept;
+        written
+            .last_switch
+            .insert("codex".into(), json!({"to":"second"}));
+        let Ok(data) = serde_json::to_vec(&written) else {
+            panic!("could not serialize desk")
+        };
+        let again = read_desk(false, Some(&data));
+        assert!(again.reset_ledger_unreadable);
+        assert_eq!(again.last_switch["codex"]["to"], "second");
+    }
+    assert!(!read_desk(false, None).reset_ledger_unreadable);
+}
+
 impl State {
     /// What is kept: read from the fleet the first time. `None` where the fleet cannot be
     /// asked: nothing is known then, and nothing may be written over.
     async fn kept(&mut self, app: &App) -> Option<&mut Kept> {
         if self.kept.is_none() {
-            // An unreadable desk may contain a spend in progress. Never
-            // replace it with an empty ledger on the next quota read.
-            if app
+            let omitted = app
                 .fleet
                 .left_out()
-                .is_left_out(&crate::fleet::shelf(KIND), KEPT)
-            {
-                return None;
+                .is_left_out(&crate::fleet::shelf(KIND), KEPT);
+            let bytes = app.fleet.kept(KIND, KEPT.to_string()).await.ok()?;
+            let mut kept = read_desk(omitted, bytes.as_deref());
+            if kept.reset_ledger_unreadable {
+                eprintln!(
+                    "clarp-host: the banked reset ledger is unreadable. Automatic resets are off. Ordinary account switching remains available."
+                );
             }
-            let mut kept = match app.fleet.kept(KIND, KEPT.to_string()).await.ok()? {
-                Some(bytes) => serde_json::from_slice::<Kept>(&bytes).ok()?,
-                None => Kept::default(),
-            };
             // Whose reading a kept reading is, is told by a digest under a key of this
             // Host's own, drawn once.
             if !kept.seats.has_salt() {
