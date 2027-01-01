@@ -87,13 +87,20 @@ pub(crate) async fn publish_request(
 /// What a request for a decision asks, from its fields.
 pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
     let given = |key: &str, otherwise: Value| data.get(key).cloned().unwrap_or(otherwise);
+    let mut payload = data.get("payload").cloned();
+    if let Some(about) = data.get("about").filter(|value| value.is_object()) {
+        let fields = payload.get_or_insert_with(|| json!({}));
+        if let Some(fields) = fields.as_object_mut() {
+            fields.insert("about".to_string(), about.clone());
+        }
+    }
     Ask {
         title: said(data, "title", "Decision"),
         question: json!(said(data, "question", "")),
         context: json!(said(data, "context", "")),
         yes_label: json!(said(data, "yes_label", "Yes")),
         no_label: json!(said(data, "no_label", "No")),
-        payload: data.get("payload").cloned(),
+        payload,
         reference_id: said(data, "reference_id", ""),
         expires_at: data.get("expires_at").cloned(),
         response_type: given("response_type", json!("approval")),

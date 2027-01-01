@@ -221,9 +221,25 @@ impl Fleet {
         )
     }
 
+    /// Only decision reads may consider the janitors alongside the regular roster.
+    fn for_decisions(directory: &Directory) -> Self {
+        Self(
+            directory
+                .members
+                .iter()
+                .chain(&directory.janitors)
+                .map(|member| (member.clone(), member.agent.view()))
+                .collect(),
+        )
+    }
+
     /// Collects both the full `Weak<Books>` slice for cache validation and only the members that
     /// actually hold artifacts in one pass over `directory`.
     fn with_books(directory: &Directory) -> (Self, Vec<Weak<Books>>) {
+        Self::watched(directory, false)
+    }
+
+    fn watched(directory: &Directory, inbox: bool) -> (Self, Vec<Weak<Books>>) {
         let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len());
         let mut non_empty = Vec::new();
         for member in &directory.members {
@@ -236,6 +252,15 @@ impl Fleet {
         for member in &directory.janitors {
             let view = member.agent.view();
             books.push(Arc::downgrade(&view.books));
+            if inbox
+                && view
+                    .books
+                    .artifacts
+                    .artifacts()
+                    .any(|a| a.decision.is_some())
+            {
+                non_empty.push((member.clone(), view));
+            }
         }
         (Self(non_empty), books)
     }
@@ -440,7 +465,7 @@ pub(crate) async fn publish_widget(
 
 /// What waits for the user, as `GET /attention` answers it.
 pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) -> Value {
-    let fleet = Fleet::of(app);
+    let fleet = Fleet::for_decisions(&app.fleet.directory());
     let now = app.clock.now_ms();
     let shelves = fleet.shelves();
     let items = decisions::attention(&shelves, include_questions, include_archived, now);
@@ -458,13 +483,17 @@ pub(crate) fn inbox(app: &App, include_questions: bool, include_archived: bool) 
 /// the user, each janitor that failed again and again, and everything an agent made that
 /// blocks on the user and is not put away.
 pub(crate) fn badge(app: &App) -> Vec<String> {
-    let fleet = Fleet::of(app);
+    let directory = app.fleet.directory();
+    let fleet = Fleet::for_decisions(&directory);
     let (shelves, now) = (fleet.shelves(), app.clock.now_ms());
     let agent_of = |row: &Value| row["agent_id"].as_str().unwrap_or("").to_string();
     let waiting = decisions::attention(&shelves, true, false, now);
     let mut items: Vec<String> = waiting.iter().map(agent_of).collect();
     items.extend(app.janitors.pending(app, false).iter().map(agent_of));
-    items.extend(updates::blocking_agents(&shelves, now));
+    items.extend(updates::blocking_agents(
+        &shelves[..directory.members.len()],
+        now,
+    ));
     items
 }
 

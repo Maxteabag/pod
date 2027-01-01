@@ -13011,7 +13011,7 @@ fn wait_a_minute(what: &str, mut ready: impl FnMut() -> bool) {
 /// what it was told, does `closing` (shell lines, with the run's id in `$run` and the Host's
 /// own program in `$host`), and answers.
 #[test]
-fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
+fn a_janitors_open_decision_stays_in_updates_and_its_turns_tell_nobody() {
     let relay = StandInRelay::start();
     let place = Place::new("quiet");
     let relay_at = format!("http://{}", relay.address);
@@ -13221,9 +13221,8 @@ fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
     });
     assert_eq!(of_keeper.count(), 0, "{told:?}");
     assert_eq!(pushed_of(&keeper).len(), pushed_before);
-    // Its request and its document are in neither list, and the lock screen counts neither it,
-    // which was at work, nor its request.
-    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (0, 0));
+    // Only the open request remains, also after conversion. The lock screen stays quiet.
+    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (1, 1));
     for chip in &chips()[chips_before..] {
         let agents = chip["agents"].as_array().unwrap();
         assert!(
@@ -13234,15 +13233,14 @@ fn a_janitor_reaches_none_of_its_owners_attention_and_its_turns_tell_nobody() {
         );
         assert_eq!(chip["decisions"], 0, "{chip}");
     }
-    // A janitor asks nothing of its user and publishes nothing for it: refused as an agent the
-    // Host has not, and nothing is pushed.
+    // An ordinary chat request still cannot publish on behalf of a janitor.
     let (status, refused) = host.ask("POST", "/decisions", Some(&ask));
     assert_eq!(status, 409, "{refused}");
     let (status, refused) = host.ask("POST", "/artifacts", Some(&document));
     assert_eq!(status, 409, "{refused}");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(pushed_of(&keeper).len(), pushed_before);
-    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (0, 0));
+    assert_eq!((attention_of(&keeper_id), inbox_of(&keeper)), (1, 1));
 }
 
 fn janitors_tool(place: &Place, closing: &str) -> PathBuf {

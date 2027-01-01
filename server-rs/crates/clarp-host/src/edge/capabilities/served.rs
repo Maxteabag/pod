@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("janitor_decisions", 367),
     ("recording_janitor", 358),
     ("recording_upload_options", 358),
     ("codex_native_branches", 352),

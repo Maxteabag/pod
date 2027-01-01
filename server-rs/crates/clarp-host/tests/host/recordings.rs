@@ -1591,7 +1591,21 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
                 .unwrap()
                 .contains(source["title"].as_str().unwrap())
         );
-        if host.get("/server-info")["contract"]["features"]["janitor_decisions"].is_number() {
+        assert_eq!(
+            host.get("/server-info")["contract"]["features"]["janitor_decisions"],
+            367
+        );
+        {
+            let updates = host.get("/attention/inbox?representation=summary-v1");
+            let matches: Vec<_> = updates["artifacts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|a| a["decision"]["decision_id"] == *decision)
+                .collect();
+            assert_eq!(matches.len(), 1, "{updates}");
+            assert_eq!(matches[0]["decision"]["about"], about);
+            assert_eq!(matches[0]["session"], session);
             let inbox = host.get("/attention?decision_format=2");
             let item = inbox["items"]
                 .as_array()
@@ -1617,6 +1631,13 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         );
         host.post(&resolve, answer.clone());
         host.post(&resolve, answer);
+        assert!(
+            !host.get("/attention?decision_format=2")["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["decision_id"] == *decision)
+        );
         wait_for("settled decision", || {
             ledger(&path)["requests"][start]["status"] == if n == 1 { "sent" } else { "dismissed" }
         });

@@ -215,7 +215,14 @@ impl Chip {
             return;
         }
         held.badge_at_ms = now_ms;
-        let items = crate::library::badge(app);
+        // A janitor's question counts in Updates only. Never announce it on the lock screen.
+        let directory = app.fleet.directory();
+        let mut items = crate::library::badge(app);
+        items.retain(|id| {
+            !directory
+                .by_id(id)
+                .is_some_and(|member| member.record.is_janitor)
+        });
         let attention = Attention {
             count: i64::try_from(items.len()).unwrap_or(i64::MAX),
             agent_ids: items
