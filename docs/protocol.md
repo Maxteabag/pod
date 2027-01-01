@@ -4198,6 +4198,10 @@ begin, and is `null` when all are listed. `GET /background-jobs?ended_before=<en
 The list has a weak `ETag` for the owner, and a changed one can come as a patch of the list an app
 holds: see [Changed list transfers](#changed-list-transfers). Prefer that to `after_revision`.
 
+`snapshot_revision` is the number of the Host's newest change when the list was made. It counts with the
+`change_revision` of `background-job-updated`: a list with a lower number than an event the app has seen
+is older than that event, so the app keeps what it shows and asks again.
+
 `?after_revision=N` (feature `background_jobs_delta`, contract 238) takes the `revision` of an earlier
 answer and gives, with `delta: true`, the rows that changed since in `jobs` and in `removed` the `job_id`s
 that are no longer in the first page (they ended a day ago, or were pushed off it), or, with `full: true`,
