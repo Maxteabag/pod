@@ -471,7 +471,7 @@ impl Actor {
                             if !shown.contains(&reply.id) {
                                 shown.push(reply.id.clone());
                             }
-                            show(&mut live.drafts, turn, &live.origin, reply, t);
+                            show(&mut live.drafts, turn, &live.origin, &self.shown, reply, t);
                             continue;
                         }
                         Signal::Glimpse(glimpse) => {

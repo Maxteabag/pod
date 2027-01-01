@@ -464,8 +464,7 @@ fn still_an_answer(world: &mut World, actor: &mut Actor, text: &str) {
     );
 }
 
-#[test]
-fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() {
+fn steered_heartbeat() -> (World, Actor, String) {
     let mut world = World::new("heartbeat-read");
     let mut actor = world.open();
     let primary = Message {
@@ -488,6 +487,46 @@ fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() 
     assert_eq!(actor.shown_whole(world.tick())["items"], json!([]));
     let second = takeover::prompt_uuid("trace-2").unwrap();
     world.says(1, &echo(&second));
+    (world, actor, second)
+}
+
+#[test]
+fn a_heartbeat_keeps_a_users_unfinished_answer_after_a_restart_and_shim_loss() {
+    let (mut world, mut actor, _) = steered_heartbeat();
+    world.says(1, &chunk("The package is ready"));
+    world.hint(&mut actor);
+    let visible = |actor: &Actor| {
+        actor.tail_of(100, Which::WithoutAutomated).unwrap().entries.iter().any(|row|
+            matches!(&row.entry, Entry::Reply(reply) if reply.text == "The package is ready"))
+    };
+    assert!(visible(&actor));
+    drop(actor);
+    let mut actor = world.open();
+    assert!(visible(&actor));
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    world.carry_out(&mut actor, out);
+    assert!(visible(&actor));
+}
+
+#[test]
+fn a_heartbeat_cut_inside_the_acknowledgement_cannot_file_a_users_answer() {
+    let (mut world, mut actor, _) = steered_heartbeat();
+    world.says(1, &chunk("HEARTBEAT_"));
+    world.exits(1, Some(1), None);
+    world.hint(&mut actor);
+    assert!(
+        actor
+            .tail_of(100, Which::WithoutAutomated)
+            .unwrap()
+            .entries
+            .iter()
+            .all(|row| !matches!(&row.entry, Entry::Reply(reply) if reply.text.contains("HEART")))
+    );
+}
+
+#[test]
+fn a_heartbeat_shows_the_answer_to_a_user_once_the_driver_reads_their_message() {
+    let (mut world, mut actor, second) = steered_heartbeat();
     world.says(1, &chunk("Here"));
     world.hint(&mut actor);
     assert_eq!(

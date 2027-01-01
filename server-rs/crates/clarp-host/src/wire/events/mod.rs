@@ -269,6 +269,11 @@ fn ending_detail(last: &Settled, backend: &str, model: &str, end: Option<&TurnEn
         .and_then(|end| end.trace_id.clone())
         .unwrap_or_default();
     match &last.outcome {
+        Outcome::Failed { .. } | Outcome::Interrupted { .. }
+            if last.origin.name() == "heartbeat" =>
+        {
+            json!({"trace_id":trace, "origin":"heartbeat", "message":"Heartbeat check interrupted"})
+        }
         Outcome::Stopped { .. } => {
             // Who stopped it and why, as the Stop said it; and the turn it took from the slot,
             // where one ran.
@@ -576,7 +581,12 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
         _ => "",
     };
     // A turn that failed says why, and that the message is kept.
-    let failed = match status.last.as_ref().map(|last| &last.outcome) {
+    // A diagnostic from a provider may repeat the internal heartbeat prompt.
+    let public_end = status
+        .last
+        .as_ref()
+        .filter(|last| last.origin.name() != "heartbeat");
+    let failed = match public_end.map(|last| &last.outcome) {
         Some(Outcome::Failed {
             reason,
             kind: failure_kind,
@@ -603,11 +613,7 @@ pub fn activity(record: &AgentRecord, status: &Status) -> Value {
         .map_or(summary, |told| told.summary.as_str());
     // The same failure as the chat draws it, for a list that shows its sentence (feature
     // `turn_error_explained`). No message is named: a list sends nothing again.
-    let explained = match status
-        .last
-        .as_ref()
-        .map(|last| (&last.outcome, last.ended_at_ms))
-    {
+    let explained = match public_end.map(|last| (&last.outcome, last.ended_at_ms)) {
         Some((
             Outcome::Failed {
                 reason,

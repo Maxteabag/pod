@@ -162,7 +162,9 @@ impl Hub {
         // As its row will show it: no hidden block, and no half-written tag at its end
         // (issue 824). The item and the row never disagree.
         let shown = clarp_speech::markup::growing_display(text);
-        if self.grows && crate::heartbeat::could_be_acknowledgement(&shown) {
+        if self.grows
+            && (shown.trim().is_empty() || crate::heartbeat::could_be_acknowledgement(&shown))
+        {
             if let Some(row) = row
                 && self.open(turn_id)
                 && !self.has_item(id)

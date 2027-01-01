@@ -226,7 +226,14 @@ impl Actor {
                 for signal in signals.drain(..) {
                     match signal {
                         Signal::Live(live) => {
-                            show(&mut drafts, turn, &message.origin, live, record.t);
+                            show(
+                                &mut drafts,
+                                turn,
+                                &message.origin,
+                                &self.shown,
+                                live,
+                                record.t,
+                            );
                         }
                         Signal::Reply(reply) => {
                             drafts.retain(|draft| draft.id != reply.id);

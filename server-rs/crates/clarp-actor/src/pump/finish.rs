@@ -106,8 +106,7 @@ pub(super) fn apply_reply_signal(
     // A joined user message can be answered in the original heartbeat turn.
     // File the new reply where a filtered log will find it after live handoff.
     reply.origin = if live.origin.name() == "heartbeat"
-        && shown.heartbeat_answer_to_user(&reply.id)
-        && !clarp_kernel::heartbeat::only_the_word(&reply.text)
+        && shown.heartbeat_answer_to_user(&reply.id, &reply.text)
     {
         Origin::User
     } else {

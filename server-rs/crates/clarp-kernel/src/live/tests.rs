@@ -124,7 +124,12 @@ fn ordinary_text_is_sent_on_the_first_distinguishing_piece_with_its_row() {
     ] {
         let mut hub = Hub::new("e", "a", "s").growing();
         hub.begin_turn("s", "c", "t", None, "user", 1);
-        let first_events = hub.message_text("m", first, (None, Some("r")), Some("t"), 2);
+        hub.owe_an_answer();
+        assert!(
+            hub.message_text("m", "", (None, Some("r")), Some("t"), 1)
+                .is_empty()
+        );
+        let first_events = hub.message_text("m", first, (None, None), Some("t"), 2);
         let events = if let Some(next) = next {
             assert!(first_events.is_empty());
             hub.message_text("m", next, (None, None), Some("t"), 3)
@@ -133,5 +138,6 @@ fn ordinary_text_is_sent_on_the_first_distinguishing_piece_with_its_row() {
         };
         assert_eq!(events[0]["ops"][0]["item"]["text"], next.unwrap_or(first));
         assert_eq!(events[0]["ops"][0]["item"]["row_id"], "r");
+        assert_eq!(events[0]["ops"][0]["item"]["phase"], "final");
     }
 }

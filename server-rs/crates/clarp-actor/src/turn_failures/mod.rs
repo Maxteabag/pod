@@ -380,10 +380,18 @@ pub(super) fn show(
     drafts: &mut Vec<Draft>,
     turn: TurnId,
     origin: &Origin,
+    shown: &clarp_kernel::live::Hub,
     live: LiveReply,
     ts_ms: i64,
 ) {
-    // Drafts can also travel in transcript-updated with rows enabled.
+    // Drafts also travel in transcript-updated. Keep the same audience on
+    // replay and if a lost shim makes this draft the only copy of the answer.
+    let origin =
+        if origin.name() == "heartbeat" && shown.heartbeat_answer_to_user(&live.id, &live.text) {
+            &Origin::User
+        } else {
+            origin
+        };
     let text = live.text;
     if origin.name() == "heartbeat"
         || clarp_kernel::heartbeat::could_be_acknowledgement(&text)

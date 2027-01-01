@@ -1660,6 +1660,8 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
             &json!("watcher")
         )
     );
+    let cut = row(&said(from("heartbeat"), "HEARTBEAT_"));
+    assert_eq!(cut["text"], "");
     let nothing = row(&said(from("heartbeat"), "HEARTBEAT_OK"));
     assert_eq!(nothing["text"], "Heartbeat check: no action needed.");
     let something = row(&said(from("heartbeat"), "The disk is full."));
@@ -1687,6 +1689,28 @@ fn what_a_watcher_or_the_hosts_routine_began_is_marked_and_shown_as_such() {
     assert!(previewed(&asked(from("automation"), "The answer is yes.")));
     assert!(previewed(&said(Origin::User, "Done.")));
     assert!(!previewed(&said(Origin::User, "")));
+}
+
+#[test]
+fn a_failed_heartbeat_does_not_echo_the_private_prompt_into_status() {
+    let mut failed = status(
+        None,
+        Some(Outcome::Failed {
+            kind: "unexpected".into(),
+            reason: "Could not answer HEARTBEAT_OK".into(),
+        }),
+    );
+    failed.last.as_mut().unwrap().origin = Origin::Trigger {
+        name: "heartbeat".into(),
+    };
+    let rec = record();
+    for event in [
+        state(&rec, &failed, "codex", None),
+        activity(&rec, &failed),
+        serde_json::to_value(activity_typed(&rec, &failed, None)).unwrap(),
+    ] {
+        assert!(!event.to_string().contains("HEART"), "{event}");
+    }
 }
 
 #[test]

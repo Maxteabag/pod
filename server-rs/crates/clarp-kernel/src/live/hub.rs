@@ -416,8 +416,11 @@ impl Hub {
 
     /// Whether this heartbeat reply answers a confirmed user message. The same
     /// boundary is replayed from the spool after a restart.
-    pub fn heartbeat_answer_to_user(&self, row: &str) -> bool {
-        self.user_joined && self.heartbeat() && !self.private_rows.contains(row)
+    pub fn heartbeat_answer_to_user(&self, row: &str, text: &str) -> bool {
+        self.user_joined
+            && self.heartbeat()
+            && !self.private_rows.contains(row)
+            && !crate::heartbeat::could_be_acknowledgement(text)
     }
 
     /// The conversation decided that the message written into this row was an answer: other
