@@ -408,6 +408,12 @@ impl Outcome {
             reason,
         }
     }
+
+    /// Whether the turn failed because its tool was refused, or stopped, for running on
+    /// another model provider than its agent's.
+    pub fn refused_for_its_provider(&self) -> bool {
+        matches!(self, Self::Failed { kind, .. } if kind == crate::failures::PROVIDER_MISMATCH)
+    }
 }
 
 /// Everything that can happen to a turn. These are what the agent's log holds.

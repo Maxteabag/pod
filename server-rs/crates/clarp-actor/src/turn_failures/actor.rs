@@ -401,6 +401,8 @@ impl Actor {
             why: why.to_owned(),
             message_id: message.id,
             sender,
+            sent_at_ms: last.accepted_at_ms,
+            trace_id: message.trace_id,
             text: message.text,
         })
     }

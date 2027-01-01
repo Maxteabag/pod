@@ -284,6 +284,93 @@ fn a_bound_agent_runs_in_its_own_home_on_its_own_provider_and_never_on_another()
     assert_eq!(said["error"], "own_provider", "{said}");
 }
 
+/// An agent whose message was refused for the recipient's provider is told that it never ran,
+/// with the reason where it may read the recipient. One whose message reached a Codex that was
+/// stopped for it is not: that message was given to a tool.
+#[test]
+fn the_sender_is_told_of_a_launch_refused_for_the_provider_and_not_of_a_stopped_turn() {
+    use crate::folder_missing::{run_admin, told_of};
+
+    let place = Place::new("codex-own-provider-sender");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let heard = host.listen();
+    let sender = host.new_agent("Sender");
+    let bea = bound_agent(&host, "Bea", &own_home(&place, "home-b", "openai"));
+    let third = own_home(&place, "home-c", "stand-in");
+    std::fs::write(third.join("reports"), "openai").unwrap();
+    let cleo = bound_agent(&host, "Cleo", &third);
+    let prompt = |to: &str, text: &str| {
+        let args = ["prompt", "--to", to, "--from", &sender, "--text", text];
+        run_admin(&host, &place, &args);
+    };
+
+    prompt(&cleo, "Please join the branch.");
+    wait_for("the stopped turn", || mismatched(&heard, &cleo) > 0);
+    wait_for("Cleo at rest", || row_of(&host, &cleo)["busy"] == false);
+
+    prompt(&bea, "Please look at the tests.");
+    wait_for("the sender to be told", || {
+        !told_of(&host, &sender).is_empty()
+    });
+    host.post(
+        "/agent-provider",
+        json!({ "session": bea, "add_readers": [sender] }),
+    );
+    prompt(&bea, "And at the others.");
+    wait_for("the sender to be told again", || {
+        told_of(&host, &sender).len() > 1
+    });
+    let told = told_of(&host, &sender);
+    assert_eq!(told.len(), 2, "{told:#?}");
+    let (kind, named) = ("another model provider than its own", "model_provider = ");
+    assert!(told[0].contains("Your message to Bea"), "{}", told[0]);
+    assert!(
+        told[0].contains(kind) && !told[0].contains(named),
+        "{}",
+        told[0]
+    );
+    assert!(told[1].contains(named), "{}", told[1]);
+}
+
+/// The words of a bound agent are withheld from a recipient that may not read it, so they cannot
+/// be given back to it: it knows its message by what sending it was answered.
+#[test]
+fn a_bound_sender_is_told_which_of_its_messages_never_ran() {
+    use crate::folder_missing::{run_admin, told_of};
+
+    let place = Place::new("codex-own-provider-which");
+    let codex = place.root.join("codex");
+    program(&codex, CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let folder = place.root.join("helper-worktree");
+    std::fs::create_dir_all(&folder).unwrap();
+    let made = host.post(
+        "/agents",
+        json!({ "name": "Worker", "backend": "scripted", "cwd": folder }),
+    );
+    let worker = made["session"].as_str().unwrap().to_string();
+    let ada = bound_agent(&host, "Ada", &own_home(&place, "home-a", "stand-in"));
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    for (sent, text) in ["Please join the branch.", "And the other one."]
+        .into_iter()
+        .enumerate()
+    {
+        let args = ["prompt", "--to", &worker, "--from", &ada, "--text", text];
+        let answer: Value = serde_json::from_str(&run_admin(&host, &place, &args)).unwrap();
+        assert_eq!(answer["words_withheld"], true, "{answer}");
+        wait_for("the sender to be told", || {
+            told_of(&host, &ada).len() == sent + 1
+        });
+        let told = told_of(&host, &ada).remove(sent);
+        let trace = format!("trace_id {}", answer["trace_id"].as_str().unwrap());
+        assert!(told.contains(&trace), "{trace} is not in {told}");
+        assert!(!told.contains("withheld"), "{told}");
+    }
+}
+
 #[test]
 fn a_bound_agent_on_the_chat_lane_runs_in_its_own_home_and_leaves_another_provider() {
     let place = Place::new("codex-own-lane");

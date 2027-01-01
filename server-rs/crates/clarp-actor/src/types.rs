@@ -245,6 +245,10 @@ pub struct Unrun {
     pub message_id: String,
     /// The id of the agent that sent it.
     pub sender: String,
+    pub sent_at_ms: i64,
+    /// The one its sender was answered with.
+    pub trace_id: Option<String>,
+    /// As it reached the agent: of a sender the agent may not read, that a message came.
     pub text: String,
     /// The reason, as the agent's own chat says it.
     pub why: String,

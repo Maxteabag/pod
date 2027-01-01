@@ -84,19 +84,31 @@ pub fn unrun_kind(why: &str) -> &'static str {
     match crate::turn_error::code_of("", why) {
         "folder_missing" => "its folder no longer exists",
         "tool_missing" => "its tool is not installed, or not in a version that can be run",
+        "provider_mismatch" => "its tool would have run on another model provider than its own",
         _ => "its tool could not be started",
     }
 }
 
 /// What the agent that sent a message is told where it never ran: to whom it went, why (where
-/// that may be said), and its own words, by which it knows which one it was.
-pub fn unrun_text(recipient: &Who<'_>, text: &str, why: Option<&str>) -> String {
+/// that may be said), and which one it was: `sent`, when and under which trace id, and its own
+/// words, where they were kept.
+pub fn unrun_text(
+    recipient: &Who<'_>,
+    sent: (&str, Option<&str>),
+    text: Option<&str>,
+    why: Option<&str>,
+) -> String {
     let Who { persona, session } = recipient;
     let why = why.map_or_else(String::new, |why| format!("\n\nWhy: {why}"));
-    let text = crate::python::first(text.trim(), 600);
+    let (at, trace) = sent;
+    let trace = trace.map_or_else(String::new, |trace| format!(", trace_id {trace}"));
+    let began = text.map_or_else(String::new, |text| {
+        let text = crate::python::first(text.trim(), 600);
+        format!(" It began: \u{ab}{text}\u{bb}")
+    });
     format!(
         "Your message to {persona} ({session}) was never run: {persona} has read nothing of it, \
-         and no answer will come.{why}\n\nThe message began: \u{ab}{text}\u{bb}"
+         and no answer will come.{why}\n\nThe message was sent at {at}{trace}.{began}"
     )
 }
 

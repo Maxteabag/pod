@@ -230,6 +230,28 @@ fn a_final_launch_refusal_keeps_the_delivery_fact_from_earlier_attempts() {
     }
 }
 
+/// A turn refused for its agent's model provider never ran, unless an earlier attempt did.
+#[test]
+fn a_launch_refused_for_the_provider_never_ran() {
+    use crate::failures::{CONNECTION, NOT_STARTED, provider_mismatch};
+
+    let refused = || StartOutcome::Failed {
+        reason: provider_mismatch("the home names another provider"),
+    };
+    let (ended, _) = accepted().0.start(1_100).0.settle(refused(), 1_200);
+    assert!(ended.never_ran);
+    for (first_failure, never_ran) in [(NOT_STARTED, true), (CONNECTION, false)] {
+        let (running, _) = accepted().0.start(1_100).0.running(1_200);
+        let wait = Wait::Retry {
+            until_ms: 2_000,
+            resume: false,
+        };
+        let (parked, _) = running.park(wait, first_failure.to_owned(), "first".into(), 1_300);
+        let (ended, _) = parked.retry(2_000).0.settle(refused(), 2_100);
+        assert_eq!(ended.never_ran, never_ran, "{first_failure}");
+    }
+}
+
 #[test]
 fn a_turn_waits_between_two_attempts_and_is_the_same_turn_after() {
     let (queued, accepted) = accepted();

@@ -76,15 +76,18 @@ you if none comes. Exit 5 means delivery is uncertain: the request may have
 arrived, so do not send it again; the goal keeps waiting.
 
 A message or request that never ran at all (the recipient's folder is gone, its
-tool is not installed or could not be started) comes back once: the Host tells you
-which message it was and why, or wakes the goal that waits for the request with
-that reason (held for the resume while the user has the goal paused or blocked).
-Where you may not read the recipient you hear only what kind of reason it was, or
-only that the message never ran. Repair the cause before you send it again. A
-missing folder is often a worktree that was removed on purpose: add the worktree
-again or make a new agent. An empty folder in its place is not enough, because the
-agent would then work without its repository. An older Host says all this only in
-the recipient's own chat.
+tool is not installed, could not be started or was refused because it would have
+run on another model provider than its own) comes back once: the Host tells you
+which message it was (when you sent it, the `trace_id` your sending it printed,
+and its first words unless they were withheld from the recipient) and why, or
+wakes the goal that waits for the request with that reason (held for the resume
+while the user has the goal paused or blocked). Where you may not read the
+recipient you hear only what kind of reason it was, or only that the message
+never ran. Repair the cause before you send it again. A missing folder is often
+a worktree that was removed on purpose: add the worktree again or make a new
+agent. An empty folder in its place is not enough, because the agent would then
+work without its repository. An older Host says all this only in the recipient's
+own chat.
 
 When a message starts with `[Request r… from …]`, answer the sender
 explicitly, not only in your own chat:
