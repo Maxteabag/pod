@@ -657,7 +657,15 @@ async fn remove(
         let seen = |seat: &Seat| own(seat) || (who.host_id.is_none() && !seat.is_requested());
         let seat = found.filter(seen).ok_or_else(not_found)?;
         if !seat.is_active() && !seat.is_requested() {
-            return Ok(seat);
+            // A Host learns that it is over, and not who ended it or when.
+            return Ok(match who.host_id {
+                Some(_) => Seat {
+                    removed_at: None,
+                    removed_by: None,
+                    ..seat
+                },
+                None => seat,
+            });
         }
         let who = match who.host_id {
             Some(_) => who,

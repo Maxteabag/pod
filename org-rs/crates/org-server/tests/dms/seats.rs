@@ -393,7 +393,13 @@ async fn either_of_the_two_or_the_host_itself_sends_an_agent_away() {
             (&gone["state"], &gone["removed_by"]),
             (&json!("removed"), &json!(who.id))
         );
-        assert_eq!(remove(&two, who, &seat).await.is(200), gone);
+        // After that nothing changes. Its Host learns that it is over, and not which of the two
+        // ended it, or when.
+        let mut over = gone.clone();
+        merge(&mut over, json!({"removed_at":null,"removed_by":null}));
+        for (who, told) in [(alice, &gone), (bob, &gone), (&host, &over)] {
+            assert_eq!(remove(&two, who, &seat).await.is(200), *told);
+        }
         org.read(&two.path("/history"), &host)
             .await
             .refused(403, "room_forbidden");
