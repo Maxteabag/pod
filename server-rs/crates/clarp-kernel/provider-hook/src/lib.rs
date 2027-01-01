@@ -30,6 +30,15 @@ pub const LANE_TURN_CONTEXT: &str = concat!(
     "are disabled on this Host, tell the user you will not be woken."
 );
 
+/// What a watcher (Claude Code's `Monitor`) is told before it starts, in either process.
+pub const WATCHER_CONTEXT: &str = concat!(
+    "Pod: you hear this watcher while the current turn runs, and only briefly after your ",
+    "reply. Pod keeps no process for a watcher: it is ended then, and lines it would have ",
+    "read later reach nobody. For a watcher that must go on and wake you, use the ",
+    "pod-background-jobs skill's run_detached_job.sh --goal <your goal> ",
+    "(\"Completion that must wake you\")."
+);
+
 pub fn valid_id(id: &str) -> bool {
     (1..=160).contains(&id.len())
         && id
@@ -55,6 +64,12 @@ pub fn background_hook_told(agent: &str, told: Option<&str>, payload: &Value) ->
     let input = payload["tool_input"]
         .as_object()
         .or_else(|| payload["tool"]["input"].as_object())?;
+    if tool == Some("Monitor") {
+        return told.map(|_| {
+            json!({"hookSpecificOutput":
+                {"hookEventName": "PreToolUse", "additionalContext": WATCHER_CONTEXT}})
+        });
+    }
     if tool != Some("Bash") || input.get("run_in_background") != Some(&Value::Bool(true)) {
         return None;
     }

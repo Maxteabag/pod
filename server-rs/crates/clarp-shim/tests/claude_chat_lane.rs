@@ -19,9 +19,10 @@ use serde_json::{Value, json};
 /// change is told as Claude Code tells it, and it answers the end of one by itself, for as long
 /// as the file `slow` is there. A message waits for that answer; its text says how it ends:
 /// `hold` at an interrupt, `fail` in an error, `compact` after a compaction, others at once.
-/// `together` is one it reads in one go with a Stop: dropped, with no result.
+/// `together` is one it reads in one go with a Stop: dropped, with no result. A command named
+/// `watch-…` is a watcher: each of its lines, two a second, has the model asked (`asked`).
 const CLAUDE: &str = r#"#!/usr/bin/env python3
-import json, pathlib, queue, sys, threading
+import json, pathlib, queue, sys, threading, time
 root = pathlib.Path(__file__).resolve().parent
 def say(kind, **fields):
     print(json.dumps({"type": kind, **fields}), flush=True)
@@ -33,7 +34,10 @@ def read():
         lines.put(json.loads(line))
     lines.put(None)
 threading.Thread(target=read, daemon=True).start()
-tasks, waiting, runs, together = [], [], None, None
+tasks, waiting, runs, together, spoke = [], [], None, None, 0
+def listed():
+    say("system", subtype="background_tasks_changed",
+        tasks=[{"task_id": name, "ambient": name.startswith("ambient")} for name in tasks])
 while True:
     try:
         line = lines.get(timeout=0.01)
@@ -41,14 +45,24 @@ while True:
         file = root / "run"
         now = file.read_text().split() if file.exists() else []
         if now != tasks:
-            ended, tasks = set(tasks) - set(now), now
-            say("system", subtype="background_tasks_changed",
-                tasks=[{"task_id": name, "ambient": name.startswith("ambient")} for name in now])
+            ended, new, tasks = set(tasks) - set(now), set(now) - set(tasks), now
+            for name in new:
+                if name.startswith("watch-"):
+                    say("assistant", message={"id": "call-" + name, "content": [{"type": "tool_use", "name": "Monitor", "id": "tool-" + name}]})
+            listed()
+            for name in new:
+                say("system", subtype="task_started", task_id=name, tool_use_id="tool-" + name)
             if ended:
                 runs = {"uuid": None, "text": "notice"}
         if runs and runs["text"] == "notice" and not (root / "slow").exists():
             result(None)
             runs = None
+        if not waiting and not runs and time.time() > spoke + 0.5 and any(name.startswith("watch-") for name in tasks):
+            spoke = time.time()
+            with (root / "asked").open("a") as asked:
+                asked.write("request\n")
+            say("assistant", message={"id": f"line-{spoke}", "content": []})
+            result(None)
         if waiting and not runs:
             runs = waiting.pop(0)
             with (root / "began").open("a") as began:
@@ -68,6 +82,11 @@ while True:
         waiting.append({"uuid": line["uuid"], "text": line["message"]["content"]})
         continue
     asked, answer = line["request"], {}
+    if asked["subtype"] == "stop_task":
+        tasks.remove(asked["task_id"])
+        (root / "run.next").write_text(" ".join(tasks))
+        (root / "run.next").rename(root / "run")
+        listed()
     if asked["subtype"] == "cancel_async_message":
         left = [one for one in waiting if one["uuid"] != asked["message_uuid"]]
         answer = {"cancelled": len(left) < len(waiting)}
@@ -206,11 +225,12 @@ impl Lane {
         assert_eq!(ended(&claim), (Some(0), None));
     }
 
+    fn reads(&self, file: &str) -> String {
+        fs::read_to_string(self.root.join(file)).unwrap_or_default()
+    }
+
     fn began(&self, text: &str) -> bool {
-        fs::read_to_string(self.root.join("began"))
-            .unwrap_or_default()
-            .lines()
-            .any(|began| began == text)
+        self.reads("began").lines().any(|began| began == text)
     }
 
     fn stays(&mut self, time: Duration) {
@@ -284,6 +304,24 @@ fn a_lane_says_whether_its_login_is_still_the_one_it_started_with() {
 #[test]
 fn a_watcher_of_claude_codes_own_does_not_keep_the_lane() {
     let mut lane = Lane::start("ambient", IDLE, "ambient-watch");
+    lane.leaves();
+}
+
+#[test]
+fn a_watcher_has_the_model_asked_no_more_once_claude_code_answered_by_itself() {
+    // With nothing else there it keeps no process, as a lane with no command.
+    let mut lane = Lane::start("watcher", LONG, "watch-log");
+    lane.leaves();
+    assert_eq!(lane.reads("run"), "", "it was ended, not left behind");
+    drop(lane);
+    // A command keeps the process, and runs on without the watcher.
+    let mut lane = Lane::start("watched", LONG, "watch-log server");
+    until("the watcher is ended", || lane.reads("run") == "server");
+    let asked = lane.reads("asked");
+    lane.stays(IDLE);
+    assert_eq!(lane.reads("asked"), asked);
+    lane.turn("next");
+    lane.runs("");
     lane.leaves();
 }
 

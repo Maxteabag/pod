@@ -40,6 +40,7 @@ impl Lane {
         };
         self.own.keep_token(token, "Claude");
         self.claims = self.claims.saturating_add(1);
+        self.behind.turn_runs();
         self.idle.reset();
         self.turn = Some(Turn {
             claim,
@@ -163,9 +164,7 @@ impl Lane {
         if kind == "system" && event["subtype"] == "compact_boundary" {
             self.renew = true;
         }
-        if kind == "system" && event["subtype"] == "background_tasks_changed" {
-            self.runs_behind(&event);
-        }
+        self.runs_behind(&event);
         // A message read together with the Stop is dropped before it begins: its taking back is
         // answered `cancelled: false`, no result comes, and only this line says what became of
         // it, before the interrupt is answered (measured with 2.1.321 and 2.1.358).
@@ -183,11 +182,19 @@ impl Lane {
         let Some(turn) = self.turn.as_mut() else {
             // Claude Code answered with no turn of the Host's running: what it holds is no
             // longer what the Host knows of the conversation, and a new process reads it anew,
-            // once no command runs that would end with this one.
-            if top_result && !self.background {
+            // once no command runs that would end with this one. Its watchers end here either
+            // way: each line of theirs would be one more request that nobody sees.
+            if let Some(said) = self.behind.request(&event) {
+                eprintln!("clarp-shim: Claude lane of {}: {said}", self.agent);
+            }
+            if !top_result {
+                return Ok(false);
+            }
+            if !self.behind.commands() {
                 eprintln!("clarp-shim: Claude lane: a result came with no turn; leaving");
                 return Ok(true);
             }
+            self.end_watchers();
             return Ok(false);
         };
         turn.writer.append(&Record {
@@ -248,16 +255,25 @@ impl Lane {
     }
 
     /// Claude Code says which background tasks run now: all of them, each time one starts or
-    /// ends. One it calls ambient (a watcher of its own) is no work.
+    /// ends.
     fn runs_behind(&mut self, event: &Value) {
-        let runs = event["tasks"]
-            .as_array()
-            .is_some_and(|tasks| tasks.iter().any(|task| task["ambient"] != true));
-        if self.background && !runs {
+        let before = self.behind.commands();
+        self.behind.line(event);
+        let now = self.behind.commands();
+        if before && !now {
             self.idle.reset();
         }
-        self.background = runs;
-        self.show();
+        if before != now {
+            self.show();
+        }
+    }
+
+    /// Ends what only watches. Claude Code writes the end of each where the agent reads it.
+    pub(super) fn end_watchers(&mut self) {
+        let lines = self.behind.end_watchers();
+        if !lines.is_empty() {
+            let _ = self.give(&lines);
+        }
     }
 
     /// The attempt is over: its spool says so as a turn's own shim says its tool exited, and the

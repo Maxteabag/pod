@@ -56,6 +56,17 @@ pub fn take_back(request_id: &str, message: &str) -> String {
     .to_string()
 }
 
+/// The line that ends one background task and leaves the others: Claude Code writes its end
+/// notice and does not ask the model (measured with 2.1.321 and 2.1.358 on 1 Jan 2027).
+pub fn stop_task(task: &str) -> String {
+    serde_json::json!({
+        "type": "control_request",
+        "request_id": format!("clarp-stop-task-{task}"),
+        "request": {"subtype": "stop_task", "task_id": task},
+    })
+    .to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 pub enum Request {

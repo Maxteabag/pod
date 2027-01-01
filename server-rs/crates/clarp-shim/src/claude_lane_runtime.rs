@@ -23,7 +23,9 @@
 //!
 //! A background command ends with the process that runs it. So while one runs the lane is not
 //! idle, and of those reasons only a retirement, another login and Claude Code's exit still end
-//! it: the others wait for the last command, and turns go on running on it meanwhile.
+//! it: the others wait for the last command, and turns go on running on it meanwhile. A watcher,
+//! which has the model asked at each line it reads, keeps nothing: it is ended at Claude Code's
+//! first answer of its own, and when the lane leaves.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -45,6 +47,9 @@ use crate::lane_own::{Idle, Own, hold_owner, lock_exclusive, name_tool};
 use crate::lane_socket::{Socket, TurnAsk, write};
 
 mod attempt;
+mod behind;
+
+use behind::Behind;
 
 /// How long a Stop that named no time gives Claude Code to answer its interrupt.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -196,6 +201,8 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
                 })?;
         }
         let idle = Idle::new(own.idle);
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let agent = name.strip_suffix("-cll").unwrap_or(&name).to_owned();
         let mut lane = Lane {
             child,
             stdin,
@@ -216,7 +223,8 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
             watchers: Vec::new(),
             leave_after: false,
             renew: false,
-            background: false,
+            behind: Behind::default(),
+            agent,
             stops: 0,
             retire_reply: None,
         };
@@ -321,8 +329,10 @@ struct Lane {
     /// The next turn had better run in a new process (an error, a compaction): the lane leaves
     /// once its attempt has ended and no background command runs.
     renew: bool,
-    /// Background commands run in Claude Code, of any turn: as it last said itself.
-    background: bool,
+    /// What runs in Claude Code behind its turns, of any of them.
+    behind: Behind,
+    /// Whose lane it is, for its log.
+    agent: String,
     stops: u64,
     retire_reply: Option<UnixStream>,
 }
@@ -348,12 +358,12 @@ impl Lane {
 
     /// Whether something runs on the lane: an attempt, or a command an earlier one left behind.
     fn works(&self) -> bool {
-        self.turn.is_some() || self.background
+        self.turn.is_some() || self.behind.commands()
     }
 
     /// Whether the lane, with no attempt running, has a reason to leave by itself now.
     fn leaves(&self) -> bool {
-        self.turn.is_none() && (self.leave_after || self.renew && !self.background)
+        self.turn.is_none() && (self.leave_after || self.renew && !self.behind.commands())
     }
 
     fn show(&mut self) {
@@ -384,7 +394,7 @@ impl Lane {
     fn deadline(&self) -> Option<Instant> {
         match &self.turn {
             Some(turn) => turn.stop_by,
-            None => self.idle.deadline(!self.background),
+            None => self.idle.deadline(!self.behind.commands()),
         }
     }
 
@@ -402,7 +412,7 @@ impl Lane {
                         if self.turn.is_some() {
                             return self.unanswered_stop();
                         }
-                        if self.idle.over(!self.background) {
+                        if self.idle.over(!self.behind.commands()) {
                             return Ok(());
                         }
                         continue;
@@ -514,6 +524,7 @@ impl Lane {
     /// Ends Claude Code before the lane goes: its input is closed, it is given a moment to end
     /// by itself, and then its group is ended. What answers a retirement is given back.
     fn leave(&mut self) -> Option<UnixStream> {
+        self.end_watchers();
         drop(self.stdin.take());
         let until = Instant::now() + EXIT_LIMIT;
         loop {

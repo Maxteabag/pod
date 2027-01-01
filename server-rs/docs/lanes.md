@@ -714,8 +714,8 @@ time the user reads the answer.
 
 **While a background command runs, the lane stays** (issue 1043). The command is a child of the
 kept process and ends with it. Claude Code says which ones run each time one starts or ends
-(`background_tasks_changed`, the whole list; one it calls `ambient` is no work), and while there
-is one:
+(`background_tasks_changed`, the whole list; one it calls `ambient` is no work, and neither is a
+watcher, below), and while there is one:
 - the lane's idle time does not run, and its status says `working`, so it is never asked to make
   room;
 - it stays after an answer Claude Code gave by itself, after a turn that ended in an error and
@@ -726,6 +726,16 @@ is one:
 What still ends it, and the commands with it: another login, a terminal on the conversation, a
 move, a Host `/compact`, the setting turned off, and a turn that needs other start options (its
 model, effort or MCP servers changed).
+
+**A watcher keeps nothing.** A task of Claude Code's `Monitor` tool reports each line its command
+prints, and each report is a request to the model with the whole conversation. Between turns
+nobody sees those. So at the first answer Claude Code gives with no turn, and when the lane leaves,
+the lane ends its watchers (`stop_task`; Claude Code writes their end where the agent reads it),
+and no command. The list of tasks does not tell the two apart: `task_started`, which follows it,
+names the tool call. The agent is told before the watcher starts (`WATCHER_CONTEXT`). Each request
+to the model between two turns is one line in the Host's log: the agent, which task ended just
+before it or which watchers run, and the tokens read. What ran between turns is not in the chat yet
+(issue 1046).
 
 What waiting costs: 92 MiB of PSS for the lane with Claude Code 2.1.358 on a short conversation, 95 MiB
 65 s later; nine kept processes in daily use held 68 to 128 MiB each (1 Jan 2027). What the
