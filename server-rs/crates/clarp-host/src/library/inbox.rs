@@ -201,12 +201,14 @@ pub(super) fn select_inbox_page(
                 next_change = Some(next_change.map_or(at, |old: i64| old.min(at)));
             }
             if snooze.is_none() {
-                shown.push((member, view, artifact.for_side(side), "blocking"));
+                // A dedicated bucket lets older clients that already render /attention
+                // skip this copy instead of showing a second blocking document.
+                shown.push((member, view, artifact.for_side(side), "decision"));
             }
         }
     }
     let rank = |bucket: &str| match bucket {
-        "blocking" => 0_u8,
+        "blocking" | "decision" => 0_u8,
         "review" => 1_u8,
         _ => 2_u8,
     };

@@ -6227,7 +6227,9 @@ and driven strictly by Host server time (`until_ms`).
 
 An open decision from a janitor appears in `GET /attention?decision_format=2`
 with its original `agent_id` and `session`. It counts once in Updates. The same
-decision appears as a blocking artifact in `GET /attention/inbox`. Use the
+decision appears in `GET /attention/inbox` with `attention_bucket: "decision"`
+at the same priority as blocking artifacts. This keeps older apps from also
+showing it as a document. Use the
 decision ID on this Host to identify a single card across both feeds. No other
 janitor artifacts enter those feeds. Failures keep their separate `janitor_items`.
 Previously open decisions also appear. Answers, withdrawal, expiry, archiving

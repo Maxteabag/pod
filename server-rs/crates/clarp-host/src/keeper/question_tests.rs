@@ -485,6 +485,7 @@ async fn a_janitors_decision_counts_once_until_snoozed_or_closed_and_never_rings
         if expected == 1 {
             assert_eq!(attention["items"][0]["about"], about);
             assert_eq!(attention["items"][0]["session"], keeper.record.session);
+            assert_eq!(rows[0]["attention_bucket"], "decision");
             assert_eq!(rows[0]["decision"]["decision_id"], id);
             assert_eq!(rows[0]["decision"]["about"], about);
         }
