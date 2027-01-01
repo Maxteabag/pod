@@ -5,11 +5,57 @@ use clarp_kernel::requests::{self, NOT_DELIVERED};
 use serde_json::{Value, json};
 
 use crate::agent::GoalCaller;
+use crate::bound_privacy::{Reader, may_prompt, may_read};
 use crate::edge::App;
+use crate::fleet::{AgentRecord, Member};
 use crate::request_tool::{act, plan_of};
 
-/// The Host refused the request: the wait is settled truthfully, not left to its deadline.
-/// Answers whether a goal was told.
+/// Whether a goal with this wake takes the result it waits for: it waits, or the user paused or
+/// blocked it meanwhile and the result is held for the resume.
+pub(crate) fn takes_result(wake: &Value) -> bool {
+    let truthy = |value: &Value| !(value.is_null() || value == &json!({}) || value == &json!(""));
+    match wake["state"].as_str() {
+        Some("waiting") => true,
+        Some("paused" | "blocked") => {
+            wake.get("paused_dependency_due_at").is_some() && !truthy(&wake["dependency_result"])
+        }
+        _ => false,
+    }
+}
+
+/// Why a message never ran, as far as the agent that sent it may hear it: the reason where it
+/// may read the agent the message was for, what kind it was where it may only write to it, and
+/// nothing where it may do neither.
+fn reason_between<'a>(
+    sender: &AgentRecord,
+    recipient: &AgentRecord,
+    why: &'a str,
+) -> Option<&'a str> {
+    let sender = Reader::agent(sender);
+    if may_read(&sender, recipient) {
+        Some(why)
+    } else if may_prompt(&sender, recipient) {
+        Some(requests::unrun_kind(why))
+    } else {
+        None
+    }
+}
+
+/// The same between two agents by their ids, as they are now: either may have been bound, or
+/// have come to work for an organization, while the message waited.
+pub(crate) fn reason_for<'a>(
+    app: &App,
+    sender: &str,
+    recipient: &str,
+    why: &'a str,
+) -> Option<&'a str> {
+    let directory = app.fleet.directory();
+    let (sender, recipient) = (directory.by_id(sender)?, directory.by_id(recipient)?);
+    reason_between(&sender.record, &recipient.record, why)
+}
+
+/// The Host refused the request, or it never ran: the wait is settled truthfully, not left to
+/// its deadline. Answers whether a goal was told.
 pub(crate) async fn abandon_wait(
     app: &App,
     plan_id: &str,
@@ -23,10 +69,7 @@ pub(crate) async fn abandon_wait(
             return false;
         };
         let wake = &plan["goal"]["continuation"];
-        if plan["status"] != "active"
-            || wake["state"] != "waiting"
-            || wake["dependency_key"] != key.as_str()
-        {
+        if wake["dependency_key"] != key.as_str() || !takes_result(wake) {
             return false;
         }
         let evidence = format!("request {request_id} {NOT_DELIVERED}: {why}");
@@ -39,6 +82,32 @@ pub(crate) async fn abandon_wait(
         }
     }
     false
+}
+
+/// The requester's goal that waits for this request is told that it never ran. Answers whether
+/// it was told, by this or by the scheduler's look ([`settle_failed_waits`]).
+pub(crate) async fn settle_unrun(
+    app: &App,
+    requester: &Member,
+    request_id: &str,
+    why: &str,
+) -> bool {
+    let key = requests::dependency_key(request_id);
+    let named = || {
+        let view = requester.agent.view();
+        view.books.goals.naming_dependency(&key, app.clock.now_ms())
+    };
+    let Some(plan) = named() else {
+        return false;
+    };
+    let plan_id = plan["plan_id"].as_str().unwrap_or_default();
+    if abandon_wait(app, plan_id, request_id, why, GoalCaller::System).await {
+        return true;
+    }
+    named().is_some_and(|plan| {
+        let result = &plan["goal"]["continuation"]["dependency_result"];
+        result["key"] == key.as_str() && result["outcome"] == "failed"
+    })
 }
 
 /// The scheduler settles a peer wait only from the recipient's own terminal evidence.
@@ -70,11 +139,54 @@ pub(crate) async fn settle_failed_waits(app: &App) -> bool {
                     .unrun_request(&message_id, &requester.record.agent_id)
                     .await
                 {
-                    abandon_wait(app, &plan.plan_id, request_id, &why, GoalCaller::System).await;
+                    let (asker, asked) = (&requester.record.agent_id, &recipient.record.agent_id);
+                    let why = reason_for(app, asker, asked, &why).unwrap_or(requests::NEVER_RAN);
+                    abandon_wait(app, &plan.plan_id, request_id, why, GoalCaller::System).await;
                     break;
                 }
             }
         }
     }
     waits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(name: &str) -> AgentRecord {
+        AgentRecord {
+            agent_id: format!("id-{name}"),
+            session: name.to_string(),
+            persona: name.to_uppercase(),
+            backend: "codex".to_string(),
+            ..AgentRecord::default()
+        }
+    }
+
+    #[test]
+    fn the_reason_goes_as_far_as_the_sender_may_read_the_recipient() {
+        let why = "This agent's folder /work/a-name no longer exists. Recreate it";
+        let sender = record("sender");
+        let mut recipient = record("recipient");
+        assert_eq!(reason_between(&sender, &recipient, why), Some(why));
+
+        recipient.codex_home = "/homes/recipient".to_string();
+        recipient.codex_provider = "its-own".to_string();
+        let kind = Some("its folder no longer exists");
+        assert_eq!(reason_between(&sender, &recipient, why), kind);
+        recipient.readers.push(sender.agent_id.clone());
+        assert_eq!(reason_between(&sender, &recipient, why), Some(why));
+
+        // Between an organization's agent and another's, or the owner's own: not even the kind.
+        let mut member = record("member");
+        member.org_id = Some("one".to_string());
+        let mut other = record("other");
+        other.org_id = Some("two".to_string());
+        assert_eq!(reason_between(&member, &sender, why), None);
+        assert_eq!(reason_between(&sender, &member, why), None);
+        assert_eq!(reason_between(&member, &other, why), None);
+        other.org_id = member.org_id.clone();
+        assert_eq!(reason_between(&member, &other, why), Some(why));
+    }
 }

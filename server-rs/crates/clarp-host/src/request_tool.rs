@@ -20,7 +20,7 @@ use crate::edge::{self, App};
 use crate::fleet::Member;
 use crate::goaltool::{self, Ask};
 use crate::ids;
-use crate::peer_waits::abandon_wait;
+use crate::peer_waits::{abandon_wait, takes_result};
 use crate::tools::ToolAnswer;
 
 /// How far back a conversation is read to count the updates a request has brought.
@@ -480,16 +480,9 @@ async fn plan_reply(
             let plan_id = plan["plan_id"].as_str().unwrap_or("").to_string();
             return Ok((requester, Way::Delivered { plan_id }));
         }
-        // Waiting, or held for the resume of a pause or a block: the goal takes it. A goal
-        // that moved on (its deadline woke the asker, say) cannot: then the result comes
-        // as a message rather than being lost.
-        let truthy =
-            |value: &Value| !(value.is_null() || value == &json!({}) || value == &json!(""));
-        let holds = state == "waiting"
-            || (matches!(state, "paused" | "blocked")
-                && wake.get("paused_dependency_due_at").is_some()
-                && !truthy(&wake["dependency_result"]));
-        if holds {
+        // A goal that moved on (its deadline woke the asker, say) cannot take it: then the
+        // result comes as a message rather than being lost.
+        if takes_result(wake) {
             let data = json!({
                 "key": key, "outcome": "succeeded", "evidence": requests::evidence(&said)?,
             });

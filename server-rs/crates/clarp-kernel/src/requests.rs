@@ -72,7 +72,39 @@ pub fn unrun_reason<'a>(status: &str, started: bool, notice: Option<&'a str>) ->
             .map_or(notice, |(_, detail)| detail);
         return Some(detail.trim()).filter(|detail| !detail.is_empty());
     }
-    (!started).then_some("its queued message ended failed and was never run")
+    (!started).then_some(NEVER_RAN)
+}
+
+/// Why a message never ran, where no more is known of it or may be said.
+pub const NEVER_RAN: &str = "its queued message ended failed and was never run";
+
+/// What kind of reason this is, for who may not read the agent the message was for: neither its
+/// folder nor what its tool said.
+pub fn unrun_kind(why: &str) -> &'static str {
+    match crate::turn_error::code_of("", why) {
+        "folder_missing" => "its folder no longer exists",
+        "tool_missing" => "its tool is not installed, or not in a version that can be run",
+        _ => "its tool could not be started",
+    }
+}
+
+/// What the agent that sent a message is told where it never ran: to whom it went, why (where
+/// that may be said), and its own words, by which it knows which one it was.
+pub fn unrun_text(recipient: &Who<'_>, text: &str, why: Option<&str>) -> String {
+    let Who { persona, session } = recipient;
+    let why = why.map_or_else(String::new, |why| format!("\n\nWhy: {why}"));
+    let text = crate::python::first(text.trim(), 600);
+    format!(
+        "Your message to {persona} ({session}) was never run: {persona} has read nothing of it, \
+         and no answer will come.{why}\n\nThe message began: \u{ab}{text}\u{bb}"
+    )
+}
+
+/// The request a message was sent for, by its id.
+pub fn request_of(message_id: &str) -> Option<&str> {
+    message_id
+        .strip_prefix("u-peer-req-")
+        .filter(|id| is_request_id(id))
 }
 
 /// What the agent that is asked is told: the request, and how to answer it.

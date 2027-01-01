@@ -267,6 +267,7 @@ pub(crate) async fn finish_startup(
     }
     clarp_host::watch_lane_pressure(app);
     clarp_host::schedules::run(app);
+    clarp_host::unrun::run(app);
     clarp_host::experience_watch::run(app);
     if app.config.modules.search_enabled() {
         clarp_host::search::run(app);
