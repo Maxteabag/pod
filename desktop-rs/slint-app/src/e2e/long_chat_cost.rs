@@ -66,9 +66,13 @@ fn live(ops: serde_json::Value) -> Result<(), String> {
     control("/__control/live-event", &json!({"session": SESSION, "event": {"server_now_ms": chrono::Utc::now().timestamp_millis(), "ops": ops}}))
 }
 
+/// When the measuring began: the UI thread's CPU time, the clock, and how many
+/// wakes and frames there had been.
+type Begun = (Duration, Instant, usize, usize);
+
 fn stream(kind: &'static str) -> Stage {
     let mut sent = false;
-    let started: Rc<RefCell<Option<(Duration, Instant, usize, usize)>>> = Rc::default();
+    let started: Rc<RefCell<Option<Begun>>> = Rc::default();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     (kind, Box::new(move |_, _, elapsed| {
         if !sent {
