@@ -322,6 +322,20 @@ pub fn open_dm(conn: &Connection, by: &str, with: &str) -> Result<(String, bool)
     Ok((room_id, true))
 }
 
+/// Ends what agents ask for in conversations that the other person has left. Nobody can let them in
+/// any more. The database does that when somebody leaves, and did not always do it.
+pub(crate) fn end_requests(conn: &Connection) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE room_agents SET state = 'removed', removed_at = ?1
+         WHERE state = 'requested' AND room_id IN (
+             SELECT p.room_id FROM dm_pairs p WHERE 2 > (
+                 SELECT count(*) FROM room_members m
+                 WHERE m.room_id = p.room_id AND m.user_id IN (p.user_a, p.user_b)))",
+        [now_ms()],
+    )?;
+    Ok(())
+}
+
 const PAIRED: &str = "dm_pairs_made";
 const HOPS_RAISED: &str = "room_hops_raised";
 

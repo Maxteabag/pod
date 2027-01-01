@@ -1,0 +1,16 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_asked"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "seat_id": "seat_asked",
+      "room_id": "room_alice_bob",
+      "agent_name": "agent-alice",
+      "state": "requested"
+    }
+  }
+}

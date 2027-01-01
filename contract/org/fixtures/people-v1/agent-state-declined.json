@@ -1,0 +1,16 @@
+{
+  "as": "alice-host",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms/room_alice_carol/agents/seat_declined"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "seat_id": "seat_declined",
+      "room_id": "room_alice_carol",
+      "agent_name": "agent-alice-2",
+      "state": "declined"
+    }
+  }
+}

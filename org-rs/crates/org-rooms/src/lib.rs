@@ -59,6 +59,7 @@ async fn get_peer_card(
         "direct_messages",
         "agent_working",
         "room_scope",
+        "seat_requests",
     ];
     // What the operator has to set up first.
     if state.push.is_some() {

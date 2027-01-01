@@ -72,7 +72,8 @@ impl Scene {
             .unwrap_or_default()
             .to_string();
         // What only its sender asks for is not there for anybody else.
-        let status = if code == "upload_not_found" { 404 } else { 403 };
+        let hidden = ["upload_not_found", "seat_not_found"].contains(&&*code);
+        let status = if hidden { 404 } else { 403 };
         assert_eq!(reply.status, status, "{at}: {body}");
         // Their own device is told what is the matter with it.
         let own = caller.code != "room_forbidden" && code == caller.code;

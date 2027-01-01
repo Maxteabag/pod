@@ -3,7 +3,7 @@
 //! agents did, so a Host that says nothing of an agent can only ask.
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::events::{record_dm_updated, Passing};
@@ -21,7 +21,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/rooms/{id}/agents/request", post(request_route))
         .route("/v1/rooms/{id}/agents/{seat}/answer", post(answer))
         .route("/v1/rooms/{id}/agents/{seat}/working", post(working))
-        .route("/v1/rooms/{id}/agents/{seat}", delete(remove))
+        .route("/v1/rooms/{id}/agents/{seat}", get(look).delete(remove))
 }
 
 /// A place for an agent in a direct message.
@@ -497,6 +497,31 @@ async fn request_route(
         StatusCode::OK
     };
     Ok((status, Json(seat.described())))
+}
+
+/// Says to the Host of an agent what became of its request: a yes, a no, or that it is gone. Nothing
+/// may have let that Host in, so it is told no more than this, and everybody else has the list.
+async fn look(
+    State(state): State<AppState>,
+    session: Session,
+    Path((room_id, seat_id)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let seat = session.read(&state.db, |conn, who| {
+        rooms::kind_of(conn, &room_id)?.ok_or_else(rooms::not_found)?;
+        let its_own = |seat: &Seat| {
+            who.host_id.as_ref() == Some(&seat.host_id)
+                && !who.is_runner
+                && seat.owner_user_id == who.user_id
+        };
+        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(its_own);
+        seat.ok_or_else(not_found)
+    })?;
+    Ok(Json(json!({
+        "seat_id": seat.id,
+        "room_id": seat.room_id,
+        "agent_name": seat.agent_name,
+        "state": seat.state,
+    })))
 }
 
 #[derive(Debug, Deserialize)]

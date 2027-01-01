@@ -33,6 +33,7 @@
         "direct_messages",
         "agent_working",
         "room_scope",
+        "seat_requests",
         "org_push",
         "calls",
         "call_transcripts"
