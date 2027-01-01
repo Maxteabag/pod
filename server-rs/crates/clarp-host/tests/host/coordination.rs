@@ -1879,3 +1879,39 @@ fn a_helpers_own_chat_shows_the_turns_other_agents_start_unless_the_user_hid_it(
     let prompt = from_boss("hal", "and the deploy", "to-hal-hidden");
     assert!(prompt.contains(reminder), "{prompt}");
 }
+
+#[test]
+fn automatic_delegation_checks_the_recommended_reader_before_changing_tools() {
+    for (suffix, ready) in [("ready", true), ("signed-out", false)] {
+        let place = Place::new(&format!("delegator-recommendation-{suffix}"));
+        let (codex, claude, asked) = routing_model(&place, &json!([]));
+        if !ready {
+            program(&codex, "#!/bin/sh\nexit 1\n");
+        }
+        let host = place.start_in(
+            "",
+            &[],
+            &[
+                ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+                ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ],
+        );
+        let session = host.new_agent("Maple");
+        host.post(
+            "/orchestrator/settings",
+            json!({"enabled":true,"fallback_only":false}),
+        );
+        host.post(
+            "/send",
+            json!({"session":session,"text":"hm","hands_free":true,"client_msg_id":"first"}),
+        );
+        let log = std::fs::read_to_string(&asked).unwrap();
+        let question: Value = serde_json::from_str(log.trim()).unwrap();
+        assert_eq!(question["args"][0], if ready { "exec" } else { "-p" });
+        let decisions = host.get("/orchestrator/decisions?limit=1");
+        assert_eq!(
+            decisions["decisions"][0]["provider"],
+            if ready { "codex" } else { "claude" }
+        );
+    }
+}

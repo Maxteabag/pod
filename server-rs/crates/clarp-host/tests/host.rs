@@ -14390,6 +14390,9 @@ fn routing_model(place: &Place, rules: &Value) -> (PathBuf, PathBuf, PathBuf) {
     let script = format!(
         r#"#!/usr/bin/env python3
 import json, sys
+if sys.argv[1:] in (["auth", "status"], ["login", "status"]):
+    print(json.dumps(dict(loggedIn=True)))
+    raise SystemExit(0)
 question = sys.stdin.read()
 packet, _ = json.JSONDecoder().raw_decode(question.split("INPUT:\n", 1)[1])
 rules = json.loads({rules})
