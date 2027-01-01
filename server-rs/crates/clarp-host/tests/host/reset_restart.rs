@@ -87,6 +87,8 @@ esac
             ),
         )
         .unwrap();
+        let backend = place.root.join("refusal");
+        program(&backend, super::config_named::REFUSAL);
         let start = || {
             place.start_in(
                 "",
@@ -101,12 +103,14 @@ esac
                     "100",
                 ],
                 &[
-                    ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
-                    ("CLARP_CODEX_PROGRAM", "/bin/false"),
+                    ("CLARP_CLAUDE_PROGRAM", backend.to_str().unwrap()),
+                    ("ANTHROPIC_MODEL", "claude-opus"),
+                    ("CLARP_CODEX_PROGRAM", backend.to_str().unwrap()),
                 ],
             )
         };
         let mut host = start();
+        super::config_named::wait_for_quota(&host, if modern { "codex" } else { "claude" });
         host.post(
             "/agents",
             json!({"session":"scan","name":"scan","backend":"codex"}),

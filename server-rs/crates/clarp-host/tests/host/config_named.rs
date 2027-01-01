@@ -18,6 +18,39 @@ codex) printf '%s\n' '{"accounts":[]}' ;;
 esac
 "#;
 
+pub(super) const REFUSAL: &str = r#"#!/bin/sh
+case "$1" in
+  auth) echo '{"loggedIn":true}'; exit 0 ;;
+  --version) echo '1.0.0'; exit 0 ;;
+  exec)
+    cat >/dev/null
+    echo '{"type":"thread.started","thread_id":"00000000-0000-7000-8000-000000001157"}'
+    echo '{"type":"turn.started"}'
+    echo '{"type":"turn.failed","error":{"message":"You have hit your usage limit. Try again later."}}' ;;
+  *)
+    read -r message
+    echo '{"type":"system","subtype":"init","session_id":"stand-in"}'
+    echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}'
+    echo '{"type":"result","subtype":"success","is_error":true,"result":"Claude usage limit reached: out for now","session_id":"stand-in"}' ;;
+esac
+exit 1
+"#;
+
+pub(super) fn wait_for_quota(host: &Host, provider: &str) {
+    host.post(
+        "/agents",
+        json!({"session":"waiting","name":"waiting","backend":provider}),
+    );
+    host.send("waiting", "test", "quota");
+    wait_for("an actual waiting turn", || {
+        host.get("/agents/snapshot")["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["session"] == "waiting" && a["live_activity"]["state"] == "limited")
+    });
+}
+
 /// A Host on a pool that is spent, in a place whose installed folder names a reset command.
 /// Answers the Host and the file the command leaves when it runs.
 fn spent_pool(name: &str, named: bool) -> (Place, Host, PathBuf) {
@@ -57,14 +90,18 @@ fn spent_pool(name: &str, named: bool) -> (Place, Host, PathBuf) {
         more.extend(["--config".to_string(), folder.display().to_string()]);
     }
     let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    let backend = place.root.join("refusal");
+    program(&backend, REFUSAL);
     let host = place.start_in(
         "",
         &more,
         &[
-            ("CLARP_CLAUDE_PROGRAM", "/bin/false"),
+            ("CLARP_CLAUDE_PROGRAM", backend.to_str().unwrap()),
+            ("ANTHROPIC_MODEL", "claude-opus"),
             ("CLARP_CODEX_PROGRAM", "/bin/false"),
         ],
     );
+    wait_for_quota(&host, "claude");
     // The switcher runs as the Hotseat janitor of an agent.
     let scanner = host.post("/agents", json!({"name":"Scanner","backend":"codex"}))["session"]
         .as_str()

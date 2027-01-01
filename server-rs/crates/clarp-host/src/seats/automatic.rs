@@ -405,7 +405,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
                 read_started: read_started_ms,
                 decision: &decision,
                 body,
-                models: required.clone(),
+                default_model: &default_model,
             },
         )
         .await;

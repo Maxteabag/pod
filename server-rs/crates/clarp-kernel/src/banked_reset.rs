@@ -40,6 +40,7 @@ fn ms(value: &Value) -> Option<i64> {
 fn windows(tool: &str, row: &Value, model: Option<&str>) -> Option<Vec<(f64, Option<i64>)>> {
     let usage = &row["usage"];
     if !usage.is_object()
+        || crate::python::truthy(&row["cached"])
         || crate::python::truthy(&row["error"])
         || crate::python::truthy(&usage["error"])
         || crate::python::truthy(&usage["degraded"])
@@ -59,6 +60,15 @@ fn windows(tool: &str, row: &Value, model: Option<&str>) -> Option<Vec<(f64, Opt
         }
     } else {
         for (used, reset) in [("used_5h", "reset_5h"), ("used_7d", "reset_7d")] {
+            if used == "used_7d"
+                && (usage["extra_usage_enabled"] == true
+                    || matches!(
+                        usage["overage_status"].as_str(),
+                        Some("allowed" | "allowed_warning")
+                    ))
+            {
+                continue;
+            }
             out.push((usage[used].as_f64()?, ms(&usage[reset])));
         }
         for scoped in usage["scoped"].as_array().into_iter().flatten() {
@@ -480,6 +490,21 @@ mod tests {
         assert_eq!(back["ai2"], NOW + 60 * H);
         let soon = json!({"accounts": [seat("ai1", 1.0, 72 * H), seat("ai2", 1.0, 40 * H)]});
         assert!(!due("claude", &soon, NOW));
+    }
+
+    #[test]
+    fn extra_usage_or_a_different_models_week_cannot_extend_a_short_claude_wait() {
+        let mut body = json!({"accounts":[{"alias":"first","usage":{
+            "used_5h":1.0,"reset_5h":(NOW+H)/1000,"used_7d":1.0,
+            "reset_7d":(NOW+120*H)/1000,"overage_status":"allowed",
+            "scoped":[{"model":"Fable","used":1.0,"reset":(NOW+120*H)/1000}]
+        }}]});
+        assert_eq!(
+            natural_resets_for("claude", &body, NOW, Some("opus")).unwrap()["first"],
+            NOW + H
+        );
+        body["accounts"][0]["cached"] = json!(true);
+        assert!(natural_resets_for("claude", &body, NOW, Some("Fable")).is_none());
     }
 
     #[test]

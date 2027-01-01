@@ -302,6 +302,39 @@ async fn settle(
     true
 }
 
+/// Only a live turn parked for quota can justify spending. An idle seat,
+/// an authentication error and a queued turn stopped by its owner cannot.
+fn waiting(app: &App, tool: &str, default_model: &str) -> Vec<String> {
+    let dir = app.fleet.directory();
+    let mut models = Vec::new();
+    for member in dir
+        .members
+        .iter()
+        .filter(|m| m.record.backend == tool && m.record.archived_at_ms.is_none())
+    {
+        let view = member.agent.view();
+        if !view.status.live.as_ref().is_some_and(|live| {
+            !live.stopping
+                && live.parked.as_ref().is_some_and(|p| {
+                    p.wait.is_for_an_account() && p.kind == clarp_kernel::failures::USAGE_LIMIT
+                })
+        }) {
+            continue;
+        }
+        let model = if member.record.model.is_empty() {
+            default_model
+        } else {
+            &member.record.model
+        };
+        // Codex grants replenish one account-wide weekly bucket, even if
+        // the native client has chosen the turn's model itself.
+        if tool == "codex" || !model.is_empty() {
+            models.push(model.to_owned());
+        }
+    }
+    models
+}
+
 pub(super) struct Check<'a> {
     pub janitor: &'a str,
     pub run: &'a str,
@@ -309,7 +342,7 @@ pub(super) struct Check<'a> {
     pub read_started: i64,
     pub decision: &'a Value,
     pub body: &'a Value,
-    pub models: Vec<String>,
+    pub default_model: &'a str,
 }
 
 async fn enabled(app: &App, janitor: &str, generation: u64) -> bool {
@@ -346,23 +379,36 @@ pub(super) async fn consider(app: &App, tool: &str, check: Check<'_>) {
         return;
     }
     let now = app.clock.now_ms();
-    let model = check.decision["model"].as_str();
-    let Some(mut windows) = banked_reset::natural_resets_for(tool, check.body, now, model) else {
-        return;
-    };
     let legacy = current.legacy_pending();
-    if legacy {
+    let (model, mut windows) = if legacy {
         if !banked_reset::reconcile_due(&current, now) {
             return;
         }
-    } else if check.decision["action"] != "exhausted"
-        || windows
-            .values()
-            .any(|at| *at <= now + banked_reset::LEAD_MS)
-        || banked_reset::refused(&current, cap, now).is_some()
-    {
-        return;
-    }
+        let Some(windows) = banked_reset::natural_resets(tool, check.body, now) else {
+            return;
+        };
+        (String::new(), windows)
+    } else {
+        if check.decision["action"] != "exhausted"
+            || banked_reset::refused(&current, cap, now).is_some()
+        {
+            return;
+        }
+        let Some(candidate) = waiting(app, tool, check.default_model)
+            .into_iter()
+            .find_map(|model| {
+                let times = banked_reset::natural_resets_for(tool, check.body, now, Some(&model))?;
+                times
+                    .values()
+                    .all(|at| *at > now + banked_reset::LEAD_MS)
+                    .then_some((model, times))
+            })
+        else {
+            return;
+        };
+        candidate
+    };
+    let default_model = check.default_model.to_owned();
     let modern = command::modern(&command).await;
     if !current.holds.is_empty() && !modern {
         eprintln!(
@@ -379,8 +425,12 @@ pub(super) async fn consider(app: &App, tool: &str, check: Check<'_>) {
         started: now,
         no_claim: false,
         command_id: command_id(&command),
-        models: check.models,
-        model: model.map(str::to_owned),
+        models: if tool == "claude" {
+            vec![model.clone()]
+        } else {
+            Vec::new()
+        },
+        model: (!model.is_empty()).then(|| model.clone()),
         windows,
         account: None,
     };
@@ -421,6 +471,7 @@ pub(super) async fn consider(app: &App, tool: &str, check: Check<'_>) {
             attempt.account = Some(account);
         }
         if !enabled(&app, &janitor, generation).await
+            || !waiting(&app, &tool, &default_model).contains(&model)
             || settings(&tool, &host_file()) != (command.clone(), cap)
         {
             return;
@@ -438,7 +489,9 @@ pub(super) async fn consider(app: &App, tool: &str, check: Check<'_>) {
             eprintln!("clarp-host: could not record {tool} reset intent. Nothing was requested.");
             return;
         }
-        let reply = if enabled(&app, &janitor, generation).await {
+        let reply = if enabled(&app, &janitor, generation).await
+            && waiting(&app, &tool, &default_model).contains(&model)
+        {
             command::run(&command, &attempt, false).await
         } else {
             None
