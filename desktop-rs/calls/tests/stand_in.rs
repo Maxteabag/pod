@@ -14,7 +14,7 @@ fn main() {
         match Ask::read(&line) {
             Some(Ask::Join { muted, camera, .. }) => {
                 write_heard(&mut out, Heard::In).unwrap();
-                write_heard(&mut out, Heard::Them(Some(Them { muted, camera }))).unwrap();
+                write_heard(&mut out, Heard::Them(Some(Them { muted, camera, lost: false }))).unwrap();
                 if how == "dies" {
                     std::process::abort();
                 }

@@ -147,9 +147,9 @@ impl People {
     // ---- once for all calls
 
     /// What the person answered, as the organization has it. Nothing where it
-    /// does not write calls down, or has not said yet.
+    /// does not write calls down, has not said yet, or asks them nothing.
     pub fn standing(&self, org: &OrgKey) -> Option<StandingAnswer> {
-        self.organization(org)?.agreed.said
+        self.organization(org)?.agreed.said.filter(|said| !said.guest)
     }
 
     pub fn standing_problem(&self, org: &OrgKey) -> Option<&str> {

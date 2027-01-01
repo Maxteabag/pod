@@ -14,6 +14,8 @@ use super::*;
 use crate::{OrgBridge, StageBridge};
 
 const TRANSCRIPT: &str = "Call between alice and bob";
+/// What bob says before anybody has agreed to anything.
+const TOO_EARLY: (&str, &str) = ("bob-03", "zeppelin");
 
 fn bridge(window: &AppWindow) -> StageBridge<'_> {
     window.global::<StageBridge>()
@@ -113,17 +115,19 @@ fn comes_in() -> Vec<Stage> {
 }
 
 fn calls(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
-    let (out, said, later) = (out.to_owned(), said.clone(), Later::default());
-    let lines = later.clone();
+    let (out, said, early, later) = (out.to_owned(), said.clone(), Later::default(), Later::default());
+    let (spoken, lines) = (early.clone(), later.clone());
     vec![
         when("it rings at bob", |_, window| bridge(window).get_status() == "Ringing…", |_, _| {
             has_bob("rings", json!({}));
             has_bob("answer", json!({}));
         }),
-        when("they talk", |_, window| talks(window), |_, window| {
+        when("they talk", |_, window| talks(window), move |_, window| {
             check(!bridge(window).get_sign(), "nothing is written down yet");
+            has_bob_begin(&early, "says", json!({"lines": [TOO_EARLY.0]}));
         }),
         when("bob is heard", |_, window| bridge(window).get_level() > 0.0, |_, _| {}),
+        when("until bob has said it", move |_, _| is_done(&spoken).is_some(), |_, _| {}),
         // alice was here before, and wants to be asked each time.
         when("alice is asked about this call", |_, window| bridge(window).get_asks() && drawn("call-question-yes:call").is_some(), |_, _| {
             check(click("call-question-yes:call"), "Yes takes the click");
@@ -175,15 +179,18 @@ fn sees(out: &str) -> Vec<Stage> {
     ]
 }
 
-/// The network is gone for some seconds.
+/// The network is gone for some seconds, here and then where bob is.
 fn is_cut_off(said: &Rc<RefCell<Value>>) -> Vec<Stage> {
-    let (said, cut, later) = (said.clone(), Later::default(), Later::default());
-    let (back, lines) = (cut.clone(), later.clone());
+    let (said, cut, gone, later) = (said.clone(), Later::default(), Later::default(), Later::default());
+    let (back, there, lines) = (cut.clone(), gone.clone(), later.clone());
     vec![
         when("the network goes", |_, window| talks(window), move |_, _| has_bob_begin(&cut, "cut", json!({"seconds": 8}))),
         when("that the line broke is said", |_, window| bridge(window).get_status() == "Reconnecting…", |_, _| {}),
         when("it is there again", move |_, _| is_done(&back).is_some(), |_, _| {}),
-        when("they talk again by themselves", |_, window| talks(window), |_, _| {}),
+        when("they talk again by themselves", |_, window| talks(window), move |_, _| has_bob_begin(&gone, "drops", json!({"seconds": 8}))),
+        when("that bob's line broke is said", |_, window| bridge(window).get_status() == "bob is reconnecting…", |_, _| {}),
+        when("bob's is there again", move |_, _| is_done(&there).is_some(), |_, _| {}),
+        when("they talk once more", |_, window| talks(window), |_, _| {}),
         when("the sign stays", |_, _| drawn("call-sign:stage").is_some() && has_bob("call", json!({}))["transcript_state"] == "recording", move |_, _| {
             has_bob_begin(&later, "says", json!({"lines": ["bob-02", "alice-03"]}));
         }),
@@ -207,7 +214,12 @@ fn reads(out: &str, said: &Rc<RefCell<Value>>) -> Vec<Stage> {
         when("what was said comes below it", |_, window| card(window, TRANSCRIPT).is_some(), |app, _| app.focus_transcript()),
         when("K reaches it", reach(TRANSCRIPT), |_, _| type_text("o")),
         when("it can be read", |_, window| is_beside(window) && text(window).contains("bob"), move |_, window| {
-            has_lines(&text(window), &said.borrow());
+            let text = text(window);
+            has_lines(&text, &said.borrow());
+            check(!text.contains(TOO_EARLY.1), "and nothing of what bob said before both had agreed");
+            for who in ["alice", "bob"] {
+                check(text.contains(&format!("{who} was not heard")), &format!("it says when {who} was cut off"));
+            }
             shot(&out, "real-call-transcript");
             press(Key::Escape);
         }),

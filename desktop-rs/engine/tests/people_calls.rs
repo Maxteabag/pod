@@ -738,9 +738,9 @@ fn what_the_person_turns_off_and_on_is_done_and_what_the_other_one_does_is_seen(
     assert_eq!(media.asked()[1..], [Ask::Mute(true), Ask::Speaker(false), Ask::Camera(false)]);
     let live = desk.people.call().unwrap();
     assert!(live.muted && !live.speaker && !live.camera);
-    media.say(Heard::Them(Some(Them { muted: true, camera: true })));
+    media.say(Heard::Them(Some(Them { muted: true, camera: true, lost: false })));
     media.say(Heard::Levels { mine: 0.25, theirs: 0.5 });
-    desk.until("bob is muted, and has the camera on", |people| people.call().is_some_and(|call| call.them == Some(Them { muted: true, camera: true })));
+    desk.until("bob is muted, and has the camera on", |people| people.call().is_some_and(|call| call.them == Some(Them { muted: true, camera: true, lost: false })));
     assert_eq!(desk.people.call().unwrap().levels, (0.25, 0.5));
     media.show(Whose::Theirs, Picture { width: 1, height: 1, points: vec![1, 2, 3] });
     desk.changes.clear();
@@ -771,6 +771,27 @@ fn a_short_loss_is_waited_out() {
     desk.until("they are back", |people| stage(people) == Some(CallStage::Talking));
     assert_eq!(desk.people.call().unwrap().since, since, "it is the same call");
     assert!(asked_about(&org, "/join").is_empty(), "nobody had to ask for another way in");
+}
+
+/// The media server says only later that somebody is gone, and somebody whose
+/// phone was interrupted is not. So that alone never ends a call.
+#[test]
+fn of_whom_nothing_comes_may_be_back_at_any_time() {
+    let org = org("call-quiet", &[]);
+    let (mut desk, media, _) = caller(&org);
+    desk.people.wait_for_calls(Duration::from_millis(200));
+    talk(&org, &mut desk, &media, false);
+    media.say(Heard::Them(Some(Them { lost: true, ..Them::default() })));
+    desk.until("the other side is cut off", |people| stage(people) == Some(CallStage::Reconnecting(Whose::Theirs)));
+    // Somebody who is known to be gone is given up by then.
+    desk.settle(Duration::from_millis(5_500));
+    assert_eq!(stage(&desk.people), Some(CallStage::Reconnecting(Whose::Theirs)));
+    // And from when that is known, they have as long as anybody.
+    media.say(Heard::Them(None));
+    desk.settle(Duration::from_millis(1_200));
+    assert_eq!(stage(&desk.people), Some(CallStage::Reconnecting(Whose::Theirs)));
+    media.say(Heard::Them(Some(Them::default())));
+    desk.until("they are back", |people| stage(people) == Some(CallStage::Talking));
 }
 
 #[test]
@@ -1060,6 +1081,35 @@ fn what_they_decide_last_is_what_holds() {
     org.control("/__control/release", json!({}));
     desk.until("the last one holds", |people| people.standing(&key).unwrap().answer == Some(Standing::Off));
     assert_eq!(told(), ["always", "off"], "and nobody is told what they passed over");
+}
+
+/// It is told only to a computer that they allowed.
+#[test]
+fn a_computer_that_was_just_allowed_learns_what_they_answered() {
+    let org = org("call-allowed", &[]);
+    rules(&org, json!({"standing": {"alice": "ask"}}));
+    org.control("/__control/device", json!({"id": "dev_desktop", "set": {"private_from_ms": null}}));
+    let mut desk = Desk::at(&org);
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it waits", |people| people.organizations()[0].waits);
+    desk.until("it was refused", |_| !org.requests("GET", "/v1/me/transcription-consent").is_empty());
+    desk.settle(Duration::from_millis(300));
+    assert!(desk.people.standing(&key).is_none());
+    org.control("/__control/device", json!({"id": "dev_desktop", "set": {"private_from_ms": 0}}));
+    desk.until("it is allowed", |people| !people.organizations()[0].waits);
+    desk.until("what they answered is known", |people| people.standing(&key).is_some_and(|standing| standing.answer == Some(Standing::Ask)));
+}
+
+/// Guests call nobody, and nothing is said of it to them.
+#[test]
+fn a_guest_is_asked_nothing() {
+    let org = org("call-guest", &[]);
+    rules(&org, json!({"unwritten": "not_for_guests"}));
+    let mut desk = Desk::at(&org);
+    let key = desk.people.organizations()[0].key.clone();
+    desk.until("it was asked for", |_| !org.requests("GET", "/v1/me/transcription-consent").is_empty());
+    desk.settle(Duration::from_millis(300));
+    assert!(desk.people.standing(&key).is_none());
 }
 
 #[test]

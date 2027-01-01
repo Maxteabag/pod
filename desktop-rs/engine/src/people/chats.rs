@@ -284,6 +284,10 @@ impl People {
             self.tell(PeopleChange::Account);
             self.send_at_once(at);
         }
+        if waited {
+            // That was not told to this computer before, either.
+            self.read_standing(at);
+        }
         self.orgs[at].unsaved.list = true;
         self.tell(PeopleChange::Chats);
         self.calls_listed(at);

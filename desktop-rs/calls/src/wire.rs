@@ -61,7 +61,7 @@ fn told(heard: Heard) -> Value {
         Heard::In => json!({"is": "in"}),
         Heard::Reconnecting => json!({"is": "reconnecting"}),
         Heard::Them(None) => json!({"is": "alone"}),
-        Heard::Them(Some(them)) => json!({"is": "them", "muted": them.muted, "camera": them.camera}),
+        Heard::Them(Some(them)) => json!({"is": "them", "muted": them.muted, "camera": them.camera, "lost": them.lost}),
         Heard::Levels { mine, theirs } => json!({"is": "levels", "mine": mine, "theirs": theirs}),
         Heard::Camera(on) => json!({"is": "camera", "on": on}),
         Heard::Trouble(what) => json!({"is": "trouble", "what": match what {
@@ -85,7 +85,7 @@ fn heard(told: &Object) -> Option<Heard> {
         "in" => Heard::In,
         "reconnecting" => Heard::Reconnecting,
         "alone" => Heard::Them(None),
-        "them" => Heard::Them(Some(Them { muted: boolean(told, "muted"), camera: boolean(told, "camera") })),
+        "them" => Heard::Them(Some(Them { muted: boolean(told, "muted"), camera: boolean(told, "camera"), lost: boolean(told, "lost") })),
         "levels" => Heard::Levels { mine: level("mine"), theirs: level("theirs") },
         "camera" => Heard::Camera(boolean(told, "on")),
         "trouble" => Heard::Trouble(match string(told, "what").as_str() {

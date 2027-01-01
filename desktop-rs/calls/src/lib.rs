@@ -15,6 +15,8 @@ pub mod media;
 #[cfg(any(feature = "media", test))]
 mod points;
 mod process;
+#[cfg(any(feature = "media", test))]
+mod pulse;
 mod wire;
 
 use std::sync::Arc;
@@ -56,6 +58,9 @@ pub enum Heard {
 pub struct Them {
     pub muted: bool,
     pub camera: bool,
+    /// Nothing comes of them any more, and this device's line is well. They
+    /// may be back at once: that they are gone is not known yet.
+    pub lost: bool,
 }
 
 /// Something is missing, and the call goes on without it.

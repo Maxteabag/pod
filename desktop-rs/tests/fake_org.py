@@ -28,10 +28,10 @@ DAY = 86_400_000
 START = 1_767_225_600_000
 CAPABILITIES = ["rooms", "sse", "open_room_protocol_v1", "mcp_gateway", "artifacts", "artifact_revisions", "media",
                 "org_events", "signed_bundles", "member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs",
-                "calls", "call_transcripts", "artifact_copies", "stolen_devices", "agent_working"]
+                "calls", "call_transcripts", "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working"]
 # What came with them, and what an older server lacks.
 RECENT = ("member_profiles", "direct_messages", "room_scope", "org_push", "artifact_refs", "calls", "call_transcripts",
-          "artifact_copies", "stolen_devices", "agent_working")
+          "artifact_copies", "client_artifact_id", "stolen_devices", "agent_working")
 
 
 def png(size, color):
@@ -70,7 +70,7 @@ class Org(Artifacts, Calls, Own):
             "dev_desktop": dict(name="alice desktop", kind="app", approved=True, private_from_ms=0, user=me),
             "dev_phone": dict(name="alice phone", kind="app", approved=True, private_from_ms=0, user=me)}
         self.turn = 1
-        self.rooms, self.seats, self.media, self.artifacts = {}, {}, {}, {}
+        self.rooms, self.seats, self.media, self.artifacts, self.named = {}, {}, {}, {}, {}
         self.given = {}
         self.events, self.streams, self.ended = [], 0, 0
         self.passing = []
@@ -274,6 +274,7 @@ class Org(Artifacts, Calls, Own):
             self.set_picture(me, body if method == "PUT" else None, headers.get("Content-Type", ""))
             return 200, self.profile(me), {"ETag": f'"{self.members[me]["revision"]}"'}
         if path == "/v1/me/transcription-consent":
+            self.private(device)
             return 200, self.consent_route(method, body), {}
         if parts[:3] == ["v1", "me", "devices"]:
             return 200, self.device_route(method, parts[3:]), {}

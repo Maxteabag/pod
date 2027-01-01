@@ -323,7 +323,7 @@ fn shows(out: &str) -> Vec<Stage> {
     vec![
         when("the page with the call is there", |_, window| is_on_stage(window) && drawn("call-sign:bar").is_none(), |_, _| {
             check(drawn("call-sign:stage").is_some(), "with the sign");
-            media().say(Heard::Them(Some(Them { muted: false, camera: true })));
+            media().say(Heard::Them(Some(Them { camera: true, ..Them::default() })));
             media().show(Whose::Theirs, picture(40, 150));
         }),
         when("bob can be seen", |_, _| drawn("call-video:theirs").is_some(), |_, _| ctrl_alt("p")),
@@ -340,7 +340,7 @@ fn shows(out: &str) -> Vec<Stage> {
         when("nothing is written down any more", |_, window| drawn("call-sign:stage").is_none() && bridge(window).get_note() == "Not transcribed", move |_, window| {
             check(talks(window), "and the call goes on");
             shot(&later, "call-not-transcribed");
-            media().say(Heard::Them(Some(Them { muted: true, camera: false })));
+            media().say(Heard::Them(Some(Them { muted: true, ..Them::default() })));
         }),
         when("what bob does is said", |_, window| bridge(window).get_status() == "bob is muted" && drawn("call-video:theirs").is_none(), |_, _| {
             media().say(Heard::Reconnecting);
@@ -348,7 +348,13 @@ fn shows(out: &str) -> Vec<Stage> {
         when("that the line broke is said", |_, window| bridge(window).get_status() == "Reconnecting…" && bridge(window).get_warns(), |_, _| {
             media().say(Heard::In);
         }),
-        when("and that it is back", |_, window| bridge(window).get_status() == "bob is muted", |_, _| ctrl_alt("k")),
+        when("and that it is back", |_, window| bridge(window).get_status() == "bob is muted", |_, _| {
+            media().say(Heard::Them(Some(Them { lost: true, ..Them::default() })));
+        }),
+        when("that nothing comes of bob is said", |_, window| bridge(window).get_status() == "bob is reconnecting…" && bridge(window).get_warns(), |_, _| {
+            media().say(Heard::Them(Some(Them::default())));
+        }),
+        when("and that bob is there again", |_, window| talks(window), |_, _| ctrl_alt("k")),
     ]
 }
 

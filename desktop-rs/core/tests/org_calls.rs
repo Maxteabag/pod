@@ -346,7 +346,7 @@ fn a_standing_answer_holds_for_the_text_it_was_given_to() {
     }
     assert_eq!(of("transcription-consent-unanswered").answer, None);
     let nothing_to_ask = of("transcription-consent-unavailable");
-    assert_eq!((nothing_to_ask.answer, nothing_to_ask.available), (None, false));
+    assert_eq!((nothing_to_ask.answer, nothing_to_ask.available, nothing_to_ask.guest), (None, false, false));
 
     let with = |change: Value| {
         let mut body = answer("transcription-consent");
@@ -362,6 +362,8 @@ fn a_standing_answer_holds_for_the_text_it_was_given_to() {
         assert_eq!(with(json!({"answer": word})).answer, None, "{word}");
     }
     assert!(parse_standing(&Object::new()).is_none(), "an answer of something else");
+    let guest = with(json!({"answer": null, "available": false, "reason": "not_for_guests"}));
+    assert!(guest.guest && !guest.available && !given.guest);
 }
 
 /// Whoever joins agrees to the text that stands above the button. Its number

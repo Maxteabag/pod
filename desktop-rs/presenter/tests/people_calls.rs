@@ -36,7 +36,7 @@ fn what_nobody_can_hear_or_see_is_said_while_they_talk() {
     let talking = CallStage::Talking;
     let base = shown(&talking);
     assert_eq!(call_status(&Shown { muted: true, ..base }), ("Microphone muted".into(), true));
-    assert_eq!(call_status(&Shown { them: Some(Them { muted: true, camera: false }), ..base }), ("bob is muted".into(), false));
+    assert_eq!(call_status(&Shown { them: Some(Them { muted: true, ..Them::default() }), ..base }), ("bob is muted".into(), false));
     assert_eq!(call_status(&Shown { trouble: Some(Trouble::NoMicrophone), muted: true, ..base }), ("Your microphone is not available.".into(), true));
     assert_eq!(call_status(&Shown { trouble: Some(Trouble::NoSpeaker), ..base }), ("Your speaker is not available.".into(), true));
     assert_eq!(call_status(&Shown { trouble: Some(Trouble::NoCamera), ..base }), ("Your camera is not available.".into(), true));
@@ -134,7 +134,7 @@ fn nobody_is_named_for_a_no() {
 }
 
 fn standing(answer: Option<Standing>, available: bool, text: i64) -> StandingAnswer {
-    StandingAnswer { answer, text, available }
+    StandingAnswer { answer, text, available, guest: false }
 }
 
 fn choices(standing: &StandingAnswer) -> Vec<(String, bool)> {

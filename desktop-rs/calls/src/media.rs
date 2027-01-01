@@ -15,6 +15,7 @@ use futures_util::StreamExt;
 use livekit::options::TrackPublishOptions;
 use livekit::prelude::*;
 use livekit::webrtc::prelude::*;
+use livekit::webrtc::stats::RtcStats;
 use livekit::webrtc::video_source::RtcVideoSource;
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_stream::native::NativeVideoStream;
@@ -22,6 +23,7 @@ use livekit::{DisconnectReason, PlatformAudio};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use super::points::{self, Planes};
+use super::pulse::{Arrived, Dead, Pulse};
 use super::{Ask, Heard, Out, Picture, PATIENCE, Them, Trouble, WayIn, Whose, write_heard, write_picture};
 use camera::Camera;
 
@@ -36,6 +38,8 @@ const THEIRS: usize = 1_280;
 const MINE: usize = 320;
 /// How often it is said how loud somebody is.
 const LEVELS: Duration = Duration::from_millis(120);
+/// How often it is looked whether anything still comes.
+const BEAT: Duration = Duration::from_secs(1);
 /// How long it may take to go in.
 const ENTERS: Duration = Duration::from_secs(15);
 
@@ -100,8 +104,16 @@ async fn carry(mut asks: UnboundedReceiver<Ask>, back: Back) {
 
 /// A call this process is in.
 struct Carried {
-    room: Room,
+    room: Arc<Room>,
     events: UnboundedReceiver<RoomEvent>,
+    /// How much has come, once a second.
+    arrived: UnboundedReceiver<Arrived>,
+    pulse: Pulse,
+    dead: Dead,
+    /// The library looks for its connection.
+    broken: bool,
+    /// What was last said of this device's line.
+    away: bool,
     audio: Option<PlatformAudio>,
     microphone: Option<LocalTrackPublication>,
     camera: Option<Camera>,
@@ -115,6 +127,49 @@ struct Carried {
 
 fn is_person(one: &RemoteParticipant) -> bool {
     !one.identity().as_str().starts_with(SCRIBE)
+}
+
+/// Says how much has come so far, for as long as there is a room.
+fn count(room: &Arc<Room>) -> UnboundedReceiver<Arrived> {
+    let (tell, arrived) = unbounded_channel();
+    let room = Arc::downgrade(room);
+    tokio::spawn(async move {
+        let mut beat = tokio::time::interval(BEAT);
+        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            beat.tick().await;
+            let Some(room) = room.upgrade() else { return };
+            let Ok(Ok(numbers)) = tokio::time::timeout(BEAT, room.get_stats()).await else { continue };
+            if tell.send(so_far(&room, numbers.publisher_stats.iter().chain(&numbers.subscriber_stats))).is_err() {
+                return;
+            }
+        }
+    });
+    arrived
+}
+
+fn so_far<'a>(room: &Room, numbers: impl Iterator<Item = &'a RtcStats>) -> Arrived {
+    let other = room.remote_participants().into_values().find(is_person);
+    let voice = other.and_then(|other| {
+        let voice = other.track_publications().into_values().find(|track| track.source() == TrackSource::Microphone && !track.is_muted())?;
+        match voice.track()? {
+            RemoteTrack::Audio(voice) => Some(voice.rtc_track().id()),
+            RemoteTrack::Video(_) => None,
+        }
+    });
+    let mut so_far = Arrived { all: 0, theirs: None };
+    for number in numbers {
+        match number {
+            RtcStats::Transport(line) => so_far.all += line.transport.packets_received,
+            // The media server asks whether this device is there, and answers the same.
+            RtcStats::CandidatePair(line) => so_far.all += line.candidate_pair.requests_received + line.candidate_pair.responses_received,
+            RtcStats::InboundRtp(track) if Some(&track.inbound.track_identifier) == voice.as_ref() => {
+                so_far.theirs = Some(track.received.packets_received);
+            }
+            _ => {}
+        }
+    }
+    so_far
 }
 
 fn why(reason: DisconnectReason) -> Out {
@@ -144,8 +199,10 @@ impl Carried {
         options.single_peer_connection = false;
         let entered = tokio::time::timeout(ENTERS, Room::connect(way_in.url(), way_in.token(), options)).await;
         let (room, events) = entered.ok()?.ok()?;
+        let room = Arc::new(room);
         let mut call = Self {
-            room, events, audio, microphone: None, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
+            arrived: count(&room), room, events, pulse: Pulse::default(), dead: Dead::default(), broken: false, away: false,
+            audio, microphone: None, camera: None, film: None, speaker: true, them: None, levels: (0., 0.), back: back.clone(),
         };
         call.speak(muted).await;
         back.say(Heard::In);
@@ -189,6 +246,7 @@ impl Carried {
                     None => return Out::Lost,
                     Some(event) => self.hear(event),
                 },
+                Some(arrived) = self.arrived.recv() => self.feel(arrived),
                 _ = beat.tick() => self.measure(),
             }
         }
@@ -196,8 +254,8 @@ impl Carried {
 
     fn hear(&mut self, event: RoomEvent) {
         match event {
-            RoomEvent::Reconnecting => return self.back.say(Heard::Reconnecting),
-            RoomEvent::Reconnected => self.back.say(Heard::In),
+            RoomEvent::Reconnecting => return self.breaks(true),
+            RoomEvent::Reconnected => self.breaks(false),
             RoomEvent::TrackSubscribed { track: RemoteTrack::Audio(track), participant, .. } if is_person(&participant) => {
                 track.rtc_track().set_enabled(self.speaker);
             }
@@ -220,13 +278,35 @@ impl Carried {
         self.look();
     }
 
+    /// The library says itself that its connection broke, or is there again.
+    fn breaks(&mut self, broken: bool) {
+        self.broken = broken;
+        (self.pulse, self.dead) = Default::default();
+        self.say_line();
+    }
+
+    /// It does so late, and a person who hears nothing wants to know why.
+    fn feel(&mut self, arrived: Arrived) {
+        self.dead = self.pulse.beat(arrived);
+        self.say_line();
+        self.look();
+    }
+
+    /// Says whether this device is in, when that is something else now.
+    fn say_line(&mut self) {
+        let away = self.broken || self.dead.mine;
+        if std::mem::replace(&mut self.away, away) != away {
+            self.back.say(if away { Heard::Reconnecting } else { Heard::In });
+        }
+    }
+
     /// Says what the other person does, when that is something else now.
     fn look(&mut self) {
         let other = self.room.remote_participants().into_values().find(is_person);
         let them = other.map(|other| {
             let tracks = other.track_publications();
             let is = |source| tracks.values().find(|track| track.source() == source).map(RemoteTrackPublication::is_muted);
-            Them { muted: is(TrackSource::Microphone) == Some(true), camera: is(TrackSource::Camera) == Some(false) }
+            Them { muted: is(TrackSource::Microphone) == Some(true), camera: is(TrackSource::Camera) == Some(false), lost: self.dead.theirs }
         });
         if self.them != them {
             self.them = them;
@@ -235,7 +315,9 @@ impl Carried {
     }
 
     fn measure(&mut self) {
-        let theirs = self.room.remote_participants().into_values().find(is_person).map_or(0., |other| other.audio_level());
+        // The last thing that was heard of somebody stays, also when nothing comes any more.
+        let other = self.room.remote_participants().into_values().find(is_person).filter(|_| !self.away && !self.dead.theirs);
+        let theirs = other.map_or(0., |other| other.audio_level());
         let muted = self.microphone.as_ref().is_none_or(LocalTrackPublication::is_muted);
         let now = (if muted { 0. } else { self.room.local_participant().audio_level() }, theirs);
         if (now.0 - self.levels.0).abs() > 0.02 || (now.1 - self.levels.1).abs() > 0.02 {

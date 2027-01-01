@@ -394,6 +394,8 @@ pub struct StandingAnswer {
     pub text: i64,
     /// The organization has something to write calls down with, and wants it.
     pub available: bool,
+    /// It asks them nothing, for guests call nobody.
+    pub guest: bool,
 }
 
 /// What was said in a call.
@@ -531,6 +533,7 @@ pub fn parse_standing(obj: &Object) -> Option<StandingAnswer> {
         answer: answer.filter(|answer| *answer == Standing::Off || time(obj, "text_version") == Some(text)),
         text,
         available: boolean(obj, "available"),
+        guest: string(obj, "reason") == "not_for_guests",
     })
 }
 

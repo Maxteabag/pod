@@ -208,7 +208,13 @@ impl People {
             Heard::In => live.line = Line::In,
             Heard::Reconnecting if live.line == Line::In => live.line = Line::Away(Instant::now()),
             Heard::Reconnecting => {}
-            Heard::Them(them) => live.them = them,
+            Heard::Them(them) => {
+                if them.is_none() && live.them.is_some() {
+                    // However long nothing came of them: the organization waits for them from now on.
+                    live.stood.1 = Instant::now();
+                }
+                live.them = them;
+            }
             Heard::Camera(on) => live.camera = on,
             Heard::Trouble(trouble) => {
                 live.trouble = Some(trouble);
@@ -350,7 +356,8 @@ impl People {
         let why = match (&live.stood.0, live.line) {
             (_, Line::Away(since)) if now.saturating_duration_since(since) >= back => CallOver::Lost,
             (_, Line::Closed(since)) if now.saturating_duration_since(since) >= back => CallOver::Lost,
-            (CallStage::Reconnecting(_), _) if stood >= back + LATE => CallOver::Lost,
+            // Of whom nothing comes may be back at once. Whether they are gone is the media server's to say.
+            (CallStage::Reconnecting(_), _) if live.them.is_none() && stood >= back + LATE => CallOver::Lost,
             (CallStage::Ringing, _) if live.call.as_ref().is_some_and(|call| stood >= rings_for(call) + LATE) => CallOver::NotAnswered,
             (CallStage::Connecting, _) if stood >= CONNECT + LATE => CallOver::NotConnected,
             _ => return,

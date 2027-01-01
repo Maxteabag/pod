@@ -253,6 +253,9 @@ class Teammate:
             began = self.meddle("iptables -I INPUT ! -i lo -j DROP; iptables -I OUTPUT ! -o lo -j DROP; date +%s%3N; "
                                 f"sleep {ask['seconds']}; iptables -D INPUT 1; iptables -D OUTPUT 1")
             return int(began)
+        if what == "drops":
+            # The same where bob is.
+            return bob.cut(ask["seconds"])
         raise ValueError(what)
 
     def meddle(self, command):

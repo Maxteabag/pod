@@ -44,7 +44,7 @@ fn a_call_goes_on_until_it_is_left() {
     let (mut process, woken) = start("");
     process.ask(Ask::Join { way_in: way_in(), muted: true, camera: false });
     hears(&mut process, Heard::In);
-    hears(&mut process, Heard::Them(Some(Them { muted: true, camera: false })));
+    hears(&mut process, Heard::Them(Some(Them { muted: true, ..Them::default() })));
     process.ask(Ask::Camera(true));
     hears(&mut process, Heard::Camera(true));
     assert!(woken.load(Ordering::SeqCst) >= 3);
@@ -64,7 +64,7 @@ fn only_the_newest_picture_waits_to_be_seen() {
     let (mut process, woken) = start("shows");
     process.ask(Ask::Join { way_in: way_in(), muted: false, camera: true });
     hears(&mut process, Heard::In);
-    hears(&mut process, Heard::Them(Some(Them { muted: false, camera: true })));
+    hears(&mut process, Heard::Them(Some(Them { camera: true, ..Them::default() })));
     hears(&mut process, Heard::Levels { mine: 0., theirs: 1. });
     let shown = process.picture(Whose::Theirs).unwrap();
     assert_eq!((shown.width, shown.height, shown.points[0]), (320, 180, 50));

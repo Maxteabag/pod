@@ -170,6 +170,7 @@ impl LiveCall {
         let state = self.call.as_ref().map(|call| call.state);
         match (self.line, self.them) {
             (Line::Away(_), _) if talked => CallStage::Reconnecting(Whose::Mine),
+            (Line::In, Some(them)) if talked && them.lost => CallStage::Reconnecting(Whose::Theirs),
             (Line::In | Line::Closed(_), Some(_)) => CallStage::Talking,
             (Line::In, None) if talked => CallStage::Reconnecting(Whose::Theirs),
             _ if self.outgoing && state.is_none() => CallStage::Asking,
