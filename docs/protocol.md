@@ -4590,20 +4590,25 @@ takes it, opens it and files it. No app holds the content or seals anything.
 
 All of these are for the administrator and devices of full scope. A refusal is `{error, message}`.
 
-- **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?}` answers
-  `{link, looks_private, as_text, taken_out, contains_place}`.
+- **`POST /artifacts/{id}/links`** `{expires_at?, one_person?, from_name?, share_unchecked?}` answers
+  `{link, looks_private, as_text, taken_out, contains_place, unchecked}`.
   Without `expires_at` (milliseconds) it is open for 7 days. The link is there at once; its `state` is
   `sending` until the server has all of it. `looks_private` counts what looks like a key or a password in
   the text. It is sent as it is.
 - **Photos and films** go out without where and with what they were taken: everything in the file that is
   not the picture, its colors, how it is turned, its sound or its subtitles stays behind, also in a photo
-  written into the text as `data:`, in whatever way a browser reads that address. A picture there that is
-  not understood is `notes_unread`, and the sender is told before anything is sent. What a script puts
-  together from pieces when the page runs is not found. Nothing is drawn anew. `taken_out` says that
-  something was left out.
+  written into the text as `data:`, in whatever way a browser reads that address, and in a
+  drawing that stands in such an address itself. What a script puts together from pieces when the page runs
+  is not found. Nothing is drawn anew. `taken_out` says that something was left out.
   Subtitles in which a camera wrote its position stay behind too.
   Only an artifact of the type `file` is sent as the file it is, and `contains_place` says that it tells
   where it was taken. An app says either in one line before it is sent.
+- **What cannot be checked**: a photo or a film of a kind that is not read here, a broken one, one that lies
+  deeper than a drawing in a page, and one in a text that is neither UTF-8 nor ASCII. `unchecked` is
+  `{count, as}` where there are any, and else `null`. They would go out as they are. So no link is made: the
+  answer is `409 unchecked` until the user was told of it and the request says `share_unchecked` with what
+  `as` said. That is a yes to these alone: `as` is another word as soon as one of them is another. An agent
+  cannot give it. With `--ask` it stands on the card, and the yes to the card is for it too.
 - **A plan, a widget and a native layout** go as a `document` with the text that can be read in them, and
   `as_text` says so. Nothing that acts goes along, and of a plan neither its history nor its limits.
 - **`GET /artifacts/{id}/links`** answers `{can_link, why_not, checked, links}`, the newest first, and what
@@ -4627,7 +4632,10 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **`GET /received/{receipt_id}`** answers `{received}`: `state` (`taking`, `downloading`, `asks`, `received`,
   `failed`, `stopped`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`,
   `from_name` and `sent_at`. Title, summary and the sender's name are kept whole, however long they are: an
-  app shortens them where it shows them on one line, and has them whole on the artifact's own page.
+  app shortens them where it shows them on one line, and has them whole on the artifact's own page. In a
+  list (`GET /artifacts` in every representation, and what agents are given) the Host shortens them itself:
+  `title` to 300 letters, `summary` to 4,000, `version_label` and `from_outside.name` to 80, and `version` to
+  300, each with `…` at its end. `GET /artifacts/{id}` has them whole.
 - **`POST /received/{receipt_id}/go-on`** is the yes to a receipt in the state `asks`. Its `reason` is
   `very_large`: all of it is here, and its text alone is so much that opening it takes a good deal of this
   computer's memory. It is opened when the user says so, however much it is, and waits until then. Where
@@ -4643,8 +4651,7 @@ All of these are for the administrator and devices of full scope. A refusal is `
   while it runs. Where there is none, nothing of it stays, and it begins anew when there is. A line on
   which nothing has come for a minute is given up, and the download goes on from there on another.
 - **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
-  without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
-  be shared as a file), `file_gone`, `file_of_another`,
+  without a word in it), `file_gone`, `file_of_another`,
   `file_of_organization`, and `organization_only`: what an
   organization's agent made or what came from an organization's chat.
 - **Events** carry no link: `received_changed` `{received}`, without `title`, `type`, `from_name` and

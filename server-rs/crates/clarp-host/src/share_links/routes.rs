@@ -61,9 +61,11 @@ struct Asked {
     expires_at: Option<i64>,
     one_person: bool,
     from_name: String,
+    /// What `unchecked.as` said where the user was told of it, and sends it all the same.
+    share_unchecked: String,
 }
 
-/// `POST /artifacts/<id>/links` `{expires_at, one_person, from_name}`.
+/// `POST /artifacts/<id>/links` `{expires_at, one_person, from_name, share_unchecked}`.
 pub(crate) async fn share_artifact(
     app: &App,
     artifact_id: &str,
@@ -84,6 +86,7 @@ pub(crate) async fn share_artifact(
         from_name: asked.from_name,
         says: None,
         asked: String::new(),
+        unchecked: asked.share_unchecked,
     };
     let (row, told) = making::make(app, artifact_id, wish, "").await?;
     let place = app.share_links.place()?;

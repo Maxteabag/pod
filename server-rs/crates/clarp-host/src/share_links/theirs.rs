@@ -14,6 +14,7 @@ use axum::http::{Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use axum::{Extension, Json};
+use clarp_artifacts::projection::{LISTED_SUMMARY, LISTED_TITLE, in_a_list};
 use clarp_kernel::artifacts::{Artifact, FROM_OUTSIDE};
 use clarp_kernel::media::{MAX_BYTES, unquoted};
 use clarp_org::frame_tool_output;
@@ -46,9 +47,14 @@ fn framed(said: &Value) -> Value {
 }
 
 /// What a search says of this artifact, for a model or an agent's command.
-pub(crate) fn found(artifact: &Artifact, said: Value) -> Value {
+pub(crate) fn found(artifact: &Artifact, mut said: Value) -> Value {
     if artifact.from_outside.is_none() {
         return said;
+    }
+    for (name, most) in [("title", LISTED_TITLE), ("summary", LISTED_SUMMARY)] {
+        if let Some(text) = said.get(name).and_then(Value::as_str) {
+            said[name] = in_a_list(text, most).into();
+        }
     }
     let mut ours = Map::new();
     for name in ["artifact_id", "id", "kind", "type", "created_at"] {

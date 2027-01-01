@@ -14,7 +14,7 @@ use std::io;
 
 use serde::{Deserialize, Serialize};
 
-pub use addresses::in_text;
+pub use addresses::{InText, in_text};
 
 mod addresses;
 #[cfg(test)]

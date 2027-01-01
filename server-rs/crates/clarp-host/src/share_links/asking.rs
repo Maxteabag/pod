@@ -57,6 +57,7 @@ pub(super) async fn ask(app: &App, asker: &Member, asking: Asking) -> Result<Val
         artifact_id: asking.artifact_id.clone(),
         title,
         says: out.says,
+        unchecked: out.told.unchecked_as(),
         life: asking.life,
         one_person: asking.one_person,
         from_name: asking.from_name,
@@ -84,6 +85,7 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
         life,
         one_person,
         from_name,
+        unchecked,
         ..
     } = &asked.change
     else {
@@ -99,6 +101,7 @@ pub(crate) async fn approved(app: &App, asked: &Asked) {
         from_name: from_name.clone(),
         says: Some(says.clone()),
         asked: asked.decision_id.clone(),
+        unchecked: unchecked.clone(),
     };
     // It may have been made already, where this Host stopped before its agent heard of it.
     let before = app.share_links.place().map(super::Place::all_sent);

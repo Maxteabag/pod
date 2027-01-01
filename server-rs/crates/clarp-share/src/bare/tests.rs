@@ -89,7 +89,7 @@ fn a_photo_keeps_its_picture_and_how_it_is_turned() {
     assert_eq!(goes_out(&out, "image/jpeg").0, out);
 }
 
-fn chunk(name: &[u8; 4], said: &[u8]) -> Vec<u8> {
+pub(super) fn chunk(name: &[u8; 4], said: &[u8]) -> Vec<u8> {
     [&(said.len() as u32).to_be_bytes()[..], name, said, b"sum!"].concat()
 }
 

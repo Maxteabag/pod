@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use clarp_ports::blobs::Blobs;
 use clarp_share::File;
-use clarp_share::bare::{self, Bare, Bytes, Part, Unread};
+use clarp_share::bare::{self, Bare, Bytes, InText, Part, Unread};
 use sha2::{Digest as _, Sha256};
 
 use super::code;
@@ -37,23 +37,13 @@ pub(super) struct Bared {
     pub taken_out: bool,
     /// The file itself is shared, and it says where it was taken.
     pub contains_place: bool,
+    /// What could not be looked through, each by what it is. It goes out as it is kept.
+    pub unchecked: Vec<String>,
 }
 
-fn refused(why: &Unread, name: &str) -> ApiError {
-    let (why, words) = match why {
-        Unread::Unknown => (
-            "notes_unread",
-            format!(
-                "Pod cannot take out of {name} where it was taken and with what. Share it as a \
-                 file to send it as it is."
-            ),
-        ),
-        Unread::Io(_) => (
-            "file_gone",
-            format!("The file {name} cannot be read on this computer."),
-        ),
-    };
-    code(StatusCode::CONFLICT, why, words)
+fn gone(name: &str) -> ApiError {
+    let words = format!("The file {name} cannot be read on this computer.");
+    code(StatusCode::CONFLICT, "file_gone", words)
 }
 
 /// Looks through the files of an artifact, and says in `files` how they go out. `original` is the
@@ -72,39 +62,61 @@ pub(super) fn files(
             blobs: blobs.clone(),
             name: name.clone(),
         };
-        let unread = |why: &Unread| refused(why, &file.name);
         if original == Some(file.id.as_str()) {
             let place = bare::names_a_place(&of, file.bytes, &file.content_type);
-            bared.contains_place = place.map_err(|why| unread(&why.into()))?;
+            bared.contains_place = place.map_err(|_| gone(&file.name))?;
             bared.parts.push(None);
             continue;
         }
-        let page = is_text(&file.content_type.to_ascii_lowercase());
-        let page = page.then(|| page_of(&of, file.bytes)).transpose();
-        let found = match page.map_err(|why| unread(&why.into()))?.flatten() {
-            Some(page) => bare::in_text(&page).map_err(|why| unread(&why))?,
-            None => {
-                let found = bare::look(&of, file.bytes, &file.content_type);
-                found.map_err(|why| unread(&why))?.parts
-            }
+        let found = match look(&of, file) {
+            Ok(found) => found,
+            Err(Unread::Io(_)) => return Err(gone(&file.name)),
+            Err(Unread::Unknown) => InText {
+                parts: None,
+                unchecked: vec![file.sha256.clone()],
+            },
         };
-        if let Some(parts) = &found {
+        bared.unchecked.extend(found.unchecked);
+        if let Some(parts) = &found.parts {
             bared.taken_out = true;
             file.bytes = parts.iter().map(Part::len).sum();
             file.sha256 = match sent {
-                true => hash(Bare::new(of, parts.clone())).map_err(|why| unread(&why.into()))?,
+                true => hash(Bare::new(of, parts.clone())).map_err(|_| gone(&file.name))?,
                 false => "0".repeat(64),
             };
         }
-        bared.parts.push(found);
+        bared.parts.push(found.parts);
     }
     Ok(bared)
 }
 
-/// A text that is a file. `None`: it is only called one.
-fn page_of(of: &Blob, len: u64) -> io::Result<Option<String>> {
-    let whole = of.read_at(0, usize::try_from(len).unwrap_or(usize::MAX))?;
-    Ok(String::from_utf8(whole).ok())
+/// A photo or a film, or the ones in a text.
+fn look(of: &Blob, file: &File) -> Result<InText, Unread> {
+    if is_text(&file.content_type.to_ascii_lowercase()) {
+        let whole = of.read_at(0, usize::try_from(file.bytes).unwrap_or(usize::MAX))?;
+        match String::from_utf8(whole) {
+            Ok(text) => return Ok(bare::in_text(&text)),
+            // It is written in another way, and a photo in it cannot be taken out there.
+            Err(why) => {
+                let found = bare::in_text(&wide(why.as_bytes()));
+                if found != InText::default() {
+                    return Err(Unread::Unknown);
+                }
+            }
+        }
+    }
+    let found = bare::look(of, file.bytes, &file.content_type)?;
+    Ok(InText {
+        parts: found.parts,
+        unchecked: Vec::new(),
+    })
+}
+
+/// The letters of a text that has two bytes for each of them. All that a photo is written with
+/// has an empty one among them.
+fn wide(text: &[u8]) -> String {
+    let letters = text.iter().filter(|byte| **byte != 0);
+    letters.map(|byte| char::from(*byte)).collect()
 }
 
 fn hash(mut of: impl io::Read) -> io::Result<String> {
@@ -117,21 +129,27 @@ fn hash(mut of: impl io::Read) -> io::Result<String> {
     }
 }
 
-/// The text with every photo that is written into it itself looked through like a file. `None`:
-/// it stays as it is.
-pub(super) fn in_text(text: &str) -> Result<Option<String>, ApiError> {
-    const A_PICTURE: &str = "a picture in it";
-    let parts = bare::in_text(text).map_err(|why| refused(&why, A_PICTURE))?;
-    let Some(parts) = parts else {
+/// The text with every photo that is written into it looked through like a file. `None`: it stays
+/// as it is.
+pub(super) fn in_text(text: &str, bared: &mut Bared) -> Result<Option<String>, ApiError> {
+    let found = bare::in_text(text);
+    bared.unchecked.extend(found.unchecked);
+    let Some(parts) = found.parts else {
         return Ok(None);
     };
+    bared.taken_out = true;
     let mut out = String::new();
     let read = Bare::new(text.as_bytes(), parts).read_to_string(&mut out);
-    read.map_err(|why| refused(&why.into(), A_PICTURE))?;
+    read.map_err(|_| gone("of this"))?;
     Ok(Some(out))
 }
 
 /// Texts, pages and drawings, which photos can be written into.
 fn is_text(kind: &str) -> bool {
-    kind.starts_with("text/") || kind.starts_with("image/svg") || kind == "application/json"
+    let kind = kind.split(';').next().unwrap_or_default().trim_end();
+    kind.starts_with("text/")
+        || kind.starts_with("image/svg")
+        || ["json", "xml", "javascript", "ecmascript"]
+            .iter()
+            .any(|ends| kind.starts_with("application/") && kind.ends_with(ends))
 }

@@ -5,8 +5,9 @@ use std::io::Read as _;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use super::tests::{note, segment};
-use super::{Bare, Unread, has, in_text};
+use super::addresses::read;
+use super::tests::{chunk, note, segment};
+use super::{Bare, has, in_text};
 
 /// A photo with the place it was taken at, and without.
 fn photo(placed: bool) -> Vec<u8> {
@@ -29,13 +30,17 @@ fn percent(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("%{byte:02X}")).collect()
 }
 
-fn goes_out(text: &str) -> Result<String, Unread> {
-    let Some(parts) = in_text(text)? else {
-        return Ok(text.to_owned());
+/// The text as it goes out, and how many of its pictures could not be looked through.
+fn goes_out(text: &str) -> (String, usize) {
+    let found = in_text(text);
+    let unchecked = found.unchecked.len();
+    let Some(parts) = found.parts else {
+        return (text.to_owned(), unchecked);
     };
     let mut out = String::new();
-    Bare::new(text.as_bytes(), parts).read_to_string(&mut out)?;
-    Ok(out)
+    let mut bare = Bare::new(text.as_bytes(), parts);
+    bare.read_to_string(&mut out).unwrap();
+    (out, unchecked)
 }
 
 /// Everything that is written in there, taken out of its base64 down to the last photo.
@@ -178,7 +183,8 @@ fn ways_of_a_drawing(address: &str) -> Vec<String> {
 /// The photo is in it and its place is not, and the rest of the page is as it was.
 fn is_clean(before: &str, address: &str, after: &str) {
     let page = format!("{before}{address}{after}");
-    let out = goes_out(&page).unwrap_or_else(|_| panic!("refused: {page}"));
+    let (out, unchecked) = goes_out(&page);
+    assert_eq!(unchecked, 0, "not understood: {page}");
     assert!(!holds(&out, b"canary"), "the place is in {page}\n{out}");
     assert!(
         out.starts_with(before) && out.ends_with(after),
@@ -186,7 +192,7 @@ fn is_clean(before: &str, address: &str, after: &str) {
     );
     // What came out is understood, and there is nothing left to take.
     assert!(out != page, "nothing was done to {page}");
-    assert_eq!(goes_out(&out).unwrap(), out);
+    assert_eq!(goes_out(&out), (out.clone(), 0));
     let table: Vec<u8> = (0..=255).collect();
     assert!(holds(&out, &table), "the picture is gone from {out}");
 }
@@ -237,28 +243,46 @@ fn an_address_without_quotes_ends_where_the_page_goes_on() {
         ") and more",
     );
     // Two in one pair of quotes, and a page within a page.
-    let out = goes_out(&format!("<img srcset=\"{jpeg} 1x, {jpeg} 2x\">")).unwrap();
+    let (out, unchecked) = goes_out(&format!("<img srcset=\"{jpeg} 1x, {jpeg} 2x\">"));
     assert!(!holds(&out, b"canary") && out.ends_with(" 2x\">"), "{out}");
+    assert_eq!((unchecked, out.matches(" 1x, ").count()), (0, 1));
     is_clean("<iframe srcdoc=\"<img src=&quot;", &jpeg, "&quot;>\">");
     is_clean("<p style=\"background: url(&quot;", &jpeg, "&quot;)\">");
     is_clean("{\"page\": \"<img src=\\\"", &jpeg, "\\\">\"}");
 }
 
-/// What cannot be understood is not taken for clean, and its sender is told.
+/// What cannot be understood is not taken for clean: it stays as it is, and is told.
 #[test]
-fn a_picture_that_is_not_understood_is_not_sent() {
+fn a_picture_that_is_not_understood_is_told() {
     let (placed, clean) = (encoded(&photo(true)), encoded(&photo(false)));
     for address in [
-        format!("data:image/jpeg;base64,!{placed}"),
         format!("data:image/jpeg;base64,{}", placed.replace('/', "&what;")),
         format!("data:image/jpeg;base64,{}", &placed[..placed.len() - 8]),
         format!("data:;base64,{}", placed.replace('+', "-")),
         format!("data:image/new;base64,{}", encoded(&[7; 200])),
         format!("data:image/svg+xml;base64,{}", encoded(&[0xe5; 200])),
+        format!("data:image/new,{}", percent(&[7; 200])),
+        format!("data:image/jpeg,{}", &percent(&photo(true))[..900]),
     ] {
-        let said = goes_out(&format!("<img src=\"{address}\">"));
-        assert!(matches!(said, Err(Unread::Unknown)), "{address}: {said:?}");
+        for text in [
+            format!("<img src=\"{address}\">"),
+            format!("<img src={address}>"),
+        ] {
+            assert_eq!(goes_out(&text), (text.clone(), 1));
+        }
+        // It hides no other one.
+        let page = format!("<img src=\"{address}\"><img src=\"data:image/jpeg;base64,{placed}\">");
+        let (out, unchecked) = goes_out(&page);
+        assert_eq!(unchecked, 1, "{page}");
+        assert!(out.ends_with(&format!(",{clean}\">")), "{out}");
     }
+    // Each has a word of its own, and the same one has the same.
+    let word = |letter: u8| {
+        let address = format!("data:image/new;base64,{}", encoded(&[letter; 200]));
+        in_text(&format!("<img src=\"{address}\">")).unchecked
+    };
+    assert_eq!(word(7), word(7));
+    assert_ne!(word(7), word(8));
     // These have nothing to give away, and stay letter for letter.
     for text in [
         format!("<img src=\"data:image/jpeg;base64,{clean}\">"),
@@ -272,6 +296,143 @@ fn a_picture_that_is_not_understood_is_not_sent() {
         "{\"data\": \"a, b\", \"more\": \"data:x\"}".to_owned(),
         "Ædata:,å &#xffffffff; \\d83d, d&amp".to_owned(),
     ] {
-        assert_eq!(goes_out(&text).unwrap(), text);
+        assert_eq!(goes_out(&text), (text.clone(), 0));
+    }
+}
+
+/// The name of a file may have any sign in it, and a page need not quote it.
+#[test]
+fn an_address_is_one_whatever_stands_before_its_comma() {
+    let written = encoded(&photo(true));
+    for before in [
+        "data:image/jpeg;name=IMG%20001.jpg;base64,",
+        "data:image/jpeg;name=a~b(1).jpg;base64,",
+        "data:image%2Fjpeg;base64,",
+        "data:image/jpeg;name=&quot;a b&quot;;base64,",
+        "data:image/jpeg;name=a,b.jpg;base64,",
+    ] {
+        let address = format!("{before}{written}");
+        is_clean("<img src=", &address, ">");
+        is_clean("<img src=\"", &address, "\">");
+        is_clean("<p style=\"background: url(", &address, ")\">");
+    }
+    is_clean("show(\"data:image/jpeg;base64,\" + \"", &written, "\")");
+}
+
+/// A drawing is gone through one level deep. What lies deeper is told.
+#[test]
+fn what_lies_deeper_than_a_drawing_in_a_page_is_told() {
+    let mut address = format!("data:image/jpeg;base64,{}", encoded(&photo(true)));
+    for (level, lost) in [(0, 0), (1, 0), (2, 1), (3, 1), (9, 1)] {
+        let deep = (0..level).fold(address.clone(), |inside, _| {
+            format!(
+                "data:image/svg+xml;base64,{}",
+                encoded(drawing(&inside).as_bytes())
+            )
+        });
+        let (out, unchecked) = goes_out(&format!("<img src=\"{deep}\">"));
+        assert_eq!(unchecked, lost, "{level}");
+        assert!(lost == 1 || !holds(&out, b"canary"), "{level}");
+    }
+    for _ in 0..3 {
+        address = format!(
+            "data:image/svg+xml,{}",
+            percent(drawing(&address).as_bytes())
+        );
+    }
+    assert_eq!(goes_out(&format!("<img src=\"{address}\">")).1, 1);
+}
+
+/// Where a photo ends is told by the photo: none of these is whole before its end.
+#[test]
+fn no_part_of_a_photo_is_taken_for_the_whole() {
+    let png = [
+        super::picture::PNG,
+        &chunk(b"IHDR", b"head"),
+        &chunk(b"IDAT", &[1; 90]),
+        &chunk(b"IEND", b""),
+    ];
+    let webp = [b"RIFF\x5e\0\0\0WEBPVP8 \x52\0\0\0", &[1; 82][..]];
+    let gif = [
+        &b"GIF89a\x01\0\x01\0\x80\0\0aaabbb\x2c\0\0\0\0\x01\0\x01\0\0\x02\x52"[..],
+        &[1; 82],
+        b"\0\x3b",
+    ];
+    for (kind, whole) in [
+        ("image/jpeg", photo(true)),
+        ("image/png", png.concat()),
+        ("image/webp", webp.concat()),
+        ("image/gif", gif.concat()),
+    ] {
+        let is_read = |end: usize| read(&whole[..end], kind).is_some();
+        assert!(is_read(whole.len()), "{kind}");
+        let part = (3..whole.len() - 1).find(|end| is_read(*end));
+        assert_eq!(part, None, "{kind} of {}", whole.len());
+    }
+}
+
+/// The work grows with the text and not with what it says, and no text fills a stack.
+#[test]
+fn no_text_takes_long_or_goes_deep() {
+    const SIZE: usize = 200_000;
+    let photo = encoded(&photo(true));
+    let mut texts: Vec<String> = [
+        "data:,",
+        "data:text/plain,",
+        "data:,%41",
+        "data:image/svg+xml,",
+        "data:image/svg+xml,%3C",
+        "data:image/svg+xml,%41 ",
+        "data:image/svg+xml;base64,",
+        "data:image/svg+xml;base64,QUFB\n",
+        "data:image/jpeg;base64,",
+        "data:image/jpeg;base64,/9j/\n",
+        "data:image/jpeg,%FF%D8%FF ",
+        "<data:",
+        "<data:,%41",
+        "\"data:",
+        "&quot;data:,%41'data:,",
+        "&amp;",
+        "&amp;amp;data:,",
+        "\\",
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkS\n",
+        "data:,%25%32%35",
+        "%",
+        "<b>",
+        "data:image/",
+    ]
+    .iter()
+    .flat_map(|one| {
+        let many = one.repeat(SIZE / one.len());
+        [
+            format!("<img src=\"{many}\">"),
+            format!("<img srcset='{many}"),
+            many,
+        ]
+    })
+    .collect();
+    texts.push(format!("data:image/jpeg;base64,{photo} 1x, ").repeat(SIZE / photo.len()));
+    texts.push(format!("{photo}\n").repeat(SIZE / photo.len()));
+    texts.push(format!("{}\n", &photo[..76]).repeat(SIZE / 76));
+    let nested = (0..12).fold("data:,a".to_owned(), |inside, _| {
+        format!(
+            "data:,{}",
+            percent(inside.as_bytes()).replace("%25", "%2525")
+        )
+        .chars()
+        .take(SIZE)
+        .collect()
+    });
+    texts.push(nested);
+    for text in texts {
+        let said: String = text.chars().take(60).collect();
+        let (told, hear) = std::sync::mpsc::channel();
+        // So small a stack has the thread that this runs on in a Host.
+        let small = std::thread::Builder::new().stack_size(512 * 1024);
+        small
+            .spawn(move || told.send(in_text(&text).unchecked.len()))
+            .unwrap();
+        let heard = hear.recv_timeout(std::time::Duration::from_secs(20));
+        assert!(heard.is_ok(), "no end of: {said}");
     }
 }

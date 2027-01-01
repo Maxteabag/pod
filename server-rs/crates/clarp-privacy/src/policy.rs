@@ -87,6 +87,10 @@ pub enum Change {
         /// What it was called then, as the user is told of it.
         title: String,
         says: String,
+        /// Which of its pictures could not be looked through for where they were taken, in one
+        /// word. The card says that there are some, and the yes is to these.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        unchecked: String,
         /// How long it works, in milliseconds from the yes.
         life: i64,
         one_person: bool,

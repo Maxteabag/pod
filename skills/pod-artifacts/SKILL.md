@@ -62,7 +62,9 @@ says so. In a turn your user did not write in, the Host makes none by itself. If
 a link, as a schedule of theirs may, add `--ask` and `--to`: they get a card, and their yes makes that one
 link and tells it to you. Do not ask twice, and do not wait for the answer. Use `--one-person` when it is
 meant for one named person. Photos and films go out without where and with what they were taken; a `file`
-artifact goes unchanged, and `contains_place` says when it tells where: tell the user that too. Where the
+artifact goes unchanged, and `contains_place` says when it tells where: tell the user that too. If a picture
+cannot be checked for that, no link is made and you are told so: only the user can let it go all the same, on
+the card that `--ask` puts. Where the
 answer's `looks_private` names something, tell the user before they pass the link on. Give the link to the
 user; do not send it to anybody yourself. An ended link stops new people, not those who have it already.
 

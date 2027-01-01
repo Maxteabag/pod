@@ -17,8 +17,8 @@ pub(super) use clarp_artifacts::model::{
 };
 pub(super) use clarp_artifacts::playback::PlaybackProgress;
 pub(super) use clarp_artifacts::projection::{
-    ContentOmitted, PayloadWithContent, SlimPayload, plan_is_bulky, slim_plan_extras,
-    truncate_list_text,
+    ContentOmitted, LISTED_NAME, LISTED_SUMMARY, LISTED_TITLE, PayloadWithContent, SlimPayload,
+    in_a_list, plan_is_bulky, slim_plan_extras, truncate_list_text,
 };
 
 pub(super) fn artifact_is_listed(artifact: &Artifact) -> bool {
@@ -55,11 +55,21 @@ pub(super) struct WireArtifactRow<'a> {
     pub(super) playback: Option<&'a PlaybackProgress>,
 }
 
+/// What a version is called, which may be as long as its sender liked; every other value as it is.
+fn version_in_a_list<'a>(key: &str, value: &'a Value) -> Cow<'a, Value> {
+    match value.as_str().filter(|_| key == "version") {
+        Some(text) if text.len() > LISTED_TITLE => Cow::Owned(in_a_list(text, LISTED_TITLE).into()),
+        _ => Cow::Borrowed(value),
+    }
+}
+
 impl Serialize for WireArtifactRow<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if self.artifact.kind == spec::KIND {
             let mut row = self.artifact.public(self.persona, self.goals, self.now_ms);
             row["library_name"] = json!(self.library_name);
+            row["title"] = json!(in_a_list(&self.artifact.title, LISTED_TITLE));
+            row["summary"] = json!(in_a_list(&self.artifact.summary, LISTED_SUMMARY));
             if self.capable.allows(self.artifact) {
                 spec::marked(&mut row, self.artifact);
             }
@@ -95,8 +105,11 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("library_name", self.library_name)?;
         map.serialize_entry("session", &self.artifact.session)?;
         map.serialize_entry("type", &self.artifact.kind)?;
-        map.serialize_entry("title", &self.artifact.title)?;
-        map.serialize_entry("summary", &self.artifact.summary)?;
+        map.serialize_entry("title", &in_a_list(&self.artifact.title, LISTED_TITLE))?;
+        map.serialize_entry(
+            "summary",
+            &in_a_list(&self.artifact.summary, LISTED_SUMMARY),
+        )?;
         map.serialize_entry("status", &self.artifact.status)?;
         map.serialize_entry("reference_id", &self.artifact.reference_id)?;
         map.serialize_entry("payload_version", &1_u8)?;
@@ -115,7 +128,10 @@ impl Serialize for WireArtifactRow<'_> {
             map.serialize_entry("history_revision", &self.artifact.revision.max(1))?;
         }
         if !self.artifact.version_label.is_empty() {
-            map.serialize_entry("version_label", &self.artifact.version_label)?;
+            map.serialize_entry(
+                "version_label",
+                &in_a_list(&self.artifact.version_label, LISTED_NAME),
+            )?;
         }
         if let Some(link) = self.artifact.link() {
             map.serialize_entry(clarp_kernel::artifacts::ORG_SYNC, &link)?;
@@ -124,7 +140,14 @@ impl Serialize for WireArtifactRow<'_> {
             map.serialize_entry(clarp_kernel::artifacts::SHARE_LINKS, links)?;
         }
         if let Some(from) = &self.artifact.from_outside {
-            map.serialize_entry(clarp_kernel::artifacts::FROM_OUTSIDE, from)?;
+            let name = in_a_list(&from.name, LISTED_NAME).into_owned();
+            let from = clarp_kernel::artifacts::FromOutside {
+                name,
+                sent_at: from.sent_at,
+                received_at: from.received_at,
+                page: from.page.clone(),
+            };
+            map.serialize_entry(clarp_kernel::artifacts::FROM_OUTSIDE, &from)?;
         }
         if self.artifact.kind == clarp_artifacts::native_ui::KIND {
             if self.representation.is_empty() {
@@ -162,7 +185,7 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry("payload", &*payload)?;
             }
         }
-        let mut version_for_omitted: Option<&Value> = None;
+        let mut version_for_omitted: Option<Cow<'_, Value>> = None;
         if !self.artifact.payload.is_empty() {
             for &key in &PUBLIC_FIELDS {
                 if let Some(value) = self
@@ -172,7 +195,7 @@ impl Serialize for WireArtifactRow<'_> {
                     .filter(|value| shown_as_it_is(key, value))
                 {
                     if key == "version" {
-                        version_for_omitted = Some(value);
+                        version_for_omitted = Some(version_in_a_list(key, value));
                     }
                     if key == "content" {
                         if self.artifact.page.is_some() || omit_inline_html {
@@ -197,7 +220,7 @@ impl Serialize for WireArtifactRow<'_> {
                         map.serialize_entry(key, &clipped)?;
                         continue;
                     }
-                    map.serialize_entry(key, value)?;
+                    map.serialize_entry(key, &version_in_a_list(key, value))?;
                 }
             }
         }
@@ -260,7 +283,7 @@ impl Serialize for WireArtifactRow<'_> {
                         reason: "summary",
                         bytes: page.bytes,
                         sha256: format!("c1:{}", page.sha256),
-                        version: version_for_omitted,
+                        version: version_for_omitted.as_deref(),
                         updated_at: self.artifact.updated_at,
                     },
                 )?;
@@ -277,7 +300,7 @@ impl Serialize for WireArtifactRow<'_> {
                     reason: "summary",
                     bytes: html.len() as u64,
                     sha256: format!("c1:{}", sha256_hex(html.as_bytes())),
-                    version: version_for_omitted,
+                    version: version_for_omitted.as_deref(),
                     updated_at: self.artifact.updated_at,
                 },
             )?;

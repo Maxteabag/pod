@@ -25,6 +25,21 @@ pub fn truncate_list_text(text: &str, max_bytes: usize) -> String {
     out
 }
 
+/// The longest a title, a summary, what a version is called and the name of a sender stand in a
+/// list. What an agent of one's own makes has none that are longer; what somebody sent may have,
+/// and has them whole where it is read by itself.
+pub const LISTED_TITLE: usize = 300;
+pub const LISTED_SUMMARY: usize = 4_000;
+pub const LISTED_NAME: usize = 80;
+
+/// A text as it stands in a list: one that is longer ends in a sign that it goes on.
+pub fn in_a_list(text: &str, most: usize) -> std::borrow::Cow<'_, str> {
+    match text.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
 /// Clips text to at most `max_chars` Unicode scalar values with a trailing ellipsis, returning
 /// `None` when the text already fits.
 pub fn clip_chars(text: &str, max_chars: usize) -> Option<String> {
@@ -283,6 +298,11 @@ impl Serialize for SlimPayload<'_> {
                     .is_some_and(|text| text.len() > LIST_INLINE_CONTENT_LIMIT)
             {
                 continue;
+            } else if key == "version"
+                && self.omit_large_duplicates
+                && let Some(text) = value.as_str()
+            {
+                map.serialize_entry(key, &in_a_list(text, LISTED_TITLE))?;
             } else {
                 map.serialize_entry(key, value)?;
             }

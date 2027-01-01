@@ -17,11 +17,14 @@ use sha2::{Digest as _, Sha256};
 use super::kept::{Sent, SentState};
 use super::relay::{No, Relay};
 use super::sending::Snapshot;
-use super::{bare, code, no_secrets, not_kept};
+use super::{bare, code, no_secrets, not_kept, words};
 use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::library::{self, sides};
+
+/// Why no link is made where something could not be looked through and nobody said that it may go.
+pub(super) const UNCHECKED: &str = "unchecked";
 
 /// What was asked for with a new link.
 pub(super) struct Wish {
@@ -32,6 +35,9 @@ pub(super) struct Wish {
     pub says: Option<String>,
     /// The question they said yes to, where they were asked.
     pub asked: String,
+    /// What could not be looked through and goes all the same, by [`Told::unchecked_as`]: the
+    /// user was told of these.
+    pub unchecked: String,
 }
 
 /// An artifact as it would go out.
@@ -57,6 +63,9 @@ pub(super) struct Told {
     pub taken_out: bool,
     /// It is shared as the file it is, and that says where it was taken.
     pub contains_place: bool,
+    /// Each of its pictures and films that cannot be looked through for where it was taken, by
+    /// what it is.
+    pub unchecked: Vec<String>,
 }
 
 impl Outgoing {
@@ -66,12 +75,27 @@ impl Outgoing {
 }
 
 impl Told {
+    /// One word for all that could not be looked through, and another as soon as one of them is
+    /// another: a yes is to these alone. Empty where there is nothing.
+    pub(super) fn unchecked_as(&self) -> String {
+        if self.unchecked.is_empty() {
+            return String::new();
+        }
+        let mut all: Vec<&str> = self.unchecked.iter().map(String::as_str).collect();
+        all.sort_unstable();
+        format!("{:x}", Sha256::digest(all.join(" ")))
+    }
+
     pub(super) fn row(&self) -> Value {
         json!({
             "looks_private": self.looks_private.row(),
             "as_text": self.as_text,
             "taken_out": self.taken_out,
             "contains_place": self.contains_place,
+            "unchecked": match self.unchecked.len() {
+                0 => Value::Null,
+                count => json!({ "count": count, "as": self.unchecked_as() }),
+            },
         })
     }
 }
@@ -229,14 +253,15 @@ pub(super) async fn outgoing(
     let original = original.map(str::to_owned);
     let (store, content) = (app.blobs.clone(), says.payload.remove("content"));
     let looked = tokio::task::spawn_blocking(move || {
-        let bared = bare::files(&store, &blobs, &mut files, original.as_deref(), sent)?;
-        let text = content.as_ref().and_then(Value::as_str);
-        let without = text.map(bare::in_text).transpose()?.flatten();
-        let changed = without.is_some();
+        let mut bared = bare::files(&store, &blobs, &mut files, original.as_deref(), sent)?;
+        let without = match content.as_ref().and_then(Value::as_str) {
+            Some(text) => bare::in_text(text, &mut bared)?,
+            None => None,
+        };
         let content = without.map(Value::from).or(content);
-        Ok::<_, ApiError>((bared, files, blobs, content, changed))
+        Ok::<_, ApiError>((bared, files, blobs, content))
     });
-    let (bared, files, blobs, content, changed) = looked.await.map_err(|_| interrupted())??;
+    let (bared, files, blobs, content) = looked.await.map_err(|_| interrupted())??;
     says.payload
         .extend(content.map(|content| ("content".to_owned(), content)));
     let manifest = Manifest {
@@ -267,8 +292,9 @@ pub(super) async fn outgoing(
         told: Told {
             looks_private,
             as_text,
-            taken_out: bared.taken_out || changed,
+            taken_out: bared.taken_out,
             contains_place: bared.contains_place,
+            unchecked: bared.unchecked,
         },
         says: says_now,
     })
@@ -322,6 +348,13 @@ pub(super) async fn make(
         return Err(conflict(
             "changed",
             "It was changed after the question was put, and the answer was to what it said then.",
+        ));
+    }
+    // Only the user can say that it may go all the same, and only of what they were told.
+    if out.told.unchecked_as() != wish.unchecked && !out.told.unchecked.is_empty() {
+        return Err(conflict(
+            UNCHECKED,
+            words::unchecked(out.told.unchecked.len()).en,
         ));
     }
     let link = Link::new().map_err(|_| no_secrets())?;

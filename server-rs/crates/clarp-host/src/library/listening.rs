@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use clarp_artifacts::projection::{LISTED_TITLE, in_a_list};
 use clarp_store_sqlite::listening::{LONGEST_MS, Query as Window, Session, Store};
 
 use super::*;
@@ -484,7 +485,7 @@ pub(crate) async fn history(app: &App, reader: &Reader, asked: Asked) -> Result<
             true => crate::share_links::UNNAMED,
             false => title.as_str(),
         };
-        titles.insert(id, title.to_owned());
+        titles.insert(id, in_a_list(title, LISTED_TITLE).into_owned());
         let mut book = artifact.map_or_else(|| Book::remembered(sessions), Book::of);
         if theirs {
             unnamed.insert(*id);
@@ -600,7 +601,7 @@ pub(super) async fn write(
             device_id: device_id.clone(),
             client: client.clone(),
             artifact_id: id.to_owned(),
-            artifact_title: artifact.title.clone(),
+            artifact_title: in_a_list(&artifact.title, LISTED_TITLE).into_owned(),
             agent_id: member.record.agent_id.clone(),
             chapter_title: chapter.and_then(|chapter| chapter.title.clone()),
             ..stretch

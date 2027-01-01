@@ -24,6 +24,8 @@ use crate::turn_identity::TURN_ENV;
 
 const NOT_ASKED: &str = "your user did not write to you in this turn, so this is theirs to decide. \
     To ask them on a card for one link: link ARTIFACT_ID --ask [--to WHOM] with the same options";
+const UNCHECKED: &str = "No link was made. Whether it goes all the same is your user's to say, on a \
+    card: link ARTIFACT_ID --ask with the same options";
 const NOT_ASKED_TO_END: &str = "only your user can ask for this, in a message of their own to you";
 /// So many rows are read at a time to find what a turn was told.
 const ROWS: usize = 200;
@@ -139,9 +141,13 @@ pub(crate) async fn link(app: &App, call: &ToolCall, args: &[String]) -> Result<
         from_name,
         says: None,
         asked: String::new(),
+        unchecked: String::new(),
     };
     let made = making::make(app, artifact_id, wish, &member.record.session).await;
-    let (row, said) = made.map_err(told)?;
+    let (row, said) = made.map_err(|why| match why.told()["error"] == making::UNCHECKED {
+        true => format!("{} {UNCHECKED}", told(why)),
+        false => told(why),
+    })?;
     let place = app.share_links.place().map_err(told)?;
     let mut answer = said.row();
     answer["link"] = link_row(place, &row, now, true);

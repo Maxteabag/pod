@@ -44,6 +44,24 @@ fn called(name: &str) -> Said {
     in_quotes(&shown(name))
 }
 
+/// That so many of its pictures may say where they were taken, and nobody here can tell.
+pub(super) fn unchecked(count: usize) -> Said {
+    match count {
+        1 => Said::new(
+            "One picture or film in it could not be checked for where it was taken.",
+            "Ett bilde eller en film i den kunne ikke sjekkes for stedet der det ble tatt.",
+        ),
+        _ => Said::new(
+            format!(
+                "{count} pictures or films in it could not be checked for where they were taken."
+            ),
+            format!(
+                "{count} bilder eller filmer i den kunne ikke sjekkes for stedet der de ble tatt."
+            ),
+        ),
+    }
+}
+
 /// What the user reads beside the question.
 fn beside(asking: &Asking, told: &Told) -> Said {
     let life = long(asking.life);
@@ -85,6 +103,9 @@ fn beside(asking: &Asking, told: &Told) -> Said {
             "It contains the place where it was taken.",
             "Den inneholder stedet der den ble tatt.",
         ));
+    }
+    if !told.unchecked.is_empty() {
+        said.push(unchecked(told.unchecked.len()));
     }
     let lines = |of: fn(&Said) -> &str| said.iter().map(of).collect::<Vec<_>>().join("\n");
     Said::new(lines(|said| &said.en), lines(|said| &said.nb))

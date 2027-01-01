@@ -999,8 +999,13 @@ fn a_photo_is_found_however_it_is_written_into_a_page() {
         let drawing = format!("<svg><image href=\"data:image/jpeg;base64,{inside}\"/></svg>");
         base64.encode(drawing)
     };
-    let clean = super::bare::in_text(&format!("data:image/jpeg;base64,{written}"));
-    let clean = clean.ok().flatten().unwrap();
+    let goes_out = |text: &str| {
+        let mut bared = super::bare::Bared::default();
+        let out = super::bare::in_text(text, &mut bared);
+        assert!(bared.taken_out && bared.unchecked.is_empty());
+        out.ok().flatten().unwrap()
+    };
+    let clean = goes_out(&format!("data:image/jpeg;base64,{written}"));
     let clean = clean.split_once(',').unwrap().1;
     assert!(!names_where_it_was_taken(&base64.decode(clean).unwrap()));
     for (before, inside, clean) in [
@@ -1026,8 +1031,7 @@ fn a_photo_is_found_however_it_is_written_into_a_page() {
         ),
     ] {
         for after in ["\") and more", "\n\nAnd more"] {
-            let out = super::bare::in_text(&format!("One {before}{inside}{after}"));
-            let out = out.ok().flatten().unwrap();
+            let out = goes_out(&format!("One {before}{inside}{after}"));
             assert!(
                 out == format!("One {before}{clean}{after}"),
                 "{before} {out}"
@@ -1035,8 +1039,8 @@ fn a_photo_is_found_however_it_is_written_into_a_page() {
         }
     }
     // What stands on the next line is not more of a photo that is whole.
-    let out = super::bare::in_text(&format!("data:image/jpeg;base64,{written}\nHello"));
-    assert!(out.ok().flatten().unwrap().ends_with("\nHello"));
+    let out = goes_out(&format!("data:image/jpeg;base64,{written}\nHello"));
+    assert!(out.ends_with("\nHello"));
 }
 
 /// A text that goes along as a file is looked through too.
@@ -1067,20 +1071,147 @@ async fn a_photo_in_a_text_that_is_a_file_goes_without_its_notes() {
     gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
 }
 
-#[tokio::test]
-async fn a_photo_whose_notes_cannot_be_read_is_not_sent() {
-    let scene = Scene::new("links-unread").await;
-    let member = scene.alice.app.member(AGENT).unwrap();
-    // A raw one that is called by another kind: a Host takes it by that name.
+/// A raw photo in an artifact: nobody here can tell what it says.
+async fn with_a_raw_photo(host: &Host) -> String {
+    let member = host.app.member(AGENT).unwrap();
+    // It is called by another kind, and a Host takes it by that name.
     let raw = Bytes::from_static(b"II*\0\x08\0\0\0\0\0\0\0\0\0");
-    let app = &scene.alice.app;
-    let stored =
-        crate::media::store_bytes(app, &member, raw, "view.heic", "image/heic", "", "agent");
+    let stored = crate::media::store_bytes(
+        &host.app,
+        &member,
+        raw,
+        "view.heic",
+        "image/heic",
+        "",
+        "agent",
+    );
     let asset = stored.await.ok().unwrap().asset.asset_id;
-    let content = json!({ "content": format!("![](/media/{asset})") });
-    let id = publishes(&scene.alice, "document", content).await;
+    publishes(
+        host,
+        "document",
+        json!({ "content": format!("![](/media/{asset})") }),
+    )
+    .await
+}
+
+/// It is the user's to say that a photo goes which could not be looked through, and only of the
+/// ones they were told of.
+#[tokio::test]
+async fn a_photo_that_cannot_be_looked_through_goes_only_when_the_user_says_so() {
+    use base64::Engine as _;
+    let scene = Scene::new("links-unchecked").await;
+    let id = with_a_raw_photo(&scene.alice).await;
     let said = can(&scene.alice, &id).await;
-    assert_eq!(said["why_not"]["error"], "notes_unread", "{said}");
+    assert_eq!(
+        (&said["can_link"], &said["unchecked"]["count"]),
+        (&json!(true), &json!(1)),
+        "{said}"
+    );
+    let path = format!("/artifacts/{id}/links");
+    let agreed = json!({ "share_unchecked": said["unchecked"]["as"] });
+    // An app that says nothing of it is told why, and so is one that says it of something else.
+    for body in [
+        Value::Null,
+        json!({}),
+        json!({ "share_unchecked": "something" }),
+    ] {
+        let (status, why) = scene.alice.asks(Method::POST, &path, body).await;
+        assert_eq!((status, &why["error"]), (409, &json!("unchecked")), "{why}");
+        let words = why["message"].as_str().unwrap();
+        assert!(words.contains("could not be checked"), "{words}");
+    }
+    let made = done(scene.alice.asks(Method::POST, &path, agreed.clone()).await);
+    assert_eq!(made["unchecked"]["count"], 1);
+    gets(&scene.bob, made["link"]["url"].as_str().unwrap()).await;
+
+    // One that came into it later is not meant by that yes, whether beside it or in its place.
+    let now_says = done(
+        scene
+            .alice
+            .asks(Method::GET, &format!("/artifacts/{id}"), Value::Null)
+            .await,
+    );
+    let before = now_says["payload"]["content"].as_str().unwrap();
+    let other = base64::engine::general_purpose::STANDARD.encode([7; 200]);
+    let other = format!("![](data:image/new;base64,{other})");
+    for content in [format!("{before} {other}"), other] {
+        let change = json!({ "payload": { "content": content } });
+        let edit = format!("/artifacts/{id}");
+        done(
+            scene
+                .alice
+                .agent_asks(AGENT, Method::POST, &edit, change)
+                .await,
+        );
+        let (status, why) = scene.alice.asks(Method::POST, &path, agreed.clone()).await;
+        assert_eq!((status, &why["error"]), (409, &json!("unchecked")), "{why}");
+    }
+    assert_eq!(
+        can(&scene.alice, &id).await["links"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+/// An agent cannot say it for its user, also where they wrote to it: it stands on the card.
+#[tokio::test]
+async fn an_agent_asks_its_user_whether_an_unchecked_photo_may_go() {
+    let night = AtNight::new("links-unchecked-asked").await;
+    let scene = &night.scene;
+    let id = with_a_raw_photo(&scene.alice).await;
+    let tool = "pod-agent-artifacts";
+    let refused = scene.alice.tool(AGENT, tool, &["link", &id]).await;
+    assert_ne!(refused.exit, 0);
+    for words in ["could not be checked", "link ARTIFACT_ID --ask"] {
+        assert!(refused.err.contains(words), "{refused:?}");
+    }
+    let words = ["link", id.as_str(), "--ask"];
+    let asked = scene.alice.tool(AtNight::AGENT, tool, &words).await;
+    let card = asked.out["asked"]["decision_id"].as_str().unwrap();
+    let said = night.card(card)["decision"]["said"]["context"].clone();
+    for (language, words) in [
+        ("en", "One picture or film in it could not be checked"),
+        ("nb", "kunne ikke sjekkes"),
+    ] {
+        let said = said[language].as_str().unwrap();
+        assert!(said.contains(words), "{said}");
+    }
+    assert_eq!(can(&scene.alice, &id).await["links"], json!([]));
+    night.user_says(card, "accepted").await;
+    night.hears("Here is that one link").await;
+    let links = can(&scene.alice, &id).await["links"].clone();
+    assert_eq!(links.as_array().unwrap().len(), 1);
+}
+
+/// A script or a page in another writing may have a photo in it, which is not taken out there.
+#[tokio::test]
+async fn a_photo_in_a_file_that_is_written_in_another_way_is_told() {
+    use base64::Engine as _;
+    let scene = Scene::new("links-wide").await;
+    let member = scene.alice.app.member(AGENT).unwrap();
+    let written = base64::engine::general_purpose::STANDARD.encode(photo(60, 40, 6));
+    let page = format!("<img src=\"data:image/jpeg;base64,{written}\">");
+    for (text, lost) in [(page.as_str(), 1), ("<p>Hello, data: one</p>", 0)] {
+        let wide = text.encode_utf16().flat_map(u16::to_le_bytes);
+        let wide: Vec<u8> = [0xff, 0xfe].into_iter().chain(wide).collect();
+        let app = &scene.alice.app;
+        let stored = crate::media::store_bytes(
+            app,
+            &member,
+            wide.into(),
+            "way.html",
+            "text/html",
+            "",
+            "agent",
+        );
+        let asset = stored.await.ok().unwrap().asset.asset_id;
+        let content = json!({ "content": format!("[Way](/media/{asset})") });
+        let id = publishes(&scene.alice, "document", content).await;
+        let count = can(&scene.alice, &id).await["unchecked"]["count"].clone();
+        assert_eq!(count.as_i64().unwrap_or(0), lost, "{text}");
+    }
 }
 
 /// A plan is drawn from parts here, and is a text that can be read there.
@@ -1446,6 +1577,54 @@ async fn what_a_sender_calls_it_is_kept_whole() {
     is(&came["version_label"], "v".repeat(1_000));
     let name = format!("Alice{}", "a".repeat(100_000));
     is(&came["from_outside"]["name"], name);
+}
+
+/// One link must not slow every app of its receiver: a list says how such a text begins.
+#[tokio::test]
+async fn a_list_shortens_what_a_sender_wrote_and_the_artifact_has_it_whole() {
+    const LONG: usize = 1_000_000;
+    let scene = Scene::new("links-listed").await;
+    let page = json!({ "content": "<p>Hello</p>", "version": "1" });
+    for (kind, payload) in [
+        ("document", json!({ "content": "Hello" })),
+        ("html_form", page),
+    ] {
+        let mut manifest = by_hand(kind, payload, &[]);
+        manifest.title = "t".repeat(LONG);
+        manifest.summary = "s".repeat(LONG);
+        manifest.from_name = "a".repeat(LONG);
+        manifest.version_label = "v".repeat(LONG);
+        let came = gets(&scene.bob, &sealed_as(&scene, manifest, &[])).await;
+        assert!(came["title"] == "t".repeat(LONG) && came["summary"] == "s".repeat(LONG));
+    }
+    for more in ["", "&full=1", "&full=0", "&representation=summary-v1"] {
+        let path = format!("/artifacts?library_id=received{more}");
+        let list = done(scene.bob.asks(Method::GET, &path, Value::Null).await);
+        assert!(list.to_string().len() < 30_000, "{path}");
+        let rows = list["artifacts"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            let long = |text: &Value, letter: &str, most: usize| {
+                assert!(
+                    *text == format!("{}…", letter.repeat(most)),
+                    "{path} {letter}"
+                );
+            };
+            long(&row["title"], "t", 300);
+            long(&row["summary"], "s", 4_000);
+            long(&row["version_label"], "v", 80);
+            long(&row["from_outside"]["name"], "a", 80);
+        }
+    }
+    // What an agent asks for is the same list.
+    scene.bob.agent(AGENT, None).await;
+    let path = "/artifacts?library_id=received";
+    let (status, list) = scene
+        .bob
+        .agent_asks(AGENT, Method::GET, path, Value::Null)
+        .await;
+    assert_eq!(status, 200);
+    assert!(list.to_string().len() < 60_000);
 }
 
 /// The name somebody sends under goes out as they wrote it.
