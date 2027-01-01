@@ -12,7 +12,7 @@ use served::SERVED;
 use told::TOLD;
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 350;
+pub const HOST_CONTRACT: u64 = 359;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -42,8 +42,10 @@ const fn joined() -> [Feature; SERVED.len() + TOLD.len()] {
 /// The features this Host has now: all of [`FEATURES`], without what it cannot do as it is
 /// set up.
 pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
+    app.seats.discover();
     let seats = app.seats.told() && !crate::seats::turned_off(app);
-    let actions = app.config.accounts == clarp_kernel::recovery::Accounts::Select && seats;
+    let actions = app.seats.selected() && app.seats.available() && seats;
+    let enroll = crate::seats::enroll::available(app);
     let chip = app.chip.pushes();
     let fcm = app.android.configured();
     let skills = crate::managed_skills::keeps(&app.config);
@@ -52,6 +54,8 @@ pub(super) fn features(app: &App) -> impl Iterator<Item = &'static (&'static str
         (*feature != CHIP || chip)
             && (!matches!(*feature, SEATS | "hotseat_desk_read_status") || seats)
             && (*feature != "hotseat_desk_actions" || actions)
+            && (*feature != "hotseat_enrollment" || enroll)
+            && (*feature != "hotseat_claude_enrollment" || (enroll && cfg!(target_os = "linux")))
             && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)

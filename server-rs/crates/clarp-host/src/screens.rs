@@ -62,7 +62,22 @@ async fn hotseat_desk(
     }
     let refresh = asked.get("refresh").map(|said| said.to_lowercase());
     let refresh = matches!(refresh.as_deref(), Some("1" | "true" | "yes"));
-    Ok(Json(crate::seats::asked(&app, refresh).await))
+    let mut desk = crate::seats::asked(&app, refresh).await;
+    let details = crate::seats::bundled::details(&app);
+    if app.seats.told() {
+        desk["switching"] = details;
+    }
+    if let Some(rows) = desk["accounts"].as_array_mut() {
+        let directory = app.fleet.directory();
+        for row in rows {
+            if let (Some(tool), Some(alias)) = (row["provider"].as_str(), row["alias"].as_str())
+                && let Some(name) = directory.setting(&format!("hotseat.label.{tool}.{alias}"))
+            {
+                row["display_alias"] = json!(name);
+            }
+        }
+    }
+    Ok(Json(desk))
 }
 
 /// The gate of a door of the desk that changes something: the desk turned off, then a body
@@ -143,9 +158,11 @@ pub fn routes() -> Router<App> {
         )
         .route("/diagnostics/health", get(crate::diagnostics::health))
         .route("/hotseat/status", get(hotseat_status))
+        .route("/hotseat/accounts", post(crate::seats::enroll::route))
         .route("/hotseat/desk", get(hotseat_desk))
         .route("/hotseat/resume", post(hotseat_resume))
         .route("/hotseat/switch", post(hotseat_switch))
+        .route("/hotseat/switching", post(crate::seats::bundled::enable))
         .route("/oracle/calls/status", get(oracle_calls))
         .route("/oracle/{*rest}", post(no_oracle))
 }

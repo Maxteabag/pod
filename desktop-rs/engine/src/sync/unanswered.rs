@@ -15,6 +15,7 @@ impl Engine {
         self.settle_stops();
         self.settle_retries();
         self.settle_sign_ins();
+        self.accounts_page = Default::default();
         self.settle_launch();
         self.settle_transits();
         self.settle_profile();

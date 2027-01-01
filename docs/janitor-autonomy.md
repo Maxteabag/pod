@@ -3,7 +3,7 @@
 The Host installs two paused, persisted Janitor identities: `heartbeat-decider`
 and `quota-monitor`, and an enabled `label-auditor` that stays idle until its
 judgment site is on. The Hotseat switcher (`account-hotseat`) is an optional
-template in the same catalog: create it on a Host that has the `hotseat` CLI. Enable/configure them through the existing Janitors UI or
+template in the same catalog: create it where Accounts allows switching. Enable/configure them through the existing Janitors UI or
 `clarp-admin janitor`; their enabled state and options belong to the identity.
 The Host lifecycle owns one `AutonomyJanitors` service. No agent-created timer or
 separate credential watcher is required.
@@ -82,8 +82,11 @@ The change does not promise account-policy enforcement inside arbitrary scripts.
 ## Hotseat switcher
 
 The Quota keeper reacts when a turn hits a limit. The Hotseat switcher acts
-before that. It is not installed by default because it depends on the local
-[Hotseat](https://github.com/Maxteabag/hotseat) CLI; create it from the Janitor
+before that. It is optional. The Host uses the owner's chosen tool, the owner's
+Hotseat on PATH, or the private copy in a Linux or Mac release. With that copy,
+turn on switching in Accounts first. An existing switcher stays idle until then.
+When the tool is unavailable, the existing job explains why and the template
+is hidden. Where available, create it from the Janitor
 catalog (`clarp-admin janitor create --agent SESSION --template account-hotseat`
 or the app's New Janitor screen). Enabled, it reads every saved account through
 Hotseat (`hotseat list --json` for Claude, `hotseat codex --json` for Codex) and changes the machine-wide default
@@ -100,8 +103,8 @@ Options on the Janitor:
   they are slower and rarer.
 - `mode`: `automatic` switches through Hotseat; `notify` only reports what it
   would do.
-- `hotseat_command`: the executable name or path (default `hotseat`, resolved
-  on the Host service PATH).
+- The Host chooses the executable at installation. The Janitor uses the same
+  copy as Accounts.
 
 The decision is a ladder. The first rung is the floor; below it come 10 % and
 0 %. At each rung the account in use must be under the rung and another saved

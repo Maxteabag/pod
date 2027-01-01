@@ -42,6 +42,7 @@ pub fn enter(app: &App, window: &AppWindow) {
 }
 
 pub fn show(app: &App, window: &AppWindow) {
+    accounts(app, window);
     let (vm, online, busy, error) = {
         let engine = app.engine.borrow();
         let state = engine.provider();
@@ -100,6 +101,22 @@ pub fn refresh_changes(app: &App, window: &AppWindow, changes: &[Change]) {
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<ProviderBridge>();
+    bridge.bind_account_action(|action, provider, alias, value| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && accounts_visible(&window)
+        {
+            if action == "browser" {
+                let link = window.global::<ProviderBridge>().get_verification();
+                if url::Url::parse(&link).is_ok_and(|u| u.scheme() == "https") {
+                    crate::view::open_page(&link);
+                }
+            } else {
+                app.engine
+                    .borrow_mut()
+                    .account_action(&action, &provider, &alias, &value);
+            }
+        }
+    });
     bridge.bind_discover_provider(|url| {
         with_page(|app, window| {
             app.engine.borrow_mut().set_provider_url(&url);
@@ -158,4 +175,121 @@ fn with_page(f: impl FnOnce(&App, &AppWindow)) {
     {
         f(&app, &window);
     }
+}
+
+pub(crate) fn accounts_visible(window: &AppWindow) -> bool {
+    window.get_surface() == "settings"
+        && window.get_settings_scope() == "host"
+        && window.get_settings_category() == "accounts"
+        && window.get_settings_query().is_empty()
+}
+
+fn accounts(app: &App, window: &AppWindow) {
+    let engine = app.engine.borrow();
+    let page = engine.accounts_page();
+    let desk = &page.desk;
+    let mut rows = Vec::new();
+    let switches = &desk["switching"];
+    let mut notice = page.notice.clone();
+    if notice.is_empty() {
+        notice = switches["message"].as_str().unwrap_or_default().to_string();
+    }
+    if desk["error"].is_string() || (desk["stale"] == true && desk["observed_at"].is_number()) {
+        notice = "Account readings may be out of date. Refresh to check.".to_string();
+    }
+    for (id, name) in [("codex", "Codex"), ("claude", "Claude")] {
+        let auth = page.auth["backends"]
+            .as_array()
+            .and_then(|list| list.iter().find(|row| row["id"] == id));
+        let signed = auth.is_some_and(|r| r["logged_in"] == true);
+        let mut any = false;
+        for a in desk["accounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["provider"] == id)
+        {
+            any = true;
+            let alias = a["alias"].as_str().unwrap_or_default();
+            let title = a["display_alias"].as_str().unwrap_or(alias);
+            let mut detail = vec![a["email"].as_str().unwrap_or_default().to_string()];
+            if a["active"] == true {
+                detail.push("In use".to_string());
+            }
+            if let Some(plan) = a["plan"].as_str() {
+                detail.push(plan.to_string());
+            }
+            for w in a["windows"].as_array().into_iter().flatten() {
+                if let Some(left) = w["remaining_ratio"].as_f64() {
+                    detail.push(format!(
+                        "{} {:.0}% left",
+                        w["label"].as_str().unwrap_or(""),
+                        left * 100.
+                    ));
+                }
+            }
+            rows.push(crate::AccountItem {
+                title: format!("{name} · {title}").into(),
+                provider: id.into(),
+                alias: alias.into(),
+                detail: detail
+                    .into_iter()
+                    .filter(|v| !v.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+                    .into(),
+                can_switch: switches["enabled"] == true
+                    && a["active"] != true
+                    && a["can_switch"] == true
+                    && a["saved"] == true,
+                can_rename: page.add && a["saved"] == true,
+                ..Default::default()
+            });
+        }
+        if signed || any {
+            let detail = if !any {
+                auth.and_then(|r| r["account"].as_str())
+                    .unwrap_or("Signed in")
+            } else {
+                ""
+            };
+            let allowed = page.add && (id == "codex" || page.claude);
+            if !any || allowed {
+                rows.push(crate::AccountItem {
+                    title: name.into(),
+                    provider: id.into(),
+                    can_add: allowed,
+                    detail: if page.add && id == "claude" && !page.claude {
+                        "This Mac supports one Claude sign-in.".into()
+                    } else {
+                        detail.into()
+                    },
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    if rows.is_empty() && !page.busy && notice.is_empty() {
+        notice = "No signed-in Claude or Codex accounts found.".to_string();
+    }
+    let bridge = window.global::<ProviderBridge>();
+    bridge.set_accounts_offered(page.offered);
+    bridge.set_accounts_busy(page.busy);
+    bridge.set_accounts_enable(switches["can_enable"] == true);
+    bridge.set_accounts_message(notice.into());
+    bridge.set_accounts(model(rows));
+    bridge.set_signing(page.provider.clone().into());
+    bridge.set_verification(
+        page.challenge["verification_url"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_user_code(
+        page.challenge["user_code"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    );
+    bridge.set_needs_code(page.challenge["awaiting_code"] == true);
 }

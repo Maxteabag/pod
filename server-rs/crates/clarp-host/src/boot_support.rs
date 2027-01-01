@@ -16,7 +16,15 @@ pub(crate) fn account_pools(
     config: &clarp_host::config::Config,
     clock: &Arc<dyn Clock + Send + Sync>,
 ) -> Vec<Arc<clarp_host::pool::Service>> {
-    if config.accounts != clarp_kernel::recovery::Accounts::Select {
+    // The Host serializes its own switches, but Hotseat 0.3.2 has no
+    // cross-process Codex activation lock on Mac.
+    if cfg!(target_os = "macos") && !config.seats_tool.is_empty() {
+        return Vec::new();
+    }
+    let pending = config.accounts == clarp_kernel::recovery::Accounts::None;
+    if config.accounts == clarp_kernel::recovery::Accounts::Follow
+        || pending && (config.seats_tool.is_empty() || config.seats_read_only)
+    {
         return Vec::new();
     }
     let owners = clarp_host::owner::OwnerFile::new(config.speech_keys.clone()).read();
@@ -33,12 +41,16 @@ pub(crate) fn account_pools(
         .map(|(tool, command)| {
             let lock = (!config.seats_tool.is_empty())
                 .then(|| config.data_dir.join(format!("account-{tool}.lock")));
-            clarp_host::pool::Service::with_lock(
+            let service = clarp_host::pool::Service::with_lock(
                 tool,
                 command,
                 clock.clone(),
                 lock.map(|path| (path, config.shim.as_path())),
-            )
+            );
+            if pending {
+                service.wait_for_selection();
+            }
+            service
         })
         .collect()
 }
