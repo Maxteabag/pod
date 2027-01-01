@@ -240,6 +240,7 @@ fn a_link_is_kept_whole_and_told_without_what_is_only_for_this_computer() {
             files: BTreeMap::from([("asset_a".to_owned(), upload.clone())]),
             failed: Some("org_unreachable".into()),
             written_over: Some(3),
+            own_revision: Some(2),
             ..shared()
         };
         assert_eq!(read_back(&link).as_ref(), Some(&link));
@@ -337,4 +338,42 @@ fn an_older_host_finds_the_fields_it_needs() {
     assert!(written["auto_push"].is_boolean());
     assert_eq!(written["last_pushed_revision"], 4);
     assert_eq!(written["conflict"]["org_revision"], 6);
+}
+
+/// As it starts, it sends what stands in the artifact's own fields on top of the revision it
+/// finds, and it knows of no end that is under way.
+#[test]
+fn an_older_host_finds_nothing_that_has_it_write_over_others_or_go_on_with_what_ends() {
+    let both = |link: &Value| {
+        let (last, sends) = (&link["last_pushed_revision"], &link["auto_push"]);
+        (last.as_u64(), sends.as_bool())
+    };
+    let finds = |link: &OrgLink| both(&serde_json::to_value(link).unwrap_or_default());
+    let others = |own_revision: Option<u64>| OrgLink {
+        own_revision,
+        ..shared()
+    };
+    for (own, last) in [(None, 4), (Some(2), 2), (Some(0), 0)] {
+        let link = others(own);
+        assert_eq!(finds(&link), (Some(last), Some(true)));
+        assert_eq!(both(&wire(&link)), (Some(4), Some(true)));
+        assert_eq!(read_back(&link), Some(link));
+    }
+    let taken_back = Begun {
+        ends: true,
+        ..begun()
+    };
+    for (state, sends) in [
+        (State::Beginning(begun()), true),
+        (State::Beginning(taken_back), false),
+        (State::Stopping { private: false }, false),
+    ] {
+        let link = OrgLink {
+            state,
+            ..others(Some(2))
+        };
+        assert_eq!(finds(&link), (Some(2), Some(sends)));
+        assert_eq!(both(&wire(&link)), (Some(4), Some(true)));
+        assert_eq!(read_back(&link), Some(link));
+    }
 }

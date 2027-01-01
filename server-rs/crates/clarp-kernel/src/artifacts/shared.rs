@@ -26,6 +26,9 @@ use crate::media::MediaBook;
 /// The field of a link that is only for this computer (`clarp_org::link::INTERNAL`). Whoever is
 /// shown a link is shown it without.
 pub const INTERNAL: &str = "kept";
+/// The field in there that has what is told in the place of what stands in the link itself
+/// (`clarp_org::link::SO`).
+pub const SO: &str = "so";
 
 /// What an artifact says, apart from which one it is and how it stands.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -196,11 +199,17 @@ impl Artifact {
     /// shared, whatever this computer still has to do about it there.
     pub fn link(&self) -> Option<Value> {
         let mut link = self.org_sync.clone()?;
-        let internal = link
-            .as_object_mut()
-            .and_then(|fields| fields.remove(INTERNAL));
-        let private = internal.is_some_and(|internal| internal["private"] == true);
-        (!private).then_some(link)
+        if let Some(fields) = link.as_object_mut()
+            && let Some(mut internal) = fields.remove(INTERNAL)
+        {
+            if internal["private"] == true {
+                return None;
+            }
+            if let Value::Object(so) = internal[SO].take() {
+                fields.extend(so);
+            }
+        }
+        Some(link)
     }
 }
 

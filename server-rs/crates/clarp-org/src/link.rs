@@ -15,6 +15,8 @@ use crate::said::TakenOut;
 /// The field of a written link that is only for this computer. What is told of a link leaves it
 /// out.
 pub const INTERNAL: &str = "kept";
+/// The field in there that has what is told in the place of what stands in the row itself.
+pub const SO: &str = "so";
 
 /// What this member may do with it there.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +119,9 @@ pub struct OrgLink {
     pub auto_push: bool,
     /// The revision there that what is shown here is made from.
     pub revision: u64,
+    /// Where others had a part in that one: the last revision there that says no more than what
+    /// the artifact's agent has of it. `0`: none does.
+    pub own_revision: Option<u64>,
     pub role: Role,
     pub sharing_revision: u64,
     pub state: State,
@@ -141,6 +146,7 @@ impl OrgLink {
             org_artifact_id: String::new(),
             auto_push,
             revision: 0,
+            own_revision: None,
             role: Role::Owner,
             sharing_revision: 0,
             state: State::Beginning(begun),
@@ -246,6 +252,15 @@ impl OrgLink {
         }
     }
 
+    /// Whether its owner has said that it is to be shared no more, and that is not through yet.
+    pub fn is_ending(&self) -> bool {
+        match &self.state {
+            State::Stopping { .. } => true,
+            State::Beginning(begun) => begun.ends,
+            _ => false,
+        }
+    }
+
     /// Whether others can still read it there, as far as is known.
     pub fn is_shared(&self) -> bool {
         !matches!(
@@ -261,8 +276,11 @@ impl OrgLink {
             return Value::Null;
         }
         let mut told = serde_json::to_value(self).unwrap_or_default();
-        if let Some(fields) = told.as_object_mut() {
-            fields.remove(INTERNAL);
+        if let Some(fields) = told.as_object_mut()
+            && let Some(mut kept) = fields.remove(INTERNAL)
+            && let Value::Object(so) = kept[SO].take()
+        {
+            fields.extend(so);
         }
         told
     }
@@ -283,14 +301,21 @@ impl OrgLink {
 }
 
 /// A link as it is written down, and as it is told but for [`Kept`].
+///
+/// A Host from before this one reads it too, should its owner go back to that. It knows no state:
+/// it sends what stands in the artifact's own fields, as it starts, on top of
+/// `last_pushed_revision` and wherever `auto_push` says so. So these two say there what has it do
+/// no harm, and [`Told`] has them as they are.
 #[derive(Serialize, Deserialize)]
 struct Row {
     org_id: String,
     org_artifact_id: String,
+    /// `false` while its end is under way, whatever the owner chose before.
     auto_push: bool,
     #[serde(default)]
     revision: u64,
-    /// The name `revision` had, which apps of before read.
+    /// The name `revision` had, which apps of before read. Where others had a part in that one it
+    /// is an earlier one, so that the organization's server refuses what would be sent over theirs.
     #[serde(default)]
     last_pushed_revision: u64,
     #[serde(default)]
@@ -316,9 +341,19 @@ struct Row {
     kept: Option<Kept>,
 }
 
+/// What is told of a link where its row says something else, for a Host from before this one.
+#[derive(Serialize, Deserialize)]
+struct Told {
+    auto_push: bool,
+    last_pushed_revision: u64,
+}
+
 /// What of a link only this computer reads.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
+    /// [`SO`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    so: Option<Told>,
     /// The two were never compared.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     uncompared: bool,
@@ -341,11 +376,19 @@ struct UploadRow {
 
 impl From<OrgLink> for Row {
     fn from(link: OrgLink) -> Self {
+        let word = link.word().to_owned();
+        let last_pushed_revision = link.own_revision.unwrap_or(link.revision);
+        let auto_push = link.auto_push && !link.is_ending();
         let mut kept = Kept {
             by_owner: link.by_owner,
             ..Kept::default()
         };
-        let word = link.word().to_owned();
+        if auto_push != link.auto_push || last_pushed_revision != link.revision {
+            kept.so = Some(Told {
+                auto_push: link.auto_push,
+                last_pushed_revision: link.revision,
+            });
+        }
         let (mut pending, mut conflict) = (None, None);
         match link.state {
             State::Live | State::Revoked => {}
@@ -379,9 +422,9 @@ impl From<OrgLink> for Row {
         Self {
             org_id: link.org_id,
             org_artifact_id: link.org_artifact_id,
-            auto_push: link.auto_push,
+            auto_push,
             revision: link.revision,
-            last_pushed_revision: link.revision,
+            last_pushed_revision,
             role: link.role,
             sharing_revision: link.sharing_revision,
             state: word,
@@ -429,15 +472,16 @@ impl From<Row> for OrgLink {
             };
             (id, upload)
         });
+        let (revision, own_revision) = match row.last_pushed_revision {
+            last if old => (last, None),
+            last => (row.revision, (last != row.revision).then_some(last)),
+        };
         Self {
             org_id: row.org_id,
             org_artifact_id: row.org_artifact_id,
-            auto_push: row.auto_push,
-            revision: if old {
-                row.last_pushed_revision
-            } else {
-                row.revision
-            },
+            auto_push: kept.so.map_or(row.auto_push, |so| so.auto_push),
+            revision,
+            own_revision,
             role: row.role,
             sharing_revision: row.sharing_revision,
             state,

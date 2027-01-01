@@ -654,6 +654,7 @@ impl Work {
             };
             let since = (now.number != number).then(|| now.author().to_string());
             let mut link = OrgLink {
+                own_revision: self.own_revision(&now, number, &by),
                 org_artifact_id: sent.org_artifact_id.clone(),
                 files: sent.files.clone(),
                 taken_out: taken_out.clone(),

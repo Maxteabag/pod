@@ -167,6 +167,7 @@ fn numbers(rows: &Value) -> Vec<u64> {
 #[test]
 fn what_is_only_for_this_computer_has_one_name() {
     assert_eq!(shared::INTERNAL, link::INTERNAL);
+    assert_eq!(shared::SO, link::SO);
 }
 
 /// Everywhere an artifact is listed or opened, and in what a model looks through.

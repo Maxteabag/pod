@@ -197,9 +197,7 @@ impl<'a> News<'a> {
 
     fn arrives(&mut self, made: &Revision, version: Version, restored_from: Option<u64>) {
         // What says the same as what stands here by itself is no more than that.
-        if self.others && self.is_the_agents(&version) {
-            self.others = false;
-        }
+        self.others = self.others && !self.work.is_own_alone(self.now, &version.whole);
         let (says, page) = incoming::shown(version.own.clone());
         self.texts.extend(page);
         let me = self.there.org.joined().user_id;
@@ -214,12 +212,24 @@ impl<'a> News<'a> {
         self.at = version;
     }
 
-    /// Whether this is what was written on this side alone.
-    fn is_the_agents(&self, version: &Version) -> bool {
-        let own = self
-            .work
-            .sides_of(self.now, &self.now.artifact.says_itself());
-        own.is_ok_and(|(_, theirs)| names::outwards(&theirs, &self.now.link) == version.whole)
+    /// The last revision there that says only what was written here, where others had a part in
+    /// the one that was taken last.
+    fn own_revision(&self, last: u64) -> Option<u64> {
+        if !self.others {
+            return None;
+        }
+        let arrived = self.told.arrivals.iter().rev();
+        let arrived = arrived.filter(|made| !made.others).find_map(|made| {
+            let org = made.org.as_ref()?;
+            Some(org.revision)
+        });
+        let was_sent = || {
+            let (number, org) = self.told.same.as_ref()?;
+            let row = self.now.row(*number).filter(|row| !row.others);
+            row.map(|_| org.revision)
+        };
+        let before = || self.now.own_before(&self.now.link.org_artifact_id, last);
+        Some(arrived.or_else(was_sent).unwrap_or_else(before))
     }
 
     /// The last revision that was taken is shown again, in the place of what was made here since.
@@ -250,6 +260,7 @@ impl<'a> News<'a> {
             .outgoing(self.now, self.there, &self.at.whole, Some(&self.at.shared));
         let mut link = OrgLink {
             taken_out: out.taken_out,
+            own_revision: self.own_revision(to),
             ..self.now.link.clone()
         };
         if self.gave_way {
@@ -300,7 +311,7 @@ impl<'a> News<'a> {
             self.told.arrivals.push(Arrival {
                 says,
                 org: None,
-                others: self.others,
+                others: self.others && !self.work.is_own_alone(self.now, &together),
                 author: self.now.author(),
                 made_at: None,
                 restored_from: None,
@@ -310,7 +321,35 @@ impl<'a> News<'a> {
     }
 }
 
+impl Now {
+    /// The last revision there before this one that says only what was written here. `0`: none.
+    fn own_before(&self, org_artifact_id: &str, revision: u64) -> u64 {
+        let own = self.rows().filter(|row| !row.others);
+        let there = own.filter_map(|row| row.org.as_ref());
+        let of_it = there.filter(|org| org.artifact_id == org_artifact_id);
+        let before = of_it.map(|org| org.revision).filter(|own| *own < revision);
+        before.max().unwrap_or(0)
+    }
+}
+
 impl Work {
+    /// Whether this is what was written on this side alone.
+    fn is_own_alone(&self, now: &Now, whole: &Said) -> bool {
+        let own = self.sides_of(now, &now.artifact.says_itself());
+        own.is_ok_and(|(_, theirs)| names::outwards(&theirs, &now.link) == *whole)
+    }
+
+    /// The organization has this revision of here, as that one there: what
+    /// [`OrgLink::own_revision`] is then.
+    pub(super) fn own_revision(&self, now: &Now, number: u64, there: &InOrg) -> Option<u64> {
+        now.row(number).filter(|row| row.others)?;
+        // What both sides of it say is the agent's own as well.
+        let alone = self
+            .earlier(now, number)
+            .is_some_and(|(_, whole)| self.is_own_alone(now, &whole));
+        (!alone).then(|| now.own_before(&there.artifact_id, there.revision))
+    }
+
     /// What was written here since the revision the link is at, the last first: any of it may
     /// have been sent before the Host was stopped.
     fn may_be_sent(&self, now: &Now, there: &There, shared: &Said) -> Vec<Sent> {

@@ -29,7 +29,7 @@ impl Scene {
         !self.kept_in("media").is_empty()
     }
 
-    async fn is_over(&self, id: &str) {
+    pub(super) async fn is_over(&self, id: &str) {
         let link = || Shared::find(&self.host.app, id).unwrap().link();
         until("the end", async || link().is_none()).await;
     }
