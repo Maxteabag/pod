@@ -88,8 +88,9 @@ another. It receives `{"models":[]}` (with `"reconcile_only":true` when reconcil
 calls it only when every saved Codex account's own weekly window is at least 99 % used by the
 Host's reading; a five-hour or spend-control block never calls it, and an account whose weekly
 reading is missing authorises nothing. `agents.codex_reset_max_per_day` caps the automatic
-redemptions in a rolling 24 hours: unset is 1, 0 switches the step off, and a value that is not
-a whole number of 0 or more is refused with a log line and taken as 0. Every receipt that claims
+redemptions in a rolling 24 hours. There is no daily cap unless the owner sets one.
+Zero disables automatic spending. An invalid value also disables it and the Host logs
+the configuration line at startup. Every receipt that claims
 a redemption (`redeemed` or `reconciled`) counts, verified or not; a redemption made by hand does
 not. The count is kept in the settings store (`hotseat-reset.codex.redeemed`); if it cannot be
 read, nothing is redeemed until it is repaired. The owner is told of each redemption, and once

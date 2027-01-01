@@ -125,6 +125,7 @@ async fn wait_relevant_event(
 }
 
 pub fn start(app: &App) {
+    reset::check_settings();
     if app.config.accounts == Accounts::Follow
         || app.config.seats_read_only
         || app.config.seats_tool.is_empty()

@@ -57,15 +57,48 @@ pub(crate) fn settings(tool: &str, file: &toml::Table) -> (Vec<String>, Option<u
             !words.is_empty() && words.len() <= 12 && words.iter().all(|w| !w.is_empty())
         })
         .unwrap_or_default();
-    let cap = (tool == "codex")
-        .then(|| {
-            agents
-                .and_then(|agents| agents.get("codex_reset_max_per_day"))
-                .and_then(toml::Value::as_integer)
-                .map(|cap| u32::try_from(cap.max(0)).unwrap_or(0))
-        })
-        .flatten();
+    let cap = if tool == "codex" {
+        agents
+            .and_then(|settings| settings.get("codex_reset_max_per_day"))
+            .map(|v| daily_limit(v).unwrap_or(0))
+    } else {
+        None
+    };
     (command, cap)
+}
+
+fn daily_limit(value: &toml::Value) -> Option<u32> {
+    u32::try_from(value.as_integer()?).ok()
+}
+
+fn invalid_limit_line(text: &str) -> Option<usize> {
+    #[derive(Deserialize)]
+    struct File {
+        agents: Agents,
+    }
+    #[derive(Deserialize)]
+    struct Agents {
+        codex_reset_max_per_day: toml::Spanned<toml::Value>,
+    }
+    let limit = toml::from_str::<File>(text)
+        .ok()?
+        .agents
+        .codex_reset_max_per_day;
+    daily_limit(limit.get_ref())
+        .is_none()
+        .then(|| text[..limit.span().start].lines().count())
+}
+
+pub(super) fn check_settings() {
+    if let Some(path) = crate::config::host_config_file()
+        && let Ok(text) = std::fs::read_to_string(&path)
+        && let Some(line) = invalid_limit_line(&text)
+    {
+        eprintln!(
+            "clarp-host: {} line {line}: agents.codex_reset_max_per_day must be a nonnegative whole number. Automatic Codex resets are off.",
+            path.display()
+        );
+    }
 }
 
 /// The sessions told of a spent reset and of a reset that needs someone, beside the owner's
@@ -396,6 +429,22 @@ codex_reset_command = ["/bin/codex-auto-reset"]
             .unwrap();
         assert_eq!(settings("codex", &off), (vec![], Some(0)));
         assert_eq!(settings("claude", &toml::Table::new()), (vec![], None));
+    }
+
+    #[test]
+    fn an_invalid_codex_cap_disables_resets_and_names_the_line() {
+        for value in ["-1", "1.5", "false", "'invalid'", "4294967296"] {
+            let text = format!("# settings\n[agents]\ncodex_reset_max_per_day = {value}\n");
+            assert_eq!(invalid_limit_line(&text), Some(3));
+            let table = text.parse().unwrap();
+            assert_eq!(settings("codex", &table).1, Some(0));
+            assert_eq!(settings("claude", &table).1, None);
+        }
+        assert_eq!(
+            invalid_limit_line("[agents]\ncodex_reset_max_per_day = 3"),
+            None
+        );
+        assert_eq!(settings("codex", &toml::Table::new()).1, None);
     }
 
     #[test]
