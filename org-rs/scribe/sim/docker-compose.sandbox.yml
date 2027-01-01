@@ -28,6 +28,11 @@ services:
     image: ${SANDBOX_IMAGES}-stand-ins
     command: ["sh", "/front.sh", "${SANDBOX_NET}.3", "${SANDBOX_NET}.4"]
     init: true
+    # What is in memory is there for as long as somebody has it open, also while its server is
+    # started anew.
+    volumes:
+      - pod_org_data:/kept/data:ro
+      - pod_org_calls_audio:/kept/audio:ro
     cap_add: [NET_ADMIN]
     sysctls: {net.ipv4.ip_forward: 1}
     networks:
@@ -84,6 +89,12 @@ networks:
     ipam: {config: [{subnet: "${SANDBOX_NET}.64/28", ip_range: "${SANDBOX_NET}.72/29"}]}
 
 volumes:
+  # What the servers write is in memory here. On a machine that others use too, its disk now and then
+  # takes seconds for a few bytes, and everything that the server is asked waits for them.
+  pod_org_data: &in_memory
+    driver: local
+    driver_opts: {type: tmpfs, device: tmpfs, o: "uid=999,gid=999,mode=0700"}
+  pod_org_calls_audio: *in_memory
   # A model that was fetched beforehand, for the runs with a real engine.
   pod_org_calls_models:
     driver: local
