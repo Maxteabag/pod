@@ -153,7 +153,7 @@ pub(super) enum Ask {
     UnrunRequest {
         message_id: String,
         requester: String,
-        answer: Answer<Option<String>>,
+        answer: Answer<(Option<String>, u64)>,
     },
     /// Where one of the agent's turns stands, by its number.
     Standing {
@@ -377,6 +377,7 @@ pub(super) enum Ask {
     Goal {
         ask: goaltool::Ask,
         caller: GoalCaller,
+        peer_recipient: Option<String>,
         answer: Answer<ToolAnswer>,
     },
     /// Something is asked of the agent's artifacts: one is made or changed, a request to

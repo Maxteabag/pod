@@ -134,9 +134,19 @@ impl AgentHandle {
         ask: goaltool::Ask,
         caller: GoalCaller,
     ) -> Result<ToolAnswer, Unavailable> {
+        self.goal_with_recipient(ask, caller, None).await
+    }
+
+    pub(crate) async fn goal_with_recipient(
+        &self,
+        ask: goaltool::Ask,
+        caller: GoalCaller,
+        peer_recipient: Option<String>,
+    ) -> Result<ToolAnswer, Unavailable> {
         self.ask(|answer| Ask::Goal {
             ask,
             caller,
+            peer_recipient,
             answer,
         })
         .await

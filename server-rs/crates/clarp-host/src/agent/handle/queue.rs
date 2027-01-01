@@ -48,11 +48,11 @@ impl AgentHandle {
         self.ask(|answer| Ask::Fate { message_id, answer }).await
     }
 
-    pub async fn unrun_request(
+    pub(crate) async fn unrun_request(
         &self,
         message_id: &str,
         requester: &str,
-    ) -> Result<Option<String>, Unavailable> {
+    ) -> Result<(Option<String>, u64), Unavailable> {
         self.ask(|answer| Ask::UnrunRequest {
             message_id: message_id.to_owned(),
             requester: requester.to_owned(),
