@@ -9,6 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use org_core::artifacts;
+use org_core::aside::Aside;
 use org_core::auth::Session;
 use org_core::events::ARTIFACT_UPDATED;
 use org_core::{now_ms, ApiError, AppState, Principal};
@@ -17,7 +18,24 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use tokio::task::spawn_blocking;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Two texts of many lines take many times their length while they are put together.
+static MERGES: Aside = Aside::new("merges");
+
+/// A place for each artifact, where those who change it wait for each other. Two that happen to
+/// have the same place only have to wait for no reason.
+static PLACES: [Mutex<()>; 256] = [const { Mutex::const_new(()) }; 256];
+
+/// The turn to change this artifact. Whoever puts something together with what is there has it until
+/// that is stored. So nobody else is first again and again while it goes on.
+async fn turn(id: &str) -> MutexGuard<'static, ()> {
+    let mut hash = DefaultHasher::new();
+    id.hash(&mut hash);
+    let places = PLACES.len() as u64;
+    PLACES[(hash.finish() % places) as usize].lock().await
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct UpdateRequest {
@@ -357,6 +375,35 @@ fn publish(state: &AppState, stored: Result<Stored, Stale>) -> Response {
     }
 }
 
+/// A change as it was asked for.
+struct Update {
+    state: AppState,
+    session: Session,
+    id: String,
+    headers: HeaderMap,
+    req: UpdateRequest,
+}
+
+impl Update {
+    fn step(&self, together: Option<Together>) -> Result<Step, ApiError> {
+        let (org_id, req) = (&self.state.org_id, self.req.clone());
+        self.session.write(&self.state.db, |conn, who| {
+            step(conn, &who, org_id, &self.id, &self.headers, req, together)
+        })
+    }
+
+    /// Stores it, put together with what is there. Others read and write while that is done.
+    fn merge(&self) -> Result<Result<Stored, Stale>, ApiError> {
+        let mut together = None;
+        loop {
+            match self.step(together)? {
+                Step::Over(stored) => return Ok(stored),
+                Step::Apart(both) => together = Some(both.put_together()),
+            }
+        }
+    }
+}
+
 pub(super) async fn update(
     State(state): State<AppState>,
     session: Session,
@@ -364,22 +411,26 @@ pub(super) async fn update(
     headers: HeaderMap,
     Body(req): Body<UpdateRequest>,
 ) -> Result<Response, ApiError> {
-    let mut together = None;
-    loop {
-        let (req, done) = (req.clone(), together.take());
-        let step = session.write(&state.db, |conn, who| {
-            step(conn, &who, &state.org_id, &id, &headers, req, done)
-        })?;
-        match step {
-            Step::Over(stored) => return Ok(publish(&state, stored)),
-            // Long texts take a while. Nobody else waits for that, and if somebody was first again
-            // in the meantime, it is done once more with what they wrote.
-            Step::Apart(both) => {
-                let made = spawn_blocking(move || both.put_together()).await;
-                together = Some(made.map_err(|err| ApiError::internal(err.to_string()))?);
-            }
+    let turn = turn(&id).await;
+    let update = Update {
+        state: state.clone(),
+        session,
+        id,
+        headers,
+        req,
+    };
+    let stored = match update.step(None)? {
+        Step::Over(stored) => stored,
+        // The versions are read again then. Those that wait have none of them in the memory.
+        Step::Apart(_) => {
+            let merge = move || {
+                let _turn = turn;
+                update.merge()
+            };
+            MERGES.run(merge).await??
         }
-    }
+    };
+    Ok(publish(&state, stored))
 }
 
 /// Stores the change, or says what has to be put together first. `together` is what came of that
@@ -490,6 +541,7 @@ pub(super) async fn restore(
     Body(req): Body<RestoreRequest>,
 ) -> Result<Response, ApiError> {
     let org_id = &state.org_id;
+    let _turn = turn(&id).await;
     let stored = session.write(&state.db, |conn, who| {
         let now = to_change(conn, &who, &id)?;
         let agent = fields::agent(&who, req.updated_by_agent, None)?;
