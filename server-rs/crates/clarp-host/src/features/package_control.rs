@@ -586,22 +586,8 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
     if p.management == Management::OrgBlocked {
         return Err(conflict("The organization blocks this module"));
     }
-    write_choice(&tx, &p, module, spec, body)?;
-    let value = manifest(app, &tx, descriptor, None)?;
-    tx.commit().map_err(internal)?;
-    Ok(Json(value))
-}
-
-fn write_choice(
-    tx: &Connection,
-    p: &ModulePolicy,
-    module: &str,
-    spec: JanitorSpec,
-    body: Option<Value>,
-) -> Result<(), ApiError> {
-    let id = spec.id;
     if let Some(body) = body {
-        let (default, current) = effective(tx, p, module, spec)?;
+        let (default, current) = effective(&tx, &p, module, spec)?;
         let mut config = serde_json::to_value(current).map_err(internal)?;
         let patch = body.as_object().ok_or_else(|| {
             ApiError::new(
@@ -645,7 +631,9 @@ fn write_choice(
         )
         .map_err(internal)?;
     }
-    Ok(())
+    let value = manifest(app, &tx, descriptor, None)?;
+    tx.commit().map_err(internal)?;
+    Ok(Json(value))
 }
 
 // The listener is optional. Even with it off the Live Agent reads every pause.
@@ -670,22 +658,17 @@ pub(crate) async fn set_recording_thinking(
     may_change(app, by, headers, "recording live thinking").await?;
     settled(app).await;
     let module = "recordings";
-    let p = policy(app, module)?;
-    if p.management == Management::OrgBlocked || !app.features.has(module) {
+    if !app.features.has(module) {
         return Err(conflict("Recordings is unavailable"));
     }
-    let mut db = db(&app.config.data_dir).map_err(internal)?;
-    let tx = db
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(internal)?;
-    for id in [
+    // The listener is a separate preference. It runs only under the Live Agent.
+    update(
+        app,
+        module,
         super::recordings::LIVE_AGENT,
-        super::recordings::LIVE_LISTENER,
-    ] {
-        let spec = janitor(descriptor(module)?, id)?;
-        write_choice(&tx, &p, module, spec, Some(json!({"enabled":enabled})))?;
-    }
-    tx.commit().map_err(internal)
+        Some(json!({"enabled":enabled})),
+    )
+    .map(|_| ())
 }
 
 #[cfg(test)]

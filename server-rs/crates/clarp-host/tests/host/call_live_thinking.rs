@@ -666,17 +666,37 @@ fn dictation_keeps_evidence_for_reworded_speech_and_forgets_cancelled_words() {
 }
 
 #[test]
-fn recording_switch_writes_both_janitors_without_touching_calls() {
+fn recording_switch_preserves_listener_preferences_and_calls() {
     let at = in_a_call("recording-switch", Some("direct"));
-    for enabled in [false, true] {
-        let changed = at.host.post(
-            "/call-thinking/settings",
-            json!({
-                "scope":"recordings", "scoped_mode":if enabled { "notes" } else { "off" }
-            }),
+    let listener = |module: &Value| {
+        let row = module["janitors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "live_listener")
+            .unwrap();
+        row["current_config"].clone()
+    };
+    for listens in [false, true] {
+        let (code, module) = at.host.ask(
+            "PATCH",
+            "/modules/recordings/janitors/live_listener",
+            Some(&json!({"enabled": listens, "prompt":"Listen for the ferry."})),
         );
-        assert_eq!(changed["mode"], "direct");
-        assert_eq!(changed["recordings"], enabled);
-        assert_eq!(changed["voice_message"]["mode"], "off");
+        assert_eq!(code, 200, "{module}");
+        let before = listener(&module);
+        assert_eq!(before["enabled"], listens);
+        for enabled in [false, true] {
+            let changed = at.host.post(
+                "/call-thinking/settings",
+                json!({
+                    "scope":"recordings", "scoped_mode":if enabled { "notes" } else { "off" }
+                }),
+            );
+            assert_eq!(changed["mode"], "direct");
+            assert_eq!(changed["recordings"], enabled);
+            assert_eq!(changed["voice_message"]["mode"], "off");
+            assert_eq!(listener(&at.host.get("/modules/recordings")), before);
+        }
     }
 }

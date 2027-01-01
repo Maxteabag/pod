@@ -5,7 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
-    ("voice_message_thinking", 351),
+    ("voice_message_thinking", 370),
     ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new
     // file: every kind with content keeps what it was, and its next version has the id it has.
