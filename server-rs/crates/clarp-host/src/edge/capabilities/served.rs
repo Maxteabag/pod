@@ -5,6 +5,7 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
+    ("voice_message_thinking", 370),
     ("janitor_decisions", 367),
     ("codex_native_branches", 352),
     // `GET /artifacts/{id}/revisions`, `POST /artifacts/{id}/restore` and a `PATCH` that brings a new

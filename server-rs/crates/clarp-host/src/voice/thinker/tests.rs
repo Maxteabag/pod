@@ -603,7 +603,7 @@ print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output
         Arc::new(clarp_backend::codex::Codex::bound(program, own))
     };
     let stage = Stage::with("bound", Limits::default(), made, CODEX, tool).await;
-    let opened = Thinker::open(&stage.app, &stage.member().record).await;
+    let opened = Thinker::open(&stage.app, &stage.member().record, settings::Scope::Call).await;
     assert!(opened.unwrap().helper().binding.is_some());
 
     stage.thinker.begin(&stage.app).await.unwrap();
@@ -718,4 +718,12 @@ async fn it_recalls_its_own_conversation_and_sees_the_host() {
     assert_eq!(schedules.len(), 1, "{status}");
     assert_eq!(schedules[0]["name"], "shown-schedule");
     assert!(!status.to_string().contains("lighthouse is Ben's"));
+}
+
+#[test]
+fn a_read_only_codex_keeps_the_agents_model_and_effort() {
+    let chosen = choose(&agent("codex"), live_agent("claude")).unwrap();
+    assert_eq!(chosen.backend, "codex");
+    assert_eq!(chosen.model.as_deref(), Some("own-model"));
+    assert_eq!(chosen.effort.as_deref(), Some("low"));
 }

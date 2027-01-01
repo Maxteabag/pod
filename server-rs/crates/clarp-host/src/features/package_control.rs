@@ -636,6 +636,41 @@ fn update(app: &App, module: &str, id: &str, body: Option<Value>) -> Result<Json
     Ok(Json(value))
 }
 
+// The listener is optional. Even with it off the Live Agent reads every pause.
+pub(crate) fn recording_thinking(app: &App) -> Option<bool> {
+    let module = "recordings";
+    let policy = policy(app, module).ok()?;
+    if policy.management == Management::OrgBlocked || !app.features.has(module) {
+        return None;
+    }
+    let db = db(&app.config.data_dir).ok()?;
+    let spec = janitor(descriptor(module).ok()?, super::recordings::LIVE_AGENT).ok()?;
+    Some(effective(&db, &policy, module, spec).ok()?.1.enabled)
+}
+
+/// Use the same authorization and validation as individual edits, in one transaction.
+pub(crate) async fn set_recording_thinking(
+    app: &App,
+    by: &Principal,
+    headers: &HeaderMap,
+    enabled: bool,
+) -> Result<(), ApiError> {
+    may_change(app, by, headers, "recording live thinking").await?;
+    settled(app).await;
+    let module = "recordings";
+    if !app.features.has(module) {
+        return Err(conflict("Recordings is unavailable"));
+    }
+    // The listener is a separate preference. It runs only under the Live Agent.
+    update(
+        app,
+        module,
+        super::recordings::LIVE_AGENT,
+        Some(json!({"enabled":enabled})),
+    )
+    .map(|_| ())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

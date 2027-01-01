@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `370` (Rust only) | 1 | Separate live thinking choices | `voice_message_thinking` adds opt-in dictation to the call helper and independent per-agent overrides. The Recordings switch changes the Live Agent and preserves its listener preference. Calls retain their stored modes. |
 | `369` (Rust only) | 1 | Heartbeats stay quiet on the live stream | Feature `live_turn_provenance`. A heartbeat identifies itself on live events and keeps its provider items private until a user joins. A settled live turn gives its closing `head_revision` when known so a client can retire replies absent from its filtered log. |
 | `368` (Rust only) | 1 | An app can have a change of a built-in contact refused where another version stands there by now | Feature `built_in_contact_revision`. While anything of a built-in contact is changed (contract 355), it also says `revision`, the same for the same content. `if_revision` in `POST /personas/update` or `POST /personas/restore` has it refused (`409`) unless that version stands there, so an app never replaces or takes back one its user has not seen. A Host before this says no `revision` and ignores `if_revision`. An app that never asks needs no change. |
 | `367` (Rust only) | 1 | Janitor decisions | `janitor_decisions` includes pending janitor questions in both attention feeds and the Updates badge. A decision can name an item on its own Host in `about`. Existing clients can ignore the field. |

@@ -3245,6 +3245,64 @@ decides what to take up again.
 
 What the tool was told is kept in the [voice timeline](voice-tracing.md#fluid-calls).
 
+### Live thinking in voice messages (`voice_message_thinking`, Host contract 370)
+
+Calls and dictated chat messages share the read-only helper described below. As in calls
+before this change, it runs on the agent's own model and effort when that tool supports
+a read-only session, including Codex. The Live Agent model can stand in for a tool
+without read-only support where the agent's provider rules permit it. The organization, gateway and device rules still apply.
+
+`GET /call-thinking/settings` and the settings event retain the call fields. They add
+`voice_message` with its own `mode` (initially `off`) and `agents`, and `recordings`
+(the Live Agent enabled flag, null if unavailable). To change just dictation, POST
+`{"scope":"voice_message","scoped_mode":"notes"}` or use `"off"`. Include `session` to
+override, or set `scoped_mode` to null with a session to follow the default. For
+`scope:"recordings"` the switch changes only the Live Agent. With it off, the listener
+does no work. With it on again, the listener follows its own unchanged preference.
+A phone also keeps its Recorder switch. Merely opening Settings changes nothing.
+The scoped field keeps older Hosts from interpreting a write as a call setting.
+
+For a dictated message the owner's app opens `POST /call-thinking/sessions` with
+`{"session":"theo","scope":"voice_message"}` and no call ID. Each capture gets its own
+ticket and sends its complete preview in `unsettled` with an increasing revision.
+Send the ticket once in `call_thinking` with `POST /send`. It expires there, with no next
+nonce. Each lookup or reading names the revision of the words it was based on.
+`words_at_each_revision` gives the whole preview at those revisions. The agent can compare
+it with the message as sent, including corrections and changes in spelling or wording.
+On cancellation the app must DELETE the session. If the user edits the transcript by
+hand before Send, the app must also end that lookup and send the edited message without
+its ticket. The Host does not compare the sent text against earlier previews. A speech
+recognizer revising its own words does not count as a user edit.
+
+**What is saved in calls and voice messages.** When a send carries findings, the
+agent's journal stores them with the message in `looked_up`. That includes the latest
+preview and the words behind each lookup or reading. They can include words omitted
+from the final transcript. An opening agent's accepted-message file can also hold that
+data until admission. The agent's own tool can retain the prompt it receives. A model
+reading alone or a receipt for an unfinished or failed lookup can also form a brief.
+With no brief attached, the message carries no preview through this feature.
+Cancelling before Send creates no message in the agent's journal. The session itself
+expires after the same idle period as a call.
+
+On iPhone a manual chat dictation supplies the same preview that the user sees.
+The source depends on the live stream independently of the engine selected for a file.
+
+- When live streaming is available and enabled, Gemini Transcribe Live 1 and
+  ElevenLabs Scribe v3 Live both deliver complete previews via `/transcribe/live`.
+  The phone uses `interim.text` and `segment.full_text`. The shorter `delta` or
+  individual segment would lose words already spoken. A verified live final
+  can supply the message without uploading the recording.
+- Apple Dictation supplies accumulated speech recognition partials when selected
+  on the phone, when streaming is unavailable or when the live connection fails.
+  Selecting Apple also uses Apple recognition for the saved file.
+- Local engines, adapters, Google Chirp and batch Gemini, ElevenLabs batch Scribe,
+  Cartesia Ink, Deepgram Nova and OpenRouter file models provide no previews from
+  the upload itself. While recording, the phone can still get the separate live
+  stream or Apple preview above. Provider turn-taking in calls uses a separate path.
+- If no words arrive before release, the helper has no lookup to do. The normal
+  final transcription, review and delivery path runs without waiting for it.
+  A preview alone does not authorize sending a message.
+
 ### A model that thinks along in a call: `/call-thinking` (feature `call_live_thinking`, Rust Host contract 339)
 
 While the user is still speaking to an agent in a call, another model can follow the words and look
@@ -3301,8 +3359,8 @@ again for the same call and agent, it is the same session and the words begin an
 **3. Send.** `POST /send` takes `"call_thinking": {"session_id": "…", "nonce": "…"}`. The agent is
 given, before the user's words and as material that is not the user's, what was looked up, what the
 model made of it, and which words each finding was made for. The words may have changed since, and
-the agent judges what still applies. It is never part of the conversation, and `GET /log` does not show
-it. What the agent's tool cannot take in one message is named there as left out.
+the agent judges what still applies. The journal retains the attached brief as described
+above. The chat and `GET /log` display the user's own words without the brief. What the agent's tool cannot take in one message is named there as left out.
 
 The answer has `"call_thinking": {"session_id", "nonce", "brief_revision"}`: `nonce` is for the user's
 next words, and `brief_revision` the `revision` that the agent was given findings for, left out where
@@ -3322,7 +3380,7 @@ says, with `nonce`, `helper` and `utterances`, the newest 20, the oldest first. 
 **The end.** `DELETE /call-thinking/sessions/{id}` ends it and answers `{"ok": true}`. The Host ends
 it too when the call is over, when nothing was heard from the app for ten minutes, when it is
 switched off, and when the agent is no longer the one it was opened for: another model, folder,
-provider or conversation. Sessions are kept in memory alone, so a Host that starts again has none.
+provider or conversation. Active sessions end on restart. This does not erase briefs stored with sent messages.
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 
