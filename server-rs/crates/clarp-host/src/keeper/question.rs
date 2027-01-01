@@ -8,6 +8,7 @@ use crate::edge::App;
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::library::{self, Want};
 use clarp_actor::{Actor, ActorError, Kept, Outputs};
+use clarp_kernel::artifacts::shared::Side;
 use clarp_kernel::artifacts::{Artifact, ArtifactBook, Refused, Why, decisions::Ask};
 use clarp_kernel::goals::{GoalBook, Plan, ledger::Author};
 use serde_json::{Value, json};
@@ -207,7 +208,7 @@ pub(super) async fn reconcile(app: &App, owner: &Member, now: i64) {
                 .into_iter()
                 .collect();
             // Use normal withdrawal so pending pushes are retracted too.
-            if library::decide(app, &path, None, None, &data)
+            if library::decide(app, &path, (None, Side::Agent), None, &data)
                 .await
                 .is_err()
             {

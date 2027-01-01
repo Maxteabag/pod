@@ -62,6 +62,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         intention,
         lockdown_gate,
         afresh_above,
+        card,
         fluid,
         looked_up,
     } = message;
@@ -81,6 +82,7 @@ pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> 
         && intention.is_none()
         && lockdown_gate.is_none()
         && afresh_above.is_none()
+        && card.is_none()
         && fluid.is_none()
         && looked_up.is_empty();
     // A tool reads a prompt that begins so as a command of its own (`/compact`), which it is

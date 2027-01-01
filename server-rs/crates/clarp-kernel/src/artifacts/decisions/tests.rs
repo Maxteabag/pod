@@ -139,6 +139,24 @@ fn in_both_languages() -> Ask {
     })
 }
 
+/// Beside what the agent is told of an answer stays what was asked in the Host's own words, as it
+/// may be told where others read along.
+#[test]
+fn what_was_asked_stays_with_how_it_was_answered() {
+    let (card, _) = ended(&in_both_languages(), Some(json!("accepted")));
+    let mut asked = card.decision.unwrap();
+    let was = asked.was_asked().unwrap();
+    let said = asked.said.clone().unwrap();
+    assert_eq!((&was.key, &was.params), (&said.key, &said.params));
+    assert_eq!((&was.title, &was.question), (&said.title, &said.question));
+    let for_phone = Said::new("Otto asks for a colleague.", "Otto spør for en kollega.");
+    asked.for_phone = Some(for_phone.clone());
+    assert_eq!(asked.was_asked().unwrap().question, for_phone);
+    // Of a card of the agent's own it stands in the message already.
+    asked.said = None;
+    assert_eq!(asked.was_asked(), None);
+}
+
 /// A card as it is read beside the others of its agent's: by itself, and among what waits.
 fn read_by(side: Side, card: &Artifact) -> [Value; 2] {
     let mut book = ArtifactBook::new();

@@ -518,6 +518,7 @@ impl Desk {
             intention: None,
             lockdown_gate: None,
             afresh_above: None,
+            card: None,
         };
         let _guard = app.mouth.binding_admission.write().await;
         let proof = json!({"ring_id":ring_id,"kind":"initiative","epoch":op["epoch"]});

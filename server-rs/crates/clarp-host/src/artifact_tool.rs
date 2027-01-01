@@ -15,7 +15,6 @@ mod versions;
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use clarp_kernel::artifacts::shared::Side;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -538,6 +537,8 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         return failed("list index out of range".to_string());
     };
     let printed = |value: &Value| ToolAnswer::printed(0, value.to_string());
+    // Its owner may type this as well, and reads what they read in an app.
+    let side = library::Writer::tool(call, owner).side();
     let result: Result<Value, String> = match (cmd.as_str(), rest.len()) {
         ("create-ui" | "update-ui" | "promote-type" | "share-type" | "list-types", _) => {
             return match native_ui::run(app, call, cmd, rest, owner).await {
@@ -573,7 +574,7 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
         ("attention", _) => {
             parse(rest, &["--session"], &["--include-archived"], &[]).map(|parsed| {
                 let archived = parsed.flags.contains("--include-archived");
-                let mut inbox = library::inbox(app, Side::Agent, true, archived);
+                let mut inbox = library::inbox(app, side, true, archived);
                 if let Some(session) = parsed.option("--session") {
                     let items = inbox["items"].as_array().cloned().unwrap_or_default();
                     let of_session: Vec<Value> = items
@@ -590,7 +591,7 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
             let body = json!({ "session": rest[0] });
             let body = body.as_object().cloned().unwrap_or_default();
             let rest = format!("{}/withdraw", rest[1]);
-            match library::decide(app, &rest, None, None, &body).await {
+            match library::decide(app, &rest, (None, side), None, &body).await {
                 Ok(done) => Ok(done["artifact"].clone()),
                 Err(error) => Err(refusal(&error)),
             }
@@ -628,8 +629,9 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                 // Host's tool sends it (`X-Clarp-Turn`).
                 Ok((decision_id, sent)) => {
                     let turn = call.env.get(crate::turn_identity::TURN_ENV);
+                    let turn = turn.map(String::as_str);
                     let rest = format!("{decision_id}/resolve");
-                    match library::decide(app, &rest, turn.map(String::as_str), None, &sent).await {
+                    match library::decide(app, &rest, (turn, side), None, &sent).await {
                         Ok(done) => Ok(done["artifact"].clone()),
                         Err(error) => Err(refusal(&error)),
                     }
@@ -678,7 +680,7 @@ pub async fn run(app: &App, call: &ToolCall, owner: bool) -> ToolAnswer {
                 }
             }
         },
-        ("list", 1) => Ok(library::of_session(app, &rest[0]).await),
+        ("list", 1) => Ok(library::of_session(app, side, &rest[0]).await),
         _ => return ToolAnswer::said(2, USAGE),
     };
     match result {

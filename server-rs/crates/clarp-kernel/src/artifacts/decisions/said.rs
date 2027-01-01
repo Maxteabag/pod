@@ -33,6 +33,16 @@ pub struct ForAgent {
     pub context: String,
 }
 
+/// What of such a card stays with the message that tells its agent how it was answered: what was
+/// asked, for the one who was asked. It names people, and never how they are reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WasAsked {
+    pub key: String,
+    pub params: Value,
+    pub title: Said,
+    pub question: Said,
+}
+
 impl CardSaid {
     /// The request that is made with this card. An app that knows nothing of `said` shows the
     /// English of it.

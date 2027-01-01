@@ -3,6 +3,7 @@
 use super::*;
 use crate::fleet::decision_index::{self, Step, TABLE as DECISION_OWNER};
 use clarp_artifacts::model::SAFE_INTEGER;
+use clarp_kernel::turn_error::Said;
 
 pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
     DECISION_OWNER,
@@ -61,6 +62,10 @@ pub(crate) async fn publish_request(
     member: &Member,
     request: Want,
 ) -> Result<Value, ApiError> {
+    let for_phone = match &request {
+        Want::Request(ask, _) => ask.for_phone.clone(),
+        _ => None,
+    };
     let asked = ask_agent(member, request).await?.artifact;
     if let Some(id) = asked["decision"]["decision_id"].as_str()
         && asked["decision"]["status"] == "pending"
@@ -71,7 +76,7 @@ pub(crate) async fn publish_request(
     {
         app.fleet.unkept(DECISION_OWNER, &why.0);
     }
-    push_request(app, &asked).await;
+    push_request(app, &asked, for_phone.as_ref()).await;
     Ok(asked)
 }
 
@@ -108,15 +113,17 @@ pub(crate) fn ask_of(data: &Map<String, Value>) -> Ask {
         by_host: false,
         said: None,
         for_agent: None,
+        for_phone: None,
     }
 }
 
 /// Tells the phones of a request that was just made. A request is the one thing an agent
 /// cannot finish without its user, and an agent that asks in the middle of a turn goes on
 /// working: without this the request would sit unseen until the user opened that chat.
-async fn push_request(app: &App, artifact: &Value) {
+async fn push_request(app: &App, artifact: &Value, for_phone: Option<&Said>) {
     let now = app.clock.now_ms();
-    let Some((mut told, mut asked)) = decision_notice(&app.fleet.directory(), artifact, now) else {
+    let directory = app.fleet.directory();
+    let Some((mut told, mut asked)) = decision_notice(&directory, artifact, for_phone, now) else {
         return;
     };
     asked.order = crate::pusher::observe_order(app.clock.as_ref());
@@ -127,9 +134,12 @@ async fn push_request(app: &App, artifact: &Value) {
 
 /// Build from current settings and privacy both on creation and on recovery.
 /// Only the initial announcement publishes an SSE event.
+/// `for_phone`: the question as it may go through the service of a phone's maker, where the card
+/// itself says more.
 pub(crate) fn decision_notice(
     directory: &Directory,
     artifact: &Value,
+    for_phone: Option<&Said>,
     now: i64,
 ) -> Option<(Value, Requested)> {
     let decision = &artifact["decision"];
@@ -187,7 +197,10 @@ pub(crate) fn decision_notice(
         }
         None => (
             text(&artifact["title"]),
-            or(text(&decision["question"]), text(&artifact["summary"])),
+            for_phone.map_or_else(
+                || or(text(&decision["question"]), text(&artifact["summary"])),
+                |question| question.en.clone(),
+            ),
             None,
             None,
             if decision["response_type"] == "approval" {
@@ -296,19 +309,21 @@ pub(super) async fn post_decision(
         .get(crate::turn_identity::HEADER)
         .map(|token| token.to_str().unwrap_or_default());
     let data = object(&body)?;
+    let side = read_by(&principal, &headers);
     Ok(Json(
-        decide(&app, &rest, turn, Some(&principal), &data).await?,
+        decide(&app, &rest, (turn, side), Some(&principal), &data).await?,
     ))
 }
 
 /// Acts on a decision. `rest` is the decision ID and action following `/decisions/`.
 /// `turn`: the token the caller presents as an agent's turn (`X-Clarp-Turn`, or what the call
-/// of a tool carries), where it presents one. The direct HTTP principal is absent when a
-/// Host tool calls this internally. Answers the body of the answer.
+/// of a tool carries), where it presents one. `side`: for whom the card in the answer is. The
+/// direct HTTP principal is absent when a Host tool calls this internally. Answers the body of
+/// the answer.
 pub(crate) async fn decide(
     app: &App,
     rest: &str,
-    turn: Option<&str>,
+    (turn, side): (Option<&str>, Side),
     principal: Option<&Principal>,
     data: &Map<String, Value>,
 ) -> Result<Value, ApiError> {
@@ -565,14 +580,16 @@ pub(crate) async fn decide(
     // preparation and completion must have the same lifetime, including
     // a refusal and its share of the outstanding action count.
     let app = app.clone();
-    tokio::spawn(async move { finish_action(&app, &owner, decision_id, want, on_behalf).await })
-        .await
-        .map_err(|_| {
-            refused(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "decision action interrupted",
-            )
-        })?
+    tokio::spawn(
+        async move { finish_action(&app, &owner, decision_id, want, (on_behalf, side)).await },
+    )
+    .await
+    .map_err(|_| {
+        refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "decision action interrupted",
+        )
+    })?
 }
 
 fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, ApiError> {
@@ -636,7 +653,7 @@ async fn finish_action(
     member: &Member,
     decision_id: String,
     want: Want,
-    on_behalf: Option<String>,
+    (on_behalf, side): (Option<String>, Side),
 ) -> Result<Value, ApiError> {
     let undo = matches!(want, Want::Undo { .. });
     let snooze = matches!(want, Want::Snooze { .. });
@@ -654,27 +671,18 @@ async fn finish_action(
         .fleet
         .decision_step(agent_id, &decision_id, Step::AfterAction)
         .await;
-    let mut done = result?;
-    libraries::name_row(&app.fleet.directory(), &mut done.artifact);
-    if undo {
-        indexed?;
-        // Too late is a conflict like the others: `{"error": "too_late"}`.
-        return Ok(json!({ "artifact": done.artifact, "undone": done.changed }));
-    }
-    if snooze {
-        indexed?;
-        return Ok(json!({ "artifact": done.artifact, "changed": done.changed }));
-    }
-    if !resolving {
+    let done = result?;
+    let (changed, delivery_pending) = (done.changed, done.delivery_pending);
+    if !resolving && !undo && !snooze {
         // A card withdrawn or dismissed asks nothing any more: what the Host kept of it goes.
-        crate::bound_privacy::let_go(app, &decision_id, done.changed).await;
-    } else {
+        crate::bound_privacy::let_go(app, &decision_id, changed).await;
+    } else if resolving {
         // A card that asked whether an agent may read a bound agent: a yes lets it in.
         crate::bound_privacy::answered(
             app,
             &decision_id,
             &done.artifact,
-            done.changed,
+            changed,
             on_behalf.as_deref(),
         )
         .await;
@@ -682,13 +690,18 @@ async fn finish_action(
     // A dismissal failure cannot suppress the effect of an answer that
     // already committed. A repeat of that answer will be unchanged.
     indexed?;
-    Ok(if withdrawing {
-        json!({ "artifact": done.artifact, "changed": done.changed })
+    let mut artifact = done.row(side);
+    libraries::name_row(&app.fleet.directory(), &mut artifact);
+    Ok(if undo {
+        // Too late is a conflict like the others: `{"error": "too_late"}`.
+        json!({ "artifact": artifact, "undone": changed })
+    } else if snooze || withdrawing {
+        json!({ "artifact": artifact, "changed": changed })
     } else {
         json!({
-            "artifact": done.artifact,
-            "changed": done.changed,
-            "delivery_pending": done.delivery_pending,
+            "artifact": artifact,
+            "changed": changed,
+            "delivery_pending": delivery_pending,
         })
     })
 }

@@ -334,10 +334,27 @@ pub(crate) struct Person {
     pub name: Option<String>,
     /// The address they were let in by. No two there have the same one, and they cannot change it.
     pub address: Option<String>,
+    /// Somebody else there goes by the same name.
+    pub namesake: bool,
+}
+
+/// A name as it is read: two that are alike tell nobody apart.
+pub(crate) fn alike(name: &str) -> String {
+    plain_name(name).to_lowercase()
 }
 
 /// People at an organization, by their ids there.
 pub(crate) type People = BTreeMap<String, Person>;
+
+/// How somebody is told of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// On a card, where the owner has to know for sure who it is.
+    Surely,
+    /// In a notification. It goes through the service of a phone's maker: a name there, and never
+    /// how somebody is reached.
+    ByName,
+}
 
 /// Who can read an artifact: how it is kept there, and who they are.
 pub(crate) struct Readers<'a> {
@@ -356,8 +373,12 @@ impl Readers<'_> {
     /// Somebody as the others there see them, marked as a name: it is theirs to choose, and stands
     /// among the Host's own words. Whoever goes by somebody else's is told apart by what stands
     /// behind it: their address, or their id where no address is known that stands there whole.
-    fn person(&self, user_id: &str) -> Said {
+    fn person(&self, user_id: &str, told: Told) -> Said {
         let person = self.people.get(user_id);
+        if told == Told::ByName {
+            let called = person.and_then(|person| self.own_name(person));
+            return called.map_or_else(|| Said::new("a colleague", "en kollega"), in_quotes);
+        }
         let address = person.and_then(|person| person.address.as_deref());
         let sure = address.filter(|address| plain_name(address) == **address);
         let sure = sure.unwrap_or(user_id);
@@ -367,7 +388,15 @@ impl Readers<'_> {
         }
     }
 
-    fn said(&self, org: &Said) -> Said {
+    /// What somebody is called, where nobody else goes by it and it is no address.
+    fn own_name<'p>(&self, person: &'p Person) -> Option<&'p str> {
+        let name = person.name.as_deref().filter(|name| !name.contains('@'))?;
+        let called = self.people.values().filter_map(|one| one.name.as_deref());
+        let same = called.filter(|other| alike(other) == alike(name)).count();
+        (same == 1 && !person.namesake).then_some(name)
+    }
+
+    fn said(&self, org: &Said, told: Told) -> Said {
         let may = |who: &Said, role: &str| match role {
             "edit" => Said::new(
                 format!("{} (can read and change it)", who.en),
@@ -392,7 +421,7 @@ impl Readers<'_> {
         };
         let role = self.sharing["scope_role"].as_str().unwrap_or_default();
         let mut all: Vec<Said> = everybody.iter().map(|who| may(who, role)).collect();
-        all.extend(named(self.sharing).map(|(id, role)| may(&self.person(id), role)));
+        all.extend(named(self.sharing).map(|(id, role)| may(&self.person(id, told), role)));
         if all.is_empty() {
             return Said::new("you alone", "bare deg");
         }
@@ -409,10 +438,10 @@ pub(crate) fn changes_readers(
 ) -> CardSaid {
     let asker = plain_name(asker);
     let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
-    let (is, will_be) = (now.said(&there), next.said(&there));
+    let is = now.said(&there, Told::Surely);
     let gone = named(now.sharing)
         .filter(|(id, _)| named(next.sharing).all(|(other, _)| other != *id))
-        .map(|(id, _)| now.person(id));
+        .map(|(id, _)| now.person(id, Told::Surely));
     let gone = joined(&gone.collect::<Vec<_>>().iter().collect::<Vec<_>>(), ", ");
     let gone = match gone.en.is_empty() {
         true => Said::default(),
@@ -437,20 +466,37 @@ pub(crate) fn changes_readers(
             format!("Change who can read {}?", plan.en),
             format!("Endre hvem som kan lese {}?", plan.nb),
         ),
-        question: Said::new(
-            format!(
-                "{asker} asks that {} in {} is for: {}.",
-                plan.en, there.en, will_be.en
-            ),
-            format!(
-                "{asker} ber om at {} i {} skal være for: {}.",
-                plan.nb, there.nb, will_be.nb
-            ),
-        ),
+        question: is_to_be_for(&asker, (&plan, &there), &next.said(&there, Told::Surely)),
         context: joined(&[&is, &gone, &joined(&[&earlier, &for_good()], " ")], "\n"),
         yes_label,
         no_label,
     }
+}
+
+/// Whom an agent asks that an artifact is for.
+fn is_to_be_for(asker: &str, (plan, there): (&Said, &Said), readers: &Said) -> Said {
+    Said::new(
+        format!(
+            "{asker} asks that {} in {} is for: {}.",
+            plan.en, there.en, readers.en
+        ),
+        format!(
+            "{asker} ber om at {} i {} skal være for: {}.",
+            plan.nb, there.nb, readers.nb
+        ),
+    )
+}
+
+/// The same question as a notification carries it: with everybody in it by name alone.
+pub(crate) fn changes_readers_by_phone(
+    asker: &str,
+    artifact: &str,
+    org: Option<&str>,
+    next: &Readers<'_>,
+) -> Said {
+    let (plan, there) = (an_artifact(Some(artifact)), an_org(org));
+    let readers = next.said(&there, Told::ByName);
+    is_to_be_for(&plain_name(asker), (&plan, &there), &readers)
 }
 
 /// What the owner's picture at an organization becomes.

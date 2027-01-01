@@ -45,6 +45,14 @@ fn a_resolved_decision_is_its_question_and_ending() {
         approved.json(),
         json!({"kind": "decision", "question": "Ship build 42?", "outcome": "approved", "answer": ""})
     );
+    // What the Host then does itself.
+    let by_the_host = receipt(
+        "The user approved this: Ship build 42? The Host does it itself: do not do it again.",
+    );
+    assert_eq!(
+        decision_receipt(&by_the_host).unwrap().1,
+        Resolved::Approved
+    );
     let answered = receipt(
         "The user, through agent nori answered this clarification: \
          {\"option_id\": \"b\", \"label\": \"Review first\"}. Continue using this answer.",
