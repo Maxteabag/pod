@@ -27,6 +27,7 @@ mod delete;
 mod fields;
 mod files;
 mod history;
+mod once;
 mod sharing;
 
 /// The largest request, in bytes: a payload of the largest size, and a text of three times that.
@@ -352,6 +353,8 @@ struct CreateRequest {
     source_room_id: Option<String>,
     source_agent: Option<String>,
     updated_by_agent: Option<String>,
+    /// Whoever asks again with the same one gets the artifact that is there.
+    client_artifact_id: Option<String>,
 }
 
 async fn create_artifact(
@@ -359,7 +362,11 @@ async fn create_artifact(
     session: Session,
     Body(req): Body<CreateRequest>,
 ) -> Result<Response, ApiError> {
-    let told = session.write(&state.db, |conn, who| {
+    let (status, told) = session.write(&state.db, |conn, who| {
+        let name = req.client_artifact_id.as_deref();
+        if let Some(known) = once::sent_before(conn, &who, name)? {
+            return Ok((StatusCode::OK, told(conn, &who, &state.org_id, &known)?));
+        }
         artifacts::authorize_publish(conn, &who, &req.scope)?;
         // Its changes will be told in the room, so only somebody in the room can name it.
         let source = artifacts::source_of(conn, &who, &req.scope, req.source_room_id)?;
@@ -397,10 +404,12 @@ async fn create_artifact(
             ..Artifact::new(&who, req.scope, shared.scope_role, version, file.as_ref())
         };
         artifact.publish(conn, &state.org_id, &who, &shared, "artifact.create")?;
-        told(conn, &who, &state.org_id, &artifact.id)
+        once::note(conn, &who, name, &artifact.id)?;
+        let told = told(conn, &who, &state.org_id, &artifact.id)?;
+        Ok((StatusCode::CREATED, told))
     })?;
     state.org_events.send_replace(());
-    Ok(answer(StatusCode::CREATED, told))
+    Ok(answer(status, told))
 }
 
 impl Artifact {

@@ -48,6 +48,10 @@ or `gallery`, and has everything its viewer needs in `payload`, a JSON object of
 at most 1 MiB. The server keeps both as they are. `call_transcript` is for what
 the server itself wrote.
 
+With a `client_artifact_id`, a name that is new for each artifact, the same
+request can be sent again when its answer was lost. It gets 200 with the artifact
+that is there, and makes no second one.
+
 `PUT /v1/artifacts/{id}` takes any of `title`, `summary`, `content`,
 `content_type`, `media_id`, `payload`, `artifact_kind` and `version_label`. What
 is left out stays as it is. Say which revision the change was made from, with

@@ -53,6 +53,37 @@ async fn a_new_artifact_carries_its_whole_state() {
     assert_eq!(list, json!({"artifacts":[listed]}));
 }
 
+/// The answer may have been lost, and whoever sends it again wants no second one.
+#[tokio::test]
+async fn an_artifact_that_is_sent_twice_is_there_once() {
+    let org = Org::memory();
+    let (alice, bob) = (org.member("alice"), org.member("bob"));
+    let sends = async |who: &Person, name: &str, status: u16| {
+        let plan = json!({"title":"Plan","content":"one","scope":"org","client_artifact_id":name});
+        org.call("POST", ARTIFACTS, who, plan, status).await
+    };
+    let plan = sends(&alice, "plan-1", 201).await;
+    assert_eq!(sends(&alice, "plan-1", 200).await, plan);
+    let changed = json!({"content":"two","expected_revision":1});
+    org.call("PUT", &path_of(&plan), &alice, changed, 200).await;
+    assert_eq!(sends(&alice, "plan-1", 200).await["content"], "two");
+    // Another one of hers, and one of somebody else, who has names of their own.
+    sends(&alice, "plan-2", 201).await;
+    sends(&bob, "plan-1", 201).await;
+    for wrong in ["", &"x".repeat(65)] {
+        let refused = sends(&alice, wrong, 400).await;
+        assert_eq!(refused["error"], "invalid_client_artifact_id");
+    }
+    assert_eq!(org.count("artifacts"), 3);
+
+    // What she has deleted since does not come back.
+    org.call("DELETE", &path_of(&plan), &alice, Value::Null, 200)
+        .await;
+    let gone = sends(&alice, "plan-1", 404).await;
+    assert_eq!(gone["error"], "artifact_not_found");
+    assert_eq!(org.count("artifacts"), 2);
+}
+
 #[tokio::test]
 async fn every_revision_can_be_read_back() {
     let org = Org::memory();

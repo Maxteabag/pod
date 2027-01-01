@@ -4,7 +4,7 @@
 use super::change::Stale;
 use super::fields::{self, present, Body};
 use super::sharing::{self, Given};
-use super::{answer, files, told, Artifact};
+use super::{answer, files, once, told, Artifact};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -31,6 +31,8 @@ pub(super) struct CopyRequest {
     content: Option<String>,
     #[serde(default, deserialize_with = "present")]
     payload: Option<Option<Value>>,
+    /// Whoever asks again with the same one gets the copy that is there.
+    client_artifact_id: Option<String>,
 }
 
 impl CopyRequest {
@@ -67,6 +69,16 @@ pub(super) async fn copy(
 ) -> Result<Response, ApiError> {
     let org_id = &state.org_id;
     let copied = session.write(&state.db, |conn, reader| {
+        // It is the owner who shares, also where their agent does it.
+        let sharer = || match acts::owner(conn, &reader, &SHARE)? {
+            Some(owner) => Ok(owner),
+            None => Session::require_person(reader.clone()),
+        };
+        let name = req.client_artifact_id.as_deref();
+        if let Some(known) = once::sent_before(conn, &reader, name)? {
+            let copy = told(conn, &sharer()?, org_id, &known)?;
+            return Ok(Ok((StatusCode::OK, copy)));
+        }
         // An agent shares for its owner what it was let into itself, and nothing beyond.
         let (there, _) = Artifact::readable(conn, &reader, &id)?;
         let room = match there.room(conn)? {
@@ -78,10 +90,7 @@ pub(super) async fn copy(
                 ))
             }
         };
-        let who = match acts::owner(conn, &reader, &SHARE)? {
-            Some(owner) => owner,
-            None => Session::require_person(reader.clone())?,
-        };
+        let who = sharer()?;
         if req
             .expected_revision
             .is_some_and(|seen| seen != there.revision)
@@ -128,12 +137,14 @@ pub(super) async fn copy(
             "shared_count": shared.count(),
         });
         tell_of_copy(conn, org_id, room, &who.user_id, copy.created_at, &line)?;
-        told(conn, &who, org_id, &copy.id).map(Ok)
+        once::note(conn, &reader, name, &copy.id)?;
+        let copy = told(conn, &who, org_id, &copy.id)?;
+        Ok(Ok((StatusCode::CREATED, copy)))
     })?;
     Ok(match copied {
-        Ok(copy) => {
+        Ok((status, copy)) => {
             state.org_events.send_replace(());
-            answer(StatusCode::CREATED, copy)
+            answer(status, copy)
         }
         Err(stale) => stale.into_response(),
     })

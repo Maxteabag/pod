@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS artifact_media (
     PRIMARY KEY (media_id, artifact_id)
 );
 
+-- What its sender calls an artifact, so that sending it twice makes one. This stays when the artifact
+-- goes, for whoever sends it again after that wants to hear that it is gone.
+CREATE TABLE IF NOT EXISTS artifact_keys (
+    user_id TEXT NOT NULL,
+    -- What a Host sends is its own, and not its owner's.
+    host_id TEXT NOT NULL,
+    client_artifact_id TEXT NOT NULL,
+    artifact_id TEXT NOT NULL,
+    PRIMARY KEY (user_id, host_id, client_artifact_id)
+);
+
 -- What happened, in the order it was committed. A place in it is what a client sends as
 -- Last-Event-ID, so a number is never used again.
 CREATE TABLE IF NOT EXISTS org_events (
