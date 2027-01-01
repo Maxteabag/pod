@@ -102,6 +102,7 @@ pub struct AppState {
     /// Rung after a commit that added to the log of events. It wakes the streams of this process;
     /// what there is to tell, they read from the log.
     pub org_events: Arc<tokio::sync::watch::Sender<()>>,
+    pub passing: tokio::sync::broadcast::Sender<events::Passing>,
     pub media: Arc<media::MediaStore>,
     /// How large a file may be that a member sends.
     pub max_file_bytes: u64,
@@ -231,6 +232,7 @@ impl AppState {
             edge_work: Arc::new(tokio::sync::Notify::new()),
             room_events: Arc::new(RoomEventHub::new()),
             org_events: Arc::default(),
+            passing: tokio::sync::broadcast::Sender::new(256),
             media: Arc::new(media),
             max_file_bytes: media::largest_file(std::env::var("POD_ORG_MAX_FILE_MIB").ok())?,
             allow_loopback_outbound: false,

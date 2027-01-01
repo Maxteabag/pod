@@ -56,6 +56,7 @@ async fn get_peer_card(
         "member_profiles",
         "stolen_devices",
         "direct_messages",
+        "agent_working",
         "room_scope",
     ];
     // What the operator has to set up first.

@@ -89,6 +89,8 @@ pub async fn two_people_talk(wire: &mut Wire) {
             "agent-invite-by-host",
             "message-by-agent",
             "message-agent-seat-required",
+            "agent-working",
+            "agent-working-by-person",
             "agents",
             "media-in-room",
             "agent-remove",
@@ -98,6 +100,7 @@ pub async fn two_people_talk(wire: &mut Wire) {
     )
     .await;
     wire.heard("event-dm-updated-agents").await;
+    wire.heard("event-agent-working").await;
 }
 
 pub async fn nobody_else_does(wire: &mut Wire) {

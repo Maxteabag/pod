@@ -30,6 +30,7 @@
         "member_profiles",
         "stolen_devices",
         "direct_messages",
+        "agent_working",
         "room_scope",
         "org_push"
       ],

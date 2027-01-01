@@ -299,6 +299,14 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [200, 404, 403],
         )
         .json(json!({"answer":"yes"})),
+        // That an agent is at work is for its own Host to say.
+        Door::new(
+            "POST",
+            "/v1/rooms/{id}/agents/{seat}/working",
+            path(&format!("/agents/{seat}/working")),
+            [403, 403, 204],
+        )
+        .json(json!({"working":true})),
         Door::new(
             "DELETE",
             "/v1/rooms/{id}/agents/{seat}",

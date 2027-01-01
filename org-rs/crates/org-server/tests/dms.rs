@@ -22,6 +22,8 @@ mod org;
 mod own;
 #[path = "dms/seats.rs"]
 mod seats;
+#[path = "dms/working.rs"]
+mod working;
 
 pub const DMS: &str = "/v1/dms";
 pub const CREDENTIAL: &str = "/v1/me/host/credential";

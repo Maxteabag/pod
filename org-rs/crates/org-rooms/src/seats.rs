@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::events::record_dm_updated;
+use org_core::events::{record_dm_updated, Passing};
 use org_core::people::agent_name;
 use org_core::rooms::{self, dm_required, last_seq, person_in, room_access, Kind, RoomAccess};
 use org_core::settings::SEAT;
@@ -20,6 +20,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/v1/rooms/{id}/agents", get(list).post(invite))
         .route("/v1/rooms/{id}/agents/request", post(request_route))
         .route("/v1/rooms/{id}/agents/{seat}/answer", post(answer))
+        .route("/v1/rooms/{id}/agents/{seat}/working", post(working))
         .route("/v1/rooms/{id}/agents/{seat}", delete(remove))
 }
 
@@ -556,6 +557,50 @@ async fn answer(
     })?;
     state.org_events.send_replace(());
     Ok(Json(seat.described()))
+}
+
+#[derive(Debug, Deserialize)]
+struct Work {
+    working: bool,
+    /// By when its Host says it again, if the agent is still at it.
+    until_ms: Option<i64>,
+}
+
+/// Passes on to the two people that an agent is at work, or has ended. Nothing of it is kept.
+async fn working(
+    State(state): State<AppState>,
+    session: Session,
+    Path((room_id, seat_id)): Path<(String, String)>,
+    Json(work): Json<Work>,
+) -> Result<StatusCode, ApiError> {
+    let to = session.read(&state.db, |conn, who| {
+        room_access(conn, &who, &room_id)?;
+        let host = own_host(conn, &who)?;
+        let its_own = |seat: &Seat| {
+            seat.is_active() && seat.host_id == host && seat.owner_user_id == who.user_id
+        };
+        let seat = Seat::load(conn, &room_id, &seat_id)?.filter(its_own);
+        seat.ok_or_else(not_found)?;
+        let peer = rooms::peer(conn, &room_id, &who.user_id)?;
+        let peer = peer.map(|peer| peer.user_id);
+        Ok([Some(who.user_id), peer].into_iter().flatten().collect())
+    })?;
+    let data = json!({
+        "org_id": state.org_id,
+        "room_id": room_id,
+        "seat_id": seat_id,
+        "working": work.working,
+        "until_ms": work.until_ms,
+        "ts_ms": now_ms(),
+    });
+    // Where nobody listens, there is nobody to tell.
+    let _ = state.passing.send(Passing {
+        room_id,
+        to,
+        event_type: "agent_working",
+        data,
+    });
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Either of the two sends an agent away, and so does the Host that it is of.
