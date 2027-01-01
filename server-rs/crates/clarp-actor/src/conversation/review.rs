@@ -61,6 +61,14 @@ impl Reader<'_> {
             .filter(|(pos, _)| *pos <= seq)
             .map(|(pos, at)| (pos * REVISION_STEP, *at))
             .collect();
+        if row.prompt.is_none()
+            && matches!(reply.origin, clarp_kernel::turn::Origin::NativeGoal)
+            && let Some(start) = self.log.find(&format!("native-goal-{turn}"))?.filter(|r| {
+                r.kind == clarp_kernel::journal::kind::NATIVE_GOAL_ATTEMPT && r.seq < seq
+            })
+        {
+            row.prompt = Some((start.seq * REVISION_STEP, start.ts_ms));
+        }
         Ok(())
     }
 }

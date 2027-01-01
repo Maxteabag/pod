@@ -57,6 +57,8 @@ pub enum Which {
     WithoutAutomatedOrCoordination,
     /// As above, with the immutable prompt boundary for privacy checks.
     Review,
+    /// Include local scheduled and helper work, with the same source metadata.
+    Dashboard,
     /// The app's /log read. Its submitted answers are shown on their form cards.
     Chat {
         include_automated: bool,

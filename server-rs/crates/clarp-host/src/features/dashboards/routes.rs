@@ -239,6 +239,12 @@ impl DashboardsPort for App {
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
+            if installed::claimed(self, &id) {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "Remove the installed dashboard plugin first",
+                ));
+            }
             may_change(&root, &id, &out)?;
             store::upsert(&root, &id, req, out.writer())?;
             // Written, and something of a maker the writer may not read is still in it.
@@ -252,6 +258,12 @@ impl DashboardsPort for App {
     fn delete_dashboard(&self, id: String, out: LeftOut) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
+            if installed::claimed(self, &id) {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "Remove the installed dashboard plugin first",
+                ));
+            }
             may_change(&root, &id, &out)?;
             store::delete(&root, &id)?;
             Ok(())
@@ -309,6 +321,9 @@ impl DashboardsPort for App {
         out: LeftOut,
     ) -> BoxFuture<'_, Result<(Vec<u8>, &'static str), ApiError>> {
         Box::pin(async move {
+            if installed::claimed(self, &id) {
+                return Err(withheld());
+            }
             if out.anything() && !reads(&out, &found(&dashboards_root(self), &id)?) {
                 return Err(withheld());
             }

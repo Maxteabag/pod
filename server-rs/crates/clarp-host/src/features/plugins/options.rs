@@ -141,6 +141,12 @@ pub(super) fn patch(state: &mut Installed, b: &Bundle, body: &Value) -> Result<(
                     _ if text.is_empty()
                         || crate::proactive::PROVIDERS.contains(&text.as_str()) =>
                     {
+                        if state.backend != text
+                            && !b.package.dashboards.is_empty()
+                            && !map.contains_key("model")
+                        {
+                            state.model.clear();
+                        }
                         state.backend = text
                     }
                     _ => return Err(bad("unknown_backend")),

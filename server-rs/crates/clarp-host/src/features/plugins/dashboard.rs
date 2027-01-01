@@ -20,6 +20,24 @@ pub(super) struct Published {
     pub switching: bool,
 }
 
+pub(super) fn initial(app: &App, s: &mut Installed, page: &package::Dashboard) {
+    let choice = crate::pulse_lab::preference(&app.config.data_dir, &page.id).unwrap_or_default();
+    s.interval = choice.interval_mins.map(|n| u64::from(n) * 60);
+    let selected = choice
+        .backend
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .unwrap_or(&page.default_backend);
+    s.backend = clarp_backend::canonical_id(selected).to_owned();
+    s.model = choice.model.filter(|m| !m.is_empty()).unwrap_or_else(|| {
+        if s.backend == page.default_backend {
+            page.default_model.clone()
+        } else {
+            String::new()
+        }
+    });
+}
+
 struct Workspace(PathBuf);
 impl Drop for Workspace {
     fn drop(&mut self) {
@@ -42,10 +60,13 @@ pub(super) async fn render(
         return Err(bad("Enable Dashboards before using this function"));
     }
     let token = crate::ids::hex(16);
+    let at = action
+        .and_then(|_| s.page.as_ref().map(|p| p.at))
+        .unwrap_or_else(|| app.clock.now_ms());
     let previous = s.page.as_ref();
     let input = json!({
         "notebook":s.memory.notebook,
-        "now_ms":app.clock.now_ms(),"times":s.memory.times,
+        "now_ms":app.clock.now_ms(),"times":s.memory.times,"generated_at":crate::wire::iso(at),"shortened":s.memory.shortened,
         "sources":s.memory.links(app),
         "state":previous.map(|p|p.state.clone()).unwrap_or_else(||json!({})),
         "action":action.map(|a|&a.action),
@@ -89,7 +110,7 @@ pub(super) async fn render(
         id: job.id.clone(),
         digest: b.digest.clone(),
         token,
-        at: app.clock.now_ms(),
+        at,
         spec: spec.clone(),
         state: data["state"].clone(),
         previous_timer: previous.is_some_and(|p| p.previous_timer),
@@ -98,7 +119,11 @@ pub(super) async fn render(
 }
 
 impl Published {
-    fn native(&self, b: &Bundle) -> Dashboard {
+    fn native(&self, b: &Bundle, refreshing: bool) -> Dashboard {
+        let mut spec = self.spec.clone();
+        if refreshing && spec["header"].is_object() {
+            spec["header"]["badge"] = json!("Refreshing");
+        }
         Dashboard {
             id: self.id.clone(),
             updated_at: self.at,
@@ -108,11 +133,16 @@ impl Published {
                 kind: Some("native".into()),
                 title: Some(b.package.name.clone()),
                 icon: Some(b.package.icon.clone()),
-                spec: Some(self.spec.clone()),
+                spec: Some(spec),
+                refresh_interval_sec: Some(60),
                 ..Manifest::default()
             },
         }
     }
+}
+
+pub(crate) fn claimed(app: &App, id: &str) -> bool {
+    markers(app).join(id).is_file()
 }
 
 fn markers(app: &App) -> PathBuf {
@@ -193,7 +223,7 @@ pub(crate) async fn visible(app: &App) -> Result<Vec<Dashboard>> {
                         && readable(app, &s)
                         && let Ok(b) = bundle(db, &p.digest)
                     {
-                        p.native(&b)
+                        p.native(&b, s.next_ms <= app.clock.now_ms())
                     } else {
                         let mut page = placeholder(&p.id, !s.enabled);
                         if let Ok(b) = bundle(db, &p.digest) {
@@ -224,6 +254,7 @@ pub(crate) async fn action(
     if !markers(app).join(id).is_file() {
         return Ok(None);
     }
+    let _draw = app.schedules.dashboard_draw.lock().await;
     let wanted = id.to_owned();
     let found = access(app, move |_, db| {
         for (key, s) in store::all(db)? {
@@ -262,7 +293,7 @@ pub(crate) async fn action(
     } else {
         if !page.visible
             || page.digest != s.digest
-            || request.payload["page"] != page.token
+            || (request.action != "window" && request.payload["page"] != page.token)
             || !b
                 .package
                 .dashboards
@@ -278,7 +309,18 @@ pub(crate) async fn action(
         if load(db, &key)?.revision != s.revision || !readable(app, &s) {
             return Err(conflict());
         }
-        save(db, &key, &mut s)
+        if refresh {
+            save(db, &key, &mut s)
+        } else {
+            // No configuration changed. Keep the worker alive at its current
+            // revision so an in-flight briefing will pick up these controls.
+            db.execute(
+                "UPDATE installs SET state=? WHERE id=?",
+                rusqlite::params![serde_json::to_string(&s).map_err(store::disk)?, key],
+            )
+            .map_err(store::disk)?;
+            Ok(())
+        }
     })
     .await?;
     notify(app);

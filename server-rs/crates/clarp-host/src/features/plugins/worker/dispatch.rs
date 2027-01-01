@@ -105,22 +105,31 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
         .await;
     }
     let mut render_failed = false;
-    let result = if b.package.dashboards.is_empty() {
-        review_once(app, &mut s, &b, Vec::new()).await
+    let mut result = if b.package.dashboards.is_empty() {
+        review_once(app, &mut s, &b, None).await
     } else {
-        match history::review(app, &mut s, &b).await {
-            Ok(()) if allowed(app, &s) => match dashboard::render(app, &s, &b, None).await {
-                Ok(page) => {
-                    s.page = Some(page);
-                    Ok(())
-                }
-                Err(e) => {
-                    render_failed = true;
-                    Err(e)
-                }
-            },
-            other => other,
+        history::review(app, &mut s, &b).await
+    };
+    // A view action is independent of the review revision. Only serialize
+    // drawing the new page and committing its state, never the model call.
+    let _draw = if result.is_ok() && !b.package.dashboards.is_empty() && allowed(app, &s) {
+        let draw = app.schedules.dashboard_draw.lock().await;
+        let key = id.clone();
+        let current = access(app, move |_, db| load(db, &key)).await?;
+        if current.revision != s.revision || !current.enabled {
+            return Ok(());
         }
+        s.page = current.page;
+        match dashboard::render(app, &s, &b, None).await {
+            Ok(page) => s.page = Some(page),
+            Err(e) => {
+                render_failed = true;
+                result = Err(e)
+            }
+        }
+        Some(draw)
+    } else {
+        None
     };
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {

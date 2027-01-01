@@ -173,7 +173,32 @@ async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
                     .map(|old| clarp_dashboards::payload::summary(&old))
             })
             .collect::<Vec<_>>();
+        let mut selected = load(db, &b.package.id)?;
+        let preview_choice = if let Some(page) = b.package.dashboards.first() {
+            if selected.revision == 0 {
+                dashboard::initial(app, &mut selected, page);
+            }
+            let current = crate::features::janitor_defaults::resolve(
+                app,
+                crate::features::janitor_defaults::Tier::Deep,
+                &selected.backend,
+                &selected.model,
+                &selected.effort,
+            );
+            Some(current)
+        } else {
+            None
+        };
         let mut out = store::preview(db, b, app.clock.now_ms())?;
+        if let Some(choice) = preview_choice {
+            if let Some(lines) = out["disclosures"].as_array_mut() {
+                lines.push(json!(format!(
+                    "Selected reader: {} · {}",
+                    choice.backend, choice.model
+                )));
+            }
+            out["selected_reader"] = json!(choice);
+        }
         for old in &replacements {
             if let Some(lines) = out["disclosures"].as_array_mut() {
                 lines.push(json!(format!(
@@ -310,7 +335,8 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
             s.memory.narrow(app, &s.options);
             if let Some(page) = &mut s.page {
                 page.visible = false;
-                page.state = json!({});
+                // Keep local time selection and hidden references. The
+                // previous briefing is no longer served after a scope change.
             }
         }
         if body.get("interval_seconds").is_some() {
@@ -333,14 +359,19 @@ struct Removal {
 }
 async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
-    let (mut result, session, page) = access(&app, move |_, db| {
+    let (mut result, session, page, dashboard_id) = access(&app, move |_, db| {
         let state = load(db, &id)?;
+        let dashboard = bundle(db, &state.digest)
+            .ok()
+            .and_then(|b| b.package.dashboards.first().map(|p| p.id.clone()));
         let value = store::remove(db, &id, q.keep_data, q.revision)?;
-        Ok((value, state.contact, state.page))
+        Ok((value, state.contact, state.page, dashboard))
     })
     .await?;
+    if let Some(id) = dashboard_id {
+        dashboard::release(&app, &id);
+    }
     if let Some(page) = page {
-        dashboard::release(&app, &page.id);
         if page.previous_timer {
             let restored =
                 tokio::task::spawn_blocking(move || crate::pulse_lab::restore_timer(&page.id))

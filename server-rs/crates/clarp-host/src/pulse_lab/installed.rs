@@ -59,7 +59,11 @@ pub(super) async fn overlay(app: &App, response: &mut PulseLabResponse) -> Resul
     Ok(())
 }
 
-pub(super) async fn patch(app: &App, req: &mut PatchPulseLabRequest) -> Result<(), ApiError> {
+pub(super) async fn patch(
+    app: &App,
+    req: &mut PatchPulseLabRequest,
+    owner: bool,
+) -> Result<(), ApiError> {
     let pages = dashboard::managed(app).await?;
     if pages.is_empty() {
         return Ok(());
@@ -79,6 +83,9 @@ pub(super) async fn patch(app: &App, req: &mut PatchPulseLabRequest) -> Result<(
         if let Some(spec) = find_tier_spec(&tier)
             && pages.iter().any(|p| p.id == spec.dashboard_id)
         {
+            if !owner {
+                return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_required"));
+            }
             dashboard::configure(app, spec.dashboard_id, Some(patch)).await?;
             req.tiers.remove(&tier);
         }

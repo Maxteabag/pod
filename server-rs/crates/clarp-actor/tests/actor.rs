@@ -4935,6 +4935,7 @@ mod follow_by_revision {
             let which = match self.which {
                 Which::All => "all",
                 Which::Review => "review",
+                Which::Dashboard => "dashboard",
                 Which::WithoutAutomated => "without automated",
                 Which::WithoutCoordination => "without coordination",
                 Which::WithoutAutomatedOrCoordination => "without automated or coordination",

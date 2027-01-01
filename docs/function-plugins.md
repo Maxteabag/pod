@@ -24,14 +24,23 @@ install request. Updates and rollbacks require the same confirmation.
 The file upload and ZIP forms reject script packages.
 
 Pulse reads the last 72 hours on each refresh, including the period before
-activation. Only eligible personal conversations contribute chat data. It includes
-recent Git commit subjects from their local work folders. Choose Claude, Codex or
-Gemini using the Host’s Antigravity ACP subscription reader. Antigravity may use
+activation. Only eligible personal conversations contribute chat data, including
+their helpers, schedules and goals. Private ancestors also exclude a helper.
+Git history belongs to the working directory. Commits on HEAD and the locally
+available origin/main may include work from other people or excluded agents
+sharing that repository. Pod makes no remote Git fetch. The default subscription
+reader is Antigravity ACP with Gemini 4 Neon. An existing saved Pulse choice
+takes precedence. The preview names the provider and model before installation.
+You can also choose Claude or Codex. Antigravity may use
 its built-in search. No paid API key is needed. This option is only for the
 owner’s local dashboard. Follow-up keeps its existing access controls.
 
-The 24 and 72 hour views share one briefing with Needs you, Moving, Shipped
-and Personal sections. Use the time buttons without another model call.
+Each refresh makes one model call with up to 165,000 bytes of evidence, newest
+first. Long messages supply up to 4096 bytes each. A notice says when older
+material was left out or a message was shortened. The 24 and 72 hour views
+share one briefing with a summary, counts, urgency and Needs you, Moving,
+Shipped and Personal sections. An open page reloads the saved view every minute.
+Only the owner can change the installed schedule, model or enabled state. Use the time buttons without another model call.
 The 15 minute schedule and manual refresh run even when no new message has
 arrived. The janitor prepares a briefing in its private notebook. A generator receives
 input.json with the notebook, reference-to-session map, previous state, page

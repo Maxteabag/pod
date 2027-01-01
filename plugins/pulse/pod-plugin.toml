@@ -30,3 +30,5 @@ refresh = "on_publish"
 actions = ["hide", "window"]
 history_hours = 72
 git_commits = true
+default_backend = "agy-acp"
+default_model = "gemini-4-neon"

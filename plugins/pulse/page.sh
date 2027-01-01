@@ -23,6 +23,7 @@ def button(label, action, **fields):
 
 groups = {"needs_you": "Needs you", "moving": "Moving", "shipped": "Shipped", "personal": "Personal"}
 blocks = {key: [] for key in groups}
+summaries = []
 for item in items:
     if not isinstance(item, dict):
         continue
@@ -30,25 +31,37 @@ for item in items:
     if not isinstance(ref, str) or ref in hidden:
         continue
     at = data["times"].get(ref)
-    if at is not None and at < data["now_ms"] - hours * 3600000:
+    if at is None or at < data["now_ms"] - hours * 3600000:
         continue
     group = item.get("group")
-    if group not in groups or not isinstance(item.get("title"), str) or not isinstance(item.get("detail"), str):
-        raise ValueError("Expected a group, title and detail")
+    if not isinstance(group, str) or group not in groups or not isinstance(item.get("title"), str) or not item["title"].strip() or not isinstance(item.get("detail"), str):
+        continue
+    summaries.append(item.get("summary") if isinstance(item.get("summary"), str) else item["title"])
     actions = []
     session = data["sources"].get(ref)
     if session:
         actions.append({"label": "Open chat", "action": {"type": "open_chat", "session": session}})
     actions.append(button("Hide", "hide", reference=ref))
-    blocks[group].extend([{"type": "hero", "title": item["title"], "subtitle": item["detail"]},
+    hero = {"type": "hero", "title": item["title"], "subtitle": item["detail"]}
+    if isinstance(item.get("urgency"), str) and item["urgency"]:
+        hero["eyebrow"] = item["urgency"]
+    blocks[group].extend([hero,
                           {"type": "actions", "items": actions}])
 sections = [{"title": title, "blocks": blocks[key]} for key, title in groups.items() if blocks[key]]
 if not sections:
     sections.append({"blocks": [{"type": "hero", "title": "All caught up"}]})
 choices = [button(f"{n} hours", "window", hours=str(n)) for n in (24, 72)]
 menu = [{"label": "Refresh", "icon": "arrow.clockwise", "action": {"type": "action", "id": "refresh_now"}}]
-spec = {"header": {"title": "Pulse", "subtitle": f"Last {hours} hours"},
-        "blocks": [{"type": "actions", "items": choices}], "sections": sections, "menu": menu}
+made = data.get("generated_at", "")[:16].replace("T", " ")
+stamp = f"Last {hours} hours · {made} UTC"
+if data.get("shortened"):
+    stamp += " · History shortened to fit"
+top = {"type": "hero", "title": "10-Second Briefing",
+       "subtitle": " ".join(summaries[:3]) or "All caught up"}
+counts = {"type": "actions", "items": choices}
+top["eyebrow"] = " · ".join(f"{title} {len(blocks[key]) // 2}" for key, title in groups.items())
+spec = {"header": {"title": "Pulse", "subtitle": stamp},
+        "blocks": [counts, top], "sections": sections, "menu": menu}
 print(json.dumps({"spec": spec, "state": {"hidden": sorted(hidden.intersection(data["times"])),
                                           "hours": hours}}))
 PY

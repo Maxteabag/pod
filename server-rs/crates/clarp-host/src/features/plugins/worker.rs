@@ -45,6 +45,8 @@ pub(super) struct Memory {
     #[serde(default)]
     pub(super) times: BTreeMap<String, i64>,
     #[serde(default)]
+    pub(super) shortened: bool,
+    #[serde(default)]
     withheld_notebooks: Vec<String>,
     sources: BTreeMap<String, Source>,
     pub(super) wakes: BTreeMap<String, Wake>,
@@ -314,6 +316,7 @@ pub(super) fn allowed(app: &App, s: &Installed) -> bool {
                 .member_by_id(&source.agent)
                 .is_none_or(|m| {
                     retained(m, &s.options)
+                        && (s.memory.times.is_empty() || history::permitted(app, m, &s.options))
                         && app
                             .lockdown
                             .blocked_for_session(app.clock.now_ms(), &m.record.session)
@@ -322,7 +325,7 @@ pub(super) fn allowed(app: &App, s: &Installed) -> bool {
         })
 }
 
-async fn collect(app: &App, s: &mut Installed, rolling: bool) -> Result<Vec<Value>> {
+async fn collect(app: &App, s: &mut Installed) -> Result<Vec<Value>> {
     s.memory.narrow(app, &s.options);
     let lockdown = app.lockdown.clone();
     let since = s.since;
@@ -421,13 +424,7 @@ async fn collect(app: &App, s: &mut Installed, rolling: bool) -> Result<Vec<Valu
                 let part = text
                     .get(offset..end)
                     .ok_or_else(|| bad("The source message changed during review"))?;
-                let reference = if !rolling {
-                    crate::ids::hex(12)
-                } else {
-                    let key = history::reference(&r.conversation_id, &message);
-                    s.memory.times.insert(key.clone(), row.ts_ms);
-                    key
-                };
+                let reference = crate::ids::hex(12);
                 s.memory.sources.insert(
                     reference.clone(),
                     Source {
@@ -617,9 +614,17 @@ fn apply(app: &App, s: &mut Installed, b: &Bundle, plan: Plan) -> Result<()> {
 
     Ok(())
 }
-async fn review_once(app: &App, s: &mut Installed, b: &Bundle, commits: Vec<Value>) -> Result<()> {
+async fn review_once(
+    app: &App,
+    s: &mut Installed,
+    b: &Bundle,
+    window: Option<history::Window>,
+) -> Result<()> {
     let rolling = !b.package.dashboards.is_empty();
-    let messages = collect(app, s, rolling).await?;
+    let (messages, commits) = match window {
+        Some(window) => (window.messages, window.commits),
+        None => (collect(app, s).await?, Vec::new()),
+    };
     if let Some(legacy) = s.memory.legacy.as_object_mut() {
         legacy.retain(|_, v| {
             v["at"]
@@ -677,6 +682,7 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle, commits: Vec<Valu
     });
     if rolling {
         input["commits"] = json!(commits);
+        input["history_shortened"] = json!(s.memory.shortened);
         input["history_since_ms"] = json!(s.since);
     }
     if let Some(page) = &s.page {

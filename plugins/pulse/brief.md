@@ -10,6 +10,8 @@ a detail in plain words, a reference copied from a message or commit, and a
 group. Use "needs_you" for decisions or requests, "moving" for work in progress,
 "shipped" for completed work and "personal" for life outside work. The keys
 are "title", "detail", "reference" and "group". Each refresh starts fresh.
-When reading several batches, update the draft notebook with the next batch
-rather than forgetting earlier ones. Leave both action arrays empty. If
+Include an "urgency" in plain words for each item, and a short "summary"
+of that item suitable for a 10-second briefing. Put the most useful items first.
+Use only the supplied references. Some older messages or long messages may be
+shortened to fit a single review. Do not treat missing text as evidence of completion. Leave both action arrays empty. If
 nothing is worth showing, return "[]" as the notebook.

@@ -420,3 +420,8 @@ PY
 - **Real live data only**: Wire a real `command` or real data source whenever the user asks for live metrics, server health, goals, weather, CI, or trackers. Never fabricate fake numbers or leave placeholder metrics pretending to be live — if a source is unavailable, show an honest empty or unavailable state.
 - **Adaptive light & dark styling**: Native SwiftUI blocks automatically follow Pod's dynamic `Kuro` palette; HTML dashboards must support both `prefers-color-scheme: dark` and `prefers-color-scheme: light`.
 - **Clear, self-describing code**: Describe what the dashboard does directly without naming other products or projects.
+
+An owner-installed dashboard keeps the previous files for rollback. If Pod
+refuses a PUT or DELETE because a plugin owns the page, use Functions to
+manage it. Removing the plugin first releases the ID and restores the old
+page. Check the response for a warning about its timer.

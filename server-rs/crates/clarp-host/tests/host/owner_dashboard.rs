@@ -11,6 +11,12 @@ import json,pathlib,sys
 root=pathlib.Path(__file__).parent
 data=json.load(sys.stdin)
 with (root/'runs').open("a") as out: out.write("call\n")
+if (root/"hold").exists():
+    import time
+    (root/"reading").touch()
+    while (root/"hold").exists(): time.sleep(.02)
+    assert len(json.dumps(data))<175000 and data["history_shortened"]
+assert any(c["subject"]=="Published work" for c in data["commits"])
 ref=next(m["reference"] for m in data["messages"] if m["text"]=="Studio B at four")
 assert any(c["subject"]=="Stage lighting" for c in data["commits"])
 past=root/"departed-reference"
@@ -18,7 +24,7 @@ for message in data["messages"]:
     if message["text"]=="Bring the score":
         past.write_text(message["reference"])
 fresh=any(m["text"]=="Lighting ready" for m in data["messages"])
-note=json.dumps([{"reference":ref,"group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four."},
+note=json.dumps([{"reference":ref,"summary":"Plan the lighting","urgency":"Today","group":"needs_you","title":"Friday rehearsal","detail":"Studio B at four."},
                  {"reference":past.read_text(),"group":"moving","title":"Older item","detail":"Lighting ready" if fresh else "Waiting"}])
 plan={"notebook":note,"schedule":[],"cancel":[]}
 print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(plan)}}))
@@ -58,6 +64,9 @@ esac
     std::fs::create_dir_all(&repo).unwrap();
     git_in(&repo, &["init", "-q"]);
     git_in(&repo, &["commit", "--allow-empty", "-qm", "Stage lighting"]);
+    git_in(&repo, &["commit", "--allow-empty", "-qm", "Published work"]);
+    git_in(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git_in(&repo, &["reset", "--soft", "HEAD~1"]);
     let host = start();
     let path = "/dashboards/pulse-briefing";
     let prior = json!({"kind":"native","title":"Prior","spec":{"blocks":[{"type":"hero","title":"Previous page"}]}});
@@ -131,6 +140,11 @@ esac
     );
     let made = install(&host, "/plugins/install", &bad);
     assert_eq!(made["enabled"], false);
+    assert_eq!(made["janitors"][0]["current_config"]["backend"], "agy-acp");
+    assert_eq!(
+        made["janitors"][0]["current_config"]["model"],
+        "gemini-4-neon"
+    );
     let root = "/plugins/pod.pulse";
     let (status, settings) = host.ask(
         "PATCH",
@@ -196,8 +210,12 @@ esac
     });
     let page = host.get(path);
     assert!(page["spec"].to_string().contains(&session));
-    assert!(page["spec"].to_string().contains("Older item"));
+    assert!(!page["spec"].to_string().contains("Older item"));
     assert!(!page["spec"].to_string().contains(&departed));
+    assert_eq!(page["refresh_interval_sec"], 60);
+    assert!(page["spec"].to_string().contains("10-Second Briefing"));
+    assert_eq!(host.ask("DELETE", path, None).0, 409);
+    assert_eq!(host.ask("PUT", path, Some(&prior)).0, 409);
     let switch = &page["spec"]["blocks"][0]["items"][1]["action"];
     assert_eq!(switch["id"], "window");
     host.post(
@@ -230,7 +248,24 @@ esac
     assert_eq!(hide["id"], "hide");
     let action = json!({"action":"hide","payload":hide["payload"]});
     let route = format!("{path}/action");
+    let hold = place.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    for n in 0..10 {
+        let text = "History ".repeat(4000);
+        host.send(&session, &text, &format!("long-{n}"));
+        wait_for("long fixture", || host.state(&session) == "done");
+    }
+    host.post("/pulse-lab/pulse/refresh", json!({}));
+    wait_for("started one refresh", || {
+        place.root.join("reading").exists()
+    });
+    assert!(host.get(path)["spec"].to_string().contains("Refreshing"));
     assert_eq!(host.post(&route, action.clone())["ok"], true);
+    std::fs::remove_file(&hold).unwrap();
+    wait_for("the same refresh publishes", || {
+        host.get(path)["spec"].to_string().contains("shortened")
+    });
+    assert_eq!(runs().lines().count(), before.lines().count() + 1);
     assert!(
         !host.get(path)["spec"]
             .to_string()
@@ -254,6 +289,14 @@ esac
     assert_eq!(code, 200);
     assert!(host.get(path)["spec"].to_string().contains("paused"));
     assert_ne!(host.get(path)["title"], "Prior");
+    let (status, _) = host.ask_as(
+        &clarp_host::tool_token(OWNER),
+        "PATCH",
+        "/pulse-lab",
+        Some(&json!({"tier":"pulse","enabled":true})),
+    );
+    assert_eq!(status, 403);
+    assert_eq!(host.get("/functions/pod.pulse")["enabled"], false);
     let row = host.get("/functions/pod.pulse");
     let (code, removed) = host.ask(
         "DELETE",

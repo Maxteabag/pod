@@ -397,7 +397,7 @@ impl<'a> Reader<'a> {
             turn_number: item.turn.or(entry.turn()),
             ..Versioned::of(entry, item.seq * REVISION_STEP, item.ts_ms)
         };
-        if which == Which::Review {
+        if matches!(which, Which::Review | Which::Dashboard) {
             match &row.entry {
                 Entry::Message(message) => {
                     row.prompt = Some((row.revision, message.sent_at_ms.unwrap_or(item.ts_ms)))

@@ -38,6 +38,10 @@ pub(super) struct Dashboard {
     pub actions: Vec<String>,
     pub history_hours: u32,
     #[serde(default)]
+    pub default_backend: String,
+    #[serde(default)]
+    pub default_model: String,
+    #[serde(default)]
     pub git_commits: bool,
 }
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
@@ -203,6 +207,9 @@ impl Bundle {
             [page]
                 if clarp_dashboards::valid_id(&page.id)
                     && page.history_hours > 0
+                    && (page.default_backend.is_empty()
+                        || crate::proactive::PROVIDERS
+                            .contains(&page.default_backend.as_str()))
                     && package.access.wake.is_empty()
                     && !package.access.web
                     && page.kind == "native"
@@ -338,7 +345,7 @@ impl Bundle {
             disclosures[2]="Claude, Codex or Gemini through Antigravity can prepare the briefing. Antigravity can search the web.".to_owned();
             if page.git_commits {
                 disclosures
-                    .push("Includes recent Git commit titles in your agents’ work folders.".into());
+                    .push("Git history is per folder. Commits from other agents, including private or excluded agents sharing a folder, can appear.".into());
             }
             disclosures.insert(0,"Your dashboard code runs with your usual access on this computer. It can read files, use accounts and run commands.".to_owned());
         }
