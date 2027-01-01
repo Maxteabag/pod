@@ -379,3 +379,19 @@ def test_a_schedule_in_a_skill_is_one_the_host_takes_and_says_its_clock():
 def test_the_browser_handoff_says_which_program_it_needs():
     items = {item["id"]: item for item in json.loads((SKILLS / "manifest.json").read_text())["skills"]}
     assert items["pod-browser-handoff"].get("requires") == ["wayvnc or x11vnc"]
+
+
+def test_pdf_preflight_uses_the_interpreter_selected_by_uv(tmp_path):
+    script = SKILLS / "pod-documents/scripts/pdf_document.py"
+    python = tmp_path / "selected-python"
+    seen = tmp_path / "checked"
+    python.write_text(f"#!/bin/sh\necho checked > '{seen}'\nexit 1\n")
+    uv = tmp_path / "uv"
+    uv.write_text(f"#!/bin/sh\necho '{python}'\n")
+    for path in (uv, python):
+        path.chmod(0o700)
+    probe = subprocess.run([sys.executable, str(script), "check"], capture_output=True,
+                           text=True, env={"PATH": str(tmp_path), "HOME": str(tmp_path)})
+    assert seen.is_file(), "Pango must load in the interpreter selected by uv"
+    assert probe.returncode == 1
+    assert "Pango" in probe.stderr

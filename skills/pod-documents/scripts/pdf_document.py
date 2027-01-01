@@ -120,8 +120,6 @@ def publish(args):
 
 def check():
     """Local preflight only. Rendering uses the dependencies declared above."""
-    import ctypes
-    import ctypes.util
     uv = shutil.which("uv")
     if not uv:
         raise RuntimeError("PDF rendering needs uv. Install uv before rendering.")
@@ -129,11 +127,20 @@ def check():
                             capture_output=True, timeout=15)
     if python.returncode:
         raise RuntimeError("PDF rendering needs Python 3.11 or newer. Install it or use uv python install 3.11.")
-    for lib in ("pango-1.0", "pangoft2-1.0"):
-        path = ctypes.util.find_library(lib)
-        if not path:
-            raise RuntimeError(f"PDF rendering needs the system Pango libraries ({lib}).")
-        ctypes.CDLL(path)
+    # The launching system Python may have a different architecture and
+    # library search path from the interpreter uv uses for rendering.
+    runtime = python.stdout.decode().strip()
+    check_libraries = """import ctypes, ctypes.util, sys
+for name in ("pango-1.0", "pangoft2-1.0"):
+    library = ctypes.util.find_library(name)
+    if not library:
+        sys.exit(1)
+    ctypes.CDLL(library)
+"""
+    result = subprocess.run([runtime, "-I", "-c", check_libraries],
+                            capture_output=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError("PDF rendering needs system Pango and PangoFT2 libraries loadable by uv's Python.")
     return {"pdf_dependencies": "available"}
 
 
