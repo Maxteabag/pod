@@ -23,6 +23,7 @@ Or use the [compose file](../deploy/docker-compose.yml). Terminate HTTPS in fron
 | `POD_ORG_LISTEN` | `0.0.0.0:8789` | Address and port. The health check follows the port |
 | `POD_ORG_NAME` | unset | Organization name |
 | `POD_ORG_PUBLIC_URL` | unset | The HTTPS address of your proxy, such as `https://org.example.com`. Invitations then say where the organization is, and also come as an HTTPS link. The server does not start with anything else in it |
+| `POD_ORG_PERSONAL` | unset | `true` if you run the organization for yourself, and not a company for its people. What its members may choose on their own computers is then open from the start: whether their own agents read what is shared with everybody, and whether contact details are taken out of what they share. You can still close either |
 | `POD_ORG_BOOTSTRAP_TOKEN` | unset | First owner's token. Set it to keep the token out of the log |
 | `POD_ORG_PUSH` | unset | How phones are told of [messages and calls](#notifications-on-phones) while the app is closed. Unset, they are not |
 | `POD_ORG_CALLS`, `POD_ORG_CALLS_AUDIO`, `POD_ORG_STT_URL`, `POD_ORG_STT_MODEL`, `POD_ORG_STT_LOCALITY` | unset | [Calls between members](calls.md) and their transcripts. A second compose file sets them. Unset, nobody can call |

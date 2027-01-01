@@ -16,6 +16,7 @@ Required subcommands / flags:
   - Binds and serves `GET /healthz` returning `200 {"ok":true,"org_id":"...","org_name":"...","public_key":"<base64>","version":"1"}`.
   - Reads `POD_ORG_DATA`, `POD_ORG_LISTEN`, `POD_ORG_NAME` and `POD_ORG_BOOTSTRAP_TOKEN` for flags left out. A flag wins.
   - `POD_ORG_PUBLIC_URL` is the HTTPS address at which the members find the server, such as `https://org.example.com`, without a path. [Invitations](#invitation-links) say it. The server never takes its address from a request, because whoever sends one writes what is in it. With a value that is no such address it does not start.
+  - `POD_ORG_PERSONAL=true` says that a person runs the organization for themselves. Each start then sets every rule that [the owner of a Host may be left](#what-is-left-to-the-owner-of-a-host), and that nobody has decided, to `owner_decides`. What an owner has decided stays. It works the same for an organization that has been there for a while. Unset, or `false`, it is a company's and nothing is set. With another value the server does not start.
 - `pod-org-host doctor calls [--data <DIR>]`
   - Checks what [calls](#calls) need while the server runs: the settings, the media server, a way in for two people, and that word comes back from the media server. Prints `{"ok":true,"parts":[{"part":"settings","ok":true}, ...]}`, and for the first part that fails `"ok":false` with `why`. Exits 0 if all is well, 1 if not and 2 for a wrong command line.
 - `pod-org-host --version` -> prints version and exits 0.
@@ -102,7 +103,7 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
 
 ### What is left to the owner of a Host
 
-Two rules say what a member may choose on their own Host. The strict value holds where nobody has decided, where a word is unknown, and on a server or in a bundle that does not have the rule.
+Two rules say what a member may choose on their own Host. The strict value holds where nobody has decided, where a word is unknown, and on a server or in a bundle that does not have the rule. In an organization that a person runs for themselves (`POD_ORG_PERSONAL`) nothing is left undecided: both start as `owner_decides`.
 
 | Rule | Strict | `owner_decides` |
 |---|---|---|

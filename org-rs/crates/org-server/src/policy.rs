@@ -14,7 +14,7 @@ use org_core::{
     bump_policy_revision_conn, classification_rank, current_policy_revision_conn, get_meta_conn,
     now_ms, record_audit, set_meta_conn, ApiError, AppState, GroupPolicy, OrgPolicy, Principal,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -209,6 +209,59 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
     serde_json::from_str(raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
 }
 
+/// The organization's own policy as it is stored.
+fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
+    let stored = get_meta_conn(conn, "org_policy")?;
+    let policy = stored.map(|raw| parse_stored(&raw)).transpose()?;
+    Ok(policy.unwrap_or_default())
+}
+
+/// Stores it for everybody and writes down who changed it, where somebody did. Returns its new
+/// revision.
+fn store_org_policy(
+    conn: &Connection,
+    by: Option<&str>,
+    policy: &OrgPolicy,
+) -> Result<u64, ApiError> {
+    set_meta_conn(conn, "org_policy", &serde_json::to_string(policy)?)?;
+    let rev = bump_policy_revision_conn(conn)?;
+    record_audit(
+        conn,
+        by,
+        "policy.org_update",
+        "org",
+        "success",
+        &json!({
+            "policy_revision": rev,
+            "data_classification": policy.data_classification,
+            "require_local_stt": policy.require_local_stt,
+            "call_transcription": policy.call_transcription,
+            "contact_details": policy.contact_details(),
+            "personal_agent_read": policy.personal_agent_read(),
+            "rules_count": policy.rules.len(),
+        }),
+    )?;
+    Ok(rev)
+}
+
+/// For an organization that a person set up for themselves: no company decides there for its
+/// members, so whatever nobody has decided is left to the owner of each Host. What was decided
+/// stays.
+pub fn leave_to_members(state: &AppState) -> Result<(), ApiError> {
+    state.db.write(|conn| {
+        let mut policy = org_policy(conn)?;
+        let rules = [&mut policy.contact_details, &mut policy.personal_agent_read];
+        if rules.iter().all(|rule| rule.is_some()) {
+            return Ok(());
+        }
+        for rule in rules {
+            rule.get_or_insert_with(|| OrgPolicy::OWNER_DECIDES.to_string());
+        }
+        store_org_policy(conn, None, &policy)?;
+        Ok(())
+    })
+}
+
 /// The organization's own policy, without the group limits a bundle merges in.
 async fn get_org_policy(
     State(state): State<AppState>,
@@ -216,10 +269,7 @@ async fn get_org_policy(
 ) -> Result<Response, ApiError> {
     let (policy, revision, tag) = session.read(&state.db, |conn, _| {
         session.admin(conn)?;
-        let policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
-            .map(|raw| parse_stored(&raw))
-            .transpose()?
-            .unwrap_or_default();
+        let policy = org_policy(conn)?;
         let (_, tag) = org_core::control::revision(conn)?;
         Ok((policy, current_policy_revision_conn(conn)?, tag))
     })?;
@@ -318,10 +368,7 @@ async fn put_org_policy(
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        let previous: OrgPolicy = get_meta_conn(conn, "org_policy")?
-            .map(|raw| serde_json::from_str(&raw))
-            .transpose()?
-            .unwrap_or_default();
+        let previous = org_policy(conn)?;
         let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
         let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.
@@ -342,25 +389,7 @@ async fn put_org_policy(
                 ));
             }
         }
-        set_meta_conn(conn, "org_policy", &serde_json::to_string(&policy)?)?;
-        let rev = bump_policy_revision_conn(conn)?;
-        record_audit(
-            conn,
-            Some(&principal.user_id),
-            "policy.org_update",
-            "org",
-            "success",
-            &json!({
-                "policy_revision": rev,
-                "data_classification": policy.data_classification,
-                "require_local_stt": policy.require_local_stt,
-                "call_transcription": policy.call_transcription,
-                "contact_details": policy.contact_details(),
-                "personal_agent_read": policy.personal_agent_read(),
-                "rules_count": policy.rules.len(),
-            }),
-        )?;
-        Ok(rev)
+        store_org_policy(conn, Some(&principal.user_id), &policy)
     })?;
 
     Ok(Json(json!({
