@@ -13,6 +13,7 @@ mod apart;
 mod around;
 mod artifacts;
 mod follows;
+mod older;
 mod people;
 mod podcast;
 mod real;
@@ -187,6 +188,8 @@ struct Computer {
     host: Option<Host>,
     /// How its Host is started, beyond what every Host is given.
     more: &'static [&'static str],
+    /// What else its Host finds in its environment.
+    world: &'static [(&'static str, &'static str)],
     /// What the agents' tool was given, and what its commands came to.
     seen: PathBuf,
     turns: std::cell::Cell<u32>,
@@ -201,11 +204,6 @@ impl Computer {
         let place = Place::new(name);
         let seen = place.root.join("seen");
         std::fs::create_dir_all(&seen).unwrap();
-        let codex = CODEX
-            .replace("@SEEN@", seen.to_str().unwrap())
-            .replace("@HOST@", env!("CARGO_BIN_EXE_clarp-host"))
-            .replace("@CASES@", CASES);
-        program(&place.root.join("codex"), &codex);
         // What the person tells their own Codex in every conversation.
         let own = place.root.join("home/.codex");
         std::fs::create_dir_all(&own).unwrap();
@@ -214,19 +212,31 @@ impl Computer {
             place,
             host: None,
             more,
+            world: &[],
             seen,
             turns: std::cell::Cell::default(),
         };
+        computer.has_its_tools();
         computer.starts();
         computer
     }
 
+    /// Gives its agents' tool the commands that come with its Host.
+    fn has_its_tools(&self) {
+        let codex = CODEX
+            .replace("@SEEN@", self.seen.to_str().unwrap())
+            .replace("@HOST@", self.place.host.to_str().unwrap())
+            .replace("@CASES@", CASES);
+        program(&self.place.root.join("codex"), &codex);
+    }
+
     fn starts(&mut self) {
         let [codex, claude] = ["codex", "claude"].map(|tool| self.place.root.join(tool));
-        let world = [
+        let tools = [
             ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
         ];
+        let world = [&tools, self.world].concat();
         self.host = Some(self.place.start_in(OWNER, self.more, &world));
     }
 
@@ -247,7 +257,7 @@ impl Computer {
 
     /// The same before it is run.
     fn typed(&self, words: &[&str]) -> Command {
-        let mut command = sealed_command(&self.place.root, env!("CARGO_BIN_EXE_clarp-host"));
+        let mut command = self.place.host_command();
         command
             .arg("tool")
             .args(words)

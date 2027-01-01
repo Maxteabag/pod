@@ -541,6 +541,8 @@ impl Ends for Command {
 /// A Host's place on disk. It outlives the Host's process: that is the point.
 struct Place {
     root: PathBuf,
+    /// The program that is started in it. A test may put another in the place of its own.
+    host: PathBuf,
 }
 
 impl Place {
@@ -552,7 +554,13 @@ impl Place {
         std::fs::create_dir_all(root.join("work")).unwrap();
         std::fs::create_dir_all(sealed::home(&root)).unwrap();
         std::fs::create_dir_all(root.join("tmp")).unwrap();
-        Self { root }
+        Self::at(root)
+    }
+
+    /// One whose folders somebody else makes.
+    fn at(root: PathBuf) -> Self {
+        let host = env!("CARGO_BIN_EXE_clarp-host").into();
+        Self { root, host }
     }
 
     /// A command that a test starts in this place: its environment is [`sealed::sealed`], with
@@ -563,7 +571,7 @@ impl Place {
 
     /// The Host's own program, as a test starts it in this place.
     fn host_command(&self) -> Command {
-        self.command(env!("CARGO_BIN_EXE_clarp-host"))
+        self.command(&self.host)
     }
 
     /// Starts a Host process in this place and waits until it listens.
@@ -632,8 +640,7 @@ impl Place {
         without: &[&str],
     ) -> Host {
         self.is_let_go();
-        let host = env!("CARGO_BIN_EXE_clarp-host");
-        let mut command = sealed_command_on(runner, &self.root, named, host);
+        let mut command = sealed_command_on(runner, &self.root, named, &self.host);
         for name in without {
             command.env_remove(name);
         }

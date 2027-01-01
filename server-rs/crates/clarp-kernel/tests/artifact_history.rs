@@ -517,9 +517,11 @@ fn what_an_older_host_changed_since_is_written_down_before_it_is_replaced() {
         .unwrap()
         .clone();
     changed.revision = 0;
+    assert!(!shelf.book.is_unwritten("doc"));
     let rows = shelf.book.records().collect();
     shelf.book = ArtifactBook::from_parts(vec![changed], rows);
     assert_eq!(shelf.book.get("doc").unwrap().revision, 2);
+    assert!(shelf.book.is_unwritten("doc"));
     let (_, payload, _) = shelf.one("doc", Wanted::Number(2));
     assert_eq!(payload["content"], "Changed there");
     let kept = shelf
@@ -527,6 +529,7 @@ fn what_an_older_host_changed_since_is_written_down_before_it_is_replaced() {
         .unwrap();
     assert_eq!(kept.fresh.len(), 2);
     assert_eq!(shelf.numbers("doc"), [3, 2, 1]);
+    assert!(!shelf.book.is_unwritten("doc"));
     assert_eq!(shelf.rows("doc")[1]["author"], "unknown");
     let (_, payload, _) = shelf.one("doc", Wanted::Number(2));
     assert_eq!(payload["content"], "Changed there");

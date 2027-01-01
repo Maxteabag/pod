@@ -350,7 +350,7 @@ impl<'a> News<'a> {
 
 impl Now {
     /// The last revision there before this one that says only what was written here. `0`: none.
-    fn own_before(&self, org_artifact_id: &str, revision: u64) -> u64 {
+    pub(super) fn own_before(&self, org_artifact_id: &str, revision: u64) -> u64 {
         let own = self.rows().filter(|row| !row.others);
         let there = own.filter_map(|row| row.org.as_ref());
         let of_it = there.filter(|org| org.artifact_id == org_artifact_id);

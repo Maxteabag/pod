@@ -29,9 +29,7 @@ fn releases(responses: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<(
 }
 
 fn installed(root: &Place) -> Place {
-    let place = Place {
-        root: root.root.join("clarp-host"),
-    };
+    let place = Place::at(root.root.join("clarp-host"));
     for dir in [
         "data",
         "logs",

@@ -318,6 +318,9 @@ impl Work {
             let Some(now) = self.now()? else {
                 return Ok(Settled::so_far(None, sent));
             };
+            if self.takes_over(&now)? {
+                continue;
+            }
             let step = match &now.link.state {
                 State::Revoked => Step::Done,
                 State::Beginning(begun) => self.begin(&now, begun)?,

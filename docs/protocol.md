@@ -5641,7 +5641,9 @@ is refused with `409 org_server_outdated`.
   changed it since, it is `live` as it is. What that Host took out and this one leaves in is put back there
   with one more revision, unless `auto_push` is off. What was changed here and not sent, or there and not
   seen here, is put together like any two changes. It is `conflict` only where both changed the same place,
-  or where the server does not have what was sent last.
+  or where the server does not have what was sent last. Where such a Host was here only for a time, what
+  others had made of an artifact is put back first, out of what this computer keeps of it, with what was
+  changed meanwhile on top: that Host leaves it out of every artifact that it changes.
 - `POST /artifacts/{id}/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends it now, changes
   `auto_push`, or decides a `conflict`: with `over` the own text stands, with `theirs` the others'.
   `stop` ends the sharing.

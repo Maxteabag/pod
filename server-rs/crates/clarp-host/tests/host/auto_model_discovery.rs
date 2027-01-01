@@ -281,9 +281,7 @@ if args and args[0] == "acp":
 
 fn native_install_place(name: &str) -> (Place, Place) {
     let root = Place::new(name);
-    let place = Place {
-        root: root.root.join("clarp-host"),
-    };
+    let place = Place::at(root.root.join("clarp-host"));
     for dir in [
         "data",
         "logs",

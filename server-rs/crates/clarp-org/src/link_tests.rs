@@ -394,7 +394,7 @@ fn an_older_host_finds_the_fields_it_needs() {
 }
 
 /// As it starts, it sends what stands in the artifact's own fields on top of the revision it
-/// finds, and it knows of no end that is under way.
+/// finds, and it knows of no end that is under way, nor of one that is not there yet.
 #[test]
 fn an_older_host_finds_nothing_that_has_it_write_over_others_or_go_on_with_what_ends() {
     let both = |link: &Value| {
@@ -417,7 +417,7 @@ fn an_older_host_finds_nothing_that_has_it_write_over_others_or_go_on_with_what_
         ..begun()
     };
     for (state, sends) in [
-        (State::Beginning(begun()), true),
+        (State::Beginning(begun()), false),
         (State::Beginning(taken_back), false),
         (State::Stopping { private: false }, false),
     ] {
@@ -428,5 +428,49 @@ fn an_older_host_finds_nothing_that_has_it_write_over_others_or_go_on_with_what_
         assert_eq!(finds(&link), (Some(2), Some(sends)));
         assert_eq!(both(&wire(&link)), (Some(4), Some(true)));
         assert_eq!(read_back(&link), Some(link));
+    }
+}
+
+/// Such a Host may change the artifact and leave its link as it finds it: where it is not to send
+/// by itself, and where somebody else has changed it. What others had made is not in that text.
+#[test]
+fn what_an_older_host_changed_was_made_from_what_its_agent_had() {
+    let waits = || pending(4, "human", 20);
+    let of = |own_revision, state| OrgLink {
+        own_revision,
+        state,
+        ..shared()
+    };
+    let never = |conflict| State::Uncompared { conflict };
+    let ends = || State::Stopping { private: false };
+    for (link, revision, state) in [
+        (of(None, State::Live), 4, never(None)),
+        (of(Some(2), State::Live), 2, never(None)),
+        (of(Some(2), State::Sending(waits())), 2, never(None)),
+        (
+            of(Some(2), State::Conflict(waits(), apart(6))),
+            2,
+            never(Some(6)),
+        ),
+        // That it ends stays as its owner said.
+        (of(Some(2), ends()), 2, ends()),
+    ] {
+        let left = link.left_behind().expect("there is something to be said");
+        let then = OrgLink {
+            revision,
+            ..of(None, state)
+        };
+        assert_eq!(left, then, "{link:?}");
+        assert_eq!(left.left_behind(), None, "it is said once: {link:?}");
+    }
+    for link in [
+        of(None, State::Sending(waits())),
+        of(None, State::Conflict(waits(), apart(6))),
+        of(None, ends()),
+        of(None, never(None)),
+        of(None, State::Beginning(begun())),
+        of(Some(2), State::Revoked),
+    ] {
+        assert_eq!(link.left_behind(), None, "{link:?}");
     }
 }

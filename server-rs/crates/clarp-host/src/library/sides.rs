@@ -210,6 +210,11 @@ fn waits(
     now: i64,
 ) -> Option<Value> {
     let mut link: OrgLink = serde_json::from_value(artifact.org_sync.clone()?).ok()?;
+    if book.is_unwritten(&artifact.artifact_id)
+        && let Some(left) = link.left_behind()
+    {
+        link = left;
+    }
     link.edited(&by.to_string(), now);
     if !together
         && let Some(revision) = book.own_there(&artifact.artifact_id, &link.org_artifact_id)

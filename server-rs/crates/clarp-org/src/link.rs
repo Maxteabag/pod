@@ -192,6 +192,35 @@ impl OrgLink {
         }
     }
 
+    /// A Host from before this one has written the artifact since, and left this link as it was. It
+    /// keeps nothing of what others made: what stands in the artifact now was made from the last
+    /// revision there that says no more than its agent has of it. `None`: there is nothing of that
+    /// to be said of this one.
+    pub fn left_behind(&self) -> Option<Self> {
+        let conflict = match &self.state {
+            State::Conflict(_, theirs) => Some(theirs.org_revision),
+            State::Uncompared { conflict } => *conflict,
+            _ => None,
+        };
+        let state = match &self.state {
+            State::Beginning(_) | State::Revoked => return None,
+            // Whoever wrote that one did not write down that something waits.
+            State::Live => State::Uncompared { conflict },
+            _ if self.own_revision.is_none() => return None,
+            // That it ends is its owner's word, whatever it says by now.
+            State::Stopping { private } => State::Stopping { private: *private },
+            State::Sending(_) | State::Conflict(..) | State::Uncompared { .. } => {
+                State::Uncompared { conflict }
+            }
+        };
+        Some(Self {
+            revision: self.own_revision.unwrap_or(self.revision),
+            own_revision: None,
+            state,
+            ..self.clone()
+        })
+    }
+
     /// The organization has what was sent, as this revision. `since`: who has changed it here
     /// after that, where somebody has. Their change waits on that revision.
     pub fn accepted(&mut self, revision: u64, since: Option<&str>, now: i64) {
@@ -323,7 +352,8 @@ impl OrgLink {
 struct Row {
     org_id: String,
     org_artifact_id: String,
-    /// `false` while its end is under way, whatever the owner chose before.
+    /// `false` while it is on its way there for the first time and while its end is under way,
+    /// whatever the owner chose before.
     auto_push: bool,
     #[serde(default)]
     revision: u64,
@@ -393,7 +423,10 @@ impl From<OrgLink> for Row {
     fn from(link: OrgLink) -> Self {
         let word = link.word().to_owned();
         let last_pushed_revision = link.own_revision.unwrap_or(link.revision);
-        let auto_push = link.auto_push && !link.is_ending();
+        // Where nothing is there yet, such a Host has nowhere to send it, and would write over who
+        // is to read it.
+        let is_there = !matches!(link.state, State::Beginning(_));
+        let auto_push = link.auto_push && is_there && !link.is_ending();
         let mut kept = Kept {
             by_owner: link.by_owner,
             told_of: link.told_of,

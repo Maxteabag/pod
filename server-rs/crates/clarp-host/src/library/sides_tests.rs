@@ -369,6 +369,33 @@ async fn a_change_that_clashes_waits_on_what_its_agent_had_read() {
     assert_eq!(bobs["revision"]["payload"]["content"], THEIRS);
 }
 
+/// A Host from before this one may have written it last, without what others had made of it. What
+/// is changed before that is put back was made from what the agent had, and takes nothing away.
+#[tokio::test]
+async fn a_change_of_what_an_older_host_left_takes_nothing_from_others() {
+    let scene = Scene::changed_by_bob("sides-older").await;
+    let book = scene.host.app.member(AGENT).unwrap().agent.view();
+    let book = &book.books.artifacts;
+    let left = Artifact {
+        revision: 0,
+        there: None,
+        org_sync: serde_json::to_value(OrgLink {
+            own_revision: Some(1),
+            ..scene.link("doc")
+        })
+        .ok(),
+        ..book.get("doc").unwrap().clone()
+    };
+    let book = ArtifactBook::from_parts(vec![left.clone()], book.records().collect());
+    let changed = says("document", json!({ "content": "One, says alice" }));
+    for by in [Author::Agent("Alice".to_owned()), Author::Human] {
+        let (next, _) = sides::both(&book, left.saying(changed.clone()), None, &by, &|_| None, 9);
+        let link: OrgLink = serde_json::from_value(next.org_sync.unwrap()).unwrap();
+        let state = link::State::Uncompared { conflict: None };
+        assert_eq!((link.revision, link.state), (1, state), "{by}");
+    }
+}
+
 /// A report has a page of its own, on both sides.
 #[tokio::test]
 async fn the_page_of_a_report_that_others_changed_is_shown_whole() {

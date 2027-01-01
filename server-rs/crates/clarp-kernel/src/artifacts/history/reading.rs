@@ -173,6 +173,17 @@ impl ArtifactBook {
         last.max(artifact.revision).max(1)
     }
 
+    /// Whether no row says what is shown of an artifact: a Host wrote it last that kept none.
+    pub fn is_unwritten(&self, artifact_id: &str) -> bool {
+        let Some(artifact) = self.any(artifact_id) else {
+            return false;
+        };
+        let number = self.current_revision(&artifact.as_shown());
+        let rows = self.rows(artifact_id);
+        rows.binary_search_by_key(&number, |row| row.number)
+            .is_err()
+    }
+
     /// Whether an artifact plays other files now than it did at one of its revisions. A picture or
     /// a title that is new is no other recording. `false` where that revision is not known.
     pub fn plays_another(&self, artifact: &Artifact, number: u64, published: &MediaBook) -> bool {
