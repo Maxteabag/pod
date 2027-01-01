@@ -196,7 +196,7 @@ async fn login(
     state: &Mutex<Value>,
 ) -> Result<String> {
     let codex = tool == "codex";
-    let plan = profiles::Plan::begin(codex)?;
+    let plan = profiles::Plan::begin(codex, &app.config.data_dir)?;
     let home = &plan.home.0;
     let mut command = crate::child::asynchronous(program);
     command
@@ -247,10 +247,16 @@ async fn login(
         }
         *shown = challenge(tool, &printed, submitted);
     }
-    let _serial = app.seats.switches[usize::from(codex)].lock().await;
+    let _serial = tokio::select! {
+        _ = rx.recv() => return Err("Sign-in cancelled."),
+        guard = app.seats.switches[usize::from(codex)].lock() => guard,
+    };
     let pool = app.pools.iter().find(|p| p.tool() == tool);
     let _lock = match pool {
-        Some(pool) => Some(pool.switch_lock().await.ok_or(CHANGED)?),
+        Some(pool) => Some(tokio::select! {
+            _ = rx.recv() => return Err("Sign-in cancelled."),
+            lock = pool.switch_lock() => lock.ok_or(CHANGED)?,
+        }),
         None if cfg!(target_os = "macos") => None,
         None => return Err(CHANGED),
     };
