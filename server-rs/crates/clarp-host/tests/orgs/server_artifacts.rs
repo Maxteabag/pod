@@ -286,10 +286,18 @@ impl State {
                 "version_label",
                 "payload",
                 "updated_by_agent",
+                "copied_from",
             ] {
                 artifact.as_object_mut().unwrap().remove(name);
             }
             return artifact;
+        }
+        // That it is from a chat everybody is told, and where in it that was those of the chat.
+        let from = artifact["copied_from"]["room_id"].as_str();
+        if from.is_some_and(|room| !self.rooms[room].members.contains(person)) {
+            for name in ["room_id", "artifact_id", "revision"] {
+                artifact["copied_from"][name] = Value::Null;
+            }
         }
         artifact["size_bytes"] = json!(file.map(|file| file.bytes.len()));
         let kept = &self.artifacts[artifact["id"].as_str().unwrap()];
@@ -426,6 +434,7 @@ impl State {
             "created_at": now_ms(), "created_by": by.person, "updated_at": now_ms(),
             "updated_by": by.person, "updated_by_name": self.people[by.person].name,
             "updated_by_agent": asked["updated_by_agent"], "restored_from": null,
+            "copied_from": null,
         });
         artifact.as_object_mut().unwrap().extend(fields);
         let role = Role::named(asked["scope_role"].as_str().unwrap_or_default());
@@ -639,7 +648,7 @@ impl State {
             "payload": null, "revision": 1, "owner_user_id": by, "source_room_id": room_id,
             "source_agent": null, "created_at": now_ms(), "created_by": by,
             "updated_at": now_ms(), "updated_by": by, "updated_by_name": self.people[by].name,
-            "updated_by_agent": null, "restored_from": null,
+            "updated_by_agent": null, "restored_from": null, "copied_from": null,
         });
         let kept = Kept {
             revisions: vec![artifact],
@@ -751,6 +760,33 @@ impl OrgServer {
         let made = self.state().publish(By { person, host }, &made);
         self.told();
         made.unwrap_or_else(|why| panic!("{}", why.1))
+    }
+
+    /// Has one of the two of a chat share a copy of what is in it with everybody, from their app.
+    pub fn copies(&self, person: &str, id: &str) -> String {
+        let mut state = self.state();
+        let (room, there) = {
+            let kept = &state.artifacts[id];
+            (kept.room().unwrap().to_owned(), kept.now().clone())
+        };
+        let copy = json!({ "title": there["title"], "content": there["content"], "scope": "org" });
+        let by = By {
+            person,
+            host: false,
+        };
+        let copy = state
+            .publish(by, &copy)
+            .unwrap_or_else(|why| panic!("{}", why.1));
+        let from = json!({
+            "kind": "dm", "user_ids": state.rooms[&room].members, "by_user_id": person,
+            "by_agent": null, "ts_ms": copy["created_at"], "changed": false, "room_id": room,
+            "artifact_id": id, "revision": there["revision"],
+        });
+        let copy = copy["id"].as_str().unwrap().to_owned();
+        state.artifacts.get_mut(&copy).unwrap().revisions[0]["copied_from"] = from;
+        drop(state);
+        self.told();
+        copy
     }
 
     /// From where its stream was asked for, each time.

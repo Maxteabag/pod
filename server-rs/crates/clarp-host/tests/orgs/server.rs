@@ -673,7 +673,14 @@ impl State {
             "status": "active", "groups": person.groups, "admin_groups": [],
             "group_admin_group_ids": [], "avatar_media_id": person.picture_id(),
             "avatar_url": person.picture_at(), "profile_revision": person.profile,
-            "device_id": null, "host_id": null,
+            "device_id": null, "host_id": null, "for_owner": null,
+            "settings": {
+                "new_devices": "ask", "agents_read_chats": "invited",
+                "agents_may": {
+                    "seat": "asked", "call": "asked", "share": "asked", "write": "never",
+                    "decide": "never",
+                },
+            },
         })
     }
 
