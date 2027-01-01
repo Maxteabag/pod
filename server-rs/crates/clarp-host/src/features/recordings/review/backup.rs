@@ -9,6 +9,7 @@ pub(super) enum Phase {
     Comparing,
     Checked,
     Missing,
+    Unsupported,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -36,11 +37,11 @@ impl Review {
             .is_some_and(|b| b.phase == Phase::Waiting)
     }
 
-    /// The person still has the recording entry but its audio disappeared.
-    /// An explicit deletion of the entry itself instead erases its review.
-    pub(super) fn audio_missing(&mut self) {
+    /// No independent hearing is possible. Leave each deferred request
+    /// with its owner, without granting the backup permission to act.
+    pub(super) fn cannot_verify(&mut self, phase: Phase, status: &str) {
         if let Some(b) = self.backup.as_mut() {
-            b.phase = Phase::Missing;
+            b.phase = phase;
         }
         for row in &mut self.requests {
             if row.status == Delivery::Verify {
@@ -48,7 +49,7 @@ impl Review {
             }
         }
         self.announced = false;
-        self.status = "audio_missing".into();
+        self.status = status.into();
     }
 }
 

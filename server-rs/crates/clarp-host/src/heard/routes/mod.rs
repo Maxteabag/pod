@@ -354,7 +354,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         )
         .await
         .map_err(failed)?;
-        let report = recorded_for.filter(|m| m.record.is_janitor).map(|_| {
+        let report = (recorded_for.is_some_and(|m| m.record.is_janitor)
+            || result.fallback.is_some())
+        .then(|| {
             json!({
                 "effective_engine":result.engine,
                 "backup_for":result.backup_for
@@ -562,6 +564,18 @@ async fn hear_session(
                 .filter(|id| clarp_kernel::voice_profile::local_input(id))
                 .map(str::to_owned),
         );
+        if language.contains(',') {
+            let codes: Vec<_> = language.split(',').collect();
+            let own = ears.own_id();
+            plan.order.fallbacks.retain(|candidate| {
+                let id = if candidate == "local" {
+                    own.as_deref()
+                } else {
+                    Some(candidate.as_str())
+                };
+                language_set::own_refusal(local_language_support(id), &codes).is_none()
+            });
+        }
     }
     let learnt_from = if janitor { None } else { trace };
     let (audit, id) = crate::vocabulary::compile(app, session, &plan.order.model, learnt_from)
@@ -623,7 +637,14 @@ pub(crate) async fn transcribe_for_janitor(
         (&audio, kind),
     )
     .await
-    .map_err(|_| "speech_unavailable")?;
+    .map_err(|(status, body)| {
+        if status == StatusCode::UNPROCESSABLE_ENTITY && body["error"] == language_set::UNSUPPORTED
+        {
+            language_set::UNSUPPORTED
+        } else {
+            "speech_unavailable"
+        }
+    })?;
     Ok(JanitorTranscript {
         engine: result.engine,
         raw: heard::kept(&heard::joined(&result.said.segments)),
@@ -660,6 +681,7 @@ async fn hear_chat(
     let first = order.first().copied().unwrap_or_default();
     let mut order = engine_order::ChatOrder::new(order);
     let mut attempted = Vec::new();
+    let mut language_refusal = None;
     while let Some((model, has_fallback)) = order.attempt() {
         let (result, observed) =
             chat_attempt(app, ears, model, language, listen_for, clip, has_fallback).await;
@@ -681,7 +703,9 @@ async fn hear_chat(
                     }),
                     engine: engine.to_owned(),
                     speakers: observed.speaker_segments,
-                    fallback: None,
+                    fallback: language_refusal.map(|from| {
+                        language_set::receipt(from, engine, observed.handed.as_deref())
+                    }),
                 });
             }
             Err(error) => error,
@@ -695,7 +719,18 @@ async fn hear_chat(
         }
         let more = failure.has_fallback;
         match error {
-            AttemptError::LanguageSet if !more && !janitor => {
+            AttemptError::LanguageSet if janitor => {
+                // A Janitor may use only the permitted local fallbacks already
+                // in its plan. A primary-only recheck cannot resolve this by waiting.
+                if !more {
+                    return Err((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        language_set::refusal(model, &language.split(',').collect::<Vec<_>>(), &[]),
+                    ));
+                }
+                language_refusal = Some(model);
+            }
+            AttemptError::LanguageSet if !more => {
                 let fallback = SetFallback {
                     from: model,
                     selected: &plan.selected,
@@ -713,7 +748,7 @@ async fn hear_chat(
                     said,
                     engine,
                     speakers: Vec::new(),
-                    backup_for: None,
+                    backup_for: Some(first.to_owned()),
                     fallback,
                 });
             }
@@ -768,6 +803,20 @@ struct SetFallback<'a> {
     own: Option<&'a str>,
 }
 
+fn local_language_support(model: Option<&str>) -> language_set::Own<'_> {
+    match model {
+        None => language_set::Own::Off,
+        Some(id) if id.ends_with(':') => language_set::Own::Unavailable,
+        Some(id) => language_set::Own::Model {
+            id,
+            languages: heard::inventory::CATALOG
+                .iter()
+                .find(|model| model.id() == id)
+                .map_or(&[], |model| model.languages()),
+        },
+    }
+}
+
 async fn hear_language_set(
     app: &App,
     ears: &Arc<Ears>,
@@ -784,17 +833,7 @@ async fn hear_language_set(
             ears.has(provider)
         }
     });
-    let own = match plan.own {
-        None => language_set::Own::Off,
-        Some(id) if id.ends_with(':') => language_set::Own::Unavailable,
-        Some(id) => language_set::Own::Model {
-            id,
-            languages: heard::inventory::CATALOG
-                .iter()
-                .find(|model| model.id() == id)
-                .map_or(&[], |model| model.languages()),
-        },
-    };
+    let own = local_language_support(plan.own);
     let refused = |reasons: &[String]| {
         (
             StatusCode::UNPROCESSABLE_ENTITY,

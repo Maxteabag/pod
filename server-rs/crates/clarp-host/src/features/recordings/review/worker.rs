@@ -58,19 +58,18 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     }
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
-        let state = if job.raw.is_none() {
-            "Waiting for transcription"
+        let state = if job.status == UNSUPPORTED {
+            "The speech service can’t hear this language combination. The recording is saved. Change the languages or speech service to try again."
+        } else if job.raw.is_none() {
+            "Waiting for transcription. The recording is saved. I’ll retry automatically."
         } else {
-            "Waiting for the model"
+            "Waiting for the model. The recording is saved. I’ll retry automatically."
         };
         member
             .agent
             .note(
                 format!("review-wait:{}:{}", job.id, job.status),
-                format!(
-                    "{} · {state}. The recording is saved. I’ll retry automatically.",
-                    recording.title
-                ),
+                format!("{} · {state}", recording.title),
             )
             .await
             .map_err(|why| disk(why.0))?;
@@ -113,7 +112,11 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     };
     job.error = result.err().map(str::to_owned);
     job.waiting_notice = result.is_err() && job.attempts == 0 && !rechecking;
-    if result.is_err() {
+    if result == Err(UNSUPPORTED) {
+        job.cannot_verify(backup::Phase::Unsupported, UNSUPPORTED);
+        job.retry_at_ms = None;
+        job.waiting_notice = !rechecking;
+    } else if result.is_err() {
         job.attempts = job.attempts.saturating_add(1);
         job.status = if rechecking {
             "waiting_primary"
@@ -162,7 +165,7 @@ async fn listen(
     let audio = match tokio::fs::read(&recording.file_path).await {
         Ok(audio) => audio,
         Err(e) if rechecking && e.kind() == std::io::ErrorKind::NotFound => {
-            job.audio_missing();
+            job.cannot_verify(backup::Phase::Missing, "audio_missing");
             return Ok(());
         }
         Err(_) => return Err("audio_unavailable"),

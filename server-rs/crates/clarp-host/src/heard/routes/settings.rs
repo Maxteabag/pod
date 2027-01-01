@@ -315,7 +315,11 @@ pub(in crate::heard) async fn set_providers_map(
     let change = settings.iter().any(|(k, _)| {
         matches!(
             k.as_str(),
-            ENGINE_KEY | LONG_FORM_MODEL_KEY | languages::LANGUAGE_KEY
+            ENGINE_KEY
+                | LONG_FORM_MODEL_KEY
+                | languages::LANGUAGE_KEY
+                | languages::AGENT_ENGINES_KEY
+                | languages::AGENT_LANGUAGES_KEY
         )
     });
     app.fleet.set(settings).await?;

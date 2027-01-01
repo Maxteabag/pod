@@ -4,6 +4,7 @@
 use super::*;
 use crate::edge::Principal;
 use crate::features::package_control;
+use clarp_kernel::heard::language_set::UNSUPPORTED;
 use http::HeaderMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::time::Duration;
@@ -185,6 +186,8 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         || (job.mended.is_some() && !job.announced)
     {
         Some(0)
+    } else if job.status == UNSUPPORTED {
+        None
     } else if job.mended.is_none() || job.needs_recheck() {
         Some(job.retry_at_ms.unwrap_or(0))
     } else {
@@ -231,10 +234,21 @@ async fn speech_changed(app: &App) {
     if app.features.service::<store::Library>().is_none() {
         return;
     }
-    if let Err(why)=store::access(app,|_,db|{
-        db.execute("UPDATE recording_reviews SET due=0 WHERE due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary')",[])?;
+    if let Err(why) = store::access(app, |_, db| {
+        // After a permanent refusal with no transcript, only a settings
+        // change can make progress. Never reopen an existing owner decision.
+        db.execute(
+            "UPDATE recording_reviews SET due=0 WHERE
+            (due>0 AND json_extract(body,'$.status') IN ('waiting_transcription','waiting_primary'))
+            OR (json_extract(body,'$.status')=? AND json_extract(body,'$.raw') IS NULL)",
+            [UNSUPPORTED],
+        )?;
         Ok(())
-    }).await{eprintln!("recording review wake failed: {}",why.message())}
+    })
+    .await
+    {
+        eprintln!("recording review wake failed: {}", why.message())
+    }
     wake(app);
 }
 

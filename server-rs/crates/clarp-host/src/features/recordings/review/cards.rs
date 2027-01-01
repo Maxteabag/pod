@@ -54,7 +54,7 @@ async fn ask(
     row: &Request,
     title: &str,
     recording: &str,
-    missing_audio: bool,
+    default_question: &str,
 ) -> Answer<String> {
     if let Some(card) = lookup(member, row) {
         return Ok(card.decision_id);
@@ -65,11 +65,7 @@ async fn ask(
         .map(|m| m.record.persona.clone())
         .unwrap_or_else(|| row.session.clone());
     let about = json!({"kind":"recording","id":recording});
-    let question = row.follow_up.as_deref().unwrap_or(if missing_audio {
-        "The audio is missing. Is this request from the local backup right?"
-    } else {
-        "Who should handle this request?"
-    });
+    let question = row.follow_up.as_deref().unwrap_or(default_question);
     let mut fields = json!({
         "title":title, "reference_id":reference(row),
         "about":about,"payload":{"about":about},
@@ -183,16 +179,21 @@ pub(super) async fn advance(
     let mut changed_state = false;
     let mut delay = None;
     let now = app.clock.now_ms();
-    let missing_audio = job
-        .backup
-        .as_ref()
-        .is_some_and(|b| b.phase == backup::Phase::Missing);
+    let question = match job.backup.as_ref().map(|b| &b.phase) {
+        Some(backup::Phase::Missing) => {
+            "The audio is missing. Is this request from the local backup right?"
+        }
+        Some(backup::Phase::Unsupported) => {
+            "The chosen service can’t hear this language combination. Is this request from the local backup right?"
+        }
+        _ => "Who should handle this request?",
+    };
     for row in &mut job.requests {
         if row.status != Delivery::Ask {
             continue;
         }
         let Some(id) = row.decision_id.as_ref() else {
-            row.decision_id = Some(ask(app, &member, row, title, &job.id, missing_audio).await?);
+            row.decision_id = Some(ask(app, &member, row, title, &job.id, question).await?);
             changed_state = true;
             break;
         };
@@ -241,6 +242,7 @@ pub(super) async fn advance(
         if let Some(backup) = &job.backup {
             match backup.phase {
                 backup::Phase::Waiting=>parts.push(format!("Local backup ({}). I’ll check the recording again with the chosen speech service.",backup.engine)),
+                backup::Phase::Unsupported=>parts.push("The chosen service can’t hear this language combination. I couldn’t verify the local backup.".into()),
                 backup::Phase::Missing=>parts.push("The audio is missing. I couldn’t verify the local backup.".into()),
                 backup::Phase::Checked=>parts.push("Checked the local backup against the chosen speech service.".into()),
                 backup::Phase::Comparing=>{}

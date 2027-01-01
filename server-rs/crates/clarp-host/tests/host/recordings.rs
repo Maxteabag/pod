@@ -2202,3 +2202,159 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
         4
     );
 }
+
+#[test]
+fn recording_review_language_refusal_stops_retries_and_releases_questions_to_the_owner() {
+    let place = Place::new("review-language");
+    let worker = place.root.join("whisper.sh");
+    std::fs::write(
+        &worker,
+        WHISPER_STAND_IN.replace("Open the log of $bytes bytes.", "Find a map."),
+    )
+    .unwrap();
+    let model = place.root.join("codex");
+    program(
+        &model,
+        r#"#!/usr/bin/env python3
+import json,sys
+clip=json.loads(sys.stdin.read().split("INPUT:\n",1)[1])
+assert clip["backup"]["chosen"]=="deepgram:nova-3"
+r=dict(agent_id=clip["agents"][0]["agent_id"],text="Find a map.",excerpt="Find a map.",clear=False,owner_certain=True,requires_approval=False,reliable=False)
+print(json.dumps({"type":"item.completed","item":{"id":"x","type":"agent_message","text":json.dumps(dict(mended=clip["raw"],requests=[r]))}}))
+print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}))
+"#,
+    );
+    let (nova, sent) = scribe_stand_in("{}");
+    let (scribe, other) = scribe_stand_in(r#"{"text":"unexpected"}"#);
+    let host = place.start_in(
+        OWNER,
+        &[
+            "--whisper-python",
+            "sh",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+            "--whisper-model",
+            "small",
+        ],
+        &[
+            ("CLARP_NOVA_ENDPOINT", &nova),
+            ("DEEPGRAM_API_KEY", "test"),
+            ("CLARP_SCRIBE_ENDPOINT", &scribe),
+            ("ELEVEN_API_KEY", "test"),
+            ("CLARP_CODEX_PROGRAM", model.to_str().unwrap()),
+        ],
+    );
+    let _target = host.new_agent("Scout");
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    host.post(
+        "/transcription-providers",
+        json!({"engine":"elevenlabs:scribe_v3",
+               "agent_languages":{(who.as_str()):"no,en"},
+               "agent_engines":{(who.as_str()):"deepgram:nova-3"}}),
+    );
+    assert_eq!(
+        host.ask(
+            "PATCH",
+            "/janitors/defaults",
+            Some(&json!({"deep":{"backend":"codex","model":"gpt-5.4"}}))
+        )
+        .0,
+        200
+    );
+    wait_for("local language fallback", || {
+        let reply = fetch(
+            &host,
+            OWNER,
+            "POST",
+            "/transcribe",
+            &[("X-Transcription-Session", who.as_str())],
+            b"synthetic clip",
+        );
+        if reply.status == 503 {
+            return false;
+        }
+        let result: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(reply.status, 200, "{result}");
+        assert_eq!(result["stt"]["backup_for"], "deepgram:nova-3");
+        assert_eq!(result["engine_fallback"]["reason"], "language_set");
+        assert_eq!(
+            result["engine_fallback"]["to"],
+            result["stt"]["effective_engine"]
+        );
+        true
+    });
+    let path = save_for_review(&host, "language", false);
+    wait_for("local transcript scheduled for verification", || {
+        host.get(&path)["retry_at_ms"].is_number()
+    });
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
+    wait_for("permanent refusal explained", || {
+        host.get(&format!("/log?session={who}&limit=100"))
+            .to_string()
+            .contains("language combination")
+    });
+    let review = host.get(&path);
+    assert_eq!(review["backup"]["phase"], "unsupported");
+    assert_eq!(review["raw"], "Find a map.");
+    assert!(review["retry_at_ms"].is_null());
+    assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 409);
+    let cards = host.get(&format!("/artifacts?session={who}&type=question&full=1"));
+    assert_eq!(cards["artifacts"].as_array().unwrap().len(), 1);
+    assert!(sent.lock().unwrap().is_empty() && other.lock().unwrap().is_empty());
+}
+
+#[test]
+fn recording_review_without_a_compatible_engine_wakes_on_changed_languages() {
+    let place = Place::new("language-wake");
+    let (nova, calls) = scribe_stand_in(
+        r#"{"results":{"channels":[{"alternatives":[{"transcript":"Saved note."}]}]}}"#,
+    );
+    let host = place.start_in(
+        OWNER,
+        &["--transcription-engine", "deepgram:nova-3"],
+        &[
+            ("CLARP_NOVA_ENDPOINT", &nova),
+            ("DEEPGRAM_API_KEY", "test"),
+            ("CLARP_CODEX_PROGRAM", "/bin/false"),
+        ],
+    );
+    let who = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let set = |language: &str| {
+        host.post(
+            "/transcription-providers",
+            json!({"agent_languages":{(who.as_str()):language}}),
+        )
+    };
+    set("no,en");
+    let response = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/transcribe",
+        &[("X-Transcription-Session", who.as_str())],
+        b"made-up speech",
+    );
+    assert_eq!(response.status, 422);
+    let body: Value = serde_json::from_slice(&response.body).unwrap();
+    assert_eq!(body["error"], "language_set_unsupported");
+    let path = save_for_review(&host, "not-supported", false);
+    wait_for("owner receives setup notice", || {
+        host.get(&format!("/log?session={who}&limit=100"))
+            .to_string()
+            .contains("language combination")
+    });
+    let pending = host.get(&path);
+    assert_eq!(pending["status"], "language_set_unsupported");
+    assert!(pending["retry_at_ms"].is_null() && calls.lock().unwrap().is_empty());
+    set("en");
+    wait_for("new language setting applied to retained audio", || {
+        host.get(&path)["raw"] == "Saved note."
+    });
+    assert_eq!(calls.lock().unwrap().len(), 1);
+}

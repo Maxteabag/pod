@@ -113,3 +113,14 @@ owns a take, it retains sole responsibility for its requests.
 
 Deleting a recording removes its review and withdraws open cards. Delivered
 messages remain in their conversations. No extra storage account is required.
+
+## Unsupported language combinations
+
+If the chosen service refuses a language combination, the Janitor may try a
+compatible local engine. The answer carries the normal `engine_fallback`
+receipt and identifies the original choice in `stt.backup_for`. A recheck
+uses the chosen engine alone. A permanent `language_set_unsupported` refusal
+ends the retry timer. The Janitor explains the refusal and asks the owner
+about deferred requests using the local text. The backup phase is
+`unsupported`. If no engine provided text, changing the speech or language
+settings wakes the saved recording. Existing decisions stay with the owner.
