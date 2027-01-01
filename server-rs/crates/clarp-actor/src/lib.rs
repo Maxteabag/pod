@@ -130,7 +130,7 @@ pub use types::{
     Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
     OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, SameReaders, Sent,
     ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken,
-    TurnFate, TurnPreferences, TurnSettings, Waiting,
+    TurnFate, TurnPreferences, TurnSettings, Unrun, Waiting,
 };
 
 use open::{after_stop, io_error, record_item, records, write_whole};

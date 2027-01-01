@@ -456,6 +456,7 @@ impl Actor {
         out.changed.status = true;
         out.changed.queue = true;
         self.forget_live();
+        out.unrun.extend(self.unrun(turn));
         self.carry_out(effects, &mut out, now_ms)?;
         Ok(out)
     }

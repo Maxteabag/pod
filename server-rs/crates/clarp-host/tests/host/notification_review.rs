@@ -44,7 +44,12 @@ fn alerts_where(relay: &StandInRelay, key: &str, value: &str) -> Vec<Value> {
 }
 
 /// An agent bound to a model provider of its own, working in this folder.
-fn bound_agent_in(host: &Host, place: &Place, name: &str, folder: &std::path::Path) -> String {
+pub(crate) fn bound_agent_in(
+    host: &Host,
+    place: &Place,
+    name: &str,
+    folder: &std::path::Path,
+) -> String {
     let home = crate::bound_privacy::own_home(place, &format!("{name}-home"));
     let made = host.post(
         "/agents",
