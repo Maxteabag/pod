@@ -439,3 +439,129 @@ fn a_delayed_prompt_asked_again_after_the_host_died_unanswering_is_delivered_onc
     });
     assert_eq!(given(&host), 1, "{:?}", host.turns(&session));
 }
+
+/// A write of the tool whose answer never came: the Host kept it and died, and the same call is
+/// sent again to the Host that started anew. Both answers.
+fn asked_again_after_a_kill(place: &Place, host: Host, argv: &[&str]) -> (Host, Value, Value) {
+    let call = json!({
+        "tool": "pod-admin",
+        "argv": argv,
+        "cwd": place.root.display().to_string(),
+        "env": {},
+        "call_id": format!("call-{}-again", argv[0]),
+    });
+    let first = host.post("/tools/run", call.clone());
+    host.kill();
+    let host = place.start();
+    let second = host.post("/tools/run", call);
+    (host, first, second)
+}
+
+#[test]
+fn a_request_asked_again_after_the_host_died_unanswering_is_one_request_its_goal_waits_on() {
+    let place = Place::new("request-across-a-restart");
+    let host = place.start();
+    let (ada, ben) = (host.new_agent("Ada"), host.new_agent("Ben"));
+    host.send(&ada, &json!({"session": ada}).to_string(), "bind");
+    wait_for("the asker to have a session", || host.state(&ada) == "done");
+    let commitment = json!({
+        "outcome": "Get the result", "criteria": ["It arrives"], "limits": "None", "enroll": true,
+    });
+    let plan = goal(
+        &host,
+        &place.root,
+        &[
+            "create",
+            &ada,
+            "work",
+            "Work",
+            "[]",
+            &commitment.to_string(),
+        ],
+    );
+    let plan = plan["plan_id"].as_str().unwrap();
+    let argv = [
+        "request", "--to", &ben, "--from", &ada, "--goal", plan, "--text", "the task",
+    ];
+    let (host, first, second) = asked_again_after_a_kill(&place, host, &argv);
+    assert_eq!(first["exit"], 0, "{first}");
+    assert_eq!(second["exit"], 0, "{second}");
+    let id = |answer: &Value| {
+        let said: Value = serde_json::from_str(answer["stdout"].as_str().unwrap()).unwrap();
+        said["request_id"].as_str().unwrap().to_string()
+    };
+    assert_eq!(id(&second), id(&first));
+    let wake = goal(&host, &place.root, &["get", plan])["goal"]["continuation"].clone();
+    assert_eq!(wake["dependency_key"], format!("peer:{}", id(&first)));
+    assert_eq!(wake["state"], "waiting", "{wake}");
+    host.send(&ben, "the next message", "next");
+    wait_for("the next message to be kept", || {
+        host.turns(&ben)
+            .iter()
+            .any(|row| row["text"] == "the next message")
+    });
+    let turns = host.turns(&ben);
+    let asked = turns.iter().filter(|row| {
+        let text = row["text"].as_str().unwrap_or_default();
+        row["role"] == "user" && text.ends_with("the task")
+    });
+    assert_eq!(asked.count(), 1, "{turns:?}");
+}
+
+#[test]
+fn an_agent_asked_for_again_after_the_host_died_unanswering_is_made_once() {
+    let place = Place::new("agent-across-a-restart");
+    let host = place.start();
+    let boss = host.new_agent("Boss");
+    let argv = [
+        "agent",
+        "create",
+        "Nia",
+        "--parent",
+        &boss,
+        "--role",
+        "helper",
+        "--backend",
+        "scripted",
+    ];
+    let (host, first, second) = asked_again_after_a_kill(&place, host, &argv);
+    assert_eq!(first["exit"], 0, "{first}");
+    assert_eq!(second["exit"], 0, "{second}");
+    let snapshot = host.get("/agents/snapshot");
+    let made: Vec<&Value> = snapshot["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["persona"] == "Nia")
+        .collect();
+    assert_eq!(made.len(), 1, "{made:?}");
+    let session = |answer: &Value| {
+        let said: Value = serde_json::from_str(answer["stdout"].as_str().unwrap()).unwrap();
+        said["session"].clone()
+    };
+    assert_eq!(session(&first), made[0]["session"]);
+    assert_eq!(session(&second), made[0]["session"]);
+}
+
+#[test]
+fn a_schedule_asked_for_again_after_the_host_died_unanswering_is_made_once() {
+    let place = Place::new("schedule-across-a-restart");
+    let host = place.start();
+    let ada = host.new_agent("Ada");
+    let argv = [
+        "schedule",
+        "add",
+        "--name",
+        "Morning",
+        "--cron",
+        "0 6 * * *",
+        "--prompt",
+        "look",
+        &ada,
+    ];
+    let (host, first, second) = asked_again_after_a_kill(&place, host, &argv);
+    assert_eq!(first["exit"], 0, "{first}");
+    assert_eq!(second, first);
+    let kept = host.get("/agent-schedules");
+    assert_eq!(kept["schedules"].as_array().unwrap().len(), 1, "{kept}");
+}
