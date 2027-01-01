@@ -1,5 +1,6 @@
-//! What an agent of the owner's own reads of an organization: nothing, unless the organization
-//! and the owner both let it, and then what is published there and nothing else.
+//! What an agent of the owner's own reads of an organization: what is published there and nothing
+//! else, and that only where the organization leaves it to the owner and they have not turned it
+//! off.
 
 use super::*;
 
@@ -10,7 +11,7 @@ fn refused_with((status, said): (u16, Value)) -> Option<(u16, String)> {
 }
 
 #[tokio::test]
-async fn an_agent_of_the_owners_own_reads_what_is_published_only_where_both_let_it() {
+async fn an_agent_of_the_owners_own_reads_what_is_published_unless_one_of_both_closes_it() {
     let scene = Scene::new("wall-reads").await;
     let org = &scene.org;
     org.in_group("usr-alice", "design");
@@ -44,17 +45,14 @@ async fn an_agent_of_the_owners_own_reads_what_is_published_only_where_both_let_
             assert_eq!(reads(path).await, shut, "{why}: {path}");
         }
     };
-    all_shut("nobody has let it").await;
+    all_shut("the organization says nothing of it").await;
+    // Where that is left to the owner it is on, and nobody has to say so first.
     scene
         .host
         .goes_by(org, |policy| {
             policy.insert("personal_agent_read".to_owned(), json!("owner_decides"));
         })
         .await;
-    all_shut("the owner has not let it").await;
-    let settings = "/orgs/org-alpha/settings";
-    let on = json!({ "personal_agent_read": true });
-    done(scene.host.asks(Method::PATCH, settings, on).await);
 
     // What it reads was written by others, and comes as quoted data.
     let read = done(asks(&one(&open)).await);
@@ -105,10 +103,21 @@ async fn an_agent_of_the_owners_own_reads_what_is_published_only_where_both_let_
         .await;
     assert_eq!(refused_with(back), shut);
 
-    // Its author closes it, and so does the organization, at once.
+    // Its author closes it, and so do the owner and the organization, at once.
     org.shares("usr-bob", &open, "private", &[("usr-alice", "view")]);
     assert_eq!(reads(&one(&open)).await, gone);
     org.shares("usr-bob", &open, "org", &[]);
+    assert_eq!(reads(&one(&open)).await, None);
+    let turned = async |on: bool| {
+        let to = json!({ "personal_agent_read": on });
+        let path = "/orgs/org-alpha/settings";
+        done(scene.host.asks(Method::PATCH, path, to).await);
+    };
+    turned(false).await;
+    all_shut("the owner has turned it off").await;
+    let why = asks(&list).await.1.to_string();
+    assert!(why.contains("the owner has turned it off"), "{why}");
+    turned(true).await;
     assert_eq!(reads(&one(&open)).await, None);
     scene
         .host
@@ -119,7 +128,7 @@ async fn an_agent_of_the_owners_own_reads_what_is_published_only_where_both_let_
     all_shut("the organization has closed it").await;
 }
 
-/// The leave of one organization is no leave of another.
+/// What the owner decides for one organization holds for no other.
 #[tokio::test]
 async fn what_one_organization_lets_an_agent_read_opens_no_other() {
     let scene = Scene::new("wall-two").await;
@@ -135,11 +144,11 @@ async fn what_one_organization_lets_an_agent_read_opens_no_other() {
         };
         scene.host.goes_by(org, decides).await;
     }
-    let on = json!({ "personal_agent_read": true });
+    let off = json!({ "personal_agent_read": false });
     done(
         scene
             .host
-            .asks(Method::PATCH, "/orgs/org-alpha/settings", on)
+            .asks(Method::PATCH, "/orgs/org-beta/settings", off)
             .await,
     );
     let reads = async |by: &str, org: &str| {

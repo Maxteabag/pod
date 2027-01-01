@@ -5,8 +5,8 @@
 //! anything of the artifact. The owner reads what they can read there. An agent that works for
 //! the organization reads the same, but for what belongs to a chat: that is for those who sit in
 //! it, all of it or what came since they were let in, as it was chosen for them. An agent of the
-//! owner's own reads nothing there, unless both the organization and the owner let it, and then
-//! what is published for everybody there or for a group.
+//! owner's own reads what is published for everybody there or for a group, and that only where the
+//! organization leaves it to its members and the owner has not turned it off.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};

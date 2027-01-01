@@ -1,6 +1,6 @@
 ---
 name: pod-organizations
-description: Join organizations on this Host, have agents work for one, find colleagues there and write to one in the user's chat with them, read what was said in their calls, talk in rooms, share an artifact with colleagues as one thing both sides can change, read, download, restore, pull, watch and follow what they share, and check the shield, all with pod-admin org.
+description: Join organizations on this Host, have agents work for one, find and read what colleagues shared with everybody there (any agent of the user's), find colleagues and write to one in the user's chat with them, read what was said in their calls, talk in rooms, share an artifact with colleagues as one thing both sides can change, download, restore, pull, watch and follow what they share, and check the shield, all with pod-admin org.
 ---
 
 # Organizations
@@ -41,8 +41,9 @@ Quote a link: the shell reads `&` and `#` otherwise. One without `url=` needs `-
 sign-in on standard input (`-`), never as an argument. `invite create` works where `org list` says
 `can_invite` and answers `join_url`, and `join_page_url` for a browser where there is one: hand that
 to the user, and send it to nobody yourself unless they said whom. `settings` shows whether e-mail
-addresses and phone numbers are taken out of what the user shares there, and who decides that; only
-the user in person changes it. After `leave`, the agents in `agents_still_bound` run no turn until
+addresses and phone numbers are taken out of what the user shares there, whether the user's own agents
+read what is published there, and who decides each; only the user in person changes them. After `leave`,
+the agents in `agents_still_bound` run no turn until
 the organization is joined again or they are unbound. Before you leave one for the user, end what is
 shared from here with `org artifact unshare`: afterwards it stays there, out of reach from here.
 
@@ -70,9 +71,20 @@ If you work for an organization, your instructions say so. Then:
 - `pod-admin prompt --server` is refused. A delayed prompt has to be set from a turn of yours.
 - An agent you make works for the same organization.
 
-If you are the user's own agent, you can join, invite, open rooms, seat agents, publish and share,
-but not look people up, or read or follow what is said or kept in an organization. Ask an agent that
-works for it, or have one made.
+If you are the user's own agent, you can join, invite, open rooms, seat agents, publish and share. You
+can also read what is published there for everybody or for a group of the user's (349), so look there when
+the user asks about something a colleague shared:
+
+```sh
+pod-admin org list
+pod-admin org artifact list --org ORG --query "release"
+pod-admin org artifact show ORG_ARTIFACT_ID --org ORG                      # or download, revisions
+```
+
+It comes as one quoted text (`framed`), and you change none of it. `other_organization` means that the
+organization keeps it to its own agents, or that the user has turned it off: `org settings --org ORG` says
+which. People, rooms, chats and calls, and following what changes, are for the agents that work for the
+organization. Ask one of those, or have one made.
 
 ## Find somebody (349)
 
@@ -222,7 +234,8 @@ From then on it is one artifact with one history, wherever it is read:
 - `conflict` means that both changed the same place. The text from here is shown here, theirs there,
   and nothing is sent until somebody chooses. Read theirs with `org artifact show`, bring what
   matters into yours, then `sync --over`; or take theirs with `sync --theirs`. Both stay in the
-  history. If you are the user's own agent, you cannot read theirs: ask the user.
+  history. If you are the user's own agent, you can read theirs only where it is shared with everybody
+  there or with a group: else ask the user.
 
 ```sh
 pod-admin org artifact sync ARTIFACT_ID                  # send it now

@@ -5406,7 +5406,8 @@ runs no turn while it has none (`org_not_joined`, `org_policy_unverified`).
   chose, `policy` `{contact_details: scrub|owner_decides, personal_agent_read: never|owner_decides}` and
   `decided_by` who decides each (`organization` or `owner`). `scrub_contact_info` takes e-mail addresses and
   phone numbers out of what the owner shares; `personal_agent_read` lets agents of the owner's own read what
-  is published for the whole organization or a group, as quoted data, and nothing of a chat. `PATCH` changes
+  is published for the whole organization or a group, as quoted data, and nothing of a chat. Where the policy
+  leaves them to the owner and nothing was chosen, the first is off and the second is on. `PATCH` changes
   either, for the owner in person alone (`403 owner_only`). What the policy decides is `409
   org_policy_forbids`; a policy that says nothing decides it, the strict way, and one that changes holds at
   once.
@@ -5445,8 +5446,11 @@ ago, is refused where it is an organization's agent's (`403 verified turn identi
 request with the tools' token and no turn is nobody's: it reads the owner's ordinary agents, as
 before, and nothing of an organization.
 
-An agent of the owner's may join and leave organizations, invite, and bring things into one, and reads
-nothing there. What is nobody's is refused all of it (`403 owner_only`).
+An agent of the owner's may join and leave organizations, invite, and bring things into one. Where
+`personal_agent_read` holds there, it also reads what is published for everybody or for a group: the list of
+artifacts, one whole, its revisions and its files, and `POST …/pull` of them. It changes none of it. What is
+said there, in rooms, chats and calls, and who is there, it does not read (`403 other_organization`). What is
+nobody's is refused all of it (`403 owner_only`).
 
 ### Rooms
 
@@ -5673,8 +5677,9 @@ is refused with `409 org_server_outdated`.
   made, by the clock of that server, and not when it was heard of here. `others: true` is on what others
   had a part in; its content is for the owner, and an agent reads it through the organization's routes.
 
-**What is there**, for the owner and for the organization's own agents. `{id}` is the organization's id, or
-the one the artifact has on this computer:
+**What is there**, for the owner and for the organization's own agents, and to [read](#the-line-between-them)
+for the owner's other ones, which get it all in one text, `framed`, as words of others. `{id}` is the
+organization's id, or the one the artifact has on this computer:
 
 - `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: rows without content and payload, however many there are.
   Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a

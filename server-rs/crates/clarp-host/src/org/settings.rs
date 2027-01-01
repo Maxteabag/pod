@@ -2,8 +2,9 @@
 //!
 //! There are two questions. Whether e-mail addresses and phone numbers are taken out of what the
 //! owner shares there in person, and whether agents that work for the owner alone may read what
-//! is published there. An organization that says nothing about one of them decides it itself, the
-//! strict way, and its word holds at once, whatever was chosen here before.
+//! is published there. Until the owner says otherwise contact details stay in, and those agents
+//! read. An organization that says nothing about one of them decides it itself, the strict way, and
+//! its word holds at once, whatever was chosen here before.
 
 use std::fs;
 use std::io;
@@ -26,15 +27,23 @@ use crate::edge::{ApiError, App};
 /// Beside the policy, in the organization's folder.
 const KEPT: &str = "settings.json";
 
-/// What the owner chose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What the owner chose. What is not named is as it is where they chose nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct Settings {
     /// E-mail addresses and phone numbers are taken out of what the owner shares.
-    #[serde(default)]
     pub scrub_contact_info: bool,
     /// Agents that work for the owner alone may read what is published there.
-    #[serde(default)]
     pub personal_agent_read: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            scrub_contact_info: false,
+            personal_agent_read: true,
+        }
+    }
 }
 
 impl Settings {

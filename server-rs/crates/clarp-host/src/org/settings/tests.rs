@@ -63,8 +63,18 @@ fn a_setting_that_cannot_be_read_is_the_strict_one() {
     let folder = Scratch::new("settings-kept");
     assert_eq!(read(folder.path()), Settings::default());
     let write = |words: &str| std::fs::write(folder.path().join(KEPT), words).unwrap();
-    write(r#"{"personal_agent_read": true}"#);
-    assert!(read(folder.path()).personal_agent_read);
+    // What it does not name is as it is where nothing was chosen.
+    for (kept, scrubs, reads) in [
+        (r#"{"personal_agent_read": false}"#, false, false),
+        (r#"{"scrub_contact_info": true}"#, true, true),
+    ] {
+        write(kept);
+        let chosen = Settings {
+            scrub_contact_info: scrubs,
+            personal_agent_read: reads,
+        };
+        assert_eq!(read(folder.path()), chosen, "{kept}");
+    }
     for damaged in ["", "{", r#"{"personal_agent_read": "true"}"#, "[]"] {
         write(damaged);
         assert_eq!(read(folder.path()), Settings::STRICT, "{damaged}");
@@ -106,7 +116,7 @@ async fn leaves(host: &Host, org: &OrgServer, to_owner: bool) {
 
 #[tokio::test]
 async fn the_owner_in_person_decides_and_only_where_it_is_left_to_them() {
-    let (host, alpha, _beta) = scene("settings-owner").await;
+    let (host, alpha, beta) = scene("settings-owner").await;
     let show = async |path: &str| done(host.asks(Method::GET, path, Value::Null).await);
     let now = show(ALPHA).await;
     assert_eq!(
@@ -122,23 +132,25 @@ async fn the_owner_in_person_decides_and_only_where_it_is_left_to_them() {
         "{said}"
     );
 
-    leaves(&host, &alpha, true).await;
+    for org in [&alpha, &beta] {
+        leaves(&host, org, true).await;
+    }
     let now = show(ALPHA).await;
-    // Contact details are the owner's to keep in, and are kept in at first. Reading is off.
+    // At first contact details stay in, and agents of the owner's own read what is published.
     assert_eq!(
         (&now["scrub_contact_info"], &now["personal_agent_read"]),
-        (&json!(false), &json!(false)),
+        (&json!(false), &json!(true)),
         "{now}"
     );
     assert_eq!(now["policy"]["contact_details"], "owner_decides");
-    let on = json!({ "scrub_contact_info": true, "personal_agent_read": true });
-    let changed = done(host.asks(Method::PATCH, ALPHA, on).await);
+    let strict = json!({ "scrub_contact_info": true, "personal_agent_read": false });
+    let changed = done(host.asks(Method::PATCH, ALPHA, strict).await);
     assert_eq!(
         (
             &changed["scrub_contact_info"],
             &changed["personal_agent_read"]
         ),
-        (&json!(true), &json!(true))
+        (&json!(true), &json!(false))
     );
     assert!(
         changed["note"].as_str().unwrap().contains("shared already"),
@@ -148,8 +160,11 @@ async fn the_owner_in_person_decides_and_only_where_it_is_left_to_them() {
     let other = show(BETA).await;
     assert_eq!(
         (&other["scrub_contact_info"], &other["personal_agent_read"]),
-        (&json!(true), &json!(false))
+        (&json!(false), &json!(true))
     );
+    let on = json!({ "personal_agent_read": true });
+    let changed = done(host.asks(Method::PATCH, ALPHA, on).await);
+    assert_eq!(changed["personal_agent_read"], true);
 
     // Its word holds at once, whatever was chosen, and what was chosen is not forgotten.
     leaves(&host, &alpha, false).await;
