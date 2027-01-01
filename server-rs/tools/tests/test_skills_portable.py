@@ -201,6 +201,19 @@ def test_a_union_in_an_annotation_is_not_evaluated(path):
     assert deferred or not unions
 
 
+def test_implicit_mail_watch_resumes_once_across_the_default_account_change(tmp_path, monkeypatch):
+    watcher = load("mail_state_upgrade", "pod-message-watch/scripts/watch_messages.py")
+    monkeypatch.setattr(watcher, "state_default", lambda session, account, folder: str(tmp_path / (account or "default")))
+    watcher.save_seen(str(tmp_path / "gmail"), {"old"})
+    args = watcher.build_parser().parse_args(["himalaya", "--session", "demo"])
+    assert watcher.initial_mail_state(args) == {"old"}
+    watcher.save_seen(str(tmp_path / "default"), {"old", "new"})
+    args.state = None
+    assert watcher.initial_mail_state(args) == {"old", "new"}
+    args.state, args.account = None, "work"
+    assert watcher.initial_mail_state(args) == set()
+
+
 @pytest.mark.parametrize("account", [None, "work"])
 def test_email_watcher_respects_himalaya_default_and_explicit_account(tmp_path, account):
     watcher = load("mail_watcher", "pod-message-watch/scripts/watch_messages.py")

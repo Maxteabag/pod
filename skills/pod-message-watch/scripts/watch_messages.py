@@ -666,14 +666,23 @@ def poll_himalaya(args: argparse.Namespace, seen: set[str], baseline: bool,
     return changed
 
 
+def initial_mail_state(args: argparse.Namespace) -> set[str]:
+    """Resume an implicit mailbox after older installations named it gmail."""
+    if not args.state:
+        args.state = state_default(args.session, args.account, args.folder)
+        if not args.account and not os.path.exists(args.state):
+            legacy = state_default(args.session, "gmail", args.folder)
+            seen_before = load_seen(legacy)
+            if seen_before:
+                save_seen(args.state, seen_before)
+    return load_seen(args.state)
+
+
 def run_himalaya(args: argparse.Namespace) -> int:
     if not args.from_ and not args.subject_keyword:
         print("error: pass at least one --from or --subject-keyword", file=sys.stderr)
         return 2
-    if not args.state:
-        args.state = state_default(args.session, args.account, args.folder)
-
-    seen = load_seen(args.state)
+    seen = initial_mail_state(args)
     baseline = not seen
     senders = parse_mapping(args.from_)
     labels = set(senders.values()) | set(args.subject_keyword)
