@@ -127,14 +127,24 @@ fn one_repair_cannot_reassign_the_whole_recordings_speakers() {
 }
 
 #[test]
-fn interrupted_whole_and_fragment_submissions_are_not_automatically_reissued() {
-    let reserved = Source::Started;
-    assert!(!reserved.needs_upload(false));
-    assert!(!reserved.needs_upload(true));
-    let split = Source::Split;
-    assert!(!split.needs_upload(false));
-    let fragment = Piece::reserved(Window::default());
-    assert!(fragment.unheard && fragment.repeated && !fragment.retry);
-    let mut rows = vec![fragment];
-    assert!(!check(&mut rows, &[0]).unwrap_or(true));
+fn only_unacknowledged_uploads_resume_after_a_stop() {
+    assert!(Source::Started.needs_upload(false));
+    assert!(Source::Started.needs_upload(true));
+    assert!(!Source::Split.needs_upload(false));
+    for retry in [false, true] {
+        let interrupted = Piece {
+            uploading: true,
+            retry,
+            ..Default::default()
+        };
+        let encoded = serde_json::to_string(&interrupted).unwrap_or_default();
+        let restored = serde_json::from_str::<Piece>(&encoded).unwrap_or_default();
+        assert!(restored.needs_upload(false));
+        assert_eq!(restored.retry, retry);
+        let complete = Piece {
+            repeated: retry,
+            ..Default::default()
+        };
+        assert!(!complete.needs_upload(false));
+    }
 }

@@ -100,7 +100,12 @@ pub(super) fn install(db: &Connection) -> Answer<()> {
         INSERT OR IGNORE INTO recording_review_upgrade VALUES(1,EXISTS(SELECT 1 FROM recordings WHERE kind='recording'));
         CREATE TABLE IF NOT EXISTS recording_reviews (
         id TEXT PRIMARY KEY, due INTEGER, body TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;")?;
+        CREATE INDEX IF NOT EXISTS review_due ON recording_reviews(due) WHERE due IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS recording_request_ledger (
+            recording_id TEXT NOT NULL,request_id TEXT NOT NULL,agent_id TEXT NOT NULL,
+            status TEXT NOT NULL,sent_at_ms INTEGER,PRIMARY KEY(recording_id,request_id));
+        UPDATE recording_reviews SET due=0 WHERE json_extract(body,'$.status')='transcription_interrupted'
+          AND json_extract(body,'$.raw') IS NULL;")?;
     Ok(())
 }
 
@@ -197,7 +202,7 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         || (job.mended.is_some() && !job.announced)
     {
         Some(0)
-    } else if matches!(job.status.as_str(), UNSUPPORTED | pieces::UNKNOWN) {
+    } else if job.status == UNSUPPORTED {
         None
     } else if job.mended.is_none() || job.needs_recheck() {
         Some(job.retry_at_ms.unwrap_or(0))
@@ -208,6 +213,32 @@ fn save(db: &Connection, job: &Review) -> Answer<()> {
         "UPDATE recording_reviews SET due=?,body=? WHERE id=?",
         params![due, serde_json::to_string(job).map_err(disk)?, job.id],
     )?;
+    Ok(())
+}
+
+/// Deletion retains delivery evidence without keeping audio, text, titles
+/// or in-progress recognition. The caller commits this with the deletion.
+pub(super) fn erase(db: &Connection, id: &str) -> Answer<()> {
+    if let Some(job) = load(db, id)? {
+        let mut write = db.prepare(
+            "INSERT OR IGNORE INTO recording_request_ledger
+            (recording_id,request_id,agent_id,status,sent_at_ms) VALUES(?,?,?,?,?)",
+        )?;
+        // A second hearing can carry forward a provisional request ID. Keep
+        // its final state, never the earlier placeholder for the same ID.
+        let earlier = job.backup.iter().flat_map(|b| b.requests.iter());
+        for row in job.requests.iter().chain(earlier) {
+            let status = match row.status {
+                Delivery::Sent => "sent",
+                Delivery::Dismissed => "dismissed",
+                Delivery::Verify | Delivery::Pending | Delivery::Held | Delivery::Ask => {
+                    "recording deleted"
+                }
+            };
+            write.execute(params![id, row.id, row.agent_id, status, row.sent_at_ms])?;
+        }
+    }
+    db.execute("DELETE FROM recording_reviews WHERE id=?", [id])?;
     Ok(())
 }
 
@@ -398,11 +429,7 @@ async fn retry(
     require(&app, &who, &headers)?;
     store::access(&app, move |app, db| {
         let mut job = load(db, &id)?.ok_or_else(missing)?;
-        if job.status == pieces::UNKNOWN && job.raw.is_none() {
-            // An explicit owner retry is the only way to repeat an upload
-            // whose result did not survive a restart.
-            job.source = None;
-        } else if job.retry_at_ms.take().is_none() {
+        if job.retry_at_ms.take().is_none() {
             return Err(conflict(json!({"error":"not_waiting"})));
         }
         job.status = "queued".into();

@@ -5,8 +5,8 @@
 use super::Feature;
 
 pub(super) const SERVED: &[Feature] = &[
-    ("recording_janitor", 358),
-    ("recording_upload_options", 358),
+    ("recording_janitor", 381),
+    ("recording_upload_options", 381),
     ("hotseat_switching", 375),
     ("janitor_provider_catalog", 372),
     ("pulse_lab_installed_tiers", 372),

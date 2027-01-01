@@ -1382,11 +1382,6 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
         .unwrap()
         .to_owned();
     let log = format!("/log?session={janitor}&limit=100");
-    wait_for("one durable waiting notice", || {
-        host.get(&log)
-            .to_string()
-            .contains("Waiting for transcription")
-    });
     assert!(waiting["retry_at_ms"].as_i64().unwrap() > 0);
     assert_eq!(save_for_review(&host, "new", false), path);
     let skipped = save_for_review(&host, "skip", true);
@@ -1400,6 +1395,11 @@ fn recording_review_outage_retry_opt_out_and_deletion() {
     assert_eq!(host.ask("POST", &format!("{path}/retry"), None).0, 200);
     wait_for("second attempt", || {
         host.get(&path)["attempts"].as_i64().unwrap() >= 2
+    });
+    wait_for("one durable waiting notice", || {
+        host.get(&log)
+            .to_string()
+            .contains("Waiting for transcription")
     });
     assert_eq!(
         host.ask("DELETE", path.trim_end_matches("/review"), None).0,
@@ -2250,6 +2250,44 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
             .len(),
         4
     );
+    let removed = ledger(&missing);
+    let id = removed["id"].as_str().unwrap();
+    assert_eq!(
+        host.ask("DELETE", missing.trim_end_matches("/review"), None)
+            .0,
+        200
+    );
+    let db = rusqlite::Connection::open_with_flags(
+        place.root.join("data/recordings.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let status = |i: usize| {
+        db.query_row(
+            "SELECT status FROM recording_request_ledger WHERE recording_id=? AND request_id=?",
+            rusqlite::params![id, removed["requests"][i]["id"].as_str().unwrap()],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(status(0), "sent");
+    assert_eq!(status(1), "recording deleted");
+    assert_eq!(status(2), "recording deleted");
+    assert!(
+        !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM recording_reviews WHERE id=?)",
+            [id],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        host.get(&format!("/turn-queue?session={target}"))["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
 }
 
 #[test]
@@ -2602,7 +2640,7 @@ print(json.dumps({"type":"turn.completed","usage":{"input_tokens":1,"output_toke
 }
 
 #[test]
-fn recording_review_restart_reuses_a_whole_receipt_and_does_not_repay_an_unconfirmed_upload() {
+fn recording_review_restart_reuses_a_whole_receipt_and_resends_unconfirmed_audio() {
     let place = Place::new("review-receipts");
     let (endpoint, calls) = scribe_stand_in(r#"{"text":"Kept.","words":[]}"#);
     let start = || {
@@ -2640,11 +2678,24 @@ fn recording_review_restart_reuses_a_whole_receipt_and_does_not_repay_an_unconfi
     wait_for("receipt recovered without another upload", || {
         host.get(&kept)["raw"] == "Kept."
     });
-    wait_for("unknown charge left for the owner", || {
-        host.get(&uncertain)["status"] == "transcription_interrupted"
+    wait_for("interrupted recording resubmitted automatically", || {
+        host.get(&uncertain)["raw"] == "Kept."
     });
-    assert!(host.get(&uncertain)["retry_at_ms"].is_null());
-    assert_eq!(calls.lock().unwrap().len(), 1);
+    let worker = host.get(JANITOR)["janitor"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let log = format!("/log?session={worker}&limit=100");
+    wait_for("second upload logged", || {
+        host.get(&log)
+            .to_string()
+            .contains("sent the recording again")
+    });
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    host.kill();
+    let host = start();
+    assert_eq!(host.get(&uncertain)["raw"], "Kept.");
+    assert_eq!(calls.lock().unwrap().len(), 2);
 }
 
 #[test]
@@ -2700,5 +2751,79 @@ fn recording_review_requests_anonymous_labels_only_for_a_whole_saved_upload() {
         "num_speakers",
     ] {
         assert!(!uploads[2].contains(option));
+    }
+}
+
+#[test]
+fn recording_review_resumes_the_interrupted_part_or_gap_without_repeating_the_other_audio() {
+    let place = Place::new("partial-receipts");
+    let (endpoint, uploads) = scripted_speech(
+        vec![
+            ("413 Payload Too Large", "{}"),
+            ("200 OK", r#"{"text":"First."}"#),
+            ("200 OK", r#"{"text":"Second."}"#),
+        ],
+        Duration::ZERO,
+    );
+    let start = || {
+        place.start_in(
+            OWNER,
+            &["--transcription-engine", "elevenlabs:scribe_v3"],
+            &[
+                ("ELEVEN_API_KEY", "fixture"),
+                ("CLARP_SCRIBE_ENDPOINT", &endpoint),
+                ("CLARP_CODEX_PROGRAM", "/bin/false"),
+            ],
+        )
+    };
+    let host = start();
+    let saved = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/recordings",
+        &[("Content-Type", "audio/wav")],
+        &seam_fixture(),
+    );
+    let row: Value = serde_json::from_slice(&saved.body).unwrap();
+    let id = row["id"].as_str().unwrap();
+    let path = format!("/recordings/{id}/review");
+    wait_for("first two pieces", || {
+        host.get(&path)["status"] == "waiting_model"
+    });
+    assert_eq!(uploads.lock().unwrap().len(), 3);
+    host.kill();
+    for (n, retry) in [false, true].into_iter().enumerate() {
+        let db = rusqlite::Connection::open(place.root.join("data/recordings.sqlite")).unwrap();
+        // Crash after submitting the second part, with or without a first
+        // reading that the model asked to repair. The first part has a receipt.
+        db.execute(
+            "UPDATE recording_reviews SET due=0, body=json_set(body,
+            '$.raw',null,'$.status','queued','$.retry_at_ms',null,'$.attempts',0,
+            '$.pieces[1].uploading',json('true'),'$.pieces[1].retry',json(?),
+            '$.pieces[1].raw',?) WHERE id=?",
+            rusqlite::params![
+                if retry { "true" } else { "false" },
+                if retry { "Partial." } else { "" },
+                id
+            ],
+        )
+        .unwrap();
+        drop(db);
+        let host = start();
+        wait_for("only the unacknowledged piece was heard", || {
+            host.get(&path)["raw"] == "First.\nSecond."
+        });
+        assert_eq!(uploads.lock().unwrap().len(), 4 + n);
+        let worker = host.get(JANITOR)["janitor"]["session"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            host.get(&format!("/log?session={worker}&limit=100"))
+                .to_string()
+                .contains("sent part 2 of the recording again")
+        );
+        host.kill();
     }
 }

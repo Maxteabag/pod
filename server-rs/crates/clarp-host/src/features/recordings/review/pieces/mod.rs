@@ -38,12 +38,18 @@ pub(super) struct Piece {
     backup_for: Option<String>,
     speakers: Vec<(usize, String)>,
     times: Vec<(f64, f64, String)>,
+    #[serde(default)]
+    uploading: bool,
     retry: bool,
     repeated: bool,
     unheard: bool,
 }
 
 impl Piece {
+    fn needs_upload(&self, verify: bool) -> bool {
+        self.uploading || self.retry || (verify && self.backup_for.is_some())
+    }
+
     /// The interval is in the original recording's time base. Keep original
     /// speaker numbers when projecting its words onto local analysis windows.
     fn project(window: Window, whole: &JanitorTranscript) -> Self {
@@ -198,7 +204,25 @@ fn join(parts: &[Piece]) -> JanitorTranscript {
     }
 }
 
-pub(super) const UNKNOWN: &str = "transcription_interrupted";
+async fn log_replay(app: &App, job: &Review, part: Option<usize>) -> Result<(), &'static str> {
+    let member = janitor(app).ok_or("janitor_unavailable")?;
+    let (what, key) = match part {
+        Some(i) => (
+            format!("part {} of the recording", i + 1),
+            format!("part-{i}"),
+        ),
+        None => ("the recording".into(), "whole".into()),
+    };
+    let title = job.id.clone();
+    let title = store::access(app, move |_, db| Ok(store::find(db, &title)?.title))
+        .await
+        .map_err(|_| "recording_removed")?;
+    member.agent.note(
+        format!("review-replay:{}:{key}",job.id),
+        format!("{title} · After a restart I sent {what} again because the first reply wasn’t saved.")
+    ).await.map_err(|_|"journal_unavailable")?;
+    Ok(())
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -210,7 +234,8 @@ pub(super) enum Source {
 
 impl Source {
     fn needs_upload(&self, verify: bool) -> bool {
-        matches!(self,Self::Complete(heard) if verify && heard.backup_for.is_some())
+        matches!(self, Self::Started)
+            || matches!(self,Self::Complete(heard) if verify && heard.backup_for.is_some())
     }
 }
 
@@ -239,7 +264,7 @@ async fn checkpoint(app: &App, job: &Review, index: Option<usize>) -> Result<(),
 }
 
 /// Record the reservation before network I/O and the receipt before analysis.
-/// An interrupted, unacknowledged upload requires an explicit owner retry.
+/// A restart can resend only the work with no saved result.
 async fn original(
     app: &App,
     job: &mut Review,
@@ -253,7 +278,7 @@ async fn original(
         job.source = Some(Source::Split);
     }
     if matches!(job.source, Some(Source::Started)) {
-        return Err(UNKNOWN);
+        log_replay(app, job, None).await?;
     }
     if job.source.as_ref().is_some_and(|s| !s.needs_upload(verify)) {
         return Ok(());
@@ -282,6 +307,13 @@ async fn original(
     checkpoint(app, job, None).await
 }
 
+fn finish_gap(part: &mut Piece) {
+    part.uploading = false;
+    part.retry = false;
+    part.unheard = true;
+    part.repeated = true;
+}
+
 /// Only an interval requested by the reader, a provisional local interval
 /// awaiting verification, or an unprocessed part of a rejected upload crosses
 /// the network. Split responses never acquire the whole recording's labels.
@@ -294,7 +326,12 @@ async fn request(
 ) -> Result<(), &'static str> {
     let inserted = index == job.pieces.len();
     if inserted {
-        job.pieces.push(Piece::reserved(audio.window.clone()));
+        job.pieces.push(Piece {
+            window: audio.window.clone(),
+            ..Default::default()
+        });
+    } else if job.pieces[index].uploading {
+        log_replay(app, job, Some(index)).await?;
     }
     loop {
         let previous = &mut job.pieces[index];
@@ -307,12 +344,9 @@ async fn request(
             }
             return Err("speech_settings_changed");
         }
-        let was_backup = previous.backup_for.take();
-        let was_unheard = previous.unheard;
-        let was_repeated = previous.repeated;
-        previous.retry = false;
-        previous.unheard = true;
-        previous.repeated = true;
+        // Preserve the requested operation and any provisional text until
+        // the receipt commits. A reservation alone is never a receipt.
+        previous.uploading = true;
         checkpoint(app, job, Some(index)).await?;
         let answer = match crate::heard::transcribe_for_janitor(
             app,
@@ -325,15 +359,15 @@ async fn request(
         .await
         {
             Ok(value) => value,
-            Err(_) if retry => return Ok(()),
+            Err(_) if retry => {
+                finish_gap(&mut job.pieces[index]);
+                return checkpoint(app, job, Some(index)).await;
+            }
             Err(error) => {
-                if inserted {
+                if inserted || job.pieces[index].engine.is_empty() {
                     job.pieces.pop();
                 } else {
-                    let previous = &mut job.pieces[index];
-                    previous.backup_for = was_backup;
-                    previous.repeated = was_repeated;
-                    previous.unheard = was_unheard;
+                    job.pieces[index].uploading = false;
                 }
                 return Err(error);
             }
@@ -341,7 +375,8 @@ async fn request(
         let mut part = Piece::replacement(audio.window.clone(), answer, retry);
         let empty = part.raw.trim().is_empty() && !part.window.speech.is_empty();
         if retry && empty {
-            return Ok(());
+            finish_gap(&mut job.pieces[index]);
+            return checkpoint(app, job, Some(index)).await;
         }
         part.retry = empty && part.backup_for.is_none();
         part.unheard = empty && !part.retry;
@@ -368,7 +403,7 @@ pub(super) async fn hear(
     let whole = match &job.source {
         Some(Source::Complete(answer)) => Some(answer.clone()),
         Some(Source::Split) => None,
-        _ => return Err(UNKNOWN),
+        _ => return Err("missing_speech_receipt"),
     };
     if let Some(answer) = &whole
         && (!can_split
@@ -389,7 +424,7 @@ pub(super) async fn hear(
             if part.window.from != audio.window.from || part.window.to != audio.window.to {
                 return Err("changed_audio");
             }
-            if !(part.retry || verify && part.backup_for.is_some()) {
+            if !part.needs_upload(verify) {
                 continue;
             }
         } else if let Some(original) = &whole {

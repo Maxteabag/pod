@@ -245,7 +245,7 @@ pub(super) async fn advance(
         if let Some(backup) = &job.backup {
             match backup.phase {
                 backup::Phase::Waiting=>parts.push(format!("Local backup ({}). I’ll check the recording again with the chosen speech service.",backup.engine)),
-                backup::Phase::Interrupted=>parts.push("The second hearing was interrupted. I stopped to avoid another charge.".into()),
+                backup::Phase::Interrupted=>parts.push("The second hearing was interrupted. The local text is unverified.".into()),
                 backup::Phase::Unsupported=>parts.push("The chosen service can’t hear this language combination. I couldn’t verify the local backup.".into()),
                 backup::Phase::Missing=>parts.push("The audio is missing. I couldn’t verify the local backup.".into()),
                 backup::Phase::Checked=>parts.push("Checked the local backup against the chosen speech service.".into()),

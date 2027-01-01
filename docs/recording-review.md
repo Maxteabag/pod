@@ -1,6 +1,6 @@
 # After recording
 
-Host contract 358 advertises `recording_janitor` with the Recordings module.
+Host contract 381 advertises `recording_janitor` with the Recordings module.
 Older clients keep their audio library, playback and manual sharing. Check
 for this capability before fetching the saved text.
 
@@ -34,15 +34,18 @@ Calls, discarded recordings and uploads with `auto_transcribe: false` or
 `X-Recording-Auto-Transcribe: false` stay audio only.
 
 Only the selected speech engine may receive audio remotely. On failure the
-Host tries available local models within speech policy. If those fail, the
-Janitor writes a waiting notice in its conversation and retries with backoff.
+Host tries available local models within speech policy. The Janitor retries
+with backoff, and explains a repeated failure or a permanent refusal in its
+conversation.
 A second provider's credentials never grant permission to send it the audio.
 
 ## Whole recordings and repairs
 
-Send the original recording once. Scribe can process a recording or voice
-message for longer than 30 seconds, including before it returns the first
-byte. A failed connection or a provider refusal still ends the attempt.
+Send the original recording first. Batch transcription bounds connection
+setup and each stalled write separately. The response wait begins after
+upload and grows from 30 seconds to ten minutes as the audio size grows.
+A long upload can keep making progress. A stalled request releases the
+next permitted engine. Chirp keeps its own response budget per piece.
 
 Only the whole saved recording requests Scribe speaker groups. Voice
 messages, individual repairs and separate fallback uploads omit that option.
@@ -62,10 +65,12 @@ When the service refuses the whole upload for size or time, the Host instead
 uses overlapping pieces cut at pauses. Managed speech, dedicated long-form
 selections and other engines keep their normal service routes.
 
-A completed whole response and each repair are saved before the next step.
-An interrupted whole upload without a receipt stops for the owner. The status
-is `transcription_interrupted`. Retrying through the owner route may incur
-a charge. An interrupted repair does not trigger another automatic purchase.
+The Host saves the whole response and each piece before the next step.
+After a restart it reuses each saved response. If an upload, split piece or
+repair was in progress without a receipt, it sends that audio again
+automatically and logs the repeat in the Janitor’s conversation. The provider
+can bill both attempts. The frozen request IDs still prevent duplicate agent
+handoffs.
 On a persistent gap, `unheard_ms` contains pairs of millisecond offsets. A
 zero-width final range indicates an unknown end. Show “Part of this
 recording couldn’t be heard” even when the text is empty.
@@ -154,8 +159,11 @@ then admits the frozen request once under its stable key. Automatic
 handoffs are logged only in the Janitor's conversation. When Live Agent
 owns a take, it retains sole responsibility for its requests.
 
-Deleting a recording removes its review and withdraws open cards. Delivered
-messages remain in their conversations. No extra storage account is required.
+Deleting a recording removes its review, partial text and open questions.
+The ledger keeps only recording, request and recipient IDs, status and any
+delivery timestamp. Unsent held requests end with `recording deleted`. Sent
+requests keep their receipts and delivered messages remain in their
+conversations. No extra storage account is required.
 
 ## Unsupported language combinations
 

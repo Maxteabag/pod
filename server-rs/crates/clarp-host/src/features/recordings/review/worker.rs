@@ -58,9 +58,7 @@ async fn next(app: &App) -> Answer<Option<u64>> {
     }
     if job.waiting_notice {
         let member = janitor(app).ok_or_else(missing)?;
-        let state = if job.status == pieces::UNKNOWN {
-            "I couldn’t confirm the speech service’s reply. I kept the recording and stopped to avoid a second charge."
-        } else if job.status == UNSUPPORTED {
+        let state = if job.status == UNSUPPORTED {
             "The speech service can’t hear this language combination. The recording is saved. Change the languages or speech service to try again."
         } else if job.raw.is_none() {
             "Waiting for transcription. The recording is saved. I’ll retry automatically."
@@ -113,12 +111,8 @@ async fn next(app: &App) -> Answer<Option<u64>> {
         model::plan(app, &mut job, &prefs, recording.duration_ms).await
     };
     job.error = result.err().map(str::to_owned);
-    job.waiting_notice = result.is_err() && job.attempts == 0 && !rechecking;
-    if result == Err(pieces::UNKNOWN) {
-        job.cannot_verify(backup::Phase::Interrupted, pieces::UNKNOWN);
-        job.retry_at_ms = None;
-        job.waiting_notice = !rechecking;
-    } else if result == Err(UNSUPPORTED) {
+    job.waiting_notice = result.is_err() && job.attempts == 1 && !rechecking;
+    if result == Err(UNSUPPORTED) {
         job.cannot_verify(backup::Phase::Unsupported, UNSUPPORTED);
         job.retry_at_ms = None;
         job.waiting_notice = !rechecking;
@@ -234,6 +228,11 @@ async fn listen(
 // Only this worker sends. The key and recipient have already committed. Replaying a key
 // against that same conversation after losing a receipt is a no-op in the agent journal.
 async fn deliver(app: &App, id: &str, row: &Request) -> Answer<()> {
+    let library = app
+        .features
+        .service::<store::Library>()
+        .ok_or_else(missing)?;
+    let _delivery = library.delivery.lock().await;
     let key = row.id.clone();
     let source = id.to_owned();
     let allowed = store::access(app, move |app, db| {
