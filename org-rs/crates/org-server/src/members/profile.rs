@@ -8,7 +8,7 @@ use axum::{Json, Router};
 use org_core::auth::Session;
 use org_core::paging;
 use org_core::people::{self, Profile};
-use org_core::{record_audit, ApiError, AppState, Principal};
+use org_core::{record_audit, settings, ApiError, AppState, Principal};
 use rusqlite::{params, Connection};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -75,6 +75,11 @@ pub(super) fn own(conn: &Connection, principal: &Principal) -> Result<Response, 
     own["groups"] = json!(principal.groups);
     own["admin_groups"] = json!(principal.admin_groups);
     own["group_admin_group_ids"] = json!(administered);
+    // Its Hosts go by them, so that an agent is told beforehand what it may not do.
+    own["settings"] = match principal.is_runner {
+        true => Value::Null,
+        false => settings::described(conn, &principal.user_id)?,
+    };
     Ok(([(ETAG, format!("\"{revision}\""))], Json(own)).into_response())
 }
 

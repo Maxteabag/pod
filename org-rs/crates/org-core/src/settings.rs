@@ -1,0 +1,113 @@
+//! What a member decides for themselves. Everybody starts with the careful word of each setting.
+//! Another one is theirs to choose, on an app that may read their direct messages, and nobody
+//! chooses it for them.
+use crate::{now_ms, ApiError, Principal};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
+
+/// Something that a member decides, with its words. The first one holds until they do.
+pub struct Setting {
+    name: &'static str,
+    words: &'static [&'static str],
+}
+
+/// Whether somebody who signs in as the member reads their direct messages at once.
+pub const NEW_DEVICES: Setting = Setting {
+    name: "new_devices",
+    words: &["ask", "open"],
+};
+
+struct Decided {
+    word: String,
+    /// From when on the device read their messages on which they decided it.
+    from_ms: i64,
+}
+
+impl Setting {
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn decided(&self, conn: &Connection, user_id: &str) -> Result<Option<Decided>, ApiError> {
+        let found = conn
+            .prepare_cached(
+                "SELECT word, from_ms FROM member_settings WHERE user_id = ?1 AND name = ?2",
+            )?
+            .query_row([user_id, self.name], |row| {
+                Ok(Decided {
+                    word: row.get(0)?,
+                    from_ms: row.get(1)?,
+                })
+            })
+            .optional()?;
+        Ok(found)
+    }
+
+    fn word(&self, conn: &Connection, user_id: &str) -> Result<String, ApiError> {
+        let decided = self.decided(conn, user_id)?;
+        Ok(decided.map_or_else(|| self.words[0].to_string(), |decided| decided.word))
+    }
+
+    /// From when on the member opened something with this word. `None`: they did not.
+    fn opened(
+        &self,
+        conn: &Connection,
+        user_id: &str,
+        word: &str,
+    ) -> Result<Option<i64>, ApiError> {
+        let decided = self.decided(conn, user_id)?;
+        let opened = decided.filter(|decided| decided.word == word);
+        Ok(opened.map(|decided| decided.from_ms))
+    }
+
+    pub fn check(&self, word: &str) -> Result<(), ApiError> {
+        if self.words.contains(&word) {
+            return Ok(());
+        }
+        let words = self.words.join("' or '");
+        Err(ApiError::bad_request(
+            "invalid_settings",
+            format!("{} is '{words}'", self.name),
+        ))
+    }
+
+    /// Keeps what the member decided on this device. Tells whether that is something else than
+    /// before.
+    pub fn decide(
+        &self,
+        conn: &Connection,
+        person: &Principal,
+        word: &str,
+    ) -> Result<bool, ApiError> {
+        let before = self.word(conn, &person.user_id)?;
+        // Said again on a device that reads more, it opens as much as that one reads.
+        conn.execute(
+            "INSERT INTO member_settings (user_id, name, word, from_ms, decided_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (user_id, name) DO UPDATE SET
+                 from_ms = iif(word = excluded.word, min(from_ms, excluded.from_ms),
+                               excluded.from_ms),
+                 decided_at = iif(word = excluded.word, decided_at, excluded.decided_at),
+                 word = excluded.word",
+            params![
+                person.user_id,
+                self.name,
+                word,
+                person.private_from_ms,
+                now_ms()
+            ],
+        )?;
+        Ok(before != word)
+    }
+}
+
+/// From when on a device reads the direct messages of this member that signs in now. `None`: it
+/// waits until they allow it.
+pub fn new_device_reads_from(conn: &Connection, user_id: &str) -> Result<Option<i64>, ApiError> {
+    NEW_DEVICES.opened(conn, user_id, "open")
+}
+
+/// All of them, as the member is told and a Host of theirs.
+pub fn described(conn: &Connection, user_id: &str) -> Result<Value, ApiError> {
+    Ok(json!({"new_devices": NEW_DEVICES.word(conn, user_id)?}))
+}

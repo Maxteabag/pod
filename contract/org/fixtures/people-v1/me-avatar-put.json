@@ -31,7 +31,10 @@
       "avatar_url": "/v1/members/usr_alice/avatar?v=3f9a1c20",
       "profile_revision": 3,
       "device_id": "dev_alice_phone",
-      "host_id": null
+      "host_id": null,
+      "settings": {
+        "new_devices": "ask"
+      }
     }
   }
 }

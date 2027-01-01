@@ -7,7 +7,7 @@ use axum::{Json, Router};
 use org_core::rooms::{self, Kind};
 use org_core::{
     bump_policy_revision_conn, load_user_groups, now_ms, people, random_token_hex, record_audit,
-    sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
+    settings, sha256_hex, ApiError, AppState, DeviceKind, NewDevice, Role, UserProfile,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -398,14 +398,18 @@ async fn join_with_invite(
             )?;
         }
         apply_memberships(conn, &user, new_user, &slugs, &rooms)?;
+        // The code went to an administrator. Somebody who was here before says on another device
+        // whether it is them, unless they said once that they need not be asked.
+        let private_from_ms = match new_user {
+            true => Some(0),
+            false => settings::new_device_reads_from(conn, &user.id)?,
+        };
         let device = NewDevice {
             user_id: &user.id,
             name: &req.device_name,
             public_key: req.device_public_key.as_deref(),
             kind,
-            // The code went to an administrator. Somebody who was here before says on another
-            // device whether it is them.
-            private_from_ms: new_user.then_some(0),
+            private_from_ms,
             by_login: false,
         };
         let device = device.sign_in(conn)?;

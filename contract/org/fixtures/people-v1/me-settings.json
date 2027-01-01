@@ -1,0 +1,18 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "PATCH",
+    "path": "/v1/me/settings",
+    "body": {
+      "new_devices": "open"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "settings": {
+        "new_devices": "open"
+      }
+    }
+  }
+}

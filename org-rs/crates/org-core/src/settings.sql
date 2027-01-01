@@ -1,0 +1,28 @@
+-- What a member decided for themselves. What is not in here is as it is for everybody at the start.
+CREATE TABLE IF NOT EXISTS member_settings (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    word TEXT NOT NULL,
+    -- From when on the device reads their direct messages on which they decided it. What they open
+    -- with it is open no further back.
+    from_ms INTEGER NOT NULL,
+    decided_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, name)
+);
+
+-- A member hears on their other devices that somebody signed in as them, and what became of it.
+CREATE TRIGGER IF NOT EXISTS device_came AFTER INSERT ON devices
+BEGIN
+    INSERT INTO org_events (event_type, audience_user_id, at_ms, data_json)
+    VALUES ('me_updated', NEW.user_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'devices'));
+END;
+CREATE TRIGGER IF NOT EXISTS device_changed
+AFTER UPDATE OF kind, private_from_ms, revoked ON devices
+WHEN NEW.kind != OLD.kind OR NEW.private_from_ms IS NOT OLD.private_from_ms
+  OR NEW.revoked != OLD.revoked
+BEGIN
+    INSERT INTO org_events (event_type, audience_user_id, at_ms, data_json)
+    VALUES ('me_updated', NEW.user_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), json_object(
+        'org_id', (SELECT value FROM org_meta WHERE key = 'org_id'), 'change', 'devices'));
+END;

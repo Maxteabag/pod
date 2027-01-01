@@ -27,7 +27,10 @@
       "avatar_url": null,
       "profile_revision": 1,
       "device_id": null,
-      "host_id": "hst_alice"
+      "host_id": "hst_alice",
+      "settings": {
+        "new_devices": "ask"
+      }
     }
   }
 }

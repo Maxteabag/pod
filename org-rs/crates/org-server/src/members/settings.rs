@@ -1,0 +1,75 @@
+//! The settings of the caller, which are their own to choose.
+use axum::extract::State;
+use axum::routing::patch;
+use axum::{Json, Router};
+use org_core::auth::Session;
+use org_core::events::record_me_updated;
+use org_core::settings::{self, Setting, NEW_DEVICES};
+use org_core::{devices, record_audit, ApiError, AppState};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+pub(super) fn router() -> Router<AppState> {
+    Router::new().route("/v1/me/settings", patch(change))
+}
+
+/// What is left out stays as it is.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsPatch {
+    new_devices: Option<String>,
+}
+
+impl SettingsPatch {
+    fn named(&self) -> Result<Vec<(&'static Setting, &str)>, ApiError> {
+        let all = [(&NEW_DEVICES, &self.new_devices)];
+        let named = all.into_iter();
+        let named = named.filter_map(|(setting, word)| Some((setting, word.as_deref()?)));
+        let named: Vec<_> = named.collect();
+        for (setting, word) in &named {
+            setting.check(word)?;
+        }
+        if named.is_empty() {
+            return Err(ApiError::bad_request(
+                "empty_patch",
+                "name at least one setting",
+            ));
+        }
+        Ok(named)
+    }
+}
+
+async fn change(
+    State(state): State<AppState>,
+    session: Session,
+    Json(patch): Json<SettingsPatch>,
+) -> Result<Json<Value>, ApiError> {
+    let settings = state.db.write(|conn| {
+        let person = session.person(conn)?;
+        let mut changed = Vec::new();
+        for (setting, word) in patch.named()? {
+            if setting.decide(conn, &person, word)? {
+                changed.push(setting.name());
+            }
+        }
+        // Those that wait at this moment are new devices too.
+        if let Some(from) = settings::new_device_reads_from(conn, &person.user_id)? {
+            devices::let_in_waiting(conn, &person.user_id, from)?;
+        }
+        if !changed.is_empty() {
+            record_me_updated(conn, &state.org_id, &person.user_id, "settings")?;
+            // Administrators read the log of actions. What a member opened is not for them to know.
+            record_audit(
+                conn,
+                Some(&person.user_id),
+                "member.settings_update",
+                &person.user_id,
+                "success",
+                &json!({"fields": changed}),
+            )?;
+        }
+        settings::described(conn, &person.user_id)
+    })?;
+    state.org_events.send_replace(());
+    Ok(Json(json!({"settings": settings})))
+}

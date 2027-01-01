@@ -75,6 +75,13 @@ pub async fn member_profiles(wire: &mut Wire) {
     wire.exchange("me-devices").await;
     wire.exchange("me-device-approve").await;
     wire.exchange("me-device-not-found").await;
+    wire.heard("event-me-updated-devices").await;
+    for step in ["", "-invalid", "-empty"] {
+        wire.exchange(&format!("me-settings{step}")).await;
+    }
+    wire.heard("event-me-updated-settings").await;
+    let ask = wire.org.ask("PATCH", "/v1/me/settings", &alice);
+    ask.json(json!({"new_devices":"ask"})).await.is(200);
     let new = wire.org.again(&carol, "alice", "alice new", "app").await;
     wire.sign_in("alice-new", &new);
     wire.name("dev_alice_new", &new.device);

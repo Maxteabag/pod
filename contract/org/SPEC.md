@@ -318,7 +318,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 ### Profiles
 
-- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id` and `host_id`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
+- `GET /v1/me` -> the fields of a member, below, and `email`, `admin_groups`, `group_admin_group_ids`, `device_id`, `host_id` and `settings`, which nobody else is told. `device_id` is the device of this session, which `DELETE /v1/devices/:id` signs out, and `null` for a Host token and a runner. `host_id` is the Host whose token this is, the same ID that the [seats](#agents) of its agents have, and `null` for a person's session. A Host lets its agents into a conversation only by that ID: another Host of the same member may have an agent of the same name. `settings` is [what the member decided](#settings) for themselves, and `null` for a runner. `ETag` is the quoted `profile_revision`. A shared runner gets `"kind":"runner"`.
 - `PATCH /v1/me` -> `{"display_name":"...","bio":"..."}`, either or both, with `If-Match`. `200` is the profile with its new `ETag`. `428 revision_required` without the header, `412 stale_revision` with the current `profile_revision` where it was changed meanwhile, `400 invalid_revision`, `invalid_display_name`, `invalid_bio` or `empty_patch`.
 - `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
 - `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.
@@ -341,11 +341,23 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 
 - `POST /v1/auth/bootstrap`, `/join`, `/refresh` and `/oidc/callback` take `"device_kind":"app"` or `"host"` (`400 invalid_device_kind`) and answer with `device_kind` and `private_from_ms`. An app sends it at every refresh. A device that has never said is `unknown`. `unknown` may become either and `app` may become `host`. A `host` stays one.
 - `private_from_ms` says from when on the device reads direct messages: `0` for all of them, a time for what came since, `null` for none.
-- It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before. Everything else on such a device works.
+- It is `null` on a device that was signed in with an administrator's code for somebody who was a member already, and at the first OIDC sign-in that finds an account which was used before, unless the member has [opened to new devices](#settings). Everything else on such a device works.
 - `GET /v1/me/devices` -> `{"devices":[{"device_id","name","kind","current","approved","private_from_ms","created_at"}]}`: those that are signed in.
 - `POST /v1/me/devices/:id/approve`, from an approved app of the same member, lets the device read what the approving one reads. `409 device_is_host` for a Host, `404 device_not_found`.
 - `POST /v1/me/devices/start-fresh`, from the waiting app itself, lets it read what comes from now on. `409 approved_device_exists` while another approved device of the member is signed in.
 - **Limit:** whoever controls the organization's identity provider or the server's disk can still act as a member. This keeps the ordinary administration API from doing it.
+
+### Settings
+
+What a member decides for themselves. Nobody else does, and no administrator is told of it.
+
+- `PATCH /v1/me/settings` takes any of them and answers `{"settings":{...}}` with all. What is left out stays as it is. Only an app that may read the member's direct messages changes them (`403 person_required`, `app_update_required`, `device_not_approved`). `400 invalid_settings`, `empty_patch`.
+- Their Hosts read them in `GET /v1/me`, and so know beforehand what an agent may do. Where one is missing the server is older and does not have it.
+- `new_devices` is `ask`, as it is for everybody at the start, or `open`. With `open`, a device that signs in anew reads at once what the app reads on which the member decided it, and so do their apps that wait at that moment. Nobody is told of a `new_device`. An app says beside it that whoever can sign in as the member then reads their messages, also somebody with a code from an administrator.
+
+### `me_updated`
+
+`GET /v1/events` tells a member on each of their devices, and their Hosts, `{"org_id","change":"settings|devices"}`. Whoever hears it reads that again. `devices`: somebody signed in as them, or one of their devices was let in or signed out.
 
 ## Direct messages
 

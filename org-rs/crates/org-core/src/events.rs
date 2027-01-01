@@ -11,6 +11,9 @@ pub const ARTIFACT_UPDATED: &str = "artifact_updated";
 pub const ROOM_NOTICE: &str = "room_notice";
 /// Something about a direct message changed that is not a message.
 pub const DM_UPDATED: &str = "dm_updated";
+/// Something that is somebody's own changed, and is theirs alone to hear of. `settings.sql` writes
+/// it too.
+pub const ME_UPDATED: &str = "me_updated";
 /// Something about a call changed, or about its transcript.
 pub const CALL_UPDATED: &str = "call_updated";
 pub const ARTIFACT_DELETED: &str = "artifact_deleted";
@@ -81,6 +84,22 @@ pub fn record_dm_updated(
         "INSERT INTO org_events (event_type, room_id, at_ms, audience_user_id, data_json)
          VALUES (?1, ?2, ?3, ?4, ?5)",
         params![DM_UPDATED, room_id, now_ms(), audience, data.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Says to somebody's devices, and to their Hosts, what of their own is to be read again.
+pub fn record_me_updated(
+    conn: &Connection,
+    org_id: &str,
+    user_id: &str,
+    change: &str,
+) -> Result<(), ApiError> {
+    let data = json!({"org_id": org_id, "change": change});
+    conn.execute(
+        "INSERT INTO org_events (event_type, at_ms, audience_user_id, data_json)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![ME_UPDATED, now_ms(), user_id, data.to_string()],
     )?;
     Ok(())
 }

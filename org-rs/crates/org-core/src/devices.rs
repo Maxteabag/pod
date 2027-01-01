@@ -201,6 +201,16 @@ pub fn approve(conn: &Connection, person: &Principal, id: &str) -> Result<Value,
     described(conn, person, id)
 }
 
+/// Lets in every app of this member that waits to be.
+pub fn let_in_waiting(conn: &Connection, user_id: &str, from_ms: i64) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE devices SET private_from_ms = ?2
+         WHERE user_id = ?1 AND private_from_ms IS NULL AND kind != 'host' AND revoked = 0",
+        params![user_id, from_ms],
+    )?;
+    Ok(())
+}
+
 /// Lets the caller's own device read what comes from now on, where no other device of theirs is
 /// left that could allow it more. Tells whether anything changed by it.
 pub fn start_fresh(conn: &Connection, person: &Principal) -> Result<(Value, bool), ApiError> {

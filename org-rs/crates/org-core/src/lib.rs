@@ -20,6 +20,7 @@ pub mod push;
 pub mod remote;
 pub mod renewal;
 pub mod rooms;
+pub mod settings;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
