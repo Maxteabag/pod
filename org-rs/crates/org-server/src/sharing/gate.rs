@@ -46,13 +46,6 @@ const RULES: &[&str] = &[
 // Nobody sees these who reads the text and decides about it.
 const HIDDEN: &str = r"[\p{Cf}\p{Co}\p{Zl}\p{Zp}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]";
 
-// What the organization's rule on contact details is about: an email address and a number that
-// somebody can call.
-const CONTACT: &[&str] = &[
-    r"[\w.+%-]+@[\w-]+(?:\.[\w-]+)+",
-    r"\+[1-9](?:[ -]?[0-9]){7,14}\b",
-];
-
 type Scanner = OnceLock<Result<Vec<Regex>, regex::Error>>;
 
 fn compiled(scanner: &'static Scanner, rules: &[&str]) -> Result<&'static [Regex], ApiError> {
@@ -60,12 +53,6 @@ fn compiled(scanner: &'static Scanner, rules: &[&str]) -> Result<&'static [Regex
         .get_or_init(|| rules.iter().map(|r| Regex::new(r)).collect())
         .as_deref()
         .map_err(|_| ApiError::internal("sharing scanner unavailable"))
-}
-
-pub(super) fn has_contact_details(text: &str) -> Result<bool, ApiError> {
-    static SCANNER: Scanner = OnceLock::new();
-    let rules = compiled(&SCANNER, CONTACT)?;
-    Ok(rules.iter().any(|rule| rule.is_match(text)))
 }
 
 pub(super) fn has_hidden_characters(text: &str) -> Result<bool, ApiError> {

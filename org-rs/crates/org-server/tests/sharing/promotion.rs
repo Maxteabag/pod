@@ -99,7 +99,7 @@ async fn contact_details_stay_in_a_draft_only_where_the_organization_leaves_that
             .await;
     };
     s.before_sharing(&author, "keep").await;
-    for contact in ["Write to help@example.test", "Call +1 555 123 9876"] {
+    for contact in ["Write to help@example.test", "Call +1 (555) 010-1234"] {
         let refused = s.post(PROPOSALS, &author, draft_of(contact), 400).await;
         assert_eq!(refused["error"], "redaction_required");
         rule("owner_decides").await;

@@ -68,13 +68,13 @@ fn author_keeps(conn: &Connection, author: &Principal, texts: &[&str]) -> Result
 /// to leave to its members. Neither is for its author to decide.
 fn left_to_author(conn: &Connection, texts: &[&str]) -> Result<(), ApiError> {
     let refused = |why: &str| Err(ApiError::bad_request("redaction_required", why));
-    let policy = crate::policy::org_policy(conn)?;
+    let policy = OrgPolicy::stored(conn)?;
     let strict = policy.contact_details() != OrgPolicy::OWNER_DECIDES;
     for text in texts {
         if gate::has_hidden_characters(text)? {
             return refused("remove the characters that nobody can see");
         }
-        if strict && gate::has_contact_details(text)? {
+        if strict && org_agents::has_contact_details(text) {
             return refused(
                 "this organization takes email addresses and phone numbers out of what is shared",
             );

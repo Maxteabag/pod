@@ -209,13 +209,6 @@ fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError
     serde_json::from_str(raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
 }
 
-/// The organization's own policy as it is stored.
-pub(crate) fn org_policy(conn: &Connection) -> Result<OrgPolicy, ApiError> {
-    let stored = get_meta_conn(conn, "org_policy")?;
-    let policy = stored.map(|raw| parse_stored(&raw)).transpose()?;
-    Ok(policy.unwrap_or_default())
-}
-
 /// Stores it for everybody and writes down who changed it, where somebody did. Returns its new
 /// revision.
 fn store_org_policy(
@@ -249,7 +242,7 @@ fn store_org_policy(
 /// stays.
 pub fn leave_to_members(state: &AppState) -> Result<(), ApiError> {
     state.db.write(|conn| {
-        let mut policy = org_policy(conn)?;
+        let mut policy = OrgPolicy::stored(conn)?;
         let rules = [&mut policy.contact_details, &mut policy.personal_agent_read];
         if rules.iter().all(|rule| rule.is_some()) {
             return Ok(());
@@ -269,7 +262,7 @@ async fn get_org_policy(
 ) -> Result<Response, ApiError> {
     let (policy, revision, tag) = session.read(&state.db, |conn, _| {
         session.admin(conn)?;
-        let policy = org_policy(conn)?;
+        let policy = OrgPolicy::stored(conn)?;
         let (_, tag) = org_core::control::revision(conn)?;
         Ok((policy, current_policy_revision_conn(conn)?, tag))
     })?;
@@ -368,7 +361,7 @@ async fn put_org_policy(
 
     let rev = state.db.write(|conn| {
         org_core::control::recheck(conn, &headers, &principal)?;
-        let previous = org_policy(conn)?;
+        let previous = OrgPolicy::stored(conn)?;
         let left = |policy: &OrgPolicy| (policy.contact_details(), policy.personal_agent_read());
         let left_before = left(&previous);
         // A console that does not know of something leaves it out, and does not mean to change it.

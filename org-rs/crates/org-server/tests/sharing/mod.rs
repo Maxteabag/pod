@@ -5,6 +5,7 @@ use rusqlite::params;
 mod cli;
 mod front_desk;
 mod promotion;
+mod transfer;
 
 const PROPOSALS: &str = "/v1/skills/proposals";
 const SUBSCRIPTIONS: &str = "/v1/skills/subscriptions";

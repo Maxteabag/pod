@@ -1,4 +1,6 @@
+use crate::{get_meta_conn, ApiError};
 pub use clarp_protocol::module_policy::{Management, ModulePolicy, Tier};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +105,15 @@ impl OrgPolicy {
     pub const SCRUB: &'static str = "scrub";
     /// The same for [`Self::personal_agent_read`].
     pub const NEVER: &'static str = "never";
+
+    /// The one that is stored. Where it cannot be read that is an error, never an empty policy: the
+    /// reader would save the empty one over it.
+    pub fn stored(conn: &Connection) -> Result<Self, ApiError> {
+        let Some(raw) = get_meta_conn(conn, "org_policy")? else {
+            return Ok(Self::default());
+        };
+        serde_json::from_str(&raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
+    }
 
     pub fn contact_details(&self) -> &'static str {
         left_to_owner(self.contact_details.as_deref(), Self::SCRUB)

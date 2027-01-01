@@ -3,7 +3,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::auth::Session;
-use org_core::{now_ms, record_audit, settings, ApiError, AppState, Principal};
+use org_core::people::is_hidden;
+use org_core::{now_ms, record_audit, settings, ApiError, AppState, OrgPolicy, Principal};
 use regex::Regex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -55,7 +56,7 @@ pub struct SharedAgentView {
     pub transcript: Vec<TranscriptEntry>,
     pub redactions_count: usize,
     pub redacted_fields: Vec<String>,
-    /// `false`: something in it looks like a key or a path, and was left there on purpose.
+    /// `false`: something was found in it and left there on purpose.
     pub checked: bool,
     pub created_by: String,
     pub created_at: i64,
@@ -82,10 +83,42 @@ struct DlpRule {
     replacement: &'static str,
 }
 
+type Rules = OnceLock<Vec<DlpRule>>;
+
+fn compiled(rules: &'static Rules, specs: &[(&str, &'static str)]) -> &'static [DlpRule] {
+    rules.get_or_init(|| {
+        let specs = specs.iter().filter_map(|&(pattern, replacement)| {
+            let regex = Regex::new(pattern).ok()?;
+            Some(DlpRule { regex, replacement })
+        });
+        specs.collect()
+    })
+}
+
+/// What the organization's rule on contact details is about: an email address, and a number that
+/// somebody can call, also with something between its characters that nobody sees.
+fn contact_rules() -> &'static [DlpRule] {
+    static RULES: Rules = OnceLock::new();
+    compiled(
+        &RULES,
+        &[
+            (
+                r"[\w.+%\p{Cf}-]+(?:@|%40)[\w\p{Cf}-]+(?:\.[\w\p{Cf}-]+)+",
+                "[REDACTED:EMAIL]",
+            ),
+            (
+                r"\+\p{Cf}*[1-9](?:[ .()/\p{Cf}-]{0,3}[0-9]){7,14}\b",
+                "[REDACTED:PHONE]",
+            ),
+        ],
+    )
+}
+
 fn dlp_rules() -> &'static [DlpRule] {
-    static RULES: OnceLock<Vec<DlpRule>> = OnceLock::new();
-    RULES.get_or_init(|| {
-        let specs: &[(&str, &str)] = &[
+    static RULES: Rules = OnceLock::new();
+    compiled(
+        &RULES,
+        &[
             // Tool output is often cut off. A key without its last line is a key all the same, and
             // nothing says where it ends.
             (
@@ -126,25 +159,35 @@ fn dlp_rules() -> &'static [DlpRule] {
                 r"(?:/home/[A-Za-z0-9._-]+|/Users/[A-Za-z0-9._-]+)(?:/[^\s\x22'`<>|;)]*)?",
                 "[REDACTED:LOCAL_PATH]",
             ),
-        ];
-        specs
-            .iter()
-            .filter_map(|(pat, rep)| {
-                Regex::new(pat).ok().map(|regex| DlpRule {
-                    regex,
-                    replacement: rep,
-                })
-            })
-            .collect()
-    })
+        ],
+    )
 }
 
 /// Scrubs sensitive credentials, tokens, private keys, and local user home paths from `input`.
 /// Returns `(scrubbed_text, redactions_count)`.
 pub fn scrub_text(input: &str) -> (String, usize) {
+    scrub(dlp_rules(), input)
+}
+
+fn scrub_contacts(input: &str) -> (String, usize) {
+    scrub(contact_rules(), input)
+}
+
+pub fn has_contact_details(text: &str) -> bool {
+    contact_rules().iter().any(|rule| rule.regex.is_match(text))
+}
+
+/// Takes out the characters that nobody sees who reads it, and says how many there were.
+fn scrub_hidden(input: &str) -> (String, usize) {
+    let is_hidden = |ch: &char| is_hidden(*ch) && !matches!(ch, '\n' | '\r' | '\t');
+    let seen = input.chars().filter(|ch| !is_hidden(ch)).collect();
+    (seen, input.chars().filter(is_hidden).count())
+}
+
+fn scrub(rules: &[DlpRule], input: &str) -> (String, usize) {
     let mut current = input.to_string();
     let mut count = 0usize;
-    for rule in dlp_rules() {
+    for rule in rules {
         let matches = rule.regex.find_iter(&current).count();
         if matches > 0 {
             count += matches;
@@ -187,26 +230,56 @@ fn may_use_group(principal: &Principal, group_slug: &str) -> Result<(), ApiError
     Ok(())
 }
 
-/// Goes through the texts of an agent, and notes the ones that held something.
+/// Goes through the texts of an agent, and takes out what its owner or the organization does not
+/// want to share.
 #[derive(Default)]
 struct Scrubber {
-    /// Whether what it finds stays where it is.
+    /// Whether what it finds stays where it is, for the owner of the agent wants that.
     keeps: bool,
-    found: usize,
+    /// Whether contact details do, for the organization leaves that to its members too.
+    keeps_contacts: bool,
+    taken: usize,
+    /// Where it took something out.
     fields: Vec<String>,
+    /// Whether it left something where it was.
+    left: bool,
 }
 
+/// Takes something out of a text, and says how often it was in it.
+type Pass = fn(&str) -> (String, usize);
+
 impl Scrubber {
+    fn of(conn: &Connection, owner: &Principal) -> Result<Self, ApiError> {
+        let keeps = settings::shares_as_it_is(conn, &owner.user_id)?;
+        let rule = OrgPolicy::stored(conn)?.contact_details();
+        Ok(Self {
+            keeps,
+            keeps_contacts: keeps && rule == OrgPolicy::OWNER_DECIDES,
+            ..Self::default()
+        })
+    }
+
     fn text(&mut self, field: impl Into<String>, text: &str) -> String {
-        let (clean, found) = scrub_text(text);
-        if found > 0 {
-            self.found += found;
+        let passes: [(bool, Pass); 3] = [
+            (self.keeps, scrub_hidden),
+            (self.keeps, scrub_text),
+            (self.keeps_contacts, scrub_contacts),
+        ];
+        let (mut text, mut taken) = (text.to_string(), 0);
+        for (_, pass) in passes.iter().filter(|(stays, _)| !stays) {
+            let (clean, found) = pass(&text);
+            text = clean;
+            taken += found;
+        }
+        // What one of them leaves may have gone with what another one took out.
+        self.left |= passes
+            .iter()
+            .any(|(stays, pass)| *stays && pass(&text).1 > 0);
+        if taken > 0 {
+            self.taken += taken;
             self.fields.push(field.into());
         }
-        match self.keeps {
-            true => text.to_string(),
-            false => clean,
-        }
+        text
     }
 
     fn list(&mut self, field: &str, texts: &[String]) -> Vec<String> {
@@ -228,7 +301,8 @@ async fn transfer_agent(
             "external guests cannot transfer or create shared org agents",
         ));
     }
-    if req.name.trim().is_empty() || req.group_slug.trim().is_empty() {
+    let (seen, _) = scrub_hidden(&req.name);
+    if seen.trim().is_empty() || req.group_slug.trim().is_empty() {
         return Err(ApiError::bad_request(
             "invalid_agent",
             "name and group_slug must be non-empty",
@@ -242,11 +316,8 @@ async fn transfer_agent(
     }
     may_use_group(&principal, &req.group_slug)?;
 
-    let keeps = |conn: &Connection| settings::shares_as_it_is(conn, &principal.user_id);
-    let mut scrubber = Scrubber {
-        keeps: state.db.with_conn(keeps)?,
-        ..Scrubber::default()
-    };
+    let scrubber = |conn: &Connection| Scrubber::of(conn, &principal);
+    let mut scrubber = state.db.with_conn(scrubber)?;
     let name = scrubber.text("name", &req.name);
     let summary = scrubber.text("summary", &req.summary);
     let skills = scrubber.list("skills", &req.skills);
@@ -259,11 +330,13 @@ async fn transfer_agent(
             transcript.push(TranscriptEntry { role, text });
         }
     }
-    let checked = !scrubber.keeps || scrubber.found == 0;
-    let (redactions_count, redacted_fields) = match checked {
-        true => (scrubber.found, scrubber.fields),
-        false => (0, Vec::new()),
-    };
+    let Scrubber {
+        taken: redactions_count,
+        fields: redacted_fields,
+        left,
+        ..
+    } = scrubber;
+    let checked = !left;
 
     let agent_id = format!("agt_{}", uuid::Uuid::new_v4().simple());
     let now = now_ms();
