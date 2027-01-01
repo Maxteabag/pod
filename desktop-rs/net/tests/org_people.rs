@@ -120,7 +120,13 @@ async fn org(prefer: &'static [&'static str]) -> Org {
                 let request = &example["request"];
                 let body = match (request.get("file"), request.get("body")) {
                     (Some(file), _) => std::fs::read(examples().join(file.as_str().unwrap())).unwrap() == asked.body,
-                    (None, Some(body)) => serde_json::from_slice::<Value>(&asked.body).ok().as_ref() == Some(body),
+                    (None, Some(body)) => serde_json::from_slice::<Value>(&asked.body).is_ok_and(|mut asked| {
+                        // What the app makes has a name of its own. An example that is not about it leaves it out.
+                        if body.get("client_artifact_id").is_none() && let Some(fields) = asked.as_object_mut() {
+                            fields.remove("client_artifact_id");
+                        }
+                        &asked == body
+                    }),
                     (None, None) => asked.body.is_empty(),
                 };
                 request["method"] == asked.method && address(request["path"].as_str().unwrap()) == address(&asked.path) && body
@@ -254,7 +260,12 @@ async fn a_chat_is_opened_read_and_written_in() {
     assert_eq!(client.search_direct("FRIDAY", None, None, 0).await.unwrap().messages.len(), 1);
     let seat = client.invite_agent(&room(), "hst_alice", "agent-alice-2", SeatHistory::All).await.unwrap();
     assert_eq!(client.remove_seat(&room(), &seat.id).await.unwrap().state, SeatState::Removed);
+    let name = || serde_json::from_slice::<Value>(&org.asked().last().unwrap().body).unwrap()["client_artifact_id"].clone();
     assert_eq!(client.publish_direct_file(&room(), "Release notes", "med_notes").await.unwrap(), "art_notes");
+    let first = name();
+    assert!(first.is_string(), "it has a name");
+    client.publish_direct_file(&room(), "Release notes", "med_notes").await.unwrap();
+    assert_eq!(name(), first, "asked for again, it is the same one");
     assert_eq!(client.direct_artifacts(&room(), "release").await.unwrap()[0].artifact_id, "art_notes");
 }
 

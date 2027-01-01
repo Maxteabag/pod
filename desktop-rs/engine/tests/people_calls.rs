@@ -1143,8 +1143,8 @@ fn the_calls_of_a_chat_are_there_and_follow_what_happens() {
     desk.changes.clear();
     talk(&org, &mut desk, &media, false);
     desk.people.hang_up();
-    desk.until("the new one is there too", |people| people.calls_in(&bob).last().is_some_and(|call| call.state == CallState::Ended));
-    assert_eq!(desk.people.calls_in(&bob).len(), 3);
+    // The one before it has ended as well.
+    desk.until("the new one is there too", |people| matches!(people.calls_in(&bob), [_, _, new] if new.state == CallState::Ended));
     assert!(desk.changes.contains(&PeopleChange::Conversation(bob.clone())));
 }
 

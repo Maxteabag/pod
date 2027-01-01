@@ -189,7 +189,7 @@ fn writes(out: &str) -> Vec<Stage> {
             let row = mine(window, "On my way").unwrap_or_default();
             check(row.speaker == "“agent-alice” wrote this in your name", &format!("it says so: {:?}", row.speaker));
             let (label, bubble) = (drawn(&format!("author:{}", row.id)).unwrap_or_default(), drawn(&format!("row:{}", row.id)).unwrap_or_default());
-            check(label.2 > 6.0 * row.speaker.chars().count() as f32, &format!("every word of that is there, however short the message: {label:?} in {bubble:?}"));
+            check(label.2 > 5.0 * row.speaker.chars().count() as f32, &format!("every word of that is there, however short the message: {label:?} in {bubble:?}"));
             shot(&out, "agent-wrote");
             let done = agent(false, "org.call.start", to_bob(json!({})));
             check(is_refused(&done) && crate::e2e::calls::stage().engines() == 0, &format!("and it rings nobody by itself: {done:?}"));

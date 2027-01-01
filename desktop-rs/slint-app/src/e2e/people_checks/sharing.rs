@@ -462,7 +462,10 @@ fn apart(out: &str) -> Vec<Stage> {
             check([panel.get_version_mine(), panel.get_version_theirs()] == ["Yours", "bob’s"], "each says whose it is");
             check(panel.get_version_diff_about() == "Compared with what others read", &format!("and what it is: {:?}", panel.get_version_diff_about()));
             check(panel.get_shared_words().is_empty(), "nothing is said twice");
-            check(drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some(), "both are drawn");
+            // Beside each other where there is room, otherwise what is different, line by line.
+            let beside = drawn("reader-clash-yours").is_some() && drawn("reader-clash-theirs").is_some();
+            let small = window.window().size().width < 800 && drawn("reader-diff-viewport").is_some();
+            check(beside || small, "both are drawn");
             shot(&both, "sharing-apart");
             type_text("d");
         }),
@@ -515,8 +518,13 @@ fn apart(out: &str) -> Vec<Stage> {
             if is_open(window) {
                 press(Key::Escape);
             }
-            !is_open(window) && report().transcript_focused
-        }, |_, _| {}),
+            !is_open(window) && (report().transcript_focused || report().composer_focused)
+        }, |_, _| {
+            // A small window lets the person write on at once.
+            if report().composer_focused {
+                ctrl("h");
+            }
+        }),
     ]
 }
 

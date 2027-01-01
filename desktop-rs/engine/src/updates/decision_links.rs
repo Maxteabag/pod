@@ -93,7 +93,7 @@ impl Engine {
             let Some((owner, local)) = peer else {
                 return Vec::new();
             };
-            let mut rows = owner.janitor_questions(local);
+            let mut rows = owner.janitor_questions(&local);
             for row in &mut rows {
                 row["session"] = json!(session);
             }
