@@ -1,0 +1,14 @@
+{
+  "as": "alice",
+  "request": {
+    "method": "GET",
+    "path": "/v1/rooms/room_alice_bob/agents/seat_asked"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "error": "seat_not_found",
+      "message": "no such agent in this room"
+    }
+  }
+}

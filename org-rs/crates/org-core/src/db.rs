@@ -543,6 +543,8 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
         &[
             // When set, only this member hears it.
             "ALTER TABLE org_events ADD COLUMN audience_user_id TEXT",
+            // When set, only this Host of theirs does.
+            "ALTER TABLE org_events ADD COLUMN audience_host_id TEXT",
             // Who may read a room only from some moment on does not hear what was before.
             "ALTER TABLE org_events ADD COLUMN at_ms INTEGER",
             // What it is taken for, beside the type of its text. NULL: nobody said.
@@ -579,6 +581,7 @@ fn run_migrations(conn: &Connection) -> Result<(), ApiError> {
     // The agent of the caller that asked an app of theirs to call.
     add_columns(&tx, &["ALTER TABLE calls ADD COLUMN started_by_agent TEXT"])?;
     crate::hosts::leave_all_waiting(&tx)?;
+    crate::rooms::end_requests(&tx)?;
     tx.commit()?;
     Ok(())
 }

@@ -82,6 +82,8 @@ pub async fn two_people_talk(wire: &mut Wire) {
         &[
             "me-host",
             "agent-request",
+            "agent-state",
+            "agent-state-not-found",
             "agent-answer",
             "agent-answer-again",
             "agent-invite",
@@ -137,6 +139,20 @@ pub async fn nobody_else_does(wire: &mut Wire) {
         ],
     )
     .await;
+
+    // She says no to an agent, and its Host hears of it.
+    let (alice, host) = (wire.person("alice"), wire.person("alice-host"));
+    let agents = format!("/v1/rooms/{}/agents", wire.real("room_alice_carol"));
+    let asked = json!({"agent_name":"agent-alice-2"});
+    let request = format!("{agents}/request");
+    let asked = wire.org.post(&request, host, asked).await.is(201);
+    let seat = text(&asked["seat_id"]);
+    let answer = format!("{agents}/{seat}/answer");
+    let no = json!({"answer":"no"});
+    wire.org.post(&answer, alice, no).await.is(200);
+    wire.name("seat_declined", &seat);
+    wire.exchange("agent-state-declined").await;
+    wire.heard("event-dm-updated-agents-host").await;
 }
 
 /// alice opens her chats to all of her agents, and thinks better of it.

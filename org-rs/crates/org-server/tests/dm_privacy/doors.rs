@@ -308,6 +308,14 @@ pub fn doors(scene: &Scene, host: &str) -> Vec<Door> {
             [403, 403, 204],
         )
         .json(json!({"working":true})),
+        // What became of its request is for that Host alone.
+        Door::new(
+            "GET",
+            "/v1/rooms/{id}/agents/{seat}",
+            path(&format!("/agents/{seat}")),
+            [404, 404, 200],
+        )
+        .says(&["seat_not_found"]),
         Door::new(
             "DELETE",
             "/v1/rooms/{id}/agents/{seat}",
