@@ -1,5 +1,6 @@
-//! One owner catalogue for compiled functions and data-only local installations.
+//! One owner catalogue for compiled functions and local installations.
 pub(crate) mod contacts;
+pub(crate) mod dashboard;
 pub(super) mod options;
 pub(crate) mod package;
 mod store;
@@ -140,12 +141,22 @@ async fn one(owner: Owner, Path(id): Path<String>) -> Reply {
 #[serde(untagged, deny_unknown_fields)]
 enum Upload {
     Folder { files: package::Files },
+    Own { own_folder: String },
     Archive { archive: String },
 }
 async fn preview(Owner(app, _): Owner, Json(input): Json<Upload>) -> Reply {
+    let own_root = app.config.data_dir.join("own-plugins");
     let b = tokio::task::spawn_blocking(move || {
         let files = match input {
             Upload::Folder { files } => files,
+            Upload::Own { own_folder } => {
+                if !clarp_dashboards::valid_id(&own_folder) || own_root.is_symlink() {
+                    return Err(bad("Invalid local dashboard folder"));
+                }
+                let files = package::folder(&own_root.join(own_folder))
+                    .map_err(|_| bad("Cannot read your local dashboard folder"))?;
+                return Bundle::inspect(files, true);
+            }
             Upload::Archive { archive } => package::unzip(&archive)?,
         };
         Bundle::parse(files)
@@ -194,7 +205,7 @@ async fn change_inner(app: &App, id: Option<String>, action: String, body: Value
             Ok(bundle(db, &digest)?.files)
         })
         .await?;
-        tokio::task::spawn_blocking(move || Bundle::parse(files))
+        tokio::task::spawn_blocking(move || Bundle::inspect(files, true))
             .await
             .map_err(store::disk)??;
     }
@@ -275,6 +286,10 @@ async fn modify(app: &App, id: String, key: Option<String>, body: Value) -> Repl
         if previous.get("excluded_chats") != s.options.get("excluded_chats") {
             s.memory.readmitted(app, &previous, &s.options);
             s.memory.narrow(app, &s.options);
+            if let Some(page) = &mut s.page {
+                page.visible = false;
+                page.state = json!({});
+            }
         }
         if body.get("interval_seconds").is_some() {
             s.next_ms = app
@@ -297,8 +312,14 @@ struct Removal {
 async fn remove(Owner(app, _): Owner, Path(id): Path<String>, Query(q): Query<Removal>) -> Reply {
     let _guard = app.schedules.plugin_gate.lock().await;
     let (result, session) = access(&app, move |_, db| {
-        let session = load(db, &id)?.contact;
-        Ok((store::remove(db, &id, q.keep_data, q.revision)?, session))
+        let state = load(db, &id)?;
+        let value = store::remove(db, &id, q.keep_data, q.revision)?;
+        if let Some(page) = state.page
+            && page.previous_timer
+        {
+            crate::pulse_lab::restore_timer(&page.id);
+        }
+        Ok((value, state.contact))
     })
     .await?;
     if let Some(m) = app.anyone(&session)

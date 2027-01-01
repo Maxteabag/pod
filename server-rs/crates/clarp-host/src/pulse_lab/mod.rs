@@ -463,6 +463,37 @@ fn sync_systemd_timer(dashboard_id: &str, enabled: bool) {
         .status();
 }
 
+pub(crate) fn owns_timer(id: &str) -> bool {
+    id == TIER_SPECS[0].dashboard_id && systemd_timer_is_active(id)
+}
+
+/// Called after a replacement native page has passed validation. Only the
+/// existing briefing tier can hand over its timer. A failed stop leaves
+/// the previously served dashboard in place.
+pub(crate) fn retire_timer(id: &str) -> Result<bool, ApiError> {
+    if !owns_timer(id) {
+        return Ok(false);
+    }
+    let unit = systemd_timer_unit(id);
+    let success = crate::child::command("systemctl")
+        .args(["--user", "disable", "--now", &unit])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !success || systemd_timer_is_active(id) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Could not retire the previous dashboard timer",
+        ));
+    }
+    Ok(true)
+}
+
+pub(crate) fn restore_timer(id: &str) {
+    if id == TIER_SPECS[0].dashboard_id {
+        sync_systemd_timer(id, true);
+    }
+}
+
 fn effective_status(enabled: bool, raw_status: Option<&str>, last_error: Option<&str>) -> String {
     if let Some(raw) = raw_status {
         match raw.trim().to_ascii_lowercase().as_str() {

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::bound_privacy::{LeftOut, others_thing};
 use crate::edge::{ApiError, App, Presented};
+use crate::features::plugins::dashboard as installed;
 
 /// The refusal of a bad id on the routes that change or read beside a dashboard.
 const INVALID_ID_SHORT: &str = "invalid dashboard id";
@@ -155,6 +156,30 @@ async fn run_shell(
     })
 }
 
+pub(in crate::features) async fn render_own(
+    app: &App,
+    id: &str,
+    dir: &Path,
+) -> Result<String, ApiError> {
+    let envs = [
+        ("CLARP_DASHBOARD_ID", id.to_string()),
+        (
+            "CLARP_DATA_DIR",
+            app.config.data_dir.to_string_lossy().to_string(),
+        ),
+    ];
+    let result = run_shell("sh ./page.sh", dir, &envs, (WITHIN, Late::Ended))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "Could not run dashboard generator"))?;
+    if !result.ok {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "The dashboard generator failed",
+        ));
+    }
+    Ok(result.stdout)
+}
+
 fn found(root: &Path, id: &str) -> Result<Dashboard, ApiError> {
     clarp_dashboards::find_one(root, id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "dashboard not found"))
@@ -162,7 +187,14 @@ fn found(root: &Path, id: &str) -> Result<Dashboard, ApiError> {
 
 async fn load_dashboard_host(app: &App, id: String, out: &LeftOut) -> Result<Value, ApiError> {
     let root = dashboards_root(app);
-    let found = found(&root, &id)?;
+    let found = match installed::visible(app)
+        .await?
+        .into_iter()
+        .find(|p| p.id == id)
+    {
+        Some(page) => page,
+        None => found(&root, &id)?,
+    };
     if !reads(out, &found) {
         return Err(withheld());
     }
@@ -186,7 +218,11 @@ impl DashboardsPort for App {
     fn list_dashboards(&self, out: LeftOut) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
-            let all = clarp_dashboards::discover_all(&root);
+            let mut all = clarp_dashboards::discover_all(&root);
+            for page in installed::visible(self).await? {
+                all.retain(|p| p.id != page.id);
+                all.push(page);
+            }
             Ok(payload::list(&root, &all, |found| reads(&out, found)))
         })
     }
@@ -230,6 +266,9 @@ impl DashboardsPort for App {
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             let root = dashboards_root(self);
+            if let Some(reply) = installed::action(self, &id, &out, &req).await? {
+                return Ok(reply);
+            }
             may_change(&root, &id, &out)?;
             let found = found(&root, &id)?;
             let Some(cmd) = found.manifest.action_command() else {

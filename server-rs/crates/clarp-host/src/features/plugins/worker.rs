@@ -92,6 +92,17 @@ fn chats(app: &App, options: &BTreeMap<String, Value>) -> Vec<Arc<Member>> {
         .collect()
 }
 impl Memory {
+    pub(super) fn links(&self, app: &App) -> BTreeMap<String, String> {
+        let directory = app.fleet.directory();
+        self.sources
+            .iter()
+            .filter(|(_, s)| !s.message.is_empty())
+            .filter_map(|(k, s)| {
+                let m = directory.member_by_id(&s.agent)?;
+                Some((k.clone(), m.record.session.clone()))
+            })
+            .collect()
+    }
     pub(super) fn list(&self) -> Value {
         let mut rows = Vec::new();
         for (key, w) in &self.wakes {
@@ -282,7 +293,7 @@ fn quiet(app: &App, ms: i64) -> bool {
         .map(|at| settings.quiet_at(at.to_zoned(jiff::tz::TimeZone::system()).hour() as u8))
         .unwrap_or(true)
 }
-fn allowed(app: &App, s: &Installed) -> bool {
+pub(super) fn allowed(app: &App, s: &Installed) -> bool {
     app.governing(None).unready().is_none()
         && s.memory.sources.values().all(|source| {
             app.fleet
@@ -630,13 +641,16 @@ async fn review_once(app: &App, s: &mut Installed, b: &Bundle) -> Result<()> {
         })
         .map(|(k, v)| (k, json!({"at":v["at"],"chat":v["to"],"note":v["text"]})))
         .collect();
-    let input = json!({
+    let mut input = json!({
         "now":proactive::local_now(app).to_string(), "web":b.package.access.web,
         "quiet_start":hours.quiet_start, "quiet_end":hours.quiet_end, "settings":settings,
         "messages":messages, "notebook":s.memory.notebook,
         "pending":pending.as_array().into_iter().flatten().filter(|v|v["held"]!=true).collect::<Vec<_>>(),
         "closed":s.memory.closed, "legacy":legacy,"refusals":s.memory.refusals
     });
+    if let Some(page) = &s.page {
+        input["dashboard_state"] = page.state.clone();
+    }
     let reading = clarp_backend::Reading {
         instructions: format!("{}\n{BOUNDARY}", s.instructions(b)),
         asked: String::new(),

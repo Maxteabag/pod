@@ -7,7 +7,33 @@ all files and instructions, added access and differences. The digest covers
 sorted file paths and original bytes, each prefixed by a big-endian u64 length.
 The same files in a folder or ZIP have the same digest. Only the manifest,
 a Markdown prompt and ordinary PNG, JPEG or WebP assets are supported.
-No code, command, remote source or automatic update is installed.
+These uploads cannot contain code or commands. There is no remote install or automatic update.
+
+## Dashboards made by your own agents
+
+The [Pulse example](../plugins/pulse/pod-plugin.toml) adds one native dashboard to
+an interval janitor. Keep the three files from plugins/pulse in the private
+`own-plugins/pulse` folder under the Host data directory. Keep this location
+for your own work. Only the owner can request a preview by local folder name,
+with `pod-admin plugin preview-own pulse` or POST /plugins/preview carrying
+`{"own_folder":"pulse"}`. Inspect the generator along with the instructions
+and manifest. The reviewed script runs with the same local rights as your
+dashboard commands. It can read files and use your accounts. Confirm with
+`install DIGEST REVISION --own-dashboard` or `own_dashboard: true` in the
+install request. Updates and rollbacks require the same confirmation.
+The file upload and ZIP forms reject script packages.
+
+The janitor prepares a briefing in its private notebook. A generator receives
+input.json with the notebook, reference-to-session map, previous state, page
+token and optional action and payload. It writes JSON with spec and state. The
+Host checks the native layout and keeps the result with the review. A failed
+generation leaves the previous page available. Opening the page only reads
+the saved result. Refresh requests a review. Hide reruns the generator with
+the page token and the chosen item. The next briefing receives the hidden
+references. The first valid page takes over the pulse-briefing ID. If an old
+Pulse timer was active, Pod retires it after recording the candidate and
+restores it on removal. Until removal use Functions for the schedule. The
+previous dashboard files stay in place.
 
 Use `install DIGEST REVISION` to accept the preview. Installation starts off.
 Use `list`, `show ID`, `source DIGEST`, `enable ID REVISION` or

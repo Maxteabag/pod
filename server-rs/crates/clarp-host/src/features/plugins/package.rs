@@ -25,6 +25,17 @@ pub(super) struct Package {
     pub icon: String,
     pub access: Access,
     pub janitors: Vec<Job>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dashboards: Vec<Dashboard>,
+}
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Dashboard {
+    pub id: String,
+    pub kind: String,
+    pub generator: String,
+    pub refresh: String,
+    pub actions: Vec<String>,
 }
 #[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -120,7 +131,7 @@ fn picture(name: &str, bytes: &[u8], remaining: &mut u64) -> bool {
 fn decode(s: &str) -> Result<Vec<u8>> {
     STANDARD.decode(s).map_err(|_| bad("invalid_base64"))
 }
-fn extract(files: &Files, key: &str) -> Result<String> {
+pub(super) fn extract(files: &Files, key: &str) -> Result<String> {
     let bytes = decode(files.get(key).ok_or_else(|| bad("missing_file"))?)?;
     plain(&bytes)
         .map(str::to_owned)
@@ -128,7 +139,11 @@ fn extract(files: &Files, key: &str) -> Result<String> {
 }
 impl Bundle {
     pub fn parse(files: Files) -> Result<Self> {
-        Self::inspect(files, true)
+        let b = Self::inspect(files, true)?;
+        if !b.package.dashboards.is_empty() {
+            return Err(bad("Dashboard code must come from your own Host folder"));
+        }
+        Ok(b)
     }
     pub fn inspect(files: Files, validate_assets: bool) -> Result<Self> {
         let text = extract(&files, ROOT)?;
@@ -180,6 +195,21 @@ impl Bundle {
         {
             return Err(bad("unsupported_manifest"));
         }
+        let generator = match package.dashboards.as_slice() {
+            [] => None,
+            [page]
+                if clarp_dashboards::valid_id(&page.id)
+                    && page.kind == "native"
+                    && page.refresh == "on_publish"
+                    && page.generator.ends_with(".sh")
+                    && !page.generator.contains('/')
+                    && page.actions.iter().all(|a| valid(a))
+                    && !extract(&files, &page.generator)?.trim().is_empty() =>
+            {
+                Some(&page.generator)
+            }
+            _ => return Err(bad("Invalid native dashboard declaration")),
+        };
         super::options::validate(&j.options)?;
         let prompt = extract(&files, &j.prompt_file)?;
         if prompt.trim().is_empty() {
@@ -198,6 +228,7 @@ impl Bundle {
             }
             if name != ROOT
                 && name != &j.prompt_file
+                && Some(name) != generator
                 && !(name.starts_with("assets/")
                     && (!validate_assets || picture(name, &bytes, &mut pixels)))
             {
@@ -297,6 +328,9 @@ impl Bundle {
                 "It can write to one of your agents, and that agent can use all its tools. Other chats can influence what it writes."
             }.into());
         }
+        if !self.package.dashboards.is_empty() {
+            disclosures.insert(0,"Your dashboard code runs with your usual access on this computer. It can read files, use accounts and run commands.".to_owned());
+        }
         let source = self.source();
         let change = previous.map(|old| {
             let version = |v: &str| {
@@ -318,7 +352,7 @@ impl Bundle {
             "disclosures":disclosures, "author_verified":false, "version_change":change,"installed_version":previous.map(|v|&v.package.version),
             "visible_text":source["visible_text"],
             "digest":self.digest, "manifest":self.package, "new_access":grants,
-            "ui_surfaces":[], "changes":changes, "files":self.files,
+            "ui_surfaces":self.package.dashboards,"requires_own_dashboard":!self.package.dashboards.is_empty(), "changes":changes, "files":self.files,
             "installed_digest":previous.map(|b|&b.digest), "text":source["text"],
             "previous_text":previous.map(|b|b.source()["text"].clone())
         })

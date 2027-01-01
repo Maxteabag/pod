@@ -5,9 +5,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{io::Write, path::Path};
 const HELP: &str = "pod-admin plugin pack FOLDER OUTPUT.podplugin
-  preview|diff FOLDER_OR_ARCHIVE
-  install DIGEST REVISION [--reuse-data]
-  update|rollback ID DIGEST REVISION
+  preview|diff FOLDER_OR_ARCHIVE | preview-own NAME
+  install DIGEST REVISION [--reuse-data] [--own-dashboard]
+  update|rollback ID DIGEST REVISION [--own-dashboard]
   list | show ID | source DIGEST
   enable|disable ID REVISION
   settings ID REVISION JSON
@@ -76,6 +76,7 @@ fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<Str
     };
     let post = |path: String, body: Value| call("POST", path, Some(body));
     match args {
+        ["preview-own", name] => post("/plugins/preview".into(), json!({"own_folder":name})),
         ["list"] => call("GET", "/functions".into(), None),
         ["show", id] => call("GET", format!("/functions/{}", segment(id)?), None),
         ["source", digest] => call("GET", format!("/plugins/source/{}", segment(digest)?), None),
@@ -90,13 +91,26 @@ fn command(address: &str, token: &str, owner: bool, args: &[&str]) -> Result<Str
             };
             post("/plugins/preview".into(), body)
         }
-        ["install", digest, rev] | ["install", digest, rev, "--reuse-data"] => post(
-            "/plugins/install".into(),
-            json!({"digest":digest,"revision":revision(rev)?,"reuse_data":args.len()==4}),
-        ),
-        [act @ ("update" | "rollback"), id, digest, rev] => post(
+        ["install", digest, rev, opts @ ..]
+            if opts
+                .iter()
+                .all(|o| matches!(*o, "--reuse-data" | "--own-dashboard")) =>
+        {
+            post(
+                "/plugins/install".into(),
+                json!({"digest":digest,"revision":revision(rev)?,"reuse_data":opts.contains(&"--reuse-data"),"own_dashboard":opts.contains(&"--own-dashboard")}),
+            )
+        }
+        [act @ ("update" | "rollback"), id, digest, rev]
+        | [
+            act @ ("update" | "rollback"),
+            id,
+            digest,
+            rev,
+            "--own-dashboard",
+        ] => post(
             format!("/plugins/{}/{act}", segment(id)?),
-            json!({"digest":digest,"revision":revision(rev)?}),
+            json!({"digest":digest,"revision":revision(rev)?,"own_dashboard":args.len()==5}),
         ),
         [act @ ("enable" | "disable"), id, rev] => post(
             format!("/plugins/{}/{act}", segment(id)?),

@@ -69,7 +69,56 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
     let now = app.clock.now_ms();
     let digest = s.digest.clone();
     let b = access(app, move |_, db| bundle(db, &digest)).await?;
-    let result = review_once(app, &mut s, &b).await;
+    // Save the checked candidate and previous timer state before retiring the
+    // old timer. A restart between that stop and publication resumes here.
+    if s.page
+        .as_ref()
+        .is_some_and(|p| p.switching && p.visible && p.digest == s.digest)
+        && allowed(app, &s)
+    {
+        let _guard = app.schedules.plugin_gate.lock().await;
+        return access(app, move |app, db| {
+            if load(db, &id)?.revision != s.revision || !allowed(app, &s) {
+                return Ok(());
+            }
+            let page = s.page.as_mut().ok_or_else(missing)?;
+            match crate::pulse_lab::retire_timer(&page.id) {
+                Ok(active) => {
+                    page.previous_timer |= active;
+                    page.switching = false;
+                }
+                Err(e) => {
+                    s.runs
+                        .insert(0, json!({"timestamp_ms":now,"outcome":e.message()}));
+                    s.runs.truncate(25);
+                }
+            }
+            s.next_ms = app
+                .clock
+                .now_ms()
+                .saturating_add(s.interval(&b) as i64 * 1000);
+            save(db, &id, &mut s)
+        })
+        .await;
+    }
+    let mut result = review_once(app, &mut s, &b).await;
+    if s.memory.held_count() > 0
+        && s.memory.notebook.is_empty()
+        && let Some(page) = &mut s.page
+    {
+        page.visible = false;
+        page.state = json!({});
+    }
+    if result.is_ok()
+        && !b.package.dashboards.is_empty()
+        && allowed(app, &s)
+        && (!s.memory.idle || s.page.as_ref().is_some_and(|page| page.digest != s.digest))
+    {
+        match dashboard::render(app, &s, &b, None).await {
+            Ok(page) => s.page = Some(page),
+            Err(error) => result = Err(error),
+        }
+    }
     let _guard = app.schedules.plugin_gate.lock().await;
     access(app, move |app, db| {
         let mut stored = load(db, &id)?;
@@ -80,6 +129,13 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
         let status = match result {
             Ok(()) if allowed(app, &s) => {
                 let idle = s.memory.idle;
+                if stored.page.as_ref().is_none_or(|p| p.switching)
+                    && let Some(page) = &mut s.page
+                {
+                    page.previous_timer |= crate::pulse_lab::owns_timer(&page.id);
+                    page.switching = page.previous_timer;
+                }
+                stored.page = s.page;
                 stored.memory = s.memory;
                 if idle { "idle" } else { "reviewed" }
             }
@@ -90,11 +146,19 @@ async fn next(app: &App, id: String, mut s: Installed) -> Result<()> {
             .runs
             .insert(0, json!({"timestamp_ms":now,"outcome":status}));
         stored.runs.truncate(25);
-        stored.next_ms = app.clock.now_ms().saturating_add(if more {
-            0
-        } else {
-            stored.interval(&b) as i64 * 1000
-        });
+        stored.next_ms = app.clock.now_ms().saturating_add(
+            if more
+                || stored
+                    .page
+                    .as_ref()
+                    .is_some_and(|p| p.switching && p.visible && p.digest == stored.digest)
+                    && allowed(app, &stored)
+            {
+                0
+            } else {
+                stored.interval(&b) as i64 * 1000
+            },
+        );
         save(db, &id, &mut stored)
     })
     .await?;
