@@ -226,7 +226,12 @@ async fn a_reworded_preview_keeps_the_whole_text_behind_the_receipt() {
             .thinker
             .hear(&stage.app, &utterance, 2, "West pier light", Vec::new())
     );
-    let text = written(&utterance.claim().unwrap(), None).unwrap();
+    let held = utterance.heard.lock().unwrap();
+    let claimed = utterance.claim();
+    drop(held);
+    let brief = claimed.expect("an observer cannot erase the earlier reading");
+    assert_eq!(utterance.claim(), Some(brief.clone()));
+    let text = written(&brief, None).unwrap();
     let head: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
     assert_eq!(head["words_heard"], "West pier light");
     assert_eq!(head["words_at_each_revision"][0]["revision"], 1);
