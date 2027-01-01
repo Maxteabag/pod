@@ -141,8 +141,18 @@ pub(super) fn live(db: &Connection, id: &str) -> Answer<Live> {
 
 pub(super) fn switch(db: &Connection, id: &str, enabled: bool, device: &str) -> Answer<()> {
     let session = sessions::load_session(db, id)?.ok_or_else(missing_session)?;
-    if session.open()?.kind == calls::Kind::Call {
+    let session = session.open()?;
+    if session.kind == calls::Kind::Call {
         return Err(conflict(json!({"error": "a call has no Live Agent"})));
+    }
+    if enabled
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM recordings WHERE client_id=?)",
+            [&session.client_id],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(conflict(json!({"error":"capture already published"})));
     }
     db.execute(
         "INSERT INTO live_agent VALUES(?, ?, ?, 0, 0)

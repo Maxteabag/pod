@@ -75,6 +75,17 @@ Owners can inspect runs and edit the model, prompt, debounce or enabled switch
 in Desktop Modules or via `PATCH /modules/stories/janitors/storyteller`.
 The manual `pod-story` command remains available with Stories enabled.
 
+## After recording
+
+With `recording_janitor` (358) the Recordings module includes
+`after_recording`. It uses the Host speech engines and Deep default for new
+saves. Inspect `GET /modules/recordings` for its prompt, customization,
+newer defaults and runs. To restore only the instructions when requested,
+patch `/modules/recordings/janitors/after_recording` with `{"prompt":null}`.
+The owner chooses handoffs and upgrade consent in the app. A scheduled
+capture task on the same library could duplicate work. Reconcile old
+receipts and stop the old consumer before enabling its replacement.
+
 ## Stream of Thought (the Live Agent of a recording)
 
 With `stream_of_thought_settings` (Host contract 325), `GET /modules/recordings` lists
@@ -330,7 +341,7 @@ With `janitor_capture_ready` (Host contract 321), a `scheduled-prompt` Janitor c
 use `capture-ready@1`. A new Lockdown note, a new attachment on one, or a saved
 recording (direct upload or finalized session) starts a quiet period of three
 seconds. Set `coalesce_seconds` from 0 to 300 in the trigger config to change it.
-The Host stores audio only. Include transcription in the task if needed.
+On Hosts before 358 the library stores audio only. Check the saved review first on newer Hosts.
 Each run reads the source libraries and tracks processed items itself. No capture
 content is sent in the trigger. New captures during a run coalesce into a follow-up.
 

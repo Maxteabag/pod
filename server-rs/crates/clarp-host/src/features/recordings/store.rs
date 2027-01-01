@@ -6,6 +6,7 @@ use std::{fs, sync::Mutex};
 
 pub(super) struct Library {
     db: Mutex<Option<Connection>>,
+    pub(super) review: tokio::sync::Notify,
     pub(super) turns: live_agent::turns::Turns,
 }
 
@@ -23,6 +24,7 @@ impl Library {
             });
         Self {
             db: Mutex::new(db),
+            review: Default::default(),
             turns: live_agent::turns::Turns::default(),
         }
     }
@@ -88,6 +90,7 @@ fn open(dir: &std::path::Path) -> Answer<Connection> {
     calls::add_columns(&mut db)?;
     db.execute_batch(live_agent::book::TABLES)?;
     live_agent::book::after_a_stop(&db)?;
+    review::install(&db)?;
     // Contract 277 cached extra words in searchable. Decode through Recording to
     // discard obsolete keys and rebuild the index without changing edit times.
     let legacy: bool = db.query_row(
@@ -217,6 +220,7 @@ pub(super) async fn publish(
     app: &App,
     r: Recording,
     tmp: audio::Stage,
+    review_allowed: bool,
     upload: Option<String>,
     client: Option<String>,
     out: LeftOut,
@@ -245,6 +249,7 @@ pub(super) async fn publish(
                  VALUES(?,?,?,?,?,?,?)",
                 params![r.id, upload, client, r.recorded_at_ms, body, words, tags],
             )?;
+            review::enqueue(app, &tx, &r, review_allowed)?;
             tx.execute("DELETE FROM unlink_audio WHERE path=?", [path])?;
             tx.commit()?;
             Ok(())
@@ -258,6 +263,7 @@ pub(super) async fn publish(
     })
     .await?;
     if saved.0 == StatusCode::CREATED {
+        review::wake(app);
         crate::janitors::capture_ready(app).await;
     }
     Ok(saved)
@@ -342,6 +348,7 @@ pub(super) async fn remove(app: &App, id: String, out: LeftOut) -> Answer<Value>
         let r = readable(db, &id, &out)?;
         let tx = db.unchecked_transaction()?;
         tx.execute("DELETE FROM recordings WHERE id=?", [&id])?;
+        tx.execute("DELETE FROM recording_reviews WHERE id=?", [&id])?;
         live_agent::book::forget(&tx, &id)?;
         let path = r
             .file_path
