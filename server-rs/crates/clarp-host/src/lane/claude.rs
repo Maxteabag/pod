@@ -359,6 +359,15 @@ impl Lane {
         })
     }
 
+    /// Whether the lane of process `instance` still runs, or is on its way out with its Claude
+    /// Code not yet gone. A lane holds its owner lock, with its id in it, for just that long.
+    /// The lock is not tried where the id says it all: a lane that starts there takes it once.
+    pub(crate) fn runs(&self, instance: u32) -> bool {
+        clarp_shim::lane::owner_pid(self.endpoint.socket()) == Some(instance)
+            && i32::try_from(instance).is_ok_and(super::gate::alive)
+            && !self.endpoint.released().unwrap_or(false)
+    }
+
     /// The same, waiting at most `bound` for Claude Code to exit. False: it had not let go yet.
     pub(crate) fn retire_within(&self, bound: std::time::Duration) -> io::Result<bool> {
         self.endpoint.retire_within(bound)

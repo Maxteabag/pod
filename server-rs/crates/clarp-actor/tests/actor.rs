@@ -3584,7 +3584,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
         attempt: 1,
     };
     actor
-        .provider_boundary(archive, Some(owner), (0, 0, 0), 300)
+        .provider_boundary(archive, Some(owner), None, (0, 0, 0), 300)
         .unwrap();
     let drain = |actor: &mut Actor, at| {
         let mut v = actor
@@ -3610,7 +3610,7 @@ fn provider_visits_commit_one_cursor_with_job_records_and_refuse_replayed_reads(
         actor.apply_provider_visit(v, 301, next).unwrap();
     }
     actor
-        .provider_boundary(archive, Some(successor), (1, 3, 2), 400)
+        .provider_boundary(archive, Some(successor), None, (1, 3, 2), 400)
         .unwrap();
     drain(&mut actor, 400);
     assert_eq!(
@@ -3855,6 +3855,85 @@ fn an_end_notice_after_its_receipt_ends_the_job_and_is_not_kept() {
     assert_eq!(job.terminal_at_ms, Some(START + 400));
     assert_eq!(actor.job_timeline(&job.id, 10).unwrap().len(), 3);
     assert!(actor.provider_session(NATIVE).unwrap().early.is_empty());
+}
+
+/// Issue 1040. A kept process runs several turns. The background tasks of all of them are the
+/// process's: they run on after their turn, however long nothing is heard, and end with it.
+#[test]
+fn a_kept_process_owns_the_tasks_of_all_its_turns_until_it_ends() {
+    use background_command::*;
+    use clarp_kernel::jobs::JobStatus;
+    use clarp_kernel::provider_tasks::Attempt;
+    let mut world = World::new("kept-process-tasks");
+    let mut actor = world.open();
+    let turn = |turn| Attempt { turn, attempt: 1 };
+    let session = |actor: &Actor| actor.provider_session(NATIVE).unwrap().clone();
+    let status = |actor: &Actor, tool: &str| job(actor, tool).unwrap().status;
+    let starts = |actor: &mut Actor, tool: &str, ms: i64| {
+        let records = [launch(tool, ms), receipt(tool, "task", ms + 40)];
+        read(actor, &records, START + ms + 1_000);
+    };
+    let end = (0, 0, 0);
+    actor
+        .provider_boundary(NATIVE, Some(turn(1)), Some(70), end, START)
+        .unwrap();
+    // The transcript is first read to where the owner changed.
+    read(&mut actor, &[], START);
+    starts(&mut actor, "first", 0);
+    // Two more turns in the same process take nothing over.
+    for (n, tool) in [(2, "second"), (3, "third")] {
+        let before = session(&actor).revision;
+        actor
+            .provider_boundary(NATIVE, Some(turn(n)), Some(70), end, START + 5_000)
+            .unwrap();
+        assert_eq!(session(&actor).revision, before);
+        starts(&mut actor, tool, 5_000);
+    }
+    read(
+        &mut actor,
+        &[failed("second", "task", 9_000)],
+        START + 9_500,
+    );
+    drop(actor);
+    let mut actor = world.open();
+    // Past the ten minutes after which a silent task is unknown, and the day after which it
+    // is given up.
+    for later in [700_000, 90_000_000] {
+        read(&mut actor, &[], START + later);
+        assert_eq!(status(&actor, "first"), JobStatus::Running);
+        assert_eq!(status(&actor, "third"), JobStatus::Running);
+    }
+    assert_eq!(
+        job(&actor, "second").unwrap().terminal_reason,
+        "provider_failed"
+    );
+    let kept = session(&actor);
+    assert!(!kept.owner_ended(None, |process| process == 70));
+    assert!(!kept.owner_ended(Some(turn(3)), |process| process == 70));
+    assert!(kept.owner_ended(None, |_| false));
+    // The process has ended.
+    let ended = START + 90_000_001;
+    actor
+        .provider_boundary(NATIVE, None, None, end, ended)
+        .unwrap();
+    read(&mut actor, &[], ended + 1);
+    for tool in ["first", "third"] {
+        let job = job(&actor, tool).unwrap();
+        assert_eq!(job.terminal_reason, "provider_turn_exited_without_result");
+        assert_eq!(job.terminal_at_ms, Some(ended));
+    }
+    assert_eq!(session(&actor).ended_at, Some(ended));
+    // An attempt that one process did not take runs in another: still its own owner, which now
+    // ends with its turn.
+    for process in [Some(71), None] {
+        actor
+            .provider_boundary(NATIVE, Some(turn(4)), process, end, ended + 2)
+            .unwrap();
+        assert_eq!(session(&actor).kept, process);
+        assert_eq!(session(&actor).newest_owner(), Some(turn(4)));
+        assert!(session(&actor).following.is_empty());
+    }
+    assert!(session(&actor).owner_ended(None, |_| true));
 }
 
 #[test]

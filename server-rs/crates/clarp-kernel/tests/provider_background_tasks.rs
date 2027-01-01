@@ -6,8 +6,11 @@ use serde_json::{Value, json};
 const NOW: i64 = 1_800_000_000_000;
 const SESSION: &str = "fixture-session";
 const TURN: &str = "aaaaaaaaaaaaaaaaaaaaaaaa";
+/// The recorded Host had one process for each turn. Here a process can run several.
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/provider-background-tasks.json")).unwrap()
+    let recorded = include_str!("fixtures/provider-background-tasks.json");
+    serde_json::from_str(&recorded.replace("Its Claude turn ended", "Its Claude process ended"))
+        .unwrap()
 }
 #[test]
 fn the_parent_transcript_reveals_only_matching_background_bash_evidence() {

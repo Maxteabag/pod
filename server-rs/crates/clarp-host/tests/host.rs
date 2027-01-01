@@ -111,6 +111,8 @@ mod chat_snooze;
 mod chat_view;
 #[path = "host/claude_chat_lane.rs"]
 mod claude_chat_lane;
+#[path = "host/claude_lane_tasks.rs"]
+mod claude_lane_tasks;
 #[path = "host/client_control.rs"]
 mod client_control;
 #[path = "host/codex_chat_lane.rs"]

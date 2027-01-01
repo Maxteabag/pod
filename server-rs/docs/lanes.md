@@ -648,7 +648,10 @@ Checked on 24 Nov 2026 against the Rust Host (the Python Host noted where it dif
 - **The provider boundary** (`helper_source::boundary`, `provider_boundary`). It is recorded
   per launch, and the earlier attempt's background tasks are stopped as
   `provider_turn_exited_without_result`. In a lane those tasks still run. The driver must record
-  the boundary for ownership only, and the exit only when the lane's process exits.
+  the boundary for ownership only, and the exit only when the lane's process exits. Built in
+  issue 1040: the session keeps the lane's process id beside its owner (`Session::kept`), later
+  turns in that process leave the owner as it is, and the exit is recorded once the lane has let
+  go of its owner lock (`lane::claude::Lane::runs`).
 - **A read-only turn's edit guard** (`--settings` with the fork's edit guard and `CLARP_FORK=1`,
   as for the transit summary). A kept process cannot take a guard for one turn, so such a turn
   runs per turn.

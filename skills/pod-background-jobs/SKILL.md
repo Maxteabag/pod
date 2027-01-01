@@ -182,10 +182,13 @@ The Host automatically observes Claude background `Bash` requests and their
 native task receipts from transcripts bound to Pod runtimes. Check the job's
 `metadata.provider_state`: launching is only a request, running means the provider
 reported a task ID, and unknown means evidence is missing or stale. A stopped
-session without a completion record has unknown outcome. When the Claude turn that
+session without a completion record has unknown outcome. When the Claude process that
 launched a task exits, the task is shown stopped right away
 (`provider_turn_exited_without_result`), fenced to that exact process: a
-later turn on the same conversation is not affected. A task with no provider
+later turn on the same conversation is not affected. That process exits with its turn,
+unless the Host keeps it between turns (`claude_chat_lane`): then a task runs on across
+later turns until it ends or the kept process does, which an idle one does by itself after
+a while. A task with no provider
 evidence for a day and no live launching turn (launched before the fence, or by
 a CLI session Pod did not start) is shown stopped too
 (`provider_task_evidence_lost`), outcome unknown. Both stops are provisional;

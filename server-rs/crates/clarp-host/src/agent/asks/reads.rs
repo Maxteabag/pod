@@ -178,6 +178,11 @@ impl Worker {
                                 let applied = actor
                                     .apply_provider_visit(visit, now, || revisions.next(now))?;
                                 jobs_changed = applied.changed.jobs;
+                                // The owner whose end was read made way for a terminal that is
+                                // still open: the conversation goes on in it.
+                                if self.terminals > 0 {
+                                    actor.provider_terminal(&session, true, now)?;
+                                }
                                 if more && actor.helper_context().0 {
                                     self.provider_requested = true;
                                 }

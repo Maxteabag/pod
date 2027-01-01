@@ -61,7 +61,7 @@ fn peer(_stream: &UnixStream) -> Option<i32> {
 
 /// Whether the process `pid` still exists, one not yet reaped included. Where that cannot be
 /// told, it is taken to.
-fn alive(pid: i32) -> bool {
+pub(super) fn alive(pid: i32) -> bool {
     rustix::process::Pid::from_raw(pid)
         .is_none_or(|pid| rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH))
 }

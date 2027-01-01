@@ -137,10 +137,13 @@ impl Actor {
     }
     /// Pin the end of the previous attempt before its successor's shim
     /// may append. Unread older records keep their original turn ownership.
+    /// `kept` is the kept process the successor runs in, if it does: each
+    /// later turn in that process leaves the owner as it is.
     pub fn provider_boundary(
         &mut self,
         native: &str,
         successor: Option<Attempt>,
+        kept: Option<u32>,
         identity: (u64, u64, u64),
         now: i64,
     ) -> Result<(), ActorError> {
@@ -150,26 +153,33 @@ impl Actor {
             .cloned()
             .unwrap_or_default();
         let previous = session.newest_owner();
-        if previous == successor {
+        let same_process = kept.is_some() && session.kept == kept && previous.is_some();
+        if same_process || previous == successor && session.kept == kept {
             return Ok(());
         }
-        let (device, inode, end) = identity;
-        if session.bound_at == 0 {
-            session.bound_at = now;
-        }
-        session.cwd = self.profile.cwd.to_string_lossy().into_owned();
-        let boundary = FinalRead {
-            attempt: previous,
-            successor,
-            exited_at: now,
-            device,
-            inode,
-            end,
-        };
-        if session.final_read.is_some() {
-            session.following.push_back(boundary);
-        } else {
-            session.final_read = Some(boundary);
+        session.kept = kept;
+        if previous != successor {
+            let (device, inode, end) = identity;
+            if session.bound_at == 0 {
+                session.bound_at = now;
+            }
+            // An end alone says nothing of where the next attempt runs.
+            if successor.is_some() || session.cwd.is_empty() {
+                session.cwd = self.profile.cwd.to_string_lossy().into_owned();
+            }
+            let boundary = FinalRead {
+                attempt: previous,
+                successor,
+                exited_at: now,
+                device,
+                inode,
+                end,
+            };
+            if session.final_read.is_some() {
+                session.following.push_back(boundary);
+            } else {
+                session.final_read = Some(boundary);
+            }
         }
         session.revision += 1;
         self.commit_provider(
@@ -288,6 +298,11 @@ impl Actor {
                 ) {
                     records.push(r);
                 }
+                continue;
+            } else if next.kept.is_some()
+                && link.is_some_and(|link| Some(link.attempt) == next.newest_owner())
+            {
+                // The process that runs it lives: silence says nothing, however long.
                 continue;
             } else {
                 Observation::Age {

@@ -423,7 +423,7 @@ impl Task {
         self.metadata["stop_basis"] = json!("turn_exit");
         self.metadata["stop_turn"] = json!(token);
         self.metadata["turn_exited_at"] = json!(at);
-        self.stop(at,"provider_turn_exited_without_result","Its Claude turn ended, and the task ended with it. No completion record; outcome unknown")
+        self.stop(at,"provider_turn_exited_without_result","Its Claude process ended, and the task ended with it. No completion record; outcome unknown")
     }
     pub fn expire(&mut self, protected: bool, now: i64) -> bool {
         if protected
