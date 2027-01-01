@@ -62,10 +62,21 @@ impl Settings {
     /// When the agent's tool was selected, Deep was saved only as a
     /// fallback for a model rejection. A login probe must not replace
     /// the chosen provider, model or effort with that fallback.
-    pub(super) async fn ready_for_check(&mut self, app: &App) -> Result<(), String> {
+    pub(super) async fn ready_for_check(
+        &mut self,
+        app: &App,
+        agent: &AgentRecord,
+    ) -> Result<(), String> {
         use crate::logins::sign_in::{self, Unavailable};
         if self.selection.deep.is_none() {
-            return self.ready(app).await;
+            self.ready(app).await?;
+            if self.follow_agent {
+                // Readiness can select a different Deep tool or restore its
+                // saved effort. Use the highest effort on the final model.
+                self.deep_effort(app).await;
+                self.explain_deep(clarp_backend::canonical_id(&agent.backend));
+            }
+            return Ok(());
         }
         match sign_in::ready(app, &self.provider, false).await {
             // An inconclusive probe leaves the selected CLI to answer for itself.
@@ -126,10 +137,15 @@ impl Settings {
         }
         let list = models.recent_offers(&self.provider).await;
         self.effort = list.at_max(&self.provider, &self.model).1;
+        self.explain_deep(provider);
+        self
+    }
+
+    fn explain_deep(&mut self, provider: &str) {
+        self.selection.fallback.clear();
         self.explain(&format!(
             "{provider} cannot run this check. I used the shared Deep setting."
         ));
-        self
     }
 
     async fn deep_effort(&mut self, app: &App) {

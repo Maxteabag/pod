@@ -930,20 +930,20 @@ fn strongest_account_model_and_effort_reach_both_launches_and_their_audit_entrie
     }
 }
 
-#[test]
-fn claude_model_rejection_tries_the_next_offer_then_reports_the_deep_fallback() {
-    let place = Place::new("proactive-model-rejected");
-    let claude = place.root.join("claude");
-    program(&claude, CLAUDE);
+fn deep_codex(place: &Place) -> PathBuf {
     let codex = place.root.join("codex");
     program(
         &codex,
         r##"#!/usr/bin/env python3
 import json, pathlib, sys
+if sys.argv[1:] == ["login","status"]:
+    raise SystemExit(0)
 if sys.argv[1:3] == ["debug","models"]:
     print(json.dumps({"models":[{"visibility":"list","slug":"test-deep",
         "supported_reasoning_levels":[{"effort":"high"}, {"effort":"ultra"}]}]}))
     raise SystemExit(0)
+if sys.argv[1:2] != ["exec"]:
+    raise SystemExit(1)
 prompt = sys.stdin.read()
 with (pathlib.Path(__file__).resolve().parent / "shared.jsonl").open("a") as out:
     print(json.dumps(sys.argv[1:]),file=out)
@@ -952,6 +952,66 @@ said = {"speak":not deep,"message":"Check the statement." if not deep else "", "
 print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps(said)}}))
 "##,
     );
+    codex
+}
+
+#[test]
+fn agent_mode_uses_the_highest_effort_on_an_unsupported_agents_deep_fallback() {
+    let place = Place::new("proactive-deep-effort");
+    let codex = deep_codex(&place);
+    let host = place.start_in(
+        "proactive-fallback-owner",
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_MODULES_DISABLE", "stories,intentions"),
+        ],
+    );
+    // The scripted chat backend cannot run a proactive check.
+    let session = host.new_agent("Reader");
+    for settings in [
+        json!({"provider":"codex","model":"test-deep","effort":"medium"}),
+        json!({"provider":"agent","second_thought_enabled":true,"audit_log":true,
+            "quiet_hours_start":0,"quiet_hours_end":0}),
+    ] {
+        assert_eq!(
+            host.ask("PUT", "/proactive-settings", Some(&settings)).0,
+            200
+        );
+    }
+    host.send(&session, "Check this reply.", "fallback-effort");
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    wait_for("both checks on the fallback tool", || {
+        entries().as_array().unwrap().len() == 2
+    });
+    let launches = kept(&place, "shared.jsonl");
+    assert_eq!(launches.len(), 2);
+    for launch in &launches {
+        let args = words(launch);
+        assert!(
+            args.contains(&r#"model_reasoning_effort="high""#),
+            "{args:?}"
+        );
+    }
+    for entry in entries().as_array().unwrap() {
+        assert_eq!(entry["provider"], "codex");
+        assert_eq!(entry["model"], "test-deep");
+        assert_eq!(entry["effort"], "high");
+        let reason = entry["fallback"].as_str().unwrap();
+        assert!(
+            reason.contains("scripted") && reason.contains("codex (test-deep)"),
+            "{reason}"
+        );
+    }
+    assert_eq!(host.get("/proactive-settings")["effort"], "medium");
+}
+
+#[test]
+fn claude_model_rejection_tries_the_next_offer_then_reports_the_deep_fallback() {
+    let place = Place::new("proactive-model-rejected");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let codex = deep_codex(&place);
     std::fs::write(place.root.join("installed-models"),json!([
         {"value":"sonnet","resolvedModel":"claude-sonnet-5-6","supportedEffortLevels":["low","high"]},
         {"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["max"]},
