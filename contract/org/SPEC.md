@@ -325,7 +325,7 @@ A server that has it names `member_profiles` among the capabilities of its peer 
 - `GET /v1/members?q=&after=&limit=` -> `{"members":[...],"next_after":null}`: the active members, by name and then ID, at most 200 at a time. `next_after` goes back as `after` (`400 invalid_paging` for one that is not from this list). Members and Hosts may ask, guests get `403 guest_forbidden`.
 - `GET /v1/members/:id` -> one member. A guest may ask for those they share a room with. Anybody else, and an ID that does not exist, is `404 member_not_found`. A former member still answers, with `"status":"inactive"`, so that what they wrote keeps its name.
 - A member: `user_id`, `kind` (always `human` today; others may come), `display_name`, `bio`, `role`, `status` (`active` or `inactive`), `groups`, `avatar_media_id`, `avatar_url` (relative to the organization's address, or `null`), `profile_revision`.
-- A name has 1 to 80 characters and a bio at most 280, counted as Unicode scalar values. Neither may hold control, bidirectional or zero-width characters, except line breaks and tabs in a bio.
+- A name has 1 to 80 characters and a bio at most 2000, counted as Unicode scalar values. The peer card says it in `limits.bio_chars`; where it is missing, a bio has at most 280. Neither may hold control, bidirectional or zero-width characters, except line breaks and tabs in a bio.
 - A name that the member chose stays. OIDC and SCIM set it only until then.
 - A message keeps the name that it was signed with. Clients show the current name of `from_user_id`.
 
