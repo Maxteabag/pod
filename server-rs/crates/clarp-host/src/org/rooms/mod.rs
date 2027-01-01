@@ -124,7 +124,7 @@ impl Seat {
     }
 
     /// What of a chat its agent was let read. `None`: nobody had to let it in.
-    fn history(&self) -> Option<History> {
+    pub(crate) fn history(&self) -> Option<History> {
         self.let_in.as_ref().map(|let_in| let_in.history)
     }
 

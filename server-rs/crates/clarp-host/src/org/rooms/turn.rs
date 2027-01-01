@@ -37,6 +37,11 @@ const ROUNDS: usize = 6;
 const ACTIONS_MOST: usize = 8;
 /// How much of the room the model is shown before the message it answers.
 const SHOWN_CHARS: usize = 60_000;
+/// What the model is told whose answer could not be read. It remembers none of its answers.
+const UNREAD: &str = "\n\nYou were asked this before, and your answer could not be read: there was no \
+                      JSON object in it, or there were several that say different things. Nobody has \
+                      seen it, and nothing that it asked for was done. Answer with one JSON object, \
+                      and with nothing before or after it.";
 
 /// The seat as it stands now, where its agent may answer: it sits there, nobody halted it, it
 /// still works for the organization, and this computer still belongs to it.
@@ -264,7 +269,10 @@ pub(in crate::org) async fn talk(
         if last {
             asked.push_str("\n\nThis is the last time you are asked: ask for nothing more, and say in `reply` what you can say now.");
         }
-        let answer = mind.ask(app, &instructions, &asked).await?;
+        let Some(answer) = mind.ask(app, &instructions, &asked).await? else {
+            asked.push_str(UNREAD);
+            continue;
+        };
         if last || answer.actions.is_empty() {
             return Ok(answer.reply);
         }
@@ -285,7 +293,7 @@ pub(in crate::org) async fn talk(
             "\n\nAnswer again: {again}, or with what else you need in `actions`."
         );
     }
-    Err("it did not come to an answer".to_string())
+    Err("its answer could not be read".to_string())
 }
 
 /// Who the agent is in a turn, and where that is.
@@ -394,8 +402,10 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
         At::Change { room: None, .. } => "",
     };
     let artifacts = format!(
-        "- `do` \"search_org_artifacts\", `target` words, or nothing for all of it: what the \
-         organization has published{there}.\n\
+        "- `do` \"search_org_artifacts\": what the organization has published{there}. `target` is a \
+         piece of text that is looked for just as you write it, in titles, summaries and written \
+         texts, so one word finds more than several. What is said in a recording or a film is not \
+         looked through. With an empty `target` you are given all of it.\n\
          - `do` \"read_org_artifact\", `target` an artifact's id: what stands in it. With the \
          number of a revision in `title` it is what stood in it then."
     );

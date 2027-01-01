@@ -378,6 +378,50 @@ fn an_answer_is_read_out_of_what_a_model_printed() {
         );
     }
     assert_eq!(RoomAnswer::read("I would rather run a shell."), None);
+}
+
+/// What real models print where they have no tool: a call of one that does not exist, as text, and
+/// their answer once more.
+#[test]
+fn an_answer_that_a_model_wrote_twice_is_one_and_two_that_differ_are_none() {
+    let asks = r#"{"reply":"","actions":[{"do":"list_room_files","target":"{}","title":"","content":""}]}"#;
+    let says = r#"{"reply":"Use {\"a\": 1} and \"}\".","actions":[]}"#;
+    let call = "\n<invoke name=\"none\">\n</invoke>\n";
+    for answer in [asks, says] {
+        let read = serde_json::from_str::<RoomAnswer>(answer).ok();
+        assert!(read.is_some(), "{answer}");
+        for printed in [
+            format!("{call}{call}```json\n{answer}\n```"),
+            format!("{call}```json\n{answer}\n```\n\nCorrection, the object alone:\n\n{answer}"),
+            format!("{answer}{answer}{answer}"),
+            format!("An answer is {{reply, actions}}. {{}} {{\"a\": [1]}}\n{answer}\n}}{{"),
+            // One that it broke off, and then wrote whole.
+            format!(
+                "{}\n\nSorry, that was malformed:\n{answer}",
+                &answer[..answer.len() - 2]
+            ),
+        ] {
+            assert_eq!(RoomAnswer::read(&printed), read, "{printed}");
+        }
+    }
+    for none in [
+        call.to_owned(),
+        format!("{asks}\n{says}"),
+        format!("{says}\n{asks}\n{says}"),
+        "{}".to_owned(),
+        r#"{"reply": 1, "actions": []}"#.to_owned(),
+        r#"{"reply": "It ends in the mid"#.to_owned(),
+    ] {
+        assert_eq!(RoomAnswer::read(&none), None, "{none}");
+    }
+    // However much of it opens and never closes, it is read through at once.
+    for opens in ["{", "{\"", "{\"a\":", "{\"a\":[", "[{\"reply\":"] {
+        assert_eq!(RoomAnswer::read(&opens.repeat(5_000)), None);
+    }
+}
+
+#[test]
+fn an_empty_request_asks_for_nothing() {
     let nothing = Asked::default();
     let profile = CapabilityProfile::room_peer_sandboxed();
     assert_eq!(profile.judge(&nothing), Verdict::Nothing);
