@@ -47,8 +47,12 @@ pub(crate) async fn share(
     let org = org_of(app, &wish.org_id)?;
     may_put_there(app, &org, asker.agent(app).as_deref(), &wish.readers.fields).await?;
     let work = shared.work(app);
-    let done = work.on_its_own(one, move |work| work.share(&wish)).await;
-    answered(app, artifact_id, done)
+    // What was not written down does not wait: it is refused, whatever it was that failed.
+    let done = work.on_its_own(one, move |work| {
+        work.wished(&wish)?;
+        Ok(work.settle(Asking::ByHand))
+    });
+    answered(app, artifact_id, done.await?)
 }
 
 /// `POST /artifacts/<id>/org-sync` `{auto_push, push, over, theirs, stop, org_id}`: sends a
@@ -247,16 +251,39 @@ struct Wish {
     readers: Readers,
 }
 
+impl Wish {
+    /// Whether they say who is to read something that is not there yet: what its owner wants
+    /// shared goes to those the owner named, whatever an agent asks for.
+    fn may_say(&self, link: &OrgLink) -> bool {
+        self.by_owner || !link.by_owner
+    }
+}
+
 impl Work {
-    fn share(&self, wish: &Wish) -> Result<Settled, OrgRefusal> {
+    /// Writes down that it is to be shared as somebody wants it. Whatever it is that refuses them
+    /// here, nothing of their wish is kept.
+    fn wished(&self, wish: &Wish) -> Result<(), OrgRefusal> {
+        let ends = self.now()?.is_some_and(|now| now.link.is_ending());
+        if ends && !wish.by_owner {
+            let why = "Its owner is ending that this artifact is shared: only they share it \
+                       again, in person.";
+            return Err(OrgRefusal::new(403, "owner_only", why));
+        }
         // What is over but for the record there is over first.
         let over = |link: &OrgLink| matches!(link.state, State::Stopping { private: true });
         if self.now()?.is_some_and(|now| over(&now.link)) {
-            self.settle(Asking::Leaving)?;
+            self.settle(Asking::Leaving).map_err(|why| {
+                let message = format!(
+                    "That this artifact was shared before is not wholly ended yet. {} Share it \
+                     again once it is.",
+                    why.message
+                );
+                OrgRefusal { message, ..why }
+            })?;
         }
         match self.now()? {
             Some(now) if now.link.org_id == wish.org_id && now.link.is_shared() => {
-                self.shared_on(&now, wish)?;
+                self.shared_on(&now, wish)
             }
             // Where it was shared with one this computer has left, nothing can be sent any more.
             Some(now) if now.link.is_shared() && self.app.org.knows(&now.link.org_id) => {
@@ -267,11 +294,10 @@ impl Work {
                     self.artifact_id
                 );
                 let refused = OrgRefusal::new(409, "already_shared", why);
-                return Err(refused.with("org_id", org_id.as_str()));
+                Err(refused.with("org_id", org_id.as_str()))
             }
-            _ => self.shared_anew(wish)?,
+            _ => self.shared_anew(wish),
         }
-        self.settle(Asking::ByHand)
     }
 
     fn shared_anew(&self, wish: &Wish) -> Result<(), OrgRefusal> {
@@ -328,7 +354,7 @@ impl Work {
             match &mut link.state {
                 State::Beginning(begun) => {
                     begun.ends = false;
-                    if wish.readers.said && begun.sent.is_none() {
+                    if wish.readers.said && begun.sent.is_none() && wish.may_say(&now.link) {
                         begun.asked.clone_from(&wish.readers.fields);
                     }
                 }
@@ -342,11 +368,16 @@ impl Work {
         })
     }
 
-    /// Whether others than these can read it there, or are to.
+    /// Whether others than these can read it there, or are to. Until something went out that can
+    /// still be said anew, by whoever said it.
     fn is_for_others(&self, now: &Now, wish: &Wish) -> Result<bool, OrgRefusal> {
         match &now.link.state {
+            State::Beginning(begun) if begun.sent.is_none() && wish.may_say(&now.link) => Ok(false),
             State::Beginning(begun) => {
-                Ok(begun.sent.is_some() && begun.asked != self.asked_of(wish)?)
+                let org = org_of(&self.app, &wish.org_id)?;
+                let mut decided = begun.asked.clone();
+                for_whom(&org.server(), &mut decided)?;
+                Ok(decided != self.asked_of(wish)?)
             }
             _ => {
                 let there = self.there(&now.link.org_id)?;

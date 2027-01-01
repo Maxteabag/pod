@@ -238,17 +238,16 @@ impl OrgLink {
         }
     }
 
-    /// Whether there is something to be done about it that this computer does by itself.
+    /// Whether there is something to be done about it that this computer does by itself. Of one
+    /// that could not be asked about the last time nobody knows how it stands, until it is.
     pub fn waits(&self) -> bool {
         match self.state {
+            State::Live => self.failed.is_some(),
             State::Sending(_) => self.auto_push,
             State::Beginning(_) | State::Stopping { .. } | State::Uncompared { conflict: None } => {
                 true
             }
-            State::Live
-            | State::Conflict(..)
-            | State::Revoked
-            | State::Uncompared { conflict: Some(_) } => false,
+            State::Conflict(..) | State::Revoked | State::Uncompared { conflict: Some(_) } => false,
         }
     }
 

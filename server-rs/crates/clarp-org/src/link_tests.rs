@@ -133,6 +133,11 @@ fn what_a_person_has_to_decide_does_not_go_on_by_itself() {
     };
     let change = || pending(4, "human", 20);
     assert!(waits(State::Sending(change()), true) && !waits(State::Sending(change()), false));
+    let unknown = OrgLink {
+        failed: Some("org_unreachable".into()),
+        ..shared()
+    };
+    assert!(unknown.waits(), "it says so until it is asked about again");
     for state in [
         State::Beginning(begun()),
         State::Stopping { private: false },

@@ -198,6 +198,8 @@ Share what the user asked you to share, with whom they said. Named people read i
 it too (`edit`), a chat between two is for those two, and the last line is for **everybody in the
 organization**. Unless you say `--role view`, everybody in a group or the organization may also
 change it. All of it goes along: a podcast with its cover, chapters and transcript, a form, a file.
+What the user shared themselves, or is ending, stays as they decided: `already_shared` or
+`owner_only`, also while it is still on its way. Do not try to get around that.
 
 From then on it is one artifact with one history, wherever it is read:
 

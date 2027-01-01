@@ -5598,7 +5598,10 @@ is refused with `409 org_server_outdated`.
   chat where `source_room_id` is one between two people, and `org` otherwise. `scope_role` is what the
   others may do, `view` or `edit`. All of it goes
   along: its kind, its payload, `version_label`, and every file the payload names, at any depth. It
-  answers `{ok, artifact_id, org_sync, sent, taken_out, note?}`.
+  answers `{ok, artifact_id, org_sync, sent, taken_out, note?}`. What its owner shared in person, or is
+  ending, no agent changes by this: other readers are `409 already_shared`, also while it is on its way
+  there, and anything at all is `403 owner_only` while it is being ended. What is refused was not written
+  down, so none of it waits.
 - The artifact then has `org_sync` wherever it is listed: `{org_id, org_artifact_id, state, revision,
   role, sharing_revision, auto_push, taken_out, pending?, conflict?, failed?, written_over?}`, and `null`
   once nobody else reads it. `revision` is the organization's number for what is shown here
