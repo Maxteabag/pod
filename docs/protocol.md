@@ -5691,6 +5691,7 @@ for the owner's other ones, which get it all in one text, `framed`, as words of 
 organization's id, or the one the artifact has on this computer:
 
 - `GET /orgs/{org_id}/artifacts?q=&scope=&kind=`: rows without content and payload, however many there are.
+  `q` is one piece of text, looked for as it stands, in any case, in the title, the summary and the content.
   Of its files a row tells the one that it is (`media_id`, `content_type`, `size_bytes`). `scope` may name a
   chat (`room:<id>`), whose artifacts are in no other list. An organization's server that gives no list in
   parts may have a longer one than a Host reads: `502 org_answer_too_long`. Each artifact is then still read,

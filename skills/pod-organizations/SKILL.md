@@ -284,7 +284,9 @@ pod-admin org artifact restore ORG_ARTIFACT_ID --revision 2                # 349
 ```
 
 `create` is for a text that is no artifact on this Host, and takes the same `--with`, `--scope`,
-`--role` and `--room` as `share`. `list --scope room:ROOM` has what belongs to a chat. `show` names
+`--role` and `--room` as `share`. `--query` looks for a piece of text just as you write it, in titles,
+summaries and what stands in them: one word finds more than several. `list --scope room:ROOM` has what
+belongs to a chat. `show` names
 the files it has (`files`), and `download` saves one or all of them. A file that was sent into a room
 where you do not sit, or into a chat before the messages you may read there, is `media_not_found` for
 you, whichever artifact shows it.

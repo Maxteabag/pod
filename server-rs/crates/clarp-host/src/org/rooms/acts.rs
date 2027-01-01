@@ -190,11 +190,13 @@ impl Hands<'_> {
             .map_err(|why| why.message)
     }
 
-    async fn search(&self, words: &str) -> Result<String, String> {
+    /// What has this text in its title, its summary or itself, just as it stands here: the
+    /// organization's server looks for it in one piece.
+    async fn search(&self, looked_for: &str) -> Result<String, String> {
         let plain = |text: &str| -> String {
             url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
         };
-        let words = plain(words);
+        let words = plain(looked_for);
         // What belongs to a room is on no other list than its own. It comes before what there is
         // for everybody, of which there may be more than is told of.
         let rooms = self
@@ -221,7 +223,7 @@ impl Hands<'_> {
         });
         let found: Vec<Value> = self.open_here(found.await?).await?;
         if found.is_empty() {
-            return Ok("Nothing was found.".to_string());
+            return Ok(none_found(looked_for).to_string());
         }
         let lines: Vec<String> = found
             .iter()
@@ -377,6 +379,17 @@ pub(super) fn replaced(
         Some(_) => Err(format!(
             "these words stand in it {times} times: give more of what is around them."
         )),
+    }
+}
+
+/// What the model is told where nothing has what it looked for.
+pub(super) fn none_found(looked_for: &str) -> &'static str {
+    match looked_for.trim() {
+        "" => "Nothing was found: there is nothing here yet that you may read.",
+        _ => {
+            "Nothing was found that has this text in it, just as you wrote it. One word of it may \
+             find more, and with an empty `target` you are given all there is."
+        }
     }
 }
 

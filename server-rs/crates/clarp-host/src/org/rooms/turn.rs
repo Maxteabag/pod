@@ -402,8 +402,10 @@ fn instructions(part: &Part<'_>, profile: CapabilityProfile) -> String {
         At::Change { room: None, .. } => "",
     };
     let artifacts = format!(
-        "- `do` \"search_org_artifacts\", `target` words, or nothing for all of it: what the \
-         organization has published{there}.\n\
+        "- `do` \"search_org_artifacts\": what the organization has published{there}. `target` is a \
+         piece of text that is looked for just as you write it, in titles, summaries and what \
+         stands in them, so one word finds more than several. With an empty `target` you are given \
+         all of it.\n\
          - `do` \"read_org_artifact\", `target` an artifact's id: what stands in it. With the \
          number of a revision in `title` it is what stood in it then."
     );

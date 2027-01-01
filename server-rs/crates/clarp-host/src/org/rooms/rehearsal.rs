@@ -14,7 +14,7 @@ use clarp_org::{
 };
 use serde_json::{Value, json};
 
-use super::acts::replaced;
+use super::acts::{none_found, replaced};
 use super::mind::Mind;
 use super::turn::{At, Behind, Part, talk};
 use crate::edge::App;
@@ -90,8 +90,8 @@ impl Rehearsal {
                      this room."
                 ),
             },
-            RoomAction::SearchArtifacts { .. } => {
-                "[search_org_artifacts]\nNothing was found.".to_string()
+            RoomAction::SearchArtifacts { words } => {
+                format!("[search_org_artifacts]\n{}", none_found(&words))
             }
             RoomAction::ReadArtifact { id, .. } => match &self.told_of {
                 Some(told_of) if id == ARTIFACT => {

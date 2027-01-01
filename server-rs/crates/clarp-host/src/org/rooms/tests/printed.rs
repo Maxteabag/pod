@@ -47,3 +47,33 @@ async fn a_model_that_never_answers_says_nothing_and_that_is_written_down() {
     assert_eq!(scene.read().len(), 6);
     scene.stays_at(0).await;
 }
+
+/// The organization's server looks for a piece of text, and not for each of its words. The model
+/// is told so, and how it finds what it did not find.
+#[tokio::test]
+async fn a_search_that_found_nothing_says_how_to_find_more() {
+    let scene = Scene::new("rooms-search-again").await;
+    let theirs = format!("room:{ROOM}");
+    let org = &scene.org;
+    let notes = org.publish("usr-bob", &theirs, "Notes for Friday", "By the harbour.");
+    scene.answers(|_, before| match before {
+        0 => wants("search_org_artifacts", "notes where we eat", "", ""),
+        1 => wants("search_org_artifacts", "", "", ""),
+        _ => says("By the harbour."),
+    });
+    scene.bob("@agent-alice where do we eat?");
+    scene.answered(1).await;
+    let read = scene.read();
+    let instructions = &read[0].instructions;
+    assert!(
+        instructions.contains("one word finds more than several"),
+        "{instructions}"
+    );
+    let found_nothing = &read[1].asked;
+    assert!(
+        found_nothing.contains("with an empty `target` you are given all there is"),
+        "{found_nothing}"
+    );
+    assert!(!found_nothing.contains(&notes), "{found_nothing}");
+    assert!(read[2].asked.contains(&notes), "{}", read[2].asked);
+}
