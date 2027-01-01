@@ -310,7 +310,18 @@ fn what_others_wrote_outlives_a_host_from_before_this_one() {
             let sync = &alice.shown(&one.id)["org_sync"];
             sync["conflict"]["org_revision"] == 2
         });
+        // It has its agent told of each, in a turn of its own. One that was cut short by something
+        // else to do would be taken up again by whichever Host is there then.
+        let told = format!("Your artifact {} is shared", one.id);
+        wait_for("the agent to be told", || {
+            let turns = alice.given("turns");
+            let mut asked = turns.iter().map(|turn| turn["asked"].to_string());
+            asked.any(|asked| asked.contains(&told))
+        });
     }
+    wait_for("the last of these turns", || {
+        alice.host().state("agent-alice") == "done"
+    });
     for one in [
         &before.follows,
         &before.waits,
@@ -324,12 +335,6 @@ fn what_others_wrote_outlives_a_host_from_before_this_one() {
     }
     let sent = both.there(&before.alone.there, 3);
     assert_eq!(sent["content"], later());
-    // It has its agent told of each of the three, in a turn of its own.
-    wait_for("the agent to be told", || {
-        let turns = alice.given("turns");
-        let is_told = |turn: &&Value| turn["asked"].to_string().contains("changed their copy");
-        turns.iter().filter(is_told).count() == 3
-    });
     before.nothing_of_bobs_is_gone();
 
     alice.laid_down("agent-own", 2);
