@@ -272,10 +272,7 @@ async fn a_change_of_the_book_that_could_not_be_kept_did_not_happen() {
     let app = place.app().await;
     let book = || app.janitors.read(&app, |book, _, _| book.clone());
     let before = book().await.unwrap();
-    let (id, asked) = (
-        json!("ask-1"),
-        json!({"name": "Night watch", "template_id":"task-labels"}),
-    );
+    let (id, asked) = (json!("ask-1"), json!({"name": "Night watch"}));
     place.refuse_writes(Some("janitor-creation"));
     let begun = app.janitors.begin(&app, &id, &asked).await;
     assert!(begun.is_err(), "the store refused it");

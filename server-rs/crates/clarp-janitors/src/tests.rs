@@ -211,7 +211,7 @@ fn cli_helpers_encode_validate_and_build_janitor_payloads() {
     bad_cfg.insert("bogus".into(), json!(1));
     assert!(build_configuration_body(Some(&bad_cfg), None, None, None, None, false).is_err());
 
-    let mut input = CreateBodyInput {
+    let create_plan = build_create_body(&CreateBodyInput {
         base_config: None,
         template: None,
         model: Some("gpt-5"),
@@ -223,15 +223,9 @@ fn cli_helpers_encode_validate_and_build_janitor_payloads() {
         cwd: Some("/tmp"),
         explicit_request_id: None,
         generated_hex_16: "0123456789abcdef0123456789abcdef",
-    };
-    assert!(
-        build_create_body(&input)
-            .unwrap_err()
-            .contains("--template")
-    );
-    input.template = Some("scheduled-prompt");
-    let create_plan = build_create_body(&input).unwrap();
-    assert_eq!(create_plan.body["template_id"], "scheduled-prompt");
+    })
+    .unwrap();
+    assert_eq!(create_plan.body["template_id"], "task-labels");
     assert_eq!(
         create_plan.announced_request_id.as_deref(),
         Some("01234567-89ab-cdef-0123-456789abcdef")

@@ -265,7 +265,7 @@ Both configurations must be paused and idle with equal watched scope. The
 handoff preserves original label receipts and user-edited text. Read the new
 successor revision before separately enabling it within existing authorization.
 
-Create with `--template TEMPLATE` or a configuration containing `template_id`. A new identity also requires `--name NAME --backend BACKEND --cwd PATH`.
+Choose a runnable job with `--template TEMPLATE` or `template_id`. Omitting the template retains the legacy Task labels default. A new identity requires `--name NAME --backend BACKEND --cwd PATH`.
 The CLI generates one UUID request ID and prints it before sending. If delivery
 is ambiguous, repeat the identical creation input with `--request-id THAT_UUID`;
 never retry without the original ID or reuse it for changed settings. Supply an

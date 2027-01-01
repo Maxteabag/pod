@@ -5,8 +5,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -19,8 +18,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -33,8 +31,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -47,8 +44,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -61,8 +57,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -75,8 +70,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -98,8 +92,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -124,8 +117,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "voice_id": "v",
-    "template_id": "task-labels"
+    "voice_id": "v"
    },
    "refused": [
     400,
@@ -139,8 +131,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "session": "",
-    "template_id": "task-labels"
+    "session": ""
    },
    "refused": [
     400,
@@ -151,8 +142,7 @@
   {
    "request_id": "r-no-name",
    "payload": {
-    "backend": "codex",
-    "template_id": "task-labels"
+    "backend": "codex"
    },
    "refused": [
     400,
@@ -165,8 +155,7 @@
    "payload": {
     "name": "  ",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -179,8 +168,7 @@
    "payload": {
     "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -193,8 +181,7 @@
    "payload": {
     "name": 7,
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -207,8 +194,7 @@
    "payload": {
     "name": " nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn ",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-hundred",
@@ -230,8 +216,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "abacus",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -244,8 +229,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": 7,
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "refused": [
     400,
@@ -258,8 +242,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": null,
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-backend-none",
@@ -279,8 +262,7 @@
   {
    "request_id": "r-no-backend",
    "payload": {
-    "name": "Plain",
-    "template_id": "task-labels"
+    "name": "Plain"
    },
    "taken": {
     "request_id": "r-no-backend",
@@ -302,8 +284,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": 7,
-    "template_id": "task-labels"
+    "cwd": 7
    },
    "refused": [
     400,
@@ -316,8 +297,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": null,
-    "template_id": "task-labels"
+    "cwd": null
    },
    "taken": {
     "request_id": "r-cwd-none",
@@ -339,8 +319,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}/not-there",
-    "template_id": "task-labels"
+    "cwd": "{work}/not-there"
    },
    "taken": {
     "request_id": "r-cwd-gone",
@@ -362,8 +341,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "  ",
-    "template_id": "task-labels"
+    "cwd": "  "
    },
    "taken": {
     "request_id": "r-cwd-empty",
@@ -386,8 +364,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": 7,
-    "template_id": "task-labels"
+    "model": 7
    },
    "refused": [
     400,
@@ -401,8 +378,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "effort": 7,
-    "template_id": "task-labels"
+    "effort": 7
    },
    "refused": [
     400,
@@ -415,8 +391,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-codex",
@@ -439,8 +414,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": "gpt-6-astra",
-    "template_id": "task-labels"
+    "model": "gpt-6-astra"
    },
    "taken": {
     "request_id": "r-codex-model",
@@ -463,8 +437,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": "",
-    "template_id": "task-labels"
+    "model": ""
    },
    "taken": {
     "request_id": "r-codex-own",
@@ -487,8 +460,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": "",
-    "template_id": "task-labels"
+    "model": ""
    },
    "taken": {
     "request_id": "r-codex-no-model",
@@ -511,8 +483,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": null,
-    "template_id": "task-labels"
+    "model": null
    },
    "taken": {
     "request_id": "r-codex-none-model",
@@ -535,8 +506,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "effort": " HIGH ",
-    "template_id": "task-labels"
+    "effort": " HIGH "
    },
    "taken": {
     "request_id": "r-codex-effort",
@@ -559,8 +529,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "effort": "",
-    "template_id": "task-labels"
+    "effort": ""
    },
    "taken": {
     "request_id": "r-codex-no-effort",
@@ -583,8 +552,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "effort": "extreme",
-    "template_id": "task-labels"
+    "effort": "extreme"
    },
    "refused": [
     400,
@@ -598,8 +566,7 @@
     "name": "Night Sweeper",
     "backend": "codex",
     "cwd": "{work}",
-    "model": "  gpt-6-sol  ",
-    "template_id": "task-labels"
+    "model": "  gpt-6-sol  "
    },
    "taken": {
     "request_id": "r-codex-spaced",
@@ -621,8 +588,7 @@
    "payload": {
     "name": "Night Sweeper",
     "backend": "claude",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-claude",
@@ -645,8 +611,7 @@
     "name": "Night Sweeper",
     "backend": "claude",
     "cwd": "{work}",
-    "effort": "high",
-    "template_id": "task-labels"
+    "effort": "high"
    },
    "taken": {
     "request_id": "r-claude-effort",
@@ -708,8 +673,7 @@
     "cwd": "{work}",
     "options": {
      "detail_level": 1
-    },
-    "template_id": "task-labels"
+    }
    },
    "refused": [
     400,
@@ -727,8 +691,7 @@
      {
       "trigger_id": "no-such"
      }
-    ],
-    "template_id": "task-labels"
+    ]
    },
    "refused": [
     400,
@@ -746,8 +709,7 @@
      "agent_ids": [
       "nobody-has-this-id"
      ]
-    },
-    "template_id": "task-labels"
+    }
    },
    "refused": [
     400,
@@ -763,8 +725,7 @@
     "cwd": "{work}",
     "execution": {
      "provider": "nobody"
-    },
-    "template_id": "task-labels"
+    }
    },
    "refused": [
     400,
@@ -815,14 +776,13 @@
   {
    "request_id": "r-names",
    "payload": {
-    "name": "  Näme With Spaces & Signs!  ",
+    "name": "  N\u00e4me With Spaces & Signs!  ",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-names",
-    "session": "nämewithspacessigns-<drawn>",
+    "session": "n\u00e4mewithspacessigns-<drawn>",
     "agent_id": null,
     "completed": false,
     "response": null,
@@ -831,7 +791,7 @@
      "cwd": "/srv/work",
      "effort": "",
      "model": "",
-     "name": "Näme With Spaces & Signs!"
+     "name": "N\u00e4me With Spaces & Signs!"
     }
    }
   },
@@ -840,8 +800,7 @@
    "payload": {
     "name": "!!!",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-signs",
@@ -863,8 +822,7 @@
    "payload": {
     "name": "a.b_c-WordWordWordWordWordWordWordWordWordWordWordWord",
     "backend": "codex",
-    "cwd": "{work}",
-    "template_id": "task-labels"
+    "cwd": "{work}"
    },
    "taken": {
     "request_id": "r-long-slug",
@@ -880,18 +838,6 @@
      "name": "a.b_c-WordWordWordWordWordWordWordWordWordWordWordWord"
     }
    }
-  },
-  {
-   "request_id": "requires-template",
-   "payload": {
-    "name": "No template",
-    "backend": "codex"
-   },
-   "refused": [
-    400,
-    "invalid_janitor",
-    "Choose a Janitor template"
-   ]
   }
  ],
  "story": [

@@ -13980,10 +13980,6 @@ fn a_janitor_is_made_as_a_new_agent_once_however_often_its_request_is_sent() {
             "create",
             "--name",
             "By The Tool",
-            "--template",
-            "scheduled-prompt",
-            "--config",
-            r#"{"options":{"instructions":"Check for new captures."},"attachments":[{"trigger_id":"capture-ready","trigger_version":1,"config":{"coalesce_seconds":3}}]}"#,
             "--backend",
             "codex",
             "--cwd",
@@ -14002,7 +13998,7 @@ fn a_janitor_is_made_as_a_new_agent_once_however_often_its_request_is_sent() {
             .starts_with("bythetool-"),
         "{by_tool}"
     );
-    assert_eq!(by_tool["janitor"]["template_id"], json!("scheduled-prompt"));
+    assert_eq!(by_tool["janitor"]["template_id"], json!("task-labels"));
     assert_eq!(agents(&host).len(), before + 2);
 
     // The Host is killed and comes back: the request is still answered as it was.
