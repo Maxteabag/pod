@@ -4467,7 +4467,7 @@ never answers a card.
 
 ### Sharing with a link (`share_links`)
 
-Feature `share_links` (Rust Host contract 376). The sender's Host seals the artifact as its owner is
+Feature `share_links` (Rust Host contract 380). The sender's Host seals the artifact as its owner is
 shown it now, with its files, and brings it to the server named by `--share-links`. That server has
 neither the key nor a readable word: the key stands behind the `#` of the link. The receiver's Host
 takes it, opens it and files it. No app holds the content or seals anything.
@@ -4493,7 +4493,7 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **`DELETE /artifacts/{id}/links/{link_id}`** lets nobody new open it and stops downloads. Where the server
   cannot be told now, the state is `ending` and `reason` `unreachable`. It is tried until it was told: till
   then the link may still open. Discarding an artifact ends all of its links the same way, since they are
-  shown with it alone. Whoever has a copy keeps it.
+  shown with it alone, and so does deleting the agent whose artifact it is. Whoever has a copy keeps it.
 - **A link** has `link_id`, `url`, `state` (`sending`, `open`, `taken`, `expired`, `ending`, `ended`,
   `failed`), `reason`, `created_at`, `expires_at`, `one_person`, `from_name`, `made_by` (an agent's session,
   empty for the user), `taken`, `received` and `bytes`.
@@ -4505,11 +4505,19 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **`POST /received`** `{link}` takes `https://…/s/…#…` or `pod://share/…#…`. It answers
   `{own: true, artifact_id}` for a link this Host made, which takes nothing, or `{own: false, received}`.
   The same link again answers the same receipt.
-- **`GET /received/{receipt_id}`** answers `{received}`: `state` (`taking`, `downloading`, `received`,
-  `failed`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`, `from_name`
-  and `sent_at`.
+- **`GET /received/{receipt_id}`** answers `{received}`: `state` (`taking`, `downloading`, `asks`, `received`,
+  `failed`, `stopped`), `reason`, `bytes`, `bytes_here`, `artifact_id` once it is there, `title`, `type`,
+  `from_name` and `sent_at`.
+- **`POST /received/{receipt_id}/go-on`** is the yes to a receipt in the state `asks`. Its `reason` is
+  `very_large`: all of it is here, and its text alone is so much that opening it takes a good deal of this
+  computer's memory. It is opened when the user says so, however much it is, and waits until then. Nobody is
+  asked about how large its files are, and nobody is refused or asked when they send something.
+- **`DELETE /received/{receipt_id}`** stops what is still on its way, or what asks. Nothing of it stays, and
+  the state is `stopped`. It is `stopping` in the answer while the line has still to let go. What is in the
+  library by then stays there, and the answer says `received`. The same link opened again asks for it anew,
+  also where it is for one person.
 - **Refusals of a link before it is asked for**: `damaged`, `elsewhere`, `no_link`. **Reasons of a receipt
-  that failed**: `damaged`, `newer`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
+  that failed**: `damaged` (also where the library would not take it: nothing of it is kept then), `newer`, `no_such_link`, `taken`, `received`, `expired`, `ended`.
   While it still tries: `unreachable`, `not_ready`, `disk_full`, `not_kept`. There is
   no limit to how much it is, and `bytes` says it. Whether there is room is asked before the download and
   while it runs. Where there is none, nothing of it stays, and it begins anew when there is. A line on
@@ -4517,7 +4525,7 @@ All of these are for the administrator and devices of full scope. A refusal is `
 - **Why something cannot be sent**: `not_shareable` (it asks or acts), `nothing_to_read` (a plan or a layout
   without a word in it), `notes_unread` (a photo or a film of a kind whose notes cannot be taken out: it can
   be shared as a file), `file_gone`, `file_of_another`,
-  `file_of_organization`, `too_long`, and `organization_only`: what an
+  `file_of_organization`, and `organization_only`: what an
   organization's agent made or what came from an organization's chat.
 - **Events** carry no link: `received_changed` `{received}`, without `title`, `type`, `from_name` and
   `sent_at`, and `artifact_links_changed` `{artifact_id}`.

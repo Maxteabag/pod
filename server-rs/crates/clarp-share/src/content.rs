@@ -7,27 +7,49 @@ use serde_json::{Map, Value};
 
 /// The form this Host writes, and the newest it reads.
 pub const VERSION: u32 = 1;
-/// The longest manifest that is read into memory. Files are not part of it. No Host takes an
-/// artifact whose text is half as long.
-pub const MANIFEST_MOST: u64 = 32 * 1024 * 1024;
-/// So many values stand in a manifest at most. A short one takes many times its length in memory.
-const VALUES_MOST: usize = 500_000;
-/// So many files an artifact has at most.
-const FILES_MOST: usize = 2_000;
+/// A manifest longer than this takes more memory than a Host has for it without asking.
+const LONG: u64 = 32 * 1024 * 1024;
+/// So does one of more values than this: a short one takes many times its length in memory.
+const MANY: u64 = 500_000;
 
-/// Whether this JSON has few enough values to be read into memory. It is asked before it is read.
-pub(crate) fn few_enough(json: &[u8]) -> bool {
-    let (mut values, mut in_text, mut escaped) = (0, false, false);
-    for byte in json {
-        match byte {
-            _ if escaped => escaped = false,
-            b'\\' if in_text => escaped = true,
-            b'"' => in_text = !in_text,
-            b',' | b':' | b'[' | b'{' if !in_text => values += 1,
-            _ => {}
+/// How much a manifest is, told before any of it is held in memory.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Weight {
+    /// How long it is as it was sealed.
+    pub bytes: u64,
+    /// How many values stand in it.
+    pub values: u64,
+}
+
+impl Weight {
+    /// Whether whoever it is for is asked before it is read. Nobody is asked before they send one:
+    /// their own Host holds it already.
+    pub fn is_large(&self) -> bool {
+        self.bytes > LONG || self.values > MANY
+    }
+}
+
+/// Counts the values of a JSON text that comes in pieces.
+#[derive(Default)]
+pub(crate) struct Scale {
+    pub weight: Weight,
+    in_text: bool,
+    escaped: bool,
+}
+
+impl Scale {
+    pub(crate) fn take(&mut self, json: &[u8]) {
+        self.weight.bytes += json.len() as u64;
+        for byte in json {
+            match byte {
+                _ if self.escaped => self.escaped = false,
+                b'\\' if self.in_text => self.escaped = true,
+                b'"' => self.in_text = !self.in_text,
+                b',' | b':' | b'[' | b'{' if !self.in_text => self.weight.values += 1,
+                _ => {}
+            }
         }
     }
-    values <= VALUES_MOST
 }
 
 /// A file of the artifact. The bytes follow the manifest, in the order the files stand in it.
@@ -42,7 +64,7 @@ pub struct File {
 }
 
 /// An artifact as it was when it was shared.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
     pub version: u32,
     pub kind: String,
@@ -63,12 +85,8 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    /// How long the files are together, where they are not too many, and each is named once and
-    /// told whole.
+    /// How long the files are together, where each is named once and told whole.
     pub(crate) fn files_len(&self) -> Option<u64> {
-        if self.files.len() > FILES_MOST {
-            return None;
-        }
         let mut ids = BTreeSet::new();
         self.files.iter().try_fold(0u64, |sum, file| {
             let told = file.sha256.len() == 64

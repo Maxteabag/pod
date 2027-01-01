@@ -1,6 +1,6 @@
 //! Bringing what a link leads to here, step by step, from wherever it stopped.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::sync::Arc;
@@ -16,7 +16,9 @@ use clarp_share::{Link, Manifest, Opened, Token, Unopened};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::kept::{DISK_FULL, Free, Place, Received, ReceivedState, WhileRoom, disk, gone, room};
+use super::kept::{
+    DISK_FULL, Free, Place, Received, ReceivedState, Until, WhileRoom, disk, gone, room,
+};
 use super::making::name;
 use super::relay::{No, Relay, Taken, over};
 use crate::library::libraries::RECEIVED;
@@ -26,6 +28,8 @@ use crate::library::sides;
 pub(super) const DAMAGED: &str = "damaged";
 /// A newer Pod made it.
 pub(super) const NEWER: &str = "newer";
+/// It is so much that the user is asked whether they want it anyway.
+pub(super) const VERY_LARGE: &str = "very_large";
 /// No longer than this is what a sender calls it, and what they say of it in short.
 const TITLE_MOST: usize = 300;
 const SUMMARY_MOST: usize = 4_000;
@@ -57,12 +61,21 @@ pub(super) struct Receiver<'a> {
     pub blobs: &'a Arc<dyn Blobs>,
     /// It is asked again and again while something is written.
     pub free: Free<'a>,
+    /// Whether the library would take it, asked before anything of it is kept there.
+    pub takes: Takes<'a>,
 }
+
+/// Why the library would not take this artifact with these files.
+pub(super) type Takes<'a> = &'a dyn Fn(&New, &[Asset]) -> Result<(), String>;
 
 /// Why what came is not filed.
 enum Unfit {
     Damaged,
     Newer,
+    /// It is not read before the user wants it.
+    Large,
+    /// The user does not want it any more.
+    Stopped,
     Io(io::Error),
 }
 
@@ -106,6 +119,21 @@ impl Receiver<'_> {
         self.place.keep_going(row)?;
         gone(self.place.part(&row.receipt_id));
         Ok(Next::Over)
+    }
+
+    /// Lays down what the user does not want any more, and keeps nothing of it. What is in the
+    /// library already stays: it came before they said so.
+    fn stopped(&self, row: &mut Received) -> io::Result<Next> {
+        let filed = row.state == ReceivedState::Filed;
+        if !filed && !matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
+            gone(self.place.part(&row.receipt_id));
+            row.here = 0;
+            row.state = ReceivedState::Stopped;
+            row.why.clear();
+            self.place.keep_going(row)?;
+        }
+        self.place.no_longer_to_stop(&row.receipt_id);
+        Ok(if filed { Next::Later } else { Next::Over })
     }
 
     fn room(&self, needed: u64) -> bool {
@@ -157,8 +185,11 @@ impl Receiver<'_> {
         now: i64,
         tell: &dyn Fn(&Received),
     ) -> io::Result<Next> {
+        if self.place.is_stopping(&row.receipt_id) {
+            return self.stopped(row);
+        }
         // One that is done has neither its link nor its token left, and may still be looked at again.
-        if matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
+        if row.state.rests() {
             return Ok(Next::Over);
         }
         let origin = row.url.split_once("/s/").map_or("", |(origin, _)| origin);
@@ -169,36 +200,63 @@ impl Receiver<'_> {
         if row.state == ReceivedState::Filed {
             return self.say_received(row, &taker);
         }
-        let Ok(claim) = link.secrets().claim() else {
-            return self.later(row, "unreachable");
-        };
-        // Asked again with the same token it answers the same, so this is also how a download that
-        // broke goes on.
-        let taken = match self.relay.take(&row.id, &claim, &taker) {
-            Ok(taken) if taken.bytes > 0 && taken.range_bytes > 0 => taken,
-            Ok(_) => return self.failed(row, DAMAGED),
-            Err(no) => return self.no(row, &no),
-        };
-        row.bytes = taken.bytes;
-        let here = self.place.part(&row.receipt_id)?.metadata();
-        let here = here.map_or(0, |part| part.len());
-        if !self.room(to_write(taken.bytes, here)) {
-            return self.full(row);
-        }
-        row.state = ReceivedState::Downloading;
-        row.why.clear();
-        self.place.keep_going(row)?;
-        tell(row);
-        match self.download(row, &taker, &taken, tell) {
-            Ok(()) => {}
-            Err(Ok(no)) => return self.no(row, &no),
-            Err(Err(why)) => return self.not_kept(row, &why),
+        // One that waited for the user's yes is all here, also where the link is over by now.
+        let here = fs::metadata(self.place.part(&row.receipt_id)?);
+        let waited = row.agreed && here.is_ok_and(|part| part.len() == row.bytes);
+        if !waited && let Some(next) = self.fetched(row, &link, &taker, tell)? {
+            return Ok(next);
         }
         match self.opened(row, &link, now) {
             Ok(arrival) => Ok(Next::File(Box::new(arrival))),
             Err(Unfit::Damaged) => self.failed(row, DAMAGED),
             Err(Unfit::Newer) => self.failed(row, NEWER),
+            Err(Unfit::Large) => {
+                row.state = ReceivedState::Asks;
+                VERY_LARGE.clone_into(&mut row.why);
+                self.place.keep_going(row)?;
+                Ok(Next::Over)
+            }
+            Err(Unfit::Stopped) => self.stopped(row),
             Err(Unfit::Io(why)) => self.not_kept(row, &why),
+        }
+    }
+
+    /// Downloads what is not here yet. Answers what is next where not all of it came.
+    fn fetched(
+        &self,
+        row: &mut Received,
+        link: &Link,
+        taker: &Token,
+        tell: &dyn Fn(&Received),
+    ) -> io::Result<Option<Next>> {
+        let Ok(claim) = link.secrets().claim() else {
+            return self.later(row, "unreachable").map(Some);
+        };
+        // Asked again with the same token it answers the same, so this is also how a download that
+        // broke goes on.
+        let taken = match self.relay.take(&row.id, &claim, taker) {
+            Ok(taken) if taken.bytes > 0 && taken.range_bytes > 0 => taken,
+            Ok(_) => return self.failed(row, DAMAGED).map(Some),
+            Err(no) => return self.no(row, &no).map(Some),
+        };
+        row.bytes = taken.bytes;
+        let here = self.place.part(&row.receipt_id)?.metadata();
+        let here = here.map_or(0, |part| part.len());
+        if !self.room(to_write(taken.bytes, here)) {
+            return self.full(row).map(Some);
+        }
+        row.state = ReceivedState::Downloading;
+        row.why.clear();
+        self.place.keep_going(row)?;
+        tell(row);
+        let downloaded = self.download(row, taker, &taken, tell);
+        if self.place.is_stopping(&row.receipt_id) {
+            return self.stopped(row).map(Some);
+        }
+        match downloaded {
+            Ok(()) => Ok(None),
+            Err(Ok(no)) => self.no(row, &no).map(Some),
+            Err(Err(why)) => self.not_kept(row, &why).map(Some),
         }
     }
 
@@ -222,7 +280,11 @@ impl Receiver<'_> {
             here = 0;
         }
         row.here = here;
+        let stops = || self.place.is_stopping(&row.receipt_id);
         while row.here < taken.bytes {
+            if stops() {
+                return Err(Err(io::Error::other("stopped")));
+            }
             if !self.room(to_write(taken.bytes, row.here)) {
                 return Err(Err(io::ErrorKind::StorageFull.into()));
             }
@@ -233,7 +295,10 @@ impl Receiver<'_> {
                     taker,
                     row.here,
                     taken,
-                    &mut WhileRoom::new(&mut part, self.free),
+                    &mut Until {
+                        to: WhileRoom::new(&mut part, self.free),
+                        stops: &stops,
+                    },
                 )
                 .map_err(Ok)?;
             row.here += came;
@@ -245,12 +310,13 @@ impl Receiver<'_> {
     /// Opens what came. All of it is proved whole before anything of it is kept.
     fn opened(&self, row: &mut Received, link: &Link, now: i64) -> Result<Arrival, Unfit> {
         let path = self.place.part(&row.receipt_id)?;
-        let open = || -> Result<_, Unfit> {
-            let file = BufReader::new(File::open(&path)?);
-            Ok(Opened::new(&link.secrets(), file, row.bytes)?)
-        };
-        let mut all = open()?;
-        let mut manifest = all.manifest().clone();
+        let (secrets, len) = (link.secrets(), row.bytes);
+        let sealed = || File::open(&path).map(BufReader::new);
+        if !row.agreed && clarp_share::weigh(&secrets, sealed()?, len)?.is_large() {
+            return Err(Unfit::Large);
+        }
+        let mut all = Opened::new(&secrets, sealed()?, len)?;
+        let mut manifest = all.take_manifest();
         let title = manifest.title.replace(char::is_control, " ");
         manifest.title = short(&title, TITLE_MOST);
         manifest.summary = short(&manifest.summary, SUMMARY_MOST);
@@ -259,9 +325,9 @@ impl Receiver<'_> {
         if !kinds().any(|kind| kind == manifest.kind) || !for_others(&manifest.kind) {
             return Err(Unfit::Newer);
         }
-        // No Host publishes a larger one, and it is read into memory.
+        // No Host of today publishes a larger one.
         if manifest.files.iter().any(|f| f.bytes > MAX_BYTES as u64) {
-            return Err(Unfit::Damaged);
+            return Err(Unfit::Newer);
         }
         let mut assets = Vec::new();
         for (at, told) in manifest.files.iter().enumerate() {
@@ -290,12 +356,21 @@ impl Receiver<'_> {
         row.kind.clone_from(&manifest.kind);
         row.from_name.clone_from(&manifest.from_name);
         row.sent_at = manifest.sent_at;
+        let files = manifest.files.clone();
         let (new, page) = made_here(row, manifest, &assets, now);
+        if let Err(why) = (self.takes)(&new, &assets) {
+            eprintln!("share links: what came is no artifact here: {why}");
+            return Err(Unfit::Damaged);
+        }
         // One after another: what one receipt takes back is never what another just relied on.
         let _one = self.place.storing();
         let mut begun = Vec::new();
-        let stored = open().and_then(|mut files| {
+        let again = || Ok(Opened::again(&secrets, sealed()?, len, files)?);
+        let stored = again().and_then(|mut files| {
             for asset in &assets {
+                if self.place.is_stopping(&row.receipt_id) {
+                    return Err(Unfit::Stopped);
+                }
                 let mut bytes = Vec::new();
                 files.next_file(&mut bytes)?;
                 self.store(&mut begun, asset.blob(), &bytes)?;

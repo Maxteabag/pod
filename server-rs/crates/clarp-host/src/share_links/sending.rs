@@ -1,7 +1,7 @@
 //! Bringing one artifact to the server, step by step, from wherever it stopped.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufWriter};
+use std::io::{self, BufReader, BufWriter};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::sync::Arc;
 
@@ -153,8 +153,8 @@ impl Sender<'_> {
         if fs::metadata(&sealed).is_ok_and(|file| file.len() == row.bytes) {
             return Ok(());
         }
-        let snapshot: Snapshot = serde_json::from_slice(&fs::read(self.place.snapshot(&row.id)?)?)
-            .map_err(io::Error::from)?;
+        let kept = BufReader::new(File::open(self.place.snapshot(&row.id)?)?);
+        let snapshot: Snapshot = serde_json::from_reader(kept).map_err(io::Error::from)?;
         if !room(self.free, row.bytes) {
             return Err(io::Error::from(io::ErrorKind::StorageFull).into());
         }

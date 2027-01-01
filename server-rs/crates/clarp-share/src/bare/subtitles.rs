@@ -7,17 +7,24 @@ const NAMES: [&[u8]; 6] = [b"latitude", b"longitude", b"lat", b"lng", b"lon", b"
 const BETWEEN: usize = 12;
 /// A camera writes a place with at least so many digits behind the point: ten meters.
 const EXACT: usize = 4;
+/// North, south, east and west, as they stand beside a number. In some languages O is one of them.
+const SKY: &[u8] = b"nsewo";
 
 /// Whether these bytes of a subtitle name a place: by its name and a number, as a pair of exact
-/// numbers, or in degrees and minutes. Ordinary speech has none of them.
+/// numbers, in degrees and minutes, or as a receiver writes it. Ordinary speech has none of them.
 pub(super) fn name_a_place(said: &[u8]) -> bool {
     // Some are written with two bytes to a letter. What is between them is of no meaning here.
     let said = said.iter().filter(|byte| **byte != 0);
     let said: Vec<u8> = said.map(u8::to_ascii_lowercase).collect();
     (0..said.len()).any(|at| {
         let (before, here) = said.split_at(at);
+        // N59.91390 begins behind its letter.
+        let before = match before {
+            [rest @ .., letter] if SKY.contains(letter) && digits(here) > 0 => rest,
+            before => before,
+        };
         let begins = !before.last().is_some_and(u8::is_ascii_alphanumeric);
-        begins && (named(here) || a_pair(here) || in_degrees(here))
+        begins && (named(here) || a_pair(here) || in_degrees(here) || received(here))
     })
 }
 
@@ -25,11 +32,19 @@ fn digits(said: &[u8]) -> usize {
     said.iter().take_while(|byte| byte.is_ascii_digit()).count()
 }
 
-/// The first digit that stands close behind, with no other word before it.
+/// The first digit that stands close behind, with no other word before it than a letter of [`SKY`].
 fn close(said: &[u8]) -> Option<&[u8]> {
-    let other = |byte: &u8| byte.is_ascii_alphanumeric();
-    let at = said.iter().take(BETWEEN).position(other)?;
-    said.get(at..).filter(|said| digits(said) > 0)
+    for at in 0..said.len().min(BETWEEN) {
+        let (here, next) = (said[at], said.get(at + 1));
+        if here.is_ascii_digit() {
+            return Some(&said[at..]);
+        }
+        let word = next.is_some_and(u8::is_ascii_alphabetic);
+        if here.is_ascii_alphabetic() && (word || !SKY.contains(&here)) {
+            return None;
+        }
+    }
+    None
 }
 
 fn named(said: &[u8]) -> bool {
@@ -54,6 +69,17 @@ fn exact(said: &[u8]) -> Option<&[u8]> {
 
 fn a_pair(said: &[u8]) -> bool {
     exact(said).and_then(close).and_then(exact).is_some()
+}
+
+/// As 5954.834,N, in the sentences of a receiver: degrees and minutes in one number.
+fn received(said: &[u8]) -> bool {
+    let whole = digits(said);
+    let rest = said.get(whole..).and_then(|rest| rest.strip_prefix(b"."));
+    let Some(rest) = rest.filter(|_| (3..=5).contains(&whole)) else {
+        return false;
+    };
+    let fine = digits(rest);
+    fine >= 2 && matches!(&rest[fine..], [b',', letter, b',', ..] if SKY.contains(letter))
 }
 
 /// As 22°32'35".
@@ -87,6 +113,14 @@ mod tests {
             "-52.51630 / +13.37770",
             "52°30'58\"N 13°22'39\"E",
             "52° 30.97′ N",
+            "N 52.51630 E 13.37770",
+            "52.51630N 13.37770E",
+            "N:52.51630 E:13.37770",
+            "N52.51630,E13.37770",
+            "S52°30'58\" W13°22'39\"",
+            "Lat: N 52.5",
+            "$GPRMC,081836,A,5230.978,N,01322.662,E",
+            "$GNGGA,081836.00,5230.97800,N,01322.66200,E,1,08,0.9,35.0,M",
         ] {
             assert!(name_a_place(line.as_bytes()), "{line}");
             let wide: Vec<u8> = line.encode_utf16().flat_map(u16::to_be_bytes).collect();
@@ -101,6 +135,9 @@ mod tests {
             "Flat: 12. Salon: 4.",
             "00:01:02.500 --> 00:01:04.000",
             "1.5 million, 2.25 percent",
+            "3.14159 is not 2.71828",
+            "$GPRMC,081836,V,,,,,,,010127",
+            "He won 1000.50, so what?",
         ] {
             assert!(!name_a_place(line.as_bytes()), "{line}");
         }

@@ -22,7 +22,7 @@ mod words;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -146,13 +146,16 @@ pub fn start(app: &App, data_dir: &Path) {
         }
     }
     for row in place.all_received() {
-        if !matches!(row.state, ReceivedState::Done | ReceivedState::Failed) {
+        if !row.state.rests() || place.is_stopping(&row.receipt_id) {
             receive(app, &row.receipt_id);
         }
     }
     let app = app.clone();
     tokio::spawn(async move {
+        // The Host may have stopped between the end of a link and its artifact saying so.
+        mark_all(&app, place.all_sent()).await;
         loop {
+            of_deleted_agents(&app);
             look_at_open(&app).await;
             tokio::time::sleep(LOOKS).await;
         }
@@ -164,14 +167,17 @@ async fn look_at_open(app: &App) {
     let Ok(place) = app.share_links.place() else {
         return;
     };
-    let rows = place.all_sent();
-    let mut about: Vec<String> = Vec::new();
-    for row in rows.iter().filter(|row| !row.state.over()) {
+    let mut rows = place.all_sent();
+    rows.retain(|row| !row.state.over());
+    for row in &rows {
         routes::looked_at(app, vec![row.clone()]).await;
-        about.push(row.artifact_id.clone());
     }
-    about.sort();
-    about.dedup();
+    mark_all(app, rows).await;
+}
+
+/// Has the artifacts of these links say what is true of them.
+async fn mark_all(app: &App, rows: Vec<Sent>) {
+    let about: BTreeSet<String> = rows.into_iter().map(|row| row.artifact_id).collect();
     for artifact_id in about {
         mark(app, &artifact_id).await;
     }
@@ -235,14 +241,29 @@ pub(crate) fn thrown_away(app: &App, artifact_id: &str) {
     let Some(place) = app.share_links.place.get() else {
         return;
     };
-    for row in of_artifact(place, artifact_id) {
+    end_all(app, place, of_artifact(place, artifact_id));
+}
+
+/// What a deleted agent made went with it: its links end like those of what was thrown away.
+pub(crate) fn of_deleted_agents(app: &App) {
+    let Some(place) = app.share_links.place.get() else {
+        return;
+    };
+    let directory = app.fleet.directory();
+    let mut rows = place.all_sent();
+    rows.retain(|row| directory.gone.contains_key(&row.agent_id));
+    end_all(app, place, rows);
+}
+
+fn end_all(app: &App, place: &Place, rows: Vec<Sent>) {
+    for row in rows {
         if row.state.over() {
             continue;
         }
         match place.to_end(&row.id) {
             Ok(()) => send(app, &row.id),
             Err(why) => eprintln!(
-                "share links: {} of an artifact that was thrown away is not ended: {why}",
+                "share links: {} leads to what is gone here, and is not ended: {why}",
                 row.id
             ),
         }
@@ -335,6 +356,7 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             relay: &relay,
             blobs: &at.blobs,
             free: &|| place.free(),
+            takes: &|new, assets| library::would_take(&at, new, assets),
         };
         let before = (row.state, row.why.clone());
         let next = receiver.go_on(&mut row, at.clock.now_ms(), &|row| {
@@ -361,6 +383,7 @@ async fn step(app: &App, receipt_id: &str) -> Option<bool> {
             relay: &relay,
             blobs: &at.blobs,
             free: &|| place.free(),
+            takes: &|_, _| Ok(()),
         };
         let goes_on = match filed {
             Ok(()) => receiver.filed(&mut row).is_ok(),
@@ -439,7 +462,9 @@ fn shown(row: &Received) -> Value {
         ReceivedState::Taking => "taking",
         ReceivedState::Downloading => "downloading",
         ReceivedState::Filed | ReceivedState::Done => "received",
+        ReceivedState::Asks => "asks",
         ReceivedState::Failed => "failed",
+        ReceivedState::Stopped => "stopped",
     };
     json!({
         "receipt_id": row.receipt_id,
@@ -514,7 +539,9 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
         .max_by_key(|row| row.created_at);
     if let Some(row) = before {
         match row.state {
-            ReceivedState::Taking | ReceivedState::Downloading => {
+            ReceivedState::Taking | ReceivedState::Downloading | ReceivedState::Asks => {
+                // Whoever opens it again wants it again.
+                place.no_longer_to_stop(&row.receipt_id);
                 receive(app, &row.receipt_id);
                 return Ok(Opening::Receipt(Box::new(row)));
             }
@@ -523,7 +550,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
             {
                 return Ok(Opening::Receipt(Box::new(row)));
             }
-            // It failed, or was deleted here since: it is asked for anew. With the token it was
+            // It failed or was stopped, or was deleted here since: it is asked for anew. With the token it was
             // taken with, where that is left, since one person's link knows no other.
             _ if !row.taker.is_empty() => {
                 let row = Received {
@@ -532,6 +559,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
                     url: link.expose(origin),
                     // One that was thrown away keeps its id, and would not be seen again.
                     artifact_id: new_artifact_id(),
+                    agreed: false,
                     ..row
                 };
                 place.keep_received(&row).map_err(|why| not_kept(&why))?;
@@ -557,6 +585,7 @@ async fn open(app: &App, text: &str) -> Result<Opening, ApiError> {
         kind: String::new(),
         from_name: String::new(),
         sent_at: 0,
+        agreed: false,
     };
     // Written down before the server is asked: an answer that is lost is asked for again.
     place.keep_received(&row).map_err(|why| not_kept(&why))?;

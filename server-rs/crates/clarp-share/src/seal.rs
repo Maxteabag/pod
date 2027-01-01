@@ -12,13 +12,13 @@
 //! The salt is new for each sealing. Where a Host begins again after a restart and a file is
 //! another by then, no key has sealed two different things.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::error::Unspecified;
 use sha2::{Digest as _, Sha256};
 
-use crate::content::{File, MANIFEST_MOST, Manifest, VERSION, few_enough};
+use crate::content::{File, Manifest, Scale, VERSION, Weight};
 use crate::link::{Secrets, salt};
 
 const MAGIC: &[u8; 8] = b"podshare";
@@ -32,7 +32,7 @@ const SEALED_SEGMENT: u64 = (SEGMENT + TAG) as u64;
 pub enum Unsealed {
     /// A file is not what the manifest says of it: it changed since. Its place in the manifest.
     Changed(usize),
-    /// The manifest cannot be sent: too long, or a file named twice.
+    /// The manifest cannot be sent: a file is named twice, or not told whole.
     Manifest,
     Io(io::Error),
     Crypto,
@@ -78,14 +78,26 @@ fn nonce(number: u64, last: bool) -> Nonce {
     Nonce::assume_unique_for_key(bytes)
 }
 
-fn manifest_bytes(manifest: &Manifest) -> Option<(Vec<u8>, u64)> {
-    let said = serde_json::to_vec(manifest).ok()?;
-    let len = said.len() as u64;
-    if len > MANIFEST_MOST || !few_enough(&said) {
-        return None;
+/// Counts what is written, and keeps none of it.
+struct Count(u64);
+
+impl Write for Count {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len() as u64;
+        Ok(bytes.len())
     }
-    let plain = manifest.files_len()?.checked_add(len)?.checked_add(8)?;
-    Some((said, plain))
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How long the manifest is as it is sealed, and how long all of it is together.
+fn lengths(manifest: &Manifest) -> Option<(u64, u64)> {
+    let mut said = Count(0);
+    serde_json::to_writer(&mut said, manifest).ok()?;
+    let plain = manifest.files_len()?.checked_add(said.0)?.checked_add(8)?;
+    Some((said.0, plain))
 }
 
 fn sealed(plain: u64) -> Option<u64> {
@@ -96,10 +108,10 @@ fn sealed(plain: u64) -> Option<u64> {
         .checked_add(HEADER as u64)
 }
 
-/// How long this artifact is sealed, known before a byte of it is read. `None`: it is too long,
-/// has too many files, or names one twice.
+/// How long this artifact is sealed, known before a byte of its files is read. `None`: it names a
+/// file twice, or does not tell one whole.
 pub fn sealed_len(manifest: &Manifest) -> Option<u64> {
-    sealed(manifest_bytes(manifest)?.1)
+    sealed(lengths(manifest)?.1)
 }
 
 struct Sealer<W> {
@@ -136,6 +148,21 @@ impl<W: Write> Sealer<W> {
     }
 }
 
+/// A manifest is written into it as it is put into words, and never lies in memory as a whole.
+impl<W: Write> Write for Sealer<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self.take(bytes) {
+            Ok(()) => Ok(bytes.len()),
+            Err(Unsealed::Io(why)) => Err(why),
+            Err(why) => Err(io::Error::other(format!("{why:?}"))),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Seals an artifact. `file` opens each file of the manifest by its place in it.
 ///
 /// What was written is of no use when this fails.
@@ -148,17 +175,21 @@ pub fn seal<R: Read>(
     file: impl FnMut(usize) -> io::Result<R>,
     out: impl Write,
 ) -> Result<(), Unsealed> {
-    let (said, _) = manifest_bytes(manifest).ok_or(Unsealed::Manifest)?;
-    seal_said(secrets, &said, &manifest.files, file, out)
+    let (len, _) = lengths(manifest).ok_or(Unsealed::Manifest)?;
+    let said = |sealer: &mut Sealer<_>| {
+        serde_json::to_writer(sealer, manifest).map_err(|why| Unsealed::Io(why.into()))
+    };
+    seal_said(secrets, len, said, &manifest.files, file, out)
 }
 
-/// Seals what is said and the files that it tells of.
-pub(crate) fn seal_said<R: Read>(
+/// Seals what is said, `len` bytes of it, and the files that it tells of.
+fn seal_said<R: Read, W: Write>(
     secrets: &Secrets,
-    said: &[u8],
+    len: u64,
+    said: impl FnOnce(&mut Sealer<W>) -> Result<(), Unsealed>,
     files: &[File],
     mut file: impl FnMut(usize) -> io::Result<R>,
-    mut out: impl Write,
+    mut out: W,
 ) -> Result<(), Unsealed> {
     let mut header = [0; HEADER];
     header[..8].copy_from_slice(MAGIC);
@@ -172,8 +203,8 @@ pub(crate) fn seal_said<R: Read>(
         number: 0,
         segment: Vec::with_capacity(SEGMENT + TAG),
     };
-    sealer.take(&(said.len() as u64).to_be_bytes())?;
-    sealer.take(said)?;
+    sealer.take(&len.to_be_bytes())?;
+    said(&mut sealer)?;
     let mut piece = vec![0; 256 * 1024];
     for (at, told) in files.iter().enumerate() {
         let mut from = file(at)?;
@@ -199,6 +230,20 @@ pub(crate) fn seal_said<R: Read>(
     sealer.segment(true)?;
     sealer.out.flush()?;
     Ok(())
+}
+
+/// Seals words that no Host writes.
+#[cfg(test)]
+pub(crate) fn seal_any(secrets: &Secrets, said: &[u8], out: impl Write) -> Result<(), Unsealed> {
+    let none = |_| Ok(io::empty());
+    seal_said(
+        secrets,
+        said.len() as u64,
+        |sealer| sealer.take(said),
+        &[],
+        none,
+        out,
+    )
 }
 
 /// The plain bytes, each given out only after its segment proved to be what was sealed.
@@ -257,26 +302,45 @@ impl<R: Read> Opener<R> {
     }
 }
 
+/// The manifest, as it is opened. What is no whole segment ends it.
+struct Said<'a, R> {
+    opener: &'a mut Opener<R>,
+    left: u64,
+    /// Why it ended before its end.
+    why: Option<Unopened>,
+}
+
+impl<R: Read> Read for Said<'_, R> {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        let (fits, mut at) = (self.left.min(to.len() as u64), 0);
+        let given = self.opener.give(fits, |bytes| {
+            to[at..at + bytes.len()].copy_from_slice(bytes);
+            at += bytes.len();
+            Ok(())
+        });
+        if let Err(why) = given {
+            self.why = Some(why);
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.left -= fits;
+        Ok(at)
+    }
+}
+
 impl From<io::Error> for Unopened {
     fn from(why: io::Error) -> Self {
         Self::Io(why)
     }
 }
 
-/// A sealed artifact whose manifest was read. Its files follow.
-pub struct Opened<R> {
+/// Sealed bytes of which only the header was read, and how long the manifest is that follows.
+struct Begun<R> {
     opener: Opener<R>,
-    manifest: Manifest,
-    /// How many of its files were read.
-    read: usize,
+    said: u64,
 }
 
-impl<R: Read> Opened<R> {
-    /// Opens sealed bytes, `len` of them in all.
-    ///
-    /// # Errors
-    /// They were not sealed with this link, are not whole, or are of a newer form.
-    pub fn new(secrets: &Secrets, mut from: R, len: u64) -> Result<Self, Unopened> {
+impl<R: Read> Begun<R> {
+    fn new(secrets: &Secrets, mut from: R, len: u64) -> Result<Self, Unopened> {
         let left = len
             .checked_sub(HEADER as u64)
             .filter(|left| *left > 0)
@@ -305,16 +369,59 @@ impl<R: Read> Opened<R> {
         };
         let mut long = Vec::with_capacity(8);
         opener.give(8, |bytes| long.write_all(bytes))?;
-        let long = long.try_into().map_or(u64::MAX, u64::from_be_bytes);
-        if long > MANIFEST_MOST || long > len {
+        let said = long.try_into().map_or(u64::MAX, u64::from_be_bytes);
+        if said > len {
             return Err(Unopened::Damaged);
         }
-        let mut said = Vec::new();
-        opener.give(long, |bytes| said.write_all(bytes))?;
-        if !few_enough(&said) {
-            return Err(Unopened::Damaged);
-        }
-        let manifest: Manifest = serde_json::from_slice(&said).map_err(|_| Unopened::Damaged)?;
+        Ok(Self { opener, said })
+    }
+}
+
+/// How much the manifest of these sealed bytes is, without holding it. To be asked before
+/// [`Opened::new`], which holds all of it.
+///
+/// # Errors
+/// As for [`Opened::new`].
+pub fn weigh(secrets: &Secrets, from: impl Read, len: u64) -> Result<Weight, Unopened> {
+    let Begun { mut opener, said } = Begun::new(secrets, from, len)?;
+    let mut scale = Scale::default();
+    opener.give(said, |bytes| {
+        scale.take(bytes);
+        Ok(())
+    })?;
+    Ok(scale.weight)
+}
+
+/// A sealed artifact whose manifest was read. Its files follow.
+pub struct Opened<R> {
+    opener: Opener<R>,
+    manifest: Manifest,
+    files: Vec<File>,
+    /// How many of its files were read.
+    read: usize,
+}
+
+impl<R: Read> Opened<R> {
+    /// Opens sealed bytes, `len` of them in all. The manifest is held in memory, however much it is.
+    ///
+    /// # Errors
+    /// They were not sealed with this link, are not whole, or are of a newer form.
+    pub fn new(secrets: &Secrets, from: R, len: u64) -> Result<Self, Unopened> {
+        let Begun {
+            mut opener,
+            said: long,
+        } = Begun::new(secrets, from, len)?;
+        let mut said = Said {
+            opener: &mut opener,
+            left: long,
+            why: None,
+        };
+        let read = serde_json::from_reader(BufReader::new(&mut said));
+        let manifest: Manifest = match (read, said.why) {
+            (_, Some(why)) => return Err(why),
+            (Err(_), None) => return Err(Unopened::Damaged),
+            (Ok(read), None) => read,
+        };
         // What is told of the files is all that follows, and nothing else does.
         let whole = manifest
             .files_len()
@@ -325,13 +432,30 @@ impl<R: Read> Opened<R> {
         }
         Ok(Self {
             opener,
+            files: manifest.files.clone(),
             manifest,
             read: 0,
         })
     }
 
-    pub fn manifest(&self) -> &Manifest {
-        &self.manifest
+    /// The files of an artifact that was opened before, once more from the first.
+    ///
+    /// # Errors
+    /// As for [`Opened::new`].
+    pub fn again(secrets: &Secrets, from: R, len: u64, files: Vec<File>) -> Result<Self, Unopened> {
+        let Begun { mut opener, said } = Begun::new(secrets, from, len)?;
+        opener.give(said, |_| Ok(()))?;
+        Ok(Self {
+            opener,
+            manifest: Manifest::default(),
+            files,
+            read: 0,
+        })
+    }
+
+    /// What it says, given out once. Its files are still read after that.
+    pub fn take_manifest(&mut self) -> Manifest {
+        std::mem::take(&mut self.manifest)
     }
 
     /// Writes the next file of the manifest to `to`, and says which it was; `None` after the last.
@@ -340,7 +464,7 @@ impl<R: Read> Opened<R> {
     /// # Errors
     /// The bytes are not what was sealed, or nothing can be written.
     pub fn next_file(&mut self, to: &mut impl Write) -> Result<Option<&File>, Unopened> {
-        let Some(told) = self.manifest.files.get(self.read) else {
+        let Some(told) = self.files.get(self.read) else {
             return Ok(None);
         };
         let mut digest = Sha256::new();

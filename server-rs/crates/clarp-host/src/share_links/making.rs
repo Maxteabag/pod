@@ -22,7 +22,6 @@ use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 use crate::library::{self, sides};
-use crate::org::write_private;
 
 /// The longest name somebody sends under.
 const NAME_MOST: usize = 80;
@@ -38,6 +37,8 @@ pub(super) struct Wish {
 
 /// An artifact as it would go out.
 pub(super) struct Outgoing {
+    /// Whose it is.
+    agent_id: String,
     snapshot: Snapshot,
     bytes: u64,
     pub told: Told,
@@ -116,10 +117,11 @@ fn text_of(shown: &Artifact, goals: &GoalBook, now: i64) -> Result<Says, ApiErro
 }
 
 /// A file is never another under the same name.
-fn one_word(says: &Says, files: &[File]) -> String {
+fn one_word(says: &Says, files: &[File]) -> Result<String, ApiError> {
     let files: Vec<&str> = files.iter().map(|file| file.id.as_str()).collect();
-    let said = json!([says, files]).to_string();
-    format!("{:x}", Sha256::digest(said.as_bytes()))
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, &(says, files)).map_err(|why| not_kept(&why.into()))?;
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 /// The artifact as its owner is shown it now, with all of its files, or why it cannot be sent. Where it
@@ -220,7 +222,7 @@ pub(super) async fn outgoing(
     if let Some((_, text)) = page {
         says.payload.insert("content".to_owned(), text.into());
     }
-    let says_now = one_word(&says, &files);
+    let says_now = one_word(&says, &files)?;
     // A file is shared as what it is. Every other kind shows its photos and films.
     let original = says.payload.get("url").and_then(Value::as_str);
     let original = original.filter(|_| says.kind == "file");
@@ -251,11 +253,12 @@ pub(super) async fn outgoing(
     };
     let bytes = clarp_share::sealed_len(&manifest).ok_or_else(|| {
         conflict(
-            "too_long",
-            "This is too long, or has too many files, to be sent.",
+            "file_gone",
+            "The files of this cannot be told apart on this computer.",
         )
     })?;
     Ok(Outgoing {
+        agent_id: member.record.agent_id.clone(),
         snapshot: Snapshot {
             manifest,
             blobs,
@@ -330,6 +333,7 @@ pub(super) async fn make(
         url: link.expose(&origin),
         owner: owner.expose().to_owned(),
         artifact_id: artifact_id.to_owned(),
+        agent_id: out.agent_id,
         made_by: made_by.to_owned(),
         from_name: name(&wish.from_name),
         created_at: now,
@@ -354,9 +358,8 @@ pub(super) async fn make(
             )
             .map_err(refused_there)?;
         // The snapshot first: a row without one would have nothing to send.
-        let written = serde_json::to_vec(&snapshot)
-            .map_err(std::io::Error::from)
-            .and_then(|bytes| write_private(&place.snapshot(&kept.id)?, &bytes))
+        let written = place
+            .keep_snapshot(&kept.id, &snapshot)
             .and_then(|()| place.keep_sent(&kept));
         written.map_err(|why| {
             if let Ok(path) = place.snapshot(&kept.id) {

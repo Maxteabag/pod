@@ -13,9 +13,9 @@ mod content;
 mod link;
 mod seal;
 
-pub use content::{File, MANIFEST_MOST, Manifest, VERSION};
+pub use content::{File, Manifest, VERSION, Weight};
 pub use link::{Link, NotALink, Secrets, Token, hash};
-pub use seal::{Opened, Unopened, Unsealed, seal, sealed_len};
+pub use seal::{Opened, Unopened, Unsealed, seal, sealed_len, weigh};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

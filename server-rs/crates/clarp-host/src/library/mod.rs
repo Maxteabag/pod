@@ -35,7 +35,7 @@ use clarp_kernel::artifacts::{
 };
 use clarp_kernel::conversation::Message;
 use clarp_kernel::goals::GoalBook;
-use clarp_kernel::media::MediaBook;
+use clarp_kernel::media::{Asset, MediaBook};
 use clarp_kernel::push;
 use clarp_kernel::python;
 use clarp_kernel::turn::{Admission, Origin};
@@ -425,6 +425,31 @@ pub(crate) async fn file_received(holder: &Member, new: New) -> Result<(), NotFi
         Ok(Err(why)) => Err(NotFiled::Refused(why.message)),
         Err(why) => Err(NotFiled::Later(why.0)),
     }
+}
+
+/// Whether what came by a link would be filed, by the same rules, with these files of its own.
+/// It is asked before anything of it is kept.
+pub(crate) fn would_take(app: &App, new: &New, files: &[Asset]) -> Result<(), String> {
+    let (book, mut published) = (ArtifactBook::default(), MediaBook::new());
+    for file in files {
+        published.apply(file);
+    }
+    let maker = Maker {
+        agent_id: "",
+        session: "",
+        persona: "",
+    };
+    let mut ctx = Ctx {
+        now_ms: app.clock.now_ms(),
+        token_hex: &mut ids::hex,
+        taken: &|_| false,
+        published: &published,
+        elsewhere: &|_| false,
+        page: &|_| None,
+        body: &|_| None,
+    };
+    let made = book.create(maker, new, &mut ctx);
+    made.map(|_| ()).map_err(|why| why.message)
 }
 
 async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {

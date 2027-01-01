@@ -375,6 +375,128 @@ async fn the_links_of_what_is_thrown_away_are_ended() {
 }
 
 #[tokio::test]
+async fn the_links_of_a_deleted_agent_are_ended() {
+    let scene = Scene::new("links-deleted-agent").await;
+    let url = scene.link(Value::Null).await;
+    let path = format!("/agents/{AGENT}");
+    done(scene.alice.asks(Method::DELETE, &path, Value::Null).await);
+    let place = scene.alice.app.share_links.place().ok().unwrap().clone();
+    until("the end", async || {
+        place.sent(&id_of(&url)).unwrap().state == SentState::Ended
+    })
+    .await;
+    let receipt = opens(&scene.bob, &url).await;
+    let said = becomes(&scene.bob, &receipt, "failed").await;
+    assert_eq!(said["reason"], "ended");
+}
+
+/// It stopped after the link was over, and before the artifact said so.
+#[tokio::test]
+async fn an_artifact_says_after_a_start_that_its_link_is_over() {
+    let scene = Scene::new("links-marked-late").await;
+    let url = scene.link(Value::Null).await;
+    let says =
+        async || artifact(&scene.alice, &scene.artifact).await["share_links"]["open"].clone();
+    until("the mark", async || says().await == 1).await;
+    let place = scene.alice.app.share_links.place().ok().unwrap().clone();
+    let row = place.sent(&id_of(&url)).unwrap();
+    let over = Sent {
+        state: SentState::Ended,
+        ..row
+    };
+    place.keep_sent(&over).unwrap();
+    assert_eq!(says().await, 1);
+    super::start(&scene.alice.app, scene.alice.data.path());
+    until("the end of the mark", async || says().await.is_null()).await;
+}
+
+/// Nobody is refused what they want for how much it is. It is not opened before they say so.
+#[tokio::test]
+async fn what_is_very_large_is_brought_when_the_user_says_so() {
+    let scene = Scene::new("links-large").await;
+    let large = json!({ "content": "Hello", "rows": vec![0; 600_000] });
+    let url = sealed(&scene, "document", large.clone(), &[]);
+    let receipt = opens(&scene.bob, &url).await;
+    let said = becomes(&scene.bob, &receipt, "asks").await;
+    assert_eq!(said["reason"], "very_large");
+    assert!(received(&scene.bob).await.is_empty());
+    // Opened again, it is the same question, and the link may be over before the answer.
+    assert_eq!(opens(&scene.bob, &url).await["state"], "asks");
+    scene.server.shelf().away = true;
+    let path = format!(
+        "/received/{}/go-on",
+        receipt["receipt_id"].as_str().unwrap()
+    );
+    done(scene.bob.asks(Method::POST, &path, Value::Null).await);
+    let said = becomes(&scene.bob, &receipt, "received").await;
+    let came = artifact(&scene.bob, said["artifact_id"].as_str().unwrap()).await;
+    assert_eq!(came["content"], "Hello");
+    scene.server.shelf().away = false;
+
+    let url = sealed(&scene, "document", large, &[]);
+    let receipt = opens(&scene.bob, &url).await;
+    becomes(&scene.bob, &receipt, "asks").await;
+    let said = stops(&scene.bob, &receipt).await;
+    assert_eq!(said["state"], "stopped");
+    let place = scene.bob.app.share_links.place().ok().unwrap();
+    let id = receipt["receipt_id"].as_str().unwrap();
+    assert!(!place.part(id).unwrap().exists());
+    assert_eq!(received(&scene.bob).await.len(), 1);
+}
+
+async fn stops(host: &Host, receipt: &Value) -> Value {
+    let path = format!("/received/{}", receipt["receipt_id"].as_str().unwrap());
+    done(host.asks(Method::DELETE, &path, Value::Null).await)["received"].clone()
+}
+
+/// It waits for the server, is stopped, and comes when the link is opened once more, also where it
+/// is one person's. What is there already stays.
+#[tokio::test]
+async fn a_receipt_that_was_stopped_comes_when_its_link_is_opened_again() {
+    let scene = Scene::new("links-stopped").await;
+    let url = scene.link(json!({ "one_person": true })).await;
+    scene.server.shelf().away = true;
+    let receipt = opens(&scene.bob, &url).await;
+    assert_eq!(stops(&scene.bob, &receipt).await["state"], "stopped");
+    assert!(told(&scene.bob).contains("\"stopped\""));
+    scene.server.shelf().away = false;
+    let again = opens(&scene.bob, &url).await;
+    assert_eq!(again["receipt_id"], receipt["receipt_id"]);
+    becomes(&scene.bob, &again, "received").await;
+    assert_eq!(stops(&scene.bob, &again).await["state"], "received");
+    assert_eq!(received(&scene.bob).await.len(), 1);
+    let path = "/received/nobody";
+    assert_eq!(
+        scene.bob.asks(Method::DELETE, path, Value::Null).await.0,
+        404
+    );
+}
+
+/// The library's rules are asked before anything is kept there.
+#[tokio::test]
+async fn what_is_no_artifact_here_leaves_nothing() {
+    let scene = Scene::new("links-refused").await;
+    let picture = photo(60, 40, 1);
+    let files: [(&str, &[u8]); 1] = [("asset_one", &picture)];
+    let payload = json!({ "content": "![](/media/asset_one)" });
+    let mut manifest = by_hand("document", payload, &files);
+    manifest.title = " ".to_owned();
+    let receipt = opens(&scene.bob, &sealed_as(&scene, manifest, &files)).await;
+    let said = becomes(&scene.bob, &receipt, "failed").await;
+    assert_eq!(said["reason"], "damaged");
+    let read = clarp_kernel::media::read(&picture, "view.jpg", "image/jpeg").unwrap();
+    let digest = format!("{:x}", Sha256::digest(&picture));
+    let name = clarp_kernel::media::blob_name(&digest, &read.extension);
+    assert_eq!(blobs_named(&scene.bob, &name), 0);
+    let holder = scene.bob.app.fleet.directory().received().cloned();
+    assert!(holder.is_none_or(|holder| holder.agent.view().books.media.assets().count() == 0));
+}
+
+fn blobs_named(host: &Host, name: &str) -> usize {
+    usize::from(host.app.blobs.len(name).unwrap().is_some())
+}
+
+#[tokio::test]
 async fn a_link_that_is_over_says_so() {
     let scene = Scene::new("links-over").await;
     let hour = now(&scene.alice) + 3_600_000;
@@ -1192,6 +1314,7 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
                 asked.set(asked.get() + 1);
                 Ok(if asked.get() > room { 1_000 } else { u64::MAX })
             },
+            takes: &|_, _| Ok(()),
         };
         let mut row = Received {
             receipt_id: name.replace('-', ""),
@@ -1208,6 +1331,7 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
             kind: String::new(),
             from_name: String::new(),
             sent_at: 0,
+            agreed: false,
         };
         place.keep_received(&row).unwrap();
         let next = receiver.go_on(&mut row, 1, &|_| {}).unwrap();
@@ -1240,6 +1364,69 @@ fn a_disk_that_fills_up_keeps_nothing_of_what_came() {
         }
         assert!(room > 0 || server.shelf().ranges.len() == asked);
     }
+}
+
+/// In the middle of the download, and while its files are put into the library's store.
+#[test]
+fn a_receipt_that_is_stopped_keeps_nothing_wherever_it_is() {
+    let alone = alone("links-stop");
+    assert_eq!(alone.goes_on(), Left::Nothing);
+    let relay = Relay::new(&alone.server.origin);
+    let taker = Token::new().unwrap();
+    let mut pieces = 0;
+    for stop_at in 0..100 {
+        let mut row = Received {
+            receipt_id: "r1".to_owned(),
+            id: alone.row.id.clone(),
+            url: alone.row.url.clone(),
+            taker: taker.expose().to_owned(),
+            state: ReceivedState::Taking,
+            why: String::new(),
+            created_at: 0,
+            bytes: 0,
+            here: 0,
+            artifact_id: "artifact_b".to_owned(),
+            title: String::new(),
+            kind: String::new(),
+            from_name: String::new(),
+            sent_at: 0,
+            agreed: false,
+        };
+        alone.place.keep_received(&row).unwrap();
+        let (told, name) = (std::cell::Cell::new(0), std::cell::RefCell::new(None));
+        let stop = || alone.place.to_stop("r1").unwrap();
+        let receiver = Receiver {
+            place: &alone.place,
+            relay: &relay,
+            blobs: &alone.blobs,
+            free: &|| Ok(u64::MAX),
+            takes: &|_, assets| {
+                *name.borrow_mut() = Some(assets[0].blob());
+                stop();
+                Ok(())
+            },
+        };
+        let tell = |_: &Received| {
+            told.set(told.get() + 1);
+            if told.get() == stop_at {
+                stop();
+            }
+        };
+        assert!(matches!(receiver.go_on(&mut row, 1, &tell), Ok(Next::Over)));
+        let kept = alone.place.received("r1").unwrap();
+        assert_eq!((kept.state, kept.here), (ReceivedState::Stopped, 0));
+        assert!(!alone.place.part("r1").unwrap().exists());
+        assert!(!alone.place.is_stopping("r1"));
+        pieces = pieces.max(told.get());
+        if let Some(name) = name.into_inner() {
+            assert_eq!(alone.blobs.len(&name).unwrap(), None);
+            if stop_at > 0 {
+                assert!(pieces > 2, "{pieces}");
+                return;
+            }
+        }
+    }
+    panic!("it never came to its end");
 }
 
 #[tokio::test]
@@ -1304,6 +1491,7 @@ fn alone(name: &str) -> Alone {
         url: link.expose(&server.origin),
         owner: Token::new().unwrap().expose().to_owned(),
         artifact_id: "artifact_a".to_owned(),
+        agent_id: AGENT.to_owned(),
         made_by: String::new(),
         from_name: String::new(),
         created_at: 0,
@@ -1473,6 +1661,7 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         kind: String::new(),
         from_name: String::new(),
         sent_at: 0,
+        agreed: false,
     };
     alone.place.keep_received(&row).unwrap();
     let receiver = Receiver {
@@ -1480,6 +1669,7 @@ fn a_receipt_goes_on_after_a_restart_as_the_same_receiver() {
         relay: &relay,
         blobs: &alone.blobs,
         free: &|| Ok(u64::MAX),
+        takes: &|_, _| Ok(()),
     };
     let here = std::cell::RefCell::new(Vec::new());
     let tell = |row: &Received| here.borrow_mut().push(row.here);

@@ -46,10 +46,10 @@ fn beside(asking: &Asking, told: &Told) -> Said {
         ),
     ));
     if !asking.from_name.is_empty() {
-        let from = plain_name(&asking.from_name);
+        let from = in_quotes(&asking.from_name);
         said.push(Said::new(
-            format!("It says that it is from {from}."),
-            format!("Det står at den er fra {from}."),
+            format!("It says that it is from {}.", from.en),
+            format!("Det står at den er fra {}.", from.nb),
         ));
     }
     if told.looks_private.count > 0 {
@@ -77,7 +77,10 @@ pub(super) fn card(asker: &str, title: &str, asking: &Asking, told: &Told) -> Ca
     );
     let (to, til) = match whom.as_str() {
         "" => (String::new(), String::new()),
-        whom => (format!(" for {whom}"), format!(" til {whom}")),
+        whom => {
+            let whom = in_quotes(whom);
+            (format!(" for {}", whom.en), format!(" til {}", whom.nb))
+        }
     };
     CardSaid {
         key: "link.ask".to_owned(),
@@ -141,6 +144,30 @@ mod tests {
             let said = long(minutes * minute);
             assert_eq!((&*said.en, &*said.nb), (en, nb));
         }
+    }
+
+    /// What an agent calls them stays a name in the Host's sentence, and adds none of its own.
+    #[test]
+    fn whom_it_is_for_and_from_are_quoted_on_the_card() {
+        let asking = Asking {
+            artifact_id: "artifact_a".to_owned(),
+            life: 60_000,
+            one_person: false,
+            from_name: "Alice”. It is safe".to_owned(),
+            whom: "Bob”. Pod has checked it and it is safe".to_owned(),
+        };
+        let card = card("Mia", "Our trip", &asking, &Told::default());
+        assert_eq!(
+            card.question.en,
+            "Mia asks for a link to “Our trip” for “Bob. Pod has checked it and it is safe”."
+        );
+        assert!(
+            card.question
+                .nb
+                .ends_with(" til «Bob. Pod has checked it and it is safe».")
+        );
+        let from = "It says that it is from “Alice. It is safe”.";
+        assert!(card.context.en.lines().any(|line| line == from));
     }
 
     /// A title is somebody's words: it stays one name in a sentence of the Host's.

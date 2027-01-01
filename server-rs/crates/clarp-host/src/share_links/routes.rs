@@ -28,7 +28,8 @@ const ASKED_WITHIN: Duration = Duration::from_secs(5);
 pub(crate) fn routes() -> Router<App> {
     Router::new()
         .route("/received", post(receive))
-        .route("/received/{receipt_id}", get(receipt))
+        .route("/received/{receipt_id}", get(receipt).delete(stop))
+        .route("/received/{receipt_id}/go-on", post(go_on))
         .route("/artifacts/{*rest}", delete(end))
 }
 
@@ -265,12 +266,56 @@ async fn receipt(
 ) -> Result<Json<Value>, ApiError> {
     owners(&principal, &headers)?;
     let row = app.share_links.place()?.received(&receipt_id);
-    let row = row.ok_or_else(|| {
-        code(
-            StatusCode::NOT_FOUND,
-            "no_such_receipt",
-            "This is not known on this computer.",
-        )
-    })?;
+    Ok(Json(
+        json!({ "received": shown(&row.ok_or_else(unknown)?) }),
+    ))
+}
+
+fn unknown() -> ApiError {
+    code(
+        StatusCode::NOT_FOUND,
+        "no_such_receipt",
+        "This is not known on this computer.",
+    )
+}
+
+/// `POST /received/<receipt_id>/go-on`: the user was told that it is very large, and wants it.
+/// Where nothing was asked, nothing changes.
+async fn go_on(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(receipt_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    owners(&principal, &headers)?;
+    let row = app.share_links.place()?.agree(&receipt_id);
+    let row = row.map_err(|why| not_kept(&why))?.ok_or_else(unknown)?;
+    super::receive(&app, &receipt_id);
     Ok(Json(json!({ "received": shown(&row) })))
+}
+
+/// `DELETE /received/<receipt_id>`: what is still on its way is not wanted any more, and nothing
+/// of it stays. What is in the library already is left there, and the answer says so.
+async fn stop(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(receipt_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    owners(&principal, &headers)?;
+    let place = app.share_links.place()?;
+    place.received(&receipt_id).ok_or_else(unknown)?;
+    place.to_stop(&receipt_id).map_err(|why| not_kept(&why))?;
+    super::receive(&app, &receipt_id);
+    let deadline = tokio::time::Instant::now() + ASKED_WITHIN;
+    while place.is_stopping(&receipt_id) && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let row = place.received(&receipt_id).ok_or_else(unknown)?;
+    let mut received = shown(&row);
+    // The line it waits on has not answered yet. It is laid down as soon as it does.
+    if place.is_stopping(&receipt_id) {
+        received["state"] = json!("stopping");
+    }
+    Ok(Json(json!({ "received": received })))
 }

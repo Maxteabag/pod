@@ -61,11 +61,21 @@ fn sealed(link: &Link, files: &[Vec<u8>]) -> Vec<u8> {
 /// The artifact and its files, all of it or none.
 fn opened(link: &Link, sealed: &[u8]) -> Result<(Manifest, Vec<Vec<u8>>), Unopened> {
     let mut opened = Opened::new(&link.secrets(), Cursor::new(sealed), sealed.len() as u64)?;
+    let manifest = opened.take_manifest();
+    let files = files_of(&mut opened)?;
+    let from = Cursor::new(sealed);
+    let again = manifest.files.clone();
+    let mut again = Opened::again(&link.secrets(), from, sealed.len() as u64, again)?;
+    assert!(files_of(&mut again)? == files);
+    Ok((manifest, files))
+}
+
+fn files_of(opened: &mut Opened<Cursor<&[u8]>>) -> Result<Vec<Vec<u8>>, Unopened> {
     let mut files = Vec::new();
     loop {
         let mut file = Vec::new();
         if opened.next_file(&mut file)?.is_none() {
-            return Ok((opened.manifest().clone(), files));
+            return Ok(files);
         }
         files.push(file);
     }
@@ -183,33 +193,59 @@ fn a_file_named_twice_is_not_sealed() {
     assert_eq!(sealed_len(&told), None);
 }
 
-/// What is short when it is sealed can be long in memory, and is not read at all then.
+/// Whoever sends their own is never refused for how much it is, and whoever gets it is asked first.
 #[test]
-fn a_manifest_of_too_many_values_or_files_is_neither_sealed_nor_opened() {
+fn a_very_large_manifest_is_sealed_and_weighed_before_it_is_opened() {
+    let weight = |link: &Link, sealed: &[u8]| {
+        weigh(&link.secrets(), Cursor::new(sealed), sealed.len() as u64).unwrap()
+    };
     let mut many = artifact(&[]);
     many.payload
         .insert("rows".into(), vec![json!(0); 600_000].into());
-    let mut files = artifact(&vec![Vec::new(); 2_001]);
-    files.summary = "Many".into();
-    for told in [many, files] {
-        let link = Link::new().unwrap();
+    let mut long = artifact(&[]);
+    long.payload
+        .insert("content".into(), "x".repeat(33 * 1024 * 1024).into());
+    for (told, large) in [(artifact(&[]), false), (many, true), (long, true)] {
+        let (link, mut out) = (Link::new().unwrap(), Vec::new());
         let none = |_| Ok(io::empty());
-        let end = seal(&link.secrets(), &told, none, io::sink());
-        assert!(matches!(end, Err(Unsealed::Manifest)), "{end:?}");
-        assert_eq!(sealed_len(&told), None);
-        // Sealed by somebody who does not ask.
-        let (said, mut out) = (serde_json::to_vec(&told).unwrap(), Vec::new());
-        crate::seal::seal_said(&link.secrets(), &said, &told.files, none, &mut out).unwrap();
-        assert!(damaged(&link, &out));
+        seal(&link.secrets(), &told, none, &mut out).unwrap();
+        assert_eq!(Some(out.len() as u64), sealed_len(&told));
+        let weight = weight(&link, &out);
+        assert_eq!(weight.is_large(), large, "{weight:?}");
+        let said = serde_json::to_vec(&told).unwrap();
+        assert_eq!(weight.bytes, said.len() as u64);
+        assert!(opened(&link, &out).unwrap().0 == told);
     }
     // Signs in a text are no values, also behind a quote in it.
     let mut text = artifact(&[]);
     let content = format!("\\\"{}", "[,:{".repeat(200_000));
     text.payload.insert("content".into(), content.into());
-    assert!(sealed_len(&text).is_some());
-    text.payload
-        .insert("content".into(), "x".repeat(33 * 1024 * 1024).into());
-    assert_eq!(sealed_len(&text), None);
+    let (link, mut out) = (Link::new().unwrap(), Vec::new());
+    seal(&link.secrets(), &text, |_| Ok(io::empty()), &mut out).unwrap();
+    assert!(!weight(&link, &out).is_large());
+}
+
+#[test]
+fn an_artifact_of_many_files_goes_and_comes() {
+    let files = vec![vec![7]; 3_000];
+    let link = Link::new().unwrap();
+    assert!(opened(&link, &sealed(&link, &files)).unwrap().1 == files);
+}
+
+#[test]
+fn what_is_no_manifest_is_damaged() {
+    let link = Link::new().unwrap();
+    let whole = serde_json::to_vec(&artifact(&[])).unwrap();
+    for said in [
+        &b"{}"[..],
+        b"",
+        &whole[..whole.len() - 1],
+        &[&whole[..], b"{}"].concat(),
+    ] {
+        let mut out = Vec::new();
+        crate::seal::seal_any(&link.secrets(), said, &mut out).unwrap();
+        assert!(damaged(&link, &out));
+    }
 }
 
 #[test]

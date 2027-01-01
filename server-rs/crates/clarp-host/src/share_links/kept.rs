@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::io;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -72,6 +73,26 @@ impl<W: io::Write> io::Write for WhileRoom<'_, W> {
     }
 }
 
+/// Passes on what is written until this says to stop. It is asked each time: a slow line is not
+/// waited for.
+pub(super) struct Until<'a, W> {
+    pub to: W,
+    pub stops: &'a dyn Fn() -> bool,
+}
+
+impl<W: io::Write> io::Write for Until<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if (self.stops)() {
+            return Err(io::Error::other("stopped"));
+        }
+        self.to.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
+}
+
 /// A link this Host made.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Sent {
@@ -81,6 +102,9 @@ pub(super) struct Sent {
     /// What ends it, and asks how it stands.
     pub owner: String,
     pub artifact_id: String,
+    /// The agent whose artifact it is. Where that one is deleted, the artifact is gone too.
+    #[serde(default)]
+    pub agent_id: String,
     /// The session of the agent that made it; empty where the user did.
     #[serde(default)]
     pub made_by: String,
@@ -148,6 +172,9 @@ pub(super) struct Received {
     pub from_name: String,
     #[serde(default)]
     pub sent_at: i64,
+    /// The user was told how large it is, and wants it.
+    #[serde(default)]
+    pub agreed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,10 +182,21 @@ pub(super) struct Received {
 pub(super) enum ReceivedState {
     Taking,
     Downloading,
+    /// It is here, and so large that the user is asked before it is opened.
+    Asks,
     /// It is in the library, and the server is still to be told so.
     Filed,
     Done,
     Failed,
+    /// The user did not want it after all. With the same link it is asked for again.
+    Stopped,
+}
+
+impl ReceivedState {
+    /// Nothing goes on with it by itself.
+    pub(super) fn rests(self) -> bool {
+        matches!(self, Self::Asks | Self::Done | Self::Failed | Self::Stopped)
+    }
 }
 
 /// Where all of it lies.
@@ -278,6 +316,39 @@ impl Place {
         self.write("received", &row.receipt_id, row)
     }
 
+    /// The user wants it however large it is. Answers how it stands then.
+    pub(super) fn agree(&self, receipt_id: &str) -> io::Result<Option<Received>> {
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(mut row) = self.received(receipt_id) else {
+            return Ok(None);
+        };
+        if row.state == ReceivedState::Asks {
+            row.agreed = true;
+            row.state = ReceivedState::Downloading;
+            row.why.clear();
+            self.write("received", receipt_id, &row)?;
+        }
+        Ok(Some(row))
+    }
+
+    /// A mark that the user does not want this receipt after all, apart from its row like the one
+    /// of a link that is to end.
+    fn unwanted(&self, receipt_id: &str) -> io::Result<PathBuf> {
+        self.at("received", receipt_id, "stopping")
+    }
+
+    pub(super) fn is_stopping(&self, receipt_id: &str) -> bool {
+        self.unwanted(receipt_id).is_ok_and(|mark| mark.exists())
+    }
+
+    pub(super) fn to_stop(&self, receipt_id: &str) -> io::Result<()> {
+        write_private(&self.unwanted(receipt_id)?, b"")
+    }
+
+    pub(super) fn no_longer_to_stop(&self, receipt_id: &str) {
+        gone(self.unwanted(receipt_id));
+    }
+
     pub(super) fn received(&self, receipt_id: &str) -> Option<Received> {
         self.read("received", receipt_id)
     }
@@ -289,6 +360,29 @@ impl Place {
     /// The artifact as it was when Share was pressed, until it is sealed.
     pub(super) fn snapshot(&self, id: &str) -> io::Result<PathBuf> {
         self.at("sent", id, "snapshot")
+    }
+
+    /// Writes one down, piece by piece, whole or not at all.
+    pub(super) fn keep_snapshot(&self, id: &str, snapshot: &impl Serialize) -> io::Result<()> {
+        let path = self.snapshot(id)?;
+        let next = path.with_extension("snapshotting");
+        let written = (|| {
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&next)?;
+            let mut out = io::BufWriter::new(&file);
+            serde_json::to_writer(&mut out, snapshot)?;
+            io::Write::flush(&mut out)?;
+            file.sync_all()?;
+            fs::rename(&next, &path)
+        })();
+        if written.is_err() {
+            gone(Ok(next));
+        }
+        written
     }
 
     /// The sealed bytes, until the server has them all. Under this name they are whole.
