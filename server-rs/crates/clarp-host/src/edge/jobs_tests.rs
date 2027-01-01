@@ -43,6 +43,20 @@ fn listed(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// An agent whose thread has opened it.
+async fn worker(app: &App) -> Arc<Member> {
+    let asked = CreateAgentRequest {
+        name: "Worker".into(),
+        backend: Some("scripted".into()),
+        ..Default::default()
+    };
+    let made = app.fleet.create(asked).await.unwrap().unwrap();
+    let member = app.member(&made.session).unwrap();
+    let none = member.agent.job_record("none".into()).await.unwrap();
+    assert!(none.is_none());
+    member
+}
+
 /// Lets a change get its number while `held` keeps it from being written, asks for the list in
 /// between, and lets the change go on.
 async fn asked_in_between<T>(app: &App, held: impl Sized, change: impl Future<Output = T>) -> T {
@@ -67,17 +81,7 @@ async fn asked_in_between<T>(app: &App, held: impl Sized, change: impl Future<Ou
 async fn a_list_asked_for_while_an_agents_job_is_written_does_not_hide_the_job() {
     let place = place("job-list-agent");
     let app = place.app().await;
-    let asked = CreateAgentRequest {
-        name: "Worker".into(),
-        backend: Some("scripted".into()),
-        ..Default::default()
-    };
-    let made = app.fleet.create(asked).await.unwrap().unwrap();
-    let member = app.member(&made.session).unwrap();
-    // Its thread has opened it once it answers.
-    let none = member.agent.job_record("none".into()).await.unwrap();
-    assert!(none.is_none());
-
+    let member = worker(&app).await;
     let change = member.agent.job(register("command-1"));
     let change = asked_in_between(&app, place.hold_logs(), change).await;
     change.unwrap().unwrap();
@@ -105,4 +109,51 @@ async fn a_list_is_never_given_out_under_a_lower_number_than_the_last_change() {
     let last = app.revisions.next(app.clock.now_ms());
     let number = answer(&app)["snapshot_revision"].as_u64().unwrap();
     assert!(number >= last, "{number} is below {last}");
+}
+
+/// An app asks for the list as soon as it hears of a job: the agent's view has the job by then.
+/// Somebody who listens looks at the view at the very moment of each event. Told the other way
+/// round, the view is late only for as long as it takes to make it, so many jobs are told of.
+#[tokio::test]
+async fn a_job_is_in_the_view_before_anybody_is_told_of_it() {
+    const JOBS: usize = 300;
+    let place = place("job-list-event");
+    let app = place.app().await;
+    let member = worker(&app).await;
+    let (_, mut events) = app.hub.subscribe(None);
+    let heard = {
+        let member = member.clone();
+        std::thread::spawn(move || {
+            use tokio::sync::broadcast::error::TryRecvError;
+            let (mut told, mut late) = (0, Vec::new());
+            let since = Instant::now();
+            while told < JOBS {
+                assert!(since.elapsed() < Duration::from_secs(60), "{told} told");
+                let event = match events.try_recv() {
+                    Ok(event) => event,
+                    Err(TryRecvError::Empty) => {
+                        std::hint::spin_loop();
+                        continue;
+                    }
+                    Err(why) => panic!("{why}"),
+                };
+                let view = member.agent.view();
+                let event: Value = serde_json::from_str(&event.json).unwrap();
+                if event["type"] != "background-job-updated" {
+                    continue;
+                }
+                told += 1;
+                let id = event["job"]["job_id"].as_str().unwrap();
+                if !view.jobs.iter().any(|job| job.id == id) {
+                    late.push(id.to_owned());
+                }
+            }
+            late
+        })
+    };
+    for n in 0..JOBS {
+        let change = member.agent.job(register(&format!("command-{n}")));
+        change.await.unwrap().unwrap();
+    }
+    assert_eq!(heard.join().unwrap(), Vec::<String>::new());
 }
