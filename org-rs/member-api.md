@@ -145,7 +145,10 @@ While the account is inactive, a still-unexpired device access token or
 Org Host token bound to it receives 403 on `POST /v1/me/host` and
 `GET /v1/bundle`, including cached requests. Invalid and expired credentials
 receive 401. Re-enabling requires a fresh sign-in. It never restores old
-tokens, memberships or suspended assignments.
+tokens, memberships or suspended assignments. The new device waits like any other
+that is signed in with an administrator's code. The member
+[starts fresh](../contract/org/SPEC.md#devices) on it before it gets a Host that
+runs for them alone.
 
 Open room and chat streams recheck access before delivering queued data.
 Live voice also checks access during connection setup and before forwarding

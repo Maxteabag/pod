@@ -140,34 +140,41 @@ pub fn reads_chats(conn: &Connection, user_id: &str, host_id: &str) -> Result<bo
     Ok(reads)
 }
 
-/// Ends what devices of the member that still wait were given for a Host of the organization. To be
-/// called when it begins to read direct messages. A Host may have a key of its own, which every
-/// device gets and which is no token of this server. Whoever got that one before keeps it, until an
-/// administrator registers the Host with another.
-pub fn leave_waiting(conn: &Connection, user_id: &str, host_id: &str) -> Result<(), ApiError> {
-    conn.execute(
-        "UPDATE tokens SET revoked = 1
-         WHERE kind = 'host' AND host_id = ?1 AND user_id = ?2 AND revoked = 0
-           AND EXISTS (SELECT 1 FROM managed_hosts WHERE id = ?1)
-           AND approved_by_device_id IN (SELECT id FROM devices
-                                         WHERE user_id = ?2 AND private_from_ms IS NULL)",
-        [host_id, user_id],
-    )?;
-    Ok(())
+/// Whether a Host that the organization runs is this member's alone. Whoever uses it gets at what
+/// its agents read, and hears what becomes of what they ask for. Of one that several people share no
+/// agent is in a direct message, unless it was this member's before.
+pub fn is_private(conn: &Connection, user_id: &str, host_id: &str) -> Result<bool, ApiError> {
+    let is_private = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM managed_hosts WHERE id = ?1 AND user_id = ?2)
+                 OR EXISTS (SELECT 1 FROM room_agents WHERE host_id = ?1 AND owner_user_id = ?2
+                            AND state IN ('active', 'requested'))",
+        )?
+        .query_row([host_id, user_id], |row| row.get(0))?;
+    Ok(is_private)
 }
 
-/// Ends it for each Host that reads direct messages already. A version before this one left the
-/// devices what they had.
+/// Ends what devices that wait were given for such a Host by a version before this one. Where the
+/// Host has no key of its own each device got a token, and it was not always noted which. One that
+/// may have gone to a device that waits ends too. A key of its own is no token of this server:
+/// whoever got that one keeps it, until an administrator registers the Host with another.
 pub(crate) fn leave_all_waiting(conn: &Connection) -> Result<(), ApiError> {
     let mut stmt = conn.prepare(
-        "SELECT DISTINCT t.user_id, t.host_id FROM tokens t
-         JOIN devices d ON d.id = t.approved_by_device_id AND d.private_from_ms IS NULL
-         WHERE t.kind = 'host' AND t.revoked = 0",
+        "SELECT t.token_hash, t.user_id, t.host_id FROM tokens t
+         JOIN managed_hosts m ON m.id = t.host_id
+         WHERE t.kind = 'host' AND t.revoked = 0 AND EXISTS (
+             SELECT 1 FROM devices d WHERE d.user_id = t.user_id AND d.private_from_ms IS NULL
+             AND (d.id = t.approved_by_device_id
+                  OR (t.approved_by_device_id IS NULL AND m.host_token_enc = ''
+                      AND d.created_at <= t.created_at)))",
     )?;
-    let given = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    for (user, host) in given.collect::<Result<Vec<(String, String)>, _>>()? {
-        if reads_chats(conn, &user, &host)? {
-            leave_waiting(conn, &user, &host)?;
+    let given = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    for (token, user, host) in given.collect::<Result<Vec<(String, String, String)>, _>>()? {
+        if is_private(conn, &user, &host)? {
+            conn.execute(
+                "UPDATE tokens SET revoked = 1 WHERE token_hash = ?1",
+                [token],
+            )?;
         }
     }
     Ok(())
@@ -237,9 +244,6 @@ pub fn employ(
             person.private_from_ms
         ],
     )?;
-    if yes {
-        leave_waiting(conn, &person.user_id, host_id)?;
-    }
     let host = OwnHost::load(conn, &person.user_id, host_id)?.ok_or_else(not_found)?;
     Ok(host.described())
 }

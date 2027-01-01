@@ -506,10 +506,11 @@ pub fn app_update_required() -> ApiError {
     ApiError::forbidden("app_update_required", "update the app to do this")
 }
 
+/// Said as a sentence: an app that has no words of its own for the code shows these.
 pub fn device_not_approved() -> ApiError {
     ApiError::forbidden(
         "device_not_approved",
-        "allow this device on one that you already use",
+        "Allow this device on one that you already use, then try again.",
     )
 }
 
