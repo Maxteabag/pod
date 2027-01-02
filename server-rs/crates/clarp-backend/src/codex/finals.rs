@@ -85,14 +85,21 @@ pub(super) struct Check<'a> {
 
 impl Check<'_> {
     pub fn recovered(self) -> bool {
+        let recovered = !self.invalid && self.recovered;
         if self.turn.is_none() {
             // Missing or unflushed rollout. Log once per Host, without chat data.
             static WARN: std::sync::Once = std::sync::Once::new();
             WARN.call_once(|| {
                 eprintln!("codexFinalUnconfirmed keeping both replies without a matching rollout completion");
             });
+        } else if !recovered {
+            // Intentional equal answers can also reach this path.
+            static UNCONFIRMED: std::sync::Once = std::sync::Once::new();
+            UNCONFIRMED.call_once(|| {
+                eprintln!("codexFinalUnconfirmed rollout completion found, duplicate unconfirmed, keeping both replies");
+            });
         }
-        !self.invalid && self.recovered
+        recovered
     }
 
     pub fn observe(&mut self, line: &[u8]) {

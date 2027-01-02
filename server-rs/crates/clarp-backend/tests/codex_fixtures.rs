@@ -442,3 +442,28 @@ fn exec_recovery_keeps_one_reply_per_native_final() {
     }
     fs::remove_dir_all(sessions).unwrap();
 }
+
+#[test]
+fn unconfirmed_finals_log_once_per_reason_without_chat_data() {
+    // A fresh process gives each diagnostic its full lifetime. The replay
+    // encounters both missing completions and inconclusive matches repeatedly.
+    let replay = clarp_child::command(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "exec_recovery_keeps_one_reply_per_native_final",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let log = String::from_utf8(replay.stderr).unwrap();
+    assert!(replay.status.success(), "{log}");
+    let mut lines: Vec<_> = log.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "codexFinalUnconfirmed keeping both replies without a matching rollout completion",
+            "codexFinalUnconfirmed rollout completion found, duplicate unconfirmed, keeping both replies",
+        ]
+    );
+}
