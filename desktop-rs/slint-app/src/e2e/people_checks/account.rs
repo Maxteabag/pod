@@ -124,6 +124,22 @@ fn picture(out: &str) -> Vec<Stage> {
         when("a refusal is in words", |_, window| !window.global::<AccountBridge>().get_picture_problem().is_empty(), |_, window| {
             println!("     a refused picture: {:?}", window.global::<AccountBridge>().get_picture_problem());
             check(window.global::<AccountBridge>().get_has_picture(), "the one before stays");
+            // Of two on their way the older one could stay, so the second is not taken.
+            let key = crate::app().and_then(|app| crate::account_view::whose(&app)).expect("a profile is shown");
+            let photo = std::fs::read(std::env::var("CLARP_TEST_ATTACH_FILE").unwrap_or_default()).expect("the photo");
+            let bridge = window.global::<AccountBridge>();
+            crate::account_view::pasted(&key, photo.clone());
+            check(bridge.get_upload() == 0.0, "the page says that one is on its way");
+            let here = bridge.get_profile_index();
+            bridge.invoke_choose_profile(1 - here);
+            check(bridge.get_upload() < 0.0, "the other profile gets none");
+            bridge.invoke_choose_profile(here);
+            check(bridge.get_upload() == 0.0 && bridge.get_profile_index() == here, "and back there it still is");
+            crate::account_view::pasted(&key, photo);
+        }),
+        when("only the first of two goes out", move |_, window| sent().len() > 2 && window.global::<AccountBridge>().get_upload() < 0.0, move |_, window| {
+            check(sent().len() == 3, &format!("one for each that was taken: {}", sent().len()));
+            check(window.global::<AccountBridge>().get_picture_problem().is_empty(), "without a problem");
         }),
     ]
 }

@@ -43,8 +43,6 @@ struct Page {
     saving: bool,
     /// All organizations were asked to take it, and say how that went.
     everywhere: bool,
-    /// A picture is being cut to its size.
-    preparing: bool,
     /// What was wrong with the file itself.
     no_picture: String,
     /// The organization the person was asked about.
@@ -241,7 +239,8 @@ fn profile(app: &Rc<App>, bridge: &AccountBridge<'_>, mine: &[Belongs], page: &m
     let problem = account.picture_problem.clone().filter(|_| !page.everywhere).unwrap_or_else(|| page.no_picture.clone());
     bridge.set_picture_problem(problem.into());
     let sent = account.upload.map(|(sent, size)| sent as f32 / size.max(1) as f32);
-    bridge.set_upload(sent.or(page.preparing.then_some(0.)).unwrap_or(-1.));
+    let made = page.key.as_ref().is_some_and(picture::is_made);
+    bridge.set_upload(sent.or(made.then_some(0.)).unwrap_or(-1.));
 
     let standing = page.key.as_ref().and_then(|key| people.standing(key));
     bridge.set_transcripts_offered(standing.is_some());
@@ -426,7 +425,7 @@ pub(crate) fn wire(window: &AppWindow) {
     bridge.bind_leave(|id| leave(&id));
     bridge.bind_join(|| go(None, Place::Join));
     // Nobody agrees in the member's place.
-    bridge.bind_set_transcribe(|index| act(|app, key| {
+    bridge.bind_set_transcribe(|index| decides(move |app, key| {
         let Some(standing) = app.people.borrow().standing(key) else { return };
         let choices = presenter::standing_choices(&standing);
         let answer = match usize::try_from(index).ok().and_then(|index| choices.get(index)).map(|choice| choice.value) {
@@ -435,8 +434,8 @@ pub(crate) fn wire(window: &AppWindow) {
             Some("off") => Standing::Off,
             _ => return,
         };
-        let may = if answer == Standing::Always { control::may_at_their_word } else { control::may };
-        if may(app, key, Act::Decide) {
+        // A yes waits for the member's own word.
+        if answer != Standing::Always || control::may_at_their_word(app, key, Act::Decide) {
             app.people.borrow_mut().answer_standing(key, answer);
         }
     }));

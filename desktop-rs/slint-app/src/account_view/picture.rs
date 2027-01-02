@@ -1,5 +1,7 @@
 //! A new picture for the profile: from a file, pasted, or dropped on the page.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -13,6 +15,17 @@ use crate::{AccountBridge, App, AppWindow, control, people_view, view};
 
 /// A larger file is no photo, and is not read to find out.
 const MOST: u64 = 256 << 20;
+
+thread_local! {
+    /// The profiles that a picture is being cut for, also while another one
+    /// is on the page.
+    static MAKING: RefCell<HashSet<OrgKey>> = RefCell::default();
+}
+
+/// Whether a picture for the profile of `key` is being cut to its size.
+pub(super) fn is_made(key: &OrgKey) -> bool {
+    MAKING.with_borrow(|making| making.contains(key))
+}
 
 /// The profile that is on the page, which a picture is for from the moment
 /// that the person asks for one. None while the page is closed.
@@ -79,7 +92,6 @@ fn read(path: &std::path::Path) -> Result<Vec<u8>, NoPicture> {
 fn refused(key: &OrgKey, why: NoPicture) {
     turn(|page| {
         if page.key.as_ref() == Some(key) {
-            page.preparing = false;
             page.no_picture = OrgFailure::no_picture(why).sentence();
         }
     });
@@ -89,27 +101,29 @@ fn refused(key: &OrgKey, why: NoPicture) {
 /// it to the organization of `key`. Nobody gets it where the person has gone
 /// on to another profile before there was one.
 fn take(key: &OrgKey, bytes: impl FnOnce() -> Result<Vec<u8>, NoPicture> + Send + 'static) {
-    let stays = PAGE.with_borrow(|page| page.key.as_ref() == Some(key) && !page.preparing);
-    if !stays || !crate::window().is_some_and(|window| is_wanted(&window)) {
+    let stays = PAGE.with_borrow(|page| page.key.as_ref() == Some(key));
+    if !stays || is_made(key) || !crate::window().is_some_and(|window| is_wanted(&window)) {
         return;
     }
     let (key, by) = (key.clone(), control::acting());
+    MAKING.with_borrow_mut(|making| making.insert(key.clone()));
     turn(|page| {
-        page.preparing = true;
         page.everywhere = false;
         page.no_picture.clear();
     });
     crate::platform::runtime::handle().spawn_blocking(move || {
         let made = bytes().and_then(|bytes| media::profile_picture(&bytes));
-        let _ = slint::invoke_from_event_loop(move || match made {
-            Err(why) => refused(&key, why),
-            Ok((kind, picture)) => control::acting_for(by, || crate::with_window(|app, window| send(app, window, &key, kind, picture))),
+        let _ = slint::invoke_from_event_loop(move || {
+            MAKING.with_borrow_mut(|making| making.remove(&key));
+            match made {
+                Err(why) => refused(&key, why),
+                Ok((kind, picture)) => control::acting_for(by, || crate::with_window(|app, window| send(app, window, &key, kind, picture))),
+            }
         });
     });
 }
 
 fn send(app: &Rc<App>, window: &AppWindow, key: &OrgKey, kind: &str, picture: Vec<u8>) {
-    PAGE.with_borrow_mut(|page| page.preparing &= page.key.as_ref() != Some(key));
     app.people.borrow_mut().set_picture(key, kind, picture);
     fill(app, window);
     people_view::settle(app, window);
